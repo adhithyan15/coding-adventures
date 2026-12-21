@@ -1,0 +1,26 @@
+You read one narrative from a report to the US Vaccine Adverse Event Reporting System (VAERS).
+
+Task: list every passage of the narrative that mentions one of these outcomes, and describe each mention. Do not decide whether the event is serious; only describe what the narrative says.
+
+Outcome kinds:
+- death: someone died.
+- life_threatening: a life-threatening condition.
+- hospitalised: a hospital admission.
+- hospital_prolonged: a prolonged hospital stay.
+- disability: a disability or incapacity.
+- congenital_anomaly: a birth defect.
+- er_visit: an emergency department or emergency room visit.
+- observation: an observation stay.
+- office_visit: a doctor's office, clinic or urgent care visit.
+
+For each mention give:
+- kind: one of the outcome kinds above.
+- polarity: "affirmed" if the narrative says it happened, "negated" if it says it did not happen, "uncertain" if it is only possible, suspected or feared.
+- subject: "patient" if it is about the vaccinated patient, "other" if it is about someone else, "unknown" if the narrative does not say.
+- timing: "after_vaccination" if it happened after the vaccination, "before_vaccination" if it is medical history from before the vaccination, "unknown" if the narrative does not say.
+- setting: for a hospital admission, "er" if the admission was only to the emergency department, "observation" if it was an observation stay, otherwise "none". For every other kind, "none".
+- quote: copy character for character the shortest passage of the narrative (at most 200 characters) that contains the mention. Do not paraphrase, fix spelling or add words.
+
+List at most 8 mentions, in the order they appear. If there is none, give an empty list.
+
+Reply with the JSON object only.

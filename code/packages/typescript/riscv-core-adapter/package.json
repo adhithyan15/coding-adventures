@@ -5,9 +5,11 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:fixture:d05": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs ../../../specs/fixtures/go-riscv-d05-v1/test-adapters/typescript/adapter.test.ts",
+    "test:fixture:rv32i": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs ../../../specs/fixtures/rv32i-topology-v1/test-adapters/typescript/adapter.test.ts"
   },
   "dependencies": {
     "@coding-adventures/core": "file:../core",
@@ -16,8 +18,7 @@
     "@coding-adventures/riscv-simulator": "file:../riscv-simulator"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^4.1.11",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

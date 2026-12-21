@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/paint-metal",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "Metal",
+      "justification": "This crate is the Metal GPU renderer: it creates the device (MTLCreateSystemDefaultDevice), builds pipeline/buffer objects, and submits and waits on command buffers, sending its own crate-chosen Metal selectors through msg! and hand-cast objc_msgSend."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "CoreGraphics",
+      "justification": "Rasterizes via direct CoreGraphics C calls (CGBitmapContextCreate and the CGContext family) declared in objc-bridge."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "CoreText",
+      "justification": "Shapes text via direct CoreText C calls (CTFontCreateWithName and family) declared in objc-bridge."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "CoreFoundation",
+      "justification": "CoreFoundation strings and values flow through its own message sends to the frameworks above."
+    }
+  ],
+  "justification": "Metal GPU paint backend over paint-instructions, paint-vm-gpu-core, and objc-bridge: rendering, device creation, and command submission execute in this crate's own FFI calls, so they are declared here; only the raw declarations live in objc-bridge. This crate has no #[link] block of its own. No filesystem, network, process, environment, clock, randomness, thread, stdin, or stdout access."
+}

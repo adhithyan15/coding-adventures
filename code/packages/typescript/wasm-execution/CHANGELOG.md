@@ -2,6 +2,16 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage`; line threshold stays 80%). Test count unchanged (381).
+- BUILD now builds `wasm-leb128`, `wasm-types` and `wasm-opcodes` (their package exports resolve to `dist/`) and runs `npm run build` (`tsc`, passes) before `npm test`; added BUILD_windows.
+
 ## [0.1.0] - 2026-04-05
 
 ### Added

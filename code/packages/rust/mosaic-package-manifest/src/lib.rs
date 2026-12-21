@@ -2756,6 +2756,74 @@ mod checked_pattern_tests {
     use super::*;
 
     #[test]
+    fn input_byte_limit_distinguishes_completion_from_exhaustion() {
+        let checked = compile_manifest_pattern(r"^[a-z]+$", "test-rule", MANIFEST_COMPILE_LIMITS)
+            .expect("test rule compiles");
+        let one_byte_limit = MatchLimits {
+            max_input_bytes: 1,
+            ..MANIFEST_MATCH_LIMITS
+        };
+
+        assert!(
+            manifest_pattern_matches(&checked, "test-rule", "a", one_byte_limit)
+                .expect("one byte at the input limit is matched")
+        );
+        assert!(
+            !manifest_pattern_matches(&checked, "test-rule", "!", one_byte_limit)
+                .expect("one byte at the input limit completes as a non-match")
+        );
+
+        for input in ["aa", "é"] {
+            assert!(
+                matches!(
+                    manifest_pattern_matches(&checked, "test-rule", input, one_byte_limit),
+                    Err(ManifestError::RegexMatchError {
+                        ref rule,
+                        resource: ManifestRegexMatchResource::InputBytes,
+                        ..
+                    }) if rule == "test-rule"
+                ),
+                "input over the byte limit must remain a typed error: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_propagates_production_input_byte_exhaustion() {
+        let name = "a".repeat(MANIFEST_MATCH_LIMITS.max_input_bytes + 1);
+        let source = format!(
+            r#"
+[package]
+name = "{name}"
+version = "0.1.0"
+description = "probe"
+license = "MIT"
+
+[components]
+exports = ["Probe"]
+
+[dependencies]
+
+[kernel]
+version = "1"
+"#
+        );
+
+        let error = parse(&source).expect_err("the package name exceeds the production byte cap");
+        assert!(
+            matches!(
+                error,
+                ManifestError::RegexMatchError {
+                    ref rule,
+                    resource: ManifestRegexMatchResource::InputBytes,
+                    ..
+                } if rule == "kebab-case"
+            ),
+            "public parse must preserve kebab-case input exhaustion: {error}"
+        );
+    }
+
+    #[test]
     fn checked_shape_patterns_accept_and_reject_the_same_examples() {
         let rules = [
             (

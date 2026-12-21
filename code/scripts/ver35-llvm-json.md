@@ -35,6 +35,13 @@ The conversion helper repeats token admission defensively even though the
 structural pass has already enforced it; coverage need not invent a path past
 that earlier guard merely to hit the redundant refusal.
 
+[VER35ej](../specs/VER35ej-direct-typed-reader-controls.md) keeps these original
+real-cap vectors and asserts fixed over-limit refusal categories directly,
+without replacing imported Decimal/integer helpers or structural-view functions.
+Direct input outcomes do not instrument conversion order or prove ambient-host
+isolation; the unchanged algorithm's admission order remains a separate source
+property. Existing precision, original grammar and strict-profile controls stay.
+
 Pinned LLVM JSON3.1.0 uses decimal summary percentages and caps uint64 execution
 counts at INT64_MAX. This helper is only numeric data parsing. A later closed
 coverage receiver must validate schema, source roles, true counter types/ranges,

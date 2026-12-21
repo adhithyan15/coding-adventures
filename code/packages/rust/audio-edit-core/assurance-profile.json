@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "audio-edit-core",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are multi-channel PCM sample frames, piece-table spans, fade/crossfade curves, frame indices, and undo/redo snapshots only"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure non-destructive audio clip editor transform: package implements piece-table timeline editing, crossfade blending, zero-crossing search, bounded undo/redo, and PCM WAV byte serialization only, no cipher, hash, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: Warrant-bound operations (validate_range_u64, validate_xfade_u64, validate_piece_budget_u64, validate_undo_depth_u64, split_piece_bounds, cut_length_after, paste_length_after, snap_window_bounds) execute in O(1) constant time, and AudioDocument enforces MAX_CHANNELS = 16, MAX_BUFFERS = 4096, MAX_PIECES = 65536, MAX_TOTAL_FRAMES = 268435456, MAX_UNDO_DEPTH = 256, MAX_XFADE_FRAMES = 1048576, MAX_SNAP_WINDOW = 16384, MAX_RENDER_FRAMES = 1048576, and MAX_XFADE_DEPTH = 32, and every render_range/snap/export call is bounded by a MAX_RENDER_WORK_FRAMES = 16777216 frame-evaluation budget that fails closed on crossfade-tree amplification, with zero regexes"
+    }
+  }
+}

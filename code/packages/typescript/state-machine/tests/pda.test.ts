@@ -2,7 +2,7 @@
  * Tests for the Pushdown Automaton (PDA) implementation.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { PushdownAutomaton } from "../src/pda.js";
 import type { PDATransition } from "../src/pda.js";
 

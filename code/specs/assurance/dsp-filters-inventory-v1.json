@@ -2599,6 +2599,13 @@
         "reason": "VER05c Python PBT engine: pbt-v1 conformance (integrated shrinking, check_property)"
       },
       {
+        "path": "code/packages/rust/dsp-filters/tests/biquad_sos.rs",
+        "historical_blob_oid": "56675007a65110692428ef702a73e509bd59adce",
+        "comparison_base_blob_oid": "56675007a65110692428ef702a73e509bd59adce",
+        "reviewed_current_blob_oid": "938462d0d94aa6d918af53835d39f6c0b404dba3",
+        "reason": "serde Phase 0: accept JsonNumber::UInteger in the finite_f64 fixture reader (f64 widening, same rule as Integer)"
+      },
+      {
         "path": "code/packages/typescript/dsp-filters/tests/checked-properties.test.ts",
         "historical_blob_oid": "814be9be1251ff767859bfca847ad3da27968956",
         "comparison_base_blob_oid": "814be9be1251ff767859bfca847ad3da27968956",
@@ -2623,7 +2630,7 @@
         "path": "code/scripts/validate_dsp_filter_assurance_inventory.py",
         "historical_blob_oid": null,
         "comparison_base_blob_oid": "d209f13418af5fb17b582b7c78989dc5416a84f9",
-        "reviewed_current_blob_oid": "997ee3dd05f12dab71b99fc762d9d442869ad94f",
+        "reviewed_current_blob_oid": "49b4543788e38fa3b9bcc91bac6d8b8003bb7ffc",
         "reason": "AF-04c1 committed-HEAD source-drift checker"
       }
     ]

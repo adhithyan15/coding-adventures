@@ -23,7 +23,7 @@
  * literally somewhere in the tree.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   ATAN,
@@ -32,7 +32,7 @@ import {
   EQUAL,
   GREATER,
   INTEGRATE,
-  IRNode,
+  type IRNode,
   LESS,
   LOG,
   MUL,

@@ -2,7 +2,7 @@
  * Tests for i32 numeric instruction handlers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { makeVm, runUnary, runBinary, runInstructions, i32, makeContext } from "./helpers.js";
 import { registerNumericI32 } from "../src/instructions/numeric_i32.js";
 import { TrapError } from "../src/host_interface.js";

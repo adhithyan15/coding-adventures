@@ -1,0 +1,6 @@
+{
+  "description": "VER35ed original-ELF region records: unchanged corrected prefix admission, distinct virtual/raw filename indices, all supported kind/counter/MCDC/coordinate fields, exact complete arrays, bounded two-phase ledgers and real combined maxima; no graph/profile/source/universe/effect/origin/eligibility proof.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mapping_regions.py"]
+  ]
+}

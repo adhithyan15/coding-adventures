@@ -56,6 +56,8 @@ async function init() {
   // ── 2. Open storage ─────────────────────────────────────────────────────
   let storage: KVStorage;
   try {
+    // Application boundary: the browser's IndexedDB factory is injected
+    // here (second argument) rather than read as a global by the library.
     const idbStorage = new IndexedDBStorage({
       dbName: "engram-app",
       version: 1,
@@ -74,7 +76,7 @@ async function init() {
         },
         { name: "reviews", keyPath: "id" },
       ],
-    });
+    }, globalThis.indexedDB);
     await idbStorage.open();
     storage = idbStorage;
   } catch {

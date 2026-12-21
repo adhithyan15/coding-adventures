@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/play-arena2d",
+  "capabilities": [
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "stdin",
+      "justification": "Reads bounded scripted or interactive arena command lines from standard input with hard byte and non-newline drain limits."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "stdout-stderr",
+      "justification": "Writes bounded ASCII arena viewports, deterministic telemetry summaries, help text, and sanitized diagnostics while handling BrokenPipe cleanly."
+    },
+    {
+      "category": "ui",
+      "action": "write",
+      "target": "window-core",
+      "justification": "Creates a platform window and updates its live HUD title bar when --mode window is selected on Windows or macOS."
+    },
+    {
+      "category": "ui",
+      "action": "event",
+      "target": "window-core",
+      "justification": "Polls bounded keyboard and pointer events from the platform window when --mode window is selected on Windows or macOS."
+    }
+  ],
+  "justification": "Playable 2D top-down wave arena shoot-'em-up composing all seven Phase 3 2D engine bricks including game-render-list (GBL-057), with bounded stdio interaction, GRL1/GRC1 wire verification, 320x180 software RGBA8 rasterization, and optional native window input/HUD presentation."
+}

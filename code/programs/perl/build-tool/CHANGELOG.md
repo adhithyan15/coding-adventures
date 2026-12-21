@@ -6,6 +6,94 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## Unreleased - gitexec tests on macOS
+
+### Fixed
+
+- Tests only. "git gets no descriptor the build tool inherited" accepts
+  either outcome that proves the descriptor was closed: on Linux git skips an
+  include of `/dev/fd/N` that is ENOENT and answers; on macOS fdescfs answers
+  EBADF, which git treats as fatal ("Bad file descriptor"). It still fails if
+  git read the inherited line ("bad config") or blocked on it.
+
+## Unreleased - git runs on native Windows
+
+### Fixed
+
+- `GitExec.pm` now captures git's output through temporary files and a
+  polled `waitpid(WNOHANG)` on native Windows, where `select()` cannot watch
+  a pipe. Before, every call there spun to its deadline and reported
+  `timed_out`, so each diff fell back to a full rebuild. The
+  `capture => 'files' | 'pipes'` option of `run_git` and `diff_commits`
+  selects the path (default: 'files' on Windows only), so Linux tests
+  exercise it too. It is an option, not a package variable, so tests choose
+  it without reaching into the module (CI-S16 R4).
+- `t/18-gitexec.t` gains a subtest running the file-capture path.
+
+### Security
+
+- The file-capture path resolves git itself: absolute PATH entries only,
+  never one inside the checkout or the current directory, because Windows
+  would otherwise search the current directory first and could run a
+  planted `git.exe`.
+- A failed seek, read or close of git's output is now a failure, not an
+  empty answer with `ok=1` (which would have built less).
+- The reap after a timeout kill is bounded too, so a kill that fails cannot
+  hold the build tool past its deadline.
+
+## Unreleased - hardened git (#21847)
+
+### Security
+
+- Every git command now goes through the new `GitExec.pm`. The repository's
+  own `.git/config` and info files can no longer make the build tool's git:
+  - **run a program:** external diff, textconv, fsmonitor, hooks, or a clean
+    filter (diffs compare two commit ids, never the working tree);
+  - **fetch:** a lazy fetch from a partial clone, or any transport. This
+    covers https, where `http.*` keys could overwrite a file through a cookie
+    jar;
+  - **answer with less:** through color, a binary attribute,
+    `core.worktree`, `diff.relative`, `.git/info/grafts`, a forged
+    commit-graph, `diff.interHunkContext` or a submodule's own config.
+- The arguments and environment match the Go, Python, Ruby, TypeScript and
+  Rust build tools. Revisions are resolved to commit ids first
+  (`rev-parse --verify --end-of-options <rev>^{commit}`), so a revision
+  spelled like an option is refused. Git reads the null device as standard
+  input and starts without a shell, and every call has a 30-second deadline.
+  A blocked git costs one deadline, not one per step.
+- On Unix, git starts in a session of its own, with no controlling
+  terminal, and every inherited descriptor above 2 is closed. So a config
+  include of `/dev/tty` or `/dev/fd/N` cannot read the build tool's input.
+  Python's `close_fds=True` does the same.
+
+### Fixed
+
+- **A shared `ci.yml` edit was read as no change.** The ci.yml patch was read
+  through a shell command whose `-C` argument held a literal `\Q...\E`, so
+  git always failed. The empty answer then read as "no toolchain changed":
+  a shared edit (`runs-on:`, say) rebuilt nothing. The shell command also
+  interpolated `--diff-base` unquoted.
+- **An unreadable `ci.yml` patch now means a full rebuild with every
+  toolchain.** This covers no answer, an empty patch for a listed file, a
+  timeout, or a header with no hunk (binary, mode-only).
+- **A changed `ci.yml` line that looks like a file header is now
+  classified.** Inside a hunk, a removed `-- x` reads `--- x` and an added
+  `++ x` reads `+++ x`. These were skipped as headers, so the edit went
+  unread. Only lines between `diff --git` and the first `@@` are skipped
+  now.
+- **No change list now means a full rebuild.** Before, a git failure (an
+  unknown `--diff-base`, a missing object) printed "No packages changed"
+  and built nothing. The new `GitDiff::change_list` returns undef for "no
+  answer" and `[]` for "nothing changed"; `changed_files` keeps its list
+  form.
+
+### Added
+
+- `t/18-gitexec.t` adds 33 tests. Each trap is planted in a real repository
+  and first fools a plain git (the negative control). Layer tests show each
+  setting holds on its own, and a ratchet allows only `GitExec.pm` and
+  `Executor.pm` to start programs.
+
 ## Unreleased - raw change paths from git
 
 - The revisions are closed with `--`, so files committed under the same names as the revisions can no longer make `git diff` refuse to answer.

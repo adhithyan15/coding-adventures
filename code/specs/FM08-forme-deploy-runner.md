@@ -710,7 +710,13 @@ manifest aggregates them based on which adapter is selected.
    adapter handle, returns a deploy plan).
 2. `forme-deploy-runner-fs-adapter` package — `FsAdapter`.
    Capabilities: `storage:write` for a project root, or the explicitly approved
-   `filesystem:user` boundary for a user-selected external root.
+   `filesystem:user` boundary for a user-selected external root. The adapter
+   receives its filesystem as a required, explicitly injected `FilesystemPort`
+   (`filesystem` option; no default backend, no `node:fs` import in the
+   library). The node-backed port is the separate `./node` subpath wired by the
+   application (`forme-cli`). The port is a hand-written interim bridge shaped
+   after the D21 fs actions; replace it with the D21a generated fs capability
+   when available.
 3. `forme-deploy-runner-github-pages-adapter` package — the first hosted
    adapter. Capabilities: exact GitHub endpoint and one explicitly selected
    token variable; no shell or subprocess authority.

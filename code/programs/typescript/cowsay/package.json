@@ -4,15 +4,16 @@
   "type": "module",
   "scripts": {
     "start": "ts-node index.ts",
-    "test": "vitest run"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-include=cow-path.ts --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-include=cow-path.ts --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "dependencies": {
     "@coding-adventures/cli-builder": "file:../../../packages/typescript/cli-builder"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@types/node": "^22.0.0",
     "ts-node": "^10.9.1",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }

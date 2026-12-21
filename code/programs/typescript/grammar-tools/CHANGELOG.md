@@ -1,5 +1,15 @@
 # Changelog — grammar-tools (TypeScript program)
 
+## [Unreleased]
+
+### Changed
+- Migrated off Vitest onto Node's built-in test runner plus `@coding-adventures/test-bootstrap` (spec B06 Phase 1). `vitest.config.ts` removed; `tests/resolve-ts.mjs` added for `.js` -> `.ts` specifier resolution.
+- Moved `index.test.ts` to `tests/index.test.ts` (all 29 original tests kept unchanged).
+- BUILD now runs `npm test` (coverage gate: 80% lines on `index.ts`); added `BUILD_windows`.
+
+### Added
+- `tests/error-paths.test.ts` (17 tests): parse-error, validation-error, cross-validation and `--force` paths exercised with real temp files, taking `index.ts` line coverage from ~71% to 87%.
+
 ## [2.0.1] - 2026-08-17
 
 ### Added

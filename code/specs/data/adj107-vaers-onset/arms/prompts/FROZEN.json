@@ -1,0 +1,11 @@
+{
+ "note": "LLM-arm prompt artefacts, frozen before any model call (README 12.4). llm_arm.py run refuses any other bundle.",
+ "shas": {
+  "bundle": "06f39891a73e5da0619a17b751e58a7b67e2aba733acf4d6718d3bfc1e7bf45b",
+  "chat_formats.json": "df46f87d8e91a10357101de3a1d4c70a6face513f5869234ceff71f276e4a74b",
+  "decoding.json": "fc75f03bb15065db486a90f10ad3dcf01b15cf864c4e6dcacf55e5282fa34ab5",
+  "schema.json": "958f3a792bce54c2d21787df6dcdbc860659441f9f8e8bd485853229a216a4bf",
+  "system.txt": "14f650cccd976d1251fa37abd3ef7c909054fd362091fc31a8ba0c7f92afa766",
+  "user.txt": "e2af4f92ce60cbbe49eadf9e81bce40f7e64c1596fa273cf5222b41369876d56"
+ }
+}

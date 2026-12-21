@@ -1776,19 +1776,15 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "token_reference", name: "TEMPLATE_NO_SUB" },
       { type: "sequence", elements: [
         { type: "token_reference", name: "TEMPLATE_HEAD" },
-        { type: "repetition", element: { type: "rule_reference", name: "template_span" } },
+        { type: "repetition", element: { type: "sequence", elements: [
+            { type: "rule_reference", name: "expression" },
+            { type: "token_reference", name: "TEMPLATE_MIDDLE" },
+          ] } },
+        { type: "rule_reference", name: "expression" },
         { type: "token_reference", name: "TEMPLATE_TAIL" },
       ] },
     ] },
     lineNumber: 600,
-  },
-  {
-    name: "template_span",
-    body: { type: "sequence", elements: [
-      { type: "rule_reference", name: "expression" },
-      { type: "token_reference", name: "TEMPLATE_MIDDLE" },
-    ] },
-    lineNumber: 603,
   },
   {
     name: "type_annotation",
@@ -1796,12 +1792,12 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "token_reference", name: "COLON" },
       { type: "rule_reference", name: "type_expression" },
     ] },
-    lineNumber: 609,
+    lineNumber: 607,
   },
   {
     name: "type_expression",
     body: { type: "rule_reference", name: "conditional_type" },
-    lineNumber: 611,
+    lineNumber: 609,
   },
   {
     name: "conditional_type",
@@ -1817,7 +1813,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "rule_reference", name: "type_expression" },
       ] },
     ] },
-    lineNumber: 620,
+    lineNumber: 618,
   },
   {
     name: "union_type",
@@ -1828,7 +1824,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "intersection_type" },
         ] } },
     ] },
-    lineNumber: 623,
+    lineNumber: 621,
   },
   {
     name: "intersection_type",
@@ -1839,7 +1835,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "array_type" },
         ] } },
     ] },
-    lineNumber: 625,
+    lineNumber: 623,
   },
   {
     name: "array_type",
@@ -1850,7 +1846,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "token_reference", name: "RBRACKET" },
         ] } },
     ] },
-    lineNumber: 627,
+    lineNumber: 625,
   },
   {
     name: "primary_type",
@@ -1894,7 +1890,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "token_reference", name: "RPAREN" },
       ] },
     ] },
-    lineNumber: 633,
+    lineNumber: 631,
   },
   {
     name: "predefined_type",
@@ -1912,7 +1908,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "literal", value: "null" },
       { type: "literal", value: "unknown" },
     ] },
-    lineNumber: 649,
+    lineNumber: 647,
   },
   {
     name: "literal_type",
@@ -1923,7 +1919,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "literal", value: "true" },
       { type: "literal", value: "false" },
     ] },
-    lineNumber: 652,
+    lineNumber: 650,
   },
   {
     name: "type_reference",
@@ -1935,7 +1931,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         ] } },
       { type: "optional", element: { type: "rule_reference", name: "type_arguments" } },
     ] },
-    lineNumber: 654,
+    lineNumber: 652,
   },
   {
     name: "type_arguments",
@@ -1944,7 +1940,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "rule_reference", name: "type_argument_list" },
       { type: "token_reference", name: "GREATER_THAN" },
     ] },
-    lineNumber: 655,
+    lineNumber: 653,
   },
   {
     name: "type_argument_list",
@@ -1955,7 +1951,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "type_expression" },
         ] } },
     ] },
-    lineNumber: 656,
+    lineNumber: 654,
   },
   {
     name: "type_parameters",
@@ -1964,7 +1960,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "rule_reference", name: "type_parameter_list" },
       { type: "token_reference", name: "GREATER_THAN" },
     ] },
-    lineNumber: 658,
+    lineNumber: 656,
   },
   {
     name: "type_parameter_list",
@@ -1975,7 +1971,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "type_parameter" },
         ] } },
     ] },
-    lineNumber: 659,
+    lineNumber: 657,
   },
   {
     name: "type_parameter",
@@ -1999,7 +1995,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "type_expression" },
         ] } },
     ] },
-    lineNumber: 660,
+    lineNumber: 658,
   },
   {
     name: "object_type",
@@ -2008,7 +2004,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "repetition", element: { type: "rule_reference", name: "type_member" } },
       { type: "token_reference", name: "RBRACE" },
     ] },
-    lineNumber: 667,
+    lineNumber: 665,
   },
   {
     name: "type_member",
@@ -2034,7 +2030,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "token_reference", name: "SEMICOLON" },
       ] },
     ] },
-    lineNumber: 669,
+    lineNumber: 667,
   },
   {
     name: "property_signature",
@@ -2047,7 +2043,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "type_expression" },
         ] } },
     ] },
-    lineNumber: 675,
+    lineNumber: 673,
   },
   {
     name: "index_signature",
@@ -2060,7 +2056,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "token_reference", name: "COLON" },
       { type: "rule_reference", name: "type_expression" },
     ] },
-    lineNumber: 677,
+    lineNumber: 675,
   },
   {
     name: "method_signature",
@@ -2076,7 +2072,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "type_expression" },
         ] } },
     ] },
-    lineNumber: 679,
+    lineNumber: 677,
   },
   {
     name: "call_signature",
@@ -2090,7 +2086,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "type_expression" },
         ] } },
     ] },
-    lineNumber: 682,
+    lineNumber: 680,
   },
   {
     name: "construct_signature",
@@ -2117,7 +2113,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           ] } },
       ] },
     ] },
-    lineNumber: 684,
+    lineNumber: 682,
   },
   {
     name: "tuple_type",
@@ -2126,7 +2122,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "optional", element: { type: "rule_reference", name: "tuple_element_list" } },
       { type: "token_reference", name: "RBRACKET" },
     ] },
-    lineNumber: 698,
+    lineNumber: 696,
   },
   {
     name: "tuple_element_list",
@@ -2137,7 +2133,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "tuple_element" },
         ] } },
     ] },
-    lineNumber: 699,
+    lineNumber: 697,
   },
   {
     name: "tuple_element",
@@ -2151,7 +2147,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "rule_reference", name: "type_expression" },
       { type: "optional", element: { type: "token_reference", name: "QUESTION" } },
     ] },
-    lineNumber: 700,
+    lineNumber: 698,
   },
   {
     name: "function_type",
@@ -2163,7 +2159,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "token_reference", name: "ARROW" },
       { type: "rule_reference", name: "type_expression" },
     ] },
-    lineNumber: 706,
+    lineNumber: 704,
   },
   {
     name: "constructor_type",
@@ -2188,7 +2184,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "rule_reference", name: "type_expression" },
       ] },
     ] },
-    lineNumber: 708,
+    lineNumber: 706,
   },
   {
     name: "mapped_type",
@@ -2211,7 +2207,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         ] } },
       { type: "token_reference", name: "RBRACE" },
     ] },
-    lineNumber: 715,
+    lineNumber: 713,
   },
   {
     name: "readonly_modifier",
@@ -2226,7 +2222,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "literal", value: "readonly" },
       ] },
     ] },
-    lineNumber: 719,
+    lineNumber: 717,
   },
   {
     name: "question_modifier",
@@ -2241,7 +2237,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "token_reference", name: "QUESTION" },
       ] },
     ] },
-    lineNumber: 720,
+    lineNumber: 718,
   },
   {
     name: "template_literal_type",
@@ -2257,7 +2253,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "token_reference", name: "TEMPLATE_TAIL" },
       ] },
     ] },
-    lineNumber: 726,
+    lineNumber: 724,
   },
   {
     name: "typed_parameter_list",
@@ -2275,7 +2271,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       ] },
       { type: "rule_reference", name: "rest_typed_parameter" },
     ] },
-    lineNumber: 733,
+    lineNumber: 731,
   },
   {
     name: "typed_parameter",
@@ -2301,7 +2297,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "assignment_expression" },
         ] } },
     ] },
-    lineNumber: 736,
+    lineNumber: 734,
   },
   {
     name: "rest_typed_parameter",
@@ -2313,7 +2309,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "type_expression" },
         ] } },
     ] },
-    lineNumber: 740,
+    lineNumber: 738,
   },
   {
     name: "interface_declaration",
@@ -2324,7 +2320,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "optional", element: { type: "rule_reference", name: "interface_heritage" } },
       { type: "rule_reference", name: "object_type" },
     ] },
-    lineNumber: 746,
+    lineNumber: 744,
   },
   {
     name: "interface_heritage",
@@ -2336,7 +2332,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "type_reference" },
         ] } },
     ] },
-    lineNumber: 748,
+    lineNumber: 746,
   },
   {
     name: "type_alias_declaration",
@@ -2348,7 +2344,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "rule_reference", name: "type_expression" },
       { type: "token_reference", name: "SEMICOLON" },
     ] },
-    lineNumber: 750,
+    lineNumber: 748,
   },
   {
     name: "enum_declaration",
@@ -2360,7 +2356,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "optional", element: { type: "rule_reference", name: "enum_body" } },
       { type: "token_reference", name: "RBRACE" },
     ] },
-    lineNumber: 752,
+    lineNumber: 750,
   },
   {
     name: "enum_body",
@@ -2372,7 +2368,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         ] } },
       { type: "optional", element: { type: "token_reference", name: "COMMA" } },
     ] },
-    lineNumber: 754,
+    lineNumber: 752,
   },
   {
     name: "enum_member",
@@ -2383,7 +2379,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "assignment_expression" },
         ] } },
     ] },
-    lineNumber: 756,
+    lineNumber: 754,
   },
   {
     name: "namespace_declaration",
@@ -2397,7 +2393,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "repetition", element: { type: "rule_reference", name: "namespace_element" } },
       { type: "token_reference", name: "RBRACE" },
     ] },
-    lineNumber: 758,
+    lineNumber: 756,
   },
   {
     name: "qualified_name",
@@ -2408,7 +2404,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "token_reference", name: "NAME" },
         ] } },
     ] },
-    lineNumber: 760,
+    lineNumber: 758,
   },
   {
     name: "namespace_element",
@@ -2426,7 +2422,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "rule_reference", name: "export_namespace_element" },
       { type: "rule_reference", name: "statement" },
     ] },
-    lineNumber: 762,
+    lineNumber: 760,
   },
   {
     name: "export_assignment",
@@ -2436,7 +2432,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "token_reference", name: "NAME" },
       { type: "token_reference", name: "SEMICOLON" },
     ] },
-    lineNumber: 767,
+    lineNumber: 765,
   },
   {
     name: "export_namespace_element",
@@ -2453,7 +2449,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           { type: "rule_reference", name: "variable_statement" },
         ] } },
     ] },
-    lineNumber: 769,
+    lineNumber: 767,
   },
   {
     name: "ambient_declaration",
@@ -2461,7 +2457,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "literal", value: "declare" },
       { type: "rule_reference", name: "ambient_declaration_body" },
     ] },
-    lineNumber: 773,
+    lineNumber: 771,
   },
   {
     name: "ambient_declaration_body",
@@ -2481,7 +2477,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "token_reference", name: "RBRACE" },
       ] },
     ] },
-    lineNumber: 775,
+    lineNumber: 773,
   },
   {
     name: "ambient_module_declaration",
@@ -2492,7 +2488,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "repetition", element: { type: "rule_reference", name: "namespace_element" } },
       { type: "token_reference", name: "RBRACE" },
     ] },
-    lineNumber: 780,
+    lineNumber: 778,
   },
   {
     name: "ambient_function_declaration",
@@ -2509,7 +2505,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         ] } },
       { type: "token_reference", name: "SEMICOLON" },
     ] },
-    lineNumber: 784,
+    lineNumber: 782,
   },
   {
     name: "ts_class_declaration",
@@ -2522,7 +2518,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "optional", element: { type: "rule_reference", name: "ts_class_heritage" } },
       { type: "rule_reference", name: "ts_class_body" },
     ] },
-    lineNumber: 800,
+    lineNumber: 798,
   },
   {
     name: "ts_class_expression",
@@ -2535,7 +2531,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "optional", element: { type: "rule_reference", name: "ts_class_heritage" } },
       { type: "rule_reference", name: "ts_class_body" },
     ] },
-    lineNumber: 803,
+    lineNumber: 801,
   },
   {
     name: "ts_class_modifiers",
@@ -2543,7 +2539,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "literal", value: "abstract" },
       { type: "literal", value: "declare" },
     ] },
-    lineNumber: 806,
+    lineNumber: 804,
   },
   {
     name: "ts_class_heritage",
@@ -2569,7 +2565,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
           ] } },
       ] },
     ] },
-    lineNumber: 808,
+    lineNumber: 806,
   },
   {
     name: "ts_class_body",
@@ -2578,7 +2574,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "repetition", element: { type: "rule_reference", name: "ts_class_element" } },
       { type: "token_reference", name: "RBRACE" },
     ] },
-    lineNumber: 811,
+    lineNumber: 809,
   },
   {
     name: "ts_class_element",
@@ -2587,7 +2583,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "rule_reference", name: "static_block" },
       { type: "token_reference", name: "SEMICOLON" },
     ] },
-    lineNumber: 813,
+    lineNumber: 811,
   },
   {
     name: "ts_class_member",
@@ -2600,7 +2596,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "rule_reference", name: "ts_accessor_declaration" },
       { type: "rule_reference", name: "index_signature" },
     ] },
-    lineNumber: 817,
+    lineNumber: 815,
   },
   {
     name: "static_block",
@@ -2610,7 +2606,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "repetition", element: { type: "rule_reference", name: "statement" } },
       { type: "token_reference", name: "RBRACE" },
     ] },
-    lineNumber: 825,
+    lineNumber: 823,
   },
   {
     name: "ts_private_field_declaration",
@@ -2627,7 +2623,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         ] } },
       { type: "token_reference", name: "SEMICOLON" },
     ] },
-    lineNumber: 827,
+    lineNumber: 825,
   },
   {
     name: "ts_private_method_declaration",
@@ -2688,7 +2684,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "token_reference", name: "RBRACE" },
       ] },
     ] },
-    lineNumber: 831,
+    lineNumber: 829,
   },
   {
     name: "ts_constructor_declaration",
@@ -2706,7 +2702,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "rule_reference", name: "function_body" },
       { type: "token_reference", name: "RBRACE" },
     ] },
-    lineNumber: 846,
+    lineNumber: 844,
   },
   {
     name: "ts_constructor_params",
@@ -2724,7 +2720,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       ] },
       { type: "rule_reference", name: "rest_typed_parameter" },
     ] },
-    lineNumber: 850,
+    lineNumber: 848,
   },
   {
     name: "ts_constructor_param",
@@ -2734,7 +2730,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "optional", element: { type: "literal", value: "readonly" } },
       { type: "rule_reference", name: "typed_parameter" },
     ] },
-    lineNumber: 853,
+    lineNumber: 851,
   },
   {
     name: "accessibility_modifier",
@@ -2743,7 +2739,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "literal", value: "private" },
       { type: "literal", value: "protected" },
     ] },
-    lineNumber: 855,
+    lineNumber: 853,
   },
   {
     name: "ts_method_declaration",
@@ -2752,7 +2748,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "repetition", element: { type: "rule_reference", name: "ts_member_modifier" } },
       { type: "rule_reference", name: "ts_method_body" },
     ] },
-    lineNumber: 857,
+    lineNumber: 855,
   },
   {
     name: "ts_member_modifier",
@@ -2766,7 +2762,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "literal", value: "override" },
       { type: "literal", value: "declare" },
     ] },
-    lineNumber: 859,
+    lineNumber: 857,
   },
   {
     name: "ts_method_body",
@@ -2843,7 +2839,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "token_reference", name: "RBRACE" },
       ] },
     ] },
-    lineNumber: 862,
+    lineNumber: 860,
   },
   {
     name: "ts_property_declaration",
@@ -2862,7 +2858,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         ] } },
       { type: "token_reference", name: "SEMICOLON" },
     ] },
-    lineNumber: 876,
+    lineNumber: 874,
   },
   {
     name: "ts_accessor_declaration",
@@ -2882,7 +2878,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         ] } },
       { type: "token_reference", name: "SEMICOLON" },
     ] },
-    lineNumber: 879,
+    lineNumber: 877,
   },
   {
     name: "ts_as_expression",
@@ -2891,7 +2887,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "literal", value: "as" },
       { type: "rule_reference", name: "type_expression" },
     ] },
-    lineNumber: 886,
+    lineNumber: 884,
   },
   {
     name: "ts_satisfies_expression",
@@ -2900,7 +2896,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
       { type: "literal", value: "satisfies" },
       { type: "rule_reference", name: "type_expression" },
     ] },
-    lineNumber: 888,
+    lineNumber: 886,
   },
   {
     name: "type_predicate",
@@ -2916,7 +2912,7 @@ export const PARSER_GRAMMAR: ParserGrammar = {
         { type: "token_reference", name: "NAME" },
       ] },
     ] },
-    lineNumber: 893,
+    lineNumber: 891,
   },
 ],
 };

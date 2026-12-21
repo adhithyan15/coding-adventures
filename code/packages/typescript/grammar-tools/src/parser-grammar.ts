@@ -302,6 +302,191 @@ export interface GrammarRule {
 export interface ParserGrammar {
   readonly rules: readonly GrammarRule[];
   readonly version: number;
+  /**
+   * F12 relex rules from the `relex:` section, in file order. Absent when
+   * the grammar has no such section, so grammars without one compare and
+   * compile exactly as before.
+   */
+  readonly relex?: readonly RelexRule[];
+}
+
+// ---------------------------------------------------------------------------
+// F12: relex rules (parser-driven lexical goals)
+// ---------------------------------------------------------------------------
+//
+// Some tokens cannot be read without knowing where the parser is. In
+// ECMAScript `/` starts a regular expression where an expression may
+// begin and is division everywhere else; the lexer has to guess. A relex
+// rule tells the parser how to correct a wrong guess:
+//
+//   relex:
+//     SLASH  from REGEX          in mode div
+//     REGEX  from SLASH | SLASH_EQUALS  in mode default
+//
+// reads "when the grammar expects SLASH and finds a REGEX, lex that token
+// again in lexer mode `div`; if that gives a SLASH, take it". Modes are the
+// lexer's pattern groups (F04 / F10). The rules name no language: they are
+// grammar data, and the shared parser applies them mechanically.
+
+/**
+ * One line of a `relex:` section: when the grammar expects `target` and
+ * the token found is one of `from`, re-lex it in lexer mode `mode`.
+ */
+export interface RelexRule {
+  readonly target: string;
+  readonly from: readonly string[];
+  readonly mode: string;
+  readonly lineNumber: number;
+}
+
+/** Most relex rules one grammar may declare (the F10 transition cap). */
+export const MAX_RELEX_RULES = 4096;
+
+/** Most `from` terminals one relex rule may list. */
+export const MAX_RELEX_FROM = 64;
+
+/** Longest relex line accepted, in characters, before any matching. */
+const MAX_RELEX_LINE = 4096;
+
+const RELEX_TERMINAL = /^[A-Z_][A-Z0-9_]*$/;
+
+/**
+ * Token types a relex rule may not name: EOF ends the stream, and
+ * LEX_ERROR (text that lexed as nothing) must never be accepted.
+ */
+const RELEX_RESERVED = new Set(["EOF", "LEX_ERROR"]);
+const RELEX_MODE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * Cut the `relex:` section out of a .grammar source.
+ *
+ * The section starts at a line that is exactly `relex:` (not indented)
+ * and runs over the indented, blank and comment lines after it. Its lines
+ * are replaced by blank lines, so the rule parser still reports the right
+ * line numbers for everything else.
+ *
+ *   rule line:  TARGET from A | B | C in mode MODE   (# comments allowed)
+ *
+ * @throws ParserGrammarError on a malformed line, a second section, a cap
+ *   overrun, a rule whose target is among its own sources, or two rules
+ *   for the same (target, source) pair, which would make the mode ambiguous.
+ */
+function extractRelexSection(
+  source: string,
+): { rest: string; relex: RelexRule[] | null } {
+  const lines = source.split("\n");
+  let relex: RelexRule[] | null = null;
+  let inSection = false;
+  const seenPairs = new Map<string, number>();
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineNumber = i + 1;
+    const line = lines[i].trimEnd();
+    const stripped = line.trim();
+
+    if (!inSection) {
+      if (line === "relex:") {
+        if (relex !== null) {
+          throw new ParserGrammarError("Duplicate 'relex:' section", lineNumber);
+        }
+        relex = [];
+        inSection = true;
+        lines[i] = "";
+      }
+      continue;
+    }
+
+    if (stripped === "" || stripped.startsWith("#")) {
+      lines[i] = "";
+      continue;
+    }
+    if (line[0] !== " " && line[0] !== "\t") {
+      inSection = false; // A rule at column 0 ends the section.
+      if (line === "relex:") {
+        throw new ParserGrammarError("Duplicate 'relex:' section", lineNumber);
+      }
+      continue;
+    }
+
+    if (stripped.length > MAX_RELEX_LINE) {
+      throw new ParserGrammarError(
+        `Relex rule longer than ${MAX_RELEX_LINE} characters`,
+        lineNumber,
+      );
+    }
+    const hash = stripped.indexOf("#");
+    const body = (hash >= 0 ? stripped.slice(0, hash) : stripped).trim();
+    const rule = parseRelexLine(body, lineNumber);
+
+    if (relex!.length >= MAX_RELEX_RULES) {
+      throw new ParserGrammarError(
+        `Too many relex rules (max ${MAX_RELEX_RULES})`,
+        lineNumber,
+      );
+    }
+    for (const from of rule.from) {
+      const key = `${rule.target} ${from}`;
+      const first = seenPairs.get(key);
+      if (first !== undefined) {
+        throw new ParserGrammarError(
+          `Relex rule for ${rule.target} from ${from} already declared on line ${first}`,
+          lineNumber,
+        );
+      }
+      seenPairs.set(key, lineNumber);
+    }
+    relex!.push(rule);
+    lines[i] = "";
+  }
+
+  return { rest: lines.join("\n"), relex };
+}
+
+/** Parse `TARGET from A | B in mode MODE` (comment already removed). */
+function parseRelexLine(body: string, lineNumber: number): RelexRule {
+  const bad = (why: string): ParserGrammarError =>
+    new ParserGrammarError(
+      `Malformed relex rule (${why}); expected 'TARGET from A | B in mode MODE'`,
+      lineNumber,
+    );
+
+  // Split on whitespace and `|` without any backtracking regex.
+  const words = body.replace(/\|/g, " | ").split(/\s+/).filter((w) => w !== "");
+  const fromAt = words.indexOf("from");
+  const inAt = words.lastIndexOf("in");
+  if (fromAt !== 1) throw bad("no 'from' after the target");
+  if (inAt < 3 || words[inAt + 1] !== "mode" || words.length !== inAt + 3) {
+    throw bad("no 'in mode MODE' at the end");
+  }
+
+  const target = words[0];
+  if (!RELEX_TERMINAL.test(target)) throw bad(`'${target}' is not a terminal name`);
+  const mode = words[inAt + 2];
+  if (!RELEX_MODE.test(mode)) throw bad(`'${mode}' is not a mode name`);
+
+  const from: string[] = [];
+  const sources = words.slice(fromAt + 1, inAt);
+  for (let k = 0; k < sources.length; k++) {
+    const word = sources[k];
+    if (k % 2 === 1) {
+      if (word !== "|") throw bad("sources must be separated by '|'");
+      continue;
+    }
+    if (!RELEX_TERMINAL.test(word)) throw bad(`'${word}' is not a terminal name`);
+    if (from.includes(word)) throw bad(`'${word}' is listed twice`);
+    from.push(word);
+  }
+  if (sources.length % 2 === 0) throw bad("a source list cannot end with '|'");
+  if (from.length > MAX_RELEX_FROM) {
+    throw bad(`more than ${MAX_RELEX_FROM} sources`);
+  }
+  if (from.includes(target)) {
+    throw bad(`'${target}' cannot be re-read as itself`);
+  }
+  for (const name of [target, ...from]) {
+    if (RELEX_RESERVED.has(name)) throw bad(`'${name}' cannot take part in a relex rule`);
+  }
+  return { target, from, mode, lineNumber };
 }
 
 // ---------------------------------------------------------------------------
@@ -857,11 +1042,14 @@ export function parseParserGrammar(source: string): ParserGrammar {
     }
   }
 
+  // --- F12: the relex: section is not EBNF; take it out first ---
+  const { rest, relex } = extractRelexSection(source);
+
   // --- Main parse ---
-  const tokens = tokenizeGrammar(source);
+  const tokens = tokenizeGrammar(rest);
   const parser = new Parser(tokens);
   const rules = parser.parse();
-  return { rules, version };
+  return relex === null ? { rules, version } : { rules, version, relex };
 }
 
 // ---------------------------------------------------------------------------
@@ -941,6 +1129,19 @@ export function validateParserGrammar(
     for (const ref of [...referencedTokens].sort()) {
       if (!tokenNamesSet.has(ref) && !syntheticTokens.has(ref)) {
         issues.push(`Undefined token reference: '${ref}'`);
+      }
+    }
+  }
+
+  // --- F12 relex rules: every terminal must be a token ---
+  if (tokenNamesSet != null) {
+    for (const rule of grammar.relex ?? []) {
+      for (const name of [rule.target, ...rule.from]) {
+        if (!tokenNamesSet.has(name)) {
+          issues.push(
+            `Line ${rule.lineNumber}: Relex rule names undefined token '${name}'`
+          );
+        }
       }
     }
   }

@@ -168,14 +168,17 @@ run the same histories through every adapter and require identical
 
 ### 6.1 How the git adapter runs git (KILN18 R6-3)
 
-- **The library starts no process.** It builds a `Command` and hands it to a
-  `Runner` that the composer injects. The Runner must:
+- **The library starts no process.** It builds each `Command` and hands it
+  to a `Runner` that the composer injects. There are two, run in order: the
+  shallow check, then the diff (each `Command` names its `Step`). The
+  Runner must:
   - run that absolute program;
   - in that directory;
   - with exactly that environment, inheriting nothing;
   - and fail rather than return more than `MaxStdoutBytes`.
 
-  `MaxStdoutBytes` is `MaxInput + 1`. The adapter refuses output that fills
+  For the diff, `MaxStdoutBytes` is `MaxInput + 1`; for the shallow check
+  it is one byte more than `false\n`. The adapter refuses output that fills
   it, so a Runner that silently truncates instead of failing cannot yield a
   precise but incomplete answer.
 - **The environment** contains only:
@@ -196,6 +199,10 @@ run the same histories through every adapter and require identical
     the port falls back;
   - `GIT_NO_REPLACE_OBJECTS=1`, so that `refs/replace/*` cannot swap which
     trees are compared;
+  - `GIT_GRAFT_FILE=/dev/null`, so that `.git/info/grafts` cannot give a
+    commit new parents. A graft can make a commit on the branch look like
+    an ancestor of the base. The merge base then moves past it, and its
+    changes drop out of `FROM...TO` while git still exits 0;
   - `GIT_CEILING_DIRECTORIES` set to the parent of `RepoRoot`, so that git
     fails rather than climbing to an enclosing repository. Git ignores a
     ceiling that is not a true ancestor, so `RepoRoot` must already be
@@ -205,9 +212,44 @@ run the same histories through every adapter and require identical
     - has an empty, `.` or `..` segment;
     - contains `:` or `;` after the drive (both separate ceiling lists).
 - **The arguments:**
-  - global options: `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null`;
+  - global options: `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.commitGraph=false -c advice.graftFileDeprecated=false`.
+    - `core.commitGraph=false` ignores `.git/objects/info/commit-graph`
+      (and split graph chains). Git reads the parents of commits it reaches
+      by walking from that file, without checking its checksum. A forged
+      graph therefore moves the merge base exactly as a graft does.
+    - `advice.graftFileDeprecated=false` keeps the hint that
+      `GIT_GRAFT_FILE` would otherwise print off stderr.
+    - The environment is built from nothing, so an inherited
+      `GIT_TEST_COMMIT_GRAPH` cannot turn the graph back on;
   - diff options: `--no-ext-diff --no-textconv --no-color --no-renames --no-relative --ignore-submodules=none -O/dev/null --name-status -z`;
   - then `--end-of-options FROM...TO --`.
+- **The shallow check.** `.git/shallow` lists commits whose parents git
+  must pretend do not exist, and no setting or variable turns it off. A cut
+  can make a commit on the branch look unrelated to the base. Git then picks
+  an older merge base (or none), and committed changes drop out of
+  `FROM...TO` while git exits 0. An honest shallow CI clone can do this by
+  accident.
+  - Before the diff, the adapter runs the same global options and
+    environment with `rev-parse --is-shallow-repository`.
+  - Only the exact answer `false\n` lets the diff run.
+  - `true\n` is `ProblemShallowRepository`.
+  - Anything else is `ProblemMalformedOutput`, including an older git that
+    echoes the unknown option back.
+  - Git treats even an empty `.git/shallow` as shallow, and fails on a
+    malformed one.
+  - The check and the diff are two reads. Only something writing `.git`
+    between them could split them, and that writer is already outside
+    what these settings cover (below).
+  - A caller that wants a diff from a CI checkout must fetch full history
+    (for example `fetch-depth: 0`), or accept the fallback to building
+    everything.
+- **What these settings cover.** With the shallow check, they cover what
+  repository configuration and info files can do. A `.git` rewritten outright can still make an
+  answer say less: refs, packed-refs, loose objects, pack `.idx` files,
+  `multi-pack-index` and alternates. What holds even then is that git
+  starts no program and fetches nothing. A caller that must trust the
+  answer against such a repository needs the objects verified some other
+  way.
 - **Revisions** must start with a letter or digit, use only letters,
   digits and `. _ / ~ ^ -`, contain no `..`, and be at most 255 bytes.
   Reflog syntax (`@{…}`), paths (`a:b`) and globs are refused. Git resolves

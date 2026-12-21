@@ -1,0 +1,21 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+  premise finding(patient, medication, clarithromycin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"clarithromycin\"}" @139]
+  premise finding(patient, medication, simvastatin, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"simvastatin\"}" @286]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_interactions__review_flag(Rule, Drug):
+  abx_interactions__review_flag(r02_clarithro_simvastatin, clarithromycin)  <= inference [source "abx_interactions:model_draft" trust inferred quote "{\"id\":\"r02_clarithro_simvastatin\",\"group\":\"interactions\",\"title\":\"Clarithromycin and simvastatin\",\"drug\":\"clarithromycin\",\"risks\":[{\"predicate\":\"medication\",\"value\":\"simvastatin\",\"times\":[\"current\"]}],\"claim\":\"Proposed clarithromycin in an adult currently receiving simvastatin warrants interaction review for increased statin exposure and serious muscle toxicity.\",\"review_focus\":\"Check the current product-label contraindication and appropriate temporary interruption or alternative-antibiotic workflow.\",\"exceptions\":\"The asset does not choose an alternative, stop a statin, or infer the same restriction for every statin or macrolide.\",\"source_status\":\"model_draft_unverified\"}" @723]
+    premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+    premise finding(patient, medication, clarithromycin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"clarithromycin\"}" @139]
+    premise finding(patient, medication, simvastatin, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"simvastatin\"}" @286]
+Argument for abx_interactions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

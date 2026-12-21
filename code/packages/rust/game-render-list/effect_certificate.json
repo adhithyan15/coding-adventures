@@ -1,0 +1,247 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/game-render-list",
+  "source_digest": "736d315c7af5f1a8f9e064919050ac73f2412aa2bd6fa32c55a67295a90d3bf4",
+  "manifest_digest": "3769e9fde79543c7ab9b80323def0a9c875c72a93223fbe18116d19ac56f492f",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_max_commands",
+      "signature": "pub const fn validate_max_commands(max_commands: usize) -> Result<bool, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "validate_max_clip_depth",
+      "signature": "pub const fn validate_max_clip_depth(max_clip_depth: usize) -> Result<bool, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "validate_viewport_dim",
+      "signature": "pub const fn validate_viewport_dim(dim: u16) -> Result<bool, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "validate_wire_version",
+      "signature": "pub const fn validate_wire_version(version: u16) -> Result<bool, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "validate_command_tag",
+      "signature": "pub const fn validate_command_tag(tag: u8) -> Result<bool, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "validate_wire_len",
+      "signature": "pub const fn validate_wire_len(wire_len: usize) -> Result<bool, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(x: i32, y: i32, width: u16, height: u16) -> Self",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "right_i64",
+      "signature": "pub const fn right_i64(self) -> i64",
+      "effects": []
+    },
+    {
+      "name": "bottom_i64",
+      "signature": "pub const fn bottom_i64(self) -> i64",
+      "effects": []
+    },
+    {
+      "name": "checked_right",
+      "signature": "pub const fn checked_right(self) -> Result<i32, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "checked_bottom",
+      "signature": "pub const fn checked_bottom(self) -> Result<i32, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "intersect",
+      "signature": "pub const fn intersect(self, other: Self) -> Option<Self>",
+      "effects": []
+    },
+    {
+      "name": "clip_to_viewport",
+      "signature": "pub const fn clip_to_viewport( self, viewport_w: u16, viewport_h: u16, ) -> Result<Option<Self>, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "wire_tag",
+      "signature": "pub const fn wire_tag(&self) -> u8",
+      "effects": []
+    },
+    {
+      "name": "checked_bounds",
+      "signature": "pub const fn checked_bounds(&self) -> Result<Option<IntRect>, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "line_abs_span",
+      "signature": "pub const fn line_abs_span(&self) -> Option<(u32, u32)>",
+      "effects": []
+    },
+    {
+      "name": "checked_next_order",
+      "signature": "pub const fn checked_next_order(current_order: u32) -> Result<u32, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(max_commands: usize, max_clip_depth: usize) -> Result<Self, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "max_commands",
+      "signature": "pub const fn max_commands(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "max_clip_depth",
+      "signature": "pub const fn max_clip_depth(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "frame_id",
+      "signature": "pub const fn frame_id(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "viewport",
+      "signature": "pub const fn viewport(&self) -> (u16, u16)",
+      "effects": []
+    },
+    {
+      "name": "is_finalized",
+      "signature": "pub const fn is_finalized(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "open_clip_depth",
+      "signature": "pub const fn open_clip_depth(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "begin_frame",
+      "signature": "pub fn begin_frame( &mut self, frame_id: u64, viewport_w: u16, viewport_h: u16, ) -> Result<(), RenderError>",
+      "effects": []
+    },
+    {
+      "name": "submit",
+      "signature": "pub fn submit( &mut self, layer: i16, y_sort: i32, command: DrawCommand, ) -> Result<SortKey, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "submit_clear",
+      "signature": "pub fn submit_clear( &mut self, layer: i16, y_sort: i32, color_rgba: u32, ) -> Result<SortKey, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "push_clip",
+      "signature": "pub fn push_clip( &mut self, layer: i16, y_sort: i32, rect: IntRect, ) -> Result<SortKey, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "pop_clip",
+      "signature": "pub fn pop_clip(&mut self, layer: i16, y_sort: i32) -> Result<SortKey, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "fill_rect",
+      "signature": "pub fn fill_rect( &mut self, layer: i16, y_sort: i32, rect: IntRect, color_rgba: u32, ) -> Result<SortKey, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "line",
+      "signature": "pub fn line( &mut self, layer: i16, y_sort: i32, x0: i32, y0: i32, x1: i32, y1: i32, color_rgba: u32, ) -> Result<SortKey, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "finalize",
+      "signature": "pub fn finalize(&mut self) -> Result<FinalizedFrame<'_>, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "finalized_frame",
+      "signature": "pub fn finalized_frame(&self) -> Result<FinalizedFrame<'_>, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "frame_id",
+      "signature": "pub const fn frame_id(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "viewport_w",
+      "signature": "pub const fn viewport_w(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "viewport_h",
+      "signature": "pub const fn viewport_h(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "max_clip_depth_seen",
+      "signature": "pub const fn max_clip_depth_seen(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "digest",
+      "signature": "pub const fn digest(&self) -> [u8; 32]",
+      "effects": []
+    },
+    {
+      "name": "items",
+      "signature": "pub const fn items(&self) -> &'a [DrawItem]",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub const fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "wire_len",
+      "signature": "pub fn wire_len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "encode",
+      "signature": "pub fn encode(frame: &FinalizedFrame<'_>, out: &mut [u8]) -> Result<usize, RenderError>",
+      "effects": []
+    },
+    {
+      "name": "decode",
+      "signature": "pub fn decode<'a>(wire: &[u8], dst: &'a mut RenderList) -> Result<FinalizedFrame<'a>, RenderError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

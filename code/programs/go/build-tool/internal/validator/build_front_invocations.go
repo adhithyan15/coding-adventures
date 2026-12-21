@@ -26,13 +26,13 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/pkgmeta"
 )
 
@@ -55,7 +55,7 @@ func ValidateBuildFrontInvocations(repoRoot string, packages []discovery.Package
 		findings = append(findings, fmt.Sprintf("%s/%s:%d: %s", item.Package, item.Front, item.Line, item.Text))
 	}
 
-	cmd := exec.Command("git", "-C", repoRoot, "ls-files", "-z", "--", "code")
+	cmd := gitexec.Command(repoRoot, "ls-files", "-z", "--", "code")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()

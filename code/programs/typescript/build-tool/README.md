@@ -57,6 +57,7 @@ This is one of several build tool implementations in the monorepo (Python, Ruby,
 | `discovery.ts`                  | Walks directory tree, finds BUILD files, infers language                              |
 | `resolver.ts`                   | Parses dependency metadata, builds directed graph (Kahn's algorithm)                  |
 | `gitdiff.ts`                    | Git-based change detection (`git diff --no-renames --name-only -z`)                   |
+| `gitexec.ts`                    | The only way the tool starts git: hardened arguments, environment and tree-only diffs |
 | `graph-diff.ts`                 | Pure bounded neutral graph and diff-selection operations                              |
 | `glob-match.ts`                 | Compiled Unicode-scalar portable globs with bounded dynamic programming               |
 | `hasher.ts`                     | SHA256 hashing of source files for cache-based change detection                       |

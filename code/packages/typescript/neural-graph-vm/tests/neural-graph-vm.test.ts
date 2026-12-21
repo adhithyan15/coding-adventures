@@ -8,7 +8,7 @@ import {
   createXorNetwork,
   type NeuralGraph,
 } from "@coding-adventures/neural-network";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import {
   NeuralGraphCompileError,
@@ -27,6 +27,33 @@ import {
 } from "../src/index.js";
 
 const FLOAT_BYTES = Float32Array.BYTES_PER_ELEMENT;
+
+/** Asserts every key of `expected` is present in `actual` with a deeply equal value. */
+function expectContainsEntries(
+  actual: Record<string, unknown>,
+  expected: Record<string, unknown>,
+): void {
+  for (const [key, value] of Object.entries(expected)) {
+    expect(key in actual).toBe(true);
+    expect(actual[key]).toEqual(value);
+  }
+}
+
+/** Asserts a promise rejects with an error whose message contains `message`. */
+async function expectRejectsWith(promise: Promise<unknown>, message: string): Promise<void> {
+  let rejection: unknown;
+  let rejected = false;
+  try {
+    await promise;
+  } catch (error) {
+    rejected = true;
+    rejection = error;
+  }
+  expect(rejected).toBe(true);
+  expect(() => {
+    throw rejection;
+  }).toThrow(message);
+}
 
 class FakeGpuBuffer {
   readonly bytes: Uint8Array;
@@ -509,7 +536,7 @@ describe("neural graph vm", () => {
     );
 
     expect(result.outputs).toEqual({ prediction: [6, 13] });
-    expect(result.values).toMatchObject({
+    expectContainsEntries(result.values, {
       v0: [1, 1],
       v1: [4, 8],
       v2: [8, 16],
@@ -522,7 +549,7 @@ describe("neural graph vm", () => {
     const gpu = new FakeGpu();
     gpu.device.failPipelineCreation = true;
 
-    await expect(WebGpuMatrixBackend.create(gpu)).rejects.toThrow("pipeline creation failed");
+    await expectRejectsWith(WebGpuMatrixBackend.create(gpu), "pipeline creation failed");
     expect(gpu.device.destroyed).toBe(true);
   });
 

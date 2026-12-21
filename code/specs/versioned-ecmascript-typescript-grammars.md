@@ -655,8 +655,7 @@ for_of_statement = "for" LPAREN ( "var" | "let" | "const" ) binding_element "of"
 
 ```
 template_literal = TEMPLATE_NO_SUB
-                 | TEMPLATE_HEAD { template_span } TEMPLATE_TAIL ;
-template_span = expression TEMPLATE_MIDDLE ;
+                 | TEMPLATE_HEAD { expression TEMPLATE_MIDDLE } expression TEMPLATE_TAIL ;
 tagged_template = member_expression template_literal ;
 ```
 

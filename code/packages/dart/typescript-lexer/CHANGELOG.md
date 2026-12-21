@@ -5,6 +5,17 @@ All notable changes to `coding_adventures_typescript_lexer` will be documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Regenerated `_grammar_ts5_8.dart` from the shared `ts5.8.tokens`, which
+  now declares F10 lexer modes (F12 T3a, #21879), and updated the
+  conformance hash pin. The compiled grammar carries `startMode` and the
+  transitions, but this package's tokenizer calls `grammarTokenize()`,
+  which does not apply them, so tokens are unchanged until it moves to
+  `GrammarLexer` (ports track).
+
 ## [0.1.0] - 2026-11-21
 
 ### Added

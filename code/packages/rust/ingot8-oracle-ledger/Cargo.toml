@@ -1,0 +1,24 @@
+[package]
+name = "ingot8-oracle-ledger"
+version = "0.1.0"
+edition = "2021"
+description = "Ingot-8 slice I8-01: the oracle ledger. Test-only crate whose OBSERVED: tests pin findings F4 and F7 to F13 of ING07 section 3.4 on both 8008 oracles (intel8008-simulator and intel8008-gatelevel) side by side."
+license = "MIT"
+readme = "README.md"
+
+# Nothing here is a runtime dependency of anything else: the library holds only the harness the
+# tests share.  Every dependency is in this repository.
+#
+#   coding-adventures-intel8008-simulator   oracle 1, the behavioural simulator (and the shared
+#                                           Trace / Flags / Intel8008State / Intel8008Error types)
+#   coding-adventures-intel8008-gatelevel   oracle 2, the gate-level simulator
+#
+# The two below are only the *encoders* whose bytes F4 and F7 pin (they are tool code, not
+# oracles); they are dev-dependencies so no consumer of the harness inherits them.
+[dependencies]
+coding-adventures-intel8008-simulator = { path = "../intel8008-simulator" }
+coding-adventures-intel8008-gatelevel = { path = "../intel8008-gatelevel" }
+
+[dev-dependencies]
+intel-8008-assembler = { path = "../intel-8008-assembler" }
+intel8008-encoder = { path = "../intel8008-encoder" }

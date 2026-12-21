@@ -6,7 +6,7 @@ import {
   type StoredAuthoringState,
 } from "@coding-adventures/forme-authoring-core";
 import type { Pipeline, RunResult, WatchOptions, WatchSession } from "@coding-adventures/forme-orchestrator";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, expectCallOrder, fn, it } from "@coding-adventures/test-bootstrap";
 import {
   createAuthoringPreview,
   type AuthoringPreviewAttempt,
@@ -16,6 +16,7 @@ import {
   type CreateAuthoringPreviewOptions,
   type PreparedAuthoringPreview,
 } from "../src/index.js";
+import { ManualScheduler } from "./manual-scheduler.js";
 
 const encoder = new TextEncoder();
 
@@ -72,7 +73,7 @@ function result(
 }
 
 class ControlledWatch implements WatchSession {
-  readonly stop = vi.fn(async () => {
+  readonly stop = fn(async () => {
     this.settle(result("cancelled", "cancelled"));
   });
   private settled = false;
@@ -116,7 +117,7 @@ function harness(debounceMs = 0) {
   const watches: ControlledWatch[] = [];
   const watchCalls: Array<{ readonly pipeline: Pipeline; readonly options: WatchOptions }> = [];
   const inputs: AuthoringPreviewInput[] = [];
-  const releases: Array<ReturnType<typeof vi.fn>> = [];
+  const releases: Array<ReturnType<typeof fn>> = [];
   const successes: Array<{ readonly revision: string; readonly buildId: string; readonly files: ReadonlyMap<string, Uint8Array> }> = [];
   const failures: Array<{ readonly revision: string; readonly diagnostics: readonly unknown[] }> = [];
   const publisher: AuthoringPreviewPublisher = {
@@ -124,6 +125,7 @@ function harness(debounceMs = 0) {
     publishFailure(failure, commit) { commit(() => { failures.push(failure); }); },
   };
   const coordinator = createAuthoringPreview({
+    scheduler,
     debounceMs,
     orchestrator: {
       watch(pipeline, options) {
@@ -137,7 +139,7 @@ function harness(debounceMs = 0) {
       async prepare(input, signal): Promise<PreparedAuthoringPreview> {
         expect(signal).toBeInstanceOf(AbortSignal);
         inputs.push(input);
-        const release = vi.fn(async () => {});
+        const release = fn(async () => {});
         releases.push(release);
         return { pipeline: { revision: input.revision } as unknown as Pipeline, release };
       },
@@ -147,18 +149,30 @@ function harness(debounceMs = 0) {
   return { coordinator, watches, watchCalls, inputs, releases, successes, failures, publisher };
 }
 
-async function flushDebounce(): Promise<void> {
-  await vi.runOnlyPendingTimersAsync();
-  await Promise.resolve();
-}
+/**
+ * One virtual clock per test.  It is handed to every coordinator through the
+ * `scheduler` option; no global timer is patched, so a test that forgets to
+ * pass it fails loudly instead of silently using real time.
+ */
+let scheduler = new ManualScheduler();
 
-afterEach(() => {
-  vi.useRealTimers();
+beforeEach(() => {
+  scheduler = new ManualScheduler();
 });
+
+/**
+ * Fire every debounce timer that is pending, then let the pump's promise
+ * chain run.  The pump hops through several awaits (prepare, watch, results),
+ * so we yield a fixed number of microtask turns.  This is pure promise
+ * scheduling: no host timer is involved and the outcome is deterministic.
+ */
+async function flushDebounce(): Promise<void> {
+  scheduler.runPending();
+  for (let turn = 0; turn < 32; turn += 1) await Promise.resolve();
+}
 
 describe("pipeline-backed authoring preview", () => {
   it("publishes a real FM07 artifact snapshot with the exact persisted revision", async () => {
-    vi.useFakeTimers();
     const h = harness();
     const pending = h.coordinator.request(session("rev-1", "First"));
     await flushDebounce();
@@ -197,7 +211,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("accepts the real authoring-core Session prototype accessors", async () => {
-    vi.useFakeTimers();
     const realSession = await openAuthoringSession({
       storage: new MemoryStorage(),
       initialProject: createAuthoringProject({
@@ -214,7 +227,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("coalesces a burst before preparation and resolves displaced requests as superseded", async () => {
-    vi.useFakeTimers();
     const h = harness(25);
     const first = h.coordinator.request(session("rev-1"));
     const second = h.coordinator.request(session("rev-2"));
@@ -228,7 +240,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("cancels and releases an active revision before building the latest request", async () => {
-    vi.useFakeTimers();
     const h = harness();
     const first = h.coordinator.request(session("rev-1"));
     await flushDebounce();
@@ -238,6 +249,8 @@ describe("pipeline-backed authoring preview", () => {
     await expect(first).resolves.toMatchObject({ outcome: "superseded", revision: "rev-1" });
     expect(h.watches[0]!.stop).toHaveBeenCalledTimes(1);
     expect(h.releases[0]).toHaveBeenCalledTimes(1);
+    // Composition check: the old build is stopped before its materialization is released.
+    expectCallOrder(h.watches[0]!.stop, h.releases[0]!);
     expect(h.inputs.map(input => input.revision)).toEqual(["rev-1", "rev-2"]);
     h.watches[1]!.settle(result("success", "build-2"));
     await expect(second).resolves.toMatchObject({ outcome: "ready", revision: "rev-2" });
@@ -245,11 +258,11 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("does not wait for a stopped watch stream to settle before building the latest revision", async () => {
-    vi.useFakeTimers();
-    const stop = vi.fn(async () => {});
-    const release = vi.fn(async () => {});
+    const stop = fn(async () => {});
+    const release = fn(async () => {});
     let watchCalls = 0;
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -292,11 +305,11 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("keeps reentrant abort-listener requests newer than the request that triggered cancellation", async () => {
-    vi.useFakeTimers();
     let coordinator!: AuthoringPreviewCoordinator;
     let reentrant!: Promise<AuthoringPreviewAttempt>;
     let watchCalls = 0;
     coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -337,11 +350,11 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("observes cancellation triggered reentrantly by the first result iterator", async () => {
-    vi.useFakeTimers();
     let coordinator!: AuthoringPreviewCoordinator;
     let second!: Promise<AuthoringPreviewAttempt>;
     let watchCalls = 0;
     const coordinatorOptions: CreateAuthoringPreviewOptions = {
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -378,9 +391,9 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("poisons later builds when a superseded materialization cannot retire", async () => {
-    vi.useFakeTimers();
     let prepareCalls = 0;
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -429,13 +442,13 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("prevents an async publisher from committing after a newer revision is requested", async () => {
-    vi.useFakeTimers();
     const committed: string[] = [];
     let staleCommit!: (mutation: () => void) => boolean;
     let markPublishStarted!: () => void;
     const publishStarted = new Promise<void>(resolve => { markPublishStarted = resolve; });
     const watches: ControlledWatch[] = [];
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -473,12 +486,12 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("records a guarded commit before a hanging publisher is superseded", async () => {
-    vi.useFakeTimers();
     const committed: string[] = [];
     let markCommitted!: () => void;
     const committedOld = new Promise<void>(resolve => { markCommitted = resolve; });
     const watches: ControlledWatch[] = [];
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -527,11 +540,11 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("preserves a reentrant newer build while recording the snapshot that became visible", async () => {
-    vi.useFakeTimers();
     const watches: ControlledWatch[] = [];
     let second!: Promise<AuthoringPreviewAttempt>;
     let coordinator!: AuthoringPreviewCoordinator;
     coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -570,7 +583,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("retains last-good output and binds bounded diagnostics to the failed revision", async () => {
-    vi.useFakeTimers();
     const h = harness();
     const good = h.coordinator.request(session("rev-good"));
     await flushDebounce();
@@ -611,7 +623,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("refuses malformed artifacts without replacing last-good output", async () => {
-    vi.useFakeTimers();
     const h = harness();
     const good = h.coordinator.request(session("rev-good"));
     await flushDebounce();
@@ -649,7 +660,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("copies artifact bytes, exposes a non-mutating view, and enforces byte limits", async () => {
-    vi.useFakeTimers();
     const h = harness();
     const producerBytes = encoder.encode("stable");
     const pending = h.coordinator.request(session("rev-copy"));
@@ -699,7 +709,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("rejects non-portable paths, folded and prefix collisions, and proxied output tables", async () => {
-    vi.useFakeTimers();
     const h = harness();
     const byte = encoder.encode("x");
     const proxiedBytes = new Proxy(byte, {});
@@ -730,7 +739,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("fails closed on hostile diagnostics and never exposes thrown adapter text", async () => {
-    vi.useFakeTimers();
     const h = harness();
     const hostileErrors: RunResult["errors"] = [];
     Object.defineProperty(hostileErrors, "0", { enumerable: true, get() { throw new Error("adapter secret"); } });
@@ -747,8 +755,8 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("redacts preparation and publisher failures and releases each materialization once", async () => {
-    vi.useFakeTimers();
     const prepareFailure = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: { watch() { throw new Error("watch must not run"); } },
       materializer: { async prepare() { throw new Error("filesystem secret"); } },
@@ -766,6 +774,7 @@ describe("pipeline-backed authoring preview", () => {
 
     const h = harness();
     const publishingCoordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch(pipeline, options) {
@@ -778,7 +787,7 @@ describe("pipeline-backed authoring preview", () => {
       materializer: {
         async prepare(input) {
           h.inputs.push(input);
-          const release = vi.fn(async () => {});
+          const release = fn(async () => {});
           h.releases.push(release);
           return { pipeline: {} as Pipeline, release };
         },
@@ -799,7 +808,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("reports cancellation without publishing a failure", async () => {
-    vi.useFakeTimers();
     const h = harness();
     const pending = h.coordinator.request(session("rev-cancelled"));
     await flushDebounce();
@@ -815,7 +823,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("disposes idempotently, releases active work, and rejects later requests", async () => {
-    vi.useFakeTimers();
     const h = harness();
     const pending = h.coordinator.request(session("rev-active"));
     await flushDebounce();
@@ -831,8 +838,8 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("reports failed final retirement in disposed state without waiting for the watch stream", async () => {
-    vi.useFakeTimers();
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -875,7 +882,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("rejects over-limit, empty, and malformed exact identities instead of truncating them", async () => {
-    vi.useFakeTimers();
     const h = harness();
     await expect(h.coordinator.request(session("r".repeat(1_025), "Valid title"))).rejects.toThrow(
       "could not be inspected safely",
@@ -896,8 +902,72 @@ describe("pipeline-backed authoring preview", () => {
     }
   });
 
+  it("debounces through the injected scheduler: one live timer, restarted by each request", async () => {
+    // Spies wrap the fake scheduler's own methods; nothing global is patched.
+    const setTimer = fn(scheduler.setTimeout.bind(scheduler));
+    const clearTimer = fn(scheduler.clearTimeout.bind(scheduler));
+    const observed = { setTimeout: setTimer, clearTimeout: clearTimer };
+    const inputs: string[] = [];
+    const coordinator = createAuthoringPreview({
+      scheduler: observed,
+      debounceMs: 25,
+      orchestrator: { watch() { return immediateWatch({ done: false, value: result("success", "b") }); } },
+      materializer: {
+        async prepare(input) { inputs.push(input.revision); return { pipeline: {} as Pipeline, async release() {} }; },
+      },
+      publisher: {
+        publish(_snapshot, commit) { commit(() => {}); },
+        publishFailure(_failure, commit) { commit(() => {}); },
+      },
+    });
+    const first = coordinator.request(session("rev-1"));
+    const second = coordinator.request(session("rev-2"));
+    expect(setTimer).toHaveBeenCalledTimes(2);
+    expect(setTimer).toHaveBeenCalledWith(expect.any(Function), 25);
+    expect(clearTimer).toHaveBeenCalledTimes(1);
+    // The restart clears the first timer before arming the second.
+    expectCallOrder(setTimer, clearTimer);
+    expect(scheduler.pending()).toBe(1);
+
+    scheduler.advance(24);
+    await Promise.resolve();
+    expect(inputs).toEqual([]);
+    scheduler.advance(1);
+    for (let turn = 0; turn < 32; turn += 1) await Promise.resolve();
+    expect(inputs).toEqual(["rev-2"]);
+    expect(scheduler.pending()).toBe(0);
+    await expect(first).resolves.toMatchObject({ outcome: "superseded" });
+    await expect(second).resolves.toMatchObject({ outcome: "ready", revision: "rev-2" });
+    await coordinator.dispose();
+  });
+
+  it("clears the pending debounce timer on dispose so nothing fires afterwards", async () => {
+    const h = harness(100);
+    const pending = h.coordinator.request(session("rev-disposed"));
+    expect(scheduler.pending()).toBe(1);
+    await h.coordinator.dispose();
+    expect(scheduler.pending()).toBe(0);
+    scheduler.advance(1_000);
+    expect(h.inputs).toEqual([]);
+    await expect(pending).resolves.toMatchObject({ outcome: "cancelled" });
+  });
+
+  it("requires an explicit scheduler instead of defaulting to host timers", () => {
+    const valid = {
+      orchestrator: { watch() { return immediateWatch({ done: true, value: undefined }); } },
+      materializer: { async prepare() { return { pipeline: {} as Pipeline, async release() {} }; } },
+      publisher: {
+        publish(_snapshot: unknown, commit: (apply: () => void) => boolean) { commit(() => {}); },
+        publishFailure(_failure: unknown, commit: (apply: () => void) => boolean) { commit(() => {}); },
+      },
+    };
+    expect(() => createAuthoringPreview(valid as never)).toThrow("options could not be inspected safely");
+    expect(() => createAuthoringPreview({ ...valid, scheduler: {} as never })).toThrow("adapter methods");
+  });
+
   it("validates construction and captures only data methods", async () => {
     const valid = {
+      scheduler,
       orchestrator: { watch() { return immediateWatch({ done: true, value: undefined }); } },
       materializer: { async prepare() { return { pipeline: {} as Pipeline, async release() {} }; } },
       publisher: {
@@ -919,10 +989,9 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("invokes captured cleanup functions through intrinsics instead of shadowed call helpers", async () => {
-    vi.useFakeTimers();
-    const release = vi.fn(async () => {});
-    const stop = vi.fn(async () => {});
-    const results = vi.fn(() => ({
+    const release = fn(async () => {});
+    const stop = fn(async () => {});
+    const results = fn(() => ({
       [Symbol.asyncIterator]: () => ({
         next: async () => ({ done: false, value: result("success", "build-intrinsic") }),
       }),
@@ -931,6 +1000,7 @@ describe("pipeline-backed authoring preview", () => {
     Object.defineProperty(stop, "bind", { value: () => () => Promise.resolve() });
     Object.defineProperty(results, "bind", { value: () => () => undefined });
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -969,6 +1039,7 @@ describe("pipeline-backed authoring preview", () => {
       getOwnPropertyDescriptor() { throw new Error("adapter secret"); },
     });
     expect(() => createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: hostileAdapter as never,
       materializer: { async prepare() { throw new Error("unused"); } },
@@ -987,7 +1058,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("cancels a request that is still waiting in the debounce window", async () => {
-    vi.useFakeTimers();
     const h = harness(100);
     const pending = h.coordinator.request(session("rev-pending"));
     await h.coordinator.dispose();
@@ -996,7 +1066,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("rejects malformed materializer results before starting watch", async () => {
-    vi.useFakeTimers();
     const malformed: unknown[] = [
       null,
       {},
@@ -1010,6 +1079,7 @@ describe("pipeline-backed authoring preview", () => {
     for (const prepared of malformed) {
       let watched = false;
       const coordinator = createAuthoringPreview({
+        scheduler,
         debounceMs: 0,
         orchestrator: { watch() { watched = true; return immediateWatch({ done: true, value: undefined }); } },
         materializer: { async prepare() { return prepared as PreparedAuthoringPreview; } },
@@ -1029,11 +1099,11 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("releases preparation that resolves after its request was superseded", async () => {
-    vi.useFakeTimers();
     let resolvePrepare!: (value: PreparedAuthoringPreview) => void;
     let prepareCalls = 0;
-    const release = vi.fn(async () => {});
+    const release = fn(async () => {});
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: { watch() { return immediateWatch({ done: true, value: undefined }); } },
       materializer: {
@@ -1060,10 +1130,10 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("ignores malformed preparation that resolves after supersession", async () => {
-    vi.useFakeTimers();
     let resolvePrepare!: (value: PreparedAuthoringPreview) => void;
     let prepareCalls = 0;
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: { watch() { return immediateWatch({ done: true, value: undefined }); } },
       materializer: {
@@ -1089,7 +1159,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("maps watch startup, stream, empty-stream, and malformed-result failures", async () => {
-    vi.useFakeTimers();
     const cases: Array<{ readonly expected: string; readonly watch: () => WatchSession }> = [
       { expected: "started", watch: () => { throw new Error("start secret"); } },
       { expected: "started", watch: () => ({ results() {}, rebuild() {}, get stop() { throw new Error("stop getter secret"); } }) as never },
@@ -1110,6 +1179,7 @@ describe("pipeline-backed authoring preview", () => {
     for (const [index, item] of cases.entries()) {
       const failures: Array<{ readonly diagnostics: readonly { readonly message: string }[] }> = [];
       const coordinator = createAuthoringPreview({
+        scheduler,
         debounceMs: 0,
         orchestrator: { watch: item.watch },
         materializer: { async prepare() { return { pipeline: {} as Pipeline, async release() {} }; } },
@@ -1128,12 +1198,12 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("settles and releases when iterator descriptors are hostile and stop throws synchronously", async () => {
-    vi.useFakeTimers();
-    const release = vi.fn(async () => {});
+    const release = fn(async () => {});
     const failures: string[] = [];
     const hostileResult = {};
     Object.defineProperty(hostileResult, "done", { enumerable: true, get() { throw new Error("iterator secret"); } });
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -1164,10 +1234,10 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("never opens a failure-publisher guard after retirement poisons the coordinator", async () => {
-    vi.useFakeTimers();
     let publishFailureCalls = 0;
     let lateCommit: ((mutation: () => void) => boolean) | undefined;
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -1215,10 +1285,10 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("keeps a poisoned reentrant abort-listener request as the reported active revision", async () => {
-    vi.useFakeTimers();
     let coordinator!: AuthoringPreviewCoordinator;
     let reentrant!: Promise<AuthoringPreviewAttempt>;
     coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch() {
@@ -1267,8 +1337,8 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("fails closed when cleanup or failure publication does not complete safely", async () => {
-    vi.useFakeTimers();
     const releaseCoordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: { watch() { return immediateWatch({ done: false, value: result("success", "build") }); } },
       materializer: {
@@ -1287,6 +1357,7 @@ describe("pipeline-backed authoring preview", () => {
     });
 
     const failurePublisher = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: { watch() { return immediateWatch({ done: false, value: result("failed", "build", { errors: [] }) }); } },
       materializer: { async prepare() { return { pipeline: {} as Pipeline, async release() {} }; } },
@@ -1304,7 +1375,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("requires one synchronous guarded publisher commit and reports post-commit failure as indeterminate", async () => {
-    vi.useFakeTimers();
     const cases: Array<{ readonly code: string; readonly publish: AuthoringPreviewPublisher["publish"] }> = [
       { code: "E_PREVIEW_PUBLISH", publish() {} },
       {
@@ -1322,6 +1392,7 @@ describe("pipeline-backed authoring preview", () => {
     for (const [index, item] of cases.entries()) {
       const watch = new ControlledWatch();
       const coordinator = createAuthoringPreview({
+        scheduler,
         debounceMs: 0,
         orchestrator: { watch() { return watch; } },
         materializer: { async prepare() { return { pipeline: {} as Pipeline, async release() {} }; } },
@@ -1349,7 +1420,6 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("normalizes empty, malformed, and unsafe diagnostic fields", async () => {
-    vi.useFakeTimers();
     const attempts = [
       result("failed", "bad\u202eid", { errors: [] }),
       { ...result("failed", "build"), errors: null as never },
@@ -1364,6 +1434,7 @@ describe("pipeline-backed authoring preview", () => {
     ];
     for (const [index, runResult] of attempts.entries()) {
       const coordinator = createAuthoringPreview({
+        scheduler,
         debounceMs: 0,
         orchestrator: { watch() { return immediateWatch({ done: false, value: runResult }); } },
         materializer: { async prepare() { return { pipeline: {} as Pipeline, async release() {} }; } },
@@ -1387,13 +1458,13 @@ describe("pipeline-backed authoring preview", () => {
   });
 
   it("closes the idle change stream used by the real watch boundary", async () => {
-    vi.useFakeTimers();
     let changes: WatchOptions["changes"] | null = null;
     let iterator: AsyncIterator<unknown> | null = null;
     let pendingChange: Promise<IteratorResult<unknown>> | null = null;
-    const stop = vi.fn(async () => {});
-    const release = vi.fn(async () => {});
+    const stop = fn(async () => {});
+    const release = fn(async () => {});
     const coordinator = createAuthoringPreview({
+      scheduler,
       debounceMs: 0,
       orchestrator: {
         watch(_pipeline, options) {

@@ -9,7 +9,7 @@ use ir_to_jvm_class_file::{
     JvmClassArtifact,
 };
 use jvm_class_file::{parse_class_file, JvmClassFile};
-use nib_ir_compiler::{compile_nib, release_config, BuildConfig};
+use nib_ir_compiler::{release_config, try_compile_nib, BuildConfig};
 use nib_type_checker::{check, TypedAst};
 use parser::grammar_parser::GrammarASTNode;
 
@@ -89,7 +89,8 @@ impl NibJvmCompiler {
         }
 
         let config = self.build_config.unwrap_or_else(release_config);
-        let ir_result = compile_nib(type_result.typed_ast.clone(), config);
+        let ir_result = try_compile_nib(type_result.typed_ast.clone(), config)
+            .map_err(|e| PackageError::new("ir-compile", e.to_string()))?;
         let raw_ir = ir_result.program;
         let optimized_ir = if self.optimize_ir {
             optimize_program(&raw_ir)

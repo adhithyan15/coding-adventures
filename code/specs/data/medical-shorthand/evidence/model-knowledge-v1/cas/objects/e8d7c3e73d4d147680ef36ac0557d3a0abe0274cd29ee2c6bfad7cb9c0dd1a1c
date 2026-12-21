@@ -1,0 +1,3 @@
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"demographic","subject":"patient","time":"current","value":"adult"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"medication","subject":"patient","time":"planned","value":"doxycycline"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"condition","subject":"patient","time":"current","value":"pregnancy"}

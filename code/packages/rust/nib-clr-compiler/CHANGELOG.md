@@ -1,5 +1,9 @@
 # Changelog — nib-clr-compiler
 
+## Unreleased
+
+- NIB00 N17 (#21520): the IR stage uses `try_compile_nib`, so `hi` (needs a shift) is a `PackageError` at stage `ir-compile`.  Before the built-ins were inlined in `nib-ir-compiler`, `lo(x)` produced a CIL method `_fn_lo` with an empty body and `Ok`; `tests/n17_builtins.rs` pins that no such method exists, that every method has a body, that `lo` masks with `AND`, and the `hi` refusal.
+
 ## [0.1.1] - 2026-06-10
 
 - Test-only: updated a `clr-simulator` assertion to the new `Value::Int(n)` stack

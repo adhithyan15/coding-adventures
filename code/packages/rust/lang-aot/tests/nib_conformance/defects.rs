@@ -49,8 +49,6 @@ const RULES: &[Rule] = &[
     Rule { issue: 21475, backends: &["llvm", "jvm", "clr", "beam"], classes: &[CompileError, Crash], features: &["else-branch"], detail: None },
     // #21476: a void function called as a statement is invalid code.
     Rule { issue: 21476, backends: &["llvm", "wasm", "clr"], classes: &[CompileError, Crash], features: &["void-call"], detail: None },
-    // #21477: the LLVM backend has no shifts.
-    Rule { issue: 21477, backends: &["llvm"], classes: &[CompileError], features: &["shift"], detail: None },
     // #21478: bool-typed values fail on LLVM and WASM.
     Rule { issue: 21478, backends: &["llvm", "wasm"], classes: &[CompileError, Crash], features: &["bool-value"], detail: None },
     // #21479: `true`/`false` and a comparison stored in a bool are refused by the frontend.
@@ -147,8 +145,9 @@ pub fn attribute_refusal(row_id: &str, expected_id: &str, class: &Class, src: &s
             "E17" | "E18" | "E25" => "#21486",
             // Syntax rows the frontend accepts: break/continue, reserved names, bidi/zero-width comments.
             "E26" => "#21508",
-            // NIB00 0.3.0 N17 (14b): the production frontend does not refuse mixed precedence (S22).
-            "E28" => "#21520",
+            // E28 (NIB00 0.3.0 N17, 14b) is enforced since #21520: a row of it
+            // that stops being refused is a regression with no known issue,
+            // so it falls through to `NEW`.
             _ => "NEW",
         }
     };

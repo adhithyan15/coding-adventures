@@ -376,3 +376,78 @@ pub unsafe extern "C" fn conduit_dart_complete(slot_id: u64, response_ptr: *mut 
         cvar.notify_one();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn c_union_layout_matches_the_documented_40_bytes() {
+        // The C Dart_CObject union's largest variant is 40 bytes on
+        // 64-bit; our padding must match exactly or Dart's in-place
+        // edits during Dart_PostCObject_DL corrupt memory.
+        assert_eq!(std::mem::size_of::<Dart_CObject_Value>(), 40);
+        assert_eq!(std::mem::size_of::<Dart_CObjectArray>(), 16);
+        // 4-byte repr(C) tag + 4 pad + 40-byte 8-aligned union.
+        assert_eq!(std::mem::size_of::<Dart_CObject>(), 48);
+    }
+
+    #[test]
+    fn slot_type_codes_match_the_dart_wire_contract() {
+        assert_eq!(SLOT_TYPE_HANDLER, 0);
+        assert_eq!(SLOT_TYPE_BEFORE, 1);
+        assert_eq!(SLOT_TYPE_AFTER, 2);
+        assert_eq!(SLOT_TYPE_CTX_FREE, 255);
+    }
+
+    #[test]
+    fn exported_fn_pointers_are_non_null_and_distinct() {
+        let fns = [
+            conduit_dart_handler_fn(),
+            conduit_dart_before_fn(),
+            conduit_dart_after_fn(),
+            conduit_dart_ctx_free_fn(),
+        ];
+        for (i, f) in fns.iter().enumerate() {
+            assert!(!f.is_null(), "export {i} must be a live fn pointer");
+        }
+        for (i, a) in fns.iter().enumerate() {
+            for (j, b) in fns.iter().enumerate() {
+                if i != j {
+                    assert_ne!(
+                        *a as usize, *b as usize,
+                        "exports {i} and {j} must be distinct trampolines"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn completing_an_unknown_slot_is_a_silent_no_op() {
+        // Must not panic on an empty/absent slot map (Dart may deliver
+        // a late complete after the Rust side already timed a slot out).
+        unsafe {
+            conduit_dart_complete(0xDEAD_BEEF, std::ptr::null_mut());
+            conduit_dart_complete(u64::MAX, std::ptr::null_mut());
+        }
+    }
+
+    #[test]
+    fn uninitialized_dispatch_fails_closed_without_blocking() {
+        // DL_INITIALIZED=false and DART_PORT=-1 are the test-binary
+        // defaults (no test here may set them: process-global
+        // atomics). dispatch must return NULL immediately — no post
+        // attempt, no 30s block — and leave no slot behind.
+        let out = dispatch(
+            std::ptr::null_mut(),
+            SLOT_TYPE_HANDLER,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+        );
+        assert!(out.is_null());
+        let guard = PENDING.lock().unwrap();
+        let map = guard.as_ref().expect("dispatch initializes the map");
+        assert!(map.is_empty(), "failed dispatch must not leak slots");
+    }
+}

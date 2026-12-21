@@ -20,6 +20,7 @@ import {
   inspectFilesystemSite,
   publishFilesystemSite,
 } from "@coding-adventures/forme-deploy-runner-fs-adapter";
+import { createNodeFilesystemPort } from "@coding-adventures/forme-deploy-runner-fs-adapter/node";
 import {
   bootstrapGitHubPagesOwnership,
   createGitHubRestBoundary,
@@ -28,6 +29,11 @@ import {
   publishGitHubPagesSite,
   type GitHubPagesBootstrapExpectation,
 } from "@coding-adventures/forme-deploy-runner-github-pages-adapter";
+
+// Application boundary: forme-cli is the program that owns host authority, so
+// it is where the real node:fs-backed port is created and handed explicitly to
+// the publication library (which has no default filesystem of its own).
+const nodeFilesystem = createNodeFilesystemPort();
 
 const BUNDLE_MAGIC = Buffer.from("FORME-CONTENT-BUNDLE-V1\n", "ascii");
 const MAX_CONFIG_BYTES = 1024 * 1024;
@@ -116,6 +122,7 @@ export async function materializeDeployInput(
   if (parentIdentity === undefined) throw new TypeError("deploy input parent identity is unavailable");
   await revalidateDirectoryChain(ancestry);
   await publishFilesystemSite({
+    filesystem: nodeFilesystem,
     root: target,
     manifest: packaged,
     contentStore: mapContentStore(packagedContent),
@@ -154,10 +161,10 @@ export async function executeDeploy(invocation: DeployInvocation): Promise<strin
         throw new TypeError("--bootstrap-ownership is supported only for github-pages");
       }
       if (invocation.dryRun) {
-        await inspectFilesystemSite({ root: config.root, manifest, contentStore: store, signal: invocation.signal });
+        await inspectFilesystemSite({ filesystem: nodeFilesystem, root: config.root, manifest, contentStore: store, signal: invocation.signal });
         return serializeDeployReport(createDryRunReport(manifest, plan, "fs"));
       }
-      await publishFilesystemSite({ root: config.root, manifest, contentStore: store, signal: invocation.signal });
+      await publishFilesystemSite({ filesystem: nodeFilesystem, root: config.root, manifest, contentStore: store, signal: invocation.signal });
       return serializeDeployReport(successReport(manifest, plan, "fs"));
     }
 

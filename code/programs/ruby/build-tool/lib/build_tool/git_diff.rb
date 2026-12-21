@@ -51,6 +51,7 @@
 
 require "pathname"
 require_relative "glob_match"
+require_relative "git_exec"
 
 module BuildTool
   module GitDiff
@@ -84,15 +85,21 @@ module BuildTool
     # @param diff_base [String] Git ref to diff against (e.g., "origin/main").
     # @return [Array<String>, nil] Changed file paths, or nil on failure.
     def get_changed_files(repo_root, diff_base)
-      command = %w[diff --no-renames --name-only -z]
+      # GitExec.diff_commits hardens the command: the repository's own
+      # .git/config cannot make it run a program, fetch, or read the work
+      # tree (see git_exec.rb).
+      options = %w[--no-renames --name-only -z]
 
       # Try three-dot diff first (merge base).
-      out, status = run_git(repo_root, *command, "#{diff_base}...HEAD", "--")
-      unless status
+      result = GitExec.diff_commits(repo_root, diff_base, "HEAD", *options, timeout: 30)
+      return nil if result.timed_out
+      unless result.ok
         # Fallback: two-dot diff.
-        out, status = run_git(repo_root, *command, diff_base, "HEAD", "--")
-        return nil unless status
+        result = GitExec.diff_commits(repo_root, diff_base, "HEAD", *options,
+          merge_base: false, timeout: 30)
+        return nil unless result.ok
       end
+      out = result.stdout
 
       parse_nul_paths(out)
     end
@@ -217,23 +224,6 @@ module BuildTool
       end
 
       changed
-    end
-
-    # -- Private helpers -------------------------------------------------------
-
-    # run_git -- Execute a git command and return [output, success].
-    #
-    # @param repo_root [String] Working directory for the git command.
-    # @param *args [Array<String>] Git subcommand and arguments.
-    # @return [Array(String, Boolean)] Output string and success flag.
-    def run_git(repo_root, *args)
-      require "open3"
-      # binmode keeps the output as raw bytes: no newline translation and no
-      # dependence on the locale's default encoding.
-      stdout, _stderr, status = Open3.capture3("git", *args, chdir: repo_root.to_s, binmode: true)
-      [stdout, status.success?]
-    rescue StandardError
-      ["", false]
     end
   end
 end

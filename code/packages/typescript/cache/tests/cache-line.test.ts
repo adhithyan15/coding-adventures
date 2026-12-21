@@ -6,7 +6,7 @@
  * invalidation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { CacheLine } from "../src/cache-line.js";
 
 // ── Initial state of a newly created cache line ───────────────────────

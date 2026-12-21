@@ -20,7 +20,7 @@
 import { readFileSync } from "fs";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
-import { type Plugin, type ViteDevServer, createServer } from "vite";
+import { type Plugin, createServer } from "vite";
 
 const __dirname_plugin = dirname(fileURLToPath(import.meta.url));
 const TRANSPILER_PATH = resolve(__dirname_plugin, "../../lattice-transpiler/src/browser.ts");
@@ -33,6 +33,25 @@ export interface LatticePluginOptions {
   minified?: boolean;
   /** Indentation string. Default: "  " */
   indent?: string;
+
+  /**
+   * Narrow host-service bridges. Each defaults to the real Vite / fs /
+   * console behaviour, so existing callers are unaffected; tests (and
+   * hosts with their own file system or logger) inject replacements.
+   */
+
+  /** Creates the headless server used for `ssrLoadModule` in build mode. */
+  createServer?: () => Promise<SsrServer>;
+  /** Reads a changed `.lattice` file as UTF-8 text during HMR. */
+  readFile?: (path: string) => string;
+  /** Where HMR compilation failures are reported. */
+  log?: { error(...args: unknown[]): void };
+}
+
+/** The part of a Vite dev server this plugin actually uses. */
+export interface SsrServer {
+  ssrLoadModule(path: string): Promise<Record<string, unknown>>;
+  close(): Promise<void>;
 }
 
 /**
@@ -40,10 +59,33 @@ export interface LatticePluginOptions {
  */
 export function latticePlugin(options: LatticePluginOptions = {}): Plugin {
   const { minified = false, indent = "  " } = options;
+  const makeServer =
+    options.createServer ??
+    (() =>
+      createServer({
+        server: { middlewareMode: true },
+        appType: "custom",
+        optimizeDeps: { noDiscovery: true },
+      }) as Promise<SsrServer>);
+  const readFile = options.readFile ?? ((path: string) => readFileSync(path, "utf-8"));
+  const log = options.log ?? console;
 
   let transpile: ((source: string, opts?: { minified?: boolean; indent?: string }) => string) | null = null;
-  let server: ViteDevServer | null = null;
+  let server: SsrServer | null = null;
   let isBuildModeServer = false;
+
+  // Lazily load the browser transpiler through Vite's SSR loader. In dev
+  // the plugin reuses the real dev server; in build mode it creates a
+  // headless one (and closes it again in buildEnd).
+  async function ensureTranspiler(): Promise<void> {
+    if (transpile) return;
+    if (!server) {
+      server = await makeServer();
+      isBuildModeServer = true;
+    }
+    const mod = await server.ssrLoadModule(TRANSPILER_PATH);
+    transpile = mod.transpileLatticeInBrowser as typeof transpile;
+  }
 
   return {
     name: "vite-plugin-lattice",
@@ -56,19 +98,7 @@ export function latticePlugin(options: LatticePluginOptions = {}): Plugin {
       if (!id.endsWith(".lattice")) return null;
 
       try {
-        if (!transpile) {
-          if (!server) {
-            // Build mode fallback: create a headless Vite server just for ssrLoadModule
-            server = await createServer({
-              server: { middlewareMode: true },
-              appType: "custom",
-              optimizeDeps: { noDiscovery: true },
-            });
-            isBuildModeServer = true;
-          }
-          const mod = await server.ssrLoadModule(TRANSPILER_PATH);
-          transpile = mod.transpileLatticeInBrowser;
-        }
+        await ensureTranspiler();
 
         const css = transpile!(code, { minified, indent });
 
@@ -90,24 +120,13 @@ export default css;
     async handleHotUpdate(ctx) {
       if (!ctx.file.endsWith(".lattice")) return;
 
-      const source = readFileSync(ctx.file, "utf-8");
+      const source = readFile(ctx.file);
       try {
-        if (!transpile) {
-          if (!server) {
-            server = await createServer({
-              server: { middlewareMode: true },
-              appType: "custom",
-              optimizeDeps: { noDiscovery: true },
-            });
-            isBuildModeServer = true;
-          }
-          const mod = await server.ssrLoadModule(TRANSPILER_PATH);
-          transpile = mod.transpileLatticeInBrowser;
-        }
+        await ensureTranspiler();
         transpile!(source, { minified, indent });
         return ctx.modules;
       } catch {
-        console.error(`[lattice] Compilation error in ${ctx.file}`);
+        log.error(`[lattice] Compilation error in ${ctx.file}`);
         return [];
       }
     },

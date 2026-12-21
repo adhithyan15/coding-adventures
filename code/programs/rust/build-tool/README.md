@@ -138,7 +138,7 @@ The tool is organized into focused modules, each responsible for one aspect of t
 4. **hasher** — SHA256 hashing for change detection
 5. **cache** — JSON-based build cache (read/write with atomic saves)
 6. **executor** — Parallel execution with Rayon thread pool
-7. **gitdiff** — Git-based change detection (default mode)
+7. **gitdiff** — Git-based change detection (default mode), through **gitexec**
 8. **reporter** — Terminal-friendly build report formatting
 9. **validator** — Pure build-contract, orphan-crate, and tracked-artifact validation
 10. **toolchain_detection** — Pure bounded snapshot evaluation for extra CI toolchain declarations
@@ -147,6 +147,33 @@ The tool is organized into focused modules, each responsible for one aspect of t
 Tracked-artifact snapshots explicitly require Unicode 17.0.0. The validator's
 exactly pinned `oxixml-unicode` tables cover NFC, NFKC, full default folding,
 and root full uppercase without inheriting host-runtime Unicode data.
+
+## Hardened git
+
+Change detection reads the repository under test, and that repository's
+own `.git/config`, attributes and info files are input the build tool does
+not trust. Every git command goes through `src/gitexec.rs`:
+
+- `run_git` runs only `rev-parse` and `merge-base`, which read refs and
+  objects and never the working tree.
+- `diff_commits` resolves both sides to commit ids, takes the merge base
+  itself, and diffs two trees, with options from a short allowlist.
+- Both pass fixed global arguments and environment overrides that switch
+  off every program git could be told to run (external diff, textconv,
+  fsmonitor, hooks, credential helpers, lazy fetches) and every setting
+  that changes what a diff says (color, binary attributes, relative paths,
+  inter-hunk context, grafts, replace refs).
+- Each git call has a timeout. When the `ci.yml` patch cannot be read for
+  any reason, the build tool rebuilds everything with every toolchain.
+
+```rust
+// Files changed between the merge base of origin/main and HEAD.
+let result = gitexec::diff_commits(
+    repo_root, "origin/main", "HEAD",
+    &["--no-renames", "--name-only", "-z"],
+    &[], true, Duration::from_secs(30),
+);
+```
 
 ## Rayon parallelism
 

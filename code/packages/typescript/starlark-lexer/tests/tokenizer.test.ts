@@ -11,7 +11,7 @@
  *   - No while loops, no classes, no try/except
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeStarlark } from "../src/tokenizer.js";
 
 /**

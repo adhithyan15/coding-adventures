@@ -97,6 +97,76 @@ CASES = (
         "test_name": "field validation copies allowlisted data fields with ordinary descriptors",
         "assertion": "field validation output descriptor",
     },
+    {
+        "name": "PROGRAM_BEGIN format 2 accepted",
+        "source": "payload.ts",
+        "original": "  const format = reader.u8();\n  if (format !== 0x01) throw new BoardVmError(\"UnsupportedValue\", \"unsupported PROGRAM_BEGIN format\", format);",
+        "replacement": "  const format = reader.u8();\n  if (false) throw new BoardVmError(\"UnsupportedValue\", \"unsupported PROGRAM_BEGIN format\", format);",
+        "test_file": "upload_payload.test.mjs",
+        "test_name": "PROGRAM_BEGIN rejects unsupported format 2",
+        "assertion": "UnsupportedValue format byte 2",
+    },
+    {
+        "name": "PROGRAM_BEGIN trailing bytes accepted",
+        "source": "payload.ts",
+        "original": "  const programCrc32 = reader.u32();\n  reader.finish();\n  return { programId, format: 0x01, totalLen, programCrc32 };",
+        "replacement": "  const programCrc32 = reader.u32();\n  return { programId, format: 0x01, totalLen, programCrc32 };",
+        "test_file": "upload_payload.test.mjs",
+        "test_name": "PROGRAM_BEGIN rejects trailing bytes",
+        "assertion": "BEGIN TrailingBytes",
+    },
+    {
+        "name": "PROGRAM_CHUNK trailing bytes accepted",
+        "source": "payload.ts",
+        "original": "  const bytes = reader.byteArray();\n  reader.finish();\n  return { programId, offset, bytes };",
+        "replacement": "  const bytes = reader.byteArray();\n  return { programId, offset, bytes };",
+        "test_file": "upload_payload.test.mjs",
+        "test_name": "PROGRAM_CHUNK rejects trailing bytes",
+        "assertion": "CHUNK TrailingBytes",
+    },
+    {
+        "name": "PROGRAM_END trailing bytes accepted",
+        "source": "payload.ts",
+        "original": (
+            "  const result = { programId: reader.u16() };\n"
+            "  reader.finish();\n"
+            "  return result;"
+        ),
+        "replacement": (
+            "  const result = { programId: reader.u16() };\n"
+            "  return result;"
+        ),
+        "test_file": "upload_payload.test.mjs",
+        "test_name": "PROGRAM_END rejects trailing bytes",
+        "assertion": "TrailingBytes",
+    },
+    {
+        "name": "PROGRAM_CHUNK payload bound bypassed",
+        "source": "payload.ts",
+        "original": 'if (size > max) throw new BoardVmError("PayloadTooLarge", "PROGRAM_CHUNK payload exceeds maxFramePayload");',
+        "replacement": 'if (false) throw new BoardVmError("PayloadTooLarge", "PROGRAM_CHUNK payload exceeds maxFramePayload");',
+        "test_file": "upload_payload.test.mjs",
+        "test_name": "PROGRAM_CHUNK enforces exact payload ceiling before copying",
+        "assertion": "M=135 one-over case must be rejected",
+    },
+    {
+        "name": "payload decoder input snapshot omitted",
+        "source": "payload.ts",
+        "original": "this.input = copyUint8Array(input, inputLength);",
+        "replacement": "this.input = input;",
+        "test_file": "upload_payload.test.mjs",
+        "test_name": "PROGRAM_CHUNK decoder returns owned bytes",
+        "assertion": "decoded chunk must be independent of caller input",
+    },
+    {
+        "name": "PROGRAM_CHUNK size boundary off by one",
+        "source": "payload.ts",
+        "original": "candidate -= 1;",
+        "replacement": "candidate -= 2;",
+        "test_file": "upload_payload.test.mjs",
+        "test_name": "maxProgramChunkBytes matches independent exhaustive ULEB bounds",
+        "assertion": "M=135",
+    },
 )
 
 
@@ -260,7 +330,7 @@ def main() -> int:
         raise RuntimeError(f"expected Node v22.23.5; saw {node_out.strip()!r}; {node_err.strip()}")
 
     source_paths = files_under(source_root, ".ts")
-    test_paths = [tests_root / name for name in ("codec.test.mjs", "session.test.mjs", "byte_input_helpers.mjs")]
+    test_paths = [tests_root / name for name in ("codec.test.mjs", "session.test.mjs", "upload_payload.test.mjs", "byte_input_helpers.mjs")]
     # Record the real TypeScript input set emitted by the locked compiler.
     dist_paths = files_under(package_root / "dist", ".js")
     typescript_root = package_root / "node_modules" / "typescript"

@@ -4,6 +4,19 @@
 
 ### Changed
 
+- Migrated tests from Vitest (`vitest`, `vitest.config.ts`) to `@coding-adventures/test-bootstrap` and
+  Node's native test runner (`--experimental-transform-types`, `--test-coverage-lines=80`, coverage
+  scoped to `app.ts`). BUILD / BUILD_windows run `npm test`. Tests 15 -> 16.
+- The route table moved from `hello.ts` into `app.ts` as `buildHelloApp(writeLine)`; the after-filter's
+  access log goes through the injected `writeLine`. `hello.ts` (the application boundary) wires stdout
+  and the real server. The test now exercises the real route table instead of a hand-copied duplicate.
+- Still an end-to-end test over a real loopback server (the route dispatch lives in the native addon,
+  so there is no in-process dispatch to fake); only the stdout access log is injected.
+
+### Fixed
+
+- The relative import of `typescript/conduit/src` in `hello.ts` had one `..` too many; corrected.
+
 - `BUILD_windows` now runs the tests on Windows (same steps as the Unix `BUILD`), now that `typescript/conduit` builds its native addon there, instead of skipping.
 
 ### Fixed

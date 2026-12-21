@@ -184,7 +184,14 @@ export function toValue(val: unknown): Value {
     return { kind: "map", entries };
   }
   if (val instanceof Set) {
-    return { kind: "list", items: Array.from(val).map(toValue) };
+    // Level 1 only (the L0 corpus never goes through toValue): a Set is an
+    // UNORDERED collection, so it is encoded as a one-entry map
+    //   { "\0set" -> { member -> null, ... } }
+    // and the map rule "entries match in any order, multiplicity counted"
+    // gives order-insensitive Set equality, matching Vitest/Jest `toEqual`.
+    // The sentinel key keeps a Set from ever equalling a Map or plain object.
+    const members: [Value, Value][] = Array.from(val).map((m) => [toValue(m), { kind: "null" }]);
+    return { kind: "map", entries: [[{ kind: "text", value: "\0set" }, { kind: "map", entries: members }]] };
   }
   if (typeof val === "object") {
     const entries: [Value, Value][] = [];

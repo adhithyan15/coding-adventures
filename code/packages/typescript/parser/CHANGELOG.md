@@ -4,6 +4,66 @@ All notable changes to the `@coding-adventures/parser` package will be documente
 
 ## [Unreleased]
 
+### Added
+
+- **F12 phase 2: parser-driven lexical goals** (#21879).
+  `GrammarParser.withLexer(lexer, grammar)` parses from a lexer instead of a
+  token array, through a lazy `LexerTokenSource`. When the grammar expects
+  token T and finds U, and a `relex:` rule says `T from U in mode M`, the
+  parser re-reads that token in mode M; on success it goes on, and later
+  tokens are re-read lazily.
+  - The token stream is a pure function of an override map (token index to
+    mode), so an undo record holds only override entries and undoing
+    re-lexes instead of storing tokens. Lexer snapshots are kept only for
+    tokens a rule may re-read.
+  - Re-reads made while matching an element that fails, inside a positive
+    or negative lookahead, or in a left-recursion growth attempt that does
+    not grow, are undone newest first.
+  - Each memo entry records the highest token index its computation looked
+    at (`maxExamined`, lookahead included). Accepting a re-read of token p
+    moves the entries that looked at p or later into the undo record;
+    undoing it drops the entries computed from the new tokens and puts
+    those back. Left-recursion guards are never moved.
+  - Attempts are capped at `RELEX_CAP_FACTOR x relexable tokens +
+    RELEX_CAP_BASE` (4 and 64). Total work is one counter: once anything
+    was re-read, every element match, memo hit and rebuilt node, skipped
+    newline, token lexed or peeked, override entry moved, memo bucket
+    visited and memo entry moved is charged, up to
+    `RELEX_WORK_FACTOR x rules x tokens seen + RELEX_CHAR_FACTOR x
+    characters seen + RELEX_WORK_BASE` (16, 8 and 2^20); past either limit the parse fails closed. Three security-review
+    rounds each found a path an earlier, narrower budget missed; charging
+    every step closes them together. Ordinary ES2025 code costs about
+    1.2 x rules x tokens, and a calibration test keeps it under a quarter
+    of the budget. `relexStats()` reports attempts, work and budget.
+  - A parser built `withLexer` is single-use.
+  - The parser peeks at a reading first (`TokenSource.peekAt`, which
+    changes nothing) and commits it with `relexAt` only if it fits. The
+    source reports its work through `workCount()` (tokens lexed plus
+    override entries moved). Fourth security review: committing and
+    undoing a failed reading moved every later override twice, uncharged,
+    which made a walk below many accepted re-reads quadratic (28 s for
+    16 KB); the same input now takes 0.15 s and grows linearly.
+  - `LexerTokenSource` caches each reading of a token that may be re-read,
+    by mode, with the lexer state after it; readings at index i survive a
+    truncate at i. Work counts the characters each lexed token consumed
+    (`ResumableLexer.offset()`), and the budget gains
+    `RELEX_CHAR_FACTOR (8) x charsSeen()`. Fifth security review: a retried
+    position redid the lexer's work there (a long whitespace run, or a
+    pattern scanning to the end and failing) for one unit each; 1 MB took
+    24 s at 7% of the budget, and now takes under 1 s.
+  - Each re-read costs what it changes: memo entries are also filed by
+    `maxExamined` (`PackratMemo`, indexed only for lazy parsers), overrides
+    are kept sorted by index and snapshots in a length-truncated array.
+    Security review found the first draft quadratic (16,000 corrected
+    statements took 16 s); they now take about 0.25 s, and a test checks
+    that 4x the input stays under 9x the time.
+  - A separated repetition undoes its separator's re-read when no element
+    follows the separator.
+  - `LEX_ERROR` tokens never match a token reference or a literal.
+  - Pre-parse hooks are refused with `withLexer`.
+  - Parsers built from token arrays behave exactly as before; their token
+    reads now go through one helper, `tokenAt()`.
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to

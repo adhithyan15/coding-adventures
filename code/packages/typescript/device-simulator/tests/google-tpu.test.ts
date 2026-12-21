@@ -2,7 +2,7 @@
  * Tests for Google TPU device simulator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import { GoogleTPU } from "../src/google-tpu.js";
 import { makeKernelDescriptor, makeTPUConfig, formatDeviceTrace } from "../src/protocols.js";

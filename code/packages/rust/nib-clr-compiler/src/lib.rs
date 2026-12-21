@@ -8,7 +8,7 @@
 //! Nib source
 //!   → nib_parser::parse_nib()              — lex + parse Nib tokens into a grammar AST
 //!   → nib_type_checker::check()            — type inference + constraint checking
-//!   → nib_ir_compiler::compile_nib()       — emit target-independent IrProgram
+//!   → nib_ir_compiler::try_compile_nib()     — emit target-independent IrProgram
 //!   → ir_optimizer::optimize_program()     — constant fold, dead-code elimination
 //!   → ir_to_cil_bytecode::lower_ir_to_cil_bytecode()
 //!                                          — emit CIL method body bytes
@@ -48,7 +48,7 @@ use coding_adventures_nib_parser::parse_nib;
 use compiler_ir::IrProgram;
 use ir_optimizer::optimize_program;
 use ir_to_cil_bytecode::{lower_ir_to_cil_bytecode, CILBackendConfig, CILProgramArtifact};
-use nib_ir_compiler::{compile_nib, release_config, BuildConfig};
+use nib_ir_compiler::{release_config, try_compile_nib, BuildConfig};
 use nib_type_checker::{check, TypedAst};
 use parser::grammar_parser::GrammarASTNode;
 
@@ -202,7 +202,7 @@ impl NibClrCompiler {
     ///
     /// 1. **Parse** — `nib_parser::parse_nib`
     /// 2. **Type-check** — `nib_type_checker::check`
-    /// 3. **IR compile** — `nib_ir_compiler::compile_nib`
+    /// 3. **IR compile** — `nib_ir_compiler::try_compile_nib`
     /// 4. **Optimise** — `ir_optimizer::optimize_program` (if `self.optimize_ir`)
     /// 5. **CIL lower** — `ir_to_cil_bytecode::lower_ir_to_cil_bytecode`
     ///
@@ -226,8 +226,7 @@ impl NibClrCompiler {
         //
         // Turn raw Nib source into a grammar AST.  Syntax errors (missing
         // tokens, unexpected EOF) are caught here.
-        let ast = parse_nib(source)
-            .map_err(|err| PackageError::new("parse", err.to_string()))?;
+        let ast = parse_nib(source).map_err(|err| PackageError::new("parse", err.to_string()))?;
 
         // ── Stage 2: Type-check ────────────────────────────────────────────
         //
@@ -253,7 +252,8 @@ impl NibClrCompiler {
         // `release_config()` enables all optimisations (inlining, loop unrolling)
         // for the most compact IR before the optimiser runs.
         let config = self.build_config.unwrap_or_else(release_config);
-        let ir_result = compile_nib(type_result.typed_ast.clone(), config);
+        let ir_result = try_compile_nib(type_result.typed_ast.clone(), config)
+            .map_err(|e| PackageError::new("ir-compile", e.to_string()))?;
         let raw_ir = ir_result.program;
 
         // ── Stage 4: IR optimise ───────────────────────────────────────────
@@ -383,7 +383,10 @@ mod tests {
     #[test]
     fn compile_source_returns_non_empty_cil() {
         let result = compile_source(SIMPLE_NIB).unwrap();
-        assert!(!result.cil_bytes.is_empty(), "CIL bytes should not be empty");
+        assert!(
+            !result.cil_bytes.is_empty(),
+            "CIL bytes should not be empty"
+        );
     }
 
     /// The raw and optimised IR must both have instructions.
@@ -515,14 +518,16 @@ mod tests {
     /// `write_cil_file` creates the output file with the correct bytes.
     #[test]
     fn write_cil_file_creates_output() {
-        let dir = std::env::temp_dir()
-            .join(format!("nib-clr-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("nib-clr-test-{}", std::process::id()));
         let output_path = dir.join("program.cil");
         let result = write_cil_file(SIMPLE_NIB, &output_path).unwrap();
 
         assert!(output_path.exists(), "output file should exist");
         let on_disk = std::fs::read(&output_path).unwrap();
-        assert_eq!(on_disk, result.cil_bytes, "file content should match cil_bytes");
+        assert_eq!(
+            on_disk, result.cil_bytes,
+            "file content should match cil_bytes"
+        );
         assert_eq!(result.assembly_path.as_deref(), Some(output_path.as_path()));
 
         let _ = std::fs::remove_dir_all(dir);
@@ -589,7 +594,8 @@ mod tests {
     #[test]
     fn clr_simulator_runs_direct_arithmetic_bytecode() {
         use clr_simulator::{
-            CLRSimulator, Value, OP_RET, OP_SUB, assemble_clr, encode_ldc_i4, encode_ldloc, encode_stloc,
+            assemble_clr, encode_ldc_i4, encode_ldloc, encode_stloc, CLRSimulator, Value, OP_RET,
+            OP_SUB,
         };
 
         let prog = assemble_clr(&[

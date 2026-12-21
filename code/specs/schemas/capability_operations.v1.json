@@ -1,0 +1,22 @@
+{
+  "schema": "capability-operations-v1",
+  "version": 1,
+  "profiles": [
+    {
+      "id": "single-snapshot-read-v1",
+      "category": "fs",
+      "action": "read",
+      "methods": [
+        "read",
+        "close"
+      ],
+      "target_form": "single-resource-label-v1",
+      "semantics": "snapshot-sequential-reservation-v1",
+      "ceilings": {
+        "read_bytes": 65536,
+        "reserved_bytes": 8388608,
+        "read_attempts": 4096
+      }
+    }
+  ]
+}

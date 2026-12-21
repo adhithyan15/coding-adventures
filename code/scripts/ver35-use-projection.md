@@ -31,3 +31,8 @@ Native fixed/installed producer slices and actual source/stream/tool/loader/
 policy binding follow separately. F13 remains unavailable; no package is
 qualified or published, and no registry/key action occurs. See
 [VER35bf](../specs/VER35bf-resolved-use-namespace-data.md) and #21283/#21256.
+
+[VER35el](../specs/VER35el-direct-json-use-module-controls.md): Direct controls preserve both supported profiles and every original namespace,
+alias, unknown and frozen/private assertion. Closed provider/budget hooks and
+non-byte callback objects refuse without replacing imported host functions.
+These input outcomes do not prove cold-import or host/kernel isolation.

@@ -34,7 +34,7 @@
  *   9. **Factory function** -- createSQLLexer returns non-null
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeSQL, createSQLLexer } from "../src/tokenizer.js";
 import type { Token } from "@coding-adventures/lexer";
 

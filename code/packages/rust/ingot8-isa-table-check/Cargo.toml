@@ -1,0 +1,20 @@
+[package]
+name = "ingot8-isa-table-check"
+version = "0.1.0"
+edition = "2021"
+description = "Ingot-8 slice I8-03: the 256-row isa-table (code/specs/data/ingot8/isa-table.tsv) as a typed Rust value, and the test crate that checks every row against both 8008-compatible oracles and the assembler and encoder."
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, all in this repository:
+#   coding_adventures_sha256   the table digest (ING05 2.3: a module name carries it)
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+
+# The oracles and the encoders are dev-dependencies: the library only reads the table; the tests
+# are what compares it with the two oracles (ING07 section 5, "What anchors the table").
+[dev-dependencies]
+coding-adventures-intel8008-simulator = { path = "../intel8008-simulator" }
+coding-adventures-intel8008-gatelevel = { path = "../intel8008-gatelevel" }
+intel8008-encoder = { path = "../intel8008-encoder" }
+intel-8008-assembler = { path = "../intel-8008-assembler" }

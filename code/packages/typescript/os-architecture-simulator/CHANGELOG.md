@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage`; line threshold 80% (measured 96%)). Test count unchanged (30).
+- `tests/isa-adapter.test.ts` (the only Vitest file; `test.each` became a loop that registers one `test` per board) now runs in the same `node --test` invocation as `core.test.ts` / `machine.test.ts`.
+- The external oracle `code/specs/fixtures/os-machine-v1/verify_riscv.test.ts` now imports `node:test` explicitly and runs under `node --test` instead of `npx vitest run --globals`.
+
 - Clarify that the per-value aggregate text cap is implementation-specific;
   HOS03 defines per-string/key and whole-envelope structural limits.
 

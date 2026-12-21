@@ -36,3 +36,11 @@ export interface KVStorage {
   delete(storeName: string, key: string): Promise<void>;
   close(): void;
 }
+
+/**
+ * The only part of the browser's `IDBFactory` the storage needs. The factory is
+ * a host service (the browser owns the database), so it is injected: the
+ * application boundary passes `globalThis.indexedDB`, tests pass an in-memory
+ * fake factory.
+ */
+export type IndexedDBFactory = Pick<IDBFactory, "open">;

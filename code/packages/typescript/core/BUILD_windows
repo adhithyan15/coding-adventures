@@ -1,13 +1,16 @@
-cd ../transistors && npm ci --silent
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../clock && npm ci --silent
-cd ../cpu-pipeline && npm ci --silent
-cd ../directed-graph && npm ci --silent
-cd ../hazard-detection && npm ci --silent
-cd ../logic-gates && npm ci --silent
-cd ../arithmetic && npm ci --silent
-cd ../state-machine && npm ci --silent
-cd ../branch-predictor && npm ci --silent
-cd ../cache && npm ci --silent
-cd ../core && npm ci --silent && npx vitest run
+npm ci --prefix ../transistors --silent
+npm ci --prefix ../clock --silent
+npm ci --prefix ../cpu-pipeline --silent
+npm ci --prefix ../directed-graph --silent
+npm ci --prefix ../hazard-detection --silent
+npm ci --prefix ../logic-gates --silent
+npm ci --prefix ../arithmetic --silent
+npm ci --prefix ../state-machine --silent
+npm ci --prefix ../branch-predictor --silent
+npm ci --prefix ../cache --silent
+npm ci --quiet
+npm run build
+npm test

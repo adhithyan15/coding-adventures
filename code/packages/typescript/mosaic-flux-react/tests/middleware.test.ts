@@ -1,6 +1,6 @@
 // middleware.test.ts
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, fn } from "@coding-adventures/test-bootstrap";
 import {
   composeMiddleware,
   loggerMiddleware,
@@ -44,65 +44,49 @@ describe("composeMiddleware", () => {
 
   it("isolates throwing middleware so subsequent middleware still run", () => {
     const calls: string[] = [];
-    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = { error: fn() };
     const composed = composeMiddleware<S>([
       () => calls.push("first"),
       () => {
         throw new Error("boom");
       },
       () => calls.push("third"),
-    ]);
+    ], log);
     composed(new Bump(), { v: 0 }, { v: 1 });
     expect(calls).toEqual(["first", "third"]);
-    expect(consoleErrorSpy).toHaveBeenCalled();
-    consoleErrorSpy.mockRestore();
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(log.error.mock.calls[0]?.[0]).toContain("middleware threw");
   });
 });
 
+function makeSink() {
+  return { groupCollapsed: fn(), log: fn(), groupEnd: fn() };
+}
+
 describe("loggerMiddleware", () => {
   it("logs action class name + changed keys", () => {
-    const groupSpy = vi
-      .spyOn(console, "groupCollapsed")
-      .mockImplementation(() => {});
-    const groupEndSpy = vi.spyOn(console, "groupEnd").mockImplementation(() => {});
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
-
-    const m = loggerMiddleware<S>();
+    const sink = makeSink();
+    const m = loggerMiddleware<S>(sink);
     m(new Bump(), { v: 0 }, { v: 1 });
 
-    expect(groupSpy).toHaveBeenCalledTimes(1);
-    expect(groupSpy.mock.calls[0]?.[0]).toContain("Bump");
-    expect(groupSpy.mock.calls[0]?.[0]).toContain("v"); // the changed key
-    expect(logSpy).toHaveBeenCalled();
-    expect(groupEndSpy).toHaveBeenCalled();
-
-    groupSpy.mockRestore();
-    groupEndSpy.mockRestore();
-    logSpy.mockRestore();
+    expect(sink.groupCollapsed).toHaveBeenCalledTimes(1);
+    expect(sink.groupCollapsed.mock.calls[0]?.[0]).toContain("Bump");
+    expect(sink.groupCollapsed.mock.calls[0]?.[0]).toContain("v"); // the changed key
+    expect(sink.log).toHaveBeenCalledTimes(3);
+    expect(sink.groupEnd).toHaveBeenCalledTimes(1);
   });
 
   it("reports '(none)' for no-op dispatches", () => {
-    const groupSpy = vi
-      .spyOn(console, "groupCollapsed")
-      .mockImplementation(() => {});
-    vi.spyOn(console, "groupEnd").mockImplementation(() => {});
-    vi.spyOn(console, "log").mockImplementation(() => {});
-
-    const m = loggerMiddleware<S>();
+    const sink = makeSink();
+    const m = loggerMiddleware<S>(sink);
     m(new Bump(), { v: 0 }, { v: 0 });
 
-    expect(groupSpy.mock.calls[0]?.[0]).toContain("(none)");
-    vi.restoreAllMocks();
+    expect(sink.groupCollapsed.mock.calls[0]?.[0]).toContain("(none)");
   });
 
   it("treats non-object state as atomic", () => {
-    const groupSpy = vi
-      .spyOn(console, "groupCollapsed")
-      .mockImplementation(() => {});
-    vi.spyOn(console, "groupEnd").mockImplementation(() => {});
-    vi.spyOn(console, "log").mockImplementation(() => {});
-
-    const m = loggerMiddleware<number>();
+    const sink = makeSink();
+    const m = loggerMiddleware<number>(sink);
     class NumberAction implements MosaicAction<number> {
       apply(n: number): number {
         return n + 1;
@@ -110,7 +94,17 @@ describe("loggerMiddleware", () => {
     }
     m(new NumberAction(), 0, 1);
 
-    expect(groupSpy.mock.calls[0]?.[0]).toContain("<root>");
-    vi.restoreAllMocks();
+    expect(sink.groupCollapsed.mock.calls[0]?.[0]).toContain("<root>");
+  });
+
+  it("opens the group before logging and closes it last", () => {
+    const order: string[] = [];
+    const sink = {
+      groupCollapsed: () => order.push("open"),
+      log: () => order.push("log"),
+      groupEnd: () => order.push("close"),
+    };
+    loggerMiddleware<S>(sink)(new Bump(), { v: 0 }, { v: 1 });
+    expect(order).toEqual(["open", "log", "log", "log", "close"]);
   });
 });

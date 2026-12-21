@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ACOS,
   ACOSH,
@@ -770,7 +770,7 @@ describe("symbolic-vm", () => {
     const integrand = app(POW, [app(LOG, [x]), int(2)]);
     const result = vm.eval(app(INTEGRATE, [integrand, x]));
     // Must not contain INTEGRATE as its head
-    expect(result).not.toMatchObject({ head: INTEGRATE });
+    expect((result as { head?: unknown }).head).not.toEqual(INTEGRATE);
     // Must contain LOG (antiderivative involves log(x))
     expect(containsHeadName(result as unknown as ReturnType<typeof sym>, "Log")).toBe(true);
   });
@@ -822,7 +822,7 @@ describe("symbolic-vm", () => {
     const x = sym("x");
     const integrand = app(SIN, [app(LOG, [x])]);
     const result = vm.eval(app(INTEGRATE, [integrand, x]));
-    expect(result).not.toMatchObject({ head: INTEGRATE });
+    expect((result as { head?: unknown }).head).not.toEqual(INTEGRATE);
     expect(containsHeadName(result as unknown as ReturnType<typeof sym>, "Sin")).toBe(true);
     expect(containsHeadName(result as unknown as ReturnType<typeof sym>, "Cos")).toBe(true);
   });
@@ -913,7 +913,7 @@ describe("symbolic-vm", () => {
     const x = sym("x");
     const integrand = app(MUL, [x, app(SIN, [app(LOG, [x])])]);
     const result = vm.eval(app(INTEGRATE, [integrand, x]));
-    expect(result).not.toMatchObject({ head: INTEGRATE });
+    expect((result as { head?: unknown }).head).not.toEqual(INTEGRATE);
 
     function evalIR(node: ReturnType<typeof sym>, xVal: number): number {
       const n = node as unknown as { kind: string; value?: number | bigint; numer?: bigint; denom?: bigint; head?: unknown; args?: unknown[] };
@@ -1028,7 +1028,7 @@ describe("symbolic-vm", () => {
     const integrand = app(LOG, [app(ADD, [xsq, int(1)])]);
     const result = vm.eval(app(INTEGRATE, [integrand, x]));
     // Must be closed (no INTEGRATE head)
-    expect(result).not.toMatchObject({ head: INTEGRATE });
+    expect((result as { head?: unknown }).head).not.toEqual(INTEGRATE);
     // Must contain both LOG and ATAN (from the partial-fraction residual)
     expect(containsHeadName(result as unknown as ReturnType<typeof sym>, "Log")).toBe(true);
     expect(containsHeadName(result as unknown as ReturnType<typeof sym>, "Atan")).toBe(true);
@@ -1056,7 +1056,7 @@ describe("symbolic-vm", () => {
     const xsq = app(POW, [x, int(2)]);
     const integrand = app(MUL, [x, app(LOG, [app(ADD, [xsq, int(1)])])]);
     const result = vm.eval(app(INTEGRATE, [integrand, x]));
-    expect(result).not.toMatchObject({ head: INTEGRATE });
+    expect((result as { head?: unknown }).head).not.toEqual(INTEGRATE);
     expect(containsHeadName(result as unknown as ReturnType<typeof sym>, "Log")).toBe(true);
   });
 
@@ -1109,7 +1109,7 @@ describe("symbolic-vm", () => {
     const xsq = app(POW, [x, int(2)]);
     const integrand = app(MUL, [x, app(ATAN, [xsq])]);
     const result = vm.eval(app(INTEGRATE, [integrand, x]));
-    expect(result).not.toMatchObject({ head: INTEGRATE });
+    expect((result as { head?: unknown }).head).not.toEqual(INTEGRATE);
     expect(containsHeadName(result as unknown as ReturnType<typeof sym>, "Atan")).toBe(true);
     expect(containsHeadName(result as unknown as ReturnType<typeof sym>, "Log")).toBe(true);
   });
@@ -1133,7 +1133,7 @@ describe("symbolic-vm", () => {
     const vm = new VM(new SymbolicBackend());
     const x = sym("x");
     const result = vm.eval(app(INTEGRATE, [app(LOG, [x]), x]));
-    expect(result).not.toMatchObject({ head: INTEGRATE });
+    expect((result as { head?: unknown }).head).not.toEqual(INTEGRATE);
     expect(containsHeadName(result as unknown as ReturnType<typeof sym>, "Log")).toBe(true);
   });
 

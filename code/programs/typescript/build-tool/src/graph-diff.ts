@@ -322,9 +322,9 @@ function inertRecord(value: unknown, code: string): Record<string, unknown> {
       !Array.isArray(value),
     code,
   );
-  const prototype = Object.getPrototypeOf(value);
+  const proto = Object.getPrototypeOf(value);
   requireContract(
-    prototype === Object.prototype || prototype === null,
+    proto === Object.prototype || proto === null,
     code,
   );
   return value as Record<string, unknown>;
@@ -971,9 +971,9 @@ function snapshotBoundaryObjectGraph(
       return Object.freeze(result);
     }
 
-    const prototype = Object.getPrototypeOf(value);
+    const proto = Object.getPrototypeOf(value);
     requireContract(
-      prototype === Object.prototype || prototype === null,
+      proto === Object.prototype || proto === null,
       "DIFF_BOUNDARY_INVALID",
     );
     const keys = Reflect.ownKeys(value);

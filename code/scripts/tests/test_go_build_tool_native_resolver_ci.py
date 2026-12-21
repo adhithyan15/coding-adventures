@@ -131,6 +131,7 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                     env = os.environ.copy()
                     env["GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT"] = emitted
                     env["TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT"] = "false"
+                    env["SAFEX_RUST_QUALIFICATION_OUTPUT"] = "false"
                     completed = subprocess.run(
                         [os.sys.executable, "-c", script],
                         cwd=root,
@@ -157,6 +158,8 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
             PR_SHARDED="false",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
+            SAFEX_PROFILE_REQUIRED="false",
+            SAFEX_PROFILE_RESULT="skipped",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
@@ -232,6 +235,8 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                 VOS_CORE_WINDOWS_VALID="true",
                 NEURAL_FRAMEWORK_REQUIRED="false",
                 NEURAL_FRAMEWORK_RESULT="skipped",
+                SAFEX_PROFILE_REQUIRED="false",
+                SAFEX_PROFILE_RESULT="skipped",
                 ADJ_CONSUMER_REQUIRED="false",
                 BUILD_TOOL_CONFORMANCE_REQUIRED="false",
                 BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",

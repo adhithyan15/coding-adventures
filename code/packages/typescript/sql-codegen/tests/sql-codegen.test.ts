@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@coding-adventures/test-bootstrap";
 import { parseSQL } from "coding-adventures-sql-parser";
 import { plan } from "@coding-adventures/sql-planner";
 import type { LogicalPlan } from "@coding-adventures/sql-planner";
@@ -550,7 +550,7 @@ describe("sql-codegen: manual plan edge cases", () => {
     expect(sort).toBeDefined();
     // Key column includes __sort_ + exprKey result
     const keys = (sort as { op: string; keys: Array<{ column: string }> }).keys;
-    expect(keys[0].column).toMatch(/^__sort_/);
+    expect(/^__sort_/.test(keys[0].column)).toBe(true);
   });
 
   test("exprKey coalesce: aggregate with coalesce arg covers coalesce case", () => {

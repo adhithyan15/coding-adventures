@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DenseNetwork, type Activation } from "../src/index.js";
 
 const fixture = JSON.parse(readFileSync(new URL(
@@ -14,6 +14,10 @@ function close(actual: any, expected: any, tolerance = 1e-12): void {
     expect(Object.keys(actual).sort()).toEqual(Object.keys(expected).sort());
     Object.keys(expected).forEach(key => close(actual[key], expected[key], tolerance));
   } else expect(actual).toEqual(expected);
+}
+/** Registers one `it` per row, replacing Vitest's `it.each`; the index keeps titles unique. */
+function eachCase<T>(rows: readonly T[], title: (index: number) => string, body: (row: T) => void): void {
+  rows.forEach((row, index) => it(title(index), () => body(row)));
 }
 const paperModel = () => DenseNetwork.fromCheckpoint(fixture.paper.checkpoint);
 
@@ -38,7 +42,7 @@ describe("NN37 dense framework", () => {
     close(model.toCheckpoint().layers[0].weights, c.first_weights);
     expect(model.toCheckpoint().layers[0].biases).toEqual([0, 0]);
   });
-  it.each<Activation>(["linear", "sigmoid", "tanh", "relu"])("checks every %s gradient numerically", kind => {
+  eachCase<Activation>(["linear", "sigmoid", "tanh", "relu"], index => `checks every ${["linear", "sigmoid", "tanh", "relu"][index]} gradient numerically`, kind => {
     const doc = DenseNetwork.seeded([2, 3, 2, 2], [kind, "tanh", "linear"], 42).toCheckpoint();
     if (kind === "relu") doc.layers[0].biases = [0.7, -0.6, 0.8];
     const model = DenseNetwork.fromCheckpoint(doc);
@@ -97,44 +101,44 @@ describe("NN37 dense framework", () => {
     trace.weightGradients[0][0][0] = 999;
     close(model.toCheckpoint(), c.updated_checkpoint);
   });
-  it.each([true, "1", null, NaN, Infinity, undefined])("rejects a non-number %s", value => {
+  eachCase([true, "1", null, NaN, Infinity, undefined], index => `rejects a non-number #${index}`, value => {
     expect(() => new DenseNetwork([{ weights: [[value as never]], biases: [0], activation: "linear" }])).toThrow();
   });
-  it.each([
+  eachCase([
     null, [], [null], [{ weights: [], biases: [0], activation: "linear" }],
     [{ weights: [[1], [1, 2]], biases: [0], activation: "linear" }],
     [{ weights: [[1]], biases: [], activation: "linear" }],
     [{ weights: [[1, 2]], biases: [0], activation: "linear" }],
     [{ weights: [[1]], biases: [0], activation: "softmax" }],
     [{ weights: [[1]], biases: [0], activation: "linear" }, { weights: [[1], [2]], biases: [0], activation: "linear" }],
-  ].map(layers => ({ layers })))("rejects invalid layers %#", ({ layers }) => {
+  ].map(layers => ({ layers })), index => `rejects invalid layers ${index}`, ({ layers }) => {
     expect(() => new DenseNetwork(layers as never)).toThrow();
   });
-  it.each([
+  eachCase([
     [[], [], 7], [[1], [], 7], [[1, 0], ["linear"], 7], [[true, 1], ["linear"], 7],
     [[1, 1], [], 7], [[1, 1], ["bad"], 7], [[1, 1], ["linear"], -1],
     [[1, 1], ["linear"], 2 ** 32], [[1, 1], ["linear"], 0.5],
-  ])("rejects invalid initialization %#", (widths, kinds, seed) => {
+  ], index => `rejects invalid initialization ${index}`, ([widths, kinds, seed]) => {
     expect(() => DenseNetwork.seeded(widths as never, kinds as never, seed as number)).toThrow();
   });
-  it.each([
+  eachCase([
     [[], [[1]]], [[[1]], [[1]]], [[[1, 2]], []], [[[1, 2]], [[1, 2]]],
     [[[1, 2]], [[1], [2]]], [[[true, 2]], [[1]]], [[[1, 2]], [[NaN]]], [[[1e308, 1e308]], [[1]]],
-  ])("rejects invalid batches %#", (inputs, targets) => {
-    expect(() => paperModel().gradients(inputs as never, targets)).toThrow();
+  ], index => `rejects invalid batches ${index}`, ([inputs, targets]) => {
+    expect(() => paperModel().gradients(inputs as never, targets as never)).toThrow();
   });
-  it.each([0, -1, true, null, NaN, Infinity, 1e308])("refuses a failed update atomically %#", rate => {
+  eachCase([0, -1, true, null, NaN, Infinity, 1e308], index => `refuses a failed update atomically ${index}`, rate => {
     const model = paperModel(), before = model.toCheckpoint();
     expect(() => model.trainStep(fixture.paper.inputs, fixture.paper.targets, rate as never)).toThrow();
     expect(model.toCheckpoint()).toEqual(before);
   });
-  it.each([[-1, 1], [true, 1], [0.5, 1], [0, 0]])("rejects invalid fit controls %#", (epochs, rate) => {
-    expect(() => paperModel().fit([[1, 2]], [[1]], epochs as never, rate)).toThrow();
+  eachCase([[-1, 1], [true, 1], [0.5, 1], [0, 0]], index => `rejects invalid fit controls ${index}`, ([epochs, rate]) => {
+    expect(() => paperModel().fit([[1, 2]], [[1]], epochs as never, rate as number)).toThrow();
   });
-  it.each([
+  eachCase([
     { extra: 1 }, { version: true }, { version: 2 }, { format: "pickle" },
     { step: true }, { step: -1 }, { step: 2 ** 53 }, { layers: null }, { layers: [] },
-  ])("rejects invalid checkpoint metadata %#", patch => {
+  ], index => `rejects invalid checkpoint metadata ${index}`, patch => {
     expect(() => DenseNetwork.fromCheckpoint({ ...fixture.paper.checkpoint, ...patch })).toThrow();
   });
   it("rejects malformed, sparse, accessor, and extra-field checkpoint data", () => {

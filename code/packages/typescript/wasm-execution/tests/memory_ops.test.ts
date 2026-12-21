@@ -7,7 +7,7 @@
  * in the instruction sequence to push values onto the stack.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   makeVm,
   runInstructions,

@@ -6,7 +6,7 @@
  * map -> initialize locals -> execute -> collect results.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { WasmExecutionEngine } from "../src/wasm_execution.js";
 import { i32, i64, f32, f64, defaultValue } from "../src/values.js";
 import type { WasmValue } from "../src/values.js";

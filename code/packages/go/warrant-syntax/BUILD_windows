@@ -1,0 +1,6 @@
+set -eu
+go vet ./...
+go test -count=1 ./... -cover
+go test -race -count=1 ./...
+# VER04z: a short fuzz pass over the reader's invariants on every run.
+go test -run=^$ -fuzz=FuzzAdmitAndCapture -fuzztime=10s -parallel=1 .

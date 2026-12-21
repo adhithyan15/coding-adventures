@@ -1,0 +1,53 @@
+{
+ "control": {
+  "random": {
+   "agree": 19399,
+   "cases": 20000,
+   "mismatch": 601
+  },
+  "singles": {
+   "agree": 2643,
+   "cases": 2646,
+   "mismatch": 3
+  },
+  "troponin": {
+   "agree": 360,
+   "cases": 360,
+   "mismatch": 0
+  }
+ },
+ "control_detected": true,
+ "equivalent": true,
+ "python_output_coverage": {
+  "confirmed": 74,
+  "insufficient:alternative_cause_uncertain": 119,
+  "insufficient:finding_unclear": 1467,
+  "insufficient:mri_unclear": 462,
+  "insufficient:troponin_limit_unknown": 422,
+  "not_a_case": 16806,
+  "probable": 336,
+  "subclinical_confirmed": 498,
+  "subclinical_probable": 2822
+ },
+ "rulebook_sha256": "25e57f767837d8b00fcc996eead0b0dc49095906abf8cbd36312db236cc1b9e2",
+ "suites": {
+  "random": {
+   "agree": 20000,
+   "cases": 20000,
+   "examples": [],
+   "mismatch": 0
+  },
+  "singles": {
+   "agree": 2646,
+   "cases": 2646,
+   "examples": [],
+   "mismatch": 0
+  },
+  "troponin": {
+   "agree": 360,
+   "cases": 360,
+   "examples": [],
+   "mismatch": 0
+  }
+ }
+}

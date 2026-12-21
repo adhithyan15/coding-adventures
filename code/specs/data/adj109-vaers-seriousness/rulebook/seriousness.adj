@@ -1,0 +1,150 @@
+% ADJ109 -- the seriousness rulebook in Adj-Lang (README 5.2, 5.3).
+%
+% This is the second implementation of the rules in rulebook/seriousness.py. The two
+% are written independently from README 5.2 and must agree on every decision:
+% test_equivalence.py enumerates fact combinations, runs both, and compares them.
+%
+% What the rulebook reads
+% -----------------------
+% A case (one report) supplies one ground fact per mention its reader found:
+%
+%     fact(Case, Id, Kind, Polarity, Subject, Timing, Setting)
+%
+%     Kind      death | life_threatening | hospitalised | hospital_prolonged |
+%               disability | congenital_anomaly | er_visit | observation | office_visit
+%     Polarity  affirmed | negated | uncertain
+%     Subject   patient | other | unknown
+%     Timing    after_vaccination | before_vaccination | unknown
+%     Setting   none | er | observation     (read only for hospitalised)
+%
+% plus case(Case) for every case, and gate_off(Gate) for each gate an ablation
+% switches off (README 7). The span of each fact stays with the reader: Id is the key
+% back to it, so the derivation cites bytes without the rulebook handling bytes.
+%
+% What the rulebook derives
+% -------------------------
+%     met(Case, Kind, Id)          fact Id meets criterion Kind
+%     rejected(Case, Id, Gate)     fact Id failed Gate first (the reason shown)
+%     serious(Case)                some criterion is met
+%     insufficient(Case)           none met, and a criterion fact was rejected for
+%                                  uncertainty (typed abstention)
+%     not_serious(Case)            neither
+%
+% The gates, in order (the first one a fact fails is its recorded reason):
+%
+%     gate            fails a fact when ...
+%     --------------  ----------------------------------------------------
+%     non_criterion   its kind is not one of the six criteria (always on)
+%     negation        polarity is negated
+%     uncertainty     polarity is uncertain
+%     subject         subject is other (a relative, another patient)
+%     timing          timing is before_vaccination (history)
+%     setting         a hospitalised mention whose setting is er or observation
+%
+% "First fails" is written with negation as failure: a fact is rejected by gate G
+% when it fails G and does not fail any gate before G. Every rule is stratified (no
+% predicate depends negatively on itself), so the answer set is unique.
+
+% ------------------------------------------------------------------------------
+% The six criteria: the regulatory definition of a serious adverse event.
+% ------------------------------------------------------------------------------
+
+relate criterion(death)
+relate criterion(life_threatening)
+relate criterion(hospitalised)
+relate criterion(hospital_prolonged)
+relate criterion(disability)
+relate criterion(congenital_anomaly)
+
+% ------------------------------------------------------------------------------
+% The ablatable gates. A gate is on unless the case program switches it off.
+% ------------------------------------------------------------------------------
+
+relate gate(negation)
+relate gate(uncertainty)
+relate gate(subject)
+relate gate(timing)
+relate gate(setting)
+
+rule { head: gate_on($G)  when: gate($G), not gate_off($G)
+       source "ADJ109 README 7: the rule ablation switches one gate off at a time." trust inferred }
+
+% ------------------------------------------------------------------------------
+% fails(Case, Id, Gate): the fact fails the gate's test (the gate is on).
+% ------------------------------------------------------------------------------
+
+rule { head: fails($C, $F, non_criterion)
+       when: fact($C, $F, $K, $P, $S, $T, $Z), not criterion($K)
+       source "21 CFR 600.80(a): an ER visit, an observation stay or an office visit is not one of the serious outcomes." trust authoritative }
+
+rule { head: fails($C, $F, negation)
+       when: fact($C, $F, $K, negated, $S, $T, $Z), gate_on(negation)
+       source "ADJ109 README 5.2: a negated mention asserts nothing." trust inferred }
+
+rule { head: fails($C, $F, uncertainty)
+       when: fact($C, $F, $K, uncertain, $S, $T, $Z), gate_on(uncertainty)
+       source "ADJ109 README 5.2: a possible outcome is not a reported outcome." trust inferred }
+
+rule { head: fails($C, $F, subject)
+       when: fact($C, $F, $K, $P, other, $T, $Z), gate_on(subject)
+       source "ADJ109 README 5.2: an outcome of someone else is not the patient's." trust inferred }
+
+rule { head: fails($C, $F, timing)
+       when: fact($C, $F, $K, $P, $S, before_vaccination, $Z), gate_on(timing)
+       source "ADJ109 README 5.2: an outcome before vaccination is history, not an adverse event." trust inferred }
+
+rule { head: fails($C, $F, setting)
+       when: fact($C, $F, hospitalised, $P, $S, $T, er), gate_on(setting)
+       source "21 CFR 600.80(a): the criterion is inpatient hospitalisation; an emergency-department visit is not one." trust authoritative }
+
+rule { head: fails($C, $F, setting)
+       when: fact($C, $F, hospitalised, $P, $S, $T, observation), gate_on(setting)
+       source "21 CFR 600.80(a): the criterion is inpatient hospitalisation; an observation stay is not an admission." trust authoritative }
+
+% ------------------------------------------------------------------------------
+% rejected(Case, Id, Gate): the FIRST gate the fact fails, in the order above.
+% ------------------------------------------------------------------------------
+
+rule { head: rejected($C, $F, non_criterion)
+       when: fails($C, $F, non_criterion) }
+
+rule { head: rejected($C, $F, negation)
+       when: fails($C, $F, negation), not fails($C, $F, non_criterion) }
+
+rule { head: rejected($C, $F, uncertainty)
+       when: fails($C, $F, uncertainty), not fails($C, $F, non_criterion),
+             not fails($C, $F, negation) }
+
+rule { head: rejected($C, $F, subject)
+       when: fails($C, $F, subject), not fails($C, $F, non_criterion),
+             not fails($C, $F, negation), not fails($C, $F, uncertainty) }
+
+rule { head: rejected($C, $F, timing)
+       when: fails($C, $F, timing), not fails($C, $F, non_criterion),
+             not fails($C, $F, negation), not fails($C, $F, uncertainty),
+             not fails($C, $F, subject) }
+
+rule { head: rejected($C, $F, setting)
+       when: fails($C, $F, setting), not fails($C, $F, non_criterion),
+             not fails($C, $F, negation), not fails($C, $F, uncertainty),
+             not fails($C, $F, subject), not fails($C, $F, timing) }
+
+% ------------------------------------------------------------------------------
+% The decision.
+% ------------------------------------------------------------------------------
+
+rule { head: failed_some($C, $F)  when: fails($C, $F, $G) }
+
+rule { head: met($C, $K, $F)
+       when: fact($C, $F, $K, $P, $S, $T, $Z), not failed_some($C, $F)
+       source "ADJ109 README 5.2: a criterion is met by a fact that passes every gate." trust inferred }
+
+rule { head: serious($C)  when: met($C, $K, $F)
+       source "21 CFR 600.80(a): an adverse event is serious if it meets any of the criteria." trust authoritative }
+
+rule { head: insufficient($C)
+       when: rejected($C, $F, uncertainty), not serious($C)
+       source "ADJ109 README 5.2: no criterion met, but one was stated as uncertain: abstain, typed." trust inferred }
+
+rule { head: not_serious($C)
+       when: case($C), not serious($C), not insufficient($C) }

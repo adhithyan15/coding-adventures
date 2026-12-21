@@ -4,7 +4,7 @@
 // (they require a browser env or socket mock); we test the
 // middleware shape, payload extraction, and no-throw guarantees.
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, fn, beforeEach } from "@coding-adventures/test-bootstrap";
 import { devToolsMiddleware } from "../src/devtools.js";
 import type { MosaicAction } from "../src/action.js";
 
@@ -38,10 +38,6 @@ describe("devToolsMiddleware", () => {
     );
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it("returns a callable middleware function", () => {
     const m = devToolsMiddleware<S>();
     expect(typeof m).toBe("function");
@@ -71,22 +67,17 @@ describe("devToolsMiddleware", () => {
   });
 });
 
-describe("devToolsMiddleware with mocked window.postMessage", () => {
-  let postMessageSpy: ReturnType<typeof vi.fn>;
+describe("devToolsMiddleware with an injected transport", () => {
+  let postMessageSpy: ReturnType<typeof fn>;
+  let transport: { post: (message: { source: string; payload: unknown }) => void };
 
   beforeEach(() => {
-    postMessageSpy = vi.fn();
-    (globalThis as { window?: unknown }).window = {
-      postMessage: postMessageSpy,
-    };
-  });
-
-  afterEach(() => {
-    delete (globalThis as { window?: unknown }).window;
+    postMessageSpy = fn();
+    transport = { post: (message) => postMessageSpy(message) };
   });
 
   it("publishes action events through postMessage", () => {
-    const m = devToolsMiddleware<S>();
+    const m = devToolsMiddleware<S>({ transport });
     m(new Bump(), { v: 0 }, { v: 1 });
     expect(postMessageSpy).toHaveBeenCalledTimes(1);
     const [payload] = postMessageSpy.mock.calls[0] ?? [];
@@ -100,7 +91,7 @@ describe("devToolsMiddleware with mocked window.postMessage", () => {
   });
 
   it("extracts payload fields from the action instance", () => {
-    const m = devToolsMiddleware<S>();
+    const m = devToolsMiddleware<S>({ transport });
     m(new Payloaded(42, "x"), { v: 0 }, { v: 42 });
     const [arg] = postMessageSpy.mock.calls[0] ?? [];
     const payload = (arg as { payload: { actionPayload: Record<string, unknown> } })
@@ -112,12 +103,12 @@ describe("devToolsMiddleware with mocked window.postMessage", () => {
     postMessageSpy.mockImplementation(() => {
       throw new Error("DataCloneError");
     });
-    const m = devToolsMiddleware<S>();
+    const m = devToolsMiddleware<S>({ transport });
     expect(() => m(new Bump(), { v: 0 }, { v: 1 })).not.toThrow();
   });
 
   it("includes storeName in published payload", () => {
-    const m = devToolsMiddleware<S>({ storeName: "custom" });
+    const m = devToolsMiddleware<S>({ storeName: "custom", transport });
     m(new Bump(), { v: 0 }, { v: 1 });
     const [arg] = postMessageSpy.mock.calls[0] ?? [];
     const payload = (arg as { payload: { storeName: string } }).payload;

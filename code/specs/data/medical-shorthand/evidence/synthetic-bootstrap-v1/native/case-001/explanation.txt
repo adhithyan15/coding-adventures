@@ -1,0 +1,24 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(father, medication, tizanidine, affirmed, possible, historical)  [source "local medical note" trust inferred quote "uncertain on Zanaflex — dad (previously)" @0]
+  premise finding(patient, symptom, fever, affirmed, possible, current)  [source "local medical note" trust inferred quote "maybe fever — pt (currently)" @43]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  needs_clarification(father, medication, tizanidine, affirmed, historical)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." @0]
+    premise finding(father, medication, tizanidine, affirmed, possible, historical)  [source "local medical note" trust inferred quote "uncertain on Zanaflex — dad (previously)" @0]
+  needs_clarification(patient, symptom, fever, affirmed, current)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." @0]
+    premise finding(patient, symptom, fever, affirmed, possible, current)  [source "local medical note" trust inferred quote "maybe fever — pt (currently)" @43]
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_interactions__review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
+Argument for abx_interactions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

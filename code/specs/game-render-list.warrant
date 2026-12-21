@@ -1,0 +1,151 @@
+-- GBL-057 / ITEM-32 -- Deterministic 2D Render-Command List & GRL1 Wire Codec (`game-render-list`).
+--
+-- Warrant document for game-render-list (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded command capacity, clip stack depth,
+-- viewport dimensions, wire version/tag/length limits, and pure-integer safety
+-- (CWE-20 / CWE-190 / CWE-345 / CWE-400 / CWE-835).
+
+warrant game_render_list v1
+  error RenderError = InvalidCommandCapacity | InvalidClipDepthCapacity | InvalidViewport | FrameNotActive | FrameAlreadyFinalized | CommandCapacityExceeded | ClipStackOverflow | UnbalancedClipStack | OrderOverflow | ArithmeticOverflow | BufferTooSmall | InvalidMagic | UnsupportedVersion | InvalidWireHeader | TruncatedWire | TrailingBytes | IntegrityCheckFailed | InvalidCommandTag | NonCanonicalOrder
+
+  model Unit = Bool
+
+  -- Caller-configured command capacity bounded to [1, MAX_COMMANDS = 16_384] (CWE-400).
+  model valid_max_commands(n: Nat) -> Bool = n >= 1 and n <= 16384
+  -- Caller-configured clip stack depth bounded to [1, MAX_CLIP_DEPTH = 32] (CWE-400).
+  model valid_max_clip_depth(n: Nat) -> Bool = n >= 1 and n <= 32
+  -- Viewport width/height bounded to [1, MAX_VIEWPORT_DIM = 16_384] px (CWE-20 / CWE-400).
+  model valid_viewport_dim(dim: Nat) -> Bool = dim >= 1 and dim <= 16384
+  -- GRL1 wire codec version pinned strictly to 1 (CWE-20).
+  model valid_wire_version(version: Nat) -> Bool = version == 1
+  -- DrawCommand wire discriminant tag bounded to [0, 6] (CWE-20).
+  model valid_command_tag(tag: Nat) -> Bool = tag <= 6
+  -- GRL1 wire frame length bounded to [56, MAX_WIRE_BYTES = 540_728] (CWE-400 / CWE-20).
+  model valid_wire_len(byte_len: Nat) -> Bool = byte_len >= 56 and byte_len <= 540728
+
+  op validate_max_commands(max_commands: Nat) -> Result<Unit, RenderError>
+  op validate_max_clip_depth(max_clip_depth: Nat) -> Result<Unit, RenderError>
+  op validate_viewport_dim(dim: Nat) -> Result<Unit, RenderError>
+  op validate_wire_version(version: Nat) -> Result<Unit, RenderError>
+  op validate_command_tag(tag: Nat) -> Result<Unit, RenderError>
+  op validate_wire_len(wire_len: Nat) -> Result<Unit, RenderError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_max_commands:
+    max_commands public
+  labels validate_max_clip_depth:
+    max_clip_depth public
+  labels validate_viewport_dim:
+    dim public
+  labels validate_wire_version:
+    version public
+  labels validate_command_tag:
+    tag public
+  labels validate_wire_len:
+    wire_len public
+
+  input validate_max_commands.max_commands:
+    hostile
+    ensures no_panic, terminates
+  input validate_max_clip_depth.max_clip_depth:
+    hostile
+    ensures no_panic, terminates
+  input validate_viewport_dim.dim:
+    hostile
+    ensures no_panic, terminates
+  input validate_wire_version.version:
+    hostile
+    ensures no_panic, terminates
+  input validate_command_tag.tag:
+    hostile
+    ensures no_panic, terminates
+  input validate_wire_len.wire_len:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_max_commands:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_max_clip_depth:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_viewport_dim:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_wire_version:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_command_tag:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_wire_len:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example max_commands_min:
+    validate_max_commands(1) == Ok(true)
+  example max_commands_max:
+    validate_max_commands(16384) == Ok(true)
+  example max_commands_zero:
+    validate_max_commands(0) == Err(RenderError.InvalidCommandCapacity)
+  example max_commands_over:
+    validate_max_commands(16385) == Err(RenderError.CommandCapacityExceeded)
+  example max_clip_depth_min:
+    validate_max_clip_depth(1) == Ok(true)
+  example max_clip_depth_max:
+    validate_max_clip_depth(32) == Ok(true)
+  example max_clip_depth_zero:
+    validate_max_clip_depth(0) == Err(RenderError.InvalidClipDepthCapacity)
+  example max_clip_depth_over:
+    validate_max_clip_depth(33) == Err(RenderError.ClipStackOverflow)
+  example viewport_min:
+    validate_viewport_dim(1) == Ok(true)
+  example viewport_max:
+    validate_viewport_dim(16384) == Ok(true)
+  example viewport_zero:
+    validate_viewport_dim(0) == Err(RenderError.InvalidViewport)
+  example viewport_over:
+    validate_viewport_dim(16385) == Err(RenderError.InvalidViewport)
+  example wire_version_ok:
+    validate_wire_version(1) == Ok(true)
+  example wire_version_zero:
+    validate_wire_version(0) == Err(RenderError.UnsupportedVersion)
+  example wire_version_two:
+    validate_wire_version(2) == Err(RenderError.UnsupportedVersion)
+  example cmd_tag_min:
+    validate_command_tag(0) == Ok(true)
+  example cmd_tag_max:
+    validate_command_tag(6) == Ok(true)
+  example cmd_tag_over:
+    validate_command_tag(7) == Err(RenderError.InvalidCommandTag)
+  example wire_len_min:
+    validate_wire_len(56) == Ok(true)
+  example wire_len_max:
+    validate_wire_len(540728) == Ok(true)
+  example wire_len_short:
+    validate_wire_len(55) == Err(RenderError.TruncatedWire)
+  example wire_len_over:
+    validate_wire_len(540729) == Err(RenderError.CommandCapacityExceeded)
+
+  claim validate_max_commands_agrees:
+    forall n: Nat. validate_max_commands(n) == (if n == 0 then Err(RenderError.InvalidCommandCapacity) else if n > 16384 then Err(RenderError.CommandCapacityExceeded) else Ok(true))
+  claim validate_max_clip_depth_agrees:
+    forall n: Nat. validate_max_clip_depth(n) == (if n == 0 then Err(RenderError.InvalidClipDepthCapacity) else if n > 32 then Err(RenderError.ClipStackOverflow) else Ok(true))
+  claim validate_viewport_dim_agrees:
+    forall dim: Nat. validate_viewport_dim(dim) == (if valid_viewport_dim(dim) then Ok(true) else Err(RenderError.InvalidViewport))
+  claim validate_wire_version_agrees:
+    forall v: Nat. validate_wire_version(v) == (if valid_wire_version(v) then Ok(true) else Err(RenderError.UnsupportedVersion))
+  claim validate_command_tag_agrees:
+    forall t: Nat. validate_command_tag(t) == (if valid_command_tag(t) then Ok(true) else Err(RenderError.InvalidCommandTag))
+  claim validate_wire_len_agrees:
+    forall byte_len: Nat. validate_wire_len(byte_len) == (if byte_len < 56 then Err(RenderError.TruncatedWire) else if byte_len > 540728 then Err(RenderError.CommandCapacityExceeded) else Ok(true))

@@ -1,18 +1,5 @@
 import { createHash } from "node:crypto";
 import { Buffer } from "node:buffer";
-import {
-  constants,
-  lstat,
-  mkdir,
-  mkdtemp,
-  open,
-  opendir,
-  realpath,
-  rename,
-  rm,
-  rmdir,
-  stat,
-} from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import {
   createVerifiedContentReader,
@@ -22,6 +9,15 @@ import {
   type DeployManifest,
   type VerifiedContentReader,
 } from "@coding-adventures/forme-deploy-runner-core";
+import type { FilesystemEntryInfo, FilesystemPort } from "./filesystem-port.js";
+
+export type {
+  FilesystemEntryInfo,
+  FilesystemEntryKind,
+  FilesystemPort,
+  FilesystemReadHandle,
+  FilesystemWriteHandle,
+} from "./filesystem-port.js";
 
 export type FilesystemPublishCode =
   | "ROOT_UNSAFE"
@@ -48,6 +44,14 @@ export class FilesystemPublishError extends Error {
 }
 
 export interface FilesystemPublishOptions {
+  /**
+   * The filesystem this publication runs against. There is deliberately no
+   * default: reusable code never reaches for the host filesystem on its own
+   * (CLAUDE.md rules 17-18). Applications wire a real backend explicitly,
+   * for example `createNodeFilesystemPort()` from the `./node` subpath, and
+   * tests pass an in-memory or fault-injecting port.
+   */
+  readonly filesystem: FilesystemPort;
   readonly root: string;
   readonly manifest: unknown;
   readonly contentStore: ContentStore;
@@ -159,20 +163,21 @@ export async function publishFilesystemSite(
 export async function inspectFilesystemSite(
   options: FilesystemPublishOptions,
 ): Promise<FilesystemInspectResult> {
+  const fs = options.filesystem;
   const manifest = parseDeployManifest(options.manifest);
   throwIfAborted(options.signal);
   const reader = createVerifiedContentReader(manifest, options.contentStore, { signal: options.signal });
   await reader.preflight();
   const scanLimits = resolveScanLimits(options.scanLimits);
-  const location = await resolveRoot(options.root, options.expectedParentIdentity);
+  const location = await resolveRoot(fs, options.root, options.expectedParentIdentity);
   const lockPath = join(location.parent, `.${location.name}.forme-lock`);
-  await requireUnlocked(lockPath);
-  const existing = await inspectTarget(location.root, options.signal, scanLimits);
+  await requireUnlocked(fs, lockPath);
+  const existing = await inspectTarget(fs, location.root, options.signal, scanLimits);
   const unchanged = existing !== undefined
-    && await treeMatchesManifest(existing, manifest, reader, options.signal, scanLimits);
-  await requireParentStable(location);
-  if (existing !== undefined) await requireTreeRootStable(existing, "TARGET_UNSAFE");
-  await requireUnlocked(lockPath);
+    && await treeMatchesManifest(fs, existing, manifest, reader, options.signal, scanLimits);
+  await requireParentStable(fs, location);
+  if (existing !== undefined) await requireTreeRootStable(fs, existing, "TARGET_UNSAFE");
+  await requireUnlocked(fs, lockPath);
   throwIfAborted(options.signal);
   return Object.freeze({
     status: unchanged ? "unchanged" : "would-publish",
@@ -184,39 +189,40 @@ export async function inspectFilesystemSite(
 export async function prepareFilesystemPublication(
   options: FilesystemPublishOptions,
 ): Promise<FilesystemPublication> {
+  const fs = options.filesystem;
   const manifest = parseDeployManifest(options.manifest);
   throwIfAborted(options.signal);
   const scanLimits = resolveScanLimits(options.scanLimits);
-  const location = await resolveRoot(options.root, options.expectedParentIdentity);
+  const location = await resolveRoot(fs, options.root, options.expectedParentIdentity);
   const lockPath = join(location.parent, `.${location.name}.forme-lock`);
-  await requireUnlocked(lockPath);
+  await requireUnlocked(fs, lockPath);
   const reader = createVerifiedContentReader(manifest, options.contentStore, { signal: options.signal });
-  const existing = await inspectTarget(location.root, options.signal, scanLimits);
-  if (existing !== undefined && await treeMatchesManifest(existing, manifest, reader, options.signal, scanLimits)) {
+  const existing = await inspectTarget(fs, location.root, options.signal, scanLimits);
+  if (existing !== undefined && await treeMatchesManifest(fs, existing, manifest, reader, options.signal, scanLimits)) {
     // A concurrent changed publication may have acquired the cooperative lock
     // while this read-only verification was running. Check again before
     // reporting the currently visible tree as stable and unchanged.
-    await requireParentStable(location);
-    await requireTreeRootStable(existing, "TARGET_UNSAFE");
-    await requireUnlocked(lockPath);
+    await requireParentStable(fs, location);
+    await requireTreeRootStable(fs, existing, "TARGET_UNSAFE");
+    await requireUnlocked(fs, lockPath);
     throwIfAborted(options.signal);
     return createUnchangedTransaction(manifest);
   }
 
-  const lock = await acquireLock(location, lockPath);
+  const lock = await acquireLock(fs, location, lockPath);
   let stage: OwnedDirectory | undefined;
   try {
-    await inspectTarget(location.root, options.signal, scanLimits);
-    stage = await createOwnedDirectory(location, `.${location.name}.forme-stage-`, "STAGING_UNSAFE");
-    await materializeStage(stage.path, manifest, reader, options.signal);
-    await verifyStagedTree(stage, manifest, options.signal, scanLimits);
+    await inspectTarget(fs, location.root, options.signal, scanLimits);
+    stage = await createOwnedDirectory(fs, location, `.${location.name}.forme-stage-`, "STAGING_UNSAFE");
+    await materializeStage(fs, stage.path, manifest, reader, options.signal);
+    await verifyStagedTree(fs, stage, manifest, options.signal, scanLimits);
     throwIfAborted(options.signal);
-    return createChangedTransaction(location, manifest, stage, lock, options.signal, scanLimits);
+    return createChangedTransaction(fs, location, manifest, stage, lock, options.signal, scanLimits);
   } catch (primaryError) {
     if (stage !== undefined) {
-      try { await removeOwnedTree(location, stage); } catch (cleanupError) { attachSecondary(primaryError, cleanupError); }
+      try { await removeOwnedTree(fs, location, stage); } catch (cleanupError) { attachSecondary(primaryError, cleanupError); }
     }
-    try { await releaseLock(location, lock); } catch (cleanupError) { attachSecondary(primaryError, cleanupError); }
+    try { await releaseLock(fs, location, lock); } catch (cleanupError) { attachSecondary(primaryError, cleanupError); }
     throw primaryError;
   }
 }
@@ -244,6 +250,7 @@ function createUnchangedTransaction(manifest: DeployManifest): FilesystemPublica
 }
 
 function createChangedTransaction(
+  fs: FilesystemPort,
   location: RootLocation,
   manifest: DeployManifest,
   initialStage: OwnedDirectory,
@@ -261,7 +268,7 @@ function createChangedTransaction(
   let displacedRootPath: string | undefined;
 
   const release = async (): Promise<void> => {
-    await releaseLock(location, lock);
+    await releaseLock(fs, location, lock);
   };
 
   return Object.freeze({
@@ -272,23 +279,23 @@ function createChangedTransaction(
     commit: async () => {
       requireState(state, "prepared", "commit");
       throwIfAborted(signal);
-      await requireParentStable(location);
-      await requireOwnedDirectory(location, lock, "COMMIT_FAILED");
-      const target = await inspectTarget(location.root, signal, scanLimits);
+      await requireParentStable(fs, location);
+      await requireOwnedDirectory(fs, location, lock, "COMMIT_FAILED");
+      const target = await inspectTarget(fs, location.root, signal, scanLimits);
       if (stage === undefined) invalidState("commit", state);
-      await verifyStagedTree(stage, manifest, signal, scanLimits);
+      await verifyStagedTree(fs, stage, manifest, signal, scanLimits);
 
       if (target !== undefined) {
-        backupContainer = await createOwnedDirectory(location, `.${location.name}.forme-backup-`, "COMMIT_FAILED");
+        backupContainer = await createOwnedDirectory(fs, location, `.${location.name}.forme-backup-`, "COMMIT_FAILED");
         backupRootPath = join(backupContainer.path, "root");
         try {
           // The destination is absent beneath a private container. This is
           // portable to hosts that cannot rename a directory over an existing
           // empty directory, without exposing an unreserved sibling path.
-          await requireTreeRootStable(target, "COMMIT_FAILED");
-          await requireOwnedDirectory(location, lock, "COMMIT_FAILED");
-          await requireOwnedDirectory(location, backupContainer, "COMMIT_FAILED");
-          await rename(location.root, backupRootPath);
+          await requireTreeRootStable(fs, target, "COMMIT_FAILED");
+          await requireOwnedDirectory(fs, location, lock, "COMMIT_FAILED");
+          await requireOwnedDirectory(fs, location, backupContainer, "COMMIT_FAILED");
+          await fs.rename(location.root, backupRootPath);
           hadOldRoot = true;
         } catch (error) {
           const primaryError = new FilesystemPublishError(
@@ -296,7 +303,7 @@ function createChangedTransaction(
             `could not move the old root to its reserved backup: ${message(error)}`,
             error,
           );
-          try { await removeOwnedTree(location, backupContainer); } catch (cleanupError) { attachSecondary(primaryError, cleanupError); }
+          try { await removeOwnedTree(fs, location, backupContainer); } catch (cleanupError) { attachSecondary(primaryError, cleanupError); }
           backupContainer = undefined;
           backupRootPath = undefined;
           throw primaryError;
@@ -305,9 +312,9 @@ function createChangedTransaction(
 
       try {
         throwIfAborted(signal);
-        await requireOwnedDirectory(location, lock, "COMMIT_FAILED");
-        await requireOwnedDirectory(location, stage, "STAGING_UNSAFE");
-        await rename(stage.path, location.root);
+        await requireOwnedDirectory(fs, location, lock, "COMMIT_FAILED");
+        await requireOwnedDirectory(fs, location, stage, "STAGING_UNSAFE");
+        await fs.rename(stage.path, location.root);
         stage = undefined;
         state = "committed";
       } catch (error) {
@@ -316,14 +323,14 @@ function createChangedTransaction(
           : new FilesystemPublishError("COMMIT_FAILED", message(error), error);
         if (hadOldRoot && backupRootPath !== undefined) {
           try {
-            await requireParentStable(location);
+            await requireParentStable(fs, location);
             if (backupContainer === undefined) throw new Error("backup container identity is missing");
-            await requireOwnedDirectory(location, lock, "ROLLBACK_FAILED");
-            await requireOwnedDirectory(location, backupContainer, "ROLLBACK_FAILED");
-            await rename(backupRootPath, location.root);
+            await requireOwnedDirectory(fs, location, lock, "ROLLBACK_FAILED");
+            await requireOwnedDirectory(fs, location, backupContainer, "ROLLBACK_FAILED");
+            await fs.rename(backupRootPath, location.root);
             hadOldRoot = false;
             backupRootPath = undefined;
-            try { await removeOwnedTree(location, backupContainer); } catch (cleanupError) { attachSecondary(primaryError, cleanupError); }
+            try { await removeOwnedTree(fs, location, backupContainer); } catch (cleanupError) { attachSecondary(primaryError, cleanupError); }
             backupContainer = undefined;
           } catch (rollbackError) {
             attachSecondary(primaryError, new FilesystemPublishError(
@@ -341,12 +348,12 @@ function createChangedTransaction(
       let primaryError: FilesystemPublishError | undefined;
       let backupDeletionStarted = false;
       try {
-        await requireOwnedDirectory(location, lock, "CLEANUP_FAILED");
+        await requireOwnedDirectory(fs, location, lock, "CLEANUP_FAILED");
         if (backupContainer !== undefined) {
-          const backupExists = await ownedDirectoryExists(location, backupContainer, "CLEANUP_FAILED");
+          const backupExists = await ownedDirectoryExists(fs, location, backupContainer, "CLEANUP_FAILED");
           if (backupExists) {
             backupDeletionStarted = true;
-            await rm(backupContainer.path, { recursive: true, force: true, maxRetries: 2 });
+            await fs.removeTree(backupContainer.path);
           }
           backupContainer = undefined;
           backupRootPath = undefined;
@@ -387,14 +394,14 @@ function createChangedTransaction(
           // must preserve and retry that recovery path rather than treating
           // the transaction as an ordinary pre-commit stage.
           if (hadOldRoot && backupRootPath !== undefined) {
-            await requireParentStable(location);
-            if (await pathExists(location.root)) {
+            await requireParentStable(fs, location);
+            if (await fs.exists(location.root)) {
               throw new FilesystemPublishError("ROLLBACK_FAILED", "cannot restore the old root because the publication root is occupied");
             }
             if (backupContainer === undefined) throw new Error("backup container identity is missing");
-            await requireOwnedDirectory(location, lock, "ROLLBACK_FAILED");
-            await requireOwnedDirectory(location, backupContainer, "ROLLBACK_FAILED");
-            await rename(backupRootPath, location.root);
+            await requireOwnedDirectory(fs, location, lock, "ROLLBACK_FAILED");
+            await requireOwnedDirectory(fs, location, backupContainer, "ROLLBACK_FAILED");
+            await fs.rename(backupRootPath, location.root);
             hadOldRoot = false;
             backupRootPath = undefined;
           }
@@ -405,11 +412,11 @@ function createChangedTransaction(
         }
         if (!hadOldRoot) {
           if (backupContainer !== undefined) {
-            try { await removeOwnedTree(location, backupContainer); backupContainer = undefined; }
+            try { await removeOwnedTree(fs, location, backupContainer); backupContainer = undefined; }
             catch (error) { primaryError = combineRollbackFailure(primaryError, error); }
           }
           if (stage !== undefined) {
-            try { await removeOwnedTree(location, stage); stage = undefined; }
+            try { await removeOwnedTree(fs, location, stage); stage = undefined; }
             catch (error) { primaryError = combineRollbackFailure(primaryError, error); }
           }
           try { await release(); }
@@ -421,21 +428,21 @@ function createChangedTransaction(
       }
 
       try {
-        await requireParentStable(location);
-        await requireOwnedDirectory(location, lock, "ROLLBACK_FAILED");
+        await requireParentStable(fs, location);
+        await requireOwnedDirectory(fs, location, lock, "ROLLBACK_FAILED");
         if (rollbackPhase === "not-started") {
-          const published = await inspectTargetRequired(location.root, scanLimits);
-          await requireTreeRootStable(published, "ROLLBACK_FAILED");
+          const published = await inspectTargetRequired(fs, location.root, scanLimits);
+          await requireTreeRootStable(fs, published, "ROLLBACK_FAILED");
           if (displacedContainer === undefined) {
-            displacedContainer = await createOwnedDirectory(location, `.${location.name}.forme-rollback-`, "ROLLBACK_FAILED");
+            displacedContainer = await createOwnedDirectory(fs, location, `.${location.name}.forme-rollback-`, "ROLLBACK_FAILED");
             displacedRootPath = join(displacedContainer.path, "root");
           }
           if (displacedRootPath === undefined) {
             throw new FilesystemPublishError("ROLLBACK_FAILED", "rollback destination identity is missing");
           }
-          await requireOwnedDirectory(location, lock, "ROLLBACK_FAILED");
-          await requireOwnedDirectory(location, displacedContainer, "ROLLBACK_FAILED");
-          await rename(location.root, displacedRootPath);
+          await requireOwnedDirectory(fs, location, lock, "ROLLBACK_FAILED");
+          await requireOwnedDirectory(fs, location, displacedContainer, "ROLLBACK_FAILED");
+          await fs.rename(location.root, displacedRootPath);
           rollbackPhase = "new-displaced";
         }
         if (rollbackPhase === "new-displaced") {
@@ -443,20 +450,20 @@ function createChangedTransaction(
             if (backupContainer === undefined || backupRootPath === undefined) {
               throw new FilesystemPublishError("ROLLBACK_FAILED", "the retained old-root backup is unavailable");
             }
-            await requireOwnedDirectory(location, lock, "ROLLBACK_FAILED");
-            await requireOwnedDirectory(location, backupContainer, "ROLLBACK_FAILED");
-            await rename(backupRootPath, location.root);
+            await requireOwnedDirectory(fs, location, lock, "ROLLBACK_FAILED");
+            await requireOwnedDirectory(fs, location, backupContainer, "ROLLBACK_FAILED");
+            await fs.rename(backupRootPath, location.root);
             hadOldRoot = false;
             backupRootPath = undefined;
           }
           rollbackPhase = "old-restored";
         }
         if (backupContainer !== undefined) {
-          await removeOwnedTree(location, backupContainer);
+          await removeOwnedTree(fs, location, backupContainer);
           backupContainer = undefined;
         }
         if (displacedContainer !== undefined) {
-          await removeOwnedTree(location, displacedContainer);
+          await removeOwnedTree(fs, location, displacedContainer);
           displacedContainer = undefined;
           displacedRootPath = undefined;
         }
@@ -469,11 +476,11 @@ function createChangedTransaction(
   });
 }
 
-async function resolveRoot(input: string, expected?: FilesystemParentIdentity): Promise<RootLocation> {
+async function resolveRoot(fs: FilesystemPort, input: string, expected?: FilesystemParentIdentity): Promise<RootLocation> {
   if (typeof input !== "string" || input.length === 0 || input.includes("\0")) {
     throw new FilesystemPublishError("ROOT_UNSAFE", "root must be a non-empty path without NUL");
   }
-  const lexicalRoot = resolve(input);
+  const lexicalRoot = fs.resolvePath(input);
   const name = basename(lexicalRoot);
   const lexicalParent = dirname(lexicalRoot);
   if (lexicalRoot === lexicalParent || name === "." || name === "..") {
@@ -482,10 +489,10 @@ async function resolveRoot(input: string, expected?: FilesystemParentIdentity): 
   let parent: string;
   let parentIdentity: PathIdentity;
   try {
-    const parentInfo = await lstat(lexicalParent);
-    if (!parentInfo.isDirectory()) throw new Error("parent is not a directory");
-    parent = await realpath(lexicalParent);
-    parentIdentity = await directoryIdentity(parent, "ROOT_UNSAFE");
+    const parentInfo = await fs.lstat(lexicalParent);
+    if (parentInfo.kind !== "directory") throw new Error("parent is not a directory");
+    parent = await fs.realpath(lexicalParent);
+    parentIdentity = await directoryIdentity(fs, parent, "ROOT_UNSAFE");
     if (expected !== undefined && (
       expected.canonicalPath !== parent
       || expected.dev !== parentIdentity.dev
@@ -499,32 +506,33 @@ async function resolveRoot(input: string, expected?: FilesystemParentIdentity): 
   return { root: join(parent, name), parent, name, parentIdentity };
 }
 
-async function requireParentStable(location: RootLocation): Promise<void> {
-  const canonical = await realpath(location.parent);
-  const identity = await directoryIdentity(location.parent, "ROOT_UNSAFE");
+async function requireParentStable(fs: FilesystemPort, location: RootLocation): Promise<void> {
+  const canonical = await fs.realpath(location.parent);
+  const identity = await directoryIdentity(fs, location.parent, "ROOT_UNSAFE");
   if (canonical !== location.parent || !sameIdentity(identity, location.parentIdentity)) {
     throw new FilesystemPublishError("ROOT_UNSAFE", "the canonical root parent changed during publication");
   }
 }
 
 async function inspectTarget(
+  fs: FilesystemPort,
   root: string,
   signal?: AbortSignal,
   scanLimits: FilesystemScanLimits = FILESYSTEM_SCAN_LIMITS,
 ): Promise<TreeSnapshot | undefined> {
   throwIfAborted(signal);
-  let rootInfo: Awaited<ReturnType<typeof lstat>>;
+  let rootInfo: FilesystemEntryInfo;
   try {
-    rootInfo = await lstat(root);
+    rootInfo = await fs.lstat(root);
   } catch (error) {
     if (isNotFound(error)) return undefined;
     throw error;
   }
-  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+  if (rootInfo.kind === "symlink" || rootInfo.kind !== "directory") {
     throw new FilesystemPublishError("ROOT_UNSAFE", "configured root must be a real directory or absent");
   }
   try {
-    return await scanTree(root, "TARGET_UNSAFE", signal, scanLimits);
+    return await scanTree(fs, root, "TARGET_UNSAFE", signal, scanLimits);
   } catch (error) {
     if (isNotFound(error)) {
       throw new FilesystemPublishError("TARGET_UNSAFE", "target tree changed while it was scanned", error);
@@ -534,52 +542,53 @@ async function inspectTarget(
 }
 
 async function inspectTargetRequired(
+  fs: FilesystemPort,
   root: string,
   scanLimits: FilesystemScanLimits = FILESYSTEM_SCAN_LIMITS,
 ): Promise<TreeSnapshot> {
-  const target = await inspectTarget(root, undefined, scanLimits);
+  const target = await inspectTarget(fs, root, undefined, scanLimits);
   if (target === undefined) throw new FilesystemPublishError("ROLLBACK_FAILED", "published root disappeared before rollback");
   return target;
 }
 
 async function scanTree(
+  fs: FilesystemPort,
   root: string,
   code: "TARGET_UNSAFE" | "STAGING_UNSAFE",
   signal?: AbortSignal,
   scanLimits: FilesystemScanLimits = FILESYSTEM_SCAN_LIMITS,
 ): Promise<TreeSnapshot> {
   throwIfAborted(signal);
-  const canonicalRoot = await realpath(root);
-  const rootIdentity = await directoryIdentity(root, code);
+  const canonicalRoot = await fs.realpath(root);
+  const rootIdentity = await directoryIdentity(fs, root, code);
   const files = new Map<string, FileSnapshot>();
   const directories = new Set<string>();
   let entryCount = 0;
   let metadataBytes = 0;
   const visit = async (directory: string, prefix: string, depth: number): Promise<void> => {
     throwIfAborted(signal);
-    const entries = await opendir(directory);
-    for await (const entry of entries) {
+    for await (const entryName of fs.listDirectory(directory)) {
       throwIfAborted(signal);
       entryCount += 1;
       if (entryCount > scanLimits.maxEntries) {
         throw new FilesystemPublishError(code, `tree exceeds the ${scanLimits.maxEntries}-entry scan limit`);
       }
-      const absolute = join(directory, entry.name);
-      const portable = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+      const absolute = join(directory, entryName);
+      const portable = prefix === "" ? entryName : `${prefix}/${entryName}`;
       metadataBytes += Buffer.byteLength(portable, "utf8");
       if (metadataBytes > scanLimits.maxMetadataBytes) {
         throw new FilesystemPublishError(code, `tree exceeds the ${scanLimits.maxMetadataBytes}-byte scan-metadata limit`);
       }
-      const info = await lstat(absolute, { bigint: true });
-      if (info.isSymbolicLink()) throw new FilesystemPublishError(code, `linked path component ${JSON.stringify(portable)} is forbidden`);
-      if (info.isDirectory()) {
+      const info = await fs.lstat(absolute);
+      if (info.kind === "symlink") throw new FilesystemPublishError(code, `linked path component ${JSON.stringify(portable)} is forbidden`);
+      if (info.kind === "directory") {
         if (depth >= scanLimits.maxDepth) {
           throw new FilesystemPublishError(code, `tree exceeds the ${scanLimits.maxDepth}-level scan-depth limit`);
         }
         directories.add(portable);
-        await requireContainedRealPath(canonicalRoot, absolute, code);
+        await requireContainedRealPath(fs, canonicalRoot, absolute, code);
         await visit(absolute, portable, depth + 1);
-      } else if (info.isFile()) {
+      } else if (info.kind === "file") {
         if (info.nlink !== 1n) throw new FilesystemPublishError(code, `multiply linked file ${JSON.stringify(portable)} is forbidden`);
         files.set(portable, {
           dev: info.dev,
@@ -594,11 +603,12 @@ async function scanTree(
     }
   };
   await visit(root, "", 0);
-  await requireIdentity(root, rootIdentity, code);
+  await requireIdentity(fs, root, rootIdentity, code);
   return { canonicalRoot, rootIdentity, files, directories };
 }
 
 async function treeMatchesManifest(
+  fs: FilesystemPort,
   snapshot: TreeSnapshot,
   manifest: DeployManifest,
   reader: VerifiedContentReader,
@@ -622,6 +632,7 @@ async function treeMatchesManifest(
     if (entry === undefined) return false;
     await reader.read(path);
     const target = await readContainedFile(
+    fs,
       snapshot.canonicalRoot,
       path,
       "TARGET_UNSAFE",
@@ -630,17 +641,18 @@ async function treeMatchesManifest(
     );
     if (createHash("sha256").update(target).digest("base64") !== entry.sha256) return false;
   }
-  const current = await scanTree(snapshot.canonicalRoot, "TARGET_UNSAFE", signal, scanLimits);
+  const current = await scanTree(fs, snapshot.canonicalRoot, "TARGET_UNSAFE", signal, scanLimits);
   return sameTreeSnapshot(snapshot, current);
 }
 
 async function materializeStage(
+  fs: FilesystemPort,
   stageRoot: string,
   manifest: DeployManifest,
   reader: VerifiedContentReader,
   signal: AbortSignal | undefined,
 ): Promise<void> {
-  const canonicalStage = await realpath(stageRoot);
+  const canonicalStage = await fs.realpath(stageRoot);
   try {
     for (const path of Object.keys(manifest.files).sort(compareText)) {
       throwIfAborted(signal);
@@ -649,20 +661,20 @@ async function materializeStage(
       let parent = stageRoot;
       for (const segment of segments.slice(0, -1)) {
         parent = join(parent, segment);
-        try { await mkdir(parent, { mode: 0o700 }); } catch (error) {
+        try { await fs.createPrivateDirectory(parent); } catch (error) {
           if (!isAlreadyExists(error)) throw error;
         }
-        const info = await lstat(parent);
-        if (!info.isDirectory() || info.isSymbolicLink()) {
+        const info = await fs.lstat(parent);
+        if (info.kind !== "directory") {
           throw new FilesystemPublishError("STAGING_UNSAFE", `staging component ${JSON.stringify(segment)} is not a real directory`);
         }
-        await requireContainedRealPath(canonicalStage, parent, "STAGING_UNSAFE");
+        await requireContainedRealPath(fs, canonicalStage, parent, "STAGING_UNSAFE");
       }
       throwIfAborted(signal);
       const output = join(parent, segments.at(-1)!);
-      const handle = await open(output, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | noFollowFlag(), 0o600);
+      const handle = await fs.createExclusiveFile(output);
       try {
-        await handle.writeFile(content);
+        await handle.write(content);
         await handle.sync();
       } finally {
         await handle.close();
@@ -675,13 +687,14 @@ async function materializeStage(
 }
 
 async function verifyStagedTree(
+  fs: FilesystemPort,
   stage: OwnedDirectory,
   manifest: DeployManifest,
   signal?: AbortSignal,
   scanLimits: FilesystemScanLimits = FILESYSTEM_SCAN_LIMITS,
 ): Promise<void> {
-  await requireOwnedDirectoryPath(stage, "STAGING_UNSAFE");
-  const snapshot = await scanTree(stage.path, "STAGING_UNSAFE", signal, scanLimits);
+  await requireOwnedDirectoryPath(fs, stage, "STAGING_UNSAFE");
+  const snapshot = await scanTree(fs, stage.path, "STAGING_UNSAFE", signal, scanLimits);
   const paths = Object.keys(manifest.files).sort(compareText);
   const expectedDirectories = manifestDirectories(paths);
   if (snapshot.files.size !== paths.length || snapshot.directories.size !== expectedDirectories.size ||
@@ -695,6 +708,7 @@ async function verifyStagedTree(
       throw new FilesystemPublishError("STAGING_UNSAFE", `staged file ${JSON.stringify(path)} has the wrong size`);
     }
     const content = await readContainedFile(
+    fs,
       snapshot.canonicalRoot,
       path,
       "STAGING_UNSAFE",
@@ -705,10 +719,11 @@ async function verifyStagedTree(
       throw new FilesystemPublishError("STAGING_UNSAFE", `staged file ${JSON.stringify(path)} has the wrong digest`);
     }
   }
-  await requireOwnedDirectoryPath(stage, "STAGING_UNSAFE");
+  await requireOwnedDirectoryPath(fs, stage, "STAGING_UNSAFE");
 }
 
 async function readContainedFile(
+  fs: FilesystemPort,
   canonicalRoot: string,
   portablePath: string,
   code: "TARGET_UNSAFE" | "STAGING_UNSAFE",
@@ -716,23 +731,23 @@ async function readContainedFile(
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const absolute = join(canonicalRoot, ...portablePath.split("/"));
-  await requireContainedRealPath(canonicalRoot, dirname(absolute), code);
-  const before = await lstat(absolute, { bigint: true });
-  if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n) {
+  await requireContainedRealPath(fs, canonicalRoot, dirname(absolute), code);
+  const before = await fs.lstat(absolute);
+  if (before.kind !== "file" || before.nlink !== 1n) {
     throw new FilesystemPublishError(code, `unsafe file ${JSON.stringify(portablePath)}`);
   }
   if (expected !== undefined && !sameFileSnapshot(expected, before)) {
     throw new FilesystemPublishError(code, `file ${JSON.stringify(portablePath)} changed before validation`);
   }
-  const handle = await open(absolute, constants.O_RDONLY | noFollowFlag());
+  const handle = await fs.openForRead(absolute);
   try {
-    const opened = await handle.stat({ bigint: true });
-    if (!opened.isFile() || opened.nlink !== 1n || opened.dev !== before.dev || opened.ino !== before.ino) {
+    const opened = await handle.stat();
+    if (opened.kind !== "file" || opened.nlink !== 1n || opened.dev !== before.dev || opened.ino !== before.ino) {
       throw new FilesystemPublishError(code, `file ${JSON.stringify(portablePath)} changed during validation`);
     }
-    const content = new Uint8Array(await handle.readFile());
+    const content = new Uint8Array(await handle.readAll());
     throwIfAborted(signal);
-    const after = await handle.stat({ bigint: true });
+    const after = await handle.stat();
     if (!sameFileSnapshot(opened, after)) {
       throw new FilesystemPublishError(code, `file ${JSON.stringify(portablePath)} changed while it was read`);
     }
@@ -743,11 +758,12 @@ async function readContainedFile(
 }
 
 async function requireContainedRealPath(
+  fs: FilesystemPort,
   canonicalRoot: string,
   candidate: string,
   code: "TARGET_UNSAFE" | "STAGING_UNSAFE",
 ): Promise<void> {
-  const canonical = await realpath(candidate);
+  const canonical = await fs.realpath(candidate);
   const suffix = relative(canonicalRoot, canonical);
   if (suffix === ".." || suffix.startsWith(`..${sep}`) || resolve(canonicalRoot, suffix) !== canonical) {
     throw new FilesystemPublishError(code, `${JSON.stringify(candidate)} escapes its publication root`);
@@ -755,44 +771,46 @@ async function requireContainedRealPath(
 }
 
 async function createOwnedDirectory(
+  fs: FilesystemPort,
   location: RootLocation,
   prefix: string,
   code: "STAGING_UNSAFE" | "COMMIT_FAILED" | "ROLLBACK_FAILED",
 ): Promise<OwnedDirectory> {
-  await requireParentStable(location);
-  const path = await mkdtemp(join(location.parent, prefix));
-  const owned = { path, identity: await directoryIdentity(path, code) };
-  await requireOwnedDirectory(location, owned, code);
+  await requireParentStable(fs, location);
+  const path = await fs.createPrivateTempDirectory(join(location.parent, prefix));
+  const owned = { path, identity: await directoryIdentity(fs, path, code) };
+  await requireOwnedDirectory(fs, location, owned, code);
   return owned;
 }
 
 async function requireDirectChild(
+  fs: FilesystemPort,
   parent: string,
   child: string,
   code: "STAGING_UNSAFE" | "COMMIT_FAILED" | "ROLLBACK_FAILED" | "CLEANUP_FAILED",
 ): Promise<void> {
-  const canonical = await realpath(child);
+  const canonical = await fs.realpath(child);
   if (dirname(canonical) !== parent || canonical !== child) {
     throw new FilesystemPublishError(code, "transaction directory is not a canonical child of the target parent");
   }
 }
 
-async function acquireLock(location: RootLocation, lockPath: string): Promise<OwnedDirectory> {
-  await requireParentStable(location);
+async function acquireLock(fs: FilesystemPort, location: RootLocation, lockPath: string): Promise<OwnedDirectory> {
+  await requireParentStable(fs, location);
   try {
-    await mkdir(lockPath, { mode: 0o700 });
+    await fs.createPrivateDirectory(lockPath);
   } catch (error) {
     if (isAlreadyExists(error)) throw new FilesystemPublishError("TARGET_BUSY", "another filesystem publication owns the target lock", error);
     throw new FilesystemPublishError("STAGING_FAILED", `could not acquire target lock: ${message(error)}`, error);
   }
-  const lock = { path: lockPath, identity: await directoryIdentity(lockPath, "STAGING_UNSAFE") };
-  await requireOwnedDirectory(location, lock, "STAGING_UNSAFE");
+  const lock = { path: lockPath, identity: await directoryIdentity(fs, lockPath, "STAGING_UNSAFE") };
+  await requireOwnedDirectory(fs, location, lock, "STAGING_UNSAFE");
   return lock;
 }
 
-async function requireUnlocked(lockPath: string): Promise<void> {
+async function requireUnlocked(fs: FilesystemPort, lockPath: string): Promise<void> {
   try {
-    await lstat(lockPath);
+    await fs.lstat(lockPath);
     throw new FilesystemPublishError("TARGET_BUSY", "another filesystem publication owns the target lock");
   } catch (error) {
     if (isNotFound(error)) return;
@@ -800,23 +818,24 @@ async function requireUnlocked(lockPath: string): Promise<void> {
   }
 }
 
-async function releaseLock(location: RootLocation, lock: OwnedDirectory): Promise<void> {
-  await requireParentStable(location);
-  if (!await ownedDirectoryExists(location, lock, "CLEANUP_FAILED")) return;
+async function releaseLock(fs: FilesystemPort, location: RootLocation, lock: OwnedDirectory): Promise<void> {
+  await requireParentStable(fs, location);
+  if (!await ownedDirectoryExists(fs, location, lock, "CLEANUP_FAILED")) return;
   try {
-    await rmdir(lock.path);
+    await fs.removeEmptyDirectory(lock.path);
   } catch (error) {
     if (!isNotFound(error)) throw new FilesystemPublishError("CLEANUP_FAILED", `could not release target lock: ${message(error)}`, error);
   }
 }
 
-async function removeOwnedTree(location: RootLocation, owned: OwnedDirectory): Promise<void> {
-  await requireParentStable(location);
-  if (!await ownedDirectoryExists(location, owned, "CLEANUP_FAILED")) return;
-  await rm(owned.path, { recursive: true, force: true, maxRetries: 2 });
+async function removeOwnedTree(fs: FilesystemPort, location: RootLocation, owned: OwnedDirectory): Promise<void> {
+  await requireParentStable(fs, location);
+  if (!await ownedDirectoryExists(fs, location, owned, "CLEANUP_FAILED")) return;
+  await fs.removeTree(owned.path);
 }
 
 async function ownedDirectoryExists(
+  fs: FilesystemPort,
   location: RootLocation,
   owned: OwnedDirectory,
   code: "CLEANUP_FAILED",
@@ -825,61 +844,66 @@ async function ownedDirectoryExists(
     throw new FilesystemPublishError(code, "owned transaction path is no longer a lexical child of its parent");
   }
   try {
-    await lstat(owned.path);
+    await fs.lstat(owned.path);
   } catch (error) {
     if (isNotFound(error)) return false;
     throw error;
   }
-  await requireDirectChild(location.parent, owned.path, code);
-  await requireOwnedDirectoryPath(owned, code);
+  await requireDirectChild(fs, location.parent, owned.path, code);
+  await requireOwnedDirectoryPath(fs, owned, code);
   return true;
 }
 
 async function requireOwnedDirectory(
+  fs: FilesystemPort,
   location: RootLocation,
   owned: OwnedDirectory,
   code: "STAGING_UNSAFE" | "COMMIT_FAILED" | "ROLLBACK_FAILED" | "CLEANUP_FAILED",
 ): Promise<void> {
-  await requireParentStable(location);
-  await requireDirectChild(location.parent, owned.path, code);
-  await requireOwnedDirectoryPath(owned, code);
+  await requireParentStable(fs, location);
+  await requireDirectChild(fs, location.parent, owned.path, code);
+  await requireOwnedDirectoryPath(fs, owned, code);
 }
 
 async function requireOwnedDirectoryPath(
+  fs: FilesystemPort,
   owned: OwnedDirectory,
   code: "STAGING_UNSAFE" | "COMMIT_FAILED" | "ROLLBACK_FAILED" | "CLEANUP_FAILED",
 ): Promise<void> {
-  await requireIdentity(owned.path, owned.identity, code);
+  await requireIdentity(fs, owned.path, owned.identity, code);
 }
 
 async function requireTreeRootStable(
+  fs: FilesystemPort,
   snapshot: TreeSnapshot,
   code: "TARGET_UNSAFE" | "COMMIT_FAILED" | "ROLLBACK_FAILED",
 ): Promise<void> {
-  const canonical = await realpath(snapshot.canonicalRoot);
+  const canonical = await fs.realpath(snapshot.canonicalRoot);
   if (canonical !== snapshot.canonicalRoot) {
     throw new FilesystemPublishError(code, "publication root changed identity before rename");
   }
-  await requireIdentity(snapshot.canonicalRoot, snapshot.rootIdentity, code);
+  await requireIdentity(fs, snapshot.canonicalRoot, snapshot.rootIdentity, code);
 }
 
 async function directoryIdentity(
+  fs: FilesystemPort,
   path: string,
   code: "ROOT_UNSAFE" | "TARGET_UNSAFE" | "STAGING_UNSAFE" | "COMMIT_FAILED" | "ROLLBACK_FAILED" | "CLEANUP_FAILED",
 ): Promise<PathIdentity> {
-  const info = await lstat(path, { bigint: true });
-  if (info.isSymbolicLink() || !info.isDirectory()) {
+  const info = await fs.lstat(path);
+  if (info.kind === "symlink" || info.kind !== "directory") {
     throw new FilesystemPublishError(code, `${JSON.stringify(path)} is not an owned real directory`);
   }
   return { dev: info.dev, ino: info.ino };
 }
 
 async function requireIdentity(
+  fs: FilesystemPort,
   path: string,
   expected: PathIdentity,
   code: "TARGET_UNSAFE" | "STAGING_UNSAFE" | "COMMIT_FAILED" | "ROLLBACK_FAILED" | "CLEANUP_FAILED",
 ): Promise<void> {
-  const actual = await directoryIdentity(path, code);
+  const actual = await directoryIdentity(fs, path, code);
   if (!sameIdentity(actual, expected)) {
     throw new FilesystemPublishError(code, `filesystem identity changed for ${JSON.stringify(path)}`);
   }
@@ -983,10 +1007,6 @@ function invalidState(operation: string, state: FilesystemPublicationState): nev
   throw new FilesystemPublishError("INVALID_STATE", `cannot ${operation} a ${state} filesystem publication`);
 }
 
-function noFollowFlag(): number {
-  return typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
-}
-
 function hasStableContentCode(error: unknown): boolean {
   return typeof error === "object" && error !== null &&
     "code" in error && typeof (error as { code?: unknown }).code === "string" &&
@@ -1005,10 +1025,6 @@ function nodeCode(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "code" in error
     ? String((error as { code?: unknown }).code)
     : undefined;
-}
-
-function pathExists(path: string): Promise<boolean> {
-  return stat(path).then(() => true, error => isNotFound(error) ? false : Promise.reject(error));
 }
 
 function compareText(a: string, b: string): number {

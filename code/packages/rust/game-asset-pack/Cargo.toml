@@ -1,0 +1,36 @@
+[package]
+name = "game-asset-pack"
+version = "0.1.0"
+edition = "2021"
+description = "GBL-055: Pure Tier 0 deterministic portable asset identity, manifest, and bounded GAP1 binary pack codec"
+license = "MIT"
+readme = "README.md"
+
+[lib]
+name = "game_asset_pack"
+path = "src/lib.rs"
+
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

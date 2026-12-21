@@ -1010,6 +1010,114 @@ end
 }
 
 // -------------------------------------------------------------------------
+// TypeScript test layout (shared by library and program templates)
+// -------------------------------------------------------------------------
+//
+// Every generated TypeScript package tests itself with Node's built-in test
+// runner plus our own `@coding-adventures/test-bootstrap` (spec B06 Phase 1,
+// TF01a).  No third-party runner (and no jsdom/browser shim) is emitted:
+//
+//   tests/*.test.ts --(node --test + resolve-ts.mjs)--> run, with coverage
+//        |
+//        +-- import { describe, it, expect } from "@coding-adventures/test-bootstrap"
+//
+// Three pieces make that work, and all three are produced here so the library
+// and program templates cannot drift apart:
+//
+//   1. TS_TEST_SCRIPT      the `npm test` command line,
+//   2. TS_RESOLVE_HOOK     tests/resolve-ts.mjs, which lets Node's type
+//                          stripping resolve `./x.js` imports to `./x.ts`,
+//   3. tsBuild()           the BUILD lines that install and compile
+//                          test-bootstrap before anything else.
+
+/** The `npm test` command: node:test, type stripping, 80% line coverage gate. */
+const TS_TEST_SCRIPT =
+  "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs " +
+  "--experimental-test-coverage --test-coverage-exclude=../** " +
+  "--test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts";
+
+/**
+ * The `npm test` command for generated *programs*.  Programs sit three levels
+ * below `code/`, and the workspace libraries they link to resolve to
+ * `../../../packages/...`, which the library form's `../**` exclude does not
+ * match; so programs include only their own `src/**` in the coverage report.
+ */
+const TS_PROGRAM_TEST_SCRIPT = TS_TEST_SCRIPT.replace(
+  "--test-coverage-exclude=../**",
+  "--test-coverage-include=src/**",
+);
+
+/**
+ * Contents of the generated tests/resolve-ts.mjs.
+ *
+ * Source files import siblings as "./x.js" (the form tsc wants), but on disk
+ * only x.ts exists when tests run straight from source.  This loader hook
+ * retries a failed relative ".js" import from a ".ts" parent as ".ts".
+ */
+const TS_RESOLVE_HOOK = `import { register } from "node:module";
+
+const hook = \`
+export async function resolve(specifier, context, nextResolve) {
+  try {
+    return await nextResolve(specifier, context);
+  } catch (err) {
+    if (
+      err?.code === "ERR_MODULE_NOT_FOUND" &&
+      context.parentURL?.endsWith(".ts") &&
+      specifier.endsWith(".js") &&
+      (specifier.startsWith("./") || specifier.startsWith("../"))
+    ) {
+      return nextResolve(specifier.slice(0, -3) + ".ts", context);
+    }
+    throw err;
+  }
+}
+\`;
+
+register("data:text/javascript," + encodeURIComponent(hook));
+`;
+
+/**
+ * BUILD / BUILD_windows lines shared by TypeScript templates.
+ *
+ * @param testBootstrapDir  relative path from the generated package to
+ *                          packages/typescript/test-bootstrap
+ * @param depDirs           relative paths of in-repo `file:` dependencies, in
+ *                          leaf-to-root install order
+ *
+ * The first line is a build-tool directive declaring the dependency on
+ * test-bootstrap so the build graph orders it first.  Each in-repo dependency
+ * is then installed and built, leaf first (a missing transitive install is the
+ * most common CI failure in this repo), before the package's own `npm ci`.
+ */
+function tsBuild(testBootstrapDir: string, depDirs: string[]): string {
+  // Every line below is executed by a shell in CI.  Dependency names reach
+  // here from other packages' package.json files (the transitive closure),
+  // not only from validated CLI input, so re-check each path segment: only
+  // `..` and kebab-case names may appear, never spaces, `;`, `$`, quotes...
+  for (const dir of [testBootstrapDir, ...depDirs]) {
+    for (const segment of dir.split("/")) {
+      if (segment !== ".." && !KEBAB_RE.test(segment)) {
+        throw new Error(`unsafe dependency path in generated BUILD: ${JSON.stringify(dir)}`);
+      }
+    }
+  }
+  const lines = [
+    "# build-tool: deps=typescript/test-bootstrap",
+    `npm ci --prefix ${testBootstrapDir} --silent`,
+    `npm run build --prefix ${testBootstrapDir}`,
+  ];
+  for (const dir of depDirs) {
+    // `--prefix` instead of `cd`: the same line works unchanged in BUILD and
+    // BUILD_windows, and the working directory never moves between lines.
+    lines.push(`npm ci --prefix ${dir} --silent`);
+    lines.push(`npm run build --prefix ${dir}`);
+  }
+  lines.push("npm ci --silent", "npm run build", "npm test");
+  return lines.join("\n") + "\n";
+}
+
+// -------------------------------------------------------------------------
 // TypeScript generator
 // -------------------------------------------------------------------------
 
@@ -1017,17 +1125,17 @@ end
  * Generate TypeScript package files.
  *
  * Creates:
- *   - package.json (ESM, vitest, file: deps)
+ *   - package.json (ESM, node:test + test-bootstrap, file: deps)
  *   - tsconfig.json (strict, ESNext module)
- *   - vitest.config.ts (v8 coverage with 80% threshold)
+ *   - tests/resolve-ts.mjs (maps ./x.js imports to ./x.ts under node --test)
  *   - src/index.ts (entry point with version export)
  *   - tests/<name>.test.ts (version test)
- *   - BUILD (chain-install transitive deps, then test)
+ *   - BUILD + BUILD_windows (build test-bootstrap, chain-install deps, test)
  *
  * CRITICAL fields in package.json:
- *   - "main": "src/index.ts"  (NOT dist/index.js -- vitest needs TS source)
+ *   - "main": "src/index.ts"  (NOT dist/index.js -- tests run from TS source)
  *   - "type": "module"        (ESM, not CommonJS)
- *   - "@vitest/coverage-v8"   (must be in devDependencies)
+ *   - "@coding-adventures/test-bootstrap" (must be in devDependencies)
  */
 export function generateTypeScript(
   targetDir: string,
@@ -1069,13 +1177,14 @@ export function generateTypeScriptLibrary(
 ): void {
   let packageJson = '{\n  "name": "@coding-adventures/' + pkgName + '",\n';
   packageJson += '  "version": "0.1.0",\n';
-  packageJson += `  "description": "${description}",\n`;
+  // JSON.stringify escapes quotes and backslashes in the free-text description.
+  packageJson += `  "description": ${JSON.stringify(description)},\n`;
   packageJson += '  "type": "module",\n';
   packageJson += '  "main": "src/index.ts",\n';
   packageJson += '  "scripts": {\n';
-  packageJson += '    "build": "tsc",\n';
-  packageJson += '    "test": "vitest run",\n';
-  packageJson += '    "test:coverage": "vitest run --coverage"\n';
+  packageJson += '    "build": "node node_modules/typescript/bin/tsc",\n';
+  packageJson += `    "test": "${TS_TEST_SCRIPT}",\n`;
+  packageJson += `    "test:coverage": "${TS_TEST_SCRIPT}"\n`;
   packageJson += "  },\n";
   packageJson += '  "author": "Adhithya Rajasekaran",\n';
   packageJson += '  "license": "MIT",\n';
@@ -1088,9 +1197,9 @@ export function generateTypeScriptLibrary(
   }
   packageJson += "  },\n";
   packageJson += '  "devDependencies": {\n';
-  packageJson += '    "typescript": "^5.0.0",\n';
-  packageJson += '    "vitest": "^3.0.0",\n';
-  packageJson += '    "@vitest/coverage-v8": "^3.0.0"\n';
+  packageJson +=
+    '    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",\n';
+  packageJson += '    "typescript": "^5.0.0"\n';
   packageJson += "  }\n";
   packageJson += "}\n";
 
@@ -1110,20 +1219,6 @@ export function generateTypeScriptLibrary(
 }
 `;
 
-  const vitestConfig = `import { defineConfig } from "vitest/config";
-
-export default defineConfig({
-  test: {
-    coverage: {
-      provider: "v8",
-      thresholds: {
-        lines: 80,
-      },
-    },
-  },
-});
-`;
-
   const indexTs = `/**
  * @coding-adventures/${pkgName}
  *
@@ -1136,7 +1231,7 @@ export default defineConfig({
 export const VERSION = "0.1.0";
 `;
 
-  const testTs = `import { describe, it, expect } from "vitest";
+  const testTs = `import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { VERSION } from "../src/index.js";
 
 describe("${pkgName}", () => {
@@ -1146,14 +1241,20 @@ describe("${pkgName}", () => {
 });
 `;
 
-  const build = "npm ci --quiet\nnpx vitest run --coverage\n";
+  // Libraries live in packages/typescript/<name>, so test-bootstrap and every
+  // in-repo dependency are siblings.
+  const build = tsBuild(
+    "../test-bootstrap",
+    orderedDeps.map((dep) => `../${dep}`),
+  );
 
   writeFile(path.join(targetDir, "package.json"), packageJson);
   writeFile(path.join(targetDir, "tsconfig.json"), tsconfig);
-  writeFile(path.join(targetDir, "vitest.config.ts"), vitestConfig);
+  writeFile(path.join(targetDir, "tests", "resolve-ts.mjs"), TS_RESOLVE_HOOK);
   writeFile(path.join(targetDir, "src", "index.ts"), indexTs);
   writeFile(path.join(targetDir, "tests", `${pkgName}.test.ts`), testTs);
   writeFile(path.join(targetDir, "BUILD"), build);
+  writeFile(path.join(targetDir, "BUILD_windows"), build);
 }
 
 export function generateTypeScriptProgram(
@@ -1168,7 +1269,9 @@ export function generateTypeScriptProgram(
   let depsJSON = "";
   if (directDeps.length > 0) {
     const depEntries = directDeps.map(
-      (dep) => `    "@coding-adventures/${dep}": "file:../${dep}"`
+      // Programs live in programs/typescript/<name>, so in-repo libraries are
+      // three levels up, under packages/typescript/ (not siblings).
+      (dep) => `    "@coding-adventures/${dep}": "file:../../../packages/typescript/${dep}"`
     );
     depsJSON = depEntries.join(",\n");
   }
@@ -1177,14 +1280,14 @@ export function generateTypeScriptProgram(
   "name": "@coding-adventures/${pkgName}",
   "private": true,
   "version": "0.1.0",
-  "description": "${description}",
+  "description": ${JSON.stringify(description)},
   "type": "module",
   "main": "electron/main.ts",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "test": "${TS_PROGRAM_TEST_SCRIPT}",
+    "test:coverage": "${TS_PROGRAM_TEST_SCRIPT}",
     "test:e2e": "playwright test",
     "electron:dev": "electron . --enable-logging",
     "electron:build": "vite build && electron-builder"
@@ -1195,21 +1298,18 @@ export function generateTypeScriptProgram(
 ${depsJSON}
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@playwright/test": "^1.50.1",
-    "@testing-library/react": "^16.0.0",
     "@types/node": "^22.13.5",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
-    "@vitest/coverage-v8": "^3.0.0",
     "electron": "^34.3.0",
     "electron-builder": "^25.1.8",
-    "jsdom": "^26.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.0.0",
-    "vite": "^6.4.1",
-    "vitest": "^3.0.0"
+    "vite": "^6.4.1"
   },
   "build": {
     "appId": "com.coding-adventures.${pkgName}",
@@ -1234,24 +1334,6 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   base: "./",
-});
-`;
-
-  const vitestConfig = `import { defineConfig } from "vitest/config";
-import path from "path";
-
-export default defineConfig({
-  test: {
-    environment: "jsdom",
-    globals: true,
-    exclude: ["e2e/**", "node_modules/**", "playwright-report/**"],
-    coverage: {
-      provider: "v8",
-      thresholds: {
-        lines: 80,
-      },
-    },
-  },
 });
 `;
 
@@ -1308,10 +1390,21 @@ createRoot(document.getElementById("root")!).render(
 );
 `;
 
-  const appTsx = `export function App() {
+  // The visible text lives in a pure module so it can be unit-tested under
+  // plain Node: no DOM, jsdom or component-rendering shim is needed.  The
+  // browser-facing behaviour is covered by the Playwright e2e test instead.
+  const appHeadingTs = `/** The heading shown by <App />; pure so tests need no DOM. */
+export function appHeading(): string {
+  return "${toCamelCase(pkgName)} Web/Desktop App";
+}
+`;
+
+  const appTsx = `import { appHeading } from "./app-heading";
+
+export function App() {
   return (
     <div style={{ fontFamily: "sans-serif", padding: "2rem", textAlign: "center" }}>
-      <h1>${toCamelCase(pkgName)} Web/Desktop App</h1>
+      <h1>{appHeading()}</h1>
       <p>Scaffolded by coding-adventures.</p>
     </div>
   );
@@ -1403,14 +1496,12 @@ test("loads the application", async ({ page }) => {
 });
 `;
 
-  const appTestTsx = `import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { App } from "../App";
+  const appHeadingTest = `import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { appHeading } from "../src/app-heading.js";
 
-describe("App", () => {
-  it("renders the heading", () => {
-    render(<App />);
-    expect(screen.getByText(/${toCamelCase(pkgName)} Web\\/Desktop App/i)).toBeTruthy();
+describe("appHeading", () => {
+  it("names the app", () => {
+    expect(appHeading()).toBe("${toCamelCase(pkgName)} Web/Desktop App");
   });
 });
 `;
@@ -1438,26 +1529,33 @@ playwright-report/
 blob-report/
 `;
 
-  const build = "npm ci --quiet\\nnpx vitest run --coverage\\n";
+  // Programs live in programs/typescript/<name>, two levels deeper than the
+  // libraries they depend on.
+  const build = tsBuild(
+    "../../../packages/typescript/test-bootstrap",
+    orderedDeps.map((dep) => `../../../packages/typescript/${dep}`),
+  );
 
-  fs.mkdirSync(path.join(targetDir, "src", "__tests__"), { recursive: true });
+  fs.mkdirSync(path.join(targetDir, "tests"), { recursive: true });
   fs.mkdirSync(path.join(targetDir, "electron"), { recursive: true });
   fs.mkdirSync(path.join(targetDir, "e2e"), { recursive: true });
 
   writeFile(path.join(targetDir, "package.json"), packageJSON);
   writeFile(path.join(targetDir, "tsconfig.json"), tsConfig);
   writeFile(path.join(targetDir, "vite.config.ts"), viteConfig);
-  writeFile(path.join(targetDir, "vitest.config.ts"), vitestConfig);
+  writeFile(path.join(targetDir, "tests", "resolve-ts.mjs"), TS_RESOLVE_HOOK);
   writeFile(path.join(targetDir, "playwright.config.ts"), playwrightConfig);
   writeFile(path.join(targetDir, "index.html"), indexHtml);
   writeFile(path.join(targetDir, "src", "main.tsx"), mainTsx);
   writeFile(path.join(targetDir, "src", "App.tsx"), appTsx);
-  writeFile(path.join(targetDir, "src", "__tests__", "App.test.tsx"), appTestTsx);
+  writeFile(path.join(targetDir, "src", "app-heading.ts"), appHeadingTs);
+  writeFile(path.join(targetDir, "tests", "app-heading.test.ts"), appHeadingTest);
   writeFile(path.join(targetDir, "electron", "main.ts"), electronMainTs);
   writeFile(path.join(targetDir, "electron", "tsconfig.json"), electronTsConfig);
   writeFile(path.join(targetDir, "e2e", "app.spec.ts"), e2eTest);
   writeFile(path.join(targetDir, ".gitignore"), gitignore);
   writeFile(path.join(targetDir, "BUILD"), build);
+  writeFile(path.join(targetDir, "BUILD_windows"), build);
 }
 
 // -------------------------------------------------------------------------

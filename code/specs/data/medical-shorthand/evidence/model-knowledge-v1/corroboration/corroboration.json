@@ -1,0 +1,40 @@
+[
+  {
+    "rule_id": "r03_cipro_tizanidine",
+    "status": "corroborating_label_passage_not_clinically_adjudicated",
+    "search_url": "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json?drug_name=ciprofloxacin&pagesize=20",
+    "label_metadata": {
+      "spl_version": 9,
+      "published_date": "Dec 17, 2026",
+      "title": "CIPROFLOXACIN TABLET, COATED [METHOD PHARMACEUTICALS, LLC]",
+      "setid": "acb03e72-ce94-58c5-e053-2a95a90a683a"
+    },
+    "retrieved_from": "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls/acb03e72-ce94-58c5-e053-2a95a90a683a.xml",
+    "label_xml_sha256": "9da1393d62ac7debe380e2c5ed0fbe66ce390ac3c1f4c4969a8a96d7bf105420",
+    "label_uri": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=acb03e72-ce94-58c5-e053-2a95a90a683a",
+    "excerpt": "Concomitant administration with tizanidine is contraindicated\n \n  [see Drug Interactions (\n  \n   7)].",
+    "excerpt_file": "ciprofloxacin-excerpt.txt",
+    "excerpt_sha256": "7a437da67738488e052e4016635837c3e86389a59490d9e38d11ee0e1952c158",
+    "transform": "XML paragraph itertext with leading/trailing whitespace stripped; internal whitespace unchanged. Byte offsets refer to the saved excerpt, not raw XML.",
+    "authoring_order": "Original model draft frozen before this independent lookup; no automatic trust promotion or clinical approval."
+  },
+  {
+    "rule_id": "r02_clarithro_simvastatin",
+    "status": "corroborating_label_passage_not_clinically_adjudicated",
+    "search_url": "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json?drug_name=clarithromycin&pagesize=20",
+    "label_metadata": {
+      "spl_version": 3,
+      "published_date": "Dec 14, 2026",
+      "title": "CLARITHROMYCIN TABLET, FILM COATED, EXTENDED RELEASE [CHARTWELL RX, LLC]",
+      "setid": "dea5bd78-7f93-4bc4-a2e4-1b021f5fe098"
+    },
+    "retrieved_from": "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls/dea5bd78-7f93-4bc4-a2e4-1b021f5fe098.xml",
+    "label_xml_sha256": "4bc14c3fa66addd38fd544ece48bd4df1faa87cbe9b14b16d286d50afb8484bb",
+    "label_uri": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=dea5bd78-7f93-4bc4-a2e4-1b021f5fe098",
+    "excerpt": "Lomitapide, Lovastatin, Simvastatin: Clarithromycin may increase the exposure of these drugs by inhibition of CYP3A metabolism, thereby increasing the risk of toxicities from these drugs \n     \n      [See\n      \n       Contraindications (4.5)and\n      \n       Warnings and Precautions (5.4)]",
+    "excerpt_file": "clarithromycin-excerpt.txt",
+    "excerpt_sha256": "1dedc88d022c6c44b9816a836af802ded96b7699f88a9386a11d9fc896010b20",
+    "transform": "XML paragraph itertext with leading/trailing whitespace stripped; internal whitespace unchanged. Byte offsets refer to the saved excerpt, not raw XML.",
+    "authoring_order": "Original model draft frozen before this independent lookup; no automatic trust promotion or clinical approval."
+  }
+]

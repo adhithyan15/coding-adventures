@@ -453,6 +453,29 @@ mod tests {
     }
 
     #[test]
+    fn checked_multi_range_classes_preserve_binary_search_transitions() {
+        let positive = checked("^[a-cx-z]$");
+        for matched in ["a", "b", "c", "x", "y", "z"] {
+            assert!(positive
+                .is_match(matched, MatchMode::FullMatch, MatchLimits::default())
+                .unwrap());
+        }
+        for unmatched in ["0", "d", "w", "é"] {
+            assert!(!positive
+                .is_match(unmatched, MatchMode::FullMatch, MatchLimits::default())
+                .unwrap());
+        }
+
+        let negative = checked("^[^a-cx-z]$");
+        assert!(negative
+            .is_match("d", MatchMode::FullMatch, MatchLimits::default())
+            .unwrap());
+        assert!(!negative
+            .is_match("x", MatchMode::FullMatch, MatchLimits::default())
+            .unwrap());
+    }
+
+    #[test]
     fn work_counters_report_checked_overflow() {
         let mut match_meter = WorkMeter {
             used: usize::MAX,

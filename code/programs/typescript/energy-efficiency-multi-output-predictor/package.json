@@ -2,12 +2,12 @@
   "name": "energy-efficiency-multi-output-predictor",
   "version": "0.1.0",
   "description": "Multi-output regression example using the UCI Energy Efficiency dataset",
-  "main": "src/index.ts",
+  "main": "src/main.ts",
   "scripts": {
-    "start": "npx ts-node --transpileOnly src/index.ts",
+    "start": "npx ts-node --transpileOnly src/main.ts",
     "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "node --test --experimental-transform-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-include=src/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-include=src/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -17,10 +17,9 @@
     "matrix": "file:../../../packages/typescript/matrix"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@types/node": "^22.0.0",
     "ts-node": "^10.9.2",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }

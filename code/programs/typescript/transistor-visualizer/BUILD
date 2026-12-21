@@ -7,4 +7,4 @@ cd ../../../packages/typescript/paint-vm && npm ci --quiet
 cd ../../../packages/typescript/paint-vm-canvas && npm ci --quiet
 cd ../../../packages/typescript/ui-components && npm ci
 npm ci
-npx vitest run
+npm test

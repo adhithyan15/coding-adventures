@@ -44,12 +44,20 @@
  * - **Group** (``( A )``): Just a parenthesized sub-expression.
  */
 
-import type { Token, Trivia } from "@coding-adventures/lexer";
+import { LEX_ERROR, type Token, type Trivia } from "@coding-adventures/lexer";
 import type {
   GrammarElement,
   GrammarRule,
   ParserGrammar,
 } from "@coding-adventures/grammar-tools";
+
+import { PackratMemo } from "./packrat-memo.js";
+import {
+  LexerTokenSource,
+  type RelexUndo,
+  type ResumableLexer,
+  type TokenSource,
+} from "./token-source.js";
 
 type TraceHost = typeof globalThis & {
   process?: {
@@ -140,7 +148,55 @@ interface MemoEntry {
   readonly children: ReadonlyArray<ASTNode | Token> | null;
   readonly endPos: number;
   readonly ok: boolean;
+  /**
+   * F12: the highest token index the computation looked at. A result
+   * depends on every token up to it, including lookahead past `endPos`, so
+   * re-reading any token at or before this index makes the entry stale.
+   */
+  readonly maxExamined: number;
+  /**
+   * A left-recursion guard or a growing seed: the rule is still being
+   * computed at this position. Never invalidated, because the recursion
+   * relies on it; the finished result replaces it.
+   */
+  readonly inProgress?: boolean;
 }
+
+/**
+ * F12 re-lex budget: every attempt costs a rewind and lazy re-lexing, and
+ * backtracking can repeat attempts, so the total is capped at
+ * `RELEX_CAP_FACTOR x (relexable tokens seen) + RELEX_CAP_BASE`. Going over
+ * fails the parse; the parser never guesses.
+ */
+export const RELEX_CAP_FACTOR = 4;
+export const RELEX_CAP_BASE = 64;
+
+/**
+ * F12 work budget: one counter for everything a parse does once it has
+ * re-read a token. The attempt cap bounds how many re-reads happen, not
+ * what they cost, and undoing a re-read throws away memoized results, so
+ * work after the first re-read is charged as a whole: every element match
+ * (rule calls and memo hits included), every node rebuilt from the memo,
+ * every skipped newline, every token lexed (plus the characters it
+ * consumed) or reused, every override entry moved, every memo bucket
+ * visited and entry moved. The total may not exceed
+ *
+ *     RELEX_WORK_FACTOR x (grammar rules) x (tokens seen)
+ *       + RELEX_CHAR_FACTOR x (characters seen) + RELEX_WORK_BASE
+ *
+ * The character term keeps a file with one huge comment parseable now
+ * that re-lexing is charged by the character.
+ *
+ * A packrat parse computes each rule at each position about once, so a
+ * file that parses ordinarily spends a small multiple of rules x tokens;
+ * the factor leaves a wide margin above that (see the calibration test).
+ * Past it the parse fails closed. Charging every step, rather than the
+ * steps one review found expensive, is what makes the bound hold for
+ * paths nobody has thought of yet.
+ */
+export const RELEX_WORK_FACTOR = 16;
+export const RELEX_CHAR_FACTOR = 8;
+export const RELEX_WORK_BASE = 1 << 20;
 
 // =============================================================================
 // THE GRAMMAR-DRIVEN PARSER
@@ -168,10 +224,39 @@ interface MemoEntry {
 export interface GrammarParserOptions {
   readonly trace?: boolean;
   readonly preserveSourceInfo?: boolean;
+  /** Internal: set by `GrammarParser.withLexer`. */
+  readonly _source?: TokenSource;
 }
 
 export class GrammarParser {
   private tokens: readonly Token[];
+
+  /** F12: the lazy token source, when built with `withLexer`; else null. */
+  private readonly source: TokenSource | null;
+
+  /** F12: `expected + "\u0000" + found` -> lexer mode, from the relex rules. */
+  private readonly relexModes: ReadonlyMap<string, string>;
+
+  /**
+   * F12: accepted re-reads, newest last, undone when their path fails.
+   * Each keeps the memo entries it made stale, to put back on undo.
+   */
+  private readonly undoLog: Array<{ readonly undo: RelexUndo; readonly stash: Array<[string, MemoEntry]> }> = [];
+
+  /** F12: re-lex attempts so far, for the cap. */
+  private relexAttempts = 0;
+
+  /** F12: parser work since the first re-read, for the work budget. */
+  private work = 0;
+
+  /** F12: lexing done before the first re-read, which the budget leaves out. */
+  private workBeforeRelex = 0;
+
+  /** F12: a lazy parser reads its source once; `parse()` is single-use. */
+  private parsed = false;
+
+  /** F12: highest token index looked at by the computation in progress. */
+  private examined = 0;
   private readonly grammar: ParserGrammar;
   private pos: number;
   private readonly rules: ReadonlyMap<string, GrammarRule>;
@@ -183,7 +268,7 @@ export class GrammarParser {
   private readonly newlinesSignificant: boolean;
 
   /** Packrat memoization cache: [ruleIndex, position] -> MemoEntry. */
-  private readonly memo: Map<string, MemoEntry>;
+  private readonly memo: PackratMemo<MemoEntry>;
 
   /** Furthest position reached during parsing. */
   private furthestPos: number;
@@ -205,9 +290,17 @@ export class GrammarParser {
 
   constructor(tokens: readonly Token[], grammar: ParserGrammar, options?: GrammarParserOptions) {
     this.tokens = tokens;
+    this.source = options?._source ?? null;
+    const relexModes = new Map<string, string>();
+    for (const rule of grammar.relex ?? []) {
+      for (const from of rule.from) {
+        relexModes.set(`${rule.target}\u0000${from}`, rule.mode);
+      }
+    }
+    this.relexModes = relexModes;
     this.grammar = grammar;
     this.pos = 0;
-    this.memo = new Map();
+    this.memo = new PackratMemo(this.source !== null);
     this.furthestPos = 0;
     this.furthestExpected = [];
     this.trace = options?.trace ?? false;
@@ -223,6 +316,37 @@ export class GrammarParser {
     this.rules = ruleMap;
     this.ruleIndex = ruleIndex;
     this.newlinesSignificant = this.grammarReferencesNewline();
+  }
+
+  /**
+   * A parser that pulls tokens from `lexer` as it goes (F12), so the
+   * grammar's `relex:` rules can correct the lexer's first guess.
+   *
+   * When the grammar expects token T, finds U, and a relex rule says
+   * "T from U in mode M", the parser asks the lexer to read that token
+   * again in mode M. If the result is a T the parse goes on; later tokens
+   * are re-read as the parser reaches them. If the path that needed it
+   * fails, the re-read is undone, so other alternatives see the original
+   * tokens.
+   *
+   *     const lexer = new GrammarLexer(source, TOKENS);
+   *     const ast = GrammarParser.withLexer(lexer, GRAMMAR).parse();
+   *
+   * A grammar without relex rules parses exactly as it does from
+   * `tokenize()` output. Pre-parse hooks need the whole token list and
+   * are refused.
+   *
+   * @param lexer - A lexer at the start of its input, never used before;
+   *   `GrammarLexer` qualifies.
+   */
+  static withLexer<S>(
+    lexer: ResumableLexer<S>,
+    grammar: ParserGrammar,
+    options?: Omit<GrammarParserOptions, "_source">,
+  ): GrammarParser {
+    const relexable = (grammar.relex ?? []).flatMap((rule) => rule.from);
+    const source = new LexerTokenSource(lexer, relexable);
+    return new GrammarParser([], grammar, { ...options, _source: source });
   }
 
   /**
@@ -256,7 +380,18 @@ export class GrammarParser {
    * Parse the token stream using the first grammar rule as entry point.
    */
   parse(): ASTNode {
+    if (this.source !== null) {
+      if (this.parsed) {
+        throw new GrammarParseError("This parser already ran; build a new one withLexer");
+      }
+      this.parsed = true;
+    }
     // Stage 1: Pre-parse hooks transform the token list.
+    if (this._preParseHooks.length > 0 && this.source !== null) {
+      throw new GrammarParseError(
+        "Pre-parse hooks need the whole token list; a parser built withLexer reads tokens lazily",
+      );
+    }
     if (this._preParseHooks.length > 0) {
       let mutableTokens = [...this.tokens];
       for (const hook of this._preParseHooks) {
@@ -276,8 +411,8 @@ export class GrammarParser {
       const tok = this.current();
       if (this.furthestExpected.length > 0) {
         const expected = this.furthestExpected.join(" or ");
-        const furthestTok = this.furthestPos < this.tokens.length
-          ? this.tokens[this.furthestPos]
+        const furthestTok = this.hasToken(this.furthestPos)
+          ? this.tokenAt(this.furthestPos)
           : tok;
         throw new GrammarParseError(
           `Expected ${expected}, got ${JSON.stringify(furthestTok.value)}`,
@@ -289,7 +424,7 @@ export class GrammarParser {
 
     // Skip trailing newlines
     while (
-      this.pos < this.tokens.length &&
+      this.hasToken(this.pos) &&
       this.current().type === "NEWLINE"
     ) {
       this.pos++;
@@ -297,14 +432,14 @@ export class GrammarParser {
 
     // Verify all tokens consumed
     if (
-      this.pos < this.tokens.length &&
+      this.hasToken(this.pos) &&
       this.current().type !== "EOF"
     ) {
       const tok = this.current();
       if (this.furthestExpected.length > 0 && this.furthestPos > this.pos) {
         const expected = this.furthestExpected.join(" or ");
-        const furthestTok = this.furthestPos < this.tokens.length
-          ? this.tokens[this.furthestPos]
+        const furthestTok = this.hasToken(this.furthestPos)
+          ? this.tokenAt(this.furthestPos)
           : tok;
         throw new GrammarParseError(
           `Expected ${expected}, got ${JSON.stringify(furthestTok.value)}`,
@@ -331,10 +466,166 @@ export class GrammarParser {
   // =========================================================================
 
   private current(): Token {
-    if (this.pos < this.tokens.length) {
-      return this.tokens[this.pos];
+    return this.tokenAt(this.pos);
+  }
+
+  /**
+   * The token at `index`; past the end, the last token (EOF). Every token
+   * read goes through here, so the memo knows how far each result looked.
+   */
+  private tokenAt(index: number): Token {
+    if (index > this.examined) this.examined = index;
+    if (this.source !== null) {
+      const token = this.source.tokenAt(index);
+      // Once anything was re-read, reading on can re-lex a dropped suffix:
+      // that work counts against the budget wherever it happens.
+      if (this.relexAttempts > 0) this.checkWorkBudget();
+      return token;
     }
+    if (index < this.tokens.length) return this.tokens[index];
     return this.tokens[this.tokens.length - 1]; // EOF
+  }
+
+  /**
+   * Whether `index` names a real token. A lazy source always ends in EOF
+   * and answers EOF past it, so every index qualifies; a token array may
+   * have been built without EOF.
+   */
+  private hasToken(index: number): boolean {
+    return this.source !== null || index < this.tokens.length;
+  }
+
+  // =========================================================================
+  // F12: RE-READING TOKENS
+  // =========================================================================
+
+  /**
+   * Try to re-read the token at `this.pos` as `expectedType`, per the
+   * grammar's relex rules. On success the re-read is logged for undo and
+   * the new token returned; otherwise nothing changes.
+   */
+  private tryRelex(expectedType: string, found: Token): Token | null {
+    if (this.source === null) return null;
+    const mode = this.relexModes.get(`${expectedType}\u0000${found.type}`);
+    if (mode === undefined) return null;
+
+    const cap = RELEX_CAP_FACTOR * this.source.relexableCount() + RELEX_CAP_BASE;
+    if (this.relexAttempts >= cap) {
+      throw new GrammarParseError(
+        `Re-lex limit exceeded (${cap} attempts); the input is too ambiguous to parse`,
+        found,
+      );
+    }
+    if (this.relexAttempts === 0) this.workBeforeRelex = this.source.workCount();
+    this.relexAttempts += 1;
+    this.checkWorkBudget();
+
+    // Look before committing: a reading that does not fit changes nothing
+    // and costs one token. (Committing then undoing moved every override
+    // after this token, twice: quadratic for a walk that tries a re-read at
+    // each token below many accepted ones.)
+    const peeked = this.source.peekAt(this.pos, mode);
+    if (peeked.type !== expectedType || peeked.type === LEX_ERROR) return null;
+    const { token, undo } = this.source.relexAt(this.pos, mode);
+    if (token.type !== expectedType || token.type === LEX_ERROR) {
+      // A source whose peek and commit disagree; never keep such a reading.
+      this.source.undo(undo);
+      return null;
+    }
+    this.undoLog.push({ undo, stash: this.takeStale(this.pos) });
+    this.resetFurthest(this.pos);
+    return token;
+  }
+
+  /**
+   * Undo re-reads newer than `mark`, newest first.
+   *
+   * Memo bookkeeping, for a re-read of token p:
+   *
+   *   accept   entries that looked at token p or later were computed from
+   *            the old tokens: move them into the undo record (the stash);
+   *   undo     entries that looked at p or later were computed from the
+   *            new tokens: drop them; then put the stash back, because the
+   *            old tokens are back exactly.
+   *
+   * Undo runs newest first, so each undo sees the memo as it was right
+   * after its own accept plus later work, and every entry lives in one
+   * place at a time. Backtracking therefore never recomputes, or re-reads,
+   * what it had already worked out for the original tokens.
+   */
+  private rollback(mark: number): void {
+    while (this.undoLog.length > mark) {
+      const { undo, stash } = this.undoLog.pop()!;
+      this.source!.undo(undo);
+      this.takeStale(undo.index);
+      for (const [key, entry] of stash) this.memo.set(key, entry);
+      this.work += stash.length;
+      this.resetFurthest(undo.index);
+      this.checkWorkBudget();
+    }
+  }
+
+  /**
+   * Remove and return the finished memo entries that looked at token
+   * `index` or later. In-progress entries stay: the recursion that made
+   * them still relies on them, and its finished result replaces them.
+   */
+  private takeStale(index: number): Array<[string, MemoEntry]> {
+    const { taken, work } = this.memo.takeFrom(index);
+    this.work += work + taken.length;
+    return taken;
+  }
+
+  /**
+   * Fail closed once re-reading has cost more than the budget allows.
+   * Checked before every re-read, after every undo and on every token read
+   * once anything was re-read, so no stretch of work escapes it.
+   */
+  private checkWorkBudget(): void {
+    const source = this.source!;
+    const budget = this.workBudget();
+    const spent = this.work + source.workCount() - this.workBeforeRelex;
+    if (spent > budget) {
+      throw new GrammarParseError(
+        `Re-lex work budget exceeded (${spent} > ${budget}); the input is too ambiguous to parse`,
+        source.tokenAt(this.pos),
+      );
+    }
+  }
+
+  /**
+   * F12 accounting so far: re-read attempts, work charged since the first
+   * re-read, and the budget it may not exceed at the current input size.
+   * Read-only; for tests and diagnostics.
+   */
+  relexStats(): { readonly attempts: number; readonly work: number; readonly budget: number } {
+    if (this.source === null) return { attempts: 0, work: 0, budget: 0 };
+    const work = this.relexAttempts === 0
+      ? 0
+      : this.work + this.source.workCount() - this.workBeforeRelex;
+    return { attempts: this.relexAttempts, work, budget: this.workBudget() };
+  }
+
+  /** The work budget at the input size seen so far (see RELEX_WORK_FACTOR). */
+  private workBudget(): number {
+    const source = this.source!;
+    return RELEX_WORK_FACTOR * Math.max(this.rules.size, 1) * source.tokensSeen() +
+      RELEX_CHAR_FACTOR * source.charsSeen() + RELEX_WORK_BASE;
+  }
+
+  /** Charge `units` of work once anything was re-read, and check the budget. */
+  private charge(units: number): void {
+    if (this.relexAttempts === 0) return;
+    this.work += units;
+    this.checkWorkBudget();
+  }
+
+  /** Failure information recorded at or past `index` described other tokens. */
+  private resetFurthest(index: number): void {
+    if (this.furthestPos >= index) {
+      this.furthestPos = 0;
+      this.furthestExpected = [];
+    }
   }
 
   private recordFailure(expected: string): void {
@@ -402,6 +693,8 @@ export class GrammarParser {
       const key = `${idx},${this.pos}`;
       const cached = this.memo.get(key);
       if (cached !== undefined) {
+        if (cached.maxExamined > this.examined) this.examined = cached.maxExamined;
+        if (this.source !== null) this.charge(1 + (cached.children?.length ?? 0));
         this.pos = cached.endPos;
         if (!cached.ok) {
           return null;
@@ -414,6 +707,9 @@ export class GrammarParser {
     }
 
     const startPos = this.pos;
+    // F12: track how far this rule looks, apart from its caller.
+    const outerExamined = this.examined;
+    this.examined = startPos;
 
     // Left-recursion guard: seed the memo with a failure entry BEFORE
     // parsing the rule body. If the rule references itself (directly or
@@ -426,7 +722,9 @@ export class GrammarParser {
     // Support Left Recursion", 2008).
     if (idx !== undefined) {
       const key = `${idx},${startPos}`;
-      this.memo.set(key, { children: null, endPos: startPos, ok: false });
+      this.memo.set(key, {
+        children: null, endPos: startPos, ok: false, maxExamined: startPos, inProgress: true,
+      });
     }
 
     // Emit a [TRACE] line before attempting the rule (if trace mode is on).
@@ -451,9 +749,13 @@ export class GrammarParser {
     if (idx !== undefined) {
       const key = `${idx},${startPos}`;
       if (children !== null) {
-        this.memo.set(key, { children, endPos: this.pos, ok: true });
+        this.memo.set(key, {
+          children, endPos: this.pos, ok: true, maxExamined: this.examined, inProgress: true,
+        });
       } else {
-        this.memo.set(key, { children: null, endPos: this.pos, ok: false });
+        this.memo.set(key, {
+          children: null, endPos: this.pos, ok: false, maxExamined: this.examined,
+        });
       }
 
       // If the initial parse succeeded, iteratively try to grow the match.
@@ -464,18 +766,28 @@ export class GrammarParser {
         for (;;) {
           const prevEnd = this.pos;
           this.pos = startPos;
-          this.memo.set(key, { children, endPos: prevEnd, ok: true });
+          this.memo.set(key, {
+            children, endPos: prevEnd, ok: true, maxExamined: this.examined, inProgress: true,
+          });
+          const mark = this.undoLog.length;
           const newChildren = this.matchElement(rule.body);
           if (newChildren === null || this.pos <= prevEnd) {
-            // Could not grow the match — restore the best result.
+            // Could not grow the match — restore the best result, and the
+            // tokens it was built from (F12: undo re-reads this try made).
+            this.rollback(mark);
             this.pos = prevEnd;
-            this.memo.set(key, { children, endPos: prevEnd, ok: true });
+            this.memo.set(key, {
+              children, endPos: prevEnd, ok: true, maxExamined: this.examined,
+            });
             break;
           }
           children = newChildren;
         }
       }
     }
+
+    const ruleExamined = this.examined;
+    this.examined = Math.max(outerExamined, ruleExamined);
 
     if (children === null) {
       this.pos = startPos;
@@ -490,7 +802,21 @@ export class GrammarParser {
   // ELEMENT MATCHING
   // =========================================================================
 
+  /**
+   * Match one element. F12: if it fails, re-reads made while trying it
+   * are undone, so whatever is tried next sees the original tokens.
+   */
   private matchElement(
+    element: GrammarElement,
+  ): Array<ASTNode | Token> | null {
+    if (this.source !== null) this.charge(1);
+    const mark = this.undoLog.length;
+    const result = this.matchElementBody(element);
+    if (result === null && this.undoLog.length > mark) this.rollback(mark);
+    return result;
+  }
+
+  private matchElementBody(
     element: GrammarElement,
   ): Array<ASTNode | Token> | null {
     const savePos = this.pos;
@@ -564,10 +890,12 @@ export class GrammarParser {
         if (!this.newlinesSignificant) {
           while (token.type === "NEWLINE") {
             this.pos++;
+            if (this.source !== null) this.charge(1);
             token = this.current();
           }
         }
-        if (token.value === element.value) {
+        // A LEX_ERROR is text that lexed as nothing; it never matches.
+        if (token.value === element.value && token.type !== LEX_ERROR) {
           this.pos++;
           return [token];
         }
@@ -580,15 +908,20 @@ export class GrammarParser {
       // ---------------------------------------------------------------
 
       case "positive_lookahead": {
-        // Succeed if inner element matches, but consume no input.
+        // Succeed if inner element matches, but consume no input. F12: a
+        // lookahead consumes no tokens, so it keeps no re-reads either.
+        const mark = this.undoLog.length;
         const result = this.matchElement(element.element);
+        this.rollback(mark);
         this.pos = savePos;
         return result !== null ? [] : null;
       }
 
       case "negative_lookahead": {
         // Succeed if inner element does NOT match, consume no input.
+        const mark = this.undoLog.length;
         const result = this.matchElement(element.element);
+        this.rollback(mark);
         this.pos = savePos;
         return result === null ? [] : null;
       }
@@ -633,6 +966,8 @@ export class GrammarParser {
         const children: Array<ASTNode | Token> = [...first];
         while (true) {
           const saveSep = this.pos;
+          // F12: a separator re-read without a following element is undone.
+          const sepMark = this.undoLog.length;
           const sep = this.matchElement(element.separator);
           if (sep === null) {
             this.pos = saveSep;
@@ -640,6 +975,7 @@ export class GrammarParser {
           }
           const next = this.matchElement(element.element);
           if (next === null) {
+            this.rollback(sepMark);
             this.pos = saveSep;
             break;
           }
@@ -666,13 +1002,21 @@ export class GrammarParser {
     if (!this.newlinesSignificant && expectedType !== "NEWLINE") {
       while (token.type === "NEWLINE") {
         this.pos++;
+        if (this.source !== null) this.charge(1);
         token = this.current();
       }
     }
 
-    if (token.type === expectedType) {
+    if (token.type === expectedType && token.type !== LEX_ERROR) {
       this.pos++;
       return [token];
+    }
+
+    // F12: the lexer may have guessed wrong; the grammar decides.
+    const relexed = this.tryRelex(expectedType, token);
+    if (relexed !== null) {
+      this.pos++;
+      return [relexed];
     }
 
     this.recordFailure(expectedType);

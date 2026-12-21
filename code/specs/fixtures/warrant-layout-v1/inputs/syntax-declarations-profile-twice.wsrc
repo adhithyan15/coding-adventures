@@ -1,0 +1,2 @@
+warrant m v1 profile algorithm profile algorithm
+  model f(a: Int) -> Int = a

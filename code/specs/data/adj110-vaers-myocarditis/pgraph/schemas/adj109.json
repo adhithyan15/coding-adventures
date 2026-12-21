@@ -1,0 +1,74 @@
+{
+ "name": "adj109",
+ "types": {
+  "Document": ["document"],
+  "Entity": ["er_setting", "observation_setting", "other_person", "unknown_subject", "vaccination"],
+  "Fact": ["congenital_anomaly", "death", "disability", "er_visit", "hospital_prolonged", "hospitalised", "life_threatening", "observation", "office_visit"],
+  "Sentence": ["sentence"]
+ },
+ "rels": {
+  "After": [
+   ["congenital_anomaly", "vaccination"],
+   ["death", "vaccination"],
+   ["disability", "vaccination"],
+   ["er_visit", "vaccination"],
+   ["hospital_prolonged", "vaccination"],
+   ["hospitalised", "vaccination"],
+   ["life_threatening", "vaccination"],
+   ["observation", "vaccination"],
+   ["office_visit", "vaccination"]
+  ],
+  "Before": [
+   ["congenital_anomaly", "vaccination"],
+   ["death", "vaccination"],
+   ["disability", "vaccination"],
+   ["er_visit", "vaccination"],
+   ["hospital_prolonged", "vaccination"],
+   ["hospitalised", "vaccination"],
+   ["life_threatening", "vaccination"],
+   ["observation", "vaccination"],
+   ["office_visit", "vaccination"]
+  ],
+  "about_subject": [
+   ["congenital_anomaly", "other_person"],
+   ["congenital_anomaly", "unknown_subject"],
+   ["death", "other_person"],
+   ["death", "unknown_subject"],
+   ["disability", "other_person"],
+   ["disability", "unknown_subject"],
+   ["er_visit", "other_person"],
+   ["er_visit", "unknown_subject"],
+   ["hospital_prolonged", "other_person"],
+   ["hospital_prolonged", "unknown_subject"],
+   ["hospitalised", "other_person"],
+   ["hospitalised", "unknown_subject"],
+   ["life_threatening", "other_person"],
+   ["life_threatening", "unknown_subject"],
+   ["observation", "other_person"],
+   ["observation", "unknown_subject"],
+   ["office_visit", "other_person"],
+   ["office_visit", "unknown_subject"]
+  ],
+  "in_setting": [
+   ["congenital_anomaly", "er_setting"],
+   ["congenital_anomaly", "observation_setting"],
+   ["death", "er_setting"],
+   ["death", "observation_setting"],
+   ["disability", "er_setting"],
+   ["disability", "observation_setting"],
+   ["er_visit", "er_setting"],
+   ["er_visit", "observation_setting"],
+   ["hospital_prolonged", "er_setting"],
+   ["hospital_prolonged", "observation_setting"],
+   ["hospitalised", "er_setting"],
+   ["hospitalised", "observation_setting"],
+   ["life_threatening", "er_setting"],
+   ["life_threatening", "observation_setting"],
+   ["observation", "er_setting"],
+   ["observation", "observation_setting"],
+   ["office_visit", "er_setting"],
+   ["office_visit", "observation_setting"]
+  ]
+ },
+ "functional": [["about_subject"], ["After", "Before"], ["in_setting"]]
+}

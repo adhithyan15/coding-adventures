@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateAuthoringProject } from "@coding-adventures/forme-authoring-core";
 import type { AuthoringProject, AuthoringSession } from "@coding-adventures/forme-authoring-core";
-import { createAuthoringPreview } from "@coding-adventures/forme-authoring-preview";
+import { createAuthoringPreview, createSystemScheduler } from "@coding-adventures/forme-authoring-preview";
 import type { AuthoringPreviewAttempt, PublishedAuthoringPreview } from "@coding-adventures/forme-authoring-preview";
 import emitFs from "@coding-adventures/forme-emit-fs";
 import { computeRevisionId } from "@coding-adventures/forme-identity";
@@ -58,6 +58,8 @@ export async function previewAuthoringProduct(
   const orchestrator = createOrchestrator({ logger: silentLogger() });
   let snapshot: PublishedAuthoringPreview | null = null;
   const coordinator = createAuthoringPreview({
+    // Application boundary: the real timer is wired here and nowhere deeper.
+    scheduler: createSystemScheduler(),
     debounceMs: 0,
     orchestrator,
     materializer: {

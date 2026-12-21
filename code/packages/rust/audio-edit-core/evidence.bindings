@@ -1,0 +1,33 @@
+# Warrant binding manifest (VER04 section 6, VER04j section 4.6) for
+# code/specs/audio-edit-core.warrant.
+#
+# Each Warrant operation binds to a real public export of `audio_edit_core`
+# (`src/lib.rs`), mapping every `EditError` variant to its corresponding
+# Warrant `EditError` case via `errors=`.
+#
+# proofs_not_live=frontend-refuses-lib: the Rust-subset WIR front end refuses
+# `src/lib.rs` (attributes, `pub mod` submodules, `f64`, `String`, `Vec`),
+# so every `steps-bound` obligation is recorded `not-live` (VER04h section 9,
+# check 18).
+package audio_edit_core
+revision 0.1.0
+spec code/specs/audio-edit-core.warrant
+output code/packages/rust/audio-edit-core/tests/generated/warrant_evidence.rs
+seed 0x4155_4430_315f_4145
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct FrameCount path=audio_edit_core::FrameCount fields=frames:u64
+struct PieceCount path=audio_edit_core::PieceCount fields=pieces:u64
+struct UndoStep path=audio_edit_core::UndoStep fields=depth_after:u64,evicted:u64
+
+op validate_range_u64 export=validate_range_u64 ret=(u64,u64) errors=audio_edit_core::EditError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,NotFound=NOT_FOUND,EmptyUndoStack=EMPTY_UNDO_STACK,EmptyRedoStack=EMPTY_REDO_STACK,PcmExportError=PCM_EXPORT_ERROR faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op validate_xfade_u64 export=validate_xfade_u64 errors=audio_edit_core::EditError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,NotFound=NOT_FOUND,EmptyUndoStack=EMPTY_UNDO_STACK,EmptyRedoStack=EMPTY_REDO_STACK,PcmExportError=PCM_EXPORT_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_piece_budget_u64 export=validate_piece_budget_u64 errors=audio_edit_core::EditError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,NotFound=NOT_FOUND,EmptyUndoStack=EMPTY_UNDO_STACK,EmptyRedoStack=EMPTY_REDO_STACK,PcmExportError=PCM_EXPORT_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_undo_depth_u64 export=validate_undo_depth_u64 errors=audio_edit_core::EditError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,NotFound=NOT_FOUND,EmptyUndoStack=EMPTY_UNDO_STACK,EmptyRedoStack=EMPTY_REDO_STACK,PcmExportError=PCM_EXPORT_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op split_piece_bounds export=split_piece_bounds ret=(u64,u64) errors=audio_edit_core::EditError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,NotFound=NOT_FOUND,EmptyUndoStack=EMPTY_UNDO_STACK,EmptyRedoStack=EMPTY_REDO_STACK,PcmExportError=PCM_EXPORT_ERROR faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op cut_length_after export=cut_length_after errors=audio_edit_core::EditError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,NotFound=NOT_FOUND,EmptyUndoStack=EMPTY_UNDO_STACK,EmptyRedoStack=EMPTY_REDO_STACK,PcmExportError=PCM_EXPORT_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op paste_length_after export=paste_length_after errors=audio_edit_core::EditError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,NotFound=NOT_FOUND,EmptyUndoStack=EMPTY_UNDO_STACK,EmptyRedoStack=EMPTY_REDO_STACK,PcmExportError=PCM_EXPORT_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op snap_window_bounds export=snap_window_bounds ret=(u64,u64) errors=audio_edit_core::EditError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,NotFound=NOT_FOUND,EmptyUndoStack=EMPTY_UNDO_STACK,EmptyRedoStack=EMPTY_REDO_STACK,PcmExportError=PCM_EXPORT_ERROR faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib

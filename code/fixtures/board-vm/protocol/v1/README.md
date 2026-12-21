@@ -18,3 +18,13 @@ flag combination, while client sessions admit successful replies only at
 these rows through their public ping APIs. Rust decodes a valid correlated
 ERROR into `BoardError`; this TypeScript slice reports its existing typed
 `UnexpectedResponse` and closes because it has no remote ERROR payload API.
+
+## Endpoint PING sessions
+
+`ping-session.tsv` is a separate, closed session-level corpus defined by
+[BVM09](../../../../specs/BVM09-board-vm-protocol-conformance-corpus.md). It
+records nine Device/Loopback endpoint cases and four host-only response
+expectations. Rust endpoint tests consume the nine endpoint rows. The four host
+rows specify behavior but are not runtime-qualified by those endpoint tests.
+`frames.tsv` and `reference.py` remain unchanged; `reference.py --check`
+validates only the frame and payload vectors.

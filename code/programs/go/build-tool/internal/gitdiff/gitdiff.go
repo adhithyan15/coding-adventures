@@ -12,11 +12,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/globmatch"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/pkgmeta"
 )
@@ -177,8 +177,7 @@ func GetChangedFilesWithStatus(repoRoot, diffBase string) ([]string, ChangeStatu
 // WHY the diff failed (unknown revision, not a repository, shallow clone)
 // instead of only "exit status 128".
 func runGit(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
+	cmd := gitexec.Command(dir, args[0], args[1:]...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -221,7 +220,7 @@ func withMarkerTouchedFronts(repoRoot, diffBase string, threeDot bool, files []s
 	if len(fronts) == 0 {
 		return statuses
 	}
-	args := []string{"diff", "--no-renames", "--name-only", "-z", "-G", pkgmeta.UnsupportedMarker}
+	args := []string{"--no-renames", "--name-only", "-z", "-G", pkgmeta.UnsupportedMarker}
 	if threeDot {
 		args = append(args, diffBase+"...HEAD")
 	} else {
@@ -229,9 +228,7 @@ func withMarkerTouchedFronts(repoRoot, diffBase string, threeDot bool, files []s
 	}
 	args = append(args, "--")
 	args = append(args, buildFrontPathspecs...)
-	cmd := exec.Command("git", args...)
-	cmd.Dir = repoRoot
-	out, err := cmd.Output()
+	out, err := gitexec.Command(repoRoot, "diff", args...).Output()
 	marked := map[string]bool{}
 	if err != nil {
 		for _, front := range fronts {

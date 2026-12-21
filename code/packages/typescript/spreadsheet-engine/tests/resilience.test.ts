@@ -23,7 +23,8 @@
  * actually allocated.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { expectMatchObject } from "./match-object.js";
 import { excelCasAdapter } from "../src/adapters/excel-cas.js";
 import { createSpreadsheet } from "../src/index.js";
 import { Workbook } from "../src/workbook.js";
@@ -79,7 +80,7 @@ describe("Fix A — range expansion is capped (no OOM)", () => {
   it("=SUM over a huge range returns #REF! quickly (no OOM/hang)", () => {
     const start = Date.now();
     const v = excelCasAdapter.evaluate("=SUM(A1:ZZ1000000)", emptyResolver);
-    expect(v).toMatchObject({ kind: "error", code: "#REF!" });
+    expectMatchObject(v, { kind: "error", code: "#REF!" });
     expect(Date.now() - start).toBeLessThan(500);
   });
 
@@ -95,7 +96,7 @@ describe("Fix A — range expansion is capped (no OOM)", () => {
     const start = Date.now();
     expect(() => wb.setCell("A1", "=SUM(A1:ZZ1000000)")).not.toThrow();
     const v: CellValue = wb.getValue("A1");
-    expect(v).toMatchObject({ kind: "error" });
+    expectMatchObject(v, { kind: "error" });
     expect(v.kind === "error" && v.code).toBe("#REF!");
     expect(Date.now() - start).toBeLessThan(500);
   });
@@ -106,7 +107,7 @@ describe("Fix A — range expansion is capped (no OOM)", () => {
     wb.setCell("A2", "2");
     wb.setCell("A3", "3");
     wb.setCell("A4", "=SUM(A1:A3)");
-    expect(wb.getValue("A4")).toMatchObject({ value: 6 });
+    expectMatchObject(wb.getValue("A4"), { value: 6 });
   });
 });
 
@@ -118,13 +119,13 @@ describe("Fix B — deep nesting degrades to an error, never throws", () => {
   it("accepts the formula length boundary and rejects the next code unit", () => {
     const atLimit = '="' + "x".repeat(8189) + '"';
     expect(atLimit.length).toBe(8192);
-    expect(excelCasAdapter.evaluate(atLimit, emptyResolver)).toMatchObject({
+    expectMatchObject(excelCasAdapter.evaluate(atLimit, emptyResolver), {
       kind: "text", value: "x".repeat(8189),
     });
     const tooLong = '=A1&"' + "x".repeat(8187) + '"';
     expect(tooLong.length).toBe(8193);
     expect(excelCasAdapter.dependencies(tooLong)).toEqual([]);
-    expect(excelCasAdapter.evaluate(tooLong, emptyResolver)).toMatchObject({
+    expectMatchObject(excelCasAdapter.evaluate(tooLong, emptyResolver), {
       kind: "error", code: "#VALUE!",
     });
   });
@@ -142,13 +143,13 @@ describe("Fix B — deep nesting degrades to an error, never throws", () => {
       threw = true;
     }
     expect(threw).toBe(false);
-    expect(v).toMatchObject({ kind: "error" });
+    expectMatchObject(v, { kind: "error" });
   });
 
   it("setCell with a deep formula does NOT throw and stamps an error value", () => {
     const wb = createSpreadsheet();
     expect(() => wb.setCell("A1", deepFormula(7000))).not.toThrow();
-    expect(wb.getValue("A1")).toMatchObject({ kind: "error" });
+    expectMatchObject(wb.getValue("A1"), { kind: "error" });
   });
 
   it("the engine survives a bad cell and keeps recalculating others", () => {
@@ -156,8 +157,8 @@ describe("Fix B — deep nesting degrades to an error, never throws", () => {
     wb.setCell("A1", deepFormula(7000)); // pathological
     wb.setCell("B1", "=2+3"); // ordinary, set AFTER the bad one
     // The bad cell is an error, but the workbook is intact and still computes.
-    expect(wb.getValue("A1")).toMatchObject({ kind: "error" });
-    expect(wb.getValue("B1")).toMatchObject({ value: 5 });
+    expectMatchObject(wb.getValue("A1"), { kind: "error" });
+    expectMatchObject(wb.getValue("B1"), { value: 5 });
   });
 
   it("a misbehaving adapter that throws can never crash the workbook", () => {
@@ -172,6 +173,6 @@ describe("Fix B — deep nesting degrades to an error, never throws", () => {
     };
     const wb = new Workbook({ adapter: throwingAdapter });
     expect(() => wb.setCell("A1", "=anything")).not.toThrow();
-    expect(wb.getValue("A1")).toMatchObject({ kind: "error", code: "#VALUE!" });
+    expectMatchObject(wb.getValue("A1"), { kind: "error", code: "#VALUE!" });
   });
 });

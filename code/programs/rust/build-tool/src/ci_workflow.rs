@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 use std::path::Path;
-use std::process::Command;
+use std::time::Duration;
+
+use crate::gitexec;
 
 pub const CI_WORKFLOW_PATH: &str = ".github/workflows/ci.yml";
 
@@ -189,8 +191,37 @@ const UNSAFE_MARKERS: &[&str] = &[
     "upload-artifact",
 ];
 
+/// How long one git run may take before ci.yml counts as unreadable. A
+/// configuration include that names a FIFO blocks git forever.
+pub const DIFF_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The answer when ci.yml's patch cannot be read: every toolchain and a full
+/// rebuild. Callers ask only after git listed ci.yml as changed, so "could
+/// not read it" must never read as "nothing changed".
+pub fn unreadable_ci_workflow_change() -> CIWorkflowChange {
+    CIWorkflowChange {
+        toolchains: TOOLCHAIN_MARKERS
+            .iter()
+            .map(|(toolchain, _)| toolchain.to_string())
+            .collect(),
+        requires_full_rebuild: true,
+    }
+}
+
 pub fn analyze_ci_workflow_changes(repo_root: &Path, diff_base: &str) -> CIWorkflowChange {
-    analyze_ci_workflow_patch(&get_file_diff(repo_root, diff_base, CI_WORKFLOW_PATH))
+    analyze_ci_workflow_changes_within(repo_root, diff_base, DIFF_TIMEOUT)
+}
+
+/// [`analyze_ci_workflow_changes`] with its own timeout.
+pub fn analyze_ci_workflow_changes_within(
+    repo_root: &Path,
+    diff_base: &str,
+    timeout: Duration,
+) -> CIWorkflowChange {
+    match get_file_diff(repo_root, diff_base, CI_WORKFLOW_PATH, timeout) {
+        Some(patch) if !patch.is_empty() => analyze_ci_workflow_patch(&patch),
+        _ => unreadable_ci_workflow_change(),
+    }
 }
 
 pub fn analyze_ci_workflow_patch(patch: &str) -> CIWorkflowChange {
@@ -347,37 +378,50 @@ fn is_changed_line(line: &str) -> bool {
     line.starts_with('+') || line.starts_with('-')
 }
 
-fn get_file_diff(repo_root: &Path, diff_base: &str, relative_path: &str) -> String {
-    for args in [
-        vec![
-            "diff".to_string(),
-            "--unified=0".to_string(),
-            format!("{diff_base}...HEAD"),
-            "--".to_string(),
-            relative_path.to_string(),
-        ],
-        vec![
-            "diff".to_string(),
-            "--unified=0".to_string(),
-            diff_base.to_string(),
-            "HEAD".to_string(),
-            "--".to_string(),
-            relative_path.to_string(),
-        ],
-    ] {
-        match Command::new("git")
-            .args(&args)
-            .current_dir(repo_root)
-            .output()
-        {
-            Ok(output) if output.status.success() => {
-                return String::from_utf8_lossy(&output.stdout).into_owned();
-            }
-            _ => {}
+/// A file's patch against `diff_base`, or `None` when it cannot be read:
+/// git failed (a missing blob, which the hardened git never fetches), timed
+/// out, or described the change without a hunk.
+pub fn get_file_diff(
+    repo_root: &Path,
+    diff_base: &str,
+    relative_path: &str,
+    timeout: Duration,
+) -> Option<String> {
+    for merge_base in [true, false] {
+        let result = gitexec::diff_commits(
+            repo_root,
+            diff_base,
+            "HEAD",
+            &["--unified=0"],
+            &[relative_path],
+            merge_base,
+            timeout,
+        )
+        .unwrap_or_default();
+        if result.timed_out {
+            return None;
         }
+        if !result.ok {
+            continue; // Try the two-dot form.
+        }
+        let patch = String::from_utf8_lossy(&result.stdout).into_owned();
+        return is_readable_patch(&patch).then_some(patch);
     }
+    None
+}
 
-    String::new()
+/// Whether a patch is empty or carries hunks this module can classify. A
+/// file header with no "@@" hunk means git described the change some other
+/// way ("Binary files ... differ", a mode change); reading that as "no
+/// changed lines" would select no toolchain for a real edit.
+///
+/// ```text
+/// ""                                      -> true  (no change)
+/// "diff --git a/x b/x\n...@@ -1 +1 @@\n"  -> true
+/// "diff --git a/x b/x\nBinary files ..."  -> false
+/// ```
+pub fn is_readable_patch(patch: &str) -> bool {
+    patch.is_empty() || patch.starts_with("@@ ") || patch.contains("\n@@ ")
 }
 
 #[cfg(test)]

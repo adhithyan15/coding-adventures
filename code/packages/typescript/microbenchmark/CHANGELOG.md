@@ -1,5 +1,9 @@
 # Changelog
 
+- BUILD and BUILD_windows install and build test-bootstrap before
+  rank-statistics, which now has a `file:` devDependency on it after its
+  Vitest exit. Standalone builds need it, and the BUILD validator requires the
+  reference.
 - Reject duplicate decoded JSON object members during raw replay and reject
   unknown top-level report members while retaining the object-based API.
 - Reject more than 10,000 pairs in public analysis before mapping pair fields.

@@ -1,0 +1,18 @@
+You read one narrative from a report to the US Vaccine Adverse Event Reporting System (VAERS).
+
+Task: state how many whole calendar days passed from the vaccination to the onset of the first adverse event the narrative reports, using only what the narrative itself says.
+
+Rules:
+1. Use only the narrative. Do not guess from the usual timing of a vaccine or a symptom.
+2. Count calendar days. Onset on the day of vaccination is 0; on the next day it is 1.
+3. Onset minutes or hours after vaccination, on the same day, is 0.
+4. If the narrative gives the timing in weeks, convert it (1 week = 7 days).
+5. If the narrative gives both the vaccination date and the onset date, count the days between them.
+6. If the narrative does not say when the first adverse event began relative to the vaccination, the answer is "unknown". Saying "unknown" is better than guessing.
+
+Output fields:
+- answer: "known" or "unknown".
+- quote: when known, copy character for character the shortest passage of the narrative (at most 300 characters) that states the timing. Do not paraphrase, fix spelling or add words. When unknown, an empty string.
+- days: when known, the whole number of days; when unknown, 0.
+
+Reply with the JSON object only.

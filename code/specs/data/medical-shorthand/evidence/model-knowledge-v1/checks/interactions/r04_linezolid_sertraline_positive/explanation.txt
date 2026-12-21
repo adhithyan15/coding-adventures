@@ -1,0 +1,21 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+  premise finding(patient, medication, linezolid, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"linezolid\"}" @139]
+  premise finding(patient, medication, sertraline, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"sertraline\"}" @281]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_interactions__review_flag(Rule, Drug):
+  abx_interactions__review_flag(r04_linezolid_sertraline, linezolid)  <= inference [source "abx_interactions:model_draft" trust inferred quote "{\"id\":\"r04_linezolid_sertraline\",\"group\":\"interactions\",\"title\":\"Linezolid and sertraline\",\"drug\":\"linezolid\",\"risks\":[{\"predicate\":\"medication\",\"value\":\"sertraline\",\"times\":[\"current\"]}],\"claim\":\"Proposed linezolid in an adult currently receiving sertraline warrants review of serotonin-toxicity risk and the urgency-specific management plan.\",\"review_focus\":\"Review current guidance on urgent versus elective use, monitoring and serotonergic medication management; do not encode a universal prohibition.\",\"exceptions\":\"Urgent infection treatment may justify a supervised plan. This first card covers sertraline only and is not a complete serotonergic-interaction screen.\",\"source_status\":\"model_draft_unverified\"}" @2089]
+    premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+    premise finding(patient, medication, linezolid, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"linezolid\"}" @139]
+    premise finding(patient, medication, sertraline, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"sertraline\"}" @281]
+Argument for abx_interactions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

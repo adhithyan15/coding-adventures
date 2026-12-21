@@ -29,6 +29,7 @@ func English() Messages {
 			ProblemMalformedOutput:   "git's output was not in the expected form",
 			ProblemUnsupportedStatus: "git reported a status the adapter does not accept",
 			ProblemPathRefused:       "git reported a path the port refuses",
+			ProblemShallowRepository: "the repository is shallow, so git could miss changes that were committed",
 		},
 	}
 }

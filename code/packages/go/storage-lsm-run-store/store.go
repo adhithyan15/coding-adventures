@@ -375,6 +375,25 @@ func (store *Store) RetainedBytes() uint64 {
 	return store.retained
 }
 
+// RemainingAttempts reports remaining MaxAttempts quota only. Other admission
+// conditions can still refuse Begin; the snapshot lets a serialized scheduler
+// reject a plan that cannot fit this quota before it starts.
+func (store *Store) RemainingAttempts() uint64 {
+	if store == nil || store.attempts >= store.limits.MaxAttempts {
+		return 0
+	}
+	return store.limits.MaxAttempts - store.attempts
+}
+
+// MaxRunBytes reports the Store's full reservation for one in-progress output.
+// Schedulers can use it to reserve aggregate temporary space before Begin.
+func (store *Store) MaxRunBytes() uint64 {
+	if store == nil {
+		return 0
+	}
+	return store.limits.Run.MaxRunBytes
+}
+
 // Attempts returns the number of IDs consumed, including known-no-effect
 // attempts. It never exceeds Limits.MaxAttempts.
 func (store *Store) Attempts() uint64 {

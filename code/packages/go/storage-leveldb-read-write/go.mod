@@ -34,6 +34,7 @@ require (
 
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/skip-list v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-read-at v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-write-at v0.0.0
@@ -317,3 +318,5 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveld
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-plan => ../storage-leveldb-wal-retirement-plan
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-cold-cleanup-plan => ../storage-leveldb-wal-cold-cleanup-plan
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing => ../storage-bounded-directory-listing

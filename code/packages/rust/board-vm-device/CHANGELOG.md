@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support legacy empty PING and exact four-byte nonce echo; reject other admitted PING lengths with the existing program-independent InvalidFrame response and no state or HAL change.
+
 - Add `BoardVmDevice::stop_and_reset()` for hosted owners. It clears the
   background cursor and delegates fallible runtime cleanup while retaining
   failed resources for an explicit retry.

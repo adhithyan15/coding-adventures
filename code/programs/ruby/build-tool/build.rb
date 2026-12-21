@@ -365,7 +365,12 @@ module BuildTool
             SHARED_PREFIXES.any? { |prefix| f == prefix || f.start_with?("#{prefix}/") }
           end
 
-          if shared_changed
+          if options[:force]
+            # ci.yml already asked for a full rebuild. Mapping the remaining
+            # files to packages would replace that answer with a narrower
+            # one (an empty set when ci.yml changed alone).
+            nil
+          elsif shared_changed
             puts "Git diff: shared files changed — rebuilding everything"
             options[:force] = true
             affected_set = nil

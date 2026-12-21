@@ -1,0 +1,20 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, symptom, chest_pain, affirmed, certain, current)  [source "local medical note" trust inferred quote "c/o CP" @0]
+  premise finding(patient, symptom, shortness_of_breath, denied, certain, current)  [source "local medical note" trust inferred quote "no SOB" @8]
+  premise finding(patient, condition, pneumonia, affirmed, possible, current)  [source "local medical note" trust inferred quote "poss PNA" @16]
+Argument for asked(Subject, Predicate, Value, Time):
+  premise asked(patient, condition, pneumonia, unspecified)  [source "local medical note" trust inferred quote "PNA?" @26]
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  needs_clarification(patient, condition, pneumonia, affirmed, current)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." @0]
+    premise finding(patient, condition, pneumonia, affirmed, possible, current)  [source "local medical note" trust inferred quote "poss PNA" @16]
+Argument for open_question(Subject, Predicate, Value, Time):
+  open_question(patient, condition, pneumonia, unspecified)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "A question without an explicit time can request clarification about any time." @181]
+    premise asked(patient, condition, pneumonia, unspecified)  [source "local medical note" trust inferred quote "PNA?" @26]
+    needs_clarification(patient, condition, pneumonia, affirmed, current)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." @0]
+      premise finding(patient, condition, pneumonia, affirmed, possible, current)  [source "local medical note" trust inferred quote "poss PNA" @16]
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for finding(patient, condition, pneumonia, Polarity, certain, Time):
+  abstained: no grounded chain derives this

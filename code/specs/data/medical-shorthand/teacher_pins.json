@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "source": "code/specs/data/adj106-pv-causality/training/llm_synth/llm.py",
+  "source_sha256": "266e39dc10194a34637382e3b106358a3afde70b56e6b8e9a6e9a97109585ec5",
+  "teachers": {
+    "A": {
+      "tag": "A",
+      "family": "Qwen3",
+      "repo": "Qwen/Qwen3-8B-GGUF",
+      "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
+      "filename": "Qwen3-8B-Q4_K_M.gguf",
+      "licence": "Apache-2.0",
+      "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+      "chat_suffix": " /no_think"
+    },
+    "B": {
+      "tag": "B",
+      "family": "Phi-4-mini",
+      "repo": "unsloth/Phi-4-mini-instruct-GGUF",
+      "revision": "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
+      "filename": "Phi-4-mini-instruct-Q4_K_M.gguf",
+      "licence": "MIT",
+      "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+      "chat_suffix": ""
+    }
+  }
+}

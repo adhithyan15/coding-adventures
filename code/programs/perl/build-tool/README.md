@@ -24,6 +24,16 @@ code/programs/perl/build-tool/
 ## Features
 
 - **Incremental builds**: Uses `git diff` to find changed packages; only rebuilds what changed plus their transitive dependents.
+- **Hardened git**: Every git command goes through `GitExec.pm`, which stops
+  the repository's own `.git/config` and info files from making git run a
+  program (external diff, textconv, fsmonitor, hooks, clean filters), fetch
+  (lazy fetch from a partial clone, any transport), or answer with less
+  (color, binary attributes, `core.worktree`, `diff.relative`, grafts, a
+  forged commit-graph, fused hunks). Git starts without a shell, with the
+  null device as standard input, and every call has a deadline.
+- **Fails closed**: When git gives no change list, every package is rebuilt;
+  when the `ci.yml` patch cannot be read, the change counts as shared and
+  every package is rebuilt.
 - **Parallel execution**: Forks up to `--jobs` child processes per independent dependency group.
 - **Multi-language discovery**: Classifies recognized language directories,
   including OCaml packages, and excludes exact lowercase Dune `_build`
@@ -31,7 +41,7 @@ code/programs/perl/build-tool/
   generated-directory fixtures are projected through the Perl walkers;
   this slice does not claim full discovery-registry or OCaml source-extension
   conformance.
-- **Hash-based cache**: Optional content-hash cache as a fallback when git diff is unavailable.
+- **Hash-based cache**: Optional content-hash cache (`Cache.pm`).
 - **Declared-source metadata bridge**: A supported Starlark BUILD target carries
   its ordered `srcs` globs from the selected platform BUILD into hashing.
   Declared mode hashes matching retained files, even non-source extensions,
@@ -221,6 +231,7 @@ python code/scripts/generate_tracked_artifact_unicode17.py \
 | `Executor.pm` | `fork()`-based parallel build execution |
 | `Cache.pm` | JSON hash cache for incremental builds |
 | `GitDiff.pm` | `git diff` change detection |
+| `GitExec.pm` | The one hardened way to start git |
 | `Reporter.pm` | Formatted terminal output |
 | `Plan.pm` | JSON build plan serialisation |
 | `GlobMatch.pm` | Glob-to-regex conversion for Starlark `srcs` |
@@ -295,6 +306,8 @@ t/13-resolution-utf8.t shared fixtures — strict Lua rockspec UTF-8, CLI diagno
 t/14-toolchain-detection.t all 11 neutral extra-CI toolchain snapshots and limits
 t/15-graph-diff.t  exact eight graph and twelve diff-selection fixtures plus bounds
 t/17-cargo-link-tables.t 46 Cargo manifest shapes, byte BOM/CRLF, duplicate and rename edges
+t/18-gitexec.t     33 cases — hardened git: planted programs, no fetch, hidden
+                   changes, fail-closed answers, deadlines, launch ratchet
 ```
 
 Run all tests:

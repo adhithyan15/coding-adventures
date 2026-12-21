@@ -5,7 +5,7 @@
  * algorithm. 30+ test cases ensuring every code path is exercised.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parse, parseInline } from "../src/index.js";
 import type {
   DocumentNode,
@@ -26,6 +26,18 @@ import type {
   HardBreakNode,
   SoftBreakNode,
 } from "../src/index.js";
+
+/**
+ * Asserts that every key in `subset` is present on `actual` with an equal
+ * value (a flat "subset match", the way Vitest's toMatchObject worked for
+ * these cases). test-bootstrap deliberately ships no toMatchObject, so this
+ * keeps the assertions exactly as strong without a new matcher.
+ */
+function expectMatch(actual: unknown, subset: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(subset)) {
+    expect((actual as Record<string, unknown>)[key]).toEqual(value);
+  }
+}
 
 // ─── Block parser tests ───────────────────────────────────────────────────────
 
@@ -62,8 +74,8 @@ describe("block parser — headings", () => {
     const doc = parse("== Hello *world*\n");
     const h = doc.children[0] as HeadingNode;
     expect(h.children).toHaveLength(2);
-    expect(h.children[0]).toMatchObject({ type: "text", value: "Hello " });
-    expect(h.children[1]).toMatchObject({ type: "strong" });
+    expectMatch(h.children[0], { type: "text", value: "Hello " });
+    expectMatch(h.children[1], { type: "strong" });
   });
 });
 
@@ -266,7 +278,7 @@ describe("inline parser — plain text", () => {
   it("returns a single TextNode for plain text", () => {
     const nodes = parseInline("Hello world");
     expect(nodes).toHaveLength(1);
-    expect(nodes[0]).toMatchObject({ type: "text", value: "Hello world" });
+    expectMatch(nodes[0], { type: "text", value: "Hello world" });
   });
 });
 
@@ -276,14 +288,14 @@ describe("inline parser — strong (asterisk)", () => {
     expect(nodes).toHaveLength(3);
     expect(nodes[1].type).toBe("strong");
     const strong = nodes[1] as StrongNode;
-    expect(strong.children[0]).toMatchObject({ type: "text", value: "bold" });
+    expectMatch(strong.children[0], { type: "text", value: "bold" });
   });
 
   it("parses unconstrained **bold**", () => {
     const nodes = parseInline("Hello **bold** world");
     const strong = nodes.find(n => n.type === "strong") as StrongNode;
     expect(strong).toBeDefined();
-    expect(strong.children[0]).toMatchObject({ type: "text", value: "bold" });
+    expectMatch(strong.children[0], { type: "text", value: "bold" });
   });
 });
 
@@ -292,7 +304,7 @@ describe("inline parser — emphasis (underscore)", () => {
     const nodes = parseInline("Hello _italic_ world");
     const em = nodes.find(n => n.type === "emphasis") as EmphasisNode;
     expect(em).toBeDefined();
-    expect(em.children[0]).toMatchObject({ type: "text", value: "italic" });
+    expectMatch(em.children[0], { type: "text", value: "italic" });
   });
 
   it("parses unconstrained __italic__", () => {
@@ -317,7 +329,7 @@ describe("inline parser — links", () => {
     const link = nodes.find(n => n.type === "link") as LinkNode;
     expect(link).toBeDefined();
     expect(link.destination).toBe("https://example.com");
-    expect(link.children[0]).toMatchObject({ type: "text", value: "Example Site" });
+    expectMatch(link.children[0], { type: "text", value: "Example Site" });
   });
 
   it("parses bare https:// URL as autolink", () => {
@@ -339,7 +351,7 @@ describe("inline parser — links", () => {
     const link = nodes.find(n => n.type === "link") as LinkNode;
     expect(link).toBeDefined();
     expect(link.destination).toBe("#introduction");
-    expect(link.children[0]).toMatchObject({ type: "text", value: "Introduction" });
+    expectMatch(link.children[0], { type: "text", value: "Introduction" });
   });
 
   it("parses cross-reference <<anchor>> without text", () => {
@@ -386,7 +398,7 @@ describe("inline parser — nested inline", () => {
     const p = doc.children[0] as ParagraphNode;
     const strong = p.children.find(n => n.type === "strong") as StrongNode;
     expect(strong).toBeDefined();
-    expect(strong.children[0]).toMatchObject({ type: "text", value: "bold text" });
+    expectMatch(strong.children[0], { type: "text", value: "bold text" });
   });
 
   it("handles emphasis inside a heading", () => {

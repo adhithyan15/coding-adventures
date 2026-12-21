@@ -6,17 +6,17 @@
   "type": "module",
   "scripts": {
     "start": "npx tsx src/main.ts",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-include=src/** --test-coverage-exclude=src/main.ts --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-include=src/** --test-coverage-exclude=src/main.ts --test-coverage-lines=80 tests/*.test.ts"
   },
   "dependencies": {
     "@coding-adventures/repl": "file:../../../packages/typescript/repl"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11",
-    "tsx": "^4.0.0"
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
+    "@types/node": "^22.20.1",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT"

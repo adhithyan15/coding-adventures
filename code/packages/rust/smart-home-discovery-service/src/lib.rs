@@ -814,6 +814,7 @@ fn optional_string(
 fn required_u64(object: &[(String, JsonValue)], field: &str) -> Result<u64, DiscoveryServiceError> {
     match required_value(object, field)? {
         JsonValue::Number(JsonNumber::Integer(value)) if *value >= 0 => Ok(*value as u64),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Ok(*value),
         _ => Err(invalid_data(format!(
             "field `{field}` must be a non-negative integer"
         ))),
@@ -827,6 +828,7 @@ fn optional_u64(
     match required_value(object, field)? {
         JsonValue::Null => Ok(None),
         JsonValue::Number(JsonNumber::Integer(value)) if *value >= 0 => Ok(Some(*value as u64)),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Ok(Some(*value)),
         _ => Err(invalid_data(format!(
             "field `{field}` must be null or a non-negative integer"
         ))),

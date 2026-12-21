@@ -165,14 +165,64 @@ calls the production codec and payload decoders. For accepted rows it checks
 decoded fields, independently constructs the typed payload and frame, and
 requires Rust encoding to equal the corpus bytes. For rejected rows it requires
 the exact `ProtocolError` variant. A source mutation of either the corpus or a
-tested production operation must fail this consumer.
+tested production operation must fail this consumer. The Rust package `BUILD`
+checks
+`reference.py --check` and runs its Cargo tests.
 
-The Rust package `BUILD` runs both `reference.py --check` and its Cargo tests.
-The Go build-tool repository-input registry includes only the two corpus paths
-as inputs to `rust/board-vm-protocol`. A build-tool test proves that changing
-either external input selects this package without selecting unrelated Rust
-dependents. This keeps fixture-only edits from silently skipping the actual
-consumer while avoiding a broad CI rule.
+The Go build-tool repository-input registry routes `frames.tsv` and
+`reference.py` to `rust/board-vm-protocol`. It routes `ping-session.tsv` to
+`rust/board-vm-device` and `rust/board-vm-loopback` only. Go tests verify
+selection, Kiln export, fallback hash sensitivity, and missing-consumer failure;
+they do not claim protocol-runtime behavior. A fixture-only edit selects the
+actual Rust consumers without selecting unrelated dependents.
+
+## Endpoint PING Session Corpus (addendum)
+
+`frames.tsv` remains the codec and payload corpus defined above. Endpoint-level
+request/response sessions are recorded separately in
+`code/fixtures/board-vm/protocol/v1/ping-session.tsv`; this keeps the frame TSV
+schema closed and avoids making protocol-codec consumers parse endpoint or host
+expectations. The PING session fixture has exactly thirteen rows and the
+following sixteen tab-separated columns, in this order:
+
+```text
+case	endpoint	request_payload_hex	request_wire_hex	response_type	response_flags_hex	response_request_id_le_hex	response_payload_hex	response_wire_hex	legacy_host_result	strict_four_host_result	strict_expected_nonce_hex	loaded_program_id_hex	program_state_effect	hal_state_effect	admission_note
+```
+
+Hex fields contain lowercase even-length bytes; `-` denotes an empty byte
+sequence, while a blank field means that the field is not applicable to that
+case. The response request ID field is explicitly little-endian. Each wire
+field is a literal COBS-delimited frame with its CRC; consumers compare against
+these bytes and do not derive expected responses through the production
+encoder.
+
+`endpoint` is either `device+loopback` or `host_only_response`. The nine
+`device+loopback` cases cover legacy empty PING/PONG, a nonzero four-byte nonce,
+a zero nonce, admitted payload lengths 1, 2, 3, and 5, and envelope rejections
+for a zero request ID and response-direction flags. The seven admitted endpoint
+exchanges require unchanged program and HAL state. Invalid admitted payload
+lengths receive the existing `InvalidFrame` error with flags `0x06`, correlated
+outer and inner request IDs, and the program-independent `0xFFFF` /
+`0xFFFFFFFF` sentinels. Envelope-rejected requests receive no response and are
+rejected before payload validation.
+
+The four `host_only_response` cases are the three strict-four wrong-shape or
+wrong-nonce responses and one legacy-empty request followed by a correlated
+nonempty PONG. Their closed result values are `accept_empty`,
+`accept_matching_nonce`, `reject_error`, `reject_wrong_payload_no_retry`,
+`no_request`, and `not_applicable`. A strict-four host never retries an empty
+PING after a mismatched response; a legacy-empty host accepts only an empty
+PONG. These rows specify response expectations but do not claim a current host
+SDK runtime consumer.
+
+Rust Device and Loopback endpoint tests consume the nine endpoint cases; they
+do not consume the four host-only rows. The Go build-tool repository-input
+registry selects this fixture for exactly `rust/board-vm-device` and
+`rust/board-vm-loopback`, exports it through Kiln, and includes it in fallback
+package hashes. Go tests prove selector, export, lookalike rejection, missing
+consumer failure, fixture hash sensitivity, and deletion behavior. They verify
+build-input routing and do not execute endpoint or host protocol behavior. No
+Python PING oracle is shipped or invoked by BUILD.
 
 ## Bounded Validation
 

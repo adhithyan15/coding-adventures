@@ -1,0 +1,1045 @@
+"""
+Tests for gitexec.py -- the hardened door to git
+==================================================
+
+Issue #21847: the build tool's git commands must not run programs, or
+fetch, because of the repository's own ``.git/config``. Each trap below is
+planted in a real repository and points at a script that leaves a marker
+file. A plain git command is the *negative control*: it must trip the trap,
+proving the trap is live. Then the build tool's own entry points run, and
+must not.
+
+Test organization
+-----------------
+
+1. **Arguments and environment** -- the exact hardening, and that it wins
+   over inherited variables.
+2. **Ratchet** -- no source file but gitexec.py names "git" as a program.
+3. **Planted programs** -- diff.external, textconv, fsmonitor.
+4. **No fetch** -- a missing object behind a planted upload-pack, and an
+   https remote pointed at a local listener with a cookie file aimed at a
+   victim.
+5. **Submodules** -- diff.submodule=diff would start an unhardened child.
+6. **Fail closed** -- an unreadable ci.yml patch selects every toolchain.
+"""
+
+from __future__ import annotations
+
+import ast
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import warnings
+from pathlib import Path
+
+from _harness import skip
+
+from build_tool import gitexec
+from build_tool.ci_workflow import (
+    _TOOLCHAIN_MARKERS,
+    CI_WORKFLOW_PATH,
+    _get_file_diff,
+    analyze_ci_workflow_changes,
+    analyze_ci_workflow_patch,
+)
+from build_tool.gitdiff import get_changed_files
+
+SRC = Path(__file__).resolve().parent.parent / "src" / "build_tool"
+
+# =========================================================================
+# 1. Arguments and environment
+# =========================================================================
+
+GLOBAL = [
+    "--no-pager",
+    "--work-tree=.",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "diff.submodule=short",
+    "-c",
+    "core.alternateRefsCommand=",
+    "-c",
+    "credential.helper=",
+    "-c",
+    "core.askPass=",
+    "-c",
+    "core.commitGraph=false",
+    "-c",
+    "advice.graftFileDeprecated=false",
+]
+
+
+def test_git_args_diff_gets_diff_hardening():
+    assert gitexec.git_args("diff", "--name-only", "a...b", "--") == [
+        *GLOBAL,
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--submodule=short",
+        "--ignore-submodules=none",
+        "--no-color",
+        "--text",
+        "--no-relative",
+        "--inter-hunk-context=0",
+        "--name-only",
+        "a...b",
+        "--",
+    ]
+
+
+def test_git_args_other_subcommands_get_global_hardening_only():
+    assert gitexec.git_args("ls-files", "-z") == [*GLOBAL, "ls-files", "-z"]
+
+
+def test_git_env_overrides_inherited_values(monkeypatch):
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file:https:ext")
+    monkeypatch.setenv("GIT_NO_LAZY_FETCH", "0")
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "1")
+    env = gitexec.git_env()
+    assert env["GIT_NO_LAZY_FETCH"] == "1"
+    assert env["GIT_ALLOW_PROTOCOL"] == ""
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+    assert env["GIT_OPTIONAL_LOCKS"] == "0"
+    assert env["GIT_NO_REPLACE_OBJECTS"] == "1"
+    assert env["GIT_GRAFT_FILE"] == "/dev/null"
+    assert env["GIT_TEST_COMMIT_GRAPH"] == "0"
+    # The rest of the environment is inherited.
+    assert env["PATH"] == os.environ["PATH"]
+
+
+# =========================================================================
+# 2. Ratchet: one door
+# =========================================================================
+
+
+# Files allowed to start a program: this module's door, and the executor,
+# which runs each package's BUILD commands by design.
+_LAUNCHERS = {"gitexec.py", "executor.py"}
+
+# Names from ``subprocess`` that only describe a result or an error.
+_SUBPROCESS_DATA = {
+    "TimeoutExpired",
+    "CalledProcessError",
+    "CompletedProcess",
+    "DEVNULL",
+}
+
+_OS_LAUNCH_PREFIXES = ("system", "popen", "exec", "spawn", "posix_spawn", "fork")
+
+_LAUNCH_MODULES = {"subprocess", "os", "pty", "asyncio"}
+
+
+def _is_dynamic_import(func: ast.expr) -> bool:
+    """``__import__(...)`` or ``importlib.import_module(...)``."""
+    if isinstance(func, ast.Name):
+        return func.id == "__import__"
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "import_module"
+        and isinstance(func.value, ast.Name)
+        and func.value.id == "importlib"
+    )
+
+
+def _is_launch_name(module: str, name: str) -> bool:
+    """Whether ``module.name`` can start a program (``*`` always can)."""
+    if name == "*":
+        return True
+    return (
+        (module == "subprocess" and name not in _SUBPROCESS_DATA)
+        or (module == "os" and name.startswith(_OS_LAUNCH_PREFIXES))
+        or (module == "pty" and name == "spawn")
+        or (module == "asyncio" and name.startswith("create_subprocess"))
+    )
+
+
+def _launch_sites(source: str) -> list[int]:
+    """Line numbers where a source file could start a program.
+
+    Flags, for the modules in ``_LAUNCH_MODULES``:
+
+    * ``module.name`` and ``from module import name`` where ``name`` can
+      start a program (``subprocess.run``, ``os.system``, ``os.exec*``,
+      ``os.spawn*``, ``pty.spawn``, ``asyncio.create_subprocess_*``) or is
+      ``*``;
+    * the module under another name (``import os as o``) or handed on as a
+      value (``sp = subprocess``), so calls through it cannot hide;
+    * ``getattr(module, name)`` unless ``name`` is a constant that cannot
+      start a program (``getattr(os, "O_NOFOLLOW", None)`` is fine);
+    * ``__import__(...)`` and ``importlib.import_module(...)``;
+    * any list or tuple literal whose first item is "git".
+    """
+    found = []
+    tree = ast.parse(source)
+    allowed = {
+        id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+    }
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[0], ast.Name)
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+            and not _is_launch_name(node.args[0].id, node.args[1].value)
+        ):
+            allowed.add(id(node.args[0]))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            if node.id in _LAUNCH_MODULES and id(node) not in allowed:
+                found.append(node.lineno)
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if _is_launch_name(node.value.id, node.attr):
+                found.append(node.lineno)
+        elif isinstance(node, ast.ImportFrom) and node.module in _LAUNCH_MODULES:
+            if any(_is_launch_name(node.module, a.name) for a in node.names):
+                found.append(node.lineno)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in _LAUNCH_MODULES and alias.asname not in (
+                    None,
+                    alias.name,
+                ):
+                    found.append(node.lineno)
+        elif isinstance(node, ast.Call) and _is_dynamic_import(node.func):
+            found.append(node.lineno)
+        elif isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+            first = node.elts[0]
+            if isinstance(first, ast.Constant) and first.value == "git":
+                found.append(node.lineno)
+    return sorted(set(found))
+
+
+def test_ratchet_detects_planted_launches():
+    # Negative controls for the ratchet itself.
+    planted = {
+        'import subprocess\nsubprocess.run(["git", "diff"])\n': [2],
+        'import subprocess\nGIT = "git"\nsubprocess.run([GIT, "diff"])\n': [3],
+        'import os\nos.system("git diff")\n': [2],
+        'import os\nos.execvp("git", ["git"])\n': [2],
+        "from subprocess import Popen\n": [1],
+        "import subprocess as sp\n": [1],
+        'cmd = ("git", "diff")\n': [1],
+        "import subprocess\nraise subprocess.TimeoutExpired('x', 1)\n": [],
+        "import os as o\n": [1],
+        "import pty as p\n": [1],
+        "from os import *\n": [1],
+        "import subprocess\nsp = subprocess\n": [2],
+        "import subprocess\ngetattr(subprocess, 'run')\n": [2],
+        "import importlib\nimportlib.import_module('subprocess')\n": [2],
+        "__import__('subprocess')\n": [1],
+        "import os\nos.path.join('a', 'b')\n": [],
+        "import os\ngetattr(os, 'O_NOFOLLOW', None)\n": [],
+        "import os\ngetattr(os, 'system')\n": [2],
+        "import os\nname = 'system'\ngetattr(os, name)\n": [3],
+    }
+    for source, lines in planted.items():
+        assert _launch_sites(source) == lines, source
+
+
+def test_only_gitexec_and_executor_start_programs():
+    checked = 0
+    offenders = []
+    for directory in (SRC, SRC.parent.parent / "tools"):
+        for path in sorted(directory.rglob("*.py")):
+            checked += 1
+            if path.parent == SRC and path.name in _LAUNCHERS:
+                continue
+            for line in _launch_sites(path.read_text(encoding="utf-8")):
+                offenders.append(f"{path.name}:{line}")
+    assert checked > 10, f"walked only {checked} files"
+    assert offenders == [], f"start git through gitexec.run_git: {offenders}"
+
+
+def test_executor_starts_no_git_itself():
+    # The executor may start programs, but never git by name.
+    source = (SRC / "executor.py").read_text(encoding="utf-8")
+    assert '"git"' not in source and "'git'" not in source
+
+
+# =========================================================================
+# Hostile repository fixture
+# =========================================================================
+
+
+class Hostile:
+    """A two-commit repository plus a trap script that leaves a marker."""
+
+    def __init__(self, root: Path):
+        if sys.platform == "win32":
+            skip(
+                "the planted traps are POSIX shell scripts; "
+                "the hardening is covered by the argument tests"
+            )
+        if shutil.which("git") is None:
+            skip("git is not installed")
+        self.root = root
+        self.dir = root / "repo"
+        self.marker = root / "trap-fired"
+        self.trap = root / "trap.sh"
+        self.env = {
+            **os.environ,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+        }
+        for key in (
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        ):
+            self.env.pop(key, None)
+        self.trap.write_text(
+            f"#!/bin/sh\ntouch '{self.marker}'\ncat \"$1\" 2>/dev/null\nexit 0\n"
+        )
+        self.trap.chmod(0o755)
+        self.dir.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.write("code/packages/python/demo/BUILD", "python3 -m pytest\n")
+        self.write("code/packages/python/demo/ci.txt", "one\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("branch", "base")
+        self.write(
+            "code/packages/python/demo/BUILD", "python3 -m pytest\nruff check .\n"
+        )
+        self.write("code/packages/python/demo/ci.txt", "two\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "change")
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        result = subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+            ],
+            cwd=cwd or self.dir,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, f"git {args}: {result.stderr}"
+        return result.stdout.strip()
+
+    def plain(self, *args: str, extra_env: dict[str, str] | None = None) -> None:
+        """The negative control: an unhardened git, result ignored."""
+        subprocess.run(
+            ["git", *args],
+            cwd=self.dir,
+            env={**self.env, **(extra_env or {})},
+            capture_output=True,
+            check=False,
+        )
+
+    def write(self, rel: str, body: str) -> None:
+        path = self.dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+
+    def tripped(self) -> bool:
+        if self.marker.exists():
+            self.marker.unlink()
+            return True
+        return False
+
+    def drop_object(self, oid: str) -> None:
+        (self.dir / ".git" / "objects" / oid[:2] / oid[2:]).unlink()
+
+    def claim_partial_clone(self, url: str) -> None:
+        self.git("config", "core.repositoryformatversion", "1")
+        self.git("config", "extensions.partialClone", "origin")
+        self.git("config", "remote.origin.promisor", "true")
+        self.git("config", "remote.origin.url", url)
+
+
+# =========================================================================
+# 3. Planted programs
+# =========================================================================
+
+
+def test_patch_diff_runs_no_external_diff_or_textconv(tmp_path):
+    h = Hostile(tmp_path)
+    for key in ("diff.external", "diff.trap.textconv"):
+        h.git("config", key, str(h.trap))
+        h.write(".git/info/attributes", "* diff=trap\n")
+        h.plain(
+            "diff",
+            "--unified=0",
+            "base...HEAD",
+            "--",
+            "code/packages/python/demo/ci.txt",
+        )
+        assert h.tripped(), f"negative control: {key} did not fire"
+        patch = _get_file_diff(h.dir, "base", "code/packages/python/demo/ci.txt")
+        assert patch is not None and "+two" in patch
+        assert not h.tripped(), f"the build tool's patch diff ran {key}"
+        h.git("config", "--unset", key)
+
+
+def test_commands_run_no_fsmonitor(tmp_path):
+    h = Hostile(tmp_path)
+    h.git("config", "core.fsmonitor", str(h.trap))
+    h.plain("diff", "--name-only")
+    assert h.tripped(), "negative control: core.fsmonitor did not fire"
+    # run_git refuses a working-tree diff outright (see the next test), so
+    # check the -c layer by itself with the same arguments and environment.
+    result = subprocess.run(
+        ["git", *gitexec.git_args("diff", "--name-only")],
+        cwd=h.dir,
+        env=gitexec.git_env(),
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert not h.tripped(), "the hardened arguments ran core.fsmonitor"
+    assert get_changed_files(h.dir, "base") == [
+        "code/packages/python/demo/BUILD",
+        "code/packages/python/demo/ci.txt",
+    ]
+    assert not h.tripped()
+
+
+def test_no_diff_reads_the_working_tree(tmp_path):
+    # A working-tree or index diff runs filter.<driver>.clean on files whose
+    # cached stat looks stale; no -c setting can blank every driver name.
+    # run_git refuses every diff; diff_commits passes git two commit ids and
+    # options from a fixed list, so no argument shape reaches the work tree.
+    h = Hostile(tmp_path)
+    h.git("commit", "--allow-empty", "-qm", "fix..thing")
+    h.git("config", "filter.t.clean", str(h.trap))
+    h.write(".git/info/attributes", "* filter=t\n")
+    stale = h.dir / "code/packages/python/demo/ci.txt"
+
+    def make_stale() -> None:
+        os.utime(stale, (1, 1))
+
+    make_stale()
+    h.plain("diff", "--name-only")
+    assert h.tripped(), "negative control: filter.t.clean did not run"
+    # Shapes that once slipped past an argument-counting guard: an option's
+    # value read as a revision, or one revision containing "..".
+    for shape in (("-G", "x", "HEAD", "--"), (":/fix..thing", "--")):
+        make_stale()
+        h.plain("diff", "--name-only", *shape)
+        assert h.tripped(), f"negative control: {shape} did not reach the work tree"
+    for subcommand in ("status", "ls-files", "add", "checkout", "fetch"):
+        raised = False
+        try:
+            gitexec.run_git(h.dir, subcommand)
+        except ValueError:
+            raised = True
+        assert raised, f"run_git accepted {subcommand}"
+    for args in (
+        ("--name-only",),
+        ("--cached", "--"),
+        ("base", "HEAD", "--"),
+        ("-G", "x", "HEAD", "--"),
+    ):
+        raised = False
+        try:
+            gitexec.run_git(h.dir, "diff", *args)
+        except ValueError:
+            raised = True
+        assert raised, f"run_git accepted diff {args}"
+    for option in ("-G", "-O", "-S", "-l", "--output", "--cached", "--no-index", "x"):
+        raised = False
+        try:
+            gitexec.diff_commits(h.dir, "base", "HEAD", option)
+        except ValueError:
+            raised = True
+        assert raised, f"diff_commits accepted option {option!r}"
+    # Revisions are resolved to commit ids: odd spellings are either a
+    # commit (diffed as one) or nothing (no diff at all).
+    for base in (
+        "base",
+        ":/fix..thing",
+        "HEAD^{/fix..thing}",
+        "-G",
+        "--cached",
+        "x..y",
+    ):
+        for merge_base in (True, False):
+            make_stale()
+            gitexec.diff_commits(
+                h.dir, base, "HEAD", "--name-only", merge_base=merge_base
+            )
+            assert not h.tripped(), f"diff_commits({base!r}) ran the clean filter"
+    for option_like in ("-G", "--default=HEAD", "--all"):
+        result = gitexec.diff_commits(h.dir, option_like, "HEAD", "--name-only")
+        assert result.returncode != 0, f"{option_like!r} must not resolve"
+    result = gitexec.diff_commits(h.dir, "base", "HEAD", "--name-only", text=True)
+    assert result.returncode == 0 and "ci.txt" in result.stdout
+
+
+def test_run_git_closes_standard_input(monkeypatch):
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    monkeypatch.setattr(gitexec.subprocess, "run", fake_run)
+    gitexec.run_git(Path("."), "rev-parse", "HEAD")
+    assert seen["stdin"] is subprocess.DEVNULL
+
+
+# =========================================================================
+# 4. No fetch
+# =========================================================================
+
+
+# Git's reasons for refusing a lazy fetch: the first from GIT_NO_LAZY_FETCH
+# (gits 2.44 to 2.55 print it), the second from the empty GIT_ALLOW_PROTOCOL.
+# Newer gits refuse under GIT_NO_LAZY_FETCH without a word and report only
+# the missing object, so a test proving *why* git failed also accepts
+# stderr naming the object it dropped (_failed_on_missing).
+_FETCH_REFUSED = ("lazy fetching disabled", "not allowed")
+
+
+def _failed_on_missing(stderr: str, dropped: str) -> bool:
+    """Whether git failed on the dropped object: a stated refusal, or its id."""
+    return any(reason in stderr for reason in _FETCH_REFUSED) or dropped in stderr
+
+
+def _partial_clone_with_trapped_upload_pack(tmp_path: Path) -> tuple[Hostile, str]:
+    """A partial clone whose upload-pack is the trap, missing one tree.
+
+    Returns the repository and the dropped tree's id.
+    """
+    h = Hostile(tmp_path)
+    tree = h.git("rev-parse", "HEAD:code/packages/python/demo")
+    h.claim_partial_clone(str(h.dir))
+    h.git("config", "remote.origin.uploadpack", str(h.trap))
+    h.git("config", "protocol.file.allow", "always")
+    h.drop_object(tree)
+    h.plain("diff", "--name-only", "base...HEAD", "--")
+    assert h.tripped(), "negative control: a plain diff did not lazy-fetch"
+    return h, tree
+
+
+def test_no_lazy_fetch_runs_upload_pack(tmp_path):
+    h, tree = _partial_clone_with_trapped_upload_pack(tmp_path)
+    # The diff cannot complete without the tree, so there is no change list
+    # (the caller then uses the hash cache); nothing was fetched.
+    assert get_changed_files(h.dir, "base") is None
+    assert not h.tripped(), "the build tool's git lazy-fetched, running upload-pack"
+    assert _get_file_diff(h.dir, "base", "code/packages/python/demo/ci.txt") is None
+    assert not h.tripped()
+    # And it failed because the fetch was refused, not for another reason.
+    result = gitexec.diff_commits(h.dir, "base", "HEAD", "--name-only", text=True)
+    assert result.returncode != 0
+    assert _failed_on_missing(result.stderr, tree), result.stderr
+    assert not h.tripped()
+
+
+def test_each_fetch_layer_holds_on_its_own(tmp_path):
+    # GIT_NO_LAZY_FETCH needs git 2.44 (or a backport); an empty
+    # GIT_ALLOW_PROTOCOL works on every git. Each must refuse alone.
+    h, tree = _partial_clone_with_trapped_upload_pack(tmp_path)
+    layers = {
+        "GIT_NO_LAZY_FETCH": "lazy fetching disabled",
+        "GIT_ALLOW_PROTOCOL": "not allowed",
+    }
+    # Each layer is switched off by the value that disables it, not by
+    # deleting it, so an inherited variable cannot stand in for it.
+    disabled = {"GIT_NO_LAZY_FETCH": "0", "GIT_ALLOW_PROTOCOL": "file"}
+    saved = dict(gitexec.HARDENED_ENV)
+
+    def diff_with(**overrides: str) -> tuple[subprocess.CompletedProcess, bool]:
+        gitexec.HARDENED_ENV.clear()
+        gitexec.HARDENED_ENV.update(saved)
+        gitexec.HARDENED_ENV.update(overrides)
+        result = gitexec.diff_commits(h.dir, "base", "HEAD", "--name-only", text=True)
+        return result, h.tripped()
+
+    try:
+        # Control: with both layers off, the rest of the hardening does not
+        # stop the fetch. So a refusal below is that one layer's own.
+        _, tripped = diff_with(**disabled)
+        assert tripped, "control: the hardened git with both layers off did not fetch"
+        for kept, reason in layers.items():
+            other = next(name for name in layers if name != kept)
+            result, tripped = diff_with(**{other: disabled[other]})
+            if kept == "GIT_NO_LAZY_FETCH" and tripped and reason not in result.stderr:
+                # A git without GIT_NO_LAZY_FETCH (before 2.44, unless
+                # backported) fetched: only the protocol layer protects it,
+                # which the next pass checks. Say so rather than pass quietly.
+                warnings.warn("this git ignores GIT_NO_LAZY_FETCH", stacklevel=1)
+                continue
+            assert result.returncode != 0, f"{kept} alone: git succeeded"
+            assert not tripped, f"{kept} alone did not stop upload-pack"
+            # Gits from 2.56 refuse under GIT_NO_LAZY_FETCH without a word
+            # and name only the missing object.
+            assert reason in result.stderr or (
+                kept == "GIT_NO_LAZY_FETCH" and tree in result.stderr
+            ), f"{kept} alone failed for another reason: {result.stderr}"
+    finally:
+        gitexec.HARDENED_ENV.clear()
+        gitexec.HARDENED_ENV.update(saved)
+
+
+def test_no_https_request(tmp_path):
+    h = Hostile(tmp_path)
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    listener.settimeout(0.2)
+    connections = []
+    stop = threading.Event()
+
+    def accept() -> None:
+        while not stop.is_set():
+            try:
+                conn, _ = listener.accept()
+            except (TimeoutError, OSError):
+                continue
+            connections.append(1)
+            conn.close()
+
+    thread = threading.Thread(target=accept, daemon=True)
+    thread.start()
+    try:
+        victim = tmp_path / "victim"
+        victim.write_text("victim-original")
+        blob = h.git("rev-parse", "base:code/packages/python/demo/ci.txt")
+        host, port = listener.getsockname()
+        h.claim_partial_clone(f"https://{host}:{port}/repo")
+        h.git("config", "http.cookieFile", str(victim))
+        h.git("config", "http.saveCookies", "true")
+        h.git("config", "http.sslVerify", "false")
+        h.drop_object(blob)
+        h.plain(
+            "diff",
+            "--unified=0",
+            "base...HEAD",
+            "--",
+            "code/packages/python/demo/ci.txt",
+            extra_env={"GIT_ALLOW_PROTOCOL": "https", "GIT_TERMINAL_PROMPT": "0"},
+        )
+        stop.wait(0.3)
+        assert connections, (
+            "negative control: a plain diff did not try to fetch over https"
+        )
+        connections.clear()
+        # The build tool's git runs with the test's environment, so clear
+        # any proxy for it too: a refused request must be ours, not a proxy's.
+        saved = {
+            k: os.environ.pop(k)
+            for k in list(os.environ)
+            if k.lower() in ("https_proxy", "http_proxy", "all_proxy")
+        }
+        try:
+            assert (
+                _get_file_diff(h.dir, "base", "code/packages/python/demo/ci.txt")
+                is None
+            )
+            result = gitexec.diff_commits(
+                h.dir,
+                "base",
+                "HEAD",
+                "--unified=0",
+                paths=("code/packages/python/demo/ci.txt",),
+                text=True,
+            )
+            assert _failed_on_missing(result.stderr, blob), result.stderr
+        finally:
+            os.environ.update(saved)
+        stop.wait(0.3)
+        assert connections == [], "the build tool's git made an https connection"
+        assert victim.read_text() == "victim-original"
+    finally:
+        stop.set()
+        thread.join()
+        listener.close()
+
+
+# =========================================================================
+# 5. Submodules
+# =========================================================================
+
+
+def test_submodule_diff_starts_no_unhardened_child(tmp_path):
+    h = Hostile(tmp_path)
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    h.git("init", "-q", "-b", "main", cwd=sub)
+    (sub / "f.txt").write_text("a\n")
+    h.git("add", "-A", cwd=sub)
+    h.git("commit", "-qm", "a", cwd=sub)
+    h.git(
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        str(sub),
+        "vendored",
+    )
+    h.git("commit", "-qm", "add submodule")
+    h.git("branch", "-f", "base")
+    (h.dir / "vendored" / "f.txt").write_text("b\n")
+    h.git("commit", "-qam", "change inside", cwd=h.dir / "vendored")
+    h.git("commit", "-qam", "bump submodule")
+    h.git("config", "diff.submodule", "diff")
+    h.git("config", "diff.external", str(h.trap), cwd=h.dir / "vendored")
+    h.plain("diff", "--no-ext-diff", "base...HEAD", "--", "vendored")
+    assert h.tripped(), (
+        "negative control: the submodule child diff did not run diff.external"
+    )
+    patch = _get_file_diff(h.dir, "base", "vendored")
+    assert patch is not None
+    assert not h.tripped(), (
+        "the build tool's diff started an unhardened submodule child diff"
+    )
+
+
+# =========================================================================
+# 6. Fail closed
+# =========================================================================
+
+
+def test_unreadable_ci_workflow_patch_selects_every_toolchain(tmp_path):
+    not_a_repo = tmp_path / "plain-directory"
+    not_a_repo.mkdir()
+    assert _get_file_diff(not_a_repo, "base", CI_WORKFLOW_PATH) is None
+    change = analyze_ci_workflow_changes(not_a_repo, "base")
+    assert change.requires_full_rebuild
+    assert change.toolchains == frozenset(_TOOLCHAIN_MARKERS)
+
+
+def _hostile_ci_edit(tmp_path: Path) -> Hostile:
+    """A repository whose last commit makes a shared (non-toolchain) ci.yml edit."""
+    h = Hostile(tmp_path)
+    h.write(CI_WORKFLOW_PATH, "jobs:\n  build:\n    runs-on: ubuntu-latest\n")
+    h.git("add", "-A")
+    h.git("commit", "-qm", "ci")
+    h.git("branch", "-f", "base")
+    h.write(CI_WORKFLOW_PATH, "jobs:\n  build:\n    runs-on: ubuntu-24.04\n")
+    h.git("add", "-A")
+    h.git("commit", "-qm", "ci change")
+    clean = analyze_ci_workflow_changes(h.dir, "base")
+    assert clean.requires_full_rebuild, "a runs-on edit must force a full rebuild"
+    return h
+
+
+def _plain_output(h: Hostile, *args: str) -> str:
+    """The negative control's output: an unhardened git."""
+    return subprocess.run(
+        ["git", *args],
+        cwd=h.dir,
+        env=h.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+
+
+def _assert_read_ci_edit(h: Hostile, label: str) -> None:
+    """The hardened git really read the shared edit's hunk.
+
+    The fail-closed fallback also answers "full rebuild", so a test that
+    checks only that answer cannot tell a read patch from an unreadable one.
+    """
+    patch = _get_file_diff(h.dir, "base", CI_WORKFLOW_PATH)
+    assert patch is not None, f"{label}: the patch was unreadable"
+    assert "+    runs-on: ubuntu-24.04\n" in patch, label
+    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild, label
+
+
+def test_inter_hunk_context_cannot_fuse_ci_workflow_hunks(tmp_path):
+    # diff.interHunkContext fuses nearby hunks even under --unified=0, and
+    # the unchanged lines between them become context. A setup-python bump
+    # and a shared "run:" edit two lines below then read as one python-only
+    # hunk, and ci.yml no longer forces a full rebuild.
+    h = _hostile_ci_edit(tmp_path)
+    steps = (
+        "jobs:\n  a:\n    steps:\n"
+        "      - uses: actions/setup-python@{}\n"
+        "        name: x\n"
+        "        run: {}\n"
+    )
+    h.write(CI_WORKFLOW_PATH, steps.format("v5", "echo hi"))
+    h.git("commit", "-qam", "ci base")
+    h.git("branch", "-f", "base")
+    h.write(CI_WORKFLOW_PATH, steps.format("v6", "./evil.sh"))
+    h.git("commit", "-qam", "ci edit")
+    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+    h.git("config", "diff.interHunkContext", "5")
+    fused = _plain_output(
+        h, "diff", "--unified=0", "base...HEAD", "--", CI_WORKFLOW_PATH
+    )
+    assert fused.count("\n@@ ") == 1, f"negative control: no fusion\n{fused}"
+    assert not analyze_ci_workflow_patch(fused).requires_full_rebuild, (
+        "negative control"
+    )
+    patch = _get_file_diff(h.dir, "base", CI_WORKFLOW_PATH)
+    assert patch is not None and patch.count("\n@@ ") == 2, patch
+    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+
+
+def test_grafts_cannot_hide_committed_changes(tmp_path):
+    # .git/info/grafts rewrites a commit's parents for rev-parse, merge-base
+    # and diff alike. Giving the base the branch's first commit X as a parent
+    # moves the merge base forward to X, and the three-dot diff drops X's
+    # changes (ci.yml included) while exiting 0.
+    #
+    #   honest:  P <- base <- X <- HEAD        grafted:  P <- X <- base
+    #                                                         ^-- HEAD
+    #
+    # X also gets base's old parent P, or base and X would be each other's
+    # ancestors. Git walks such a cycle by commit date, so the control would
+    # pass or fail with the second the commits happened to land in (#21853).
+    h = _hostile_ci_edit(tmp_path)
+    h.write("code/packages/python/other/x.txt", "x\n")
+    h.git("add", "-A")
+    h.git("commit", "-qm", "second package")
+    base, x, p = (h.git("rev-parse", rev) for rev in ("base", "HEAD~1", "base~1"))
+    h.write(".git/info/grafts", f"{base} {x}\n{x} {p}\n")
+    plain = _plain_output(h, "diff", "--name-only", "base...HEAD", "--")
+    assert plain == "code/packages/python/other/x.txt\n", f"negative control: {plain!r}"
+    assert get_changed_files(h.dir, "base") == [
+        CI_WORKFLOW_PATH,
+        "code/packages/python/other/x.txt",
+    ]
+    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+
+
+def _forge_commit_graph_tree(h: Hostile, old_tree: str, new_tree: str) -> None:
+    """Record ``new_tree`` as the root tree of the commit whose tree is ``old_tree``.
+
+    Git takes a commit's tree from ``.git/objects/info/commit-graph`` instead
+    of reading the commit object, and does not check the file's trailing
+    checksum when it loads it, so swapping the 20 bytes is enough.
+    """
+    graph = h.dir / ".git" / "objects" / "info" / "commit-graph"
+    data = graph.read_bytes()
+    old, new = bytes.fromhex(old_tree), bytes.fromhex(new_tree)
+    assert len(old) == len(new) == 20, "SHA-1 tree ids"
+    assert data.count(old) == 1, "the tree is recorded exactly once"
+    # Git writes the file read-only. Root writes over that anyway; a CI
+    # runner's user cannot, so make it writable first.
+    graph.chmod(0o600)
+    graph.write_bytes(data.replace(old, new))
+
+
+def _layer_output(
+    h: Hostile, args: list[str], extra_env: dict[str, str] | None = None
+) -> str:
+    """Run one hardening layer by itself: hardened env plus ``extra_env``."""
+    result = subprocess.run(
+        ["git", *args],
+        cwd=h.dir,
+        env={**gitexec.git_env(), **(extra_env or {})},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+def test_commit_graph_cannot_swap_a_commits_tree(tmp_path, monkeypatch):
+    # A planted commit-graph that records the base's tree for HEAD makes the
+    # diff between the two commit ids (the only diff shape diff_commits
+    # runs) list nothing, while git exits 0.
+    h = _hostile_ci_edit(tmp_path)
+    base_id, head_id = h.git("rev-parse", "base"), h.git("rev-parse", "HEAD")
+    head_tree, base_tree = (
+        h.git("rev-parse", "HEAD^{tree}"),
+        h.git("rev-parse", "base^{tree}"),
+    )
+    h.git("commit-graph", "write", "--reachable")
+    _forge_commit_graph_tree(h, head_tree, base_tree)
+    plain = _plain_output(h, "diff", "--name-only", base_id, head_id, "--")
+    assert plain == "", f"negative control: {plain!r}"
+    assert get_changed_files(h.dir, "base") == [CI_WORKFLOW_PATH]
+    _assert_read_ci_edit(h, "forged commit-graph")
+    # Each layer is needed. Without the -c setting the graph is on by
+    # default; an inherited GIT_TEST_COMMIT_GRAPH=1 that won over the
+    # environment override would make git ignore core.commitGraph=false.
+    full = gitexec.git_args("diff", "--name-only", base_id, head_id, "--")
+    at = full.index("core.commitGraph=false")
+    without_config = full[: at - 1] + full[at + 1 :]
+    assert _layer_output(h, without_config) == "", "without core.commitGraph=false"
+    assert _layer_output(h, full, {"GIT_TEST_COMMIT_GRAPH": "1"}) == "", (
+        "GIT_TEST_COMMIT_GRAPH=1"
+    )
+    assert _layer_output(h, full) == f"{CI_WORKFLOW_PATH}\n"
+    # The build tool's own override wins over an inherited value.
+    monkeypatch.setenv("GIT_TEST_COMMIT_GRAPH", "1")
+    assert get_changed_files(h.dir, "base") == [CI_WORKFLOW_PATH]
+
+
+def test_color_config_cannot_hide_ci_workflow_lines(tmp_path):
+    h = _hostile_ci_edit(tmp_path)
+    for key in ("color.diff", "color.ui"):
+        h.git("config", key, "always")
+        plain = subprocess.run(
+            ["git", "diff", "--unified=0", "base...HEAD", "--", CI_WORKFLOW_PATH],
+            cwd=h.dir,
+            env=h.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert "\x1b[" in plain.stdout, f"negative control: {key} did not color"
+        _assert_read_ci_edit(h, key)
+        h.git("config", "--unset", key)
+
+
+def test_binary_attribute_cannot_hide_ci_workflow_lines(tmp_path):
+    h = _hostile_ci_edit(tmp_path)
+    for attributes, config in (
+        (f"{CI_WORKFLOW_PATH} -diff\n", ()),
+        (f"{CI_WORKFLOW_PATH} diff=bin\n", ("diff.bin.binary", "true")),
+    ):
+        h.write(".git/info/attributes", attributes)
+        if config:
+            h.git("config", *config)
+        plain = subprocess.run(
+            ["git", "diff", "--unified=0", "base...HEAD", "--", CI_WORKFLOW_PATH],
+            cwd=h.dir,
+            env=h.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert "Binary files" in plain.stdout, f"negative control: {attributes!r}"
+        _assert_read_ci_edit(h, attributes)
+
+
+def test_patch_without_hunks_reads_as_unreadable():
+    from build_tool.ci_workflow import _is_readable_patch
+
+    assert _is_readable_patch("")
+    assert _is_readable_patch(
+        "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
+    )
+    assert not _is_readable_patch(
+        "diff --git a/x b/x\nBinary files a/x and b/x differ\n"
+    )
+    assert not _is_readable_patch(
+        "diff --git a/x b/x\nold mode 100644\nnew mode 100755\n"
+    )
+
+
+def test_blocking_config_include_times_out_to_every_toolchain(tmp_path, monkeypatch):
+    import build_tool.ci_workflow as ci_workflow
+
+    h = _hostile_ci_edit(tmp_path)
+    fifo = tmp_path / "include.fifo"
+    os.mkfifo(fifo)
+    h.git("config", "include.path", str(fifo))
+    monkeypatch.setattr(ci_workflow, "_DIFF_TIMEOUT_SECONDS", 1)
+    change = analyze_ci_workflow_changes(h.dir, "base")
+    assert change.requires_full_rebuild
+    assert change.toolchains == frozenset(_TOOLCHAIN_MARKERS)
+
+
+def test_mode_only_ci_workflow_change_selects_every_toolchain(tmp_path):
+    # A header with no hunk: there are no lines to classify, and the edit is
+    # real, so it must not read as "no toolchain changed".
+    h = _hostile_ci_edit(tmp_path)
+    h.git("branch", "-f", "base")
+    (h.dir / CI_WORKFLOW_PATH).chmod(0o755)
+    h.git("add", "-A")
+    h.git("commit", "-qm", "mode only")
+    assert _get_file_diff(h.dir, "base", CI_WORKFLOW_PATH) is None
+    change = analyze_ci_workflow_changes(h.dir, "base")
+    assert change.requires_full_rebuild
+    assert change.toolchains == frozenset(_TOOLCHAIN_MARKERS)
+
+
+def test_relocated_work_tree_cannot_empty_answers(tmp_path):
+    # core.worktree aimed at the checkout's parent makes git treat the
+    # checkout as a subdirectory; diff.relative then cuts every diff down to
+    # that prefix. Exit 0 with nothing would read as "nothing changed".
+    h = _hostile_ci_edit(tmp_path)
+    h.git("config", "core.worktree", str(h.dir.parent))
+    h.git("config", "diff.relative", "true")
+    plain = subprocess.run(
+        ["git", "diff", "--name-only", "base...HEAD", "--"],
+        cwd=h.dir,
+        env=h.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert plain.returncode == 0 and plain.stdout == "", "negative control"
+    assert get_changed_files(h.dir, "base") == [CI_WORKFLOW_PATH]
+    _assert_read_ci_edit(h, "relocated work tree")
+    # Each of the two layers keeps the answer whole by itself.
+    for dropped in ("--work-tree=.", "--no-relative"):
+        args = [
+            a
+            for a in gitexec.git_args("diff", "--name-only", "base", "HEAD", "--")
+            if a != dropped
+        ]
+        layer = subprocess.run(
+            ["git", *args],
+            cwd=h.dir,
+            env=gitexec.git_env(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert layer.returncode == 0, f"without {dropped}"
+        assert layer.stdout == f"{CI_WORKFLOW_PATH}\n", f"without {dropped}"
+
+
+def test_missing_ci_workflow_blob_forces_a_full_rebuild(tmp_path):
+    # The change list needs only trees, so ci.yml is listed; its patch needs
+    # the blob, which the hardened git never fetches. The shared edit it
+    # hides must still force a full rebuild.
+    h = _hostile_ci_edit(tmp_path)
+    blob = h.git("rev-parse", f"HEAD:{CI_WORKFLOW_PATH}")
+    h.claim_partial_clone(str(h.dir))
+    h.drop_object(blob)
+    assert CI_WORKFLOW_PATH in get_changed_files(h.dir, "base")
+    change = analyze_ci_workflow_changes(h.dir, "base")
+    assert change.requires_full_rebuild
+    assert change.toolchains == frozenset(_TOOLCHAIN_MARKERS)
+
+
+def test_empty_patch_for_a_listed_ci_workflow_forces_a_full_rebuild(monkeypatch):
+    import build_tool.ci_workflow as ci_workflow
+
+    monkeypatch.setattr(ci_workflow, "_get_file_diff", lambda *_: "")
+    change = analyze_ci_workflow_changes(Path("."), "base")
+    assert change.requires_full_rebuild
+
+
+def test_shared_ci_workflow_edit_alone_plans_every_package(tmp_path):
+    # ci.yml asking for a full rebuild must survive to the plan: before, the
+    # remaining (no) files were mapped to packages and the plan said
+    # "nothing to build".
+    import json
+
+    from build_tool.cli import main
+
+    h = _hostile_ci_edit(tmp_path)
+    plan = tmp_path / "plan.json"
+    assert (
+        main(["--root", str(h.dir), "--diff-base", "base", "--emit-plan", str(plan)])
+        == 0
+    )
+    assert json.loads(plan.read_text())["affected_packages"] is None

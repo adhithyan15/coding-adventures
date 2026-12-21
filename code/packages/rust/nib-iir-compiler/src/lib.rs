@@ -963,6 +963,22 @@ impl Compiler {
             }
         }
 
+        // Case 0 (NIB00 N17, 14a): the four conversion built-ins.  They are
+        // total and pure, and they are NOT calls: each is lowered in place to
+        // the existing IIR ops `and`/`shr`/`mov`, so no helper function and no `call`
+        // edge exists for them (N10, N12).  The type checker has already
+        // refused a wrong arity or argument type, so a mismatch here can only
+        // come from compiling an unchecked tree.
+        if let Some(builtin) = nib_builtin(&fn_name) {
+            let [arg] = arg_slots.as_slice() else {
+                return Err(CompileError::Unsupported(format!(
+                    "{fn_name}() takes exactly 1 argument, got {}",
+                    arg_slots.len(),
+                )));
+            };
+            return Ok(self.lower_nib_builtin(builtin, arg.clone(), out));
+        }
+
         // Case 1: `print(x)` → `call_builtin "print_i64", x`.
         if fn_name == "print" {
             if arg_slots.len() != 1 {
@@ -1008,6 +1024,72 @@ impl Compiler {
             IIRInstr::new("call", Some(dest.clone()), srcs, &result_ty),
         );
         Ok(dest)
+    }
+
+    /// Lower one NIB00 N17 conversion built-in applied to the value in `arg`.
+    ///
+    /// Every Nib integer lives in an `i64` IIR slot; the narrow width is a
+    /// *mask hint* on the op that produces the value (LANG-FULL E2).  So a
+    /// conversion between widths is a mask or a shift, never a call:
+    ///
+    /// ```text
+    /// lo(x)     u8 -> u4    c = const 0xF ; r = and x, c   : u4   (x mod 16)
+    /// hi(x)     u8 -> u4    c = const 4   ; r = shr x, c   : u8   (x div 16)
+    /// widen(x)  u4 -> u8    r = mov x                      : i64  (zero-extend)
+    /// digit(x)  bcd -> u4   r = mov x                      : i64  (same 0..9)
+    /// ```
+    ///
+    /// * `lo` masks with the `u4` hint, so the result is exactly `x & 0xF` on
+    ///   every backend, whatever the backend does with the high bits.
+    /// * `hi` carries the **`u8`** hint, the width of its *operand*: a logical
+    ///   right shift of an 8-bit value by 4 is already in `0..=15`, and an
+    ///   unsigned hint makes the RV32 backend pick a logical (not arithmetic)
+    ///   shift.  Hinting `u4` would also be correct for the result but would
+    ///   let a backend that narrows operands to the hint width truncate `x`
+    ///   to its low nibble before shifting.
+    /// * `widen` and `digit` change only the *type*, never the integer: a
+    ///   `u4` slot is already a masked non-negative value, and a conforming
+    ///   `bcd` slot holds 0..9, so zero-extension to `u8` and reading a
+    ///   `bcd` digit as a `u4` are both the same bits.  (A `bcd` value
+    ///   produced by `+` or `+?` is not decimal-adjusted, #21473; `digit`
+    ///   inherits that and adds no mask.)  A `mov` keeps the result in its own slot, exactly
+    ///   as `let` does.
+    fn lower_nib_builtin(
+        &mut self,
+        builtin: NibBuiltin,
+        arg: String,
+        out: &mut Vec<IIRInstr>,
+    ) -> String {
+        let dest = self.fresh_var();
+        match builtin {
+            NibBuiltin::Lo | NibBuiltin::Hi => {
+                let (op, operand, hint) = match builtin {
+                    NibBuiltin::Lo => ("and", 0xF, "u4"),
+                    _ => ("shr", 4, "u8"),
+                };
+                let c = self.fresh_var();
+                self.emit_to(
+                    out,
+                    IIRInstr::new("const", Some(c.clone()), vec![Operand::Int(operand)], "i64"),
+                );
+                self.emit_to(
+                    out,
+                    IIRInstr::new(
+                        op,
+                        Some(dest.clone()),
+                        vec![Operand::Var(arg), Operand::Var(c)],
+                        hint,
+                    ),
+                );
+            }
+            NibBuiltin::Widen | NibBuiltin::Digit => {
+                self.emit_to(
+                    out,
+                    IIRInstr::new("mov", Some(dest.clone()), vec![Operand::Var(arg)], "i64"),
+                );
+            }
+        }
+        dest
     }
 
     /// Compile a short-circuiting `&&` (`is_and = true`) or `||` chain (LANG-FULL N4).
@@ -1996,6 +2078,32 @@ fn parse_literal(node: &GrammarASTNode) -> Option<i64> {
         }
     }
     None
+}
+
+/// The four NIB00 N17 conversion built-ins (decision 14a).  The names are
+/// case-sensitive and cannot be declared by a program (the type checker
+/// refuses them as `nib.E11-duplicate-global` / `nib.E12-duplicate-local`),
+/// so a call to one of them is always the built-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NibBuiltin {
+    /// `lo(u8) -> u4`: the low nibble.
+    Lo,
+    /// `hi(u8) -> u4`: the high nibble.
+    Hi,
+    /// `widen(u4) -> u8`: zero-extension.
+    Widen,
+    /// `digit(bcd) -> u4`: the bcd digit as a nibble.
+    Digit,
+}
+
+fn nib_builtin(name: &str) -> Option<NibBuiltin> {
+    match name {
+        "lo" => Some(NibBuiltin::Lo),
+        "hi" => Some(NibBuiltin::Hi),
+        "widen" => Some(NibBuiltin::Widen),
+        "digit" => Some(NibBuiltin::Digit),
+        _ => None,
+    }
 }
 
 fn lookup_node_type<'a>(

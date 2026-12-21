@@ -1994,6 +1994,7 @@ fn json_scalar_to_string(value: &JsonValue) -> Option<String> {
     match value {
         JsonValue::String(value) => Some(value.clone()),
         JsonValue::Number(JsonNumber::Integer(value)) => Some(value.to_string()),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Some(value.to_string()),
         JsonValue::Number(JsonNumber::Float(value)) => Some(value.to_string()),
         JsonValue::Bool(value) => Some(value.to_string()),
         JsonValue::Null | JsonValue::Array(_) | JsonValue::Object(_) => None,
@@ -2025,6 +2026,7 @@ fn json_number_to_u16(value: &JsonValue) -> Result<u16, HueClientError> {
 fn json_number_to_f64(value: &JsonValue) -> Result<f64, HueClientError> {
     match value {
         JsonValue::Number(JsonNumber::Integer(value)) => Ok(*value as f64),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Ok(*value as f64),
         JsonValue::Number(JsonNumber::Float(value)) => Ok(*value),
         _ => Err(HueClientError::unexpected_json(
             "expected Hue numeric field",

@@ -1317,11 +1317,156 @@ func cacheHashPackages(
 // several places that compute shards all read the same choice.
 var shardWeights *plan.ShardWeights
 
+const (
+	csharpSourceInventoryPage      = 256
+	csharpSourceInventoryEntries   = 100_000
+	csharpSourceInventoryPathBytes = 4096
+	csharpSourceInventoryPathTotal = 32 * 1024 * 1024
+)
+
+func discoverCSharpBoardVMSourceFiles(repoRoot string) ([]hasher.BoundedRepositoryFile, error) {
+	root := filepath.Join(repoRoot, "code/packages/csharp/test-bootstrap")
+	rootInfo, err := os.Lstat(root)
+	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("C# source package root is not stable")
+	}
+	budget := struct {
+		entries, pathBytes int
+	}{}
+	files := make([]hasher.BoundedRepositoryFile, 0)
+	type pendingDirectory struct {
+		path, relative string
+	}
+	queue := []pendingDirectory{{path: root}}
+	for next := 0; next < len(queue); next++ {
+		directory, relative := queue[next].path, queue[next].relative
+		before, err := os.Lstat(directory)
+		if err != nil || !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("C# source directory is not stable")
+		}
+		handle, err := os.Open(directory)
+		if err != nil {
+			return nil, err
+		}
+		for {
+			batch, readErr := handle.ReadDir(csharpSourceInventoryPage)
+			for _, entry := range batch {
+				budget.entries++
+				if budget.entries > csharpSourceInventoryEntries {
+					_ = handle.Close()
+					return nil, fmt.Errorf("C# source tree has too many entries")
+				}
+				name := entry.Name()
+				childRelative := name
+				if relative != "" {
+					childRelative = relative + "/" + name
+				}
+				childPath := filepath.Join(directory, name)
+				info, statErr := os.Lstat(childPath)
+				if statErr != nil || info.Mode()&os.ModeSymlink != 0 {
+					_ = handle.Close()
+					return nil, fmt.Errorf("C# source tree contains an unstable link")
+				}
+				fullRelative := "code/packages/csharp/test-bootstrap/" + filepath.ToSlash(childRelative)
+				if len(fullRelative) > csharpSourceInventoryPathBytes ||
+					budget.pathBytes > csharpSourceInventoryPathTotal-len(fullRelative) {
+					_ = handle.Close()
+					return nil, fmt.Errorf("C# source paths exceed their limit")
+				}
+				budget.pathBytes += len(fullRelative)
+				if info.IsDir() {
+					if strings.HasPrefix(name, ".") || (relative == "" && csharpRootExcluded(name)) {
+						continue
+					}
+					queue = append(queue, pendingDirectory{path: childPath, relative: childRelative})
+					continue
+				}
+				if !info.Mode().IsRegular() {
+					_ = handle.Close()
+					return nil, fmt.Errorf("C# source tree contains a special file")
+				}
+				if isCSharpTestBootstrapSource(fullRelative) {
+					files = append(files, hasher.BoundedRepositoryFile{Path: fullRelative, Info: info})
+				}
+			}
+			if readErr != nil {
+				if readErr != io.EOF {
+					_ = handle.Close()
+					return nil, readErr
+				}
+				break
+			}
+			if len(batch) == 0 {
+				break
+			}
+		}
+		after, statErr := os.Lstat(directory)
+		closeErr := handle.Close()
+		if statErr != nil || closeErr != nil || !sameCSharpFileSnapshot(before, after) {
+			return nil, fmt.Errorf("C# source directory changed while reading")
+		}
+	}
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].Path < files[j].Path
+	})
+	return files, nil
+}
+
+func csharpRootExcluded(name string) bool {
+	var lower strings.Builder
+	for _, r := range name {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		lower.WriteRune(r)
+	}
+	switch lower.String() {
+	case "tests", "cli", "bin", "obj":
+		return true
+	default:
+		return false
+	}
+}
+
+func sameCSharpFileSnapshot(before, after os.FileInfo) bool {
+	return before != nil && after != nil && os.SameFile(before, after) &&
+		before.Mode() == after.Mode() && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
+}
+
+func sameCSharpSourceInventory(before, after []hasher.BoundedRepositoryFile) bool {
+	if len(before) != len(after) {
+		return false
+	}
+	for i := range before {
+		if before[i].Path != after[i].Path || !sameCSharpFileSnapshot(before[i].Info, after[i].Info) {
+			return false
+		}
+	}
+	return true
+}
+
 func hashPackageWithRepositoryInputs(
 	pkg discovery.Package,
 	repoRoot string,
 	fallback func(discovery.Package) (string, error),
 ) (string, error) {
+	if pkg.Name == "csharp/board-vm-protocol" {
+		bounded, err := discoverCSharpBoardVMSourceFiles(repoRoot)
+		if err != nil {
+			return "", err
+		}
+		hash, err := hasher.HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(
+			pkg, repoRoot, csharpBoardVMProtocolStaticInputPaths(), bounded, nil,
+		)
+		if err != nil {
+			return "", err
+		}
+		after, err := discoverCSharpBoardVMSourceFiles(repoRoot)
+		if err != nil || !sameCSharpSourceInventory(bounded, after) {
+			return "", fmt.Errorf("C# source inventory changed while hashing")
+		}
+		return hash, nil
+	}
 	if pkg.Name == "rust/board-vm-bluetooth" {
 		return hashBoardVMBluetoothWithOptionalRefusals(pkg, repoRoot, hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles)
 	}

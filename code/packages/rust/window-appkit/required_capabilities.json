@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/window-appkit",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "AppKit",
+      "justification": "This crate is the AppKit backend: it creates NSApplication/NSWindow objects and runs the AppKit event loop, dispatching Objective-C messages through objc-bridge's msg! plus its own transmuted objc_msgSend casts. The dispatch executes here, not only in objc-bridge."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "Metal",
+      "justification": "Calls MTLCreateSystemDefaultDevice directly to create the Metal device for its window surface."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "CoreFoundation",
+      "justification": "CoreFoundation-typed geometry and run-loop values flow through its own objc_msgSend casts (bounds/point helpers)."
+    }
+  ],
+  "justification": "AppKit windowing backend over window-core and objc-bridge: it creates NSApplication/NSWindow objects, runs the event loop, and dispatches Objective-C messages from its own code (msg! macros plus hand-cast objc_msgSend), so the FFI calls are declared here; only the raw declarations live in objc-bridge. This crate has no #[link] block of its own. No filesystem, network, process, environment, clock, randomness, thread, stdin, or stdout access."
+}

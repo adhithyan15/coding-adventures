@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `RET` is now `0x3F`, the unconditional return both Intel 8008 oracles
+  decode. It was `0x07`, which is `RTC` (return if carry set). ING07 F7 /
+  #21761 (slice I8-06a). No in-workspace caller used the constant besides tests.
+
 ### Added
 
 - Add required_capabilities.json (pure computation).

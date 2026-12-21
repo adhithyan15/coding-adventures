@@ -1,0 +1,798 @@
+# frozen_string_literal: true
+
+# test_git_exec.rb -- the hardened door to git
+# =============================================
+#
+# Issue #21847: the build tool's git commands must not run programs, fetch,
+# read the working tree, or answer "nothing changed" because of the
+# repository's own .git/config. Each trap below is planted in a real
+# repository and points at a script that leaves a marker file. A plain git
+# command is the *negative control*: it must trip the trap (or show the
+# hiding effect), proving the trap is live. Then the build tool's own entry
+# points run, and must not.
+#
+# Sections:
+#
+#   1. Arguments and environment -- the exact hardening.
+#   2. Ratchet -- no source file but git_exec.rb and executor.rb starts a
+#      program.
+#   3. Planted programs -- diff.external, textconv, fsmonitor, clean filters.
+#   4. No fetch -- a planted upload-pack, and an https remote pointed at a
+#      local listener with a cookie file aimed at a victim.
+#   5. Submodules -- diff.submodule=diff would start an unhardened child.
+#   6. Fail closed -- an unreadable or hidden ci.yml patch means a full
+#      rebuild, and the CLI honours it.
+
+require_relative "test_helper"
+require_relative "../lib/build_tool/git_exec"
+require "open3"
+require "ripper"
+require "socket"
+require "rbconfig"
+
+class TestGitExec < Minitest::Test
+  GitExec = BuildTool::GitExec
+  CIWorkflow = BuildTool::CIWorkflow
+  CI = BuildTool::CIWorkflow::CI_WORKFLOW_PATH
+  LIB = Pathname(__dir__).parent / "lib" / "build_tool"
+  TOOL_DIR = Pathname(__dir__).parent
+  # Git's reasons for refusing a lazy fetch: the first from GIT_NO_LAZY_FETCH
+  # (gits 2.44 to 2.55 print it), the second from the empty
+  # GIT_ALLOW_PROTOCOL. Newer gits refuse under GIT_NO_LAZY_FETCH without a
+  # word and report only the missing object, so a test proving *why* git
+  # failed also accepts stderr naming the object it dropped
+  # (failed_on_missing?).
+  FETCH_REFUSED = ["lazy fetching disabled", "not allowed"].freeze
+
+  GLOBAL = [
+    "--no-pager", "--work-tree=.",
+    "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+    "-c", "diff.submodule=short", "-c", "core.alternateRefsCommand=",
+    "-c", "credential.helper=", "-c", "core.askPass=",
+    "-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false"
+  ].freeze
+
+  # -- 1. Arguments and environment ------------------------------------------
+
+  def test_git_args_diff_gets_diff_hardening
+    assert_equal GLOBAL + %w[diff --no-ext-diff --no-textconv --submodule=short
+      --ignore-submodules=none --no-color --text --no-relative --inter-hunk-context=0
+      --name-only a b --],
+      GitExec.git_args("diff", "--name-only", "a", "b", "--")
+  end
+
+  def test_git_args_other_subcommands_get_global_hardening_only
+    assert_equal GLOBAL + %w[rev-parse HEAD], GitExec.git_args("rev-parse", "HEAD")
+  end
+
+  def test_git_env_overrides
+    assert_equal(
+      {"GIT_NO_LAZY_FETCH" => "1", "GIT_ALLOW_PROTOCOL" => "", "GIT_TERMINAL_PROMPT" => "0",
+       "GIT_OPTIONAL_LOCKS" => "0", "GIT_NO_REPLACE_OBJECTS" => "1",
+       "GIT_GRAFT_FILE" => "/dev/null", "GIT_TEST_COMMIT_GRAPH" => "0"},
+      GitExec.git_env
+    )
+  end
+
+  def test_git_env_wins_over_inherited_values
+    saved = ENV.to_h.slice("GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH")
+    ENV["GIT_ALLOW_PROTOCOL"] = "file:https:ext"
+    ENV["GIT_NO_LAZY_FETCH"] = "0"
+    # Open3 merges the hash over the inherited environment: read it back
+    # through a child that prints its own environment.
+    out, status = Open3.capture2(GitExec.git_env, RbConfig.ruby, "-e",
+      'print ENV["GIT_ALLOW_PROTOCOL"].inspect, ENV["GIT_NO_LAZY_FETCH"]')
+    assert status.success?
+    assert_equal '""1', out
+  ensure
+    %w[GIT_ALLOW_PROTOCOL GIT_NO_LAZY_FETCH].each { |k| ENV.delete(k) }
+    saved&.each { |k, v| ENV[k] = v }
+  end
+
+  def test_git_closes_standard_input
+    # A config include of /dev/stdin would read the build tool's input; git
+    # must get an already-closed pipe. Feed the parent a pipe that never
+    # closes: if git inherited it, a stdin include would block until the
+    # timeout.
+    Dir.mktmpdir do |dir|
+      run_plain(dir, "init", "-q")
+      run_plain(dir, "config", "include.path", "/dev/stdin")
+      reader, writer = IO.pipe
+      saved = $stdin.dup
+      $stdin.reopen(reader)
+      result = GitExec.run_git(dir, "rev-parse", "--git-dir", timeout: 5)
+      refute result.timed_out, "git read the build tool's standard input"
+    ensure
+      $stdin.reopen(saved) if saved
+      writer&.close
+      reader&.close
+    end
+  end
+
+  # -- 2. Ratchet ----------------------------------------------------------------
+
+  LAUNCHERS = %w[git_exec.rb executor.rb].freeze
+  LAUNCH_IDENTS = %w[system spawn exec popen popen2 popen2e popen3 capture2 capture2e
+    capture3 pipeline pipeline_r pipeline_w pipeline_rw pipeline_start fork syscall].freeze
+  # Methods that call another method by a computed name, or run code.
+  DYNAMIC_IDENTS = %w[eval instance_eval class_eval module_eval instance_exec
+    send public_send __send__ method public_method instance_method
+    const_get].freeze
+  LAUNCH_CONSTS = %w[Open3 PTY Fiddle].freeze
+  # IO class methods that start a program when the path begins with "|".
+  IO_PIPE_READERS = %w[read readlines foreach write binread binwrite].freeze
+
+  # launch_sites -- line numbers where Ruby source could start a program:
+  #
+  #   `...`, %x(...), <<~`CMD`      a shell command
+  #   system, spawn, exec, popen*,  a launching method, called or named by
+  #   capture*, pipeline*, fork,    symbol
+  #   syscall
+  #   Open3, PTY, Fiddle            a launching library
+  #   send, method, const_get,      a method or constant reached by a
+  #   eval and friends              computed name
+  #   open(...), Kernel.open        Kernel#open starts "|cmd"
+  #   IO.read("|cmd") and friends   the same pipe form on IO
+  #   "git", %w[git ...]            git named as a whole word
+  #
+  # File.open and File.read are not hits: File never opens a pipe. Ripper's
+  # tokens keep comments and string contents apart, so a word in a comment
+  # or a message is not a hit.
+  def launch_sites(source)
+    found = []
+    tokens = Ripper.lex(source)
+    kind = ->(i) { (i >= 0) ? tokens[i]&.dig(1) : nil }
+    text_at = ->(i) { (i >= 0) ? tokens[i]&.dig(2) : nil }
+    tokens.each_with_index do |((line, _col), type, text, _state), i|
+      case type
+      when :on_backtick
+        found << line
+      when :on_heredoc_beg
+        found << line if text.include?("`")
+      when :on_ident
+        dotted = kind.call(i - 1) == :on_period
+        receiver = dotted ? text_at.call(i - 2) : nil
+        found << line if LAUNCH_IDENTS.include?(text) || DYNAMIC_IDENTS.include?(text)
+        found << line if text == "open" && (!dotted || %w[Kernel IO URI].include?(receiver))
+        found << line if receiver == "IO" && IO_PIPE_READERS.include?(text)
+      when :on_const
+        found << line if LAUNCH_CONSTS.include?(text)
+      when :on_tstring_content
+        prev = kind.call(i - 1)
+        nxt = kind.call(i + 1)
+        whole = prev == :on_tstring_beg && nxt == :on_tstring_end
+        word = %i[on_qwords_beg on_words_beg on_words_sep].include?(prev) &&
+          %i[on_words_sep on_tstring_end].include?(nxt)
+        found << line if text == "git" && (whole || word)
+      end
+    end
+    found.uniq.sort
+  end
+
+  def test_ratchet_detects_planted_launches
+    {
+      'system("git", "diff")' => [1],
+      "x = `git diff`" => [1],
+      "x = %x(git diff)" => [1],
+      "Open3.capture3(cmd)" => [1],
+      'IO.popen(["git"])' => [1],
+      'Process.spawn("x")' => [1],
+      "Kernel.send(:system, cmd)" => [1],
+      'Kernel.send("sys" + "tem", cmd)' => [1],
+      "Kernel.public_send(name, cmd)" => [1],
+      "Kernel.__send__(name, cmd)" => [1],
+      "Kernel.method(name).call(cmd)" => [1],
+      'Object.const_get("Op" + "en3")' => [1],
+      "Fiddle::Function.new(sym, [], 0)" => [1],
+      "eval(code)" => [1],
+      'open("|git diff")' => [1],
+      'Kernel.open("|" + cmd)' => [1],
+      'IO.read("|git diff")' => [1],
+      "IO.readlines(cmd)" => [1],
+      "IO.foreach(cmd) { }" => [1],
+      "IO.write(cmd, x)" => [1],
+      "x = <<~`CMD`\n  git diff\nCMD\n" => [1],
+      'cmd = ["git", "diff"]' => [1],
+      "cmd = %w[git diff]" => [1],
+      "cmd = %W[--no-pager git]" => [1],
+      'File.open("x") { }' => [],
+      'File.read("x")' => [],
+      "x = <<~TEXT\n  git diff\nTEXT\n" => [],
+      "words = %w[gitk github]" => [],
+      "# system call in a comment\nx = 1" => [],
+      'puts "run git diff"' => [],
+      'File.join("a", "b")' => []
+    }.each do |source, lines|
+      assert_equal lines, launch_sites(source), source
+    end
+  end
+
+  def test_only_git_exec_and_executor_start_programs
+    files = Dir[LIB.join("**", "*.rb").to_s] + Dir[TOOL_DIR.join("tools", "*.rb").to_s] +
+      [TOOL_DIR.join("build.rb").to_s]
+    assert_operator files.size, :>, 10
+    offenders = files.flat_map do |path|
+      next [] if File.dirname(path) == LIB.to_s && LAUNCHERS.include?(File.basename(path))
+      launch_sites(File.read(path)).map { |line| "#{File.basename(path)}:#{line}" }
+    end
+    assert_empty offenders, "start git through BuildTool::GitExec"
+  end
+
+  # -- Hostile repository fixture ------------------------------------------
+
+  # A two-commit repository, a trap script that leaves a marker, and an
+  # environment that ignores the runner's own git configuration.
+  class Hostile
+    attr_reader :root, :dir, :marker, :trap, :env
+
+    def initialize(root)
+      @root = Pathname(root)
+      @dir = @root / "repo"
+      @marker = @root / "trap-fired"
+      @trap = @root / "trap.sh"
+      @env = {"GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => File::NULL}
+      %w[HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy].each { |k| @env[k] = nil }
+      @trap.write("#!/bin/sh\ntouch '#{@marker}'\ncat \"$1\" 2>/dev/null\nexit 0\n")
+      @trap.chmod(0o755)
+      @dir.mkpath
+      git("init", "-q", "-b", "main")
+      write("code/packages/ruby/demo/BUILD", "bundle exec rake test\n")
+      write("code/packages/ruby/demo/ci.txt", "one\n")
+      git("add", "-A")
+      git("commit", "-qm", "base")
+      git("branch", "base")
+      write("code/packages/ruby/demo/BUILD", "bundle exec rake test\nstandardrb\n")
+      write("code/packages/ruby/demo/ci.txt", "two\n")
+      git("add", "-A")
+      git("commit", "-qm", "change")
+    end
+
+    def git(*args, chdir: @dir)
+      out, err, status = Open3.capture3(@env, "git", "-c", "user.name=t",
+        "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args, chdir: chdir.to_s)
+      raise "git #{args.inspect}: #{err}" unless status.success?
+      out.strip
+    end
+
+    # The negative control: an unhardened git.
+    def plain(*args, extra_env: {})
+      out, _err, status = Open3.capture3(@env.merge(extra_env), "git", *args, chdir: @dir.to_s)
+      [out, status]
+    end
+
+    def write(rel, body)
+      path = @dir / rel
+      path.dirname.mkpath
+      path.write(body)
+    end
+
+    def tripped?
+      return false unless @marker.exist?
+      @marker.delete
+      true
+    end
+
+    def drop_object(oid)
+      (@dir / ".git" / "objects" / oid[0, 2] / oid[2..]).delete
+    end
+
+    def claim_partial_clone(url)
+      git("config", "core.repositoryformatversion", "1")
+      git("config", "extensions.partialClone", "origin")
+      git("config", "remote.origin.promisor", "true")
+      git("config", "remote.origin.url", url)
+    end
+
+    # Make ci.yml's last commit a shared (non-toolchain) edit.
+    def ci_edit!
+      write(CI, "jobs:\n  build:\n    runs-on: ubuntu-latest\n")
+      git("add", "-A")
+      git("commit", "-qm", "ci")
+      git("branch", "-f", "base")
+      write(CI, "jobs:\n  build:\n    runs-on: ubuntu-24.04\n")
+      git("add", "-A")
+      git("commit", "-qm", "ci change")
+      self
+    end
+  end
+
+  def hostile
+    skip "the planted traps are POSIX shell scripts" if Gem.win_platform?
+    skip "git is not installed" unless system("git", "--version", out: File::NULL)
+    Dir.mktmpdir do |root|
+      yield Hostile.new(root)
+    end
+  end
+
+  def run_plain(dir, *args)
+    assert system({"GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => File::NULL},
+      "git", *args, chdir: dir.to_s, out: File::NULL, err: File::NULL), "git #{args.first}"
+  end
+
+  def all_toolchains
+    CIWorkflow::ALL_TOOLCHAINS.to_set
+  end
+
+  # -- 3. Planted programs -------------------------------------------------
+
+  def test_patch_diff_runs_no_external_diff_or_textconv
+    hostile do |h|
+      %w[diff.external diff.trap.textconv].each do |key|
+        h.git("config", key, h.trap.to_s)
+        h.write(".git/info/attributes", "* diff=trap\n")
+        h.plain("diff", "--unified=0", "base...HEAD", "--", "code/packages/ruby/demo/ci.txt")
+        assert h.tripped?, "negative control: #{key} did not fire"
+        patch = CIWorkflow.file_diff(h.dir, "base", "code/packages/ruby/demo/ci.txt")
+        assert_includes patch, "+two"
+        refute h.tripped?, "the build tool's patch diff ran #{key}"
+        h.git("config", "--unset", key)
+      end
+    end
+  end
+
+  def test_change_list_runs_no_fsmonitor
+    hostile do |h|
+      h.git("config", "core.fsmonitor", h.trap.to_s)
+      h.plain("diff", "--name-only")
+      assert h.tripped?, "negative control: core.fsmonitor did not fire"
+      # run_git refuses a working-tree diff outright, so check the -c layer
+      # by itself with the same arguments and environment.
+      _out, _err, status = Open3.capture3(GitExec.git_env, "git",
+        *GitExec.git_args("diff", "--name-only"), chdir: h.dir.to_s, stdin_data: "")
+      assert status.success?
+      refute h.tripped?, "the hardened arguments ran core.fsmonitor"
+      assert_equal %w[code/packages/ruby/demo/BUILD code/packages/ruby/demo/ci.txt],
+        BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+      refute h.tripped?
+    end
+  end
+
+  def test_no_diff_reads_the_working_tree
+    hostile do |h|
+      h.git("commit", "--allow-empty", "-qm", "fix..thing")
+      h.git("config", "filter.t.clean", h.trap.to_s)
+      h.write(".git/info/attributes", "* filter=t\n")
+      stale = h.dir / "code/packages/ruby/demo/ci.txt"
+      make_stale = -> { File.utime(1, 1, stale.to_s) }
+      make_stale.call
+      h.plain("diff", "--name-only")
+      assert h.tripped?, "negative control: filter.t.clean did not run"
+      [%w[-G x HEAD --], %w[:/fix..thing --]].each do |shape|
+        make_stale.call
+        h.plain("diff", "--name-only", *shape)
+        assert h.tripped?, "negative control: #{shape} did not reach the work tree"
+      end
+      %w[diff status ls-files add checkout fetch].each do |subcommand|
+        assert_raises(ArgumentError) { GitExec.run_git(h.dir, subcommand) }
+      end
+      %w[-G -O -S -l --output --cached --no-index x].each do |option|
+        assert_raises(ArgumentError) { GitExec.diff_commits(h.dir, "base", "HEAD", option) }
+      end
+      ["base", ":/fix..thing", "HEAD^{/fix..thing}", "-G", "--cached", "x..y",
+        "--default=HEAD", "--all"].each do |base|
+        [true, false].each do |merge_base|
+          make_stale.call
+          GitExec.diff_commits(h.dir, base, "HEAD", "--name-only", merge_base: merge_base)
+          refute h.tripped?, "diff_commits(#{base.inspect}) ran the clean filter"
+        end
+      end
+      ["-G", "--default=HEAD", "--all"].each do |option_like|
+        refute GitExec.diff_commits(h.dir, option_like, "HEAD", "--name-only").ok
+      end
+      result = GitExec.diff_commits(h.dir, "base", "HEAD", "--name-only")
+      assert result.ok
+      assert_includes result.stdout, "ci.txt"
+    end
+  end
+
+  # -- 4. No fetch -----------------------------------------------------------
+
+  # Whether git failed on the dropped object: a stated refusal, or its id.
+  def failed_on_missing?(stderr, dropped)
+    FETCH_REFUSED.any? { |r| stderr.include?(r) } || stderr.include?(dropped)
+  end
+
+  # Makes h a partial clone whose upload-pack is the trap, drops one tree,
+  # and returns that tree's id.
+  def partial_clone_with_trapped_upload_pack(h)
+    tree = h.git("rev-parse", "HEAD:code/packages/ruby/demo")
+    h.claim_partial_clone(h.dir.to_s)
+    h.git("config", "remote.origin.uploadpack", h.trap.to_s)
+    h.git("config", "protocol.file.allow", "always")
+    h.drop_object(tree)
+    h.plain("diff", "--name-only", "base...HEAD", "--")
+    assert h.tripped?, "negative control: a plain diff did not lazy-fetch"
+    tree
+  end
+
+  def test_no_lazy_fetch_runs_upload_pack
+    hostile do |h|
+      tree = partial_clone_with_trapped_upload_pack(h)
+      assert_nil BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+      refute h.tripped?, "the build tool's git lazy-fetched, running upload-pack"
+      result = GitExec.diff_commits(h.dir, "base", "HEAD", "--name-only")
+      refute result.ok
+      assert failed_on_missing?(result.stderr, tree), result.stderr
+      refute h.tripped?
+    end
+  end
+
+  def test_each_fetch_layer_holds_on_its_own
+    hostile do |h|
+      tree = partial_clone_with_trapped_upload_pack(h)
+      diff = lambda do |overrides|
+        _out, err, status = Open3.capture3(GitExec.git_env.merge(overrides), "git",
+          *GitExec.git_args("diff", "--name-only", "base", "HEAD", "--"), chdir: h.dir.to_s)
+        [err, status, h.tripped?]
+      end
+      # Control: with both layers off, the rest of the hardening does not stop
+      # the fetch. So a refusal below is that one layer's own.
+      _err, _status, tripped = diff.call("GIT_NO_LAZY_FETCH" => "0", "GIT_ALLOW_PROTOCOL" => "file")
+      assert tripped, "control: the hardened git with both layers off did not fetch"
+      {"GIT_NO_LAZY_FETCH" => ["GIT_ALLOW_PROTOCOL", "file", "lazy fetching disabled"],
+       "GIT_ALLOW_PROTOCOL" => ["GIT_NO_LAZY_FETCH", "0", "not allowed"]}.each do |kept, (dropped, value, reason)|
+        err, status, tripped = diff.call(dropped => value)
+        # A git without GIT_NO_LAZY_FETCH (before 2.44, unless backported)
+        # fetches: only the protocol layer protects it, which the next pass
+        # checks. Say so rather than pass quietly.
+        if kept == "GIT_NO_LAZY_FETCH" && tripped && !err.include?(reason)
+          warn "this git ignores GIT_NO_LAZY_FETCH"
+          next
+        end
+        refute status.success?, "#{kept} alone: git succeeded"
+        refute tripped, "#{kept} alone did not stop upload-pack"
+        # Gits from 2.56 refuse under GIT_NO_LAZY_FETCH without a word and
+        # name only the missing object.
+        assert err.include?(reason) || (kept == "GIT_NO_LAZY_FETCH" && err.include?(tree)),
+          "#{kept} alone failed for another reason: #{err}"
+      end
+    end
+  end
+
+  def test_no_https_request
+    hostile do |h|
+      server = TCPServer.new("127.0.0.1", 0)
+      connections = Queue.new
+      acceptor = Thread.new do
+        loop do
+          client = server.accept
+          connections << 1
+          client.close
+        end
+      rescue IOError
+        nil
+      end
+      victim = h.root / "victim"
+      victim.write("victim-original")
+      blob = h.git("rev-parse", "base:code/packages/ruby/demo/ci.txt")
+      h.claim_partial_clone("https://127.0.0.1:#{server.addr[1]}/repo")
+      h.git("config", "http.cookieFile", victim.to_s)
+      h.git("config", "http.saveCookies", "true")
+      h.git("config", "http.sslVerify", "false")
+      h.drop_object(blob)
+      h.plain("diff", "--unified=0", "base...HEAD", "--", "code/packages/ruby/demo/ci.txt",
+        extra_env: {"GIT_ALLOW_PROTOCOL" => "https", "GIT_TERMINAL_PROMPT" => "0"})
+      sleep 0.3
+      refute connections.empty?, "negative control: a plain diff did not try to fetch over https"
+      connections.clear
+      saved = %w[HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy].to_h { |k| [k, ENV.delete(k)] }
+      begin
+        assert_nil CIWorkflow.file_diff(h.dir, "base", "code/packages/ruby/demo/ci.txt")
+      ensure
+        saved.each { |k, v| ENV[k] = v if v }
+      end
+      sleep 0.3
+      assert connections.empty?, "the build tool's git made an https connection"
+      assert_equal "victim-original", victim.read
+    ensure
+      server&.close
+      acceptor&.join
+    end
+  end
+
+  # -- 5. Submodules -----------------------------------------------------------
+
+  def test_submodule_diff_starts_no_unhardened_child
+    hostile do |h|
+      sub = h.root / "sub"
+      sub.mkpath
+      h.git("init", "-q", "-b", "main", chdir: sub)
+      (sub / "f.txt").write("a\n")
+      h.git("add", "-A", chdir: sub)
+      h.git("commit", "-qm", "a", chdir: sub)
+      h.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.to_s, "vendored")
+      h.git("commit", "-qm", "add submodule")
+      h.git("branch", "-f", "base")
+      (h.dir / "vendored" / "f.txt").write("b\n")
+      h.git("commit", "-qam", "change inside", chdir: h.dir / "vendored")
+      h.git("commit", "-qam", "bump submodule")
+      h.git("config", "diff.submodule", "diff")
+      h.git("config", "diff.external", h.trap.to_s, chdir: h.dir / "vendored")
+      h.plain("diff", "--no-ext-diff", "base...HEAD", "--", "vendored")
+      assert h.tripped?, "negative control: the submodule child diff did not run diff.external"
+      refute_nil CIWorkflow.file_diff(h.dir, "base", "vendored")
+      refute h.tripped?, "the build tool's diff started an unhardened submodule child diff"
+    end
+  end
+
+  # -- 6. Fail closed --------------------------------------------------------
+
+  def test_unreadable_ci_workflow_patch_forces_a_full_rebuild
+    Dir.mktmpdir do |not_a_repo|
+      assert_nil CIWorkflow.file_diff(not_a_repo, "base", CI)
+      change = CIWorkflow.analyze_changes(not_a_repo, "base")
+      assert change.requires_full_rebuild
+      assert_equal all_toolchains, change.toolchains
+    end
+  end
+
+  def test_shared_ci_edit_needs_a_full_rebuild_in_a_clean_repo
+    hostile do |h|
+      h.ci_edit!
+      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
+    end
+  end
+
+  def test_color_config_cannot_hide_ci_workflow_lines
+    hostile do |h|
+      h.ci_edit!
+      %w[color.diff color.ui].each do |key|
+        h.git("config", key, "always")
+        out, = h.plain("diff", "--unified=0", "base...HEAD", "--", CI)
+        assert_includes out, "\e[", "negative control: #{key} did not color"
+        assert_read_ci_edit(h, key)
+        h.git("config", "--unset", key)
+      end
+    end
+  end
+
+  def test_inter_hunk_context_cannot_fuse_ci_workflow_hunks
+    # diff.interHunkContext fuses nearby hunks even under --unified=0, and
+    # the unchanged lines between them become context. A setup-python bump
+    # and a shared "run:" edit two lines below then read as one python-only
+    # hunk, and ci.yml no longer forces a full rebuild.
+    hostile do |h|
+      h.ci_edit!
+      steps = "jobs:\n  a:\n    steps:\n" \
+        "      - uses: actions/setup-python@%s\n" \
+        "        name: x\n" \
+        "        run: %s\n"
+      h.write(CI, format(steps, "v5", "echo hi"))
+      h.git("commit", "-qam", "ci base")
+      h.git("branch", "-f", "base")
+      h.write(CI, format(steps, "v6", "./evil.sh"))
+      h.git("commit", "-qam", "ci edit")
+      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
+      h.git("config", "diff.interHunkContext", "5")
+      fused, = h.plain("diff", "--unified=0", "base...HEAD", "--", CI)
+      assert_equal 1, fused.scan("\n@@ ").size, "negative control: no fusion\n#{fused}"
+      refute CIWorkflow.analyze_patch(fused).requires_full_rebuild, "negative control"
+      patch = CIWorkflow.file_diff(h.dir, "base", CI)
+      refute_nil patch
+      assert_equal 2, patch.scan("\n@@ ").size, patch
+      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
+    end
+  end
+
+  def test_grafts_cannot_hide_committed_changes
+    # .git/info/grafts rewrites a commit's parents for rev-parse, merge-base
+    # and diff alike. Giving the base the branch's first commit as a parent
+    # moves the merge base forward, and the three-dot diff drops that
+    # commit's changes (ci.yml included) while exiting 0.
+    hostile do |h|
+      h.ci_edit!
+      other = "code/packages/ruby/other/x.txt"
+      h.write(other, "x\n")
+      h.git("add", "-A")
+      h.git("commit", "-qm", "second package")
+      h.write(".git/info/grafts", "#{h.git("rev-parse", "base")} #{h.git("rev-parse", "HEAD~1")}\n")
+      out, status = h.plain("diff", "--name-only", "base...HEAD", "--")
+      assert status.success?
+      assert_equal "#{other}\n", out, "negative control"
+      assert_equal [CI, other], BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
+    end
+  end
+
+  # Record new_tree as the root tree of the commit whose tree is old_tree.
+  # Git takes a commit's tree from .git/objects/info/commit-graph instead of
+  # reading the commit object, and does not check the file's trailing
+  # checksum when it loads it, so swapping the 20 bytes is enough.
+  def forge_commit_graph_tree(h, old_tree, new_tree)
+    graph = h.dir / ".git" / "objects" / "info" / "commit-graph"
+    data = graph.binread
+    old_id = [old_tree].pack("H*")
+    new_id = [new_tree].pack("H*")
+    assert_equal [20, 20], [old_id.bytesize, new_id.bytesize], "SHA-1 tree ids"
+    assert_equal 1, data.scan(old_id).size, "the tree is recorded exactly once"
+    # Git writes the file read-only. Root writes over that anyway; a CI
+    # runner's user cannot, so make it writable first.
+    graph.chmod(0o600)
+    graph.binwrite(data.sub(old_id, new_id))
+  end
+
+  # One hardening layer by itself: the hardened environment plus extra_env.
+  def layer_output(h, args, extra_env = {})
+    out, err, status = Open3.capture3(GitExec.git_env.merge(extra_env), "git", *args,
+      chdir: h.dir.to_s, stdin_data: "")
+    assert status.success?, err
+    out
+  end
+
+  def test_commit_graph_cannot_swap_a_commits_tree
+    # A planted commit-graph that records the base's tree for HEAD makes the
+    # diff between the two commit ids (the only diff shape diff_commits
+    # runs) list nothing, while git exits 0.
+    hostile do |h|
+      h.ci_edit!
+      base_id, head_id = h.git("rev-parse", "base"), h.git("rev-parse", "HEAD")
+      head_tree, base_tree = h.git("rev-parse", "HEAD^{tree}"), h.git("rev-parse", "base^{tree}")
+      h.git("commit-graph", "write", "--reachable")
+      forge_commit_graph_tree(h, head_tree, base_tree)
+      out, status = h.plain("diff", "--name-only", base_id, head_id, "--")
+      assert status.success? && out.empty?, "negative control: #{out.inspect}"
+      assert_equal [CI], BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+      assert_read_ci_edit(h, "forged commit-graph")
+      # Each layer is needed. Without the -c setting the graph is on by
+      # default; an inherited GIT_TEST_COMMIT_GRAPH=1 that won over the
+      # environment override would make git ignore core.commitGraph=false.
+      full = GitExec.git_args("diff", "--name-only", base_id, head_id, "--")
+      at = full.index("core.commitGraph=false")
+      without_config = full[0...(at - 1)] + full[(at + 1)..]
+      assert_equal "", layer_output(h, without_config), "without core.commitGraph=false"
+      assert_equal "", layer_output(h, full, "GIT_TEST_COMMIT_GRAPH" => "1"), "GIT_TEST_COMMIT_GRAPH=1"
+      assert_equal "#{CI}\n", layer_output(h, full)
+      # The build tool's own override wins over an inherited value.
+      begin
+        saved = ENV["GIT_TEST_COMMIT_GRAPH"]
+        ENV["GIT_TEST_COMMIT_GRAPH"] = "1"
+        assert_equal [CI], BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+      ensure
+        ENV["GIT_TEST_COMMIT_GRAPH"] = saved
+      end
+    end
+  end
+
+  def test_binary_attribute_cannot_hide_ci_workflow_lines
+    hostile do |h|
+      h.ci_edit!
+      [["#{CI} -diff\n", nil], ["#{CI} diff=bin\n", %w[diff.bin.binary true]]].each do |attributes, config|
+        h.write(".git/info/attributes", attributes)
+        h.git("config", *config) if config
+        out, = h.plain("diff", "--unified=0", "base...HEAD", "--", CI)
+        assert_includes out, "Binary files", "negative control: #{attributes.inspect}"
+        assert_read_ci_edit(h, attributes)
+      end
+    end
+  end
+
+  def test_relocated_work_tree_cannot_empty_answers
+    hostile do |h|
+      h.ci_edit!
+      h.git("config", "core.worktree", h.dir.parent.to_s)
+      h.git("config", "diff.relative", "true")
+      out, status = h.plain("diff", "--name-only", "base...HEAD", "--")
+      assert status.success? && out.empty?, "negative control"
+      assert_equal [CI], BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+      assert_read_ci_edit(h, "relocated work tree")
+      # Each of the two layers keeps the answer whole by itself.
+      ["--work-tree=.", "--no-relative"].each do |dropped|
+        args = GitExec.git_args("diff", "--name-only", "base", "HEAD", "--") - [dropped]
+        out, _err, status = Open3.capture3(GitExec.git_env, "git", *args,
+          chdir: h.dir.to_s, stdin_data: "")
+        assert status.success?, "without #{dropped}"
+        assert_equal "#{CI}\n", out, "without #{dropped}"
+      end
+    end
+  end
+
+  # The fail-closed fallback also answers "full rebuild", so a test that
+  # checks only that answer cannot tell a read patch from an unreadable one.
+  # This helper checks that the hardened git really read the edit's hunk.
+  def assert_read_ci_edit(h, label)
+    patch = CIWorkflow.file_diff(h.dir, "base", CI)
+    refute_nil patch, "#{label}: the patch was unreadable"
+    assert_includes patch, "+    runs-on: ubuntu-24.04\n", label
+    assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild, label
+  end
+
+  def test_readable_patch
+    assert CIWorkflow.readable_patch?("")
+    assert CIWorkflow.readable_patch?("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n")
+    refute CIWorkflow.readable_patch?("diff --git a/x b/x\nBinary files a/x and b/x differ\n")
+    refute CIWorkflow.readable_patch?("diff --git a/x b/x\nold mode 100644\nnew mode 100755\n")
+  end
+
+  def test_empty_patch_for_a_listed_ci_workflow_forces_a_full_rebuild
+    # build.rb asks only after git listed ci.yml as changed, so an empty
+    # patch here means the read went wrong, not that nothing changed. A repo
+    # whose ci.yml did not change gives git's empty answer for real.
+    hostile do |h|
+      assert_equal "", CIWorkflow.file_diff(h.dir, "base", CI)
+      change = CIWorkflow.analyze_changes(h.dir, "base")
+      assert change.requires_full_rebuild
+      assert_equal all_toolchains, change.toolchains
+    end
+  end
+
+  def test_mode_only_ci_workflow_change_forces_a_full_rebuild
+    hostile do |h|
+      h.ci_edit!
+      h.git("branch", "-f", "base")
+      h.git("update-index", "--chmod=+x", CI)
+      h.git("commit", "-qm", "mode only")
+      assert_nil CIWorkflow.file_diff(h.dir, "base", CI)
+      change = CIWorkflow.analyze_changes(h.dir, "base")
+      assert change.requires_full_rebuild
+      assert_equal all_toolchains, change.toolchains
+    end
+  end
+
+  def test_missing_ci_workflow_blob_forces_a_full_rebuild
+    hostile do |h|
+      h.ci_edit!
+      blob = h.git("rev-parse", "HEAD:#{CI}")
+      h.claim_partial_clone(h.dir.to_s)
+      h.drop_object(blob)
+      assert_includes BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base"), CI
+      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
+    end
+  end
+
+  def test_drain_does_not_wait_on_a_pipe_someone_else_holds_open
+    reader, writer = IO.pipe
+    thread = Thread.new { reader.read }
+    started = Time.now
+    assert_equal "".b, GitExec.drain(thread, reader)
+    assert_operator Time.now - started, :<, 3
+  ensure
+    writer&.close
+  end
+
+  def test_a_blocked_step_ends_diff_commits_at_once
+    hostile do |h|
+      fifo = h.root / "include.fifo"
+      File.mkfifo(fifo.to_s)
+      h.git("config", "include.path", fifo.to_s)
+      started = Time.now
+      result = GitExec.diff_commits(h.dir, "base", "HEAD", "--name-only", timeout: 0.5)
+      refute result.ok
+      assert result.timed_out
+      assert_operator Time.now - started, :<, 1.4
+    end
+  end
+
+  def test_blocking_config_include_times_out_to_a_full_rebuild
+    hostile do |h|
+      h.ci_edit!
+      fifo = h.root / "include.fifo"
+      File.mkfifo(fifo.to_s)
+      h.git("config", "include.path", fifo.to_s)
+      saved = CIWorkflow::DIFF_TIMEOUT_SECONDS
+      CIWorkflow.send(:remove_const, :DIFF_TIMEOUT_SECONDS)
+      CIWorkflow.const_set(:DIFF_TIMEOUT_SECONDS, 1)
+      started = Time.now
+      change = CIWorkflow.analyze_changes(h.dir, "base")
+      assert change.requires_full_rebuild
+      assert_equal all_toolchains, change.toolchains
+      # One timeout in all: no later step or two-dot retry waits again.
+      assert_operator Time.now - started, :<, 1.9
+    ensure
+      CIWorkflow.send(:remove_const, :DIFF_TIMEOUT_SECONDS)
+      CIWorkflow.const_set(:DIFF_TIMEOUT_SECONDS, saved || 30)
+    end
+  end
+
+  def test_shared_ci_workflow_edit_alone_plans_every_package
+    hostile do |h|
+      h.ci_edit!
+      plan = h.root / "plan.json"
+      env = {"BUNDLE_GEMFILE" => (TOOL_DIR / "Gemfile").to_s}
+      _out, err, status = Open3.capture3(env, "bundle", "exec", RbConfig.ruby,
+        (TOOL_DIR / "build.rb").to_s, "--root", h.dir.to_s, "--diff-base", "base",
+        "--emit-plan", plan.to_s, chdir: TOOL_DIR.to_s)
+      assert status.success?, err
+      assert_nil JSON.parse(plan.read)["affected_packages"]
+    end
+  end
+end

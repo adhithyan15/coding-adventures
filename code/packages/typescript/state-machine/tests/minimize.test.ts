@@ -2,7 +2,7 @@
  * Tests for DFA minimization (Hopcroft's algorithm).
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DFA } from "../src/dfa.js";
 import { minimize } from "../src/minimize.js";
 import { NFA } from "../src/nfa.js";

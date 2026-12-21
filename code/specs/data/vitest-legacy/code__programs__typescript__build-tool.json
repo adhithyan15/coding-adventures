@@ -1,0 +1,7 @@
+{
+  "manifest": "code/programs/typescript/build-tool/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "vitest"
+  ]
+}

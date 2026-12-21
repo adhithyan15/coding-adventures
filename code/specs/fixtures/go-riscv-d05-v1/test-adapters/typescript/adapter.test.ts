@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import { Core, simpleConfig } from "../../../../../packages/typescript/core/src/index.js";
 import { RiscVSimulator } from "../../../../../packages/typescript/riscv-simulator/src/index.js";
 import { RiscVCoreAdapter } from "../../../../../packages/typescript/riscv-core-adapter/src/index.js";
+import { expectContainsObjects } from "../../../../../packages/typescript/riscv-core-adapter/tests/contains-objects.js";
+import { describe, expect, it } from "../../../../../packages/typescript/test-bootstrap/dist/index.js";
 
 interface Input {
   schema: string;
@@ -77,14 +79,14 @@ describe("external canonical RV32I D05 adapter evidence", () => {
     expect(snapshots.some((snapshot) => snapshot.stalled && snapshot.stages.ID?.pc === 24)).toBe(true);
     expect(stagedRetirement.some((token) => token.pc === 28)).toBe(false);
     const store = snapshots.map((snapshot) => snapshot.stages.EX).find((token) => token?.pc === 12);
-    expect(store?.forwardedOperands).toEqual(expect.arrayContaining([
-      expect.objectContaining({ operand: "rs1", register: 2, sourceStage: "EX" }),
-      expect.objectContaining({ operand: "rs2", register: 1, sourceStage: "MEM" }),
-    ]));
+    expectContainsObjects(store?.forwardedOperands, [
+      { operand: "rs1", register: 2, sourceStage: "EX" },
+      { operand: "rs2", register: 1, sourceStage: "MEM" },
+    ]);
     const loadConsumer = snapshots.map((snapshot) => snapshot.stages.EX).find((token) => token?.pc === 24);
-    expect(loadConsumer?.forwardedOperands).toEqual(expect.arrayContaining([
-      expect.objectContaining({ operand: "rs1", register: 3, sourceStage: "MEM" }),
-    ]));
+    expectContainsObjects(loadConsumer?.forwardedOperands, [
+      { operand: "rs1", register: 3, sourceStage: "MEM" },
+    ]);
     expect(core.stats().instructionsCompleted).toBe(sequentialTrace.length);
     expect(core.stats().stallCount).toBeGreaterThan(0);
     expect(core.stats().flushCount).toBeGreaterThan(0);

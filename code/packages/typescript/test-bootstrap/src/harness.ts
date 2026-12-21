@@ -220,3 +220,9 @@ export class Suite {
     };
   }
 }
+
+// CI-S16 R5: the harness classes are public; refuse patches at the patch site.
+Object.freeze(Ctx.prototype);
+Object.freeze(Ctx);
+Object.freeze(Suite.prototype);
+Object.freeze(Suite);

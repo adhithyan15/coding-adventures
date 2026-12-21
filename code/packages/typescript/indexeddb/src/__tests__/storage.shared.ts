@@ -6,7 +6,7 @@
  * (in a browser test environment) IndexedDBStorage.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import type { KVStorage } from "../browser-types.js";
 
 interface TestRecord {

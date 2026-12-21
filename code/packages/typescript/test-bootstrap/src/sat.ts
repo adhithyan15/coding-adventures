@@ -23,6 +23,7 @@ export const LBool = {
   True: 1,
   False: -1,
 } as const;
+Object.freeze(LBool); // CI-S16 R5
 export type LBool = (typeof LBool)[keyof typeof LBool];
 
 export function varOf(lit: Lit): Var {

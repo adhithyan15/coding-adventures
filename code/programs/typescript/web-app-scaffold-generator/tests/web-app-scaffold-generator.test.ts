@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   generateElectronWrapper,
   generateVisualizationApp,
@@ -98,6 +98,94 @@ describe("generateVisualizationApp", () => {
     expect(workflow).toContain('uses: actions/checkout@v7');
     expect(workflow).toContain('uses: actions/setup-node@v7');
   });
+
+  it("emits the node:test + test-bootstrap layout and no Vitest/Jest", async () => {
+    const repoRoot = makeRepoRoot();
+
+    await generateVisualizationApp({
+      repoRoot,
+      name: "code39-visualizer",
+      description: "Interactive Code 39 barcode visualizer",
+      pagesSlug: "code39",
+      packageDeps: ["code39"],
+    });
+
+    const appRoot = path.join(repoRoot, "code", "programs", "typescript", "code39-visualizer");
+    const read = (...parts: string[]): string => fs.readFileSync(path.join(appRoot, ...parts), "utf8");
+    const pkg = JSON.parse(read("package.json"));
+    const testScript =
+      "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs " +
+      "--experimental-test-coverage --test-coverage-include=src/** " +
+      "--test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts";
+
+    expect(pkg.scripts.test).toBe(testScript);
+    expect(pkg.scripts["test:coverage"]).toBe(testScript);
+    expect(pkg.devDependencies["@coding-adventures/test-bootstrap"]).toBe(
+      "file:../../../packages/typescript/test-bootstrap",
+    );
+
+    for (const file of ["BUILD", "BUILD_windows"]) {
+      const build = read(file);
+      expect(build.startsWith("# build-tool: deps=typescript/test-bootstrap\n")).toBe(true);
+      expect(build).toContain("npm ci --prefix ../../../packages/typescript/test-bootstrap --silent");
+      expect(build.indexOf("npm run build --prefix ../../../packages/typescript/test-bootstrap")).toBeLessThan(
+        build.indexOf("cd ../../../packages/typescript/lattice-transpiler"),
+      );
+      expect(build.trimEnd().endsWith("npm test")).toBe(true);
+    }
+
+    expect(fs.existsSync(path.join(appRoot, "vitest.config.ts"))).toBe(false);
+    expect(read("tests", "resolve-ts.mjs")).toContain("ERR_MODULE_NOT_FOUND");
+    expect(read("tests", "content.test.ts")).toContain('from "@coding-adventures/test-bootstrap"');
+    expect(read("src", "App.tsx")).toContain("appContent()");
+    expect(read("src", "content.ts")).toContain("Code39 Visualizer");
+
+    // Negative control: no generated file may mention either legacy runner.
+    const walk = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)],
+      );
+    const generated = [...walk(appRoot), ...walk(path.join(repoRoot, ".github"))];
+    expect(generated.length).toBeGreaterThan(10);
+    for (const file of generated) {
+      expect(/vitest|jest|jsdom/i.test(fs.readFileSync(file, "utf8"))).toBe(false);
+    }
+  });
+});
+
+describe("dependency name validation", () => {
+  // Dependency names are spliced into BUILD shell lines, `file:` paths and
+  // workflow YAML; anything but kebab-case must be refused before writing.
+  for (const bad of ["code39; rm -rf ~", "../../secrets", "a b", "$(id)"]) {
+    it(`refuses visualization package dependency ${JSON.stringify(bad)}`, async () => {
+      const repoRoot = makeRepoRoot();
+      await expect(
+        generateVisualizationApp({
+          repoRoot,
+          name: "code39-visualizer",
+          description: "x",
+          pagesSlug: "code39",
+          packageDeps: [bad],
+        }),
+      ).rejects.toThrowError(/kebab-case/);
+    });
+
+    it(`refuses electron renderer dependency ${JSON.stringify(bad)}`, async () => {
+      const repoRoot = makeRepoRoot();
+      await expect(
+        generateElectronWrapper({
+          repoRoot,
+          name: "code39-desktop",
+          description: "x",
+          rendererApp: "code39-visualizer",
+          rendererPackageDeps: [bad],
+          productName: "Code 39",
+          appId: "com.codingadventures.code39",
+          tagPrefix: "code39-desktop",
+        }),
+      ).rejects.toThrowError(/kebab-case/);
+    });
+  }
 });
 
 describe("generateElectronWrapper", () => {

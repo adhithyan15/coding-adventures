@@ -151,6 +151,31 @@ fn build_driver_generates_a_bindings_file_with_ret_errors_and_composite_args() {
 }
 
 #[test]
+fn build_driver_check_tolerates_only_the_panic_hook_line() {
+    // CI-S16 transition (issue #21974): a harness whose only difference is
+    // the removed panic-hook line passes --check, so one package can drop
+    // the hook in its own PR. Any other difference still fails (next test).
+    let root = scratch_root("hook-tolerance");
+    lay_out(&root);
+    driver::generate_one(&root, PKG, false).expect("generate");
+    let out = root.join(format!(
+        "code/packages/rust/{PKG}/tests/generated/warrant_evidence.rs"
+    ));
+    let text = fs::read_to_string(&out).expect("read");
+    assert!(
+        text.contains("std::panic::set_hook(Box::new(|_| ()));"),
+        "fixture harness must start with the hook line present"
+    );
+    let stripped: Vec<&str> = text
+        .lines()
+        .filter(|l| l.trim() != "std::panic::set_hook(Box::new(|_| ()));")
+        .collect();
+    fs::write(&out, stripped.join("\n") + "\n").expect("drop hook line");
+    driver::generate_one(&root, PKG, true)
+        .expect("--check tolerates a harness with only the hook line removed");
+}
+
+#[test]
 fn build_driver_check_detects_drift_in_a_host_bound_harness() {
     let root = scratch_root("drift");
     lay_out(&root);

@@ -20,21 +20,31 @@ var ErrTooMuchOutput error = gitadapter.ProblemOutputTooLarge
 
 // Runner plays back a scripted result.
 //
+//   - Stdout and ExitCode answer the diff.
+//   - Shallow and ShallowExitCode answer the shallow check that runs first.
+//     A nil Shallow answers as git does for a full repository.
+//   - Err fails every command.
 //   - Hang makes Run block until the context ends, like a stuck git.
-//   - IgnoreLimit returns Stdout even when it is too large, to test that
+//   - IgnoreLimit returns output even when it is too large, to test that
 //     the adapter does not trust a misbehaving Runner.
 type Runner struct {
-	Stdout      []byte
-	ExitCode    int
-	Err         error
-	Hang        bool
-	IgnoreLimit bool
+	Stdout          []byte
+	ExitCode        int
+	Shallow         []byte
+	ShallowExitCode int
+	Err             error
+	Hang            bool
+	IgnoreLimit     bool
 
 	mu       sync.Mutex
 	commands []gitadapter.Command
 }
 
-// Run returns the scripted result.
+// FullRepository is git's answer to the shallow check in a repository
+// with its whole history.
+var FullRepository = []byte("false\n")
+
+// Run returns the scripted result for the command's step.
 func (r *Runner) Run(ctx context.Context, cmd gitadapter.Command) (gitadapter.Result, error) {
 	r.mu.Lock()
 	r.commands = append(r.commands, cmd)
@@ -46,10 +56,17 @@ func (r *Runner) Run(ctx context.Context, cmd gitadapter.Command) (gitadapter.Re
 	if r.Err != nil {
 		return gitadapter.Result{}, r.Err
 	}
-	if len(r.Stdout) > cmd.MaxStdoutBytes && !r.IgnoreLimit {
+	out, code := r.Stdout, r.ExitCode
+	if cmd.Step == gitadapter.StepShallowCheck {
+		out, code = r.Shallow, r.ShallowExitCode
+		if out == nil {
+			out = FullRepository
+		}
+	}
+	if len(out) > cmd.MaxStdoutBytes && !r.IgnoreLimit {
 		return gitadapter.Result{}, ErrTooMuchOutput
 	}
-	return gitadapter.Result{Stdout: append([]byte(nil), r.Stdout...), ExitCode: r.ExitCode}, nil
+	return gitadapter.Result{Stdout: append([]byte(nil), out...), ExitCode: code}, nil
 }
 
 // Commands returns a copy of every command received, in order.

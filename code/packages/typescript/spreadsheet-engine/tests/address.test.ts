@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { expectMatchObject } from "./match-object.js";
 import {
   parseA1,
   printA1,
@@ -48,13 +49,13 @@ describe("column letters ↔ index (bijective base-26)", () => {
 
 describe("A1 parse/print", () => {
   it("parses a simple address", () => {
-    expect(parseA1("A1")).toMatchObject({ col: 0, row: 0 });
-    expect(parseA1("B7")).toMatchObject({ col: 1, row: 6 });
-    expect(parseA1("AA10")).toMatchObject({ col: 26, row: 9 });
+    expectMatchObject(parseA1("A1"), { col: 0, row: 0 });
+    expectMatchObject(parseA1("B7"), { col: 1, row: 6 });
+    expectMatchObject(parseA1("AA10"), { col: 26, row: 9 });
   });
 
   it("parses absolute $ flags", () => {
-    expect(parseA1("$A$1")).toMatchObject({
+    expectMatchObject(parseA1("$A$1"), {
       col: 0,
       row: 0,
       absoluteCol: true,
@@ -71,7 +72,7 @@ describe("A1 parse/print", () => {
   });
 
   it("tolerates surrounding whitespace", () => {
-    expect(parseA1("  C3 ")).toMatchObject({ col: 2, row: 2 });
+    expectMatchObject(parseA1("  C3 "), { col: 2, row: 2 });
   });
 
   it("rejects malformed addresses", () => {
@@ -88,20 +89,20 @@ describe("A1 parse/print", () => {
 describe("ranges", () => {
   it("parses a bare cell into a 1×1 range", () => {
     const r = parseRange("B2");
-    expect(r.start).toMatchObject({ col: 1, row: 1 });
-    expect(r.end).toMatchObject({ col: 1, row: 1 });
+    expectMatchObject(r.start, { col: 1, row: 1 });
+    expectMatchObject(r.end, { col: 1, row: 1 });
   });
 
   it("parses a multi-cell range", () => {
     const r = parseRange("A1:B3");
-    expect(r.start).toMatchObject({ col: 0, row: 0 });
-    expect(r.end).toMatchObject({ col: 1, row: 2 });
+    expectMatchObject(r.start, { col: 0, row: 0 });
+    expectMatchObject(r.end, { col: 1, row: 2 });
   });
 
   it("normalizes swapped corners", () => {
     const r = normalizeRange(parseRange("B3:A1"));
-    expect(r.start).toMatchObject({ col: 0, row: 0 });
-    expect(r.end).toMatchObject({ col: 1, row: 2 });
+    expectMatchObject(r.start, { col: 0, row: 0 });
+    expectMatchObject(r.end, { col: 1, row: 2 });
   });
 
   it("expands a range row-major", () => {

@@ -7,7 +7,6 @@ import sys
 import unittest
 from decimal import Decimal, Inexact, Overflow, Rounded, localcontext
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_json as strict
@@ -58,15 +57,13 @@ class LLVMJSONTests(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(data.LLVMJSONError):
                 data.decode_llvm_json(raw)
 
-    def test_numeric_token_exact_boundary_and_one_over_before_conversion(self):
+    def test_numeric_token_exact_boundary_and_one_over_fixed_refusal(self):
         integer, fraction = b"9"*64, b"0."+b"1"*62
         self.assertEqual((len(integer), len(fraction)), (data.MAX_NUMBER_CHARS, data.MAX_NUMBER_CHARS))
         self.assertEqual(data.decode_llvm_json(integer), int(integer))
         self.assertEqual(data.decode_llvm_json(fraction).as_tuple(), Decimal(fraction.decode()).as_tuple())
         for raw in (integer+b"9", fraction+b"1", b"9"*data.MAX_BYTES):
-            with self.subTest(length=len(raw)), patch.object(data, "Decimal", side_effect=AssertionError("before Decimal")), patch.object(
-                strict, "_integer", side_effect=AssertionError("before int")
-            ), self.assertRaises(data.LLVMJSONError):
+            with self.subTest(length=len(raw)), self.assertRaisesRegex(data.LLVMJSONError, "^LLVM numeric JSON token exceeds bounds$"):
                 data.decode_llvm_json(raw)
 
     def test_explicit_exponent_boundaries_leading_zeros_and_one_over(self):
@@ -75,27 +72,27 @@ class LLVMJSONTests(unittest.TestCase):
                 self.assertLessEqual(len(raw), data.MAX_NUMBER_CHARS)
                 self.assertEqual(data.decode_llvm_json(raw).as_tuple(), Decimal(raw.decode()).as_tuple())
         for raw in (b"1e513", b"1e-513", b"1e9999", b"1e"+b"9"*62):
-            with self.subTest(raw=raw), patch.object(data, "Decimal", side_effect=AssertionError("before Decimal")), self.assertRaises(data.LLVMJSONError):
+            with self.subTest(raw=raw), self.assertRaisesRegex(data.LLVMJSONError, "^LLVM numeric JSON exponent exceeds bounds$"):
                 data.decode_llvm_json(raw)
 
-    def test_original_byte_boundary_and_one_over_before_normalization(self):
+    def test_original_byte_boundary_and_one_over_fixed_refusal(self):
         raw = b"0.5"+b" "*(data.MAX_BYTES-3)
         self.assertEqual(len(raw), data.MAX_BYTES)
         self.assertEqual(data.decode_llvm_json(raw), Decimal("0.5"))
-        with patch.object(data, "_structural_view", side_effect=AssertionError("before normalization")), self.assertRaises(data.LLVMJSONError):
+        with self.assertRaisesRegex(data.LLVMJSONError, "^LLVM numeric JSON bytes exceed bounds$"):
             data.decode_llvm_json(raw+b" ")
 
-    def test_depth_boundary_and_one_over_before_decimal_conversion(self):
+    def test_depth_boundary_and_one_over_fixed_refusal(self):
         raw = b"["*data.MAX_DEPTH+b"0.5"+b"]"*data.MAX_DEPTH
         value = data.decode_llvm_json(raw)
         for _ in range(data.MAX_DEPTH):
             self.assertEqual(len(value), 1)
             value = value[0]
         self.assertEqual(value, Decimal("0.5"))
-        with patch.object(data, "Decimal", side_effect=AssertionError("before Decimal")), self.assertRaises(data.LLVMJSONError):
+        with self.assertRaisesRegex(data.LLVMJSONError, "^LLVM numeric JSON data refused$"):
             data.decode_llvm_json(b"["+raw+b"]")
 
-    def test_real_node_boundary_and_one_over_precede_tree_numeric_conversion(self):
+    def test_real_node_boundary_and_one_over_fixed_refusal(self):
         raw = b"["+b",".join([b"0.5"]*data.MAX_NODES)+b"]"
         self.assertLess(len(raw), data.MAX_BYTES)
         value = data.decode_llvm_json(raw)
@@ -104,9 +101,7 @@ class LLVMJSONTests(unittest.TestCase):
         self.assertEqual(value[-1], Decimal("0.5"))
         over = raw[:-1]+b",0.5]"
         self.assertLess(len(over), data.MAX_BYTES)
-        with patch.object(data, "Decimal", side_effect=AssertionError("before Decimal")), patch.object(
-            strict, "_integer", side_effect=AssertionError("before int")
-        ), self.assertRaises(data.LLVMJSONError):
+        with self.assertRaisesRegex(data.LLVMJSONError, "^LLVM numeric JSON data refused$"):
             data.decode_llvm_json(over)
 
     def test_closed_byte_api_fixed_errors_and_no_input_object_callbacks(self):

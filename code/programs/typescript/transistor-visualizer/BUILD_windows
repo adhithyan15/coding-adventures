@@ -1,0 +1,10 @@
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
+cd ..\..\..\packages\typescript\transistors && call npm ci
+cd ..\..\..\packages\typescript\pixel-container && call npm ci --quiet
+cd ..\..\..\packages\typescript\paint-instructions && call npm ci --quiet
+cd ..\..\..\packages\typescript\paint-vm && call npm ci --quiet
+cd ..\..\..\packages\typescript\paint-vm-canvas && call npm ci --quiet
+cd ..\..\..\packages\typescript\ui-components && call npm ci
+call npm ci
+call npm test

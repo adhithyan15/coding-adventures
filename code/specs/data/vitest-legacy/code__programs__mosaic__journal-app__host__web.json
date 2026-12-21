@@ -1,0 +1,7 @@
+{
+  "manifest": "code/programs/mosaic/journal-app/host/web/package.json",
+  "legacy_names": [
+    "jsdom",
+    "vitest"
+  ]
+}

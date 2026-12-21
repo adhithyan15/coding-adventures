@@ -23,6 +23,10 @@ requires 'Cwd';
 requires 'File::Path', '2.00';
 requires 'Scalar::Util';
 requires 'List::Util';
+requires 'IO::Select';
+requires 'IPC::Open3';
+requires 'Symbol';
+requires 'Time::HiRes';
 
 # Test dependencies — must be installed from CPAN.
 on 'test' => sub {

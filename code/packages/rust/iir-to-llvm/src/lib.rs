@@ -258,6 +258,10 @@ const SUPPORTED_OPS: &[&str] = &[
     // LLVM03 — arithmetic and bitwise/logical scalar ops
     "add", "sub", "mul", "div", "mod", "rem",
     "and", "or", "xor",
+    // logical shifts — `shl` / `shr`, with the NIB00 N4 count rule (a count of
+    // N or more, N the width, gives 0); see `lower_shift`. Unlocks Nib `<<` / `>>`
+    // and the `hi` built-in (#21477).
+    "shl", "shr",
     // bitwise NOT — synthesised as `xor x, -1` (LLVM has no `not`); unlocks
     // Nib N3-`~` and Oct O2-`~`.
     "not",
@@ -2215,6 +2219,12 @@ fn lower_instr(
         // it is the usual bitwise operation.  The same IIR opcodes are used
         // by WASM/JVM/CLR/BEAM, so LLVM accepts them too.
         "and" | "or" | "xor" => lower_bitwise(instr.op.as_str(), instr, state, out),
+
+        // ── logical shifts ──────────────────────────────────────────────
+        //
+        // `shl` / `shr` with the NIB00 N4 rule: a count of N (the type's width)
+        // or more yields 0, never a wrapped count (#21477).
+        "shl" | "shr" => lower_shift(instr.op.as_str(), instr, state, out),
 
         // ── bitwise NOT ─────────────────────────────────────────────────
         //
@@ -4429,6 +4439,90 @@ fn lower_bitwise(
     if ty == "i1" {
         state.env_i1.insert(dest, value);
     }
+    Ok(())
+}
+
+/// Lower a logical shift (`shl dest, a, n` / `shr dest, a, n`).
+///
+/// **The rule (NIB00 N4).** Shifts are logical (zero-fill), never arithmetic.
+/// For a type of width `N` bits and modulus `M = 2^N`:
+///
+/// ```text
+///   a << n  =  (a * 2^n) mod M     when n < N,   0 when n >= N
+///   a >> n  =  floor(a / 2^n)      when n < N,   0 when n >= N
+/// ```
+///
+/// A count of `N` or more gives 0. It is *not* an error and *not* a wrap of the
+/// count: `1 << 8` as `u8` is 0, not `1 << 0`. A count is never reduced modulo `N`.
+///
+/// **Why it needs more than one LLVM instruction.** LLVM's own `shl`/`lshr` return
+/// *poison* when the count is at least the operand width, and the values here live
+/// in `i64` slots anyway (see [`narrow_unsigned_width_mask`]), so a bare `shl i64`
+/// would happily shift a `u8` by 8 (the mask would hide the left-shift bits, but
+/// `x >> 8` would not be 0 unless the operand is already masked). The count is
+/// therefore range-checked explicitly:
+///
+/// ```text
+///   %ge  = icmp uge i64 n, N          ; is the count out of range? (unsigned, so
+///                                     ;   a stray negative count is "huge", not <0)
+///   %c   = select %ge, 0, n           ; a safe count, so the shift is never poison
+///   %t   = shl|lshr i64 a, %c
+///   %m   = and i64 %t, mask           ; wrap into the declared width (shl overflow)
+///   %dst = select %ge, 0, %m          ; the N4 rule itself
+/// ```
+///
+/// Worked examples: `u8: 255 << 4` -> `4080 & 255 = 240`; `u4: 9 << 1` -> `18 & 15 = 2`;
+/// `u8: 0xF0 >> 4 = 15`; `u4: x << 4`, `u8: x << 8`, `u8: x >> 200` -> 0.
+///
+/// Supported widths are the **unsigned** types only: `u4`/`u8`/`u16`/`u32` (masked to
+/// their width) and `u64` (N = 64, no mask). NIB00 N4 defines shifts for unsigned
+/// widths and nothing else, and the backends disagree about signed shifts (WASM uses
+/// the arithmetic `shr_s` for a signed hint; the JVM's `LSHR`/`ISHR` are arithmetic
+/// and reduce the count modulo the width), so `i64` and every other hint are
+/// refused rather than guessed.
+fn lower_shift(
+    iir_op: &str,
+    instr: &IIRInstr,
+    state: &mut FnState,
+    out: &mut String,
+) -> Result<(), IIRLlvmError> {
+    let dest = require_dest(instr, iir_op, state.fn_name)?.to_string();
+    let (width, mask) = match instr.type_hint.as_str() {
+        "u4" => (4, Some(0xF_i64)),
+        "u8" => (8, Some(0xFF)),
+        "u16" => (16, Some(0xFFFF)),
+        "u32" => (32, Some(0xFFFF_FFFF)),
+        "u64" => (64, None),
+        other => {
+            return Err(IIRLlvmError::InvalidOperand {
+                function: state.fn_name.into(),
+                detail: format!(
+                    "{iir_op} on type {other:?} is not supported: signed shift semantics \
+                     differ across backends and are not defined by NIB00 N4 \
+                     (only u4, u8, u16, u32 and u64 shift)"
+                ),
+            })
+        }
+    };
+    let a = resolve_operand(instr.srcs.first(), &state.env, &instr.type_hint, state.fn_name)?;
+    let n = resolve_operand(instr.srcs.get(1), &state.env, &instr.type_hint, state.fn_name)?;
+    let llvm_op = if iir_op == "shl" { "shl" } else { "lshr" };
+
+    let ge = state.fresh("shge");
+    let count = state.fresh("shc");
+    let raw = state.fresh("shr");
+    out.push_str(&format!("  {ge} = icmp uge i64 {n}, {width}\n"));
+    out.push_str(&format!("  {count} = select i1 {ge}, i64 0, i64 {n}\n"));
+    out.push_str(&format!("  {raw} = {llvm_op} i64 {a}, {count}\n"));
+    let masked = if let Some(mask) = mask {
+        let m = state.fresh("shm");
+        out.push_str(&format!("  {m} = and i64 {raw}, {mask}\n"));
+        m
+    } else {
+        raw
+    };
+    out.push_str(&format!("  %{dest} = select i1 {ge}, i64 0, i64 {masked}\n"));
+    state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
 }
 

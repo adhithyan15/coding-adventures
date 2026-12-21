@@ -182,6 +182,55 @@ describe("CompileTokenGrammarRoundTrip", () => {
     expect(loaded.groups["tag"].definitions).toHaveLength(2);
   });
 
+  it("F10 start mode and transitions round-trip", () => {
+    // Without them a compiled grammar keeps its groups but never switches
+    // between them, so every `/` is lexed in the start mode.
+    const source = [
+      'SLASH = "/"',
+      "REGEX = /\\/[^\\/]+\\//",
+      "NAME = /[a-z]+/",
+      "start_mode: default",
+      "group div:",
+      '  DIVIDE = "/" -> SLASH',
+      "transitions:",
+      "  on NAME -> set-mode div",
+      '  on KEYWORD="return" in div -> set-mode default, push div, pop',
+      "  on (SLASH | REGEX) -> set-mode default",
+    ].join("\n");
+    const original = parseTokenGrammar(source);
+    expect(original.transitions).toHaveLength(3);
+    const loaded = evalTokenGrammar(compileTokenGrammar(original));
+    expect(loaded.startMode).toBe(original.startMode);
+    expect(loaded.transitions).toEqual(original.transitions);
+  });
+
+  it("F10 region actions round-trip with their bracket kind", () => {
+    const source = [
+      "HEAD = /`[^`$]*\\$\\{/",
+      'group template:',
+      "  TAIL = /\\}[^`$]*`/",
+      "transitions:",
+      "  on HEAD -> open-region template on brace, set-mode default",
+      "  on TAIL -> close-region",
+    ].join("\n");
+    const original = parseTokenGrammar(source);
+    const loaded = evalTokenGrammar(compileTokenGrammar(original));
+    expect(loaded.transitions).toEqual(original.transitions);
+    expect(loaded.transitions![0].actions[0]).toEqual({
+      kind: "open_region",
+      target: "template",
+      bracket: "brace",
+    });
+    // Keys an action does not have stay absent, not undefined.
+    expect(Object.keys(loaded.transitions![1].actions[0])).toEqual(["kind"]);
+  });
+
+  it("a grammar without transitions compiles them as undefined", () => {
+    const loaded = evalTokenGrammar(compileTokenGrammar(parseTokenGrammar("NAME = /[a-z]+/")));
+    expect(loaded.startMode).toBeUndefined();
+    expect(loaded.transitions).toBeUndefined();
+  });
+
   it("special regex characters round-trip", () => {
     const source = String.raw`STRING = /"([^"\\]|\\["\\\/bfnrt]|\\u[0-9a-fA-F]{4})*"/`;
     const original = parseTokenGrammar(source);

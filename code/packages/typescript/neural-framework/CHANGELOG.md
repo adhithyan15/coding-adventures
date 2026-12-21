@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage`; coverage thresholds keep the previous 95% lines / 95% functions / 85% branches). Test count unchanged (120).
+- `it.each` cases are registered one `it` per row through a local `eachCase` helper (same rows, same assertions).
+- BUILD/BUILD_windows now install and build `matrix` (its CommonJS entry is selected with `--conditions=compiled`) because Node's native runner cannot load matrix's TypeScript entry (it uses `__dirname`). The Vitest-only `vitest.config.ts` entry was dropped from `tsconfig.json`.
+
 - NN49 extends the separate required interchange runner to native C: thirty
   directed pairs, 78 actual children, six native lanes and zero bindings, with
   full baseline/return comparisons through 3002. Exact-head CI/merge pending.

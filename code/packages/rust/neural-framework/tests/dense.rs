@@ -83,6 +83,7 @@ fn number(value: &J) -> f64 {
     match value {
         J::Number(JsonNumber::Float(n)) => *n,
         J::Number(JsonNumber::Integer(n)) => *n as f64,
+        J::Number(JsonNumber::UInteger(n)) => *n as f64,
         _ => panic!("fixture number"),
     }
 }

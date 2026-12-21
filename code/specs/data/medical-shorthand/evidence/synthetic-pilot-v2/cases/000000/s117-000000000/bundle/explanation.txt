@@ -1,0 +1,27 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, symptom, rash, affirmed, certain, current)  [source "local medical note" trust inferred quote "Pt exhibits rash" @0]
+  premise finding(patient, symptom, asthma, affirmed, possible, current)  [source "local medical note" trust inferred quote "Pt may have asthma" @28]
+  premise finding(patient, condition, diabetes, affirmed, certain, historical)  [source "local medical note" trust inferred quote "Pt has diabetes" @95]
+Argument for asked(Subject, Predicate, Value, Time):
+  premise asked(patient, condition, asthma, unspecified)  [source "local medical note" trust inferred quote "Asthma status unknown" @58]
+Argument for uninterpreted(Fragment):
+  premise uninterpreted(fragment_0)  [source "uninterpreted medical input" trust inferred quote " (current). " @16]
+  premise uninterpreted(fragment_1)  [source "uninterpreted medical input" trust inferred quote " (current). " @46]
+  premise uninterpreted(fragment_2)  [source "uninterpreted medical input" trust inferred quote " (unspecified). " @79]
+  premise uninterpreted(fragment_3)  [source "uninterpreted medical input" trust inferred quote " (historical)." @110]
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  needs_clarification(patient, symptom, asthma, affirmed, current)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." @0]
+    premise finding(patient, symptom, asthma, affirmed, possible, current)  [source "local medical note" trust inferred quote "Pt may have asthma" @28]
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  needs_review(fragment_0)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "Uninterpreted source text requires review." @259]
+    premise uninterpreted(fragment_0)  [source "uninterpreted medical input" trust inferred quote " (current). " @16]
+  needs_review(fragment_1)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "Uninterpreted source text requires review." @259]
+    premise uninterpreted(fragment_1)  [source "uninterpreted medical input" trust inferred quote " (current). " @46]
+  needs_review(fragment_2)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "Uninterpreted source text requires review." @259]
+    premise uninterpreted(fragment_2)  [source "uninterpreted medical input" trust inferred quote " (unspecified). " @79]
+  needs_review(fragment_3)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "Uninterpreted source text requires review." @259]
+    premise uninterpreted(fragment_3)  [source "uninterpreted medical input" trust inferred quote " (historical)." @110]
+Argument for finding(patient, condition, asthma, Polarity, certain, Time):
+  abstained: no grounded chain derives this

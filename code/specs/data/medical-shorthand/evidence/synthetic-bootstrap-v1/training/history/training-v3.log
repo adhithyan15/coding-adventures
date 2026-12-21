@@ -1,0 +1,25 @@
+{"step": 100, "loss": 0.4030633866786957, "seconds": 21.559471975000633}
+{"step": 200, "loss": 0.5087164640426636, "seconds": 36.008753078000154}
+{"step": 300, "loss": 0.7617899775505066, "seconds": 52.377642047002155}
+{"step": 400, "loss": 0.39722663164138794, "seconds": 67.78254329700576}
+{"step": 500, "loss": 0.7253174781799316, "seconds": 84.1397467909992}
+{"checkpoint": {"step": 500, "path": "step-000000500", "weights_sha256": "9fca0c326e652e058c1ad152f0d3f37a5d00e60ea25a61959a169b893d19a3e5", "dev": {"gold": 623, "predicted": 637, "correct": 447, "exact": 126, "complete": 252, "byte_valid": 256, "records": 256, "precision": 0.7017268445839875, "recall": 0.7174959871589085, "f1": 0.7095238095238096, "exact_record_accuracy": 0.4921875, "threshold": 0.0, "exact_spans": 603, "attribute_correct_at_exact_spans": {"kind": 597, "subject": 550, "predicate": 595, "value": 583, "polarity": 589, "certainty": 597, "time": 521}, "seconds": 5.021910622002906}}}
+{"step": 600, "loss": 0.46373361349105835, "seconds": 115.07335913000134}
+{"step": 700, "loss": 0.27975979447364807, "seconds": 130.86472963500273}
+{"step": 800, "loss": 0.27699247002601624, "seconds": 146.37752520600043}
+{"step": 900, "loss": 0.21547895669937134, "seconds": 161.69946036400506}
+{"step": 1000, "loss": 0.3109179735183716, "seconds": 177.75095639600477}
+{"checkpoint": {"step": 1000, "path": "step-000001000", "weights_sha256": "39b757e16ea2ed75de1140b4581b71ede1695d8008b648506c9981e0f9331d41", "dev": {"gold": 623, "predicted": 626, "correct": 445, "exact": 123, "complete": 252, "byte_valid": 256, "records": 256, "precision": 0.7108626198083067, "recall": 0.7142857142857143, "f1": 0.7125700560448359, "exact_record_accuracy": 0.48046875, "threshold": 0.0, "exact_spans": 612, "attribute_correct_at_exact_spans": {"kind": 611, "subject": 541, "predicate": 608, "value": 594, "polarity": 610, "certainty": 611, "time": 526}, "seconds": 4.0757156839972595}}}
+{"step": 1100, "loss": 0.18528765439987183, "seconds": 207.56479450999905}
+{"step": 1200, "loss": 0.29520222544670105, "seconds": 223.17603788400447}
+{"step": 1300, "loss": 0.11060027778148651, "seconds": 238.6468310170021}
+{"step": 1400, "loss": 0.09915390610694885, "seconds": 253.7109032350054}
+{"step": 1500, "loss": 0.24616199731826782, "seconds": 271.72578782200435}
+{"checkpoint": {"step": 1500, "path": "step-000001500", "weights_sha256": "99aedb387881d9d861a287ad603618d4c1c66ac4eb8e62ab16311dd90c7c3056", "dev": {"gold": 623, "predicted": 623, "correct": 501, "exact": 156, "complete": 255, "byte_valid": 256, "records": 256, "precision": 0.8041733547351525, "recall": 0.8041733547351525, "f1": 0.8041733547351525, "exact_record_accuracy": 0.609375, "threshold": 0.0, "exact_spans": 621, "attribute_correct_at_exact_spans": {"kind": 618, "subject": 579, "predicate": 619, "value": 609, "polarity": 617, "certainty": 618, "time": 551}, "seconds": 3.3776396169996588}}}
+{"step": 1600, "loss": 0.12409861385822296, "seconds": 299.75616970400006}
+{"step": 1700, "loss": 0.07263867557048798, "seconds": 314.7070537990003}
+{"step": 1800, "loss": 0.09453797340393066, "seconds": 330.1184559930043}
+{"step": 1900, "loss": 0.08509895205497742, "seconds": 345.88130116200045}
+{"step": 2000, "loss": 0.20155179500579834, "seconds": 362.72120022799936}
+{"checkpoint": {"step": 2000, "path": "step-000002000", "weights_sha256": "53368ac95e8558ab54dbf5ed459b7f5b5fa35d568bf96f44f919b1c694ff250a", "dev": {"gold": 623, "predicted": 620, "correct": 489, "exact": 152, "complete": 253, "byte_valid": 256, "records": 256, "precision": 0.7887096774193548, "recall": 0.7849117174959872, "f1": 0.7868061142397427, "exact_record_accuracy": 0.59375, "threshold": 0.0, "exact_spans": 620, "attribute_correct_at_exact_spans": {"kind": 615, "subject": 575, "predicate": 618, "value": 612, "polarity": 615, "certainty": 615, "time": 540}, "seconds": 5.396344118998968}}}
+{"parameter_count": 228152, "test": {"gold": 627, "predicted": 630, "correct": 394, "exact": 100, "complete": 254, "byte_valid": 256, "records": 256, "precision": 0.6253968253968254, "recall": 0.6283891547049442, "f1": 0.6268894192521877, "exact_record_accuracy": 0.390625, "threshold": 0.0, "exact_spans": 622, "attribute_correct_at_exact_spans": {"kind": 619, "subject": 603, "predicate": 587, "value": 437, "polarity": 611, "certainty": 619, "time": 601}, "seconds": 4.667846035998082}}

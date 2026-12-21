@@ -14,11 +14,18 @@ The adapter runs git with an environment and options that switch off every
 way a repository's `.git/config` could make git run a program:
 
 ```text
-git --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null diff
+git --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null
+    -c core.commitGraph=false -c advice.graftFileDeprecated=false diff
     --no-ext-diff --no-textconv --no-color --no-renames --no-relative
     --ignore-submodules=none -O/dev/null --name-status -z
     --end-of-options FROM...TO --
 ```
+
+Before that diff it runs `git rev-parse --is-shallow-repository`, with the
+same options and environment. It refuses to answer for a shallow
+repository. `.git/shallow` cuts history in a way no setting turns off, and
+the cut can make committed changes vanish from `FROM...TO`. A CI checkout
+with a fetch depth is shallow too, so fetch full history to get a diff.
 
 It then translates git's statuses into the port's three neutral kinds:
 
@@ -71,3 +78,12 @@ script that leaves a marker file.
 
 The test skips on Windows, because the trap is a shell script, and skips
 when git is not installed.
+
+`ancestry_test.go` covers files that rewrite which commits git thinks are
+ancestors: `.git/info/grafts`, a forged `.git/objects/info/commit-graph`
+and `.git/shallow`. Either one can move the merge base past a
+commit on the branch, so that commit's changes drop out of `FROM...TO`
+while git exits 0. Each test runs the adapter's own command minus one
+setting (for `.git/shallow`, the bare diff), which must be fooled. The test
+then requires the adapter to report every change, or, for a shallow
+repository, to refuse.

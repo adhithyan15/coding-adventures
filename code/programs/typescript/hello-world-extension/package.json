@@ -8,18 +8,16 @@
     "dev": "vite build --watch",
     "build": "vite build",
     "build:release": "vite build && npx tsx scripts/build-all-browsers.ts",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=tests/** --test-coverage-exclude=src/background/service-worker.ts --test-coverage-exclude=src/popup/main.ts --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=tests/** --test-coverage-exclude=src/background/service-worker.ts --test-coverage-exclude=src/popup/main.ts --test-coverage-lines=80 tests/*.test.ts"
   },
   "dependencies": {
     "@coding-adventures/browser-extension-toolkit": "file:../../../packages/typescript/browser-extension-toolkit"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
+    "tsx": "^4.0.0",
     "typescript": "^5.0.0",
-    "vite": "^8.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11",
-    "jsdom": "^25.0.0",
-    "tsx": "^4.0.0"
+    "vite": "^8.0.0"
   }
 }

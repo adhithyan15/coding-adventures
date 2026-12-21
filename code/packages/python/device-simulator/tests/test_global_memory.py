@@ -1,11 +1,13 @@
 """Tests for global memory — VRAM / HBM simulation."""
 
+from __future__ import annotations
+
 import struct
 
-import pytest
+from _harness import assert_raises, register_class_tests
+from coding_adventures_test_bootstrap import Suite
 
-from device_simulator import SimpleGlobalMemory, MemoryTransaction
-
+from device_simulator import MemoryTransaction, SimpleGlobalMemory
 
 # =========================================================================
 # Basic read/write
@@ -35,23 +37,19 @@ class TestReadWrite:
 
     def test_read_out_of_range(self) -> None:
         mem = SimpleGlobalMemory(capacity=64)
-        with pytest.raises(IndexError):
-            mem.read(60, 8)  # 60+8=68 > 64
+        assert_raises(IndexError, lambda: mem.read(60, 8))  # 60+8=68 > 64
 
     def test_write_out_of_range(self) -> None:
         mem = SimpleGlobalMemory(capacity=64)
-        with pytest.raises(IndexError):
-            mem.write(60, b"\x00" * 8)
+        assert_raises(IndexError, lambda: mem.write(60, b"\x00" * 8))
 
     def test_read_negative_address(self) -> None:
         mem = SimpleGlobalMemory(capacity=64)
-        with pytest.raises(IndexError):
-            mem.read(-1, 4)
+        assert_raises(IndexError, lambda: mem.read(-1, 4))
 
     def test_write_negative_address(self) -> None:
         mem = SimpleGlobalMemory(capacity=64)
-        with pytest.raises(IndexError):
-            mem.write(-1, b"\x00")
+        assert_raises(IndexError, lambda: mem.write(-1, b"\x00"))
 
     def test_multiple_writes_at_different_addresses(self) -> None:
         mem = SimpleGlobalMemory(capacity=1024)
@@ -87,8 +85,7 @@ class TestAllocation:
     def test_allocate_out_of_memory(self) -> None:
         mem = SimpleGlobalMemory(capacity=512)
         mem.allocate(256)
-        with pytest.raises(MemoryError):
-            mem.allocate(512)  # not enough left
+        assert_raises(MemoryError, lambda: mem.allocate(512))  # not enough left
 
     def test_free_tracked(self) -> None:
         mem = SimpleGlobalMemory(capacity=1024)
@@ -265,3 +262,20 @@ class TestProperties:
     def test_bandwidth(self) -> None:
         mem = SimpleGlobalMemory(capacity=1024, bandwidth=3350.0)
         assert mem.bandwidth == 3350.0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all global memory tests."""
+    register_class_tests(
+        suite,
+        "global_memory",
+        (
+            TestReadWrite,
+            TestAllocation,
+            TestHostTransfers,
+            TestCoalescing,
+            TestPartitionConflicts,
+            TestReset,
+            TestProperties,
+        ),
+    )

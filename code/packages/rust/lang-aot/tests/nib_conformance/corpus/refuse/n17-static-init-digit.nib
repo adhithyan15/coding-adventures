@@ -1,0 +1,1 @@
+static s: u4 = digit(9); fn main() -> u8 { return 0; }

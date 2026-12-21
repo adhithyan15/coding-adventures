@@ -2,6 +2,18 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased
+
+### Fixed
+
+- Avoid null-pointer arithmetic for zero-length C decoder slices while keeping
+  overflow and range errors ahead of slice formation.
+
+### Added
+
+- Add separate deterministic slice tests so the existing fuzz-bearing test main
+  and assertions remain unchanged.
+
 ## [0.1.0] - 2026-07-13
 
 ### Added

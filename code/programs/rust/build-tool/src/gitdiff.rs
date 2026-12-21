@@ -51,9 +51,10 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::process::Command;
+use std::time::Duration;
 
 use crate::discovery::Package;
+use crate::gitexec;
 
 // ---------------------------------------------------------------------------
 // Build-relevant file extensions and names
@@ -163,24 +164,39 @@ fn is_build_relevant(file_path: &str) -> bool {
 ///   package a file left is rebuilt as well as the one it joined.
 /// * The closing `--` ends the revisions. Without it, a committed file named
 ///   like a revision makes git refuse to answer.
+///
+/// Git is started through [`gitexec::diff_commits`]: the repository's own
+/// `.git/config` cannot make it run a program, fetch, or read the work tree,
+/// and `diff_base` is resolved to a commit id before the diff runs, so it is
+/// never read as an option and never seen by a shell.
 pub fn get_changed_files(repo_root: &Path, diff_base: &str) -> Vec<String> {
-    let diff = |revisions: &[&str]| -> Option<Vec<u8>> {
-        let output = Command::new("git")
-            .args(["diff", "--no-renames", "--name-only", "-z"])
-            .args(revisions)
-            .arg("--")
-            .current_dir(repo_root)
-            .output()
-            .ok()?;
-        output.status.success().then_some(output.stdout)
+    get_changed_files_within(repo_root, diff_base, DIFF_TIMEOUT)
+}
+
+/// How long one git run may take; a FIFO include blocks git forever.
+pub const DIFF_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// [`get_changed_files`] with its own timeout. A timeout returns the empty
+/// list at once: a git that blocks once blocks again.
+pub fn get_changed_files_within(repo_root: &Path, diff_base: &str, timeout: Duration) -> Vec<String> {
+    const OPTIONS: &[&str] = &["--no-renames", "--name-only", "-z"];
+    let diff = |merge_base: bool| {
+        gitexec::diff_commits(repo_root, diff_base, "HEAD", OPTIONS, &[], merge_base, timeout)
+            .unwrap_or_default()
     };
 
     // Try three-dot diff first (merge base), then two-dot.
-    let three_dot = format!("{}...HEAD", diff_base);
-    diff(&[&three_dot])
-        .or_else(|| diff(&[diff_base, "HEAD"]))
-        .map(|out| parse_nul_paths(&out))
-        .unwrap_or_default()
+    let mut result = diff(true);
+    if result.timed_out {
+        return Vec::new();
+    }
+    if !result.ok {
+        result = diff(false);
+        if !result.ok {
+            return Vec::new();
+        }
+    }
+    parse_nul_paths(&result.stdout)
 }
 
 /// Splits NUL-terminated git output into paths.
@@ -291,6 +307,7 @@ pub fn map_files_to_packages(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
     use std::path::PathBuf;
 
     // -----------------------------------------------------------------------

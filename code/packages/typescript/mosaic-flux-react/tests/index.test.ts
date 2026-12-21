@@ -6,7 +6,7 @@
 // just see undefined imports. This test enforces that every advertised
 // symbol is actually exported.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import * as pkg from "../src/index.js";
 
 describe("@coding-adventures/mosaic-flux-react public surface", () => {

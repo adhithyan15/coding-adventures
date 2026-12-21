@@ -27,6 +27,23 @@ export type Middleware<State> = (
 ) => void;
 
 /**
+ * Narrow sink for the diagnostics the middleware layer emits.
+ *
+ * Tests pass an in-memory recorder; the application boundary passes
+ * `console` (which structurally satisfies this shape).
+ */
+export interface MiddlewareLog {
+  error(...args: unknown[]): void;
+}
+
+/** The slice of `console` that `loggerMiddleware` needs. */
+export interface LoggerSink {
+  groupCollapsed(...args: unknown[]): void;
+  log(...args: unknown[]): void;
+  groupEnd(): void;
+}
+
+/**
  * Compose middleware into a single function. Each middleware runs
  * in registration order. If one throws, subsequent middleware still
  * run — the runtime catches and logs the error so a single bad
@@ -34,6 +51,7 @@ export type Middleware<State> = (
  */
 export function composeMiddleware<State>(
   middleware: ReadonlyArray<Middleware<State>>,
+  log: MiddlewareLog = console,
 ): Middleware<State> {
   if (middleware.length === 0) {
     return () => {
@@ -52,7 +70,7 @@ export function composeMiddleware<State>(
         // does not break others. We log to console (no external
         // dependency) and continue.
         // eslint-disable-next-line no-console
-        console.error("[mosaic-flux] middleware threw:", err);
+        log.error("[mosaic-flux] middleware threw:", err);
       }
     }
   };
@@ -65,22 +83,24 @@ export function composeMiddleware<State>(
  * Production code typically composes its own logger that ships to
  * a telemetry backend rather than console.
  */
-export function loggerMiddleware<State>(): Middleware<State> {
+export function loggerMiddleware<State>(
+  sink: LoggerSink = console,
+): Middleware<State> {
   return (action, prevState, nextState) => {
     const name = action.constructor.name;
     const changedKeys = shallowChangedKeys(prevState, nextState);
     // eslint-disable-next-line no-console
-    console.groupCollapsed(
+    sink.groupCollapsed(
       `[mosaic-flux] ${name} — changed: ${changedKeys.length > 0 ? changedKeys.join(", ") : "(none)"}`,
     );
     // eslint-disable-next-line no-console
-    console.log("action  :", action);
+    sink.log("action  :", action);
     // eslint-disable-next-line no-console
-    console.log("prev    :", prevState);
+    sink.log("prev    :", prevState);
     // eslint-disable-next-line no-console
-    console.log("next    :", nextState);
+    sink.log("next    :", nextState);
     // eslint-disable-next-line no-console
-    console.groupEnd();
+    sink.groupEnd();
   };
 }
 

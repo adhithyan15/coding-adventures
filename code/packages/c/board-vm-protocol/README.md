@@ -47,6 +47,11 @@ Every fallible function returns a `bvm_error_t` status code (`BVM_OK == 0` on
 success). Decoded strings/byte-slices point into the *input* buffer and are not
 NUL-terminated; read exactly the paired `*_len` field.
 
+Direct `read_slice(0)` does not advance the decoder. A `NULL` input is valid
+only for a zero-length input and yields `NULL`; nonnull inputs yield a zero-width
+borrowed pointer at the current cursor, including the valid one-past end. The
+input storage must outlive returned borrowed slices.
+
 ## Building
 
 ```sh

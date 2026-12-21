@@ -1,0 +1,7 @@
+{
+  "exit_code": 139,
+  "stage": "native JSON-schema grammar initialization",
+  "observed_error": "unknown grammar escape; no completion returned",
+  "status": "failed before rulebook installation",
+  "raw_completion_returned": false
+}

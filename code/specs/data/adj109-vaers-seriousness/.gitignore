@@ -1,0 +1,7 @@
+# Per-report files (README 2.4): narratives, row ids, labels, weights. The programs refuse to
+# write them inside the repository; this is the second layer.
+reports.jsonl
+*.ids.json
+*.npz
+round*.txt
+a0wrong*.txt

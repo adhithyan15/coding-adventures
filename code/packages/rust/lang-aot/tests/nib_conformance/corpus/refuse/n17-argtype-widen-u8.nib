@@ -1,0 +1,1 @@
+fn main() -> u8 { let x: u8 = 1; let a: u8 = widen(x); return 0; }

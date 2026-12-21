@@ -1,0 +1,13 @@
+namespace CodingAdventures.BoardVmProtocol.Tests;
+
+internal static class CrcOracle
+{
+    // Generated independently with CPython:
+    // bytes.fromhex("".join(f"{binascii.crc_hqx(bytes([i]), 0xffff):04x}" for i in range(256)))
+    // The table is network-order ushort bytes so expected values do not reuse
+    // the production CRC bit loop.
+    private const string Hex =
+        "e1f0f1d1c1b2d193a174b1558136911760f870d940ba509b207c305d003e101ff3c1e3e0d383c3a2b345a3649307832672c962e8528b42aa324d226c120f022ec592d5b3e5d0f5f185169537a554b575449a54bb64d874f9041e143f245c347dd7a3c782f7e1e7c097278706b765a74456ab468a76e966c8162f060e366d264ca934b91589769957e9b0f991c9f2d9d3283c381d087e185f68b8789948fa58dbbb05ab249b478b66fb81eba0dbc3cbe23a0d2a2c1a4f0a6e7a896aa85acb4aea8d569d77ad14bd35cdd2ddf3ed90fdb10c5e1c7f2c1c3c3d4cda5cfb6c987cb99f678f46bf25af04dfe3cfc2ffa1ef801e6f0e4e3e2d2e0c5eeb4eca7ea96e8870786059503a401b30fc20dd10be009ff170e151d132c113b1f4a1d591b6819762497268420b522a22cd32ec028f12aee341f360c303d322a3c5b3e4838793a6541a443b74586479149e04bf34dc24fdd512c533f550e571959685b7b5d4a5f5462b560a6669764806af168e26ed36ccc723d702e761f74087a79786a7e5b7c438bc289d18fe08df78386819587a485bb9b4a99599f689d7f930e911d972c9532a8d3aac0acf1aee6a097a284a4b5a6aab85bba48bc79be6eb01fb20cb43db621cde0cff3c9c2cbd5c5a4c7b7c186c399dd68df7bd94adb5dd52cd73fd10ed310eef1ece2ead3e8c4e6b5e4a6e297e088fe79fc6afa5bf84cf63df42ef21ff00";
+
+    public static byte[] SingleByte { get; } = Convert.FromHexString(Hex);
+}

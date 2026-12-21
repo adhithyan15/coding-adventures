@@ -253,6 +253,27 @@ fn every_warrant_file_in_the_repository_still_checks_and_the_v0_ones_stay_v0() {
     assert_eq!(v0_seen, V0_DOCUMENTS, "every pinned v0 document is present");
 }
 
+/// CI-S16 transition tolerance (issue #21974): remove whole-line occurrences
+/// of the panic-hook line, mirroring gen_evidence --check, so one package
+/// at a time can drop it. Remove once the prelude and every harness agree.
+fn strip_panic_hook_line(bytes: &[u8]) -> Vec<u8> {
+    let hook: &[u8] = b"std::panic::set_hook(Box::new(|_| ()));";
+    let mut out = Vec::with_capacity(bytes.len());
+    for line in bytes.split(|b| *b == b'\n') {
+        let trimmed: Vec<u8> = line
+            .iter()
+            .skip_while(|b| b.is_ascii_whitespace())
+            .copied()
+            .collect();
+        if trimmed == hook {
+            continue;
+        }
+        out.extend_from_slice(line);
+        out.push(b'\n');
+    }
+    out
+}
+
 #[test]
 fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
     let root = repo_root();
@@ -321,7 +342,7 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
             .unwrap_or_else(|e| panic!("{package}: {e}"));
             let on_disk = std::fs::read(root.join(&b.output)).unwrap();
             assert!(
-                on_disk == text.as_bytes(),
+                strip_panic_hook_line(&on_disk) == strip_panic_hook_line(text.as_bytes()),
                 "{package}: the checked-in v1 evidence drifted from the generator"
             );
             assert!(
@@ -348,7 +369,7 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
                 .unwrap_or_else(|e| panic!("{package}: {e}"));
         let on_disk = std::fs::read(root.join(&b.output)).unwrap();
         assert!(
-            on_disk == text.as_bytes(),
+            strip_panic_hook_line(&on_disk) == strip_panic_hook_line(text.as_bytes()),
             "{package}: the checked-in evidence drifted from the generator"
         );
         // `gen_evidence` now passes the bindings' host lines through (gf256's

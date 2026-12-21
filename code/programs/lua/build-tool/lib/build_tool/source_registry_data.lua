@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233beab03", data = {
+return { digest = "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1730,6 +1730,7 @@ return { digest = "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233bea
             "data/.build-tool.product.id.json",
             "data/.capability-security.product.id.json",
             "data/.cas.product.id.json",
+            "data/.cas02-object-store.product.id.json",
             "data/.chief-of-staff.product.id.json",
             "data/.cli-builder.product.id.json",
             "data/.closurec.product.id.json",
@@ -1785,6 +1786,7 @@ return { digest = "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233bea
             "data/build-tool.product",
             "data/capability-security.product",
             "data/cas.product",
+            "data/cas02-object-store.product",
             "data/chief-of-staff.product",
             "data/cli-builder.product",
             "data/closurec.product",

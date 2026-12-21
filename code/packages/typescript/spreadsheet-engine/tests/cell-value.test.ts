@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { expectMatchObject } from "./match-object.js";
 import {
   EMPTY,
   num,
@@ -40,11 +41,11 @@ describe("toNumber coercions (spec §2)", () => {
   });
   it("numeric text parses; non-numeric text is #VALUE!", () => {
     expect(toNumber(text("  12 "))).toBe(12);
-    expect(toNumber(text("12abc"))).toMatchObject({ code: "#VALUE!" });
-    expect(toNumber(text(""))).toMatchObject({ code: "#VALUE!" });
+    expectMatchObject(toNumber(text("12abc")), { code: "#VALUE!" });
+    expectMatchObject(toNumber(text("")), { code: "#VALUE!" });
   });
   it("error propagates unchanged", () => {
-    expect(toNumber(err("#REF!"))).toMatchObject({ code: "#REF!" });
+    expectMatchObject(toNumber(err("#REF!")), { code: "#REF!" });
   });
 });
 
@@ -69,10 +70,10 @@ describe("toBoolean coercions", () => {
   it("text TRUE/FALSE parse; other text is #VALUE!", () => {
     expect(toBoolean(text("true"))).toBe(true);
     expect(toBoolean(text("FALSE"))).toBe(false);
-    expect(toBoolean(text("nope"))).toMatchObject({ code: "#VALUE!" });
+    expectMatchObject(toBoolean(text("nope")), { code: "#VALUE!" });
   });
   it("error propagates", () => {
-    expect(toBoolean(err("#NA"))).toMatchObject({ code: "#NA" });
+    expectMatchObject(toBoolean(err("#NA")), { code: "#NA" });
   });
 });
 

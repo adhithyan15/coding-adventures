@@ -1,0 +1,1 @@
+static a: u8 = 0; static b: u8 = 0; static c: u8 = 0; static d: u4 = 0; fn main() -> u8 { a = widen(lo(widen(hi(0xAB)))); b = widen(hi(0xAB)) + widen(lo(0xAB)); c = widen(digit(9)) + 1; d = lo(widen(hi(0xF0))); return a + b + c; }

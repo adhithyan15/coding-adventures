@@ -16,6 +16,7 @@ require (
 
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/skip-list v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-read-at v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-compaction-pointers v0.0.0 // indirect
@@ -127,3 +128,5 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveld
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-catalog => ../storage-leveldb-table-catalog
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery => ../storage-leveldb-wal-catalog-recovery
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing => ../storage-bounded-directory-listing

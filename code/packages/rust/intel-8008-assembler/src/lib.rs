@@ -93,6 +93,10 @@ impl std::error::Error for AssemblerError {}
 /// Maximum 14-bit address on the Intel 8008 (16 KB address space).
 const MAX_ADDRESS: usize = 0x3FFF;
 
+/// The only `OUT` ports whose byte (`p << 1`) the oracles decode as `OUT p`
+/// (ING07 F4 / #21760, Q1): 17 -> 0x22 and 21 -> 0x2A.
+const OUT_ENCODABLE_PORTS: [usize; 2] = [17, 21];
+
 /// Register encoding: B=0, C=1, D=2, E=3, H=4, L=5, M=6 (mem at H:L), A=7
 const REG_B: u8 = 0;
 const REG_C: u8 = 1;
@@ -417,7 +421,8 @@ fn expect_operands(mnemonic: &str, operands: &[String], count: usize) -> Result<
 /// - bits[1:0] = `11`
 ///
 /// ```text
-/// RFC = 00_000_0_11 = 0x03   (carry false — unconditional return in practice)
+/// RFC = 00_000_0_11 = 0x03   (return if carry CLEAR)
+/// RET = 00_111_111 = 0x3F   (unconditional return; ING07 F7)
 /// RTC = 00_000_1_11 = 0x07
 /// RFZ = 00_001_0_11 = 0x0B
 /// RTZ = 00_001_1_11 = 0x0F
@@ -434,7 +439,10 @@ fn fixed_opcode(mnemonic: &str) -> Option<u8> {
         "RAL" => Some(0x12),
         "RAR" => Some(0x1A),
         // Conditional returns
-        "RFC" | "RET" => Some(0x03), // RFC = unconditional return (carry always 0 after ALU)
+        // RFC is "return if carry CLEAR" (0x03).  `RET` is NOT an alias of it: the
+        // oracles' unconditional return is 0x3F (ING07 F7 / #21761).
+        "RFC" => Some(0x03),
+        "RET" => Some(0x3F),
         "RFZ" => Some(0x0B),
         "RFS" => Some(0x13),
         "RFP" => Some(0x1B),
@@ -660,16 +668,26 @@ fn encode_instruction(
         return Ok(vec![0x41 | ((p as u8) << 3)]);
     }
 
-    // OUT p  (opcode = p << 1)
+    // OUT p  (opcode = p << 1, ports 17 and 21 only)
     //
-    // Write accumulator to output port p (p = 0–23).
-    // Only ports 17 and 21 are reliably simulator-compatible (produce opcodes
-    // that decode unambiguously as OUT).  Other ports conflict with other
-    // instructions but are still assembled as specified.
+    // Write the accumulator to output port p.  The byte is `p << 1`, but the
+    // 8008 shares the `00 DDD 010` slot between the rotates and OUT, and the
+    // oracles (`intel8008-simulator`, `intel8008-gatelevel`) decode OUT only
+    // for DDD >= 4.  Of the ports this assembler used to accept (0..=23), only
+    // 17 (0x22) and 21 (0x2A) land on an OUT opcode; every other `p << 1` is a
+    // *different instruction* (OUT 0 is INR B, OUT 1 is RLC, OUT 3 is MVI B).
+    // ING07 F4 / #21760 / Q1: refuse those ports with a typed error rather than
+    // silently emitting another instruction.  (Ports 25 and 29 also decode as
+    // OUT in the oracles but write no latch, so they are not offered either.)
     if mnemonic == "OUT" {
         expect_operands(mnemonic, operands, 1)?;
         let p = resolve_operand(&operands[0], symbols, pc)?;
-        check_range("OUT port", p, 0, 23)?;
+        if !OUT_ENCODABLE_PORTS.contains(&p) {
+            return Err(AssemblerError(format!(
+                "OUT port {p} is not encodable: only ports {OUT_ENCODABLE_PORTS:?} \
+                 assemble to an OUT opcode (other ports collide with other instructions)"
+            )));
+        }
         return Ok(vec![(p as u8) << 1]);
     }
 
@@ -966,13 +984,18 @@ mod tests {
     }
 
     #[test]
-    fn encode_rfc_and_ret_same_opcode() {
+    fn encode_ret_is_unconditional_0x3f_and_not_rfc() {
+        // ING07 F7 / #21761: RET is the oracles' unconditional return (0x3F);
+        // RFC stays "return if carry clear" (0x03).
         let syms = HashMap::new();
         assert_eq!(
-            encode_instruction("RFC", &[], &syms, 0).unwrap(),
-            encode_instruction("RET", &[], &syms, 0).unwrap()
+            encode_instruction("RET", &[], &syms, 0).unwrap(),
+            vec![0x3F]
         );
-        assert_eq!(encode_instruction("RFC", &[], &syms, 0).unwrap(), vec![0x03]);
+        assert_eq!(
+            encode_instruction("RFC", &[], &syms, 0).unwrap(),
+            vec![0x03]
+        );
     }
 
     #[test]
@@ -1045,6 +1068,21 @@ mod tests {
         // OUT 17 → 17<<1 = 0x22
         let b = encode_instruction("OUT", &["17".to_string()], &HashMap::new(), 0).unwrap();
         assert_eq!(b, vec![0x22]);
+    }
+
+    #[test]
+    fn encode_out_port_21() {
+        let b = encode_instruction("OUT", &["21".to_string()], &HashMap::new(), 0).unwrap();
+        assert_eq!(b, vec![0x2A]);
+    }
+
+    #[test]
+    fn out_refuses_every_other_port_with_a_typed_error() {
+        // ING07 F4 / #21760: p << 1 is another instruction for these ports.
+        for p in (0..=40usize).filter(|p| *p != 17 && *p != 21) {
+            let e = encode_instruction("OUT", &[p.to_string()], &HashMap::new(), 0).unwrap_err();
+            assert!(e.to_string().contains("not encodable"), "OUT {p}: {e}");
+        }
     }
 
     #[test]

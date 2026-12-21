@@ -1,0 +1,1 @@
+fn g(x: u8) -> u4 { return lo(x); } fn f(x: u8) -> u4 { return hi(widen(g(x)) + x); } fn main() -> u8 { return widen(f(0x21)); }
