@@ -388,9 +388,12 @@ are recorded in a baseline that only shrinks:
    counted, whatever the host running the test. For each package
    directory, it counts the references to `fmt`: every selector such as
    `fmt.Errorf` or `fmt.Stringer`, under whatever name the file imported
-   `fmt`, and not a local variable that shadows that name. A blank import
-   counts as one. A dot import is refused outright, because its uses
-   cannot be counted.
+   `fmt`. A local that shadows that name is counted too: resolving shadows
+   needs Go's scope rules, and a mistake there would undercount, while
+   counting every selector can only overcount. A blank import counts as
+   one. A dot import is refused outright, because its uses cannot be
+   counted, and so is any `//go:linkname`, which can bind a local name to
+   an `fmt` function without importing `fmt`.
 2. It compares those counts with a checked-in baseline that lists each
    directory and its count.
 3. It fails if a directory missing from the baseline uses `fmt`, or if a
@@ -421,7 +424,10 @@ This gate is an interim one, and it has holes:
   moving a use from one file to another in the same directory passes.
 - It counts direct references only. A file that already uses `fmt` can
   export a wrapper, such as `func Sprintf(...)`, that `fmt`-free files
-  then call. Those calls are not counted.
+  then call. Those calls are not counted. In the same way, a function
+  value, method value or type alias of an `fmt` name (`var p =
+  fmt.Sprintf`, `type S = fmt.Stringer`) counts once, however often it is
+  then used.
 
 Only the call graph of the `ca-capability-analyzer` baseline (§3.4)
 closes these, and it replaces this gate once that analyzer runs in
