@@ -222,6 +222,16 @@ func TestDirectPassesRunTheInjectedProgram(t *testing.T) {
 		t.Errorf("marker pass through the wrapper = %v", got)
 	}
 	ran("the marker pass")
+	// Through GetChangedFilesWithStatus, which must hand Source.Git to the
+	// pass (the port's answer is simulated, so only the pass runs git).
+	set, err := sc.NewChangeSet([]sc.Change{{Path: envFront, Kind: sc.Modified}}, sc.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, statuses, err := GetChangedFilesWithStatus(context.Background(), Source{Provider: &simulated.Provider{Answer: set}, Git: git}, repo, "base"); err != nil || statuses[envFront] != StatusOrdinary {
+		t.Errorf("GetChangedFilesWithStatus through the wrapper = %v, %v", statuses, err)
+	}
+	ran("GetChangedFilesWithStatus's marker pass")
 	if !AnalyzeCIWorkflowChanges(git, repo, "base").RequiresFullRebuild {
 		t.Error("ci.yml patch through the wrapper missed the shared edit")
 	}
