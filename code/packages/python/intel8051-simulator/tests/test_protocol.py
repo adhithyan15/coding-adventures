@@ -7,7 +7,7 @@ specified.
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 from simulator_protocol import ExecutionResult, Simulator, StepTrace
 
 from intel8051_simulator import I8051Simulator, I8051State
@@ -138,7 +138,7 @@ class TestLoad:
 
     def test_load_raises_on_overflow(self):
         sim = I8051Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.load(bytes(65537))
 
     def test_load_resets_before_loading(self):
@@ -208,7 +208,7 @@ class TestGetState:
         import dataclasses
         sim = I8051Simulator()
         state = sim.get_state()
-        with pytest.raises((dataclasses.FrozenInstanceError, TypeError)):
+        with raises((dataclasses.FrozenInstanceError, TypeError)):
             state.pc = 0xFF   # type: ignore[misc]
 
     def test_get_state_snapshot_not_mutated_by_step(self):

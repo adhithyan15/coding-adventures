@@ -198,14 +198,11 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/indian-percussion",
                   "code/packages/python/indian-plucked-drone",
                   "code/packages/python/indian-wind-bowed-reed",
-                  "code/packages/python/intel4004-simulator",
-                  "code/packages/python/intel8008-gatelevel",
                   "code/packages/python/jit-compiler",
                   "code/packages/python/synth-fm-wavetable",
                   "code/packages/python/synth-physical-granular",
                   "code/packages/python/synth-subtractive",
-                  "code/packages/python/test-bootstrap",
-                  "code/packages/python/tree-set-native"
+                  "code/packages/python/test-bootstrap"
                 ],
                 "descendant_roots": [],
                 "excluded_roots": []
