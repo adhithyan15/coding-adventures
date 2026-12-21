@@ -1,4 +1,4 @@
-//! # `lrat-check` — a second, independent checker for SAT proofs
+//! # `lrat-check` — a second, separately written checker for SAT proofs
 //!
 //! **VER11 part 3** (section 8 of `code/specs/VER11-drat-proofs.md`). When a
 //! hardware-proof row says "this miter is UNSAT", the evidence is a

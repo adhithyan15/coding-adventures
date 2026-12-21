@@ -247,9 +247,16 @@ fn many_clauses_and_many_variables_in_the_formula() {
 }
 
 #[test]
-fn comments_and_blank_lines_are_ignored_everywhere() {
-    let proof = "\n\n  c hello\n5 1 0\nc mid-step comment\n1 2 0\n\n6 0 5 3 4 0\n  \n";
+fn comments_and_blank_lines_are_ignored_between_steps_and_refused_inside_one() {
+    // Blank lines are ignored anywhere (even inside a step); a comment line
+    // only between steps. Inside a step it is a syntax error, as in the
+    // formula reader.
+    let proof = "\n\n  c hello\n5 1 0\n\n1 2 0\n\nc between\n6 0 5 3 4 0\n  \nc end\n";
     assert!(check(F, proof).is_ok());
+    assert!(matches!(
+        check(F, "5 1 0\nc mid-step comment\n1 2 0\n6 0 5 3 4 0\n").unwrap_err(),
+        Rejection::Syntax { line: 2, .. }
+    ));
     // but `c` inside a line is a bad token
     assert!(matches!(
         check(F, "5 1 0 c 1 2 0\n").unwrap_err(),

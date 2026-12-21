@@ -1,10 +1,13 @@
 //! # Reading the two inputs: a DIMACS formula and an LRAT proof
 //!
-//! This reader is written for `lrat-check` alone, as a **single pass over the
-//! bytes** with its own tokenizer and its own grammar. It was written without
-//! reference to the `drat-check` reader, and it is deliberately *stricter*
-//! than it in places (below). The two readers being written independently is
-//! what lets a differential test mean something (VER11 section 8.3).
+//! The **formula** reader is written for `lrat-check` alone, as a single pass
+//! over the bytes with its own tokenizer and grammar: a different design from
+//! `drat-check`'s, and deliberately *stricter* than it in places (below). The
+//! **LRAT proof** reader keeps a line-oriented filter (blank and `c` lines
+//! dropped, then white-space tokens), the same shape as `drat-check`'s proof
+//! reader, so only the formula reader is a different design. Two readers of
+//! different design are what let a differential test of the formula text mean
+//! something (VER11 section 8.3).
 //!
 //! **Remaining limit.** Independent readers do not make the *text* independent:
 //! in `hw-proof` both checkers are handed the same formula text, produced by
@@ -110,8 +113,9 @@ fn is_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\r' | b'\n')
 }
 
-/// The content lines of `text` (the proof): `(1-based line number, trimmed
-/// bytes)`, skipping blank lines and `c` comment lines.
+/// The non-blank lines of `text` (the proof): `(1-based line number, trimmed
+/// bytes)`. `c` comment lines are kept here; `parse_proof` skips one between
+/// steps and rejects one inside a step (as the formula reader does).
 fn content_lines(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
     text.split(|&b| b == b'\n')
         .enumerate()
@@ -120,7 +124,7 @@ fn content_lines(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
             let end = l.iter().rposition(|&b| !is_ws(b)).map_or(start, |e| e + 1);
             (i + 1, &l[start..end])
         })
-        .filter(|(_, l)| !l.is_empty() && l[0] != b'c')
+        .filter(|(_, l)| !l.is_empty())
 }
 
 fn tokens(line: &[u8]) -> impl Iterator<Item = &[u8]> {
@@ -349,14 +353,26 @@ pub(crate) fn parse_proof(text: &[u8], limits: &Limits) -> Result<Vec<Step>, Rej
     let mut state = State::Id;
     let (mut id, mut lits, mut hints, mut ids) = (0u64, Vec::new(), Vec::new(), Vec::new());
     let mut adds = 0usize;
-    // Entries of deletion lines (the `d` lines themselves and the ids on
-    // them). A valid proof deletes each clause once, so it can need at most
-    // formula + added clauses entries plus one per line: 2 * max_clauses is
-    // more than any honest proof needs, and bounds hostile `d 0` spam.
+    // Entries of deletion lines: every id on a `d` line, plus one `0`
+    // terminator per `d` line. A valid proof deletes each clause once, so the
+    // ids alone number at most formula + added clauses; with one deletion per
+    // line each costs two entries (id and terminator), so a proof of that
+    // shape gets only `max_clauses` deletions. That is the real bound: it
+    // is what the cap allows, it stops hostile `d 0` spam, and the in-repo
+    // producer batches its deletions.
     let mut deletion_entries = 0usize;
     let max_deletion_entries = limits.max_clauses.saturating_mul(2);
     let mut last = 1;
     for (line, content) in content_lines(text) {
+        if content[0] == b'c' {
+            // A comment is only allowed between steps. Inside one it could
+            // hide the middle of a clause from one reader and not another.
+            // (`cdcl-sat`'s LRAT writer never emits a comment at all.)
+            if state != State::Id {
+                return syntax(line, "comment inside a proof step".to_string());
+            }
+            continue;
+        }
         last = line;
         for token in tokens(content) {
             if state == State::Head && token == b"d" {
@@ -623,6 +639,26 @@ mod tests {
             parse_proof(b"5 d 1 0\n5 d 0\n", &two),
             Err(Rejection::Syntax { line: 2, .. })
         ));
+        // a comment between steps is skipped; inside a step it is refused,
+        // wherever in the step it falls (after id, literals, hints, `d` ids)
+        assert!(parse_proof(b"c hi\n5 1 0 1 0\nc mid\n6 d 5 0\nc end\n", &lim()).is_ok());
+        for (text, at) in [
+            (&b"5\nc x\n1 0 1 0\n"[..], 2),
+            (b"5 1\nc x\n0 1 0\n", 2),
+            (b"5 1 0\nc x\n1 0\n", 2),
+            (b"5 d 1\nc x\n0\n", 2),
+        ] {
+            assert_eq!(
+                syn(text),
+                "comment inside a proof step",
+                "{}",
+                String::from_utf8_lossy(text)
+            );
+            assert!(matches!(
+                parse_proof(text, &lim()),
+                Err(Rejection::Syntax { line, .. }) if line == at
+            ));
+        }
         assert_eq!(
             parse_proof(b"5 1 0 -1 0\n", &lim()),
             Err(Rejection::RatHint { line: 1 })
