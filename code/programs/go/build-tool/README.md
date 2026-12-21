@@ -965,7 +965,8 @@ The test fails if a count rises above its entry or a directory with no
 entry uses `fmt`. It also fails if a count falls below its entry, so a
 change that removes uses lowers the baseline in the same commit, and a
 directory that reaches zero leaves the map. It refuses dot imports of `fmt`,
-any `//go:linkname` and any symlink in the tree, and fails if it sees fewer
+any `//go:linkname`, and any symlink, junction or other entry in the tree
+that is neither a regular file nor a directory. It fails if it sees fewer
 than 45 files or misses a landmark file. It sees direct uses only: a wrapper
 exported by a file that already uses `fmt` is not counted, a function value
 or type alias of an `fmt` name counts once, and `fmt` still reaches the
