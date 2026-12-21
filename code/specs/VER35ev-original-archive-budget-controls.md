@@ -211,8 +211,8 @@ remains the exact prefix, including full original and earlier reviewed
 normative prefixes. Earlier PR/integration/availability statements above are
 historical observations, not current pending-state or identity claims.
 
-Preserve all seven original non-spec/non-policy inputs and all twelve reviewed
-non-policy entries exactly. Preserve the four production/policy prerequisites
+Preserve all seven original non-spec/non-policy inputs and all eleven reviewed
+non-spec/non-policy entries exactly. Preserve the four production/policy prerequisites
 and every package/program/CI and other current-main path outside the known
 budget delta. The WHOLE current-main policy differs only by the single archive
 PY2 numeric count seven to three; retain every other byte, cap, upstream
