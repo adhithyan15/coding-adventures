@@ -54,7 +54,10 @@ func ChangesOrEverything(ctx, p ChangeProvider, q Query, l Limits, rec Recorder)
 
 - `Query{From, To}` asks: which paths differ on `To` compared with the
   point it shares with `From`? For a store with ancestry, that point is the
-  common ancestor. For a store without ancestry, it is `From` itself.
+  common ancestor. For a store without ancestry, it is `From` itself. So it
+  is when the two revisions' histories share no point at all (an orphan
+  base, an unrelated import): the answer compares `To` with `From` directly
+  (issue #21781).
 - **Paths are validated** before anyone sees them. Each must be:
   - non-empty;
   - at most `MaxPathBytes`;
@@ -169,16 +172,18 @@ run the same histories through every adapter and require identical
 ### 6.1 How the git adapter runs git (KILN18 R6-3)
 
 - **The library starts no process.** It builds each `Command` and hands it
-  to a `Runner` that the composer injects. There are two, run in order: the
-  shallow check, then the diff (each `Command` names its `Step`). The
-  Runner must:
+  to a `Runner` that the composer injects. Each `Command` names its `Step`.
+  Two always run, in order: the shallow check, then the diff. Two more run
+  only after the diff exits non-zero: the shared-point check, and, if the
+  histories share nothing, the direct diff (below). The Runner must:
   - run that absolute program;
   - in that directory;
   - with exactly that environment, inheriting nothing;
   - and fail rather than return more than `MaxStdoutBytes`.
 
-  For the diff, `MaxStdoutBytes` is `MaxInput + 1`; for the shallow check
-  it is one byte more than `false\n`. The adapter refuses output that fills
+  For both diffs, `MaxStdoutBytes` is `MaxInput + 1`; for the shallow
+  check it is one byte more than `false\n`, and for the shared-point check
+  one byte more than a SHA-256 object id and a newline. The adapter refuses output that fills
   it, so a Runner that silently truncates instead of failing cannot yield a
   precise but incomplete answer.
 - **The environment** contains only:
@@ -243,6 +248,20 @@ run the same histories through every adapter and require identical
   - A caller that wants a diff from a CI checkout must fetch full history
     (for example `fetch-depth: 0`), or accept the fallback to building
     everything.
+- **Unrelated histories.** Git refuses `FROM...TO` when the two revisions
+  have no merge base. Only then, the adapter asks
+  `merge-base --end-of-options FROM TO`, with the same global options and
+  environment.
+  - Exit 1 with no output is git's "no merge base". Only that answer leads
+    to the direct diff: the same diff options, with
+    `--end-of-options FROM TO --` in place of the range. It answers §3's
+    "compare with `From` itself".
+  - Any other answer (a merge base exists, exit 128 for an unknown revision
+    or a missing object, any output, a run failure) keeps the diff's own
+    failure, and the port falls back.
+  - The shallow check has already run, so a cut history is refused before
+    this step. The direct diff reads only the two commits' trees, which
+    `core.commitGraph=false` makes git read from the commit objects.
 - **What these settings cover.** With the shallow check, they cover what
   repository configuration and info files can do. A `.git` rewritten outright can still make an
   answer say less: refs, packed-refs, loose objects, pack `.idx` files,
@@ -286,9 +305,6 @@ run the same histories through every adapter and require identical
 - The flags close the configuration hooks git runs during `diff`. They do
   not make `git` itself trustworthy. Pinning the binary by digest belongs
   to KILN18's `Tools` port.
-- The adapter does not yet decide the three-dot versus two-dot fallback
-  that the Go build tool uses for shallow clones. That stays in the build
-  tool until issue #21781 moves it.
 - The integration test's trap is a POSIX shell script, so it skips on
   Windows. The arguments and environment are identical on every platform
   and are checked by unit tests everywhere.
@@ -310,3 +326,18 @@ revisions opaque, reduces the kinds to three, makes `ChangeSet` canonical and
 opaque, and replaces the git-format list with `kiln.change-list/1`. It also
 moves the git adapter into its own module and removes all formatting and
 inline text from the libraries (§5).
+
+## 9. Changes for the build tool (issue #21781)
+
+Moving the Go build tool's change detection onto the port settled the one
+question §7 left open: what to answer when the build tool's old two-dot
+fallback would have run.
+
+- The build tool retried any failed `BASE...HEAD` as `BASE HEAD`. Its
+  purpose was a shallow clone that lacks the merge base. The adapter
+  already refuses a shallow repository (§6.1), so that case now falls back
+  to "everything changed", which is the safe answer.
+- What remained was a base with no shared history. §3 now defines the
+  answer for it (compare with `From`), and §6.1 says how the git adapter
+  confirms that the histories really are unrelated before it gives it. Any
+  other failure is no longer retried.
