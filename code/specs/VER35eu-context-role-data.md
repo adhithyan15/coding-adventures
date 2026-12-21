@@ -167,3 +167,20 @@ agreement. All original unknowns and fixed inert-profile bounds remain in force.
 This addendum changes documentation only; meaningful original focused tests,
 scoped policy, source preservation, docs/whitespace and fresh exact-head review
 precede any main push. No candidate/native/private artifact/key/registry action.
+
+## Current-main warehouse preparation
+
+This local preparation normal-merges fetched main ef785f4e2cbfccc7363b23d031c4a4d927e4dfe4
+into reviewed shelf 3f448e3a9f4651ebe578a1789369019942a3d87b; the complete shelf contract and
+previous integration appendix remain the prefix of this file. All eight
+non-spec own inputs/modes, four canonical JSON/CAS02 prerequisites and every
+other current-main path remain exact. Managed-SDK design #22116 is still a
+reviewed open PR, not an available SDK or a qualified native provider. The
+consumer-context design #21286 also remains warehouse-only. This change admits
+bounded inert original role DATA, not real SDK-sized inventories, semantic
+analysis, authenticated issuer origin or execution permission. Repeat the
+twelve pure focused controls and scoped policy/docs checks; earlier meaningful
+100% scoped coverage applies by exact runtime/test/prerequisite identity.
+Wait for actual dependency delivery and a main slot, then refresh, integrate
+and obtain independent exact-head review before push. No native/source SDK,
+container/candidate, private actual artifacts, keys/accounts or publishing.
