@@ -337,6 +337,7 @@ spends a single `ResolveBudget`:
 | `max_depth`      | 64      | 20 (TaskApp, the deepest real app)  |
 | `max_nodes`      | 100,000 | 435 (TaskApp, the largest)          |
 | `max_components` | 1,024   | under 30 distinct components        |
+| `max_bytes`      | 8 MiB   | 22 KB (EngramApp, the largest)      |
 
 - **Depth** is the depth of the composed output tree (root = 1). A mounted
   component's root takes its call site's depth. Every walk checks depth
@@ -378,6 +379,35 @@ spends a single `ResolveBudget`:
   Once a component has loaded, its mounts are counted at once rather than
   when the walk reaches them, so interface loads stay within twice
   `max_components`.
+- **Bytes** (`max_bytes`, #22352) counts the text substitution writes.
+  A node's text is its tag, its part name, and every prop's name and
+  value; a number counts as 8 bytes. Each mount writes a copy of the
+  callee's layout and then grows it by binding: a `slot:` reader takes the
+  bound value, and an expression takes the bound value's text at every
+  occurrence. Without this limit, a chain of seven components, each
+  reading its slot ten times in one expression, built 152 MB (2.9 GB of
+  memory) in a tree of seven nodes. The tree budget never saw it.
+  - A mount is charged the callee's size before the copy is made, then the
+    size of the copy once the caller's part name and any hygiene renames
+    are applied, then each binding's growth before the grown value is
+    built. Nothing past the limit is allocated.
+  - The consumer's own layout is not charged, only what mounts write. The
+    charge is what a mount writes, not what survives: branches that
+    constant folding later drops are charged too, and a component mounted
+    twice is charged twice.
+  - This bounds the copying half of #22353 (each mount paying for its
+    whole callee); the per-mount export lookups are fixed separately.
+- **Expression nesting.** Substitution wraps an expression bound into
+  another as `( … )`, and each link may add prefix `!` operators, so a
+  chain of links nests deeper at every link while staying small. Backends
+  re-parse expressions recursively: the XAML lowering overflows a 1 MB
+  stack between 800 and 1,600 levels. An expression's nesting is its open
+  brackets plus the prefix operators still waiting for their operand,
+  outside string literals; `slot:` in `slot: x` is part of the operand.
+  An expression that substitution makes deeper may nest at most
+  `max(max_depth, its authored nesting)` levels; past that it is refused
+  as a depth failure. An expression a file writes itself is never refused
+  for its own nesting, which the parser bounds.
 - **What a package's files may cost.** Each manifest is read and parsed
   once per resolver, not once per mount. A manifest over 256 KiB, a source
   over 1 MiB, or anything that is not a regular file (a FIFO would block
