@@ -1,8 +1,8 @@
 # The testdata tools no longer use fmt
 
 The two Go programs under `testdata` no longer use `fmt` (KILN18 §3.5.1,
-issue #21842), and their entries leave `fmtBaseline`. The baseline drops from
-1,495 references in 17 directories to 1,489 in 15.
+issue #21842), and their entries leave `fmtBaseline`. After #22316 (policyfix)
+the baseline drops from 1,494 references in 16 directories to 1,488 in 14.
 
 - `testdata/declared-package-tool` (2 references): `fmt.Errorf("stage %s: %w")`
   becomes a `stageError` type whose text is the same and whose `Unwrap`
