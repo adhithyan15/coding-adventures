@@ -7,20 +7,24 @@
    has no ambient filesystem, namespace, engine, MANIFEST, or publication
    dependency. The caller serializes the store.
 
-2. **Input and precedence.** Original IDs are copied before any callback,
-   must be nonzero and unique, and remain in caller order. Each pass consumes
-   adjacent groups in that order. The batch merge preserves every internal key
-   and tombstone; exact ties keep the earliest original source through every
-   pass. Original run records, including empty physical runs, are never removed or
-   treated as executor-owned cleanup targets. The batch may open and close a
-   borrowed reader handle for each original run.
+2. **Input and precedence.** Original IDs must be nonzero, unique, and at or
+   below the Store's pre-operation issued-attempt high-water mark. Read-only
+   Store snapshots may precede copying the IDs; they are copied before any
+   backend callback. This prevents a later `Store.Begin` output from aliasing a
+   caller-supplied future ID. Each pass consumes adjacent groups in caller
+   order. The batch merge preserves every internal key and tombstone; exact
+   ties keep the earliest original source through every pass. Original run
+   records, including empty physical runs, are never removed or treated as
+   executor-owned cleanup targets. The batch may open and close a borrowed
+   reader handle for each original run.
 
 3. **Schedule admission.** Validate fan-in and all aggregate limits before
-   opening sources or creating output. Compute the exact total batch count with
-   checked arithmetic and refuse if it exceeds `MaxBatches`, before allocating
-   a proportional batch plan or calling the store. The executor uses the
-   allocation-free schedule directly. Empty input has no output. A singleton is returned as the same borrowed ID without a scan or new
-   run. The result marks it unverified by this executor; it is not a sealed
+   opening sources or creating output. Compute the exact total batch count,
+   which is strictly below twice the input count, and refuse if it exceeds `MaxBatches`, before copying the input IDs or
+   making any backend call. The batch count is also admitted against the
+   Store's remaining attempt quota. The executor uses the allocation-free
+   schedule directly. Empty input has no output. A singleton is returned as
+   the same borrowed ID without a scan or new run. The result marks it unverified by this executor; it is not a sealed
    publication result. For two or more runs, all schedule passes run in order.
 
 4. **Batch composition.** Execute each schedule group through
@@ -29,11 +33,14 @@
    does not accumulate entry slices. It aggregates each successful batch's
    emitted entries and verified encoded run bytes with checked arithmetic,
    enforcing `MaxEntries` and `MaxOutputBytes`. It counts each issued output
-   attempt against `MaxTemporaryRuns`; the RunStore independently enforces its
-   own attempt, live-run, handle, per-run, and retained-byte limits.
+   attempt against `MaxTemporaryRuns`. Before each batch, admit both
+   `MaxLiveTemporaryRuns` and `MaxLiveTemporaryBytes`, reserving the Store's
+   full maximum run size. The RunStore independently enforces its own attempt,
+   live-run, handle, per-run, and retained-byte limits.
 
-5. **Temporary custody.** Only IDs returned by a sealed batch output become
-   executor-owned temporary runs. Once a later batch has sealed successfully,
+5. **Temporary custody.** A `CreateCreated` output attempt becomes an owned
+   exact cleanup identity; only a sealed output can feed a later pass. Once a
+   later batch has sealed successfully,
    its consumed executor-owned inputs are removed by exact ID. Removal is
    never attempted for original caller IDs. On failure, clean up each known-created executor-owned output once by exact
    ID. If the batch already attempted cleanup, do not repeat it; retain its
@@ -57,8 +64,7 @@
    singleton no-op result is explicitly unverified. RunStore.Open currently
    discards close errors after some admission failures; this slice does not
    claim evidence that the lower API cannot return. The gap is tracked in
-   issue #22099. Tests compare multi-pass
-   output against an independent stable ordering model and inject failures at
+   issue #22099. Tests compare multi-pass output against an independent stable ordering model and inject failures at
    source open/read/EOF/close, create/write/finish, and exact cleanup. The
    contract proves only the supplied in-memory and adapter histories; it does
    not qualify temporary namespace recovery, engine caps, publication, or
