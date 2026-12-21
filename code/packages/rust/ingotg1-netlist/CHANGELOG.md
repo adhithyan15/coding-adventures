@@ -49,6 +49,7 @@
   start-up exception (4.6, with how proofs exclude it), the measured glue size, open questions
   O11 and O12.
 - `ingotg1-isa` is now a runtime dependency (the decoder is generated from its table).
+- G1-07 (documentation only, no code change): README "After synthesis" table (Yosys cells, transistors and gate-equivalents of `build_top(4, 8)` and `(2, 8)`, from `code/programs/rust/ingotg1-verilog-votes`), the `BUF` split corrected to 24 `lane_id` + 24 `x` + 12 pin + 4 lane, and the O12 answer (the `BUF`s do not survive synthesis).
 
 - Slice **G1-04**, the lane datapath: `ig1_lane_alu` (width-parametric, one shared adder with
   `sub = op[1]`, ten `MUX2` per result bit; 167 cells at `W = 8`, 84 at `W = 4`) and `ig1_lane`

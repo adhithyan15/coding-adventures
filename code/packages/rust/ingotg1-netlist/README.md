@@ -373,10 +373,34 @@ spec's section 6 and 4.6 figures are estimates (about 1,990 cells with the brick
 `CONST_1` 3, `DFF_R` 229. The flip-flop figures equal the state inventory of spec 3.5 (229) and
 section 1.3 (139) exactly. The 64 `BUF` cells are gather and port buffers the netlist builder
 adds where a bus crosses a module boundary from several nets: 24 for the `lane_id` ports of
-lanes 1 to 3 (lane 0's is all zeros, one net), 24 for the `x` buses inside `ig1_lead`, and 16
-port and pin buffers; a synthesis tool removes them. They are 3.5% of the cells. The glue's
-three carry-out `AND2` cells that nothing reads were dropped (`ig1_lead` has its own
-`increment`, a half-adder chain whose top stage is a bare `XOR2`).
+lanes 1 to 3 (lane 0's is all zeros, one net), 24 for the `x` buses inside `ig1_lead`, 12 pin
+buffers on `uio_out` / `uio_oe` in the top and the one `BUF` inside each of the 4 lanes (the
+earlier "16 port and pin buffers" is these 12 + 4; G1-07 counts them by instance name). They
+are 3.5% of the cells. The glue's three carry-out `AND2` cells that nothing reads were
+dropped (`ig1_lead` has its own `increment`, a half-adder chain whose top stage is a bare
+`XOR2`).
+
+### After synthesis (G1-07)
+
+Measured by `code/programs/rust/ingotg1-verilog-votes` on the Verilog `hnl-verilog` writes for
+these two shapes (Yosys 0.33; receipts committed there and byte-checked in CI). External votes,
+no evidence rung.
+
+| `(lanes, W)` | HNL cells | flops | Yosys generic cells | Yosys cmos cells | cmos transistors (comb.) | gate-equivalents | cell area at 3.75 um2 / GE |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| (4, 8), G1 | 1,846 | 229 | 1,558 | 1,836 | 9,838 | **3,986** | 14,948 um2 |
+| (2, 8), G1-2L | 1,076 | 139 | 945 | 1,096 | 5,588 | **2,324** | 8,714 um2 |
+
+* The gate-equivalent is a transistor model (`T/4 + 20/3` per flop), not a library mapping;
+  no sky130 liberty file was used. The spec's section 6 estimate (about 4,300 and 2,500 GE) was
+  about 7% high.
+* All 64 (30) `BUF`s are wire aliases in Yosys and never a cell: the `lane_id` and `x`
+  buffers do not survive (spec open question O12), and no cell pin is tied to a constant.
+* **Eight cells nothing reads** (six `AND4` decoder product terms and the two top carry-outs of
+  the brick's `h` and `v` counters) are in the 1,846 and 1,076; they are the 16 `UNUSEDSIGNAL`
+  warnings of Verilator `-Wall`, next to `ena` and seven `uio_in` bits. Yosys deletes them.
+* The flip-flops are 229 / 139 in Yosys as in HNL; in the generic flow 156 of the 229 become
+  enable flops (the `MUX2` of a register is absorbed).
 
 ### Decisions (where the spec left a choice)
 
@@ -398,7 +422,7 @@ three carry-out `AND2` cells that nothing reads were dropped (`ig1_lead` has its
   `h'[3]`.** Spec 1.3 gives the geometry (80 x 240); this is its arithmetic.
 * **`lane_id` stays `W` bits wide (decision Q2).** It is a constant per lane; the builder
   gathers its mixed constant bits with `BUF` cells (24 of the 64; the 24 `x` buffers sit in
-  `ig1_lead`). After Yosys they fold away; revisit only if G1-07 shows them surviving.
+  `ig1_lead`). G1-07 measured it: after Yosys they are wire aliases, 0 `BUF` cells (O12 closed, see "After synthesis" above).
 * **`hs`/`vs` are stored active-high from `NOT hsync`, `NOT vsync`.** The brick is used in its
   negative-polarity default, so its receipts apply unchanged; two inverters before and two after
   the flops are the price (spec 3.5).
