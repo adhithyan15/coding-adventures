@@ -29,7 +29,11 @@ func withLookPath(t *testing.T, fake func(string) (string, error)) {
 // Runner; gitdiff sees only the port.
 func TestNewChangeSourceAssemblesTheGitAdapter(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "repo")
-	withLookPath(t, func(string) (string, error) { return "/opt/tools/git", nil })
+	// An absolute path outside the repo on every platform: a POSIX
+	// spelling such as /opt/tools/git is relative to the current drive on
+	// Windows, and filepath.Abs turns it into D:\opt\tools\git there.
+	git := filepath.Join(t.TempDir(), "tools", "git")
+	withLookPath(t, func(string) (string, error) { return git, nil })
 	var diag bytes.Buffer
 	src := newChangeSource(repo, &diag)
 	adapter, ok := src.Provider.(gitadapter.Git)
@@ -40,7 +44,7 @@ func TestNewChangeSourceAssemblesTheGitAdapter(t *testing.T) {
 	if !ok || runner.Diagnostics != &diag {
 		t.Fatalf("runner = %#v", adapter.Runner)
 	}
-	if adapter.Program != "/opt/tools/git" || adapter.RepoRoot != repo || adapter.Limits != sc.DefaultLimits() || src.Recorder == nil {
+	if adapter.Program != git || adapter.RepoRoot != repo || adapter.Limits != sc.DefaultLimits() || src.Recorder == nil {
 		t.Fatalf("adapter = %+v, recorder %v", adapter, src.Recorder)
 	}
 }
