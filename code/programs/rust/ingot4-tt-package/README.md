@@ -40,8 +40,9 @@ cd package/test && GATES=yes PDK_ROOT=... make   # gate-level, needs the hardene
 | `test/Makefile` | `make` (RTL), `GATES=yes make`, `make clean` | `src/files.rs` |
 | `.github/workflows/test.yaml` | the template's test job without scripted tests | `src/files.rs` |
 
-**Not shipped on purpose:** `test/requirements.txt` (the gate-level action would then install cocotb and use it),
-any Python. The other template files (`gds.yaml`, `docs.yaml`, `fpga.yaml`, the viewer jobs...) stay exactly as the
+**Not shipped on purpose:** `test/requirements.txt` and any Python. The gate-level action installs cocotb 1.8.0
+whether or not `requirements.txt` exists (without it, it applies a plain grep of `results.xml`); cocotb is installed but
+unused, and what decides is our Makefile's exit code and the `results.xml` that `tb.v` writes. The other template files (`gds.yaml`, `docs.yaml`, `fpga.yaml`, the viewer jobs...) stay exactly as the
 Tiny Tapeout template ships them; the gate-level action copies the hardened netlist to `test/gate_level_netlist.v`
 and runs our Makefile with `GATES=yes`.
 
@@ -77,6 +78,13 @@ the votes recorded for that file apply to it, and a test here asserts the identi
 2. For each of G1-G7, G5e, U1: load the image, reset, clock until `HALTED` within `2*steps+4` cycles, read
    `R0..R15` with the peek (`ui_in[3:0]` -> `uio[3:0]` while halted), `ACC` from the cycle before the `HLT`
    edge, `CY` and `PC`, compare with `<prog>.exp`.
+   Every run also checks `uio_oe = 7F` and `uio_out[7] = 0`, that `PHASE` is 0 after reset and at halt and 1 for exactly the
+   cycles that fetch a second byte (`cycles - 2 - steps`), and that the halted chip, clocked five more times with a
+   non-zero `ui_in[7:4]`, still shows `HALTED`, `PC`, `CY` and every register. `expv` is cleared to X before each
+   `.exp` is read, so a short or missing file fails.
+2b. `T1a` and `T1b` (`uio_in` = `80` and `7F`) run a `JCN` on the `TEST` pin and land in different places. Their
+   expectation is **not** from the golden corpus (the 4004 oracles tie `TEST` low): it is from the `ingot4-isa` model
+   (`IsaOracle`), cross-checked by `gen` on the netlist in the `hnl-flat` simulator (`TopCpu`); the `.exp` files say so.
 3. Write `results.xml` (`<testsuite>`, one `<testcase>` each, `<failure>` on mismatch or timeout).
 
 `make` writes a failing `results.xml` first, so a crashed or unfinished simulation never looks green.
@@ -85,12 +93,17 @@ the votes recorded for that file apply to it, and a test here asserts the identi
 
 | Run | Result |
 |---|---|
-| `make` (RTL) | 10 of 10 pass: `reset_synchronizer`, G1 (14 cycles), G2 (34), G3 (19), G4 (10), G5 (26), G5e (24), G6 (114), G7 (198), U1 (17) |
-| Mutation: one expected value changed (G3 `R1` 6 -> 15) | `results.xml` has 1 `<failure message="item 1: got 6 expected 15"/>`, `make` exits 1 |
+| `make` (RTL) | 12 of 12 pass: `reset_synchronizer`, G1 (14 cycles), G2 (34), G3 (19), G4 (10), G5 (26), G5e (24), G6 (114), G7 (198), U1 (17), T1a (8), T1b (8) |
+| Mutation: one expected value changed (G3 `R1` 6 -> 15) | 1 `<failure message="item 1: got 6 expected 15"/>`, `make` exits 2 |
 | Mutation: one ROM byte corrupted (G1 byte 3) | 1 failure, `item 2: got 9 expected 5` |
-| Mutation: core reset taken from `q1` (one flop) / directly from `rst_n` (none) | `reset_synchronizer` fails (items 103 / 102) |
+| Mutation: core reset from `q1` (one flop) / directly from `rst_n` (none) | `reset_synchronizer` fails (items 103 / 102) |
+| Mutation: `uio_oe = 00` / `uio_out[7] = 1` | all 12 tests fail (items 20 / 21) |
+| Mutation: `.test(1'b0)`, `.test(1'b1)`, `.test(uio_in[6])` | one `T1` program fails for each of the first two, both for the third (item 2: `R2` is the other branch); the golden programs still pass |
+| Mutation: PHASE stuck at 0 | 10 failures (item 24, the PHASE cycle count); the two programs with no two-byte instruction are not affected |
+| Mutation: a halted chip is reset when `ui_in[7:4]` = 5 | items 219 (the re-check after clocking the halted chip) |
+| Mutation: an `.exp` file one line short, or missing | fails (`expected` is X) |
 | Mutation: syntax error in `src/` | `make` exits 2, `results.xml` still holds the failure |
-| `GATES=yes make` with a mock PDK and a Yosys-generic netlist wrapped with power pins | 10 of 10 pass: this exercises the Makefile and the `GL_TEST` power-pin plumbing only; **the real sky130 run has not been done** (no PDK here) |
+| `GATES=yes make` with a mock PDK and a Yosys-generic netlist wrapped with power pins | 12 of 12 pass: this exercises the Makefile and the `GL_TEST` power-pin plumbing only; **the real sky130 run has not been done** (no PDK here) |
 | `verilator --lint-only -Wall --top-module tt_um_ingot4` | 2 warnings, both `UNUSEDSIGNAL` on two generated wires of the core (`\#712`, `\#767`), the two the `hnl-verilog` votes already record; wrapper clean |
 | `yosys: hierarchy -check; proc; check -assert` | clean |
 | `yosys: synth -flatten -top tt_um_ingot4; stat` | 619 generic cells: 115 flops (103 `$_DFFE_PN0P_`, 12 `$_DFF_PN0_`), 153 `$_MUX_`, 120 `$_ANDNOT_`, 122 `$_OR_`, 26 `$_ORNOT_`, 19 `$_NOR_`, 18 `$_XOR_`, 15 `$_NOT_`, 14 `$_AND_`, 12 `$_NAND_`, 5 `$_XNOR_` |
@@ -102,7 +115,7 @@ hardening run reports the area.
 ## Evidence words
 
 `check` is a byte comparison: it shows the committed package is what the generator writes, nothing more.
-The testbench is a **test** (nine programs, RTL). The core's Verilog is **read back and simulated** by
+The testbench is a **test** (eleven programs and the reset test, RTL). The core's Verilog is **read back and simulated** by
 `hnl-verilog` and **checked** equivalent to an independent gold model on the recorded corpus by Yosys; the proofs
 of the core (`ingot4-proofs`) are about the netlist under declared assumptions and do not cover the wrapper, the
 Verilog text, the synchronizer or the board. Nothing here is "proved".
@@ -115,6 +128,11 @@ Verilog text, the synchronizer or the board. Nothing here is "proved".
 * Owner placeholders (`grep -r OWNER-TODO package`): `author` and `discord` in `info.yaml`, the copyright holder in
   `LICENSE`, a unique `tt_um_` name (rename the module, `top_module`, `source_files` and the file together), the real
   `tiles` and `clock_hz`. No person's name is in the package.
+* Copying `package/` over a fresh template leaves three template files to delete: `src/project.v`, `test/test.py` and
+  `test/requirements.txt`.
+* Watch the escaped net names (`#` and `@` in the flattened core): untested through hardening and the gate-level netlist.
+* Decide how the board drives `clk`: stepped by the microcontroller after it has set `ui_in` (no ROM-latency condition,
+  slow), or free-running (the `gate.rom.latency-zero` condition applies). `clock_hz: 1000` is nominal either way.
 * Run the GDS action and the gate-level test in the Tiny Tapeout project repository; send back the area.
 
 ## Code map

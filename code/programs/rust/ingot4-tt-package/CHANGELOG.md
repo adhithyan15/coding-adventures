@@ -21,3 +21,22 @@
 - The wrapper is hand-written Verilog, not an HNL netlist: HNLF refuses a reset pin that depends on a flop
   (`from_netlist: ... R and S must be functions of the non-clock inputs only`), and a reset synchronizer is
   exactly that.
+
+### Changed: review round 1
+
+- The testbench now checks `uio_oe = 7F` and `uio_out[7] = 0` (reset test and every program), `PHASE` (0 after reset
+  and at halt; 1 for exactly `cycles - 2 - steps` cycles), a halted chip clocked five more times with a non-zero
+  `ui_in[7:4]`, and clears the expectation to X before each `$readmemh`. `rst_n` is released with a settle delay, never
+  in the time step of a rising edge.
+- New `testpin` module and programs `T1a`/`T1b`: a `JCN` on the `TEST` pin driven by `uio_in[7]` (`uio_in` = `80`
+  and `7F`). The expectation is from the `ingot4-isa` model, cross-checked on the netlist simulator by `gen`, and
+  labelled as such in the `.exp` files. `.exp` files now start with two `//` comment lines (source).
+- `gen` refuses a symlinked subdirectory of the output, not only a symlinked output directory.
+- `info.yaml` title and `docs/info.md` no longer say "verified"; the evidence table says which part carries which
+  evidence. `docs/info.md` loses the owner-actions section (they live in the README and PF46 14.3), loses its
+  box-drawing characters, recommends that the board drive `clk` itself, and says to hold `rst_n` low for at least one
+  clock period.
+- Workflow updated to the template's current versions (ubuntu-26.04, checkout v7, test-summary v2.6, upload-artifact v7).
+- README and spec: delete `src/project.v`, `test/test.py`, `test/requirements.txt` after copying onto the template; the
+  escaped net names are untested through hardening; cocotb is installed by the gate-level action whether or not
+  `requirements.txt` exists (our Makefile's exit code and `results.xml` decide).
