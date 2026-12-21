@@ -412,6 +412,9 @@ spends a single `ResolveBudget`:
   once per resolver, not once per mount. A manifest over 256 KiB, a source
   over 1 MiB, or anything that is not a regular file (a FIFO would block
   the read) is refused unread. The largest real ones are 2.6 KB and 40 KB.
+  Its export list is turned into a set once per resolver too (#22353):
+  checking whether a tag is an export is a lookup, not a copy and a scan
+  of up to ~20,000 names at every mount and every node.
 
 Exceeding a limit stops resolution with `BudgetExceeded`, which names the
 limit, its value and the mount chain that reached it. The error is fatal
