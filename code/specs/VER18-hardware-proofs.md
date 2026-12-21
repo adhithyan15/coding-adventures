@@ -956,6 +956,135 @@ not a lie, but it is not independent evidence. As in VOS31 section 7.5, the row 
 `certificate_kind: "trivial-miter"` in the report (VER01), not `"miter"`. The control (section 7) is
 still mandatory and still must be SAT.
 
+### 6.7 The encoding, gate by gate, and why it composes (amendment, assurance epic #22223, slice A3 #22226)
+
+Everything above trusts `tcb.bitblast.encoding-correct`: that the CNF which `cdcl-sat` refutes says
+what the AIG says. The DRAT checker (`tcb.drat.checker-correct`) shows the *CNF* is unsatisfiable; it
+cannot show that the CNF is the right CNF. This amendment makes the second half checkable. It does not
+discharge the assumption; it narrows it to the statements at the end of this section.
+
+**The one encoder.** Every obligation of this crate reaches a clause through exactly one function,
+`bit_blaster::tseitin::Tseitin::lit` (called by `Tseitin::assert_true`, which `Miter::encode`, the
+induction builder, the refine builder, the vacuity witness and the adequacy audit all use). There is
+no second encoder to compare it with, so the checks below test *that* function, not a copy.
+
+**The clause set of one node** (`Tseitin::lit`, the `match` on `Aig::node`). Let `v(n)` be the SAT
+variable of AIG node `n`, and let the literal of an edge `e` be `v(e.node)` negated when `e` carries an
+inverter. Then:
+
+```text
+  node n                   clauses emitted                 models over (v(n); v(a), v(b))
+  -----------------------  ------------------------------  -----------------------------------
+  False (constant, once)   [ -v(n) ]                       v(n) = 0
+  Input k                  (none)                          v(n) free
+  And(a, b)                [ -v(n),  la ]                  v(n) = la AND lb, whatever la, lb are
+                           [ -v(n),  lb ]
+                           [  v(n), -la, -lb ]             la, lb in {0,1}: 4 rows, one v(n) each
+  where la, lb are the literals of the two operand EDGES (each may be inverted: 4 forms, and the
+  root edge handed to assert_true may be inverted too: 2 more).
+```
+
+**Per-cell statement (exhaustive).** For every one of the 19 combinational cell kinds that `hnl-aig`
+imports (`CellKind::ALL`, arity 1 to 4, so every width 1 to 4 that a pin list can take), and every
+flip-flop kind (`DFF`, `DFF_R`, `DFF_S`, `DFF_RS`, section 3.5), the test `hw-proof/tests/cnf_encoding.rs`
+builds the one-cell (or one-flop) netlist, imports it, encodes the cone of **every port edge** through
+`Tseitin::lit`, and enumerates **every** assignment to **every** CNF variable, auxiliary ones included
+(the solver is not used). It then requires, for the satisfying assignments projected onto the ports:
+
+1. every row of the cell's truth table (written in the test from section 3.3, not from `cells.rs`) is
+   the projection of some satisfying assignment (completeness);
+2. no other port assignment is the projection of a satisfying assignment (soundness);
+3. each row has exactly **one** extension to the auxiliary variables (the clauses define the gate
+   variables, they do not merely allow them; this is what lets a miter assert `Bad` as a unit).
+
+For a flip-flop the ports are the state variable `q` (a bit of `s`, an AIG input), `R`, `S`, `D`, the
+effective output `q_eff` and the next state `d_f`, and the table is the one of section 3.5. Reset is
+therefore not a clause of the CNF at all: it is the AIG function `!R & (S | x)` of section 3.5, and
+what is checked is that its encoding is the table row by row. The same enumeration is repeated through
+the real claim path (`hw_proof::obligation_cnf` on a comb claim whose specification is the cell's table
+as a sum of minterms): the CNF has no model at all, and the CNF of the complemented table has exactly
+one model per row.
+
+Also enumerated: the four operand-inversion forms of `And`, the inverted root edge, the constant node,
+and an input node, which are the only node forms `Aig` has (`Node::{False, Input, And}`).
+
+**Composition (why the whole CNF is the conjunction of the node clause sets).** Let `R` be the list of
+root edges a miter asserts (`Env`, `Inv`, `Bad`, in that order, those that exist), and `N` the set of
+nodes in their cones. The claim is
+
+```text
+  CNF(R)  =  U over n in N of clauses(n)   U   { [ lit(r) ] : r in R }          (as a multiset)
+```
+
+with one variable per node of `N` and no other variable. The reasons, each of which the code makes
+visible and `ingot4-proofs/tests/cnf_composition.rs` checks on the real Ingot-4 netlists:
+
+* **Shared variables.** `Tseitin` keeps one `var_of[n]` per node and encodes a node only when it is
+  `None`, so two gates that read the same node read the same variable, and a node reached by two roots
+  (or by `Env` and again by `Bad`) is encoded once. `v` is injective by construction (each is a
+  `fresh_var`), and its domain is exactly `N`.
+* **No clause spans two gates except through shared net variables.** A clause emitted for node `n`
+  mentions `v(n)` and the variables of `n`'s two operand nodes, nothing else. Two different gates meet
+  only in a variable that both name, which is a net.
+* **Constants.** Node 0 is encoded once, as its own variable pinned false by a unit clause. The edge
+  `Edge::TRUE` is that variable's negative literal, `Edge::FALSE` its positive literal; neither costs a
+  gate. A cone that never reaches the constant never creates it.
+* **Outputs.** `assert_true(e)` adds the unit clause `[lit(e)]` after the cone, nothing more; an
+  inverted edge adds the negative literal. A property with several roots is the conjunction of the
+  units.
+* **Semantics.** By induction in node order (operands before gates, which `Aig` guarantees): given any
+  assignment to the input variables there is exactly one extension that satisfies every `clauses(n)`,
+  it gives `v(n)` the value `Aig::eval` gives node `n`, and the units then select exactly the inputs on
+  which every root is 1. That is the equisatisfiability the miter needs, and the model read back from
+  the solver (`Tseitin::input_value`) is the input the AIG evaluates to a counterexample.
+
+**What the composition test checks, and what it does not.** On the real obligation of each of several
+Ingot-4 blocks (ALU, decoder, JCN, accumulator, program counter, the scaled stack and register file,
+and a claim stated under an invariant, so that `Env`/`Inv` roots exist), it (a) re-encodes the
+obligation's AIG through `Tseitin` and requires the very same CNF that `obligation_cnf` returns; (b)
+derives `N` by its own depth-first walk and requires `v` to be a bijection from `N` onto the variables;
+(c) rebuilds the clause multiset gate by gate from the node table above, in the test, and requires it
+to equal the encoder's multiset, modulo the renaming `v`; and (d) requires every clause to have exactly
+one owner gate and to mention no variable outside that gate's three. It is a structural check on the
+designs listed, rung `tested`; it is not a statement about every AIG, and it does not look at the
+solver, the DIMACS writer or the DRAT checker.
+
+**What stays open.** `tcb.bitblast.encoding-correct` still covers: that `Aig::and` (structural
+hashing and the simplifications) builds the function it is asked for (`bit-blaster` tests, and the
+differential of section 4 for the netlist side); that the AIG lowering of each cell is its table
+(`hnl-aig/tests/cell_conformance.rs`, section 4.3: that is the AIG-level twin of the per-cell statement
+above, and the per-cell statement here is the CNF-level one); the DIMACS writer; the proof-carrying
+solver path. The word for the per-cell statement is `exhaustive`, for the composition test `tested`;
+neither raises a row's rung.
+
+### 6.8 An independent vote on the miters: ABC (amendment, slice A3 #22226)
+
+`yosys-abc` (ABC from the Yosys distribution) shares no code with `bit-blaster`, `cdcl-sat` or
+`drat-check`. The program `code/programs/rust/ingot4-abc-votes` writes each **comb-equiv / step-equiv /
+reset** miter that `ingot4-proofs` checks as a binary AIGER file whose single output is
+`Env AND Inv AND Bad` (the edge `hw_proof::obligation_aig` returns; it is the AIG the CNF of section 6.3
+is built from, before Tseitin), and has ABC decide it:
+
+```text
+  yosys-abc -c "read_aiger <file>.aig; strash; iprove"      combinational: all of these rows are
+  yosys-abc -c "read_aiger <file>.aig; strash; dsat"        one-clock transition obligations, so the
+                                                            state is part of the input vector and
+                                                            no sequential engine is needed
+```
+
+`iprove` (combinational equivalence of the output with constant 0) and `dsat` (a SAT call on the
+output) are two separate ABC engines; the vote needs both to say the same thing. Every row also has a
+**control**: the first sabotage mutant (section 7.1) that our own pipeline reports SAT, exported the
+same way, which ABC must also report SAT. A vote that cannot say "no" is not a vote.
+
+The receipt `receipts/abc-votes.txt` is committed and **byte-checked** by `check`, which needs no ABC
+(CI does not have it): it regenerates every AIGER file in memory, hashes it, re-derives our own verdict
+with the in-repository solver, and fails when the committed hash differs, when our verdict differs from
+the committed one, or when any committed ABC verdict differs from ours. `gen` rewrites the file's
+AIGER section; `votes.sh` runs ABC locally and writes the ABC verdicts into it. Any disagreement
+between ABC and our verdict fails `check`. The word for the receipt is `agree` or `disagree`; an ABC
+vote is an **external vote** and does not raise any row's rung (section 2.4).
+
 ---
 
 ## 7. Controls: sabotage, and calibration
