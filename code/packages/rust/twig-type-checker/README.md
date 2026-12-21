@@ -149,6 +149,27 @@ narrows nothing and the call is not proven safe:
 `extract_module_exports` leaves out a builtin a module re-exports without
 defining it, so an importer does not take it for a shadowing definition.
 
+## Finite parsed-guard Warrant binding (TW06c)
+
+`tests/guard_warrant_binding.rs` parses 242 explicitly listed builtin integer
+guard fixtures, verifies their AST/formal annotations, and uses the production
+true/false fact extractors. It enumerates every pair of values in `-3..=3` and
+independently interprets the guard and each actual returned predicate. The
+unchanged `twig-refinement-branch-consequence.warrant` model evaluates the
+branch-implies-fact obligation using a declared canonical Boolean embedding.
+
+The harness checks 435 branch/fact records and 21,315 model evaluations, with
+7,545 fact evaluations on a taken branch. Empty conservative fact sets remain
+explicit. Separate complete-source checker controls exercise valid refined
+sinks and false-conjunction, builtin-shadowing and opaque-child refusal. The
+model truth table, wrong-input and parsed constant-true controls keep an
+independently false consequence observation fixed.
+
+See [TW06c](../../../specs/TW06c-parsed-guard-fact-warrant-binding.md) for the
+exact finite domain, model-input relation and limits. This is test-only binding
+to the existing model, not a production Warrant proof API, unbounded soundness,
+new accepted syntax, source/branch coverage or release qualification.
+
 ## Notes
 
 - Pure: no I/O, no FFI, no unsafe.
