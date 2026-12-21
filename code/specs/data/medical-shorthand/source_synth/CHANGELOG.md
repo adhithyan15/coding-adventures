@@ -11,3 +11,6 @@
 - Adapt the unchanged reader on CPU with a signed disk cache, measured exposure,
   dev-selected checkpoints and separate parent/random/raw/grounded evaluation.
 - Bind expanded catalogs into MYCIN CAS while retaining older frozen epochs.
+- Add optional same-reader clause rereading with complete first-pass/candidate
+  traces, bounded pure replay, exact original byte intervals and explicit
+  forward-pass accounting. Keep its evaluation separate from the primary run.

@@ -15,3 +15,6 @@
   and grounded evaluation, fixed development controls and offline replay evidence.
 - Bound aggregate execution and reject unsupported import syntax, source/hash
   drift, stale answer contexts, invalid replacements and changed lineage.
+- Capture optional clause-local rereading as immutable CAS evidence and replay
+  its attribute assembly without loading a model; validate real pass counts
+  through root sessions and child transitions.

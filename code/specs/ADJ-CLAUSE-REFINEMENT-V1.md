@@ -1,9 +1,9 @@
 # Optional clause-local inference with replayable transformation evidence
 
 The million-note CPU run remains frozen and uses the original single-pass
-training/evaluation method. A development-only pilot on the first128 new dev
-notes with the fixed2,000-step checkpoint improved raw F1 from72.49% to79.04%
-and grounded F1 from75.34% to81.17% by rereading each predicted clause with the
+training/evaluation method. A development-only pilot on the first 128 new dev
+notes with the fixed 2,000-step checkpoint improved raw F1 from 72.49% to 79.04%
+and grounded F1 from 75.34% to 81.17% by rereading each predicted clause with the
 same model. This is post-hoc development evidence, not clinical or test accuracy.
 Freeze this optional algorithm before inspecting its final test results.
 
@@ -29,7 +29,7 @@ Previous frozen runtime archives remain valid for their recorded epochs.
 
 Test exact Unicode byte round trips, same-span attribute refinement, fallback
 for partial/multiple candidates, no added/dropped frames, trace tampering and
-actual CAS/native/socket-denied replay. Preserve the128-note pilot and evaluate
+actual CAS/native/socket-denied replay. Preserve the 128-note pilot and evaluate
 the final optional method separately from the unchanged primary test report.
 No claim is made that clause slicing handles real-document coreference or
 global context safely; independent real-text evaluation remains necessary.

@@ -74,3 +74,20 @@ native/transitive effect analysis remain gaps. Private roots, hashes and
 read-only memory maps are not complete OS confinement or source authentication.
 Corpus loading binds to the independently installed source bank/catalog, not
 only a caller-provided manifest.
+
+## Optional clause-local inference
+
+Add `--reader-mode clause_refine` to a new MYCIN consultation to reread each
+predicted clause using the same captured model. The first pass, candidates and
+exact input spans are retained. One full-slice candidate may supply attributes,
+including polarity; original quotes and frame count stay fixed. CPU replay
+reconstructs this transformation without loading a neural runtime. Forward-pass
+counts increase explicitly; typed answers/reasoning/replay still use zero new
+passes. Global context outside a slice can be lost, so separate real-text
+assessment is needed; this research method is optional and not the default.
+
+On the fixed first 128 development notes at the 2,000-step checkpoint, this
+pilot improved raw F1 from 72.49% to 79.04% and grounded F1 from 75.34% to 81.17%.
+These are development observations. Primary training/selection/test reporting
+remains single-pass; optional-method final results are kept separate. Run
+`python -m unittest source_synth.test_refine` for its byte/trace invariants.

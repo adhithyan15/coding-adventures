@@ -93,6 +93,7 @@ class EngineTests(unittest.TestCase):
         base = {k: None for k in ("format", "domain", "code", "binaries", "catalog", "table", "mapping_source",
                                   "formulary", "formulary_sources", "profile", "reader", "registry")}
         parent = {**base, "depth": 0, "events": [], "new_model_calls": 1}
+        parent["reader_mode"] = "single_pass"
         child = {**parent, "depth": 1, "events": [row], "new_model_calls": 0, "reader": row["reader"]}
         parent["reader"] = row["reader"]
         app.transition(child, parent, {"questions": [question]})
@@ -106,6 +107,19 @@ class EngineTests(unittest.TestCase):
         for raw in (b'{"a":1,"a":2}', b'{"a":NaN}'):
             with self.assertRaises(core.Invalid):
                 app.decode(raw)
+
+    def test_pass_accounting_rejects_boolean_or_contextless_roots(self):
+        class IdentityOnly:
+            identity = {}
+        base = {"format": "mycin_consultation_v1", "domain": "bacteremia", "code": app.check_code(),
+                "binaries": {}, "depth": 0, "parent": None, "new_model_calls": 1,
+                "events": [{"kind": "compact_prose_reader", "model_calls": 1, "question": None, "replace_fields": []}]}
+        bad_event = {**base["events"][0], "model_calls": True}
+        bad_kind = {**base["events"][0], "kind": "typed_answer"}
+        for bad in ({**base, "new_model_calls": True}, {**base, "new_model_calls": 2},
+                    {**base, "events": [bad_event]}, {**base, "events": [bad_kind]}):
+            with self.assertRaises(core.Invalid):
+                app.regenerate(bad, None, Path("unused"), IdentityOnly())
 
     def test_dataset_and_path_controls(self):
         with tempfile.TemporaryDirectory() as directory:

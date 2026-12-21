@@ -26,7 +26,7 @@ OWN_CODE = ("__init__.py", "app.py", "domain.py", "engine.py", "knowledge.py", "
             "showcase.py", "development_cases.json")
 DEPENDENCIES = ("core.py", "runtime.py", "pointer/assets.py", "pointer/rulebook.py", "pointer/runner.py",
                 "pointer/limits.py", "pointer/contract.py", "pointer/model_assets.py", "pointer/experiment.py",
-                "pointer/network.py", "synthetic_reader/normalization.py", "synthetic_reader/data.py")
+                "pointer/network.py", "synthetic_reader/normalization.py", "synthetic_reader/data.py", "source_synth/refine.py")
 FILE = re.compile(r"[a-z][a-z0-9_]{0,180}\.(?:adj|json|result\.json|verification\.json|explanation\.txt)\Z")
 FORMULARIES = {"meningitis": "treatment/antibiotics/formulary.json", "bacteremia": "diagnosis/bacteremia/bsi-formulary.json"}
 
@@ -70,15 +70,17 @@ def source_adapter(root):
     return selected
 
 
-def recorded_event(store, reader, catalog, source, *, question=None, replace=False):
+def recorded_event(store, reader, catalog, source, *, question=None, replace=False, reader_mode="single_pass"):
     if not isinstance(source, bytes) or not 1 <= len(source) <= 128:
         raise core.Invalid("one MYCIN event must contain 1..128 UTF-8 bytes; no silent truncation")
     text = source.decode().strip()
     field = question["field"] if question else None
     if replace and question is None:
         raise core.Invalid("correction requires a recorded field question")
+    if reader_mode not in {"single_pass", "clause_refine"}:
+        raise core.Invalid("unsupported reader mode")
     meta = {"source": store.put(source), "question": question, "replace_fields": [field] if replace else [],
-            "status": None, "field": field, "reader": reader}
+            "status": None, "field": field, "reader": reader, "reader_mode": reader_mode}
     if question and text in {"unknown", "unavailable"}:
         meta.update({"kind": "typed_status", "model_calls": 0, "status": text,
                      "status_span": core.anchor(source, text, 0)})
@@ -93,6 +95,14 @@ def recorded_event(store, reader, catalog, source, *, question=None, replace=Fal
         parameters, config, vocabulary, manifest, _ = load_reader(store, reader)
         raw, withheld = extract(parameters, config, vocabulary, source, manifest["training"]["selected_threshold"])
         meta.update({"kind": "compact_prose_reader", "model_calls": 1, "withheld_by_reader": withheld})
+        if reader_mode == "clause_refine":
+            from source_synth.refine import refine
+            first = raw
+            def infer(source_slice):
+                return extract(parameters, config, vocabulary, source_slice, manifest["training"]["selected_threshold"])
+            raw, trace = refine(source, first, infer)
+            meta.update({"first_pass": store.put(core.canonical(first)), "refinement": store.put(core.canonical(trace)),
+                         "model_calls": trace["model_calls"]})
     table = make_table(catalog)
     if meta["kind"] == "compact_prose_reader":
         grounded, report = normalize(source, raw, table)
@@ -111,6 +121,8 @@ def restore_events(store, rows, catalog):
     events = []
     table = make_table(catalog)
     for event in rows:
+        if not isinstance(event, dict) or type(event.get("model_calls")) is not int or not 0 <= event["model_calls"] <= 129:
+            raise core.Invalid("invalid recorded neural pass count")
         expected = {k: v for k, v in event.items() if k != "id"}
         if core.digest(core.canonical(expected)) != event["id"]:
             raise core.Invalid("source event identity changed")
@@ -120,6 +132,14 @@ def restore_events(store, rows, catalog):
         raw = decode(store.get(event["raw"]))
         question = event["question"]
         if event["kind"] == "compact_prose_reader":
+            if event.get("reader_mode", "single_pass") == "clause_refine":
+                from source_synth.refine import replay as replay_refinement
+                trace = decode(store.get(event["refinement"]))
+                repeated = replay_refinement(source, decode(store.get(event["first_pass"])), trace)
+                if repeated != raw or event["model_calls"] != trace["model_calls"]:
+                    raise core.Invalid("clause-local inference trace does not replay")
+            elif event.get("reader_mode", "single_pass") != "single_pass" or event["model_calls"] != 1:
+                raise core.Invalid("unsupported prose method or inference count")
             grounded, report = normalize(source, raw, table)
         elif event["kind"] == "typed_answer":
             if not question or source.decode().strip() not in question["allowed_values"]:
@@ -140,6 +160,8 @@ def restore_events(store, rows, catalog):
             report = {"algorithm": "recorded_question_context", "model_calls": 0}
         else:
             raise core.Invalid("unsupported source event")
+        if event["kind"] != "compact_prose_reader" and event["model_calls"] != 0:
+            raise core.Invalid("typed interpretation cannot claim neural passes")
         interpreted = core.validate(source, grounded)
         for name, value in (("grounded", grounded), ("normalization", report), ("interpretation", interpreted)):
             if core.canonical(value) != store.get(event[name]):
@@ -184,7 +206,9 @@ class NativeRuns:
 
 
 def transition(child, parent, report):
-    immutable = ("format", "domain", "code", "binaries", "catalog", "table", "mapping_source", "formulary", "formulary_sources", "profile", "reader")
+    if type(child.get("new_model_calls")) is not int or not 0 <= child["new_model_calls"] <= 129:
+        raise core.Invalid("invalid child neural pass count")
+    immutable = ("format", "domain", "code", "binaries", "catalog", "table", "mapping_source", "formulary", "formulary_sources", "profile", "reader", "reader_mode")
     if any(child[k] != parent[k] for k in immutable) or child["depth"] != parent["depth"] + 1:
         raise core.Invalid("parent-to-child configuration changed outside a rulebook revision")
     old, new = parent["events"], child["events"]
@@ -198,6 +222,8 @@ def transition(child, parent, report):
     event = new[-1]
     if event["reader"] != child["reader"]:
         raise core.Invalid("event reader differs from consultation")
+    if event["reader_mode"] != child["reader_mode"]:
+        raise core.Invalid("event inference mode differs from consultation")
     if event["question"] is not None and event["question"] not in report["questions"]:
         raise core.Invalid("answer context was not an actual immediate-parent question")
     if event["kind"] != "compact_prose_reader" and event["question"] is None:
@@ -211,6 +237,18 @@ def regenerate(config, store, root, native):
     depth, parent = config["depth"], config["parent"]
     if type(depth) is not int or not 0 <= depth <= 15:
         raise core.Invalid("invalid consultation lineage depth")
+    def accounting(record):
+        events = record["events"]
+        if (type(record.get("new_model_calls")) is not int or not 0 <= record["new_model_calls"] <= 129
+                or not isinstance(events, list) or not 1 <= len(events) <= 16
+                or any(not isinstance(e, dict) or type(e.get("model_calls")) is not int
+                       or not 0 <= e["model_calls"] <= 129 for e in events)):
+            raise core.Invalid("invalid consultation inference accounting")
+        if record["depth"] == 0 and (len(events) != 1 or events[0]["kind"] != "compact_prose_reader"
+                or events[0]["question"] is not None or events[0]["replace_fields"]
+                or record["new_model_calls"] != events[0]["model_calls"]):
+            raise core.Invalid("root source context/inference count differs")
+    accounting(config)
     child = config
     for expected_depth in range(depth - 1, -1, -1):
         ancestor = decode(store.get(parent))
@@ -219,7 +257,8 @@ def regenerate(config, store, root, native):
         for identity in ancestor["files"].values():
             store.get(identity)
         previous = decode(store.get(ancestor["files"]["config.json"]))
-        if previous["depth"] != expected_depth:
+        accounting(previous)
+        if type(previous.get("depth")) is not int or previous["depth"] != expected_depth:
             raise core.Invalid("lineage depth differs from archived parent")
         transition(child, previous, decode(store.get(ancestor["files"]["report.json"])))
         child = previous
@@ -240,6 +279,9 @@ def regenerate(config, store, root, native):
     if core.canonical(make_table(catalog)) != store.get(config["table"]):
         raise core.Invalid("terminology asset differs from catalog")
     events = restore_events(store, config["events"], catalog)
+    if (config["reader_mode"] not in {"single_pass", "clause_refine"}
+            or any(e["reader_mode"] != config["reader_mode"] for e in events)):
+        raise core.Invalid("consultation reader mode differs from recorded events")
     formulary = decode(store.get(config["formulary"]))
     sources = config["formulary_sources"]
     repeated_formulary = knowledge.prepare_formulary(decode(store.get(sources["draft"])),
@@ -269,10 +311,13 @@ def finish(root, store, config, native):
     return report
 
 
-def create(note, output, student, native, *, clinical_root, domain_name="meningitis", profile_path=None, corrected=True, catalog_path=None):
+def create(note, output, student, native, *, clinical_root, domain_name="meningitis", profile_path=None, corrected=True, catalog_path=None,
+           reader_mode="single_pass"):
     check_code()
     if domain_name not in FORMULARIES:
         raise core.Invalid("unsupported MYCIN domain")
+    if reader_mode not in {"single_pass", "clause_refine"}:
+        raise core.Invalid("unsupported reader mode")
     source = read(note)
     catalog_raw = read(catalog_path if catalog_path is not None else HERE / "catalog.json")
     catalog = decode(catalog_raw)
@@ -308,8 +353,9 @@ def create(note, output, student, native, *, clinical_root, domain_name="meningi
               "table": store.put(core.canonical(make_table(catalog))), "mapping_source": store.put(mapping_source),
               "formulary": store.put(core.canonical(formulary)), "formulary_sources": formulary_sources,
               "profile": store.put(profile_raw) if profile_raw is not None else None,
-              "reader": reader, "events": [], "parent": None, "depth": 0, "new_model_calls": 1}
-    config["events"] = [recorded_event(store, reader, catalog, source)]
+              "reader": reader, "reader_mode": reader_mode, "events": [], "parent": None, "depth": 0, "new_model_calls": 1}
+    event = recorded_event(store, reader, catalog, source, reader_mode=reader_mode)
+    config["events"], config["new_model_calls"] = [event], event["model_calls"]
     return finish(output, store, config, native)
 
 
@@ -399,7 +445,8 @@ def extend(parent, output, native, *, note=None, question_id=None, replace=False
         registry = knowledge.capture(selected, store.put, corrected=revision == "dependency-corrected")
         config["registry"] = store.put(core.canonical(registry))
     if note is not None:
-        event = recorded_event(store, config["reader"], decode(store.get(config["catalog"])), read(note), question=question, replace=replace)
+        event = recorded_event(store, config["reader"], decode(store.get(config["catalog"])), read(note),
+                               question=question, replace=replace, reader_mode=config["reader_mode"])
         config["events"].append(event)
         config["new_model_calls"] = event["model_calls"]
     return finish(output, store, config, native)
@@ -416,6 +463,7 @@ def main(argv=None):
     make.add_argument("--domain", choices=list(FORMULARIES), default="meningitis", dest="domain_name")
     make.add_argument("--profile", type=Path, dest="profile_path")
     make.add_argument("--catalog", type=Path, dest="catalog_path")
+    make.add_argument("--reader-mode", choices=["single_pass", "clause_refine"], default="single_pass")
     again = commands.add_parser("replay")
     again.add_argument("root", type=Path)
     add = commands.add_parser("add")

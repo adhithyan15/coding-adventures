@@ -32,8 +32,7 @@ python -m mycin_session.app \
 Choose `--domain bacteremia` for bloodstream source identification. A source
 catalog can be installed explicitly with `--catalog source_synth/catalog.json`;
 its captured bytes/table are retained in the session CAS and checked in replay.
-A source
-event is at most **128 UTF-8 bytes**, the actual reader context; longer notes
+A source event is at most **128 UTF-8 bytes**, the actual reader context; longer notes
 fail instead of being truncated. Add short subsequent notes as separate events.
 Automatic long-note segmentation and general medical diagnosis are not included.
 
@@ -143,3 +142,11 @@ injected bytes/assets/callbacks. `app.py`, `data.py`, `build_catalog.py` and
 `showcase.py` are explicit host boundaries. See `required_capabilities.json`.
 Generated scoped capability interfaces and complete transitive/native-effect
 analysis remain gaps; private paths and hashes are not OS sandboxing.
+
+The optional research flag `--reader-mode clause_refine` rereads each predicted
+clause with the same CAS reader, retaining first-pass/candidate evidence and
+actual 1+N forward-pass counts. Only a single full-slice candidate can replace
+attributes. Global context outside a slice may be lost. Mode and intermediate
+assets are immutable across a consultation's lineage; CPU replay checks their
+assembly without model calls. See `source_synth/README.md` and its explicitly
+development-only pilot; single-pass remains the default.
