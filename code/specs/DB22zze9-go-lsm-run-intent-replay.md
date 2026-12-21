@@ -30,8 +30,9 @@
    increases contiguously across every create and cleanup intent in that
    lifetime. Create RunIDs also start at one and increase contiguously across
    create intents. A cleanup operation names an identity previously classified
-   as Created. The event is one of `Intent` or `Result`; a result repeats the
-   complete namespace, run, operation, and kind tuple of its intent.
+   as Created. An event is one of `Intent`, `Result`, or `FinalizeUnknown`; a
+   result or finalizer repeats the complete namespace, run, operation, and
+   kind tuple of its intent.
 
 4. **Replay API and bounds.** `Replay(namespaceToken, events, limits)` consumes
    one ordered slice of fixed-size scalar events and returns ordered ownership
@@ -61,15 +62,27 @@
    cleanup. NoEffect is accepted only when explicitly present as a create
    result; a missing result never synthesizes NoEffect.
 
+   `FinalizeUnknown` is an explicit caller classification that closes the
+   exact pending intent without asserting a physical result. It maps create
+   to `Unknown` and cleanup to `Uncertain`, and allows a later intent with the
+   next operation ID. It is terminal: a later result for that finalized
+   operation is stale and refuses. This event does not prove an operation had
+   no physical effect or prevent a backend from having completed it; it adds
+   no cleanup authority. A caller uses it only when it chooses to preserve an
+   unresolved outcome as terminal evidence rather than await a result.
+
 6. **Crash tail and retry.** If the last input event is an intent with no
-   matching result, replay succeeds with one exact pending-tail descriptor and
-   a terminal conservative observation: create becomes `Unknown`, cleanup
-   becomes `Uncertain`. The result sets `AllIntentsPaired=false`; otherwise it
-   is true. This flag describes pairing in the supplied input only. It is not
-   a physical inventory or durability claim. Unknown is terminal in the
-   ownership model. If later evidence contains the missing result, the caller
-   must replay the complete ordered transcript into a fresh model. There is
-   no API that mutates an already advanced Unknown into Created.
+   matching result or finalizer, replay succeeds with one exact pending-tail
+   descriptor and a conservative observation: create becomes `Unknown`,
+   cleanup becomes `Uncertain`. The result sets `HasPendingTail=true`; it is
+   false when every intent has a result or explicit finalizer. This flag
+   describes the supplied transcript only. It is not a physical inventory or
+   durability claim. An unfinalized tail cannot be followed by another intent
+   in the same transcript. If later evidence contains its missing result, the
+   caller replays the complete ordered transcript into a fresh model. There
+   is no API that mutates an already advanced Unknown into Created. To proceed
+   after choosing not to wait for the missing result, the caller must include
+   an exact `FinalizeUnknown` event, then may include later operations.
 
    A refused or uncertain cleanup result leaves the known-created run
    available for a retry observation. The retry uses a new contiguous
@@ -85,8 +98,10 @@
    | No pending intent | Next create intent and next RunID | Hold exact create tuple |
    | No pending intent | Cleanup intent for known-created run | Hold exact cleanup tuple |
    | Pending intent | Exact matching result | Emit one classified ownership observation; clear pending |
-   | Pending create intent at end of input | Missing result | Emit CreateUnknown and exact pending tail; pairing flag false |
-   | Pending cleanup intent at end of input | Missing result | Emit CleanupUncertain and exact pending tail; pairing flag false |
+   | Pending intent | Exact `FinalizeUnknown` | Emit Unknown/Uncertain observation; close pending without physical-result claim |
+   | Pending create intent at end of input | Missing result/finalizer | Emit CreateUnknown and exact pending tail; `HasPendingTail=true` |
+   | Pending cleanup intent at end of input | Missing result/finalizer | Emit CleanupUncertain and exact pending tail; `HasPendingTail=true` |
+   | Finalized operation | Later result for same tuple | Refuse as stale; no refinement |
    | Any state | Result without exact pending tuple | Refuse atomically |
    | Any state | Duplicate, gap, stale, or out-of-order intent | Refuse atomically |
    | Pending intent | Another intent before its result | Refuse atomically |
@@ -98,7 +113,8 @@
    missing and explicit Unknown results, explicit NoEffect, successful and
    refused cleanup, retries with new operation IDs, duplicate and stale
    results, mismatched tuples, gaps, cross-namespace evidence, operation and
-   event caps, and atomic refusal after an otherwise valid prefix. Fuzzing is
+   event caps, explicit conservative finalization, and atomic refusal after an
+   otherwise valid prefix. Fuzzing is
    deterministic and bounded. These tests qualify only the in-memory
    classifier and supplied evidence values.
 
