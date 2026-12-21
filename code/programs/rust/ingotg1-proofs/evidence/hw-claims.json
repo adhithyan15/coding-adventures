@@ -2,8 +2,8 @@
   "schema": "hw-claims-v1",
   "chip": "ingotg1",
   "receipts": [
-    {"file": "receipts/blocks.txt", "sha256": "3a518601ecdbed53b69267d7fdfa18f8b0347cdd9f27a629ed3c16b9eb99c696"},
-    {"file": "receipts/top.txt", "sha256": "67bc97f58813b3ab492843e0c8dc002fd7da97f7db9394b07f45109859c58aa1"}
+    {"file": "receipts/blocks.txt", "sha256": "1a19b9809cebee037ae42a99b7adae1bc4eb6dbff28de22a026389ca5f240eef"},
+    {"file": "receipts/top.txt", "sha256": "10538b49b20e0e5de712b54c413b296ef8975004a91e04eddd523c77f8d7b83d"}
   ],
   "claims": [
     {
@@ -61,34 +61,6 @@
       "exhaustive": {"cases": 512, "status": "pass", "domain": "full"},
       "proof": null,
       "evidence": ["gate/ingotg1/decoder/exhaustive"]
-    },
-    {
-      "id": "gate/ingotg1/lane-step/miter",
-      "symbol": "ig1_pipe",
-      "receipt": "receipts/blocks.txt",
-      "kind": "block",
-      "method": "sat-drat",
-      "domain": "-",
-      "rung": "checked",
-      "cites": [],
-      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
-      "exhaustive": null,
-      "proof": {"label": "checked", "certificate": "cnf:sha256:450c5d55ec5dbf47496e5f8a46350d3ce6db534d1cd646da3b000142b2142919", "certificate_kind": "miter"},
-      "evidence": ["gate/ingotg1/lane-step/miter"]
-    },
-    {
-      "id": "gate/ingotg1/lane-mask/miter",
-      "symbol": "ig1_pipe",
-      "receipt": "receipts/blocks.txt",
-      "kind": "block",
-      "method": "sat-drat",
-      "domain": "-",
-      "rung": "checked",
-      "cites": [],
-      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
-      "exhaustive": null,
-      "proof": {"label": "checked", "certificate": "cnf:sha256:2f2d7ee6ce56fc63d678be8c86e872b2ca437e226e127e2e0371ca949bfede9e", "certificate_kind": "miter"},
-      "evidence": ["gate/ingotg1/lane-mask/miter"]
     },
     {
       "id": "gate/ingotg1/lead/decode/miter",
@@ -215,6 +187,118 @@
       "exhaustive": {"cases": 524288, "status": "pass", "domain": "full"},
       "proof": null,
       "evidence": ["gate/ingotg1/top/reset-pins/exhaustive"]
+    },
+    {
+      "id": "gate/ingotg1/top/lane0-step/miter",
+      "symbol": "tt_um_ingot_g1_lane0",
+      "receipt": "receipts/top.txt",
+      "kind": "block",
+      "method": "sat-drat",
+      "domain": "-",
+      "rung": "checked",
+      "cites": [],
+      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
+      "exhaustive": null,
+      "proof": {"label": "checked", "certificate": "cnf:sha256:fc42367c2af5420329068480aac9070476800908471264fe8c04651090a1a279", "certificate_kind": "miter"},
+      "evidence": ["gate/ingotg1/top/lane0-step/miter"]
+    },
+    {
+      "id": "gate/ingotg1/top/lane0-mask/miter",
+      "symbol": "tt_um_ingot_g1_lane0",
+      "receipt": "receipts/top.txt",
+      "kind": "block",
+      "method": "sat-drat",
+      "domain": "-",
+      "rung": "checked",
+      "cites": [],
+      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
+      "exhaustive": null,
+      "proof": {"label": "checked", "certificate": "cnf:sha256:d040a08de0143e83d4f2347938381b99a9961658c2ec24fb160a2b5db4929108", "certificate_kind": "miter"},
+      "evidence": ["gate/ingotg1/top/lane0-mask/miter"]
+    },
+    {
+      "id": "gate/ingotg1/top/lane1-step/miter",
+      "symbol": "tt_um_ingot_g1_lane1",
+      "receipt": "receipts/top.txt",
+      "kind": "block",
+      "method": "sat-drat",
+      "domain": "-",
+      "rung": "checked",
+      "cites": [],
+      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
+      "exhaustive": null,
+      "proof": {"label": "checked", "certificate": "cnf:sha256:a66ee4743dcb4663e604c9f1d9cd8717193d0efa878e99f7b76666d449aafa6e", "certificate_kind": "miter"},
+      "evidence": ["gate/ingotg1/top/lane1-step/miter"]
+    },
+    {
+      "id": "gate/ingotg1/top/lane1-mask/miter",
+      "symbol": "tt_um_ingot_g1_lane1",
+      "receipt": "receipts/top.txt",
+      "kind": "block",
+      "method": "sat-drat",
+      "domain": "-",
+      "rung": "checked",
+      "cites": [],
+      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
+      "exhaustive": null,
+      "proof": {"label": "checked", "certificate": "cnf:sha256:d67e26407f991b970f6b2409a9635da0f7e3babd7197cabdc9a34cda0c31f25b", "certificate_kind": "miter"},
+      "evidence": ["gate/ingotg1/top/lane1-mask/miter"]
+    },
+    {
+      "id": "gate/ingotg1/top/lane2-step/miter",
+      "symbol": "tt_um_ingot_g1_lane2",
+      "receipt": "receipts/top.txt",
+      "kind": "block",
+      "method": "sat-drat",
+      "domain": "-",
+      "rung": "checked",
+      "cites": [],
+      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
+      "exhaustive": null,
+      "proof": {"label": "checked", "certificate": "cnf:sha256:1ea2ef30596e62d2ad5bc2df1dd6130f89c04eaddd58249afb51c1199c1849b4", "certificate_kind": "miter"},
+      "evidence": ["gate/ingotg1/top/lane2-step/miter"]
+    },
+    {
+      "id": "gate/ingotg1/top/lane2-mask/miter",
+      "symbol": "tt_um_ingot_g1_lane2",
+      "receipt": "receipts/top.txt",
+      "kind": "block",
+      "method": "sat-drat",
+      "domain": "-",
+      "rung": "checked",
+      "cites": [],
+      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
+      "exhaustive": null,
+      "proof": {"label": "checked", "certificate": "cnf:sha256:779935aa88caf149add37f4aa832ce78508d227737702330f668bd40f8125f2f", "certificate_kind": "miter"},
+      "evidence": ["gate/ingotg1/top/lane2-mask/miter"]
+    },
+    {
+      "id": "gate/ingotg1/top/lane3-step/miter",
+      "symbol": "tt_um_ingot_g1_lane3",
+      "receipt": "receipts/top.txt",
+      "kind": "block",
+      "method": "sat-drat",
+      "domain": "-",
+      "rung": "checked",
+      "cites": [],
+      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
+      "exhaustive": null,
+      "proof": {"label": "checked", "certificate": "cnf:sha256:6812acee00c93e0b1317a1aacd39563d36c94340e85b17d58e58c3491922405d", "certificate_kind": "miter"},
+      "evidence": ["gate/ingotg1/top/lane3-step/miter"]
+    },
+    {
+      "id": "gate/ingotg1/top/lane3-mask/miter",
+      "symbol": "tt_um_ingot_g1_lane3",
+      "receipt": "receipts/top.txt",
+      "kind": "block",
+      "method": "sat-drat",
+      "domain": "-",
+      "rung": "checked",
+      "cites": [],
+      "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"],
+      "exhaustive": null,
+      "proof": {"label": "checked", "certificate": "cnf:sha256:71a43bdabbc1e982fc69b6924a1502ca805a90c655aa7b155b0a75319ea6fbeb", "certificate_kind": "miter"},
+      "evidence": ["gate/ingotg1/top/lane3-mask/miter"]
     }
   ]
 }

@@ -40,7 +40,7 @@
 //!   h,v --> [ ig1_lead cells: nstart start dload x0..x3 y ] --//!   f ------------------------------------------------------------> [ u_lane{k} ] --> moff c d
 //!   ui_in --> [ u_front: ir (8 flops), done, decoder ] --lines--/       45 flops
 //!
-//!   kept flops: 9 + 45 = 54.   cut netlist: ~420 cells.   everything else is the chip's own.
+//!   kept flops: 9 + 45 = 54.   cut netlist: 420 to 435 cells.   everything else is the chip's own.
 //! ```
 //!
 //! The specification reads the same free ports: `t = h[3:0]`, `x` and `y` from the decode

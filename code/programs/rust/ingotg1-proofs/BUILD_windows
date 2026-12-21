@@ -1,7 +1,7 @@
 # Ingot-G1 proofs (GPU00 slice G1-09, #21672; VER18): the SAT miter with a DRAT certificate, the enumeration and
-# the sabotage controls of the lane ALU (P1), the shader decoder (P2), one clock of the decoded lane against the ISA
-# model (P3) and against the mask rules M1-M4 (P4), the three pieces of the ig1_lead glue (P6b), and reset of the
-# whole 229-flop chip plus the pins of its reset image (P8).
+# the sabotage controls of the lane ALU (P1), the shader decoder (P2), the three pieces of the ig1_lead glue (P6b),
+# reset of the whole 229-flop chip plus the pins of its reset image (P8), and, on four cuts of the REAL chip (one per
+# lane), one clock of the decoded lane against the ISA model (P3) and against the mask rules M1-M4 (P4).
 # `check` and `check-top` regenerate every row (re-solve, re-check the DRAT, re-run the controls) and fail on any
 # byte of difference from receipts/blocks.txt and receipts/top.txt.  Regenerate with `cargo run --release -- gen`
 # and `cargo run --release -- gen-top`.
@@ -9,8 +9,8 @@ cargo fmt -- --check
 cargo clippy --locked --all-targets -- -D warnings
 # The hostile-ROM and sweep tests simulate the whole chip in software: release profile.
 cargo test --locked --release -q
-# The specification, cut, top and sabotage tests also run in DEBUG, where arithmetic overflow panics.
-cargo test --locked -q --test specs --test cuts --test top --test sabotage --test hostile
+# The specification, cut, top, sabotage and wiring-fault tests also run in DEBUG, where arithmetic overflow panics.
+cargo test --locked -q --test specs --test cuts --test top --test sabotage --test wiring --test hostile
 cargo run --locked --release -q -- check
 cargo run --locked --release -q -- check-top
 # Release-gate evidence (VER18 8.8 and 14.6): every receipt row becomes one assurance claim row in

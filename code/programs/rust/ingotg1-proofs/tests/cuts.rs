@@ -214,3 +214,62 @@ fn the_pipe_layout_is_a_permutation_of_the_flops_and_rejects_a_damaged_one() {
     assert!(dup.check(&b.pipe).is_err());
     assert_eq!(PipeLayout::of(&b.pipe).unwrap(), *lay);
 }
+
+#[test]
+fn each_lane_cut_keeps_the_front_end_and_one_lane_and_frees_the_counters() {
+    use ingotg1_proofs::blocks::free_port;
+    let b = blocks();
+    assert_eq!(b.lanes.len(), 4);
+    for (k, lc) in b.lanes.iter().enumerate() {
+        let net = &lc.cut.net;
+        assert_eq!(
+            (lc.k, net.top.as_str()),
+            (k, format!("tt_um_ingot_g1_lane{k}").as_str())
+        );
+        // 9 front flops + 45 lane flops, every one in exactly one field of the layout.
+        assert_eq!(net.flops.len(), 54);
+        lc.layout.check(net).unwrap();
+        // The ports: the chip's own ui_in, clk and rst_n, then one free port per counter bit.
+        let names: Vec<&str> = net.inputs.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(&names[..3], ["ui_in", "clk", "rst_n"]);
+        assert_eq!(names.len(), 3 + 28);
+        for (counter, n) in [("vga_h", 10), ("vga_v", 10), ("lead_f", 8)] {
+            for bit in 0..n {
+                assert!(port_index(net, &free_port(counter, bit)).is_ok());
+            }
+        }
+        // Only lane k's flops: the kept flops are the original's, by name.
+        let lane_flops = lc
+            .cut
+            .kept
+            .iter()
+            .filter(|&&o| {
+                b.top.symbols.iter().any(|s| {
+                    s.id as usize == b.top.first_flop_id() as usize + o
+                        && s.name.starts_with(&format!("u_lane{k}_"))
+                })
+            })
+            .count();
+        assert_eq!(lane_flops, 45);
+    }
+}
+
+#[test]
+fn a_lane_cut_refuses_what_is_not_a_lane_of_the_chip() {
+    use ingotg1_proofs::blocks::lane_cut;
+    let b = blocks();
+    // Lane 4 does not exist in a 4-lane chip, and the harness is not the chip.
+    assert!(lane_cut(&b.top, 4).is_err());
+    assert!(lane_cut(&b.pipe, 0).is_err());
+}
+
+#[test]
+fn the_lane_specification_refuses_a_netlist_without_the_cut_ports() {
+    use ingotg1_proofs::pipe_spec::LaneStepSpec;
+    use ingotg1_proofs::top_spec::LaneOnTop;
+    let b = blocks();
+    let lc = &b.lanes[0];
+    let spec = LaneStepSpec::new(lc.layout.clone(), 54);
+    assert!(LaneOnTop::new(spec.clone(), 0, &lc.cut.net).is_ok());
+    assert!(LaneOnTop::new(spec, 0, &b.pipe).is_err());
+}

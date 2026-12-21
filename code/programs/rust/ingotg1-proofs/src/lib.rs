@@ -36,6 +36,9 @@
 //! P7 and P6d are slice G1-10, P9 is G1-12, and the timing brick's own rows (P6a, P6c) are
 //! `brick-proofs`'s.
 //!
+//! P3 and P4 are made on four cuts of the real chip, `build_top(4, 8)` (see [`blocks`] and
+//! [`top_spec`]); the hand-wired harness `ig1_pipe` is not a receipt row.
+//!
 //! Every row also carries the engine's own sabotage control: a one-edit mutation of the netlist
 //! that the same pipeline must report SAT, with a model that replays (`control sat`). The
 //! **named** sabotages of GPU00 section 7.2 are in [`sabotage`] and run by `tests/sabotage.rs`.

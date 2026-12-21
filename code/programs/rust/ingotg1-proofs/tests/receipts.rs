@@ -64,8 +64,6 @@ fn the_receipt_rows_are_the_ones_the_obligation_table_lists() {
             "gate/ingotg1/lane-alu/exhaustive",
             "gate/ingotg1/decoder/miter",
             "gate/ingotg1/decoder/exhaustive",
-            "gate/ingotg1/lane-step/miter",
-            "gate/ingotg1/lane-mask/miter",
             "gate/ingotg1/lead/decode/miter",
             "gate/ingotg1/lead/decode/exhaustive",
             "gate/ingotg1/lead/f-counter/miter",
@@ -80,6 +78,14 @@ fn the_receipt_rows_are_the_ones_the_obligation_table_lists() {
             "gate/ingotg1/top/reset",
             "gate/ingotg1/top/reset-pins/miter",
             "gate/ingotg1/top/reset-pins/exhaustive",
+            "gate/ingotg1/top/lane0-step/miter",
+            "gate/ingotg1/top/lane0-mask/miter",
+            "gate/ingotg1/top/lane1-step/miter",
+            "gate/ingotg1/top/lane1-mask/miter",
+            "gate/ingotg1/top/lane2-step/miter",
+            "gate/ingotg1/top/lane2-mask/miter",
+            "gate/ingotg1/top/lane3-step/miter",
+            "gate/ingotg1/top/lane3-mask/miter",
         ]
     );
 }
@@ -132,8 +138,10 @@ fn the_receipts_carry_no_forbidden_word_and_every_label_and_id_is_clean() {
         ingotg1_proofs::CHIP,
         ingotg1_proofs::ALU_ID,
         ingotg1_proofs::DECODER_ID,
-        ingotg1_proofs::LANE_STEP_ID,
-        ingotg1_proofs::LANE_MASK_ID,
+        ingotg1_proofs::PIPE_STEP_ID,
+        ingotg1_proofs::PIPE_MASK_ID,
+        &ingotg1_proofs::lane_step_id(3),
+        &ingotg1_proofs::lane_mask_id(3),
         ingotg1_proofs::LEAD_DECODE_ID,
         ingotg1_proofs::LEAD_F_ID,
         ingotg1_proofs::LEAD_STROBES_ID,
@@ -206,7 +214,7 @@ fn the_committed_manifest_is_the_translation_of_the_committed_receipts() {
         MANIFEST,
         "run `gen-evidence`"
     );
-    assert_eq!(MANIFEST.matches("\"evidence\"").count(), 15);
+    assert_eq!(MANIFEST.matches("\"evidence\"").count(), 21);
     assert!(!MANIFEST.contains("proved"));
     for (path, text) in inputs() {
         let digest = coding_adventures_sha256::sha256_hex(text.as_bytes());
@@ -258,7 +266,7 @@ fn evidence_gen_check_round_trip_and_every_refusal() {
     let path = d.join("m.json");
     let (code, out, err) = run_evidence(&Cmd::GenEvidence(path.clone()), &receipts);
     assert_eq!((code, err.is_empty()), (0, true), "{err:?}");
-    assert!(out[0].ends_with("(15 claim rows)"), "{out:?}");
+    assert!(out[0].ends_with("(21 claim rows)"), "{out:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), MANIFEST);
     assert_eq!(
         run_evidence(&Cmd::CheckEvidence(path.clone()), &receipts).0,
@@ -362,7 +370,7 @@ fn check_and_check_top_accept_the_committed_receipts_through_the_real_entry_poin
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        vec![format!("{DEFAULT_MANIFEST} is current (15 claim rows)")]
+        vec![format!("{DEFAULT_MANIFEST} is current (21 claim rows)")]
     );
 }
 
@@ -443,5 +451,17 @@ fn main_with_reports_usage_and_runs_a_verb() {
     assert_eq!(
         main_with(&os(&["check-evidence"]), &mut Broken, &mut err),
         2
+    );
+}
+
+#[test]
+fn a_structural_refusal_is_a_finding_not_a_usage_error() {
+    let (code, out, err) = ingotg1_proofs::cli::structural_refusal("the cone reaches flop 3");
+    assert_eq!(code, 1);
+    assert!(out.is_empty());
+    assert_eq!(err.len(), 1);
+    assert!(
+        err[0].contains("HW10") && err[0].contains("the cone reaches flop 3"),
+        "{err:?}"
     );
 }
