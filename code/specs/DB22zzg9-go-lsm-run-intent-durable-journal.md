@@ -209,9 +209,11 @@
    are lower-contract cases, not fabricated journal histories. Derive layouts
    at near-boundary remainders from record-plan; never assume fixed stride. Test
    each work/read/event/operation/extent refusal at its read, allocation,
-   replay, or append boundary. Faults cover every lower write, StageNoEffects,
-   partial/full-write errors, Sync failure before/after bytes become visible,
-   and recovery retries. Crash prefixes assert atomic nil output and no
+   replay, or append boundary. Faults cover real WriterAt refusal, partial and
+   full-write errors, Sync failure before/after bytes become visible, and
+   recovery retries. StageNoEffects is a lower-layer receipt case but cannot
+   be injected through this public journal API after its local preflight.
+   Crash prefixes assert atomic nil output and no
    old-handle resume. Fuzz and mutation controls target limits, work,
    offsets/padding, and poison state.
 
