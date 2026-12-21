@@ -43,9 +43,24 @@ func TestArgs(t *testing.T) {
 }
 
 // absGit is an absolute program path on every platform. It is never run.
+//
+// The file exists, and on Windows it is named git.exe: there exec.Command
+// checks an absolute path against PATHEXT and records an error for a file
+// it cannot find (resolveGit only ever hands it an existing .exe).
 func absGit(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(t.TempDir(), "bin", "git")
+	name := "git"
+	if runtime.GOOS == "windows" {
+		name = "git.exe"
+	}
+	path := filepath.Join(t.TempDir(), "bin", name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // lastValues maps each key to its last value, as Go's exec reads a
