@@ -11,6 +11,7 @@ only the grammar file changed.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -327,6 +328,108 @@ def _raises(
             ) from exc
         return
     raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+# ============================================================================
+# Test: Unterminated template substitutions (issue #21923)
+# ============================================================================
+#
+# In es2015-es2025, TEMPLATE_HEAD (`${) switches the lexer into the flat
+# ``template`` mode. There a ``}`` is first tried as TEMPLATE_MIDDLE or
+# TEMPLATE_TAIL, and both patterns scan forward for a backtick or another
+# ``${``. In an unterminated template neither exists, so each attempt reads to
+# the end of the input, fails, and the ``}`` falls back to RBRACE.
+#
+# The grammars answer that bare RBRACE with ``set-mode div``:
+#
+#     on RBRACE in template     -> set-mode div
+#     on RBRACE in template_div -> set-mode div
+#
+# Without those rules the lexer stayed in ``template`` and repeated both
+# forward scans at every later ``}``, so `${ followed by n braces cost O(n^2):
+# 8,000 braces took 3-5 s, and 100,000 would take about ten minutes.
+#
+#     input:  `${ } } } ... }        (n closing braces)
+#     tokens: TEMPLATE_HEAD, RBRACE x n, EOF
+#
+# The deterministic check is the mode after the bare RBRACE. In ``div`` a
+# ``/`` lexes as SLASH; ``template`` inherits the default patterns, where
+# REGEX comes first, so ``/x/`` there would lex as one REGEX. The timing test
+# backs it up with bounds far from both complexity classes.
+
+_MODE_VERSIONS = [f"es{year}" for year in range(2015, 2026)]
+
+
+def _type_names(source: str, version: str) -> str:
+    """The token type names of ``source``, space-separated."""
+    return " ".join(
+        t.type_name or t.type.name for t in tokenize_javascript(source, version)
+    )
+
+
+def _lex_unterminated(version: str, n: int) -> float:
+    """Lex `${ and ``n`` braces, check the stream, return the seconds taken."""
+    start = time.perf_counter()
+    tokens = tokenize_javascript("`${" + "}" * n, version)
+    elapsed = time.perf_counter() - start
+    assert len(tokens) == n + 2, f"{version}: {len(tokens)} tokens"
+    assert (tokens[0].type_name, tokens[0].value) == ("TEMPLATE_HEAD", "`${")
+    assert all(t.type == TokenType.RBRACE for t in tokens[1 : n + 1])
+    assert tokens[n + 1].type == TokenType.EOF
+    return elapsed
+
+
+class TestUnterminatedTemplate:
+    """A bare RBRACE in a template mode leaves the template modes."""
+
+    def test_bare_rbrace_switches_to_div(self) -> None:
+        """``/x/`` after the bare RBRACE is division, not a regex."""
+        for version in _MODE_VERSIONS:
+            assert _type_names("`${ } /x/", version) == (
+                "TEMPLATE_HEAD RBRACE SLASH NAME SLASH EOF"
+            ), version
+            assert _type_names("`${ a } /x/", version) == (
+                "TEMPLATE_HEAD NAME RBRACE SLASH NAME SLASH EOF"
+            ), version
+
+    def test_valid_templates_unchanged(self) -> None:
+        """Positive control: a ``}`` that closes a substitution still does."""
+        cases = [
+            ("`${a}`", "TEMPLATE_HEAD NAME TEMPLATE_TAIL EOF"),
+            ("`${}`", "TEMPLATE_HEAD TEMPLATE_TAIL EOF"),
+            (
+                "`x${a}y${b}z`",
+                "TEMPLATE_HEAD NAME TEMPLATE_MIDDLE NAME TEMPLATE_TAIL EOF",
+            ),
+            (
+                "`${a}${b}`",
+                "TEMPLATE_HEAD NAME TEMPLATE_MIDDLE NAME TEMPLATE_TAIL EOF",
+            ),
+            ("`${a}` / 2", "TEMPLATE_HEAD NAME TEMPLATE_TAIL SLASH NUMBER EOF"),
+            (
+                "x = `${a}`; y = /re/g",
+                "NAME EQUALS TEMPLATE_HEAD NAME TEMPLATE_TAIL"
+                " SEMICOLON NAME EQUALS REGEX EOF",
+            ),
+            ("f`x${a}y`", "NAME TEMPLATE_HEAD NAME TEMPLATE_TAIL EOF"),
+        ]
+        for version in _MODE_VERSIONS:
+            for source, want in cases:
+                assert _type_names(source, version) == want, (version, source)
+
+    def test_hundred_thousand_braces_lex_in_linear_time(self) -> None:
+        """`${ + 100,000 braces, in the oldest and newest edition.
+
+        Linear is about 0.1 s at 10,000 braces and about 1 s at 100,000.
+        Without the rules 10,000 took several seconds and 100,000 would take
+        minutes. The 10,000-brace probe runs first so a regression fails in
+        seconds; the bounds (2 s, 30 s) sit far from both classes.
+        """
+        for version in ("es2015", "es2025"):
+            probe = _lex_unterminated(version, 10_000)
+            assert probe < 2.0, f"{version}: 10,000 braces took {probe:.2f}s"
+            full = _lex_unterminated(version, 100_000)
+            assert full < 30.0, f"{version}: 100,000 braces took {full:.2f}s"
 
 
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
