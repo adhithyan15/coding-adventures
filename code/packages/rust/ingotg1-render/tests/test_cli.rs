@@ -69,6 +69,61 @@ fn the_binary_exits_two_on_a_usage_error() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown argument"));
 }
 
+/// An output path that cannot name a file is refused before the render, and leaves no
+/// temporary file: an existing directory, a trailing separator, `..` and `.`.
+#[test]
+fn an_output_that_is_not_a_file_name_is_refused_before_any_render() {
+    let dir = std::env::temp_dir().join(format!("ingotg1-render-dirout-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = dir.to_string_lossy().into_owned();
+    let sep = std::path::MAIN_SEPARATOR;
+    for target in [
+        d.clone(),
+        format!("{d}{sep}"),
+        format!("{d}{sep}y.ppm{sep}"),
+        "..".into(),
+        ".".into(),
+    ] {
+        for flag in ["--out", "--vcd"] {
+            let mut args: Vec<String> = ["--shader", "S1"].iter().map(|s| s.to_string()).collect();
+            if flag == "--vcd" {
+                args.extend([
+                    "--out".to_string(),
+                    dir.join("never.ppm").to_string_lossy().into_owned(),
+                ]);
+            }
+            args.extend([flag.to_string(), target.clone()]);
+            let mut out = Vec::new();
+            let mut err = Vec::new();
+            assert_eq!(run(&args, &mut out, &mut err), 2, "{flag} {target}");
+            assert!(
+                String::from_utf8_lossy(&err).contains("not a file name"),
+                "{flag} {target}"
+            );
+        }
+    }
+    let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+    assert!(
+        leftovers.is_empty(),
+        "no temporary file is left: {leftovers:?}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The binary reports a non-UTF-8 argument as a usage error (exit 2), not a panic.
+#[cfg(unix)]
+#[test]
+fn the_binary_exits_two_on_a_non_utf8_argument() {
+    use std::os::unix::ffi::OsStrExt;
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_ingotg1-render"))
+        .arg("--out")
+        .arg(std::ffi::OsStr::from_bytes(b"bad\xff.ppm"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not valid UTF-8"));
+}
+
 /// `--out` and `--vcd` naming the same path is a usage error (exit 2), before any render.
 #[test]
 fn the_same_path_for_out_and_vcd_is_refused() {

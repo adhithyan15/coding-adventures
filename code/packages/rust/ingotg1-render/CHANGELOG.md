@@ -63,6 +63,12 @@
   same directory (`create_new`, so a planted name is skipped) and renamed over the final path, so
   a symlink planted at the final path is replaced and not followed; overwriting an existing output
   still works.
+- `cli`: an output path that cannot name a file (an existing directory, a trailing separator,
+  `..`, `.`) is refused with exit code 2 before the render. Before, it failed at the rename after
+  the full render and left a hidden temporary file each time.
+- The binary reads its arguments with `args_os`: an argument that is not UTF-8 is a usage error
+  (exit 2), not a panic. A rewrite through the temporary file and rename leaves the output with
+  the default file mode, not the old file's mode.
 - `--vcd` with `--frame 0` now traces from reset, like the PPM's frame 0 (`group_trace` takes
   `from_reset`; before, it traced a seeked, pre-rolled frame 0). Its timestamps count from the
   first clock after reset.

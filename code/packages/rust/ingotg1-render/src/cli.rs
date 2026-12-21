@@ -233,8 +233,18 @@ fn render_to_files(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<i32, String> {
-    // Refuse a missing output directory before the 420,000-clock render, not after it.
+    // Refuse an output that cannot be written before the 420,000-clock render, not after it:
+    // a path with no file name (`..`, `/`), one ending in a separator (`d/`), an existing
+    // directory, or a missing parent directory. Found after the render, each would leave a
+    // temporary file behind for every attempt.
     for path in std::iter::once(&options.out).chain(options.vcd.iter()) {
+        let trailing = path
+            .as_os_str()
+            .to_string_lossy()
+            .ends_with(std::path::is_separator);
+        if path.file_name().is_none() || trailing || path.is_dir() {
+            return Err(format!("cannot write {}: not a file name", path.display()));
+        }
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
         if dir.is_some_and(|d| !d.is_dir()) {
             return Err(format!(

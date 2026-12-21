@@ -42,10 +42,12 @@ cargo run --release -p ingotg1-render -- --shader T2 --frame 0 --out first.ppm -
 | `--check` | compare with the closed form, print the counts, and exit `1` on any mismatch |
 
 Exit codes: `0` success, `1` a `--check` mismatch (the files are still written), `2` a usage or
-I/O error. A missing output directory, or the same path for `--out` and `--vcd`, is refused before
-the render starts. Each file is written to a temporary file in its own directory (`.NAME.tmpN`)
+I/O error. A missing output directory, an output path that is a directory or ends in a separator,
+the same path for `--out` and `--vcd`, or an argument that is not UTF-8 is refused before the
+render starts. Each file is written to a temporary file in its own directory (`.NAME.tmpN`)
 and renamed over the final path, so overwriting an existing output works, and a symlink planted at
-the final path is replaced and not followed.
+the final path is replaced and not followed. The rename gives the output the default file mode,
+not that of the file it replaces.
 
 ## The timing, and where each pixel comes from
 
