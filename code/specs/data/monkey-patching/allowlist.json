@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 713,
+    "tracked-follow-up": 712,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1913,13 +1913,6 @@
     },
     {
       "key": "code/packages/rust/palette-indexed/tests/runtime_capability.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/pcm-audio/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
