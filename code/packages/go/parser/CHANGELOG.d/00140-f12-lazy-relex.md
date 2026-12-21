@@ -36,8 +36,9 @@ cell), after the TypeScript reference and the Rust port.
 - An EOF after a LEX_ERROR never counts as success (checked twice).
 - The token-slice path is untouched in behaviour and essentially in cost:
   one `slow` flag gates all lazy work in `match`, and `tok`, `memoInsert`
-  and `skipNewlines` stay inlinable. Cachegrind instruction counts versus
-  the previous engine: expression +0.78%, strace +0.54%, TypeScript +0.18%.
+  and `skipNewlines` stay inlinable. Cachegrind counts of the instructions
+  in this package versus the previous engine (60 iterations, one CPU):
+  expression +1.1%, strace +0.7%, TypeScript +0.2%.
 
 ## Tests
 

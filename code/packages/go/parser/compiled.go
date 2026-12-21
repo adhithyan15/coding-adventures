@@ -143,7 +143,10 @@ const HardMaxDepth = 50000
 // matcher can have live. Measured on arm64/go1.26 with a 50-deep nested-group
 // rule: the worst case at this budget fits a 64 MB stack (about 250 bytes per
 // frame, and it overflowed a 32 MB cap), an eighth of the 512 MB usable stack
-// (see DefaultMaxDepth).
+// (see DefaultMaxDepth). A lazy parse (F12, NewGrammarParserWithLexer) is
+// charged 2 x weight + 1 per rule level, for its extra frames per element,
+// and fits the same 64 MB at the budget (relex_stack_test.go checks both in a
+// child process on every run).
 const HardMaxFrames = 200000
 
 // ErrMaxDepth is the cause (see errors.Is) of the *GrammarParseError returned
@@ -1330,9 +1333,13 @@ func (s *parseState) parseRule(id int32) int32 {
 		m := &s.slots[si]
 		s.pos = int(m.endPos)
 		if s.lz != nil {
-			// F12: the hit looked as far as the entry did, and is charged.
+			// F12: the hit looked as far as the entry did, and is charged;
+			// a growing seed whose tokens were re-read since is not used.
 			s.lz.noteHit(si)
 			s.charge(1)
+			if s.staleSeed(si) {
+				return -1
+			}
 		}
 		if m.res < 0 {
 			return -1
@@ -1358,21 +1365,28 @@ func (s *parseState) parseRule(id int32) int32 {
 		s.fail(ErrMaxDepth)
 		return -1
 	}
-	if s.frames+rule.weight > HardMaxFrames {
+	weight := rule.weight
+	if s.lz != nil {
+		// F12: a lazy parse goes through match -> matchLazy -> match at
+		// every element and adds parseRuleBodyLazy to every rule, so one
+		// level costs about twice the frames (see relex_stack_test.go).
+		weight = 2*weight + 1
+	}
+	if s.frames+weight > HardMaxFrames {
 		s.limitDetail = fmt.Sprintf("stack-frame budget %d exceeded, %d frames in use at rule depth %d",
 			HardMaxFrames, s.frames, s.depth)
 		s.fail(ErrMaxDepth)
 		return -1
 	}
 	s.depth++
-	s.frames += rule.weight
+	s.frames += weight
 	var node int32
 	if s.lz == nil {
 		node = s.parseRuleBody(id, rule)
 	} else {
 		node = s.parseRuleBodyLazy(id, rule) // F12: plus how far it looked
 	}
-	s.frames -= rule.weight
+	s.frames -= weight
 	s.depth--
 	return node
 }
@@ -1451,6 +1465,8 @@ func (s *parseState) parseRuleBody(id int32, rule *compiledRule) int32 {
 			if s.lz == nil {
 				grew = s.match(rule.body) && s.pos > prevEnd
 			} else {
+				// F12: a hit on the seed depends on what the seed looked at.
+				s.lz.markSeed(si, max(s.lz.cur, prevEnd-1))
 				grew = s.growLazy(rule.body, prevEnd)
 			}
 			if !grew {

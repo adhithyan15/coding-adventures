@@ -223,6 +223,14 @@ type lazyState struct {
 	// slotInProgress / slotRemoved; slots past its end are in progress.
 	state   []int32
 	buckets [][]memoRef
+	// seed[slot] is, for a left-recursive rule still growing, the furthest
+	// token its current seed looked at (-1: no seed yet). A rule that hits
+	// the seed depends on those tokens like a hit on a finished entry would
+	// (see noteHit); slots past its end have no seed. seedLog[slot] is the
+	// undo-log length when the seed was marked: the re-reads above it were
+	// made by the growth attempt in progress (see staleSeed).
+	seed    []int32
+	seedLog []int32
 
 	log      []relexEntry
 	attempts int
@@ -373,12 +381,83 @@ func (s *parseState) parseRuleBodyLazy(id int32, rule *compiledRule) int32 {
 }
 
 // noteHit records that a memo hit on slot si looked as far as the entry
-// did. (A slot still in progress has no maxExamined yet: the rule computing
-// it is an ancestor, whose own mark will cover it.)
+// did.
+//
+// A slot still in progress belongs to an ancestor rule. While that ancestor
+// is a left-recursive rule growing its match, the slot holds its current
+// seed, and a hit returns the seed's tree: the caller now depends on every
+// token the seed looked at, exactly as for a finished entry. That is easy to
+// miss, because the ancestor's own mark covers those tokens too, but the
+// caller's entry is filed on its own and can outlive the ancestor's attempt:
+//
+//	a = & ( a ) b X | Y Z ;    b = a ;
+//
+// b, first computed inside a's growth, hits a's seed Y Z and ends after Z.
+// Filed with a mark of its own start only, b would survive a later re-read
+// of Z as Q, and be replayed with a tree whose Z is now a Q, which no rule
+// derives. With the seed's mark (markSeed), the re-read takes b too. (Before
+// the first seed there is nothing to depend on: the hit fails whatever the
+// tokens are.)
 func (lz *lazyState) noteHit(si int32) {
-	if int(si) < len(lz.state) && int(lz.state[si]) > lz.cur {
-		lz.cur = int(lz.state[si])
+	m := int32(slotInProgress)
+	if int(si) < len(lz.state) {
+		m = lz.state[si]
 	}
+	if m == slotInProgress && int(si) < len(lz.seed) {
+		m = lz.seed[si]
+	}
+	if int(m) > lz.cur {
+		lz.cur = int(m)
+	}
+}
+
+// markSeed records how far the seed of a growing left-recursive rule (slot
+// si) looked, before each growth attempt re-runs the body.
+func (lz *lazyState) markSeed(si int32, mark int) {
+	for len(lz.seed) <= int(si) {
+		lz.seed = append(lz.seed, -1)
+		lz.seedLog = append(lz.seedLog, 0)
+	}
+	lz.seed[si] = int32(mark)
+	lz.seedLog[si] = int32(len(lz.log))
+}
+
+// staleSeed reports whether a hit on slot si would return a seed built from
+// tokens that have been re-read since: si is a left-recursive rule growing
+// its match, and the growth attempt in progress re-read a token the seed
+// looked at. Its tree would then mix two readings of the stream:
+//
+//	c = & ( c ) b Z | Y Z ;    b = & ( b ) c Q Q | Y Q ;
+//
+// On "yzzz", c's seed is Y Z. Growing c calls b, whose own seed Y Q re-reads
+// that Z as Q, and growing b then hits c's seed: c(Y, Z) over a token that
+// is now a Q, which c cannot derive. The seed cannot be recomputed in place
+// (the growth loop holds its slot), so the hit fails instead, as a hit on a
+// rule's own start does before its first seed. Failing can only lose a
+// parse, never accept a wrong tree; and the failure itself depends on the
+// re-read, which the caller's mark (raised by noteHit) records.
+//
+// Every element the growth attempt runs was entered after the seed was
+// marked, so it can only undo re-reads above seedLog: the entries there are
+// exactly the attempt's re-reads still in effect. Each one checked costs a
+// unit of work.
+func (s *parseState) staleSeed(si int32) bool {
+	lz := s.lz
+	if int(si) < len(lz.state) && lz.state[si] != slotInProgress {
+		return false // a finished entry: invalidation keeps it current
+	}
+	if int(si) >= len(lz.seed) || lz.seed[si] < 0 {
+		return false // no seed yet: the hit fails whatever the tokens are
+	}
+	mark := int(lz.seed[si])
+	from := min(int(lz.seedLog[si]), len(lz.log))
+	for _, e := range lz.log[from:] {
+		s.charge(1)
+		if e.undo.index <= mark {
+			return true
+		}
+	}
+	return false
 }
 
 // setState sets a slot's state, growing the table (new slots are in
@@ -678,7 +757,9 @@ func (s *parseState) resetFurthest(index int) {
 // lx must be at the start of its input and used by nothing else. With no
 // relex rules the parse gives exactly what NewGrammarParser gives on the
 // lexer's Tokenize output, tree and errors alike (the differential test
-// checks it over the repository's grammars). Where the lexer finds text it
+// checks it over the repository's grammars), except that the stack-frame
+// budget charges a lazy rule level about twice (see HardMaxFrames), so
+// input nested deeply enough to reach it is refused at about half the depth. Where the lexer finds text it
 // cannot lex, the parse fails only if it needs that text, and never succeeds
 // on the end the lexer reports after it.
 //

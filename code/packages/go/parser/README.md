@@ -129,7 +129,9 @@ How it behaves:
   fire) a lazy parse returns exactly what `NewGrammarParser` returns on the
   lexer's `Tokenize` output, trees and error messages alike. A differential
   test checks this over every grammar and corpus file in `code/grammars`
-  that the Go lexer can run, plus random token streams.
+  that the Go lexer can run, plus random token streams. The one exception
+  is the stack-frame budget (below): input nested deeply enough to reach
+  it is refused by a lazy parse at about half the depth.
 - **Look, then commit.** A re-read is first tried without changing anything;
   only a reading that yields the expected token is kept. Every kept re-read
   is logged and undone when the element that made it fails, so the next
@@ -154,7 +156,21 @@ How it behaves:
 - **Single use.** The lexer is read once, so a second `Parse` is
   `ErrLazyParserReused`. Pre-parse hooks need the whole token list and are
   refused (`ErrLazyPreParseHooks`); post-parse hooks run as usual.
-- **No cost to the token-slice path.** The lazy machinery hangs off one
-  `slow` flag the matcher already tested; cachegrind instruction counts for
-  the expression, strace and TypeScript benchmarks are within 0.8% of the
-  engine before this change.
+- **Left recursion.** A hit on the seed of a left-recursive rule that is
+  still growing depends on the tokens the seed looked at, so the caller's
+  memo entry is invalidated with them. A growth attempt that re-read a
+  token inside its own seed cannot use that seed any more: a hit on it
+  fails. What is guaranteed: a successful parse's leaves spell the source
+  and every node derives from its rule. With indirect left recursion the
+  outcome can still depend on which memo entries a re-read invalidated
+  (an entry built inside a growing rule saw the rule's seed at the time),
+  so it is not always the tree a token-slice parse of the final tokens
+  would give.
+- **Bounded stack.** A lazy parse nests about twice the Go frames per
+  element (`match` → `matchLazy` → `match`), so each rule level is charged
+  `2 × weight + 1` against `HardMaxFrames`; at the budget it fits the same
+  64 MB stack as a token-slice parse (checked in a child process).
+- **Almost no cost to the token-slice path.** The lazy machinery hangs off
+  one `slow` flag the matcher already tested; cachegrind counts of the
+  instructions in this package for the expression, strace and TypeScript
+  benchmarks are within about 1% of the engine before this change.

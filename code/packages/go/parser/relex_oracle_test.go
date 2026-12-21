@@ -34,7 +34,8 @@ package parser
 // The lexer is a tiny scripted one with a real ambiguity: by default `ab`
 // is one token AB and `cc` one token CC; in mode m every letter is its own
 // token, and `c` reads as X. The relex rules re-read AB as A (so B follows)
-// and C or CC as X.
+// and C or CC as X. For the left-recursion tests `z` is Z, or Q in mode m,
+// and `v`, `w`, `x`, `y` are V, W, X, Y in both modes.
 
 import (
 	"errors"
@@ -92,6 +93,13 @@ func (l *charLexer) NextTokenInMode(mode string) (lexer.Token, error) {
 			return emit("X", 1)
 		}
 		return emit("C", 1)
+	case 'z':
+		if mode == "m" {
+			return emit("Q", 1)
+		}
+		return emit("Z", 1)
+	case 'v', 'w', 'x', 'y':
+		return emit(strings.ToUpper(rest[:1]), 1)
 	}
 	tok, err := emit(lexer.LexErrorTypeName, 1)
 	tok.Type = lexer.TokenLexError
@@ -459,5 +467,51 @@ r = q ;`
 	}
 	if st.Attempts != 1 {
 		t.Fatalf("expected one re-read, stats %+v", st)
+	}
+}
+
+// A hit on the seed of a left-recursive rule that is still growing depends
+// on the tokens the seed looked at (security review of the Go port). Here b
+// is first computed inside a's growth, as a hit on a's seed Y Z. The start
+// rule r later re-reads that Z as Q (through s = Y Q) and, growing, replays
+// b at 0. Filed with a mark of its own start, b survived the re-read and was
+// replayed as a(Y, Q), which a cannot derive (a is `... X` or `Y Z`), and
+// the parse accepted "yzw". The seed's mark makes the re-read take b; b is
+// recomputed, fails, and so does the parse, as with the conservative memo.
+func TestRelexAHitOnAGrowingSeedIsInvalidatedByAReReadInsideIt(t *testing.T) {
+	pg := "relex:\n  Q from Z in mode m\n" + `r = & ( r ) b W | s ;
+s = a V | Y Q ;
+a = & ( a ) b X | Y Z ;
+b = a ;`
+	g, err := parseGrammarText(pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ast, st, err := lazyCharParse(pg, "yzw", false)
+	if err == nil {
+		t.Fatalf("accepted %v (derivable: %v)", leaves(ast), derivable(g, ast))
+	}
+	if !strings.Contains(err.Error(), `Unexpected token: "w"`) {
+		t.Fatalf("error %v", err)
+	}
+	if st.Attempts != 1 {
+		t.Fatalf("expected one re-read, stats %+v", st)
+	}
+	if _, _, cErr := lazyCharParse(pg, "yzw", true); cErr == nil || cErr.Error() != err.Error() {
+		t.Fatalf("conservative memo: %v, precise: %v", cErr, err)
+	}
+	// The same grammar still parses what it derives: "yzv" as a V, and
+	// "yz" as Y Q, re-reading Z.
+	for _, src := range []string{"yzv", "yz"} {
+		ast, _, err := lazyCharParse(pg, src, false)
+		if err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		if err := derivable(g, ast); err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		if err := spellsSource(ast, src); err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
 	}
 }
