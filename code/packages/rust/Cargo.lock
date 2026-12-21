@@ -7391,6 +7391,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-render-list"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-replay-checkpoint"
 version = "0.1.0"
 dependencies = [
@@ -8843,6 +8852,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot8-isa-table-check"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "coding_adventures_sha256",
+ "intel-8008-assembler",
+ "intel8008-encoder",
+]
+
+[[package]]
+name = "ingot8-oracle-ledger"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "intel-8008-assembler",
+ "intel8008-encoder",
+]
+
+[[package]]
 name = "ingotg1-isa"
 version = "0.1.0"
 dependencies = [
@@ -9896,6 +9926,8 @@ name = "logic-core"
 version = "0.2.1"
 dependencies = [
  "bignum-core",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]

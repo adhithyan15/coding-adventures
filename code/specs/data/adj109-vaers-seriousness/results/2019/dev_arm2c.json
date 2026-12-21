@@ -1,0 +1,1759 @@
+{
+ "answerable_rows": 219,
+ "cells": {
+  "step1000@0.3": {
+   "bar": {
+    "any": {
+     "abstain": 1,
+     "abstain_rate": 0.0046,
+     "meets_bar": true,
+     "n": 219,
+     "right": 214,
+     "wrong": 4,
+     "wrong_rate": 0.0183,
+     "wrong_wilson": [
+      0.0072,
+      0.0462
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 17,
+     "wrong": 1,
+     "wrong_rate": 0.0556,
+     "wrong_wilson": [
+      0.0099,
+      0.2576
+     ]
+    },
+    "disability": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 9,
+     "right": 8,
+     "wrong": 1,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.0199,
+      0.435
+     ]
+    },
+    "hospitalised": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": true,
+     "n": 200,
+     "right": 198,
+     "wrong": 2,
+     "wrong_rate": 0.01,
+     "wrong_wilson": [
+      0.0027,
+      0.0357
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 1,
+     "wrong": 0,
+     "wrong_rate": 0.0,
+     "wrong_wilson": [
+      0.0,
+      0.7935
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 0,
+     "positives": 1,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 112,
+     "positives": 26,
+     "ppv": 0.1318,
+     "sensitivity": 0.6538,
+     "tp": 17
+    },
+    "disability": {
+     "fp": 9,
+     "positives": 98,
+     "ppv": 0.7353,
+     "sensitivity": 0.2551,
+     "tp": 25
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 276,
+     "positives": 291,
+     "ppv": 0.4424,
+     "sensitivity": 0.7526,
+     "tp": 219
+    },
+    "life_threatening": {
+     "fp": 21,
+     "positives": 36,
+     "ppv": 0.087,
+     "sensitivity": 0.0556,
+     "tp": 2
+    }
+   },
+   "rejections": {
+    "negation_neg": 33,
+    "negation_pos": 12,
+    "setting_neg": 10,
+    "setting_pos": 6,
+    "subject_neg": 4,
+    "timing_neg": 7,
+    "timing_pos": 2,
+    "uncertainty_neg": 22,
+    "uncertainty_pos": 35
+   },
+   "serious": {
+    "abstain_neg": 7,
+    "abstain_pos": 1,
+    "f1": 0.5141,
+    "fn": 125,
+    "fp": 375,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.4141,
+    "ppv_wilson": [
+     0.3765,
+     0.4526
+    ],
+    "sensitivity": 0.6777,
+    "sensitivity_wilson": [
+     0.6299,
+     0.7221
+    ],
+    "specificity": 0.9207,
+    "tn": 4436,
+    "tp": 265
+   }
+  },
+  "step1000@0.5": {
+   "bar": {
+    "any": {
+     "abstain": 1,
+     "abstain_rate": 0.0046,
+     "meets_bar": true,
+     "n": 219,
+     "right": 214,
+     "wrong": 4,
+     "wrong_rate": 0.0183,
+     "wrong_wilson": [
+      0.0072,
+      0.0462
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 17,
+     "wrong": 1,
+     "wrong_rate": 0.0556,
+     "wrong_wilson": [
+      0.0099,
+      0.2576
+     ]
+    },
+    "disability": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 9,
+     "right": 8,
+     "wrong": 1,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.0199,
+      0.435
+     ]
+    },
+    "hospitalised": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": true,
+     "n": 200,
+     "right": 198,
+     "wrong": 2,
+     "wrong_rate": 0.01,
+     "wrong_wilson": [
+      0.0027,
+      0.0357
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 1,
+     "wrong": 0,
+     "wrong_rate": 0.0,
+     "wrong_wilson": [
+      0.0,
+      0.7935
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 0,
+     "positives": 1,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 102,
+     "positives": 26,
+     "ppv": 0.1429,
+     "sensitivity": 0.6538,
+     "tp": 17
+    },
+    "disability": {
+     "fp": 9,
+     "positives": 98,
+     "ppv": 0.7273,
+     "sensitivity": 0.2449,
+     "tp": 24
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 274,
+     "positives": 291,
+     "ppv": 0.4442,
+     "sensitivity": 0.7526,
+     "tp": 219
+    },
+    "life_threatening": {
+     "fp": 19,
+     "positives": 36,
+     "ppv": 0.05,
+     "sensitivity": 0.0278,
+     "tp": 1
+    }
+   },
+   "rejections": {
+    "negation_neg": 32,
+    "negation_pos": 12,
+    "setting_neg": 10,
+    "setting_pos": 6,
+    "subject_neg": 4,
+    "timing_neg": 7,
+    "timing_pos": 2,
+    "uncertainty_neg": 22,
+    "uncertainty_pos": 35
+   },
+   "serious": {
+    "abstain_neg": 7,
+    "abstain_pos": 1,
+    "f1": 0.5163,
+    "fn": 128,
+    "fp": 362,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.4199,
+    "ppv_wilson": [
+     0.3818,
+     0.459
+    ],
+    "sensitivity": 0.6701,
+    "sensitivity_wilson": [
+     0.622,
+     0.7148
+    ],
+    "specificity": 0.9234,
+    "tn": 4449,
+    "tp": 262
+   }
+  },
+  "step1000@0.7": {
+   "bar": {
+    "any": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 219,
+     "right": 210,
+     "wrong": 9,
+     "wrong_rate": 0.0411,
+     "wrong_wilson": [
+      0.0218,
+      0.0762
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 17,
+     "wrong": 1,
+     "wrong_rate": 0.0556,
+     "wrong_wilson": [
+      0.0099,
+      0.2576
+     ]
+    },
+    "disability": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 9,
+     "right": 7,
+     "wrong": 2,
+     "wrong_rate": 0.2222,
+     "wrong_wilson": [
+      0.0632,
+      0.5474
+     ]
+    },
+    "hospitalised": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 200,
+     "right": 195,
+     "wrong": 5,
+     "wrong_rate": 0.025,
+     "wrong_wilson": [
+      0.0107,
+      0.0572
+     ]
+    },
+    "life_threatening": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 2,
+     "right": 1,
+     "wrong": 1,
+     "wrong_rate": 0.5,
+     "wrong_wilson": [
+      0.0945,
+      0.9055
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 0,
+     "positives": 1,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 31,
+     "positives": 26,
+     "ppv": 0.3542,
+     "sensitivity": 0.6538,
+     "tp": 17
+    },
+    "disability": {
+     "fp": 5,
+     "positives": 98,
+     "ppv": 0.8214,
+     "sensitivity": 0.2347,
+     "tp": 23
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 187,
+     "positives": 291,
+     "ppv": 0.5302,
+     "sensitivity": 0.7251,
+     "tp": 211
+    },
+    "life_threatening": {
+     "fp": 3,
+     "positives": 36,
+     "ppv": 0.25,
+     "sensitivity": 0.0278,
+     "tp": 1
+    }
+   },
+   "rejections": {
+    "negation_neg": 24,
+    "negation_pos": 8,
+    "setting_neg": 4,
+    "setting_pos": 4,
+    "subject_neg": 2,
+    "timing_neg": 2,
+    "timing_pos": 1,
+    "uncertainty_neg": 16,
+    "uncertainty_pos": 26
+   },
+   "serious": {
+    "abstain_neg": 2,
+    "abstain_pos": 1,
+    "f1": 0.5828,
+    "fn": 142,
+    "fp": 212,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.5391,
+    "ppv_wilson": [
+     0.4934,
+     0.5842
+    ],
+    "sensitivity": 0.6343,
+    "sensitivity_wilson": [
+     0.5854,
+     0.6805
+    ],
+    "specificity": 0.9556,
+    "tn": 4604,
+    "tp": 248
+   }
+  },
+  "step1000@0.9": {
+   "bar": {
+    "any": {
+     "abstain": 3,
+     "abstain_rate": 0.0137,
+     "meets_bar": false,
+     "n": 219,
+     "right": 140,
+     "wrong": 76,
+     "wrong_rate": 0.3519,
+     "wrong_wilson": [
+      0.2913,
+      0.4176
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 7,
+     "wrong": 11,
+     "wrong_rate": 0.6111,
+     "wrong_wilson": [
+      0.3862,
+      0.797
+     ]
+    },
+    "disability": {
+     "abstain": 1,
+     "abstain_rate": 0.1111,
+     "meets_bar": false,
+     "n": 9,
+     "right": 2,
+     "wrong": 6,
+     "wrong_rate": 0.75,
+     "wrong_wilson": [
+      0.4093,
+      0.9285
+     ]
+    },
+    "hospitalised": {
+     "abstain": 2,
+     "abstain_rate": 0.01,
+     "meets_bar": false,
+     "n": 200,
+     "right": 136,
+     "wrong": 62,
+     "wrong_rate": 0.3131,
+     "wrong_wilson": [
+      0.2526,
+      0.3808
+     ]
+    },
+    "life_threatening": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 2,
+     "right": 0,
+     "wrong": 2,
+     "wrong_rate": 1.0,
+     "wrong_wilson": [
+      0.3424,
+      1.0
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 0,
+     "positives": 1,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 7,
+     "positives": 26,
+     "ppv": 0.5,
+     "sensitivity": 0.2692,
+     "tp": 7
+    },
+    "disability": {
+     "fp": 1,
+     "positives": 98,
+     "ppv": 0.9091,
+     "sensitivity": 0.102,
+     "tp": 10
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 67,
+     "positives": 291,
+     "ppv": 0.6854,
+     "sensitivity": 0.5017,
+     "tp": 146
+    },
+    "life_threatening": {
+     "fp": 0,
+     "positives": 36,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    }
+   },
+   "rejections": {
+    "negation_neg": 10,
+    "negation_pos": 2,
+    "setting_neg": 1,
+    "timing_neg": 1,
+    "uncertainty_neg": 9,
+    "uncertainty_pos": 10
+   },
+   "serious": {
+    "abstain_neg": 3,
+    "abstain_pos": 4,
+    "f1": 0.5169,
+    "fn": 226,
+    "fp": 71,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.694,
+    "ppv_wilson": [
+     0.6319,
+     0.7497
+    ],
+    "sensitivity": 0.4118,
+    "sensitivity_wilson": [
+     0.3641,
+     0.4612
+    ],
+    "specificity": 0.9846,
+    "tn": 4744,
+    "tp": 161
+   }
+  },
+  "step2000@0.3": {
+   "bar": {
+    "any": {
+     "abstain": 1,
+     "abstain_rate": 0.0046,
+     "meets_bar": true,
+     "n": 219,
+     "right": 214,
+     "wrong": 4,
+     "wrong_rate": 0.0183,
+     "wrong_wilson": [
+      0.0072,
+      0.0462
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 16,
+     "wrong": 2,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.031,
+      0.328
+     ]
+    },
+    "disability": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 9,
+     "right": 8,
+     "wrong": 1,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.0199,
+      0.435
+     ]
+    },
+    "hospitalised": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": true,
+     "n": 200,
+     "right": 199,
+     "wrong": 1,
+     "wrong_rate": 0.005,
+     "wrong_wilson": [
+      0.0009,
+      0.0278
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 0,
+     "wrong": 1,
+     "wrong_rate": 1.0,
+     "wrong_wilson": [
+      0.2065,
+      1.0
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 4,
+     "positives": 1,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 23,
+     "positives": 26,
+     "ppv": 0.425,
+     "sensitivity": 0.6538,
+     "tp": 17
+    },
+    "disability": {
+     "fp": 5,
+     "positives": 98,
+     "ppv": 0.8438,
+     "sensitivity": 0.2755,
+     "tp": 27
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 106,
+     "positives": 291,
+     "ppv": 0.6667,
+     "sensitivity": 0.7285,
+     "tp": 212
+    },
+    "life_threatening": {
+     "fp": 11,
+     "positives": 36,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    }
+   },
+   "rejections": {
+    "negation_neg": 21,
+    "negation_pos": 7,
+    "setting_neg": 7,
+    "setting_pos": 3,
+    "subject_neg": 2,
+    "timing_neg": 5,
+    "uncertainty_neg": 8,
+    "uncertainty_pos": 60
+   },
+   "serious": {
+    "abstain_neg": 3,
+    "abstain_pos": 3,
+    "f1": 0.6462,
+    "fn": 135,
+    "fp": 139,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.6454,
+    "ppv_wilson": [
+     0.5968,
+     0.6911
+    ],
+    "sensitivity": 0.6471,
+    "sensitivity_wilson": [
+     0.5985,
+     0.6928
+    ],
+    "specificity": 0.9705,
+    "tn": 4676,
+    "tp": 253
+   }
+  },
+  "step2000@0.5": {
+   "bar": {
+    "any": {
+     "abstain": 1,
+     "abstain_rate": 0.0046,
+     "meets_bar": true,
+     "n": 219,
+     "right": 214,
+     "wrong": 4,
+     "wrong_rate": 0.0183,
+     "wrong_wilson": [
+      0.0072,
+      0.0462
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 16,
+     "wrong": 2,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.031,
+      0.328
+     ]
+    },
+    "disability": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 9,
+     "right": 8,
+     "wrong": 1,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.0199,
+      0.435
+     ]
+    },
+    "hospitalised": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": true,
+     "n": 200,
+     "right": 199,
+     "wrong": 1,
+     "wrong_rate": 0.005,
+     "wrong_wilson": [
+      0.0009,
+      0.0278
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 0,
+     "wrong": 1,
+     "wrong_rate": 1.0,
+     "wrong_wilson": [
+      0.2065,
+      1.0
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 3,
+     "positives": 1,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 23,
+     "positives": 26,
+     "ppv": 0.425,
+     "sensitivity": 0.6538,
+     "tp": 17
+    },
+    "disability": {
+     "fp": 4,
+     "positives": 98,
+     "ppv": 0.871,
+     "sensitivity": 0.2755,
+     "tp": 27
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 106,
+     "positives": 291,
+     "ppv": 0.6667,
+     "sensitivity": 0.7285,
+     "tp": 212
+    },
+    "life_threatening": {
+     "fp": 8,
+     "positives": 36,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    }
+   },
+   "rejections": {
+    "negation_neg": 21,
+    "negation_pos": 7,
+    "setting_neg": 7,
+    "setting_pos": 3,
+    "subject_neg": 2,
+    "timing_neg": 5,
+    "uncertainty_neg": 8,
+    "uncertainty_pos": 60
+   },
+   "serious": {
+    "abstain_neg": 3,
+    "abstain_pos": 3,
+    "f1": 0.6452,
+    "fn": 137,
+    "fp": 136,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.6486,
+    "ppv_wilson": [
+     0.5998,
+     0.6945
+    ],
+    "sensitivity": 0.6419,
+    "sensitivity_wilson": [
+     0.5933,
+     0.6879
+    ],
+    "specificity": 0.9711,
+    "tn": 4679,
+    "tp": 251
+   }
+  },
+  "step2000@0.7": {
+   "bar": {
+    "any": {
+     "abstain": 3,
+     "abstain_rate": 0.0137,
+     "meets_bar": false,
+     "n": 219,
+     "right": 207,
+     "wrong": 9,
+     "wrong_rate": 0.0417,
+     "wrong_wilson": [
+      0.0221,
+      0.0773
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 16,
+     "wrong": 2,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.031,
+      0.328
+     ]
+    },
+    "disability": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 9,
+     "right": 6,
+     "wrong": 3,
+     "wrong_rate": 0.3333,
+     "wrong_wilson": [
+      0.1206,
+      0.6458
+     ]
+    },
+    "hospitalised": {
+     "abstain": 2,
+     "abstain_rate": 0.01,
+     "meets_bar": false,
+     "n": 200,
+     "right": 194,
+     "wrong": 4,
+     "wrong_rate": 0.0202,
+     "wrong_wilson": [
+      0.0079,
+      0.0508
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 0,
+     "wrong": 1,
+     "wrong_rate": 1.0,
+     "wrong_wilson": [
+      0.2065,
+      1.0
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 1,
+     "positives": 1,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 15,
+     "positives": 26,
+     "ppv": 0.5312,
+     "sensitivity": 0.6538,
+     "tp": 17
+    },
+    "disability": {
+     "fp": 4,
+     "positives": 98,
+     "ppv": 0.8519,
+     "sensitivity": 0.2347,
+     "tp": 23
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 97,
+     "positives": 291,
+     "ppv": 0.6788,
+     "sensitivity": 0.7045,
+     "tp": 205
+    },
+    "life_threatening": {
+     "fp": 1,
+     "positives": 36,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    }
+   },
+   "rejections": {
+    "negation_neg": 19,
+    "negation_pos": 6,
+    "setting_neg": 7,
+    "setting_pos": 2,
+    "subject_neg": 2,
+    "timing_neg": 5,
+    "uncertainty_neg": 8,
+    "uncertainty_pos": 49
+   },
+   "serious": {
+    "abstain_neg": 3,
+    "abstain_pos": 5,
+    "f1": 0.6415,
+    "fn": 148,
+    "fp": 113,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.6781,
+    "ppv_wilson": [
+     0.6275,
+     0.7248
+    ],
+    "sensitivity": 0.6087,
+    "sensitivity_wilson": [
+     0.5595,
+     0.6558
+    ],
+    "specificity": 0.9759,
+    "tn": 4702,
+    "tp": 238
+   }
+  },
+  "step2000@0.9": {
+   "bar": {
+    "any": {
+     "abstain": 3,
+     "abstain_rate": 0.0137,
+     "meets_bar": false,
+     "n": 219,
+     "right": 170,
+     "wrong": 46,
+     "wrong_rate": 0.213,
+     "wrong_wilson": [
+      0.1636,
+      0.2723
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 14,
+     "wrong": 4,
+     "wrong_rate": 0.2222,
+     "wrong_wilson": [
+      0.09,
+      0.4522
+     ]
+    },
+    "disability": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 9,
+     "right": 5,
+     "wrong": 4,
+     "wrong_rate": 0.4444,
+     "wrong_wilson": [
+      0.1888,
+      0.7334
+     ]
+    },
+    "hospitalised": {
+     "abstain": 2,
+     "abstain_rate": 0.01,
+     "meets_bar": false,
+     "n": 200,
+     "right": 159,
+     "wrong": 39,
+     "wrong_rate": 0.197,
+     "wrong_wilson": [
+      0.1476,
+      0.2579
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 0,
+     "wrong": 1,
+     "wrong_rate": 1.0,
+     "wrong_wilson": [
+      0.2065,
+      1.0
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 1,
+     "positives": 1,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 6,
+     "positives": 26,
+     "ppv": 0.7143,
+     "sensitivity": 0.5769,
+     "tp": 15
+    },
+    "disability": {
+     "fp": 2,
+     "positives": 98,
+     "ppv": 0.9,
+     "sensitivity": 0.1837,
+     "tp": 18
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 66,
+     "positives": 291,
+     "ppv": 0.7167,
+     "sensitivity": 0.5739,
+     "tp": 167
+    },
+    "life_threatening": {
+     "fp": 0,
+     "positives": 36,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    }
+   },
+   "rejections": {
+    "negation_neg": 12,
+    "negation_pos": 6,
+    "setting_neg": 4,
+    "setting_pos": 2,
+    "subject_neg": 1,
+    "timing_neg": 5,
+    "uncertainty_neg": 6,
+    "uncertainty_pos": 10
+   },
+   "serious": {
+    "abstain_neg": 1,
+    "abstain_pos": 3,
+    "f1": 0.5853,
+    "fn": 196,
+    "fp": 73,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.7245,
+    "ppv_wilson": [
+     0.6678,
+     0.7748
+    ],
+    "sensitivity": 0.491,
+    "sensitivity_wilson": [
+     0.4418,
+     0.5404
+    ],
+    "specificity": 0.9846,
+    "tn": 4744,
+    "tp": 192
+   }
+  },
+  "step3000@0.3": {
+   "bar": {
+    "any": {
+     "abstain": 1,
+     "abstain_rate": 0.0046,
+     "meets_bar": true,
+     "n": 219,
+     "right": 214,
+     "wrong": 4,
+     "wrong_rate": 0.0183,
+     "wrong_wilson": [
+      0.0072,
+      0.0462
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 16,
+     "wrong": 2,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.031,
+      0.328
+     ]
+    },
+    "disability": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 9,
+     "right": 8,
+     "wrong": 1,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.0199,
+      0.435
+     ]
+    },
+    "hospitalised": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": true,
+     "n": 200,
+     "right": 199,
+     "wrong": 1,
+     "wrong_rate": 0.005,
+     "wrong_wilson": [
+      0.0009,
+      0.0278
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 0,
+     "wrong": 1,
+     "wrong_rate": 1.0,
+     "wrong_wilson": [
+      0.2065,
+      1.0
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 0,
+     "positives": 1,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 21,
+     "positives": 26,
+     "ppv": 0.4474,
+     "sensitivity": 0.6538,
+     "tp": 17
+    },
+    "disability": {
+     "fp": 4,
+     "positives": 98,
+     "ppv": 0.8667,
+     "sensitivity": 0.2653,
+     "tp": 26
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 86,
+     "positives": 291,
+     "ppv": 0.7095,
+     "sensitivity": 0.7216,
+     "tp": 210
+    },
+    "life_threatening": {
+     "fp": 7,
+     "positives": 36,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    }
+   },
+   "rejections": {
+    "negation_neg": 18,
+    "negation_pos": 5,
+    "setting_neg": 4,
+    "setting_pos": 19,
+    "subject_neg": 1,
+    "timing_neg": 3,
+    "timing_pos": 1,
+    "uncertainty_neg": 6,
+    "uncertainty_pos": 60
+   },
+   "serious": {
+    "abstain_neg": 3,
+    "abstain_pos": 3,
+    "f1": 0.6649,
+    "fn": 139,
+    "fp": 109,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.6955,
+    "ppv_wilson": [
+     0.646,
+     0.7409
+    ],
+    "sensitivity": 0.6368,
+    "sensitivity_wilson": [
+     0.588,
+     0.683
+    ],
+    "specificity": 0.9768,
+    "tn": 4706,
+    "tp": 249
+   }
+  },
+  "step3000@0.5": {
+   "bar": {
+    "any": {
+     "abstain": 1,
+     "abstain_rate": 0.0046,
+     "meets_bar": true,
+     "n": 219,
+     "right": 214,
+     "wrong": 4,
+     "wrong_rate": 0.0183,
+     "wrong_wilson": [
+      0.0072,
+      0.0462
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 16,
+     "wrong": 2,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.031,
+      0.328
+     ]
+    },
+    "disability": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 9,
+     "right": 8,
+     "wrong": 1,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.0199,
+      0.435
+     ]
+    },
+    "hospitalised": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": true,
+     "n": 200,
+     "right": 199,
+     "wrong": 1,
+     "wrong_rate": 0.005,
+     "wrong_wilson": [
+      0.0009,
+      0.0278
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 0,
+     "wrong": 1,
+     "wrong_rate": 1.0,
+     "wrong_wilson": [
+      0.2065,
+      1.0
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 0,
+     "positives": 1,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 21,
+     "positives": 26,
+     "ppv": 0.4474,
+     "sensitivity": 0.6538,
+     "tp": 17
+    },
+    "disability": {
+     "fp": 4,
+     "positives": 98,
+     "ppv": 0.8667,
+     "sensitivity": 0.2653,
+     "tp": 26
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 85,
+     "positives": 291,
+     "ppv": 0.7119,
+     "sensitivity": 0.7216,
+     "tp": 210
+    },
+    "life_threatening": {
+     "fp": 7,
+     "positives": 36,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    }
+   },
+   "rejections": {
+    "negation_neg": 18,
+    "negation_pos": 5,
+    "setting_neg": 4,
+    "setting_pos": 19,
+    "subject_neg": 1,
+    "timing_neg": 3,
+    "timing_pos": 1,
+    "uncertainty_neg": 6,
+    "uncertainty_pos": 60
+   },
+   "serious": {
+    "abstain_neg": 3,
+    "abstain_pos": 3,
+    "f1": 0.6658,
+    "fn": 139,
+    "fp": 108,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.6975,
+    "ppv_wilson": [
+     0.6479,
+     0.7428
+    ],
+    "sensitivity": 0.6368,
+    "sensitivity_wilson": [
+     0.588,
+     0.683
+    ],
+    "specificity": 0.977,
+    "tn": 4707,
+    "tp": 249
+   }
+  },
+  "step3000@0.7": {
+   "bar": {
+    "any": {
+     "abstain": 2,
+     "abstain_rate": 0.0091,
+     "meets_bar": false,
+     "n": 219,
+     "right": 210,
+     "wrong": 7,
+     "wrong_rate": 0.0323,
+     "wrong_wilson": [
+      0.0157,
+      0.0651
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 16,
+     "wrong": 2,
+     "wrong_rate": 0.1111,
+     "wrong_wilson": [
+      0.031,
+      0.328
+     ]
+    },
+    "disability": {
+     "abstain": 1,
+     "abstain_rate": 0.1111,
+     "meets_bar": false,
+     "n": 9,
+     "right": 6,
+     "wrong": 2,
+     "wrong_rate": 0.25,
+     "wrong_wilson": [
+      0.0715,
+      0.5907
+     ]
+    },
+    "hospitalised": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": true,
+     "n": 200,
+     "right": 197,
+     "wrong": 3,
+     "wrong_rate": 0.015,
+     "wrong_wilson": [
+      0.0051,
+      0.0432
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 0,
+     "wrong": 1,
+     "wrong_rate": 1.0,
+     "wrong_wilson": [
+      0.2065,
+      1.0
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 0,
+     "positives": 1,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 16,
+     "positives": 26,
+     "ppv": 0.5152,
+     "sensitivity": 0.6538,
+     "tp": 17
+    },
+    "disability": {
+     "fp": 4,
+     "positives": 98,
+     "ppv": 0.8462,
+     "sensitivity": 0.2245,
+     "tp": 22
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 82,
+     "positives": 291,
+     "ppv": 0.7172,
+     "sensitivity": 0.7148,
+     "tp": 208
+    },
+    "life_threatening": {
+     "fp": 3,
+     "positives": 36,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    }
+   },
+   "rejections": {
+    "negation_neg": 16,
+    "negation_pos": 5,
+    "setting_neg": 4,
+    "setting_pos": 18,
+    "subject_neg": 1,
+    "timing_neg": 3,
+    "timing_pos": 1,
+    "uncertainty_neg": 6,
+    "uncertainty_pos": 43
+   },
+   "serious": {
+    "abstain_neg": 3,
+    "abstain_pos": 4,
+    "f1": 0.6575,
+    "fn": 147,
+    "fp": 99,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.708,
+    "ppv_wilson": [
+     0.6574,
+     0.7538
+    ],
+    "sensitivity": 0.6138,
+    "sensitivity_wilson": [
+     0.5647,
+     0.6607
+    ],
+    "specificity": 0.9788,
+    "tn": 4716,
+    "tp": 240
+   }
+  },
+  "step3000@0.9": {
+   "bar": {
+    "any": {
+     "abstain": 6,
+     "abstain_rate": 0.0274,
+     "meets_bar": false,
+     "n": 219,
+     "right": 185,
+     "wrong": 28,
+     "wrong_rate": 0.1315,
+     "wrong_wilson": [
+      0.0925,
+      0.1834
+     ]
+    },
+    "death": {
+     "abstain": 0,
+     "abstain_rate": 0.0,
+     "meets_bar": false,
+     "n": 18,
+     "right": 14,
+     "wrong": 4,
+     "wrong_rate": 0.2222,
+     "wrong_wilson": [
+      0.09,
+      0.4522
+     ]
+    },
+    "disability": {
+     "abstain": 1,
+     "abstain_rate": 0.1111,
+     "meets_bar": false,
+     "n": 9,
+     "right": 4,
+     "wrong": 4,
+     "wrong_rate": 0.5,
+     "wrong_wilson": [
+      0.2152,
+      0.7848
+     ]
+    },
+    "hospitalised": {
+     "abstain": 4,
+     "abstain_rate": 0.02,
+     "meets_bar": false,
+     "n": 200,
+     "right": 176,
+     "wrong": 20,
+     "wrong_rate": 0.102,
+     "wrong_wilson": [
+      0.067,
+      0.1524
+     ]
+    },
+    "life_threatening": {
+     "abstain": 1,
+     "abstain_rate": 0.5,
+     "meets_bar": false,
+     "n": 2,
+     "right": 0,
+     "wrong": 1,
+     "wrong_rate": 1.0,
+     "wrong_wilson": [
+      0.2065,
+      1.0
+     ]
+    }
+   },
+   "per_criterion": {
+    "congenital_anomaly": {
+     "fp": 0,
+     "positives": 1,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "death": {
+     "fp": 11,
+     "positives": 26,
+     "ppv": 0.5769,
+     "sensitivity": 0.5769,
+     "tp": 15
+    },
+    "disability": {
+     "fp": 2,
+     "positives": 98,
+     "ppv": 0.8462,
+     "sensitivity": 0.1122,
+     "tp": 11
+    },
+    "hospital_prolonged": {
+     "fp": 0,
+     "positives": 5,
+     "ppv": null,
+     "sensitivity": 0.0,
+     "tp": 0
+    },
+    "hospitalised": {
+     "fp": 67,
+     "positives": 291,
+     "ppv": 0.7341,
+     "sensitivity": 0.6357,
+     "tp": 185
+    },
+    "life_threatening": {
+     "fp": 2,
+     "positives": 36,
+     "ppv": 0.0,
+     "sensitivity": 0.0,
+     "tp": 0
+    }
+   },
+   "rejections": {
+    "negation_neg": 13,
+    "negation_pos": 4,
+    "setting_neg": 4,
+    "setting_pos": 18,
+    "subject_neg": 1,
+    "timing_neg": 2,
+    "timing_pos": 1,
+    "uncertainty_neg": 5,
+    "uncertainty_pos": 34
+   },
+   "serious": {
+    "abstain_neg": 2,
+    "abstain_pos": 7,
+    "f1": 0.6051,
+    "fn": 181,
+    "fp": 77,
+    "n": 5209,
+    "positives": 391,
+    "ppv": 0.725,
+    "ppv_wilson": [
+     0.6699,
+     0.774
+    ],
+    "sensitivity": 0.5192,
+    "sensitivity_wilson": [
+     0.4697,
+     0.5683
+    ],
+    "specificity": 0.9836,
+    "tn": 4739,
+    "tp": 203
+   }
+  }
+ },
+ "rows": 5209,
+ "selected": "step3000@0.5",
+ "split": "dev",
+ "taus": [
+  0.3,
+  0.5,
+  0.7,
+  0.9
+ ]
+}

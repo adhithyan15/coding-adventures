@@ -14,6 +14,12 @@ import {
 } from "@coding-adventures/forme-authoring-core";
 import { snapshotFromOutputs, type PreviewSnapshot } from "@coding-adventures/forme-dev-server";
 import { types as nodeTypes } from "node:util";
+import type { Scheduler, TimerHandle } from "./scheduler.js";
+
+export type { Scheduler, TimerHandle } from "./scheduler.js";
+// The real timer lives in its own module so that importing the coordinator
+// never drags in a host dependency; the application boundary opts in.
+export { createSystemScheduler } from "./system-scheduler.js";
 import type {
   Orchestrator,
   Pipeline,
@@ -90,6 +96,13 @@ export interface CreateAuthoringPreviewOptions {
   readonly materializer: AuthoringPreviewMaterializer;
   readonly publisher: AuthoringPreviewPublisher;
   readonly debounceMs?: number;
+  /**
+   * Required, not defaulted.  This package is reusable core code, so it must
+   * not quietly fall back to the host's global timers: every caller states
+   * which clock the debounce runs on.  Applications pass
+   * `createSystemScheduler()`; tests pass a virtual `ManualScheduler`.
+   */
+  readonly scheduler: Scheduler;
 }
 
 export interface AuthoringPreviewCoordinator {
@@ -174,6 +187,8 @@ class PreviewCoordinator implements AuthoringPreviewCoordinator {
   private readonly publish: AuthoringPreviewPublisher["publish"];
   private readonly publishFailure: AuthoringPreviewPublisher["publishFailure"];
   private readonly debounceMs: number;
+  private readonly setTimer: Scheduler["setTimeout"];
+  private readonly clearTimer: Scheduler["clearTimeout"];
   private currentState: AuthoringPreviewState = freezeState({
     phase: "idle",
     activeRevision: null,
@@ -183,7 +198,7 @@ class PreviewCoordinator implements AuthoringPreviewCoordinator {
   });
   private pending: RequestTask | null = null;
   private active: ActiveTask | null = null;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private timer: TimerHandle | null = null;
   private ready = false;
   private pumping: Promise<void> | null = null;
   private disposed = false;
@@ -197,11 +212,13 @@ class PreviewCoordinator implements AuthoringPreviewCoordinator {
     let orchestrator: unknown;
     let materializer: unknown;
     let publisher: unknown;
+    let scheduler: unknown;
     try {
       debounce = optionalDataField(options, "debounceMs");
       orchestrator = dataField(options, "orchestrator");
       materializer = dataField(options, "materializer");
       publisher = dataField(options, "publisher");
+      scheduler = dataField(options, "scheduler");
     } catch {
       throw new TypeError("preview options could not be inspected safely");
     }
@@ -215,6 +232,8 @@ class PreviewCoordinator implements AuthoringPreviewCoordinator {
       this.prepare = captureMethod(materializer as AuthoringPreviewMaterializer, "prepare", "materializer");
       this.publish = captureMethod(publisher as AuthoringPreviewPublisher, "publish", "publisher");
       this.publishFailure = captureMethod(publisher as AuthoringPreviewPublisher, "publishFailure", "publisher");
+      this.setTimer = captureMethod(scheduler as Scheduler, "setTimeout", "scheduler");
+      this.clearTimer = captureMethod(scheduler as Scheduler, "clearTimeout", "scheduler");
     } catch {
       throw new TypeError("preview adapter methods could not be inspected safely");
     }
@@ -272,7 +291,7 @@ class PreviewCoordinator implements AuthoringPreviewCoordinator {
   }
 
   private async performDispose(): Promise<void> {
-    if (this.timer !== null) clearTimeout(this.timer);
+    if (this.timer !== null) this.clearTimer(this.timer);
     this.timer = null;
     this.ready = false;
     if (this.pending !== null) {
@@ -294,10 +313,15 @@ class PreviewCoordinator implements AuthoringPreviewCoordinator {
     });
   }
 
+  /**
+   * (Re)start the quiet-period timer.  Time reaches this class only through
+   * the injected `Scheduler`, so a test can step the debounce deterministically
+   * without patching any global.
+   */
   private armDebounce(): void {
-    if (this.timer !== null) clearTimeout(this.timer);
+    if (this.timer !== null) this.clearTimer(this.timer);
     this.ready = false;
-    this.timer = setTimeout(() => {
+    this.timer = this.setTimer(() => {
       this.timer = null;
       this.ready = true;
       this.startPump();
@@ -591,7 +615,7 @@ class PreviewCoordinator implements AuthoringPreviewCoordinator {
     this.poisoned = { code: diagnostic.code, message: diagnostic.message };
     this.generation += 1;
     this.finishWithAttempt(active.task, failure);
-    if (this.timer !== null) clearTimeout(this.timer);
+    if (this.timer !== null) this.clearTimer(this.timer);
     this.timer = null;
     this.ready = false;
     const blocked = this.pending;

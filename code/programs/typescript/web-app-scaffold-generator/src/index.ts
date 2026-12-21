@@ -111,6 +111,64 @@ bash BUILD
   };
 }
 
+// ---------------------------------------------------------------------------
+// Test layout of generated renderer apps
+// ---------------------------------------------------------------------------
+//
+// Generated apps test themselves with Node's built-in test runner plus our own
+// `@coding-adventures/test-bootstrap` (spec B06 Phase 1), not Vitest/Jest.
+// Because the library has no DOM, the renderer keeps everything worth testing
+// (the copy shown on screen) in a pure module, `src/content.ts`, and the React
+// component only renders it.  Per the repo's dependency-injection rules, the
+// browser `document` is touched only in `main.tsx`, the application boundary.
+//
+//   tests/content.test.ts --> src/content.ts   (pure, tested under plain Node)
+//   src/App.tsx           --> src/content.ts   (renders the same data)
+//
+// The three constants below are what every generated app shares.
+
+/**
+ * `npm test`: node:test with type stripping and an 80% line-coverage gate.
+ * Programs sit three levels below `code/`, so the workspace libraries they link
+ * to are kept out of the report by *including* only `src/**` (the `../**`
+ * exclude used by sibling libraries does not reach `../../../packages`).
+ */
+const TEST_SCRIPT =
+  "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs " +
+  "--experimental-test-coverage --test-coverage-include=src/** " +
+  "--test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts";
+
+/** Where test-bootstrap lives relative to a generated program directory. */
+const TEST_BOOTSTRAP_PATH = "../../../packages/typescript/test-bootstrap";
+
+/**
+ * tests/resolve-ts.mjs: Node's type stripping needs `./x.js` imports (the form
+ * tsc/vite accept) to find `./x.ts` on disk.  This loader hook retries a failed
+ * relative ".js" import from a ".ts" parent as ".ts".
+ */
+const RESOLVE_TS_HOOK = `import { register } from "node:module";
+
+const hook = \`
+export async function resolve(specifier, context, nextResolve) {
+  try {
+    return await nextResolve(specifier, context);
+  } catch (err) {
+    if (
+      err?.code === "ERR_MODULE_NOT_FOUND" &&
+      context.parentURL?.endsWith(".ts") &&
+      specifier.endsWith(".js") &&
+      (specifier.startsWith("./") || specifier.startsWith("../"))
+    ) {
+      return nextResolve(specifier.slice(0, -3) + ".ts", context);
+    }
+    throw err;
+  }
+}
+\`;
+
+register("data:text/javascript," + encodeURIComponent(hook));
+`;
+
 function rendererPackageJson(name: string, description: string, packageDeps: string[]): string {
   const deps = [
     `"@coding-adventures/lattice-transpiler": "file:../../../packages/typescript/lattice-transpiler"`,
@@ -129,23 +187,19 @@ function rendererPackageJson(name: string, description: string, packageDeps: str
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "${TEST_SCRIPT}",
+    "test:coverage": "${TEST_SCRIPT}"
   },
   "dependencies": {
     ${deps.join(",\n    ")}
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "^6.0.0",
-    "@testing-library/react": "^16.0.0",
+    "@coding-adventures/test-bootstrap": "file:${TEST_BOOTSTRAP_PATH}",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",
-    "@vitest/coverage-v8": "^3.0.0",
-    "jsdom": "^25.0.0",
     "typescript": "~5.7.0",
-    "vite": "^6.0.0",
-    "vitest": "^3.0.0"
+    "vite": "^6.0.0"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT"
@@ -191,26 +245,6 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   base: "/coding-adventures/${pagesSlug}/",
-});
-`;
-}
-
-function rendererVitestConfig(): string {
-  return `import { defineConfig } from "vitest/config";
-import path from "node:path";
-
-export default defineConfig({
-  test: {
-    environment: "jsdom",
-    globals: true,
-  },
-  resolve: {
-    dedupe: ["react", "react-dom"],
-    alias: {
-      react: path.resolve(__dirname, "node_modules/react"),
-      "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
-    },
-  },
 });
 `;
 }
@@ -270,22 +304,64 @@ export function installLatticeStyles(): void {
 `;
 }
 
-function rendererAppTsx(name: string, description: string): string {
-  return `export function App() {
+/** src/content.ts: the pure data behind the page, testable without a DOM. */
+function rendererContentTs(name: string, description: string): string {
+  // No separate `interface`: type-only declarations are stripped to blank
+  // lines that Node's coverage counts as uncovered, so the return type is
+  // inferred instead.
+  return `export function appContent() {
+  return {
+    title: ${JSON.stringify(titleFromKebab(name))},
+    description: ${JSON.stringify(description)},
+    highlights: [
+      "The renderer is a normal browser app first.",
+      "Electron is added later as a wrapper, not a second UI codebase.",
+      "The app ships with a dedicated GitHub Pages deploy workflow.",
+    ],
+  };
+}
+`;
+}
+
+/** tests/content.test.ts: exercises the pure module with test-bootstrap. */
+function rendererContentTest(name: string, description: string): string {
+  return `import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { appContent } from "../src/content.js";
+
+describe("appContent", () => {
+  it("names the app and describes it", () => {
+    const content = appContent();
+    expect(content.title).toBe(${JSON.stringify(titleFromKebab(name))});
+    expect(content.description).toBe(${JSON.stringify(description)});
+  });
+
+  it("lists the template highlights", () => {
+    expect(appContent().highlights).toHaveLength(3);
+  });
+});
+`;
+}
+
+function rendererAppTsx(): string {
+  return `import { appContent } from "./content.js";
+
+export function App() {
+  const content = appContent();
+
   return (
     <div className="app">
       <header className="hero">
         <p className="eyebrow">Renderer-First App</p>
-        <h1>${titleFromKebab(name)}</h1>
-        <p>${description}</p>
+        <h1>{content.title}</h1>
+        <p>{content.description}</p>
       </header>
 
       <main className="panel">
         <h2>What This Template Standardizes</h2>
         <ul>
-          <li>The renderer is a normal browser app first.</li>
-          <li>Electron is added later as a wrapper, not a second UI codebase.</li>
-          <li>The app ships with a dedicated GitHub Pages deploy workflow.</li>
+          {content.highlights.map((highlight) => (
+            <li key={highlight}>{highlight}</li>
+          ))}
         </ul>
       </main>
     </div>
@@ -385,11 +461,18 @@ ul {
 }
 
 function rendererBuild(name: string, packageDeps: string[]): string {
-  const lines = ["cd ../../../packages/typescript/lattice-transpiler && npm install"];
+  // The directive makes the build graph order test-bootstrap first; the next
+  // two lines install and compile it so `npm test` can import it.
+  const lines = [
+    "# build-tool: deps=typescript/test-bootstrap",
+    `npm ci --prefix ${TEST_BOOTSTRAP_PATH} --silent`,
+    `npm run build --prefix ${TEST_BOOTSTRAP_PATH}`,
+    "cd ../../../packages/typescript/lattice-transpiler && npm install",
+  ];
   lines.push(...packageDeps.map((dep) => `cd ../../../packages/typescript/${dep} && npm install`));
   lines.push(`cd ../../../programs/typescript/${name} && npm install`);
   lines.push("npm run build");
-  lines.push("npx vitest run");
+  lines.push("npm test");
   return `${lines.join("\n")}\n`;
 }
 
@@ -712,6 +795,9 @@ export async function generateVisualizationApp(options: GenerateVisualizationOpt
   const pagesSlug = options.pagesSlug ?? options.name;
   assertKebab(pagesSlug, "pages slug");
   const packageDeps = [...new Set(options.packageDeps)].sort();
+  // Dependency names are spliced into BUILD shell lines, package.json `file:`
+  // paths and workflow YAML, so they get the same kebab-case check as `name`.
+  for (const dep of packageDeps) assertKebab(dep, "package dependency");
 
   const programRoot = appDir(options.repoRoot, options.name);
   const files: FileMap = {
@@ -719,12 +805,15 @@ export async function generateVisualizationApp(options: GenerateVisualizationOpt
     "package.json": rendererPackageJson(options.name, options.description, packageDeps),
     "tsconfig.json": rendererTsConfig(),
     "vite.config.ts": rendererViteConfig(pagesSlug),
-    "vitest.config.ts": rendererVitestConfig(),
     "index.html": rendererIndexHtml(titleFromKebab(options.name)),
     "BUILD": rendererBuild(options.name, packageDeps),
+    "BUILD_windows": rendererBuild(options.name, packageDeps),
+    "tests/resolve-ts.mjs": RESOLVE_TS_HOOK,
+    "tests/content.test.ts": rendererContentTest(options.name, options.description),
+    "src/content.ts": rendererContentTs(options.name, options.description),
     "src/vite-env.d.ts": rendererViteEnv(),
     "src/main.tsx": rendererMainTsx(),
-    "src/App.tsx": rendererAppTsx(options.name, options.description),
+    "src/App.tsx": rendererAppTsx(),
     "src/styles/app.lattice": rendererLatticeStyles(),
     "src/styles/installLatticeStyles.ts": rendererLatticeInstaller(),
   };
@@ -744,6 +833,7 @@ export async function generateElectronWrapper(options: GenerateElectronWrapperOp
   const appId = options.appId ?? `com.codingadventures.${joinedLower(options.name)}`;
   const tagPrefix = options.tagPrefix ?? options.name;
   const rendererPackageDeps = [...new Set(options.rendererPackageDeps)].sort();
+  for (const dep of rendererPackageDeps) assertKebab(dep, "renderer package dependency");
 
   const programRoot = appDir(options.repoRoot, options.name);
   const files: FileMap = {

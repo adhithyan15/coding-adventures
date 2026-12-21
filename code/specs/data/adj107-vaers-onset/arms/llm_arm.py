@@ -21,6 +21,21 @@ Decoding: greedy (temperature 0, top_k 1, no repetition penalty) under the JSON-
 from ``score.schema()``, at most 160 new tokens, seed 107.  Qwen3 runs in its documented
 non-thinking rendering (an empty think block opens the assistant turn).
 
+Confidence recording (README 18.2, added after the single test run)
+------------------------------------------------------------------
+``run --steps`` also records, for every generated token, its length in bytes and its log
+probability under the model's RAW next-token distribution (before the JSON grammar masks
+it).  A logits processor sees each step's full logits, keeps them, and hands them back
+unchanged, so greedy decoding picks exactly the token it would pick without the recorder::
+
+    step i:  logits z (one per vocabulary entry)  ->  log p(t) = z[t] - logsumexp(z)
+             the grammar then masks z and greedy takes the best allowed token t_i
+    record:  [len(bytes(t_i)), log p(t_i)]
+
+``score.llm_confidence`` turns these steps into one confidence per answer, with no model in
+the loop.  The recorder needs no ``logits_all`` (which would score every prompt token and
+cost seconds per row).
+
 The freeze
 ----------
 ``python llm_arm.py freeze`` writes ``prompts/FROZEN.json``: the sha256 of each prompt file,
@@ -31,6 +46,7 @@ prompts cannot drift between the pilot, the dev run and the single test run.
 Usage::
 
     python -I llm_arm.py freeze
+    python -I llm_arm.py run --model qwen --which test-ext --steps ...
     python -I llm_arm.py run --model qwen --which pilot --reports R.jsonl --models-dir M --out OUT.jsonl
 """
 
@@ -164,6 +180,54 @@ def tokenize(llm, segs: list[tuple[str, bool]], bos: bool) -> list[int]:
 # ---------------------------------------------------------------------------------------
 # The runtime.
 # ---------------------------------------------------------------------------------------
+class StepRecorder:
+    """A llama.cpp logits processor that records, for each generation step, the raw log-prob
+    of the token that step chose, and returns the logits untouched (so decoding is unchanged).
+
+    Memory is O(1) in the number of steps. A step's logits (a float64 copy, one value per
+    vocabulary entry: about 1.2 MB for Qwen3) are kept only until the NEXT call, whose
+    ``input_ids`` ends with the token the previous step chose; that one value is recorded
+    and the array dropped. The last step has no next call, so its logits stay until
+    ``token_steps`` reads the final generated id. (The first version kept every step's
+    full logits; on the 948-row run its memory grew by about 40 MB per row on top of a 10 GB
+    baseline, and the 16 GB container ran out of memory every 20-60 rows, README 18.5.)
+
+    Numbers are unchanged from that version: ``z[t] - logsumexp(z)`` in float64, for the same
+    ``z`` and the same ``t``.
+    """
+
+    def __init__(self):
+        self.chosen = []        # [(token, raw log-prob)] for every step whose token is known
+        self._prev = None       # (logits, logsumexp) of the latest step, awaiting its token
+
+    def __call__(self, input_ids, scores):
+        import numpy as np
+
+        z = np.array(scores, dtype=np.float64)
+        if self._prev is not None:
+            t = int(input_ids[-1])
+            zp, lse = self._prev
+            self.chosen.append((t, float(zp[t]) - lse))
+        m = float(z.max())
+        self._prev = (z, m + float(np.log(np.exp(z - m).sum())))
+        return scores
+
+    def token_steps(self, llm, ids) -> list[list]:
+        """[[n_bytes, logprob], ...] for the generated ids, one per recorded step. Empty if the
+        recorded tokens disagree with ``ids`` (then ``steps_ok`` is false: no confidence)."""
+        vals = list(self.chosen)
+        if self._prev is not None and len(ids) > len(vals):
+            t = int(ids[len(vals)])
+            zp, lse = self._prev
+            vals.append((t, float(zp[t]) - lse))
+        out = []
+        for (t, lp), i in zip(vals, ids):
+            if t != int(i):
+                return []
+            out.append([len(llm.detokenize([t])), lp])
+        return out
+
+
 class LocalModel:
     """One pinned GGUF in llama.cpp.  ``load`` refuses a file whose sha256 differs from the pin."""
 
@@ -182,14 +246,16 @@ class LocalModel:
         self.bos = bool(self.llm._model.add_bos_token())
         return self
 
-    def run(self, toks: list[int]) -> dict:
+    def run(self, toks: list[int], record: bool = False) -> dict:
         t0 = time.time()
+        rec = StepRecorder() if record else None
         t_first = None
         pieces = []
         finish = None
         stream = self.llm.create_completion(prompt=toks, max_tokens=MAX_TOKENS, temperature=0.0, top_k=1,
                                             top_p=1.0, min_p=0.0, repeat_penalty=1.0, seed=SEED,
-                                            grammar=self.grammar, stream=True)
+                                            grammar=self.grammar, stream=True,
+                                            logits_processor=[rec] if rec else None)
         for ch in stream:
             if t_first is None:
                 t_first = time.time()
@@ -197,9 +263,15 @@ class LocalModel:
             pieces.append(c.get("text") or "")
             finish = c.get("finish_reason") or finish
         t2 = time.time()
-        return {"raw": "".join(pieces), "finish_reason": finish, "prompt_tokens": len(toks),
-                "gen_tokens": max(0, self.llm.n_tokens - len(toks)),
-                "prompt_s": round((t_first or t2) - t0, 3), "wall_s": round(t2 - t0, 3)}
+        res = {"raw": "".join(pieces), "finish_reason": finish, "prompt_tokens": len(toks),
+               "gen_tokens": max(0, self.llm.n_tokens - len(toks)),
+               "prompt_s": round((t_first or t2) - t0, 3), "wall_s": round(t2 - t0, 3)}
+        if rec is not None:
+            ids = list(self.llm.input_ids[len(toks):self.llm.n_tokens])
+            res["steps"] = rec.token_steps(self.llm, ids)
+            # The record is usable only if the tokens' bytes add up to the completion.
+            res["steps_ok"] = sum(n for n, _ in res["steps"]) == len(res["raw"].encode("utf-8"))
+        return res
 
 
 def read_reports(path: str) -> list[dict]:
@@ -224,7 +296,12 @@ def cmd_run(args) -> None:
     if live != frozen_bundle():
         raise SystemExit(f"prompt bundle {live} differs from prompts/FROZEN.json; refusing to run")
     recs = read_reports(args.reports)
-    rows = S.pilot_sample(recs) if args.which == "pilot" else S.dev_sample(recs, args.which)
+    if args.which == "pilot":
+        rows = S.pilot_sample(recs)
+    elif args.which == "test-ext":
+        rows = S.extended_sample(recs, "test")
+    else:
+        rows = S.dev_sample(recs, args.which)
     if args.limit:
         rows = rows[: args.limit]
     done = set()
@@ -239,7 +316,7 @@ def cmd_run(args) -> None:
             if r["id"] in done:
                 continue
             shown, cut = S.truncate(r["text"])
-            res = m.run(tokenize(m.llm, segments(prompts, spec.chat, shown), m.bos))
+            res = m.run(tokenize(m.llm, segments(prompts, spec.chat, shown), m.bos), record=args.steps)
             res.update(id=r["id"], model=spec.tag, which=args.which, bundle=live, truncated=cut)
             fh.write(json.dumps(res, sort_keys=True, ensure_ascii=False) + "\n")
             fh.flush()
@@ -253,7 +330,8 @@ def main(argv=None) -> None:
     sub.add_parser("freeze")
     r = sub.add_parser("run")
     r.add_argument("--model", choices=sorted(MODELS), required=True)
-    r.add_argument("--which", choices=("pilot", "dev", "test"), required=True)
+    r.add_argument("--which", choices=("pilot", "dev", "test", "test-ext"), required=True)
+    r.add_argument("--steps", action="store_true", help="record per-token raw log-probs (18.2)")
     r.add_argument("--reports", required=True)
     r.add_argument("--models-dir", required=True)
     r.add_argument("--out", required=True)

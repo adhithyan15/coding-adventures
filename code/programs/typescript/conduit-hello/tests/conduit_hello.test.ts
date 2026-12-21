@@ -2,21 +2,16 @@
  * conduit_hello.test.ts — integration tests for the conduit-hello demo.
  *
  * Each test starts a dedicated Conduit server (port 0 → OS-assigned) and
- * tears it down after the suite completes.  The application under test
- * mirrors hello.ts exactly so CI can verify the demo works end-to-end.
+ * tears it down after the suite completes.  The application under test is
+ * the real route table (app.ts); only its stdout access log is replaced by an
+ * in-memory recorder.
  *
  * HTTP client: Node.js 18+ built-in `fetch`.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import {
-  Application,
-  Server,
-  html,
-  json,
-  halt,
-  redirect,
-} from "../../../../packages/typescript/conduit/src/index.js";
+import { describe, it, expect, beforeAll, afterAll } from "@coding-adventures/test-bootstrap";
+import { Server } from "../../../../packages/typescript/conduit/src/index.js";
+import { buildHelloApp } from "../app.js";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -45,66 +40,15 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-// ── Build the hello application (mirrors hello.ts) ────────────────────────────
-
-function buildHelloApp(): Application {
-  const app = new Application();
-
-  app.set("appName", "Conduit Hello");
-  app.set("version", "0.1.0");
-
-  app.before((req) => {
-    if (req.path === "/down") halt(503, "Under maintenance");
-  });
-
-  app.after((req) => {
-    // No-op in test — just confirm the filter doesn't throw.
-    void req.path;
-  });
-
-  app.get("/", () =>
-    html("<h1>Hello from Conduit!</h1><p>Try /hello/Adhithya</p>"),
-  );
-
-  app.get("/hello/:name", (req) =>
-    json({
-      message: `Hello ${req.params["name"] ?? "world"}!`,
-      app: app.getSetting("appName"),
-    }),
-  );
-
-  app.post("/echo", (req) => {
-    const body = req.json<Record<string, unknown>>();
-    return json(body);
-  });
-
-  app.get("/redirect", () => redirect("/", 301));
-  app.get("/halt", () => halt(403, "Forbidden — this route always halts"));
-  app.get("/down", () => html("unreachable"));
-
-  app.get("/error", () => {
-    throw new Error("Intentional error for demo purposes");
-  });
-
-  app.notFound((req) =>
-    html(`<h1>404 Not Found</h1><p>No route: ${req.path}</p>`, 404),
-  );
-
-  app.onError((_req, msg) =>
-    json({ error: "Internal Server Error", detail: msg }, 500),
-  );
-
-  return app;
-}
-
 // ── Test suite ────────────────────────────────────────────────────────────────
 
 describe("conduit-hello integration tests", () => {
   let server: Server;
   let port: number;
+  const logged: string[] = [];
 
   beforeAll(async () => {
-    const app = buildHelloApp();
+    const app = buildHelloApp((line) => logged.push(line));
     server = new Server(app, { host: "127.0.0.1", port: 0 });
     server.serveBackground();
     await sleep(120);
@@ -240,5 +184,13 @@ describe("conduit-hello integration tests", () => {
 
   it("server.running is true while serving", () => {
     expect(server.running).toBe(true);
+  });
+
+  // ── After filter (access log goes through the injected writer) ───────────────
+
+  it("after filter writes one access-log line per successful request", async () => {
+    const before = logged.length;
+    await get(port, "/hello/logger");
+    expect(logged.slice(before)).toEqual(["[after] GET /hello/logger"]);
   });
 });

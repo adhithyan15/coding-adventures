@@ -7,7 +7,7 @@
 > unparenthesised mixing of the bitwise, shift and additive levels,
 > `nib.E28-mixed-precedence` (14b), are normative (N17 is normative text). The
 > reference interpreter (`nib-semantics`) implements both; the production frontend
-> (`nib-type-checker` / `nib-iir-compiler`) implements both too, except `hi` on LLVM (no shifts, #21477) and on the Route A (Intel 4004) compiler IR, which has no shift and refuses `hi` cleanly (S22, #21520).
+> (`nib-type-checker` / `nib-iir-compiler`) implements both too, except `hi` on the Route A (Intel 4004) compiler IR, which has no shift and refuses `hi` cleanly (S22, #21520).
 >
 > **Revision 0.2.3 (2026-12-14): review revisions.** 0.2.1 closes an independent review of
 > 0.2.0: literal typing is now an algorithm (N1), one id-precedence rule decides
@@ -1530,7 +1530,7 @@ frontend decides, so every backend inherits the behaviour.
 | S3 | N7 scope | A `for` variable overwrites an outer variable of the same name (nested `for i` in `for i`; `let i` then `for i`). Silent on all backends. | #21474 |
 | S4 | N10 if/else returns | `if { return } else { return }` generates invalid output on LLVM, JVM, CLR and BEAM. | #21475 |
 | S5 | N10 void calls | A void call as a statement is invalid on LLVM, WASM and CLR. | #21476 |
-| S6 | N4 shifts | `<<` and `>>` are rejected by the LLVM backend (op not in its whitelist). | #21477 |
+| S6 | N4 shifts | Fixed: the LLVM backend lowers `shl`/`shr` with the N4 count rule (a count of the width or more gives 0). | #21477 |
 | S7 | N5 `bool` values | Fixed: a `bool` return, static or argument produced from a comparison failed on LLVM and WASM (`ret i1` of an `i64`; an `i32` where an `i64` was declared). `iir-to-llvm` and `iir-to-wasm` now convert at those boundaries. The `lang_matrix` rows cover the reproducers on all eight backends. | #21478 |
 | S8 | N1, N5 `bool` | `true` and `false` fail in expression position; `let b: bool = x > y` is rejected because comparisons are typed with the operand type. | #21479 |
 | S9 | N11 entry | A void `main` yields a garbage exit code (native, LLVM), no exit code (WASM) or a link error (JVM, BEAM harness). A program with no `main` is accepted by the frontend and dies in the backend or by signal on native. | #21480 |
@@ -1546,7 +1546,7 @@ frontend decides, so every backend inherits the behaviour.
 | S19 | N13 not in v1 | `while`, `*`, `/` and `print(...)` are accepted by the frontend and by the grammar file (`while_stmt`); `lang_matrix` tests `*`. Decision D3: remove them. `/` by zero currently traps or raises SIGFPE on each backend. | #21486 |
 | S20 | Examples | The old examples 1 to 3 were rejected by the real type checker (bcd operands to a `u4` result; `u8` result of `(x & 0xF0) >> 4` assigned to `u4`; `u8 + bcd`), and example 3's comment said 45 for `0..9` (the sum is 36). Examples 4 and 5 failed on several backends because of S5. Corrected in this revision. | #21483 |
 | S21 | Tests | `lang_matrix` asserts exit codes only (`& 0xFF`), uses almost only constant results, and has no negative test for any refusal. The JIT column falls back to the interpreter for many shapes. | #21482 |
-| S22 | N17 (14a, 14b) | The production frontend (`nib-type-checker`, `nib-iir-compiler`, and the Route A `nib-ir-compiler`) now implements the four built-ins and E28. Remaining: `hi` does not compile on LLVM (no `shr`, #21477); `hi` is refused by Route A (the 4004 compiler IR has no shift); the JIT column does not run these rows as compiled code (#21482); `digit` of a bcd value produced by `+`/`+?` inherits the bcd arithmetic defect (#21473). | #21520 |
+| S22 | N17 (14a, 14b) | The production frontend (`nib-type-checker`, `nib-iir-compiler`, and the Route A `nib-ir-compiler`) now implements the four built-ins and E28. Remaining: `hi` is refused by Route A (the 4004 compiler IR has no shift); the JIT column does not run these rows as compiled code (#21482); `digit` of a bcd value produced by `+`/`+?` inherits the bcd arithmetic defect (#21473). | #21520 |
 
 The audit of 2026-12-14 predates the rules added in revision 0.2.1 (the literal
 typing algorithm and id precedence of N1, the scope rules of N7 for a `for` variable

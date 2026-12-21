@@ -5,9 +5,15 @@
   "type": "module",
   "scripts": {
     "start": "tsx hello.ts",
-    "test": "vitest run"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-include=app.ts --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-include=app.ts --test-coverage-lines=80 tests/*.test.ts"
   },
-  "keywords": ["conduit", "demo", "web", "http"],
+  "keywords": [
+    "conduit",
+    "demo",
+    "web",
+    "http"
+  ],
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "dependencies": {
@@ -15,8 +21,8 @@
     "coding-adventures-conduit": "file:../../../packages/typescript/conduit"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@types/node": "^22.0.0",
-    "typescript": "^5.5.0",
-    "vitest": "^4.1.11"
+    "typescript": "^5.5.0"
   }
 }

@@ -27,6 +27,20 @@ PATCH
     );
 };
 
+subtest 'a changed line that looks like a file header is still classified' => sub {
+    # A removed "-- runs-on: x" reads "--- runs-on: x" inside a hunk. Only
+    # the file header's own "---" and "+++" lines are skipped.
+    my $patch = "diff --git a/ci.yml b/ci.yml\nindex 1..2 100644\n--- a/ci.yml\n+++ b/ci.yml\n"
+        . "\@\@ -1 +1 \@\@\n--- runs-on: x\n+++ runs-on: y\n";
+    ok(CodingAdventures::BuildTool::CIWorkflow::analyze_patch($patch)->{requires_full_rebuild},
+        'the shared edit forces a full rebuild');
+    my $header_only = "diff --git a/ci.yml b/ci.yml\nindex 1..2 100644\n--- a/ci.yml\n+++ b/ci.yml\n"
+        . "\@\@ -1 +1 \@\@\n-      - uses: actions/setup-dotnet\@v4\n+      - uses: actions/setup-dotnet\@v5\n";
+    is([ CodingAdventures::BuildTool::CIWorkflow::sorted_toolchains(
+        CodingAdventures::BuildTool::CIWorkflow::analyze_patch($header_only)->{toolchains}) ],
+        ['dotnet'], 'the real header lines are skipped');
+};
+
 subtest 'allows shared jvm toolchain changes' => sub {
     my $change = CodingAdventures::BuildTool::CIWorkflow::analyze_patch(<<'PATCH');
 @@ -314,0 +315,17 @@

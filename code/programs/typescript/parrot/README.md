@@ -65,7 +65,7 @@ parrot/
   BUILD_windows    # Build script (Windows)
   package.json
   tsconfig.json
-  vitest.config.ts
+  tests/resolve-ts.mjs # Module resolver for the node:test run
 ```
 
 ## Implementation notes
