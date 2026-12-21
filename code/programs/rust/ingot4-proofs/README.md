@@ -524,6 +524,7 @@ run, in this order and from this directory, exactly what `BUILD` runs:
 ```bash
 cargo run --locked --release -q -- check            # re-proves; receipts/blocks.txt byte for byte
 cargo run --locked --release -q -- check-cpu        # re-proves; receipts/cpu.txt byte for byte
+cargo run --locked --release -q -- check-flatten    # flattener output check (hnl-flat-check), rung tested
 cargo run --locked --release -q -- check-evidence   # the manifest is the translation of those two files
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- \
   --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . \
@@ -633,3 +634,12 @@ cargo test --locked --release     # about 3 s of tests, plus the 4004 oracle swe
 cargo clippy --locked --all-targets -- -D warnings
 cargo run --locked --release -- check
 ```
+
+## `check-flatten`: the flattener output check (A4, #22227)
+
+The flat netlists the receipts cite are built in memory by `from_netlist`, which calls `flatten()`. That
+is the open assumption `tcb.hnl.from-netlist-correct`. `check-flatten` rebuilds the hierarchical source of
+each, runs `hnl-flat-check` (its own elaboration, no call to `flatten()`; checks instance paths, cell for
+cell correspondence, port bindings and top ports) and binds every `netlist hnlf-sha256:` citation in the
+receipts to a checked identity. The `*_dbg_cut` netlists are derived by `dbg_cut` and not covered. The rung
+is tested; the assumption stays open. The Yosys vote on the same flattener is `hnl-flat-votes`.

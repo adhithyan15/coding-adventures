@@ -39,7 +39,7 @@
 //!   every input" to "the converter's output is right on these netlists, and this checker agrees".
 //! * It checks structure and bindings, not behaviour.  That the structure it confirms behaves like
 //!   the source follows from the specification of the cells; the independent Yosys vote in
-//!   `hnl-verilog-votes` (`yosys-flat-vote`) is a separate, external witness of behaviour.
+//!   `hnl-flat-votes` is a separate, external witness of behaviour.
 //!
 //! ## Where it lives, and why
 //!

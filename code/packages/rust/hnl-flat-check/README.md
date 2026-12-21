@@ -68,8 +68,8 @@ model. The check needs both models, so it sits beside them, and each chip adds o
 **tested**, on the netlists it is run on. It is a differential check against a second reading of the
 same specification: it catches an implementation that deviates from the specification, not a
 misreading both implementations share, and it checks structure and bindings, not behaviour. It
-**does not discharge** `tcb.hnl.from-netlist-correct`. The Yosys vote of `hnl-verilog-votes`
-(`flat-equiv`) is a separate, external witness of behaviour and raises no rung.
+**does not discharge** `tcb.hnl.from-netlist-correct`. The Yosys vote
+of `hnl-flat-votes` is a separate, external witness of behaviour and raises no rung.
 
 ## Sabotage controls
 

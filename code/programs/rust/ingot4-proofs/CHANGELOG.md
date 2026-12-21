@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased (A4, #22227)
+
+- New verb `check-flatten` (BUILD and BUILD_windows run it after `check-cpu`). It rebuilds the hierarchical
+  HNL source of each flattened netlist the receipts cite, runs `hnl-flat-check` (an elaboration that never
+  calls `flatten()`) against the netlist `from_netlist` produced, and binds every `netlist hnlf-sha256:`
+  citation in `receipts/blocks.txt` and `receipts/cpu.txt` to a checked identity. 13 netlists are checked,
+  92 citations bound. The `*_dbg_cut` netlists are derived by `dbg_cut`, not flattened: reported, not covered.
+  Exit 0 ok, 1 refusal, 2 build or file trouble. No byte of `receipts/` or `evidence/` changes.
+- `src/blocks.rs`, `src/cpu.rs`: the hierarchical source of each netlist is exposed (`Blocks::named`,
+  `cpu::top_source`); the flat netlists are byte-identical to before.
+- `src/flatcheck.rs`, `tests/flatten.rs`: the verb and 14 tests. New path dependencies:
+  `hnl-flat-check`, `gate-netlist-format`.
+- Evidence rung: tested. It narrows `tcb.hnl.from-netlist-correct` and does not discharge it.
+
 ## 0.6.0 (review fixes, round 3)
 
 Second security review of the evidence path (#20808). No verb and no byte of `receipts/` or `evidence/` changes.
