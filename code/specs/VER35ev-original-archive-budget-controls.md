@@ -22,8 +22,8 @@ original harmless fixture bytes and verifies exact members/compressed hash/
 length plus the existing convenience API. It no longer claims a spy proves
 that no path was reopened or that a host boundary is isolated.
 
-Replace the old lowered-limit method with calls to a new direct-fixture suite
-in `test_ver35_archive_budgets.py`; do not inherit/run old patched host methods
+Replace the old lowered-limit method with a separately registered direct-fixture
+suite in `test_ver35_archive_budgets.py`; do not inherit/run old patched host methods
 through that class. Compose owned memory readers/standard-library archive
 builders and temporary harmless `.crate` files. No module/function/class/global/
 limit/env/stream replacement. Fixed native limits stay unmodified.
