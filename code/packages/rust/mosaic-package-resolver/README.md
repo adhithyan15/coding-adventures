@@ -248,17 +248,32 @@ small, valid-looking package set:
 
 | limit            | default | what it counts                                   | real apps today |
 |------------------|---------|--------------------------------------------------|-----------------|
-| `max_depth`      | 64      | nesting depth of the *composed* tree             | 20              |
+| `max_depth`      | 64      | nesting depth of the *composed* tree, and the longest mount chain | 20 |
 | `max_nodes`      | 100,000 | nodes the composed tree would hold               | 435             |
-| `max_components` | 1,024   | distinct `pkg::P::C` mounted, each counted once  | —               |
+| `max_components` | 1,024   | distinct `pkg::P::C` asked for, each counted once; also the most one layout may mount | under 30 |
 
 Going over a limit returns `LayoutResolveError::BudgetExceeded`. The error
 names the limit, its value and the mount chain that reached it, for
 example:
 `pkg::A::C0 > pkg::A::C1 > … 184 more … > pkg::A::C199`.
-The chain is capped at 16 entries, so the message stays bounded however
-deep the attack goes. The check stops before building anything over the
-limit, so neither memory nor stack is spent on a tree that will be refused.
+The chain is capped at 16 printed entries, so the message stays bounded
+however deep the attack goes. A cycle is printed the same way.
+
+Two shapes add components without adding depth, and both are bounded:
+- an **alias** (`layout A { B }`) adds a link to the mount chain and no
+  depth. The chain is held to `max_depth` too, so 1,000 aliases are
+  refused at link 65 instead of recursing 1,000 times;
+- **forwarding** (`layout Card { Surface { Column { slot: children } } }`)
+  inlines a chain of components at one node, each carrying what came
+  before as children. Every substitution measures what it is about to
+  splice (height and node count) and is refused if that cannot fit, so a
+  forwarding chain is stopped at the link that would pass a limit, before
+  that link is built.
+
+The files a package supplies are bounded too: each manifest is parsed
+once per resolver (not once per mount), and a manifest over
+`MAX_MANIFEST_BYTES` (256 KiB), a component source over `MAX_SOURCE_BYTES`
+(1 MiB), or anything that is not a regular file is refused unread.
 
 ```rust
 use mosaic_package_resolver::{LayoutPackageResolver, ResolveBudget};
@@ -277,14 +292,18 @@ exactly `DEFAULT.max_depth` on a 1 MB thread, so a default that outgrows a
 backend fails there. Each backend's own bound is tracked in #22326.
 
 `tests/budget.rs` checks each limit:
-- at its exact boundary (`max` passes, `max + 1` fails);
-- against the issue's chain and diamond;
+- at its exact boundary (`max` passes, `max + 1` fails), forwarding and
+  the mount chain included;
+- against the issue's chain and diamond, and the review's forwarding
+  chains (deep and wide), alias chain and over-wide layout;
 - on a 1 MB thread;
-- with 200 random package graphs checked against an independent model of
-  depth and node count.
+- with 400 random package graphs and budgets, forwarding included,
+  checked against an independent model that expands the tree literally.
 
-Seven mutants of the checks (off-by-one, missing guard, depth not
-threaded) are all killed.
+`tests/file_limits.rs` checks the file bounds at their exact boundaries
+and a FIFO source. Mutants of every check are killed (see the CHANGELOG).
+A component nested inside itself through children is still refused as a
+cycle, though it is finite (#22348).
 
 ## Kernel set
 

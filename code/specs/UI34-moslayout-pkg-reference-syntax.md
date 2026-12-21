@@ -340,8 +340,24 @@ spends a single `ResolveBudget`:
 
 - **Depth** is the depth of the composed output tree (root = 1). A mounted
   component's root takes its call site's depth. Every walk checks depth
-  *before* it recurses, so its stack is bounded by `max_depth` frames
-  whatever the input. The limit protects the consumers of the resolved tree
+  *before* it recurses.
+- **Depth also bounds the mount chain**: the components inlined one inside
+  another. A component need not add depth: an alias (`layout A { B }`)
+  adds none, and content a component forwards to another as its children
+  lands below the node they share. Without this rule a chain of 1,000
+  aliases is one node deep, and a walk still recurses 1,000 times. With it,
+  a walk's stack is bounded by `max_depth` levels plus `max_depth` links,
+  whatever the input.
+- **A substitution is measured before it is built.** When a component's
+  root is itself a call site, every link of the chain is inlined at the
+  same output node, carrying everything built so far into the next as
+  children. Charging that node once let a chain of 60 forwarding
+  components carry 2,400 levels before any check saw them. Each
+  substitution now computes the height and node count of what it is about
+  to splice (the callee's folded layout plus the children it carries) and
+  is refused if that cannot fit. The figures are lower bounds on the
+  finished subtree, because inlining never replaces a node with fewer than
+  one, so the refusal is the one the walk would reach later. The limit protects the consumers of the resolved tree
   too, so it is sized for the hungriest measured one. Measured in an
   unoptimised build on a 1 MB stack (the Windows main-thread default),
   where frames are largest:
@@ -353,8 +369,19 @@ spends a single `ResolveBudget`:
 - **Nodes** counts the output tree as it is produced, so an exponential
   composition is refused after `max_nodes` steps. The work done is
   O(`max_nodes` × largest component), not O(2^n).
-- **Components** counts distinct `(package, component)` pairs loaded,
-  bounding how many files one resolution reads and compiles.
+- **Components** counts distinct `(package, component)` pairs, each
+  counted when it is first *asked for*, before it is loaded, so a layout
+  naming thousands of missing components cannot buy thousands of package
+  scans. Loading a component also loads the interface of every component
+  its layout mounts. A layout that mounts more distinct components than
+  `max_components` is refused as it is loaded, before any of them is read.
+  Once a component has loaded, its mounts are counted at once rather than
+  when the walk reaches them, so interface loads stay within twice
+  `max_components`.
+- **What a package's files may cost.** Each manifest is read and parsed
+  once per resolver, not once per mount. A manifest over 256 KiB, a source
+  over 1 MiB, or anything that is not a regular file (a FIFO would block
+  the read) is refused unread. The largest real ones are 2.6 KB and 40 KB.
 
 Exceeding a limit stops resolution with `BudgetExceeded`, which names the
 limit, its value and the mount chain that reached it. The error is fatal
