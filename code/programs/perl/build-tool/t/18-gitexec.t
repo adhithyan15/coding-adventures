@@ -537,6 +537,52 @@ subtest 'an alias outside the checkout that leads into it is seen' => sub {
     }
 };
 
+subtest 'a symlinked directory under an alias is seen' => sub {
+    # /x/link -> repo, PATH /x/link/out, repo/out -> an outside directory
+    # holding git: the name "out" is read from the repository.
+    my ($dir, $repo, $outside) = layout();
+    my $real = fake_git($outside);
+    symlink_or_skip($outside, "$repo/out");
+    symlink_or_skip($repo, "$dir/link");
+    symlink_or_skip("$dir/link", "$dir/link2");
+    is(resolve($repo, "$dir/link/out"), undef, 'one alias hop');
+    is(resolve($repo, "$dir/link2/out"), undef, 'two alias hops');
+    is(resolve($repo, $outside), $real, 'control');
+};
+
+subtest 'a chain through the repository is refused' => sub {
+    # /opt/bin/git -> repo/tools/git -> an outside program.
+    my ($dir, $repo, $outside) = layout();
+    my $real = fake_git("$dir/elsewhere");
+    make_path("$repo/tools");
+    symlink_or_skip($real, "$repo/tools/$GIT_NAME");
+    symlink_or_skip("$repo/tools/$GIT_NAME", "$outside/$GIT_NAME");
+    is(resolve($repo, $outside), undef);
+};
+
+subtest '_walks_outside resolves hop by hop' => sub {
+    my ($dir, $repo) = layout();
+    make_path("$repo/sub");
+    my $real = fake_git("$dir/opt2");
+    my $walk = \&CodingAdventures::BuildTool::GitExec::_walks_outside;
+    my $inside = sub { CodingAdventures::BuildTool::GitExec::_inside($_[0], $repo) };
+    ok($walk->($real, $inside), 'a plain outside path');
+    symlink_or_skip("$repo/sub", "$dir/up");
+    ok(!$walk->("$dir/up/../../opt2/$GIT_NAME", $inside), '.. climbs from the target, through the repository');
+    symlink_or_skip("$dir/b", "$dir/a");
+    symlink_or_skip("$dir/a", "$dir/b");
+    ok(!$walk->("$dir/a/git", $inside), 'a loop is refused');
+    ok(dies { $walk->("$dir/missing/git", $inside) }, 'a missing name dies');
+    if ($^O ne 'MSWin32') {
+        make_path("$dir/c:x");
+        my $copy = "$dir/c:x/git";
+        open(my $fh, '>', $copy) or die $!;
+        close($fh);
+        symlink('c:x/git', "$dir/rel") or die $!;
+        ok($walk->("$dir/rel", $inside), '"c:x" is an ordinary name off Windows');
+    }
+};
+
 subtest 'a symlinked root is seen through' => sub {
     my ($dir, $repo) = layout();
     symlink_or_skip($repo, "$dir/alias");

@@ -419,6 +419,8 @@ The Perl tool's `GitExec` finds and starts git itself on both of its capture pat
   - the folded spelling as found (slashes unified, case ignored, whole components);
   - the same comparison on the resolved paths;
   - `stat` device and inode, compared at every directory above the program. A failed `stat` refuses. Where `stat` reports no inode numbers, this check abstains.
+
+  It also walks the found path as the kernel resolves it, one name and one symlink hop at a time, and refuses if any directory a name is read from is inside the root.
 - **Environment.** It replaces the whole environment with:
   - the hardening, except `GIT_ALLOW_PROTOCOL=none` (on Windows, Perl passes an empty value as no variable at all);
   - `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_PAGER=cat`;

@@ -348,6 +348,72 @@ sub _shares_dir_with {
     die "too deep: $program\n";
 }
 
+# The most symlink hops _walks_outside follows, as the kernel bounds a
+# lookup (Linux allows 40).
+my $MAX_SYMLINK_HOPS = 40;
+
+# _drive -- a Windows drive prefix ("C:"), or '' (always '' off Windows,
+# where "c:x" is an ordinary name).
+sub _drive {
+    my ($path) = @_;
+    return '' unless _windows();
+    return $path =~ /\A([A-Za-z]:)/ ? $1 : '';
+}
+
+# _walks_outside -- whether resolving $path reads every name from outside
+# the root. The path is resolved as the kernel resolves it, one name and
+# one symlink hop at a time; $inside->($dir) must be false for every
+# directory a name is read from and for the file reached. A symlink is a
+# name read from its directory, so a hop through the repository is seen
+# even when the chain ends outside it:
+#
+#   /x/link -> /work/repo, PATH /x/link/out, /work/repo/out -> /tmp
+#     reads "out" from /work/repo                           false
+#   /opt/bin/git -> /work/repo/tools/git -> /tmp/x
+#     reads "git" from /work/repo/tools                     false
+#
+# Anything it cannot follow refuses: too many hops or a drive-relative
+# target (C:foo). A failed lstat or readlink dies, and the caller refuses.
+sub _walks_outside {
+    my ($path, $inside) = @_;
+    my $drive = _drive($path);
+    my $resolved = "$drive/";
+    my @pending = grep { length } split m{[\\/]}, substr($path, length $drive);
+    my $hops = 0;
+    while (@pending) {
+        my $name = shift @pending;
+        next if $name eq '.';
+        if ($name eq '..') {
+            # $resolved holds no symlinks, so its parent is the real one.
+            $resolved = File::Basename::dirname($resolved);
+            next;
+        }
+        return 0 if $inside->($resolved);
+        my $candidate = $resolved =~ m{[\\/]\z} ? "$resolved$name" : "$resolved/$name";
+        lstat($candidate) or die "lstat $candidate: $!\n";
+        if (-l _) {
+            return 0 if ++$hops > $MAX_SYMLINK_HOPS;
+            my $target = readlink($candidate);
+            die "readlink $candidate: $!\n" unless defined $target;
+            my $target_drive = _drive($target);
+            if (length $target_drive) {
+                # C:foo is relative to a drive's current directory.
+                return 0 unless substr($target, 2, 1) =~ m{[\\/]};
+                $resolved = "$target_drive/";
+                $target = substr($target, 2);
+            }
+            elsif ($target =~ m{\A[\\/]}) {
+                $resolved = _drive($resolved) . '/';
+            }
+            unshift @pending, grep { length } split m{[\\/]}, $target;
+        }
+        else {
+            $resolved = $candidate;
+        }
+    }
+    return $inside->($resolved) ? 0 : 1;
+}
+
 # resolve_git -- the absolute, symlink-free path of the git to run for a
 # repository root, or undef. The search list defaults to PATH; a test
 # passes its own instead of changing the process environment (CI-S16 R4).
@@ -394,6 +460,16 @@ sub resolve_git {
         my $shared = eval { _shares_dir_with($path, $real_root) };
         return undef if !defined $shared || $shared;
     }
+    # Every directory the lookup reads a name from, one hop at a time: a
+    # chain through the repository that ends outside was still chosen by
+    # the repository.
+    my $inside_root = sub {
+        my ($dir) = @_;
+        return 1 if grep { _inside($dir, $_) } @roots;
+        return _shares_dir_with($dir, $real_root);
+    };
+    my $outside = eval { _walks_outside($found, $inside_root) };
+    return undef unless $outside;
     return $program;
 }
 

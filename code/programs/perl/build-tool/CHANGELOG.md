@@ -47,6 +47,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - `GIT_CEILING_DIRECTORIES` set to the resolved root's parent. A parent
     holding `:` or `;` is refused, because git splits the list there.
   - `SYSTEMROOT`, on Windows.
+- **`_walks_outside` resolves the found path as the kernel does,** one name
+  and one symlink hop at a time. Every directory a name is read from must
+  be outside the root by spelling and by identity. Two cases passed every
+  other check, although in both the repository chose the program:
+  - a chain that passes through the repository part-way and ends outside
+    (`/opt/bin/git` → `repo/tools/git` → `/tmp/x`);
+  - a `PATH` directory under an alias that the repository turns into a
+    symlink out (`/x/link/out`, with `repo/out` → `/tmp`).
+
+  A loop, a failed `lstat` or `readlink`, or a drive-relative target
+  refuses. Drive prefixes are parsed only on Windows.
 - **`GIT_ALLOW_PROTOCOL` is now `none`, not empty.** Git allows only the
   names listed, and `none` names no transport. On Windows, Perl passes a
   child no variable at all for an empty value, so the repository's
