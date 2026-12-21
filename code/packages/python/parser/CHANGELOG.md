@@ -17,9 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   propagates unchanged. The parser never reused a failed source (a lazy
   parser is single-use and turns a source error into `LexerFailedError`),
   so this is defence in depth, matching the TypeScript port (#22388).
+- A failure also empties `tokens` in place, so the parser, which reads the
+  buffer directly, falls through to `fill` and gets the error too, and the
+  first error is the one kept.
+- A call into the source while another call runs (a lexer holding its own
+  source and calling back in) is refused and breaks the source: it would
+  change the buffer under the outer call.
 - Tests: a raising peek leaves the lexer where it was; every call after an
-  error raises; a `RecursionError` breaks the source too; a healthy source
-  is unaffected. Removing the `finally` or the poisoning fails them.
+  error raises; a `RecursionError` breaks the source too; a call from
+  inside a call breaks it; a failure empties the buffer; a healthy source
+  is unaffected. Removing the `finally`, the poisoning, the re-entry check
+  or the emptying fails them.
 
 ## [Unreleased] — F12 phase 2: lex as it parses, re-read on mismatch (#21952)
 

@@ -638,6 +638,34 @@ class TestAFailedSourceStaysFailed:
         with raises(TokenSourceError, match="RecursionError: deep"):
             source.token_at(0)
 
+    def test_a_call_from_inside_a_call_breaks_the_source(self) -> None:
+        # A lexer holding its own source calls back in while it lexes.
+        lx = RaisingLexer(lexer_for("a b c"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, [])
+        inner = lx.inner
+
+        def calls_back(mode: str | None = None) -> Token:
+            source.token_at(5)
+            return inner.next_token(mode)
+
+        lx.next_token = calls_back  # type: ignore[method-assign]
+        with raises(TokenSourceError, match="called again while a call was running"):
+            source.token_at(1)
+        assert source.tokens == []  # emptied: nothing stale left to read
+        lx.next_token = inner.next_token  # type: ignore[method-assign]
+        with raises(TokenSourceError, match="called again"):  # the first error kept
+            source.token_at(0)
+
+    def test_a_failure_empties_the_buffer(self) -> None:
+        lx = RaisingLexer(lexer_for("a /b/ c"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, ["REGEX"])
+        source.fill(1)
+        assert len(source.tokens) == 2
+        lx.fail = True
+        with raises(TokenSourceError):
+            source.token_at(2)
+        assert source.tokens == []
+
     def test_a_healthy_source_is_unaffected(self) -> None:
         # Control: a peek that does not raise, then more reading, works.
         lx = RaisingLexer(lexer_for("a /b/ c"))

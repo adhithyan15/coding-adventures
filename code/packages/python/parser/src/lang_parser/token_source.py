@@ -287,6 +287,9 @@ class LexerTokenSource[S]:
         # The first error a public method raised; see "A source that failed
         # stays failed" above.
         self._broken: BaseException | None = None
+        # True while a public method runs, to refuse a call from inside one
+        # (a lexer or hook that holds this source and calls back in).
+        self._active = False
         # Fresh lexers only (see "One lexer, one source" above). The offset
         # is checked first, so a refused lexer is left unclaimed.
         at = self._offset()
@@ -387,7 +390,13 @@ class LexerTokenSource[S]:
 
         Every exception counts, ``RecursionError`` and ``KeyboardInterrupt``
         included: any of them can stop an operation half done. The first
-        one itself propagates unchanged.
+        one itself propagates unchanged, and the buffer is emptied in place,
+        so the parser, which reads ``tokens`` directly, falls through to
+        ``fill`` and gets the error too.
+
+        A call made while another one runs (a lexer that calls back into its
+        own source) is refused and breaks the source: it would change the
+        buffer under the outer call.
         """
         if self._broken is not None:
             first = self._broken
@@ -395,11 +404,23 @@ class LexerTokenSource[S]:
                 "the token source failed earlier and cannot be used again "
                 f"({type(first).__name__}: {first})"
             ) from first
+        if self._active:
+            reentrant = TokenSourceError(
+                "the token source was called again while a call was running"
+            )
+            self._broken = reentrant
+            del self.tokens[:]
+            raise reentrant
+        self._active = True
         try:
             return operation(*args)
         except BaseException as exc:
-            self._broken = exc
+            if self._broken is None:  # keep the first error
+                self._broken = exc
+            del self.tokens[:]
             raise
+        finally:
+            self._active = False
 
     def _token_at(self, index: int) -> Token:
         self._fill(index)
