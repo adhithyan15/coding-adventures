@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from synth_fm_wavetable import (
     MAX_DX7_ALGORITHMS,
     NUM_OPERATORS,
@@ -326,3 +332,14 @@ def test_error_utility_helpers() -> None:
     assert flush_coeff(-1.0) == 0.0
     assert validate_finite("x", 1.5) == 1.5
     assert validate_strict_int("n", 7) == 7
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "synth-fm-wavetable/test_synth_fm_wavetable", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

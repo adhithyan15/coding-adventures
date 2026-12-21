@@ -13,7 +13,12 @@ from __future__ import annotations
 import math
 from collections import deque
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from synth_fm_wavetable import (
     I64_MAX,
@@ -90,7 +95,7 @@ def test_hostile_cwe_20_rejects_invalid_sample_rates_algorithms_and_configs() ->
         -(1 << 1025),
         "48000",
     ]:
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             FmWavetableSynth(bad_sr, SynthConfig())  # type: ignore[arg-type]
         assert exc.value.kind == "InvalidSampleRate"
 
@@ -101,7 +106,7 @@ def test_hostile_cwe_20_rejects_invalid_sample_rates_algorithms_and_configs() ->
     for bad_alg in [0, 33, 255, -1, True, False]:
         cfg = SynthConfig()
         cfg.fm_patch.routing = FmRouting.Dx7(bad_alg)
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             FmWavetableSynth(48_000.0, cfg)
         assert exc.value.kind == "InvalidAlgorithm"
 
@@ -159,37 +164,37 @@ def test_hostile_cwe_20_rejects_invalid_sample_rates_algorithms_and_configs() ->
     bad_configs.append(c12)
 
     for cfg in bad_configs:
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             FmWavetableSynth(48_000.0, cfg)
 
 
 def test_hostile_cwe_400_enforces_voice_wavetable_and_block_resource_caps() -> None:
     for bad_v in [0, MAX_VOICES + 1, 1 << 63, -1, True, False]:
         cfg = SynthConfig(max_voices=bad_v)
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             FmWavetableSynth(48_000.0, cfg)
         assert exc.value.kind == "InvalidVoiceCount"
 
     # Wavetable bank dimension caps
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[0.0] * 64 for _ in range(MAX_FRAMES + 1)])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[0.0] * 32])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[0.0] * 1000])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[0.0] * (MAX_FRAME_LEN * 2)])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[0.0] * 64, [0.0] * 128])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[float("nan")] * 64])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[float("inf")] * 64])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[True] * 64])  # type: ignore[list-item]
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[1 << 1025] * 64])
 
     # Max valid wavetable: 64 frames x 4096 samples
@@ -213,14 +218,14 @@ def test_hostile_cwe_400_enforces_voice_wavetable_and_block_resource_caps() -> N
         (b"abcd", [0.0] * 4),
         (bytearray(4), [0.0] * 4),
     ]:
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             synth.render_block(bad_l, bad_r)  # type: ignore[arg-type]
         assert exc.value.kind == "InvalidBlockSize"
         assert synth.voice_slots() == before_slots
 
     l_mis = [42.0] * 16
     r_mis = [99.0] * 8
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         synth.render_block(l_mis, r_mis)
     assert exc.value.kind == "InvalidBlockSize"
     assert l_mis == [42.0] * 16
@@ -228,7 +233,7 @@ def test_hostile_cwe_400_enforces_voice_wavetable_and_block_resource_caps() -> N
 
     # Aliased left is right must fail BEFORE mutating state or buffers
     aliased = [3.25] * 32
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         synth.render_block(aliased, aliased)
     assert exc.value.kind == "InvalidBlockSize"
     assert aliased == [3.25] * 32
@@ -245,7 +250,7 @@ def test_hostile_pre_ftz_bounds_and_huge_int_bool_rejection() -> None:
 
     # -5e-324 must fail [0.0, ...] bounds BEFORE FTZ flushing to +0.0!
     neg_subnormal = -5.0e-324
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         alloc.allocate(0, 60, neg_subnormal)
     assert exc.value.kind == "InvalidParameter"
 
@@ -258,12 +263,12 @@ def test_hostile_pre_ftz_bounds_and_huge_int_bool_rejection() -> None:
     # Envelope stages also reject -5e-324 on [0.0, 120.0]
     for bad_val in [neg_subnormal, True, False, 1 << 1025, -(1 << 1025)]:
         cfg = OperatorEnvelopeConfig(attack_seconds=bad_val)  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             OperatorEnvelope(48_000.0, cfg)
 
     # Huge ints rejected cleanly in SplitMix64 and warrant ops
     for bad_seed in [-1, U64_MAX + 1, 1 << 2000, True, False]:
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             SplitMix64(bad_seed)  # type: ignore[arg-type]
 
 
@@ -339,23 +344,23 @@ def test_hostile_cwe_681_ultra_short_envelope_and_denormal_ftz_hygiene() -> None
 def test_hostile_cwe_20_midi_mpe_isolation_and_amp_level_validation() -> None:
     alloc = VoiceAllocator(4, StealPolicy.QUIETEST)
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         alloc.allocate(16, 60, 0.5)
     assert exc.value.kind == "OutOfRange"
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         alloc.allocate(0, 128, 0.5)
     assert exc.value.kind == "OutOfRange"
     for bad_vel in [float("nan"), -0.01, 1.01, True]:
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             alloc.allocate(0, 60, bad_vel)
     for bad_bend in [96.1, float("nan"), True]:
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             alloc.set_channel_pitch_bend(0, bad_bend)
     for bad_slot in [4, -1, True]:
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             alloc.set_amp_level(bad_slot, 0.5)
     for bad_lvl in [float("nan"), 1.5, -5.0e-324]:
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             alloc.set_amp_level(0, bad_lvl)
 
     # Cross-channel MPE isolation check
@@ -430,43 +435,43 @@ def test_warrant_mirror_operations_match_contract() -> None:
     assert warrant_validate_sample_rate(8_000) is True
     assert warrant_validate_sample_rate(384_000) is True
     for bad_sr in [7_999, 384_001, -1, True]:
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             warrant_validate_sample_rate(bad_sr)
         assert exc.value.kind == "InvalidSampleRate"
 
     assert warrant_validate_algorithm(1) is True
     assert warrant_validate_algorithm(32) is True
     for bad_alg in [0, 33, True]:
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             warrant_validate_algorithm(bad_alg)
         assert exc.value.kind == "InvalidAlgorithm"
 
     assert warrant_validate_voice_count(64) is True
     for bad_vc in [0, 65, True]:
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             warrant_validate_voice_count(bad_vc)
         assert exc.value.kind == "InvalidVoiceCount"
 
     assert warrant_validate_block_len(4096) is True
     for bad_blk in [0, 4097, True]:
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             warrant_validate_block_len(bad_blk)
         assert exc.value.kind == "InvalidBlockSize"
 
     assert warrant_validate_wavetable_dims(64, 2048) is True
     for bad_nf, bad_fl in [(0, 2048), (65, 2048), (8, 8192), (True, 2048)]:
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             warrant_validate_wavetable_dims(bad_nf, bad_fl)
         assert exc.value.kind == "InvalidWavetable"
 
     assert warrant_validate_midi_event(15, 127, 10_000) is True
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         warrant_validate_midi_event(16, 60, 5_000)
     assert exc.value.kind == "OutOfRange"
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         warrant_validate_midi_event(0, 128, 5_000)
     assert exc.value.kind == "OutOfRange"
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         warrant_validate_midi_event(0, 60, 10_001)
     assert exc.value.kind == "InvalidParameter"
 
@@ -477,13 +482,13 @@ def test_warrant_mirror_operations_match_contract() -> None:
     assert warrant_flush_denormal_scaled(1) == 1
 
     # CWE-190 i64 / u64 integer boundary checks on warrant ops
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         warrant_clamp_feedback_bps(I64_MAX + 1)
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         warrant_clamp_feedback_bps(I64_MIN - 1)
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         warrant_clamp_mod_index_bps(U64_MAX + 1)
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         warrant_flush_denormal_scaled(U64_MAX + 1)
 
 
@@ -528,10 +533,10 @@ def test_regression_envelope_absorption_and_peak_hold_stages() -> None:
 
 
 def test_regression_wavetable_sample_bounds_and_shaper_sanitization() -> None:
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         WavetableBank.from_frames([[1.0e307] * 64])
     assert exc.value.kind == "InvalidWavetable"
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([[MAX_WAVETABLE_SAMPLE + 0.01] * 64])
     assert WavetableBank.from_frames([[MAX_WAVETABLE_SAMPLE] * 64]).num_frames() == 1
 
@@ -614,65 +619,65 @@ def test_regression_exported_helpers_fft_bank_and_voice_guards() -> None:
         lambda: fft_radix2([1.0, float("nan")], [0.0, 0.0], False),
         lambda: fft_radix2([1.0, 10**400], [0.0, 0.0], False),
     ):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             call()
     aliased_fft = [1.0, 0.0, 0.0, 0.0]
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         fft_radix2(aliased_fft, aliased_fft, False)
 
     # WavetableBank.__init__, from_frames memoryview, read_mip_sample,
     # and sample_bandlimited
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank(1, 64, [32], [])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames(memoryview(b"abcd"))  # type: ignore[arg-type]
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         WavetableBank.from_frames([memoryview(b"abcd" * 16)])  # type: ignore[list-item]
     bank = WavetableBank.basic_shapes(64)
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         bank.read_mip_sample("bad", 0, 0)  # type: ignore[arg-type]
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         bank.read_mip_sample(0, True, 0)  # type: ignore[arg-type]
     sb = bank.sample_bandlimited(
         10**400, 0.0, 440.0, 48_000.0, SampleInterpolation.LINEAR
     )
     assert math.isfinite(sb)
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         bank.sample_bandlimited(0.0, 0.0, 440.0, 48_000.0, "bad")  # type: ignore[arg-type]
 
     # warp_phase_distortion, apply_wavefolder, midi_note_to_hz, convex_mix
     assert warp_phase_distortion(10**400, 0.5) == 0.0
     assert apply_wavefolder(10**400, 1.0, 0.5) == 0.0
     for bad_note in (None, True, False):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             midi_note_to_hz(bad_note, 0.0)  # type: ignore[arg-type]
     for bad_mix in (
         lambda: convex_mix(10**400, 0.0, 0.5),
         lambda: convex_mix(0.0, 1.0, "bad"),  # type: ignore[arg-type]
         lambda: convex_mix(0.0, 1.0, True),  # type: ignore[arg-type]
     ):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             bad_mix()
     assert convex_mix(0.25, 0.75, float("nan")) == 0.25
 
     # FmOperatorState, FmVoice, WavetableVoiceState guards
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         FmOperatorState(48_000.0, None)  # type: ignore[arg-type]
     fm_voice = FmVoice(48_000.0, FmPatchConfig())
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         fm_voice.note_on(60, None)  # type: ignore[arg-type]
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         fm_voice.carrier_envelope_level(None)  # type: ignore[arg-type]
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         fm_voice.process_sample(440.0, 1.0, 1.0, None)  # type: ignore[arg-type]
     assert fm_voice.process_sample(10**400, 10**400, 10**400, FmPatchConfig()) == 0.0
 
     wt_voice = WavetableVoiceState(48_000.0)
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         wt_voice.note_on("bad")  # type: ignore[arg-type]
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         wt_voice.process_sample(None, WavetableConfig(), 440.0, 0.0)  # type: ignore[arg-type]
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         wt_voice.process_sample(bank, None, 440.0, 0.0)  # type: ignore[arg-type]
     assert wt_voice.process_sample(
         bank, WavetableConfig(), 10**400, 10**400
@@ -710,11 +715,22 @@ def test_regression_exported_helpers_fft_bank_and_voice_guards() -> None:
             VoiceAllocator(4, StealPolicy.OLDEST)
         ),
     ):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             bad_call()
 
     op_state = FmOperatorState(48_000.0, FmPatchConfig().operators[0])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         op_state.copy_from(None)  # type: ignore[arg-type]
     op_state.envelope.trigger(60, 10**400)  # type: ignore[arg-type]
     assert not hasattr(VoiceAllocator(2, StealPolicy.OLDEST), "internal_slots")
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "synth-fm-wavetable/test_hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
