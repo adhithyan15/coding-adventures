@@ -38,7 +38,8 @@ use std::ffi::OsString;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -507,19 +508,16 @@ impl DispatchWorker {
         self.requests = None;
     }
 
+    /// A handle the host's pump hands requests through. The pump is ended
+    /// (and its handle dropped) before [`Self::close`], so closing still
+    /// ends the worker's queue.
+    fn handle(&self) -> Option<mpsc::SyncSender<DataPlaneRequest>> {
+        self.requests.clone()
+    }
+
     /// Whether a dispatch may still be running.
     fn is_busy(&self) -> bool {
         !self.thread.is_finished()
-    }
-
-    /// Hand over one request. Refused only if the worker has stopped: the
-    /// queue cannot be full while the protocol allows one request at a time.
-    fn dispatch(&self, request: DataPlaneRequest) -> Result<(), ProcessSupervisorError> {
-        self.requests
-            .as_ref()
-            .ok_or(ProcessSupervisorError::ProcessIo)?
-            .try_send(request)
-            .map_err(|_| ProcessSupervisorError::ProcessIo)
     }
 }
 
@@ -536,7 +534,10 @@ impl ResponseSink for LinkSink {
 /// is the launcher's [`BrokerChild`], the same on every OS (P2.8b-2).
 struct OwnedBroker {
     child: Option<BrokerChild>,
-    relay: BrokerRelay,
+    /// Shared with the host's pump, which hands channel requests over
+    /// (`try_send`, never blocking). Locked only briefly, except while the
+    /// relay is stopped.
+    relay: Arc<Mutex<BrokerRelay>>,
     identity: (PipelineId, Vec<u8>),
     /// Latched once an end is seen: the relay's report is consumed when it
     /// is read, and the host must still be ended on a later refresh if
@@ -551,13 +552,15 @@ impl OwnedBroker {
         if let Some(child) = self.child.take() {
             child.end();
         }
-        let _ = self.relay.stop();
+        if let Ok(mut relay) = self.relay.lock() {
+            let _ = relay.stop();
+        }
     }
 
     /// Whether anything of it may still act: the process, or a relay thread
     /// that has not finished (it commits on the broker's behalf).
     fn is_live(&self) -> bool {
-        self.child.is_some() || !self.relay.is_finished()
+        self.child.is_some() || self.relay.lock().map_or(true, |relay| !relay.is_finished())
     }
 
     /// Whether it has ended on its own: its relay reported an end, or its
@@ -565,10 +568,218 @@ impl OwnedBroker {
     /// kill that follows still reaches the right group.
     fn has_ended(&mut self) -> bool {
         if !self.ended {
-            self.ended = self.relay.ended().is_some()
+            self.ended = self
+                .relay
+                .lock()
+                .map_or(true, |relay| relay.ended().is_some())
                 || self.child.as_mut().is_some_and(BrokerChild::has_exited);
         }
         self.ended
+    }
+}
+
+/// What a host's pump has learned, for `refresh` and the observation.
+#[derive(Default)]
+struct PumpState {
+    /// The host sent an authenticated Ready or Heartbeat.
+    ready: bool,
+    last_heartbeat_ns: Option<u64>,
+    /// The last authenticated frame of any kind: a request is proof of life.
+    last_activity_ns: Option<u64>,
+    /// Why the pump stopped, for `refresh` to end the host with.
+    failure: Option<ProcessSupervisorError>,
+}
+
+#[derive(Default)]
+struct PumpShared {
+    state: Mutex<PumpState>,
+    /// How many requests the budget refused (D18S S-K5).
+    rate_limited: AtomicU64,
+}
+
+/// One host's request pump (D18R, host-request pump; issue 22136).
+///
+/// Before it, the host's requests were read only inside `refresh`, which
+/// only the reconcile tick calls: each round trip waited for a tick, and a
+/// host blocked on its reply could not heartbeat, so a busy host looked
+/// stale. The pump is the only reader of the host's record queue. It
+/// authenticates each frame, applies the request budget and hands the
+/// request to the broker relay or the dispatch worker, none of which it
+/// waits on, and it never touches the daemon's control-plane lock.
+///
+/// It ends when the queue closes, on a fault (recorded for `refresh`), or
+/// when its instance finishes. The instance joins it, so no pump outlives a
+/// restart.
+struct HostPump {
+    shared: Arc<PumpShared>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// Counts a pump thread while it runs, however it ends.
+struct PumpCount(Arc<AtomicUsize>);
+
+impl Drop for PumpCount {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Everything a pump needs, moved into its thread.
+struct PumpTask {
+    records: Receiver<ReaderEvent>,
+    link: SharedLink,
+    requests: TokenBucket,
+    worker: Option<mpsc::SyncSender<DataPlaneRequest>>,
+    relay: Option<Arc<Mutex<BrokerRelay>>>,
+    shared: Arc<PumpShared>,
+    stop: Arc<AtomicBool>,
+}
+
+impl PumpTask {
+    fn run(mut self) {
+        while !self.stop.load(Ordering::SeqCst) {
+            let result = match self.records.recv_timeout(PUMP_POLL) {
+                Ok(ReaderEvent::Record {
+                    bytes,
+                    received_at_ns,
+                }) => self.handle(&bytes, received_at_ns),
+                Ok(ReaderEvent::Failure(error)) => Err(error),
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            if let Err(error) = result {
+                if let Ok(mut state) = self.shared.state.lock() {
+                    state.failure.get_or_insert(error);
+                }
+                return;
+            }
+        }
+    }
+
+    fn note(&self, update: impl FnOnce(&mut PumpState)) -> Result<(), ProcessSupervisorError> {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .map_err(|_| ProcessSupervisorError::Control)?;
+        update(&mut state);
+        Ok(())
+    }
+
+    fn handle(&mut self, bytes: &[u8], received_at_ns: u64) -> Result<(), ProcessSupervisorError> {
+        let event = lock(&self.link).and_then(|mut link| {
+            link.control
+                .as_mut()
+                .ok_or(ProcessSupervisorError::Control)?
+                .receive_child(bytes, received_at_ns)
+                .map_err(|_| ProcessSupervisorError::Control)
+        })?;
+        match event {
+            ChildEvent::Ready { received_at_ns, .. } | ChildEvent::Heartbeat { received_at_ns } => {
+                self.note(|state| {
+                    state.ready = true;
+                    state.last_heartbeat_ns = Some(received_at_ns);
+                    state.last_activity_ns = Some(received_at_ns);
+                })
+            }
+            ChildEvent::Request(request) => {
+                self.note(|state| state.last_activity_ns = Some(received_at_ns))?;
+                // Over budget: answered at once, never queued or dispatched.
+                // Hosts treat Unavailable as "idle, retry later", so a
+                // polite host never notices.
+                if !self.requests.take(received_at_ns) {
+                    self.shared.rate_limited.fetch_add(1, Ordering::SeqCst);
+                    return respond_on(
+                        &self.link,
+                        DataPlaneResponse::Failed {
+                            id: request.id(),
+                            failure: DataPlaneFailure::Unavailable,
+                        },
+                    );
+                }
+                // A channel operation goes to the agent's broker, never
+                // waited on here: its relay answers the host itself (D18S
+                // P2.6d-2b). Everything else goes to the dispatch worker,
+                // also never waited on here (D18S P2.6d-4).
+                let relayed = self.relay.is_some() && InFlight::for_request(&request).is_some();
+                let delegated = relayed || self.worker.is_some();
+                {
+                    let mut link = lock(&self.link)?;
+                    link.pending = Some(request.clone());
+                    link.delegated = delegated;
+                }
+                if let Some(relay) = self.relay.as_ref().filter(|_| relayed) {
+                    return relay
+                        .lock()
+                        .map_err(|_| ProcessSupervisorError::Broker)?
+                        .relay(request)
+                        .map_err(|_| ProcessSupervisorError::Broker);
+                }
+                if let Some(worker) = self.worker.as_ref() {
+                    worker
+                        .try_send(request)
+                        .map_err(|_| ProcessSupervisorError::ProcessIo)?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl HostPump {
+    fn start(task: PumpTask, running: &Arc<AtomicUsize>) -> Result<Self, ProcessSupervisorError> {
+        let shared = Arc::clone(&task.shared);
+        let stop = Arc::clone(&task.stop);
+        running.fetch_add(1, Ordering::SeqCst);
+        let count = PumpCount(Arc::clone(running));
+        let thread = thread::Builder::new()
+            .name("host-pump".into())
+            .spawn(move || {
+                let _count = count;
+                task.run();
+            })
+            .map_err(|_| ProcessSupervisorError::ProcessIo)?;
+        Ok(Self {
+            shared,
+            stop,
+            thread: Some(thread),
+        })
+    }
+
+    /// Give the pump a bounded time to work through what is queued and end
+    /// on the closed queue, then stop it if it has not.
+    fn finish_draining(&mut self) {
+        self.join(false);
+    }
+
+    /// Stop the pump, and join it (bounded).
+    fn stop(&mut self) {
+        self.join(true);
+    }
+
+    fn join(&mut self, stop_now: bool) {
+        if stop_now {
+            self.stop.store(true, Ordering::SeqCst);
+        }
+        if let Some(thread) = self.thread.take() {
+            let deadline = Instant::now() + READER_JOIN_DEADLINE;
+            while !thread.is_finished() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(2));
+            }
+            // Past the deadline the thread is told to stop and left to
+            // notice within one poll interval: it never blocks.
+            self.stop.store(true, Ordering::SeqCst);
+            if thread.is_finished() {
+                let _ = thread.join();
+            }
+        }
+    }
+}
+
+impl Drop for HostPump {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
     }
 }
 
@@ -576,7 +787,12 @@ struct OwnedInstance {
     package_hash: [u8; 32],
     child: Option<Child>,
     reader: Option<JoinHandle<()>>,
-    records: Receiver<ReaderEvent>,
+    /// The reader's queue, until the pump takes it over (see [`HostPump`]).
+    records: Option<Receiver<ReaderEvent>>,
+    /// Serves this host's requests as they arrive, whatever the reconcile
+    /// cadence (D18R, host-request pump).
+    pump: Option<HostPump>,
+    clock: Arc<dyn MonotonicClock>,
     link: SharedLink,
     broker: Option<OwnedBroker>,
     /// Serves the host's non-channel requests, when a dispatcher is set.
@@ -586,13 +802,11 @@ struct OwnedInstance {
     started_at_ns: u64,
     last_heartbeat_ns: Option<u64>,
     channel_id: ChannelId,
-    /// This host's request budget (D18S S-K5, P2.6b).
-    requests: TokenBucket,
+    /// This host's request budget (D18S S-K5, P2.6b), until the pump owns it.
+    requests: Option<TokenBucket>,
     /// When a host still `Starting` is ended: it has had the bootstrap
     /// timeout to say it is ready (review round 9).
     ready_deadline: Instant,
-    /// How many of this host's requests the budget refused.
-    rate_limited: u64,
 }
 
 impl OwnedInstance {
@@ -645,6 +859,9 @@ impl OwnedInstance {
         // The host's end ends its broker, and closes its dispatch worker's
         // queue. A dispatch already running is left to finish: it then
         // finds the link closed.
+        if let Some(pump) = self.pump.as_mut() {
+            pump.stop();
+        }
         if let Some(broker) = self.broker.as_mut() {
             broker.end();
         }
@@ -685,12 +902,11 @@ impl OwnedInstance {
         if matches!(self.phase, InstancePhase::Exited { .. }) {
             return Ok(());
         }
-        // Capped (review round 7): a host writing faster than the
-        // supervisor decrypts would otherwise keep this loop running, and
-        // with it the one thread that drives every host. The rest waits for
-        // the next refresh.
+        // The host's pump serves its requests on a thread of its own, so a
+        // host writing faster than the supervisor decrypts no longer holds
+        // up this thread (review round 7), or any other host.
         self.end_on_fault()?;
-        self.drain_records(Some(MAX_RECORDS_PER_DRAIN))?;
+        self.absorb_pump()?;
         self.end_on_fault()?;
 
         // The broker's end, or misbehaviour, ends its host.
@@ -723,17 +939,18 @@ impl OwnedInstance {
             //   finish_exit -> Exited      send(Failure)   <- never read
             //
             // Joining the reader first means every event it will ever
-            // send is already queued, and the second drain surfaces it.
-            // This is the same join `finish_exit` always performed, just
-            // moved ahead of the drain, so it waits no longer than before.  A failure found here reaps through
+            // send is already queued. The pump then works through them and
+            // ends on its own, as the queue closes; waiting for it is what
+            // the second absorb is for. A failure found here reaps through
             // `hard_kill_and_reap`, which sees the exit status and
             // finishes the exit itself.
             if let Some(reader) = self.reader.take() {
                 join_bounded(reader);
             }
-            // Uncapped: the reader is joined, so the queue is final, and
-            // bounded by the reader channel's capacity.
-            self.drain_records(None)?;
+            if let Some(pump) = self.pump.as_mut() {
+                pump.finish_draining();
+            }
+            self.absorb_pump()?;
             self.finish_exit(status);
             return Ok(());
         }
@@ -746,94 +963,76 @@ impl OwnedInstance {
         Ok(())
     }
 
-    /// Apply every event the reader thread has queued so far, failing closed
-    /// (hard kill + reap) on the first framing, control, or dispatch error.
-    fn drain_records(&mut self, limit: Option<usize>) -> Result<(), ProcessSupervisorError> {
-        let mut handled = 0usize;
-        loop {
-            if limit.is_some_and(|limit| handled >= limit) {
-                break;
-            }
-            handled += 1;
-            match self.records.try_recv() {
-                Ok(ReaderEvent::Record {
-                    bytes,
-                    received_at_ns,
-                }) => {
-                    let event = lock(&self.link).and_then(|mut link| {
-                        link.control
-                            .as_mut()
-                            .ok_or(ProcessSupervisorError::Control)?
-                            .receive_child(&bytes, received_at_ns)
-                            .map_err(|_| ProcessSupervisorError::Control)
-                    });
-                    match event {
-                        Ok(ChildEvent::Ready { received_at_ns, .. })
-                        | Ok(ChildEvent::Heartbeat { received_at_ns }) => {
-                            self.phase = InstancePhase::Running;
-                            self.last_heartbeat_ns = Some(received_at_ns);
-                        }
-                        Ok(ChildEvent::Request(request)) => {
-                            // Over budget: answered at once, never queued or
-                            // dispatched. Hosts treat Unavailable as "idle,
-                            // retry later", so a polite host never notices.
-                            if !self.requests.take(received_at_ns) {
-                                self.rate_limited = self.rate_limited.saturating_add(1);
-                                let refusal = DataPlaneResponse::Failed {
-                                    id: request.id(),
-                                    failure: DataPlaneFailure::Unavailable,
-                                };
-                                if let Err(error) = self.send_data_plane_response(refusal) {
-                                    let _ = self.hard_kill_and_reap();
-                                    return Err(error);
-                                }
-                                continue;
-                            }
-                            // A channel operation goes to the agent's broker,
-                            // never waited on here: its relay answers the
-                            // host itself (D18S P2.6d-2b).
-                            let relayed =
-                                self.broker.is_some() && InFlight::for_request(&request).is_some();
-                            // Everything else goes to the dispatch worker,
-                            // also never waited on here (D18S P2.6d-4).
-                            let delegated = relayed || self.worker.is_some();
-                            let stored = lock(&self.link).map(|mut link| {
-                                link.pending = Some(request.clone());
-                                link.delegated = delegated;
-                            });
-                            if let Err(error) = stored {
-                                let _ = self.hard_kill_and_reap();
-                                return Err(error);
-                            }
-                            if let Some(broker) = self.broker.as_ref().filter(|_| relayed) {
-                                if broker.relay.relay(request).is_err() {
-                                    let _ = self.hard_kill_and_reap();
-                                    return Err(ProcessSupervisorError::Broker);
-                                }
-                                continue;
-                            }
-                            if let Some(worker) = self.worker.as_ref() {
-                                if let Err(error) = worker.dispatch(request) {
-                                    let _ = self.hard_kill_and_reap();
-                                    return Err(error);
-                                }
-                            }
-                        }
-                        Err(error) => {
-                            let _ = self.hard_kill_and_reap();
-                            return Err(error);
-                        }
-                    }
-                }
-                Ok(ReaderEvent::Failure(error)) => {
-                    let _ = self.hard_kill_and_reap();
-                    return Err(error);
-                }
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-            }
-        }
-
+    /// Start the pump that serves this host's requests. Called once, after
+    /// the broker and dispatch worker are in place.
+    fn start_pump(&mut self, running: &Arc<AtomicUsize>) -> Result<(), ProcessSupervisorError> {
+        let (Some(records), Some(requests)) = (self.records.take(), self.requests.take()) else {
+            return Err(ProcessSupervisorError::Control);
+        };
+        let shared = Arc::new(PumpShared::default());
+        let task = PumpTask {
+            records,
+            link: Arc::clone(&self.link),
+            requests,
+            worker: self.worker.as_ref().and_then(DispatchWorker::handle),
+            relay: self.broker.as_ref().map(|broker| Arc::clone(&broker.relay)),
+            shared,
+            stop: Arc::new(AtomicBool::new(false)),
+        };
+        self.pump = Some(HostPump::start(task, running)?);
         Ok(())
+    }
+
+    /// Take what the host's pump has learned since the last refresh: the
+    /// host became ready, and its latest heartbeat. A fault the pump found
+    /// (framing, control, broker, dispatch) fails closed here: hard kill +
+    /// reap.
+    ///
+    /// The pump serves the requests itself, so this only reports state and
+    /// ends the host; it no longer reads the record queue.
+    fn absorb_pump(&mut self) -> Result<(), ProcessSupervisorError> {
+        let Some(pump) = self.pump.as_ref() else {
+            return Ok(());
+        };
+        let (ready, heartbeat, failure) = {
+            let mut state = pump
+                .shared
+                .state
+                .lock()
+                .map_err(|_| ProcessSupervisorError::Control)?;
+            (state.ready, state.last_heartbeat_ns, state.failure.take())
+        };
+        if ready && self.phase == InstancePhase::Starting {
+            self.phase = InstancePhase::Running;
+        }
+        if heartbeat.is_some() {
+            self.last_heartbeat_ns = heartbeat;
+        }
+        match failure {
+            Some(error) => {
+                let _ = self.hard_kill_and_reap();
+                Err(error)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// When the host was last known to be alive: its last heartbeat or
+    /// authenticated frame, and *now* while a request of its is unanswered.
+    /// A host waiting for its reply is blocked on the supervisor, not hung,
+    /// and cannot heartbeat (D18R, host-request pump).
+    fn liveness_ns(&self) -> Option<u64> {
+        let (heartbeat, activity) = self.pump.as_ref().map_or((None, None), |pump| {
+            pump.shared.state.lock().map_or((None, None), |state| {
+                (state.last_heartbeat_ns, state.last_activity_ns)
+            })
+        });
+        let in_flight = self.link.lock().is_ok_and(|link| link.pending.is_some());
+        let busy = in_flight.then(|| self.clock.now_ns());
+        [self.last_heartbeat_ns, heartbeat, activity, busy]
+            .into_iter()
+            .flatten()
+            .max()
     }
 
     /// A response the dispatch worker could not deliver ends the host, as
@@ -872,15 +1071,14 @@ impl OwnedInstance {
                 self.package_hash,
                 self.process_id,
                 self.started_at_ns,
-                self.last_heartbeat_ns
-                    .ok_or(ProcessSupervisorError::Control)?,
+                self.liveness_ns().ok_or(ProcessSupervisorError::Control)?,
                 self.channel_id,
             ),
             InstancePhase::Stopping => SupervisorObservation::stopping(
                 self.package_hash,
                 self.process_id,
                 self.started_at_ns,
-                self.last_heartbeat_ns,
+                self.liveness_ns(),
                 Some(self.channel_id),
             ),
             InstancePhase::Exited { exit_code } => SupervisorObservation::exited(
@@ -906,6 +1104,7 @@ pub struct ProcessHostSupervisor {
     channel_brokers: Option<ChannelBrokers>,
     refuse_unbrokered_channels: bool,
     request_budget: RequestBudget,
+    pumps_running: Arc<AtomicUsize>,
     instances: BTreeMap<String, OwnedInstance>,
 }
 
@@ -930,6 +1129,7 @@ impl ProcessHostSupervisor {
             channel_brokers: None,
             refuse_unbrokered_channels: false,
             request_budget: RequestBudget::DEFAULT,
+            pumps_running: Arc::new(AtomicUsize::new(0)),
             instances: BTreeMap::new(),
         }
     }
@@ -952,8 +1152,19 @@ impl ProcessHostSupervisor {
     ) -> Result<u64, ProcessSupervisorError> {
         self.instances
             .get(host_name.as_str())
-            .map(|instance| instance.rate_limited)
+            .map(|instance| {
+                instance
+                    .pump
+                    .as_ref()
+                    .map_or(0, |pump| pump.shared.rate_limited.load(Ordering::SeqCst))
+            })
             .ok_or(ProcessSupervisorError::HostNotFound)
+    }
+
+    /// How many host-request pump threads are running, for the audit record
+    /// and for tests: it returns to zero once every host has ended.
+    pub fn running_host_pumps(&self) -> usize {
+        self.pumps_running.load(Ordering::SeqCst)
     }
 
     /// Give every agent with bound channels its own broker (D18S P2.6d-2b).
@@ -1067,7 +1278,7 @@ impl ProcessHostSupervisor {
                 Ok((child, relay)) => {
                     instance.broker = Some(OwnedBroker {
                         child: Some(child),
-                        relay,
+                        relay: Arc::new(Mutex::new(relay)),
                         identity,
                         ended: false,
                     });
@@ -1077,6 +1288,12 @@ impl ProcessHostSupervisor {
                     return Err(ProcessSupervisorError::BrokerLaunch);
                 }
             }
+        }
+        // Last, so the pump sees the broker and the worker it hands to.
+        // Requests the host sent meanwhile wait in the reader's bounded queue.
+        if let Err(error) = instance.start_pump(&self.pumps_running) {
+            let _ = instance.hard_kill_and_reap();
+            return Err(error);
         }
         Ok(instance)
     }
@@ -1306,7 +1523,9 @@ impl ProcessHostSupervisor {
                     package_hash: *registration.package_hash(),
                     child: Some(child),
                     reader: Some(reader),
-                    records,
+                    records: Some(records),
+                    pump: None,
+                    clock: Arc::clone(&self.clock),
                     channel_id,
                     link,
                     broker: None,
@@ -1315,9 +1534,8 @@ impl ProcessHostSupervisor {
                     process_id,
                     started_at_ns,
                     last_heartbeat_ns: None,
-                    requests: TokenBucket::new(request_budget),
+                    requests: Some(TokenBucket::new(request_budget)),
                     ready_deadline: Instant::now() + ready_timeout,
-                    rate_limited: 0,
                 })
             }
             Err(error) => {
@@ -1760,9 +1978,8 @@ fn join_bounded(reader: JoinHandle<()>) {
     let _ = reader.join();
 }
 
-/// Most records one `refresh` handles for a host; the rest wait for the
-/// next one (D18S S-K5, review round 7).
-const MAX_RECORDS_PER_DRAIN: usize = MAX_PENDING_RECORDS;
+/// How often a pump waiting on its queue looks at its stop flag.
+const PUMP_POLL: Duration = Duration::from_millis(25);
 
 /// Most response frames queued for a host that is not reading them.
 const MAX_QUEUED_FRAMES: usize = 8;
