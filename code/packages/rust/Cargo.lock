@@ -1877,6 +1877,7 @@ name = "cdcl-sat"
 version = "0.3.2"
 dependencies = [
  "drat-check",
+ "lrat-check",
 ]
 
 [[package]]
