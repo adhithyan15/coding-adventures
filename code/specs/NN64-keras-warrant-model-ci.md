@@ -179,3 +179,30 @@ Reuse the one locked compiler only after all fourteen current source inputs,
 the actual tool and eight artifact bytes match; execute the affected composed
 payloads and tests anew. New exact-head independent code/security review and
 protected hosted CI remain separate gates before full public readiness.
+
+## Owned Git fixture command environments
+
+Every NN64 Go fixture Git launch, including the init/config/add/commit helper
+and the final no-renames diff, receives an explicit command-owned environment.
+The application boundary supplies the ambient environment as data. A narrow
+constructor copies permitted non-Git entries, preserving PATH, HOME and proxy,
+CA and TLS settings, without changing process-global environment or imported
+state. Drop all inherited GIT_* entries, including case variants and unknown
+routing/configuration keys; an empty input must not revert to implicit ambient
+inheritance. Bind only the constructor's explicit fixed Git policy afterward.
+
+Disable system/global configuration and system attributes; disable replacement
+objects, lazy fetching and interactive prompts. Bind discovery to the owned
+fixture root and disable hooks and transports for these local fixture commands.
+Both launch sites use the same constructor. This attenuates inherited command
+context; it does not attest the host Git executable or provide an OS sandbox.
+
+Before implementing filtering, retain an actual pure command-construction RED.
+A narrow DI extraction may preserve the old inherited-entry behavior so tests
+can inspect the resulting command without running it. Use invocation-owned
+synthetic routing/configuration entries, require a valid clean-input baseline,
+and assert absence of inherited Git authority before any Git execution. Never
+execute a redirected repository as a reproduction or modify global environment.
+Pair the regression with nil/empty/duplicate/case/unknown-key and non-Git
+preservation controls; requalify the complete affected cigates suite and vet
+after the minimal repair. Preserve historical e4 results as old-head evidence.
