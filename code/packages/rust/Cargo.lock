@@ -8257,6 +8257,7 @@ dependencies = [
  "hnl-aig",
  "hnl-builder",
  "hnl-flat",
+ "lrat-check",
 ]
 
 [[package]]
