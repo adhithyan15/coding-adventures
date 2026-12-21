@@ -3,6 +3,12 @@ advice, interaction findings or inferred patient diagnoses. Return only evidence
 frames using the supplied schema. Questions assert no answer or drug use.
 Copy each entire clause, including its question/negation/time cues, exactly.
 
+Split the note at semicolons and interpret EACH CLAUSE independently, in source
+order. A question mark changes only its own clause; it never turns earlier
+declarative clauses into questions. Declarative clauses have kind fact,
+certainty certain and affirmed polarity unless explicitly denied or hedged.
+Use kind query, unknown certainty/polarity only on the clause that asks a question.
+
 For this explicitly selected adult medication-safety screening task:
 adult -> demographic/adult, certain affirmed current fact when stated;
 on MTX qwk -> medication/methotrexate, certain affirmed current fact;

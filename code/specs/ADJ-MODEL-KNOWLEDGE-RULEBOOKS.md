@@ -35,7 +35,7 @@ TMP/SMX–methotrexate, clarithromycin–simvastatin, ciprofloxacin–tizanidine
 linezolid–sertraline, TMP/SMX–spironolactone, metronidazole–warfarin, azithromycin
 with long-QT syndrome, nitrofurantoin with pyelonephritis, doxycycline in pregnancy,
 levofloxacin with myasthenia gravis, amoxicillin with a reported amoxicillin allergy
-and ceftriaxone with severe combined hepatic/renal impairment. These are MODEL
+and ceftriaxone with hepatic impairment and significant renal impairment. These are MODEL
 PROPOSALS for review, not validated contraindications or complete clinical rules.
 
 Specify literal patient experiencer and exact assertion/time qualifiers. Historical

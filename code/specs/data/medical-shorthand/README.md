@@ -15,6 +15,11 @@ The [paper protocol](PAPER_PROTOCOL.md) specifies the proposed bounded medical
 screening study, frontier comparisons, shared rulebook CAS and measured
 correction locality, explicitly separating them from the current demo.
 
+The [model-knowledge authoring path](model_knowledge/README.md) provides twelve
+actual assistant-authored antibiotic review proposals with inferred provenance,
+executable CPU controls and doctor-facing rule cards. This is separate from
+collecting reader-training annotations.
+
 The live producer is the existing pinned **Phi-4-mini 3.8B teacher**. This proves
 local integration, not a newly trained tiny model or broad medical accuracy.
 The [pointer extension](pointer/README.md) supplies actual compact-reader training,

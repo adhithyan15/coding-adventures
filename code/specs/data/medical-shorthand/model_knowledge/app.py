@@ -24,7 +24,7 @@ HERE = Path(__file__).parent
 
 
 def code_identity():
-    return {name: core.digest(read(HERE / name)) for name in ("app.py", "build.py", "draft.jsonl", "AUTHOR.json", "reader.prompt.md")}
+    return {name: core.digest(read(HERE / name)) for name in ("app.py", "build.py", "live.py", "draft.jsonl", "AUTHOR.json", "reader.prompt.md")}
 
 
 LOADED_CODE = code_identity()
@@ -130,40 +130,8 @@ def run(root: Path, native: Native):
 
 
 def live(root: Path, case: Path, weights: Path, native: Native):
-    guard()
-    store = assets.Store(root / "cas")
-    identities = json.loads(read(root / "assets.json"))
-    case.mkdir(parents=True, exist_ok=False, mode=0o700)
-    # An explicitly assistant-authored INFERENCE FIXTURE; never training data.
-    source = b"adult; on MTX qwk; Bactrim?"
-    prompt = read(HERE / "reader.prompt.md")
-    from model import LocalModel, extraction_schema
-    schema = extraction_schema()
-    vocabulary = store.load(identities["interactions"])[0]["spec"]["vocabulary"]
-    for variant in schema["properties"]["items"]["oneOf"]:
-        for field in ("subject", "predicate", "value"):
-            variant["properties"][field] = {"type": "string", "enum": vocabulary[field]}
-    write_files(case, {"source.bin": source, "prompt.txt": prompt, "schema.json": core.canonical(schema)})
-    model = LocalModel(weights, threads=4)
-    raw = model.complete(prompt.decode(), json.dumps({"medical_note": source.decode()}), schema, 1200).encode()
-    write_files(case, {"raw-completion.json": raw, "reader.json": core.canonical(model.metadata)})
-    guard()
-    interpreted = core.validate(source, json.loads(raw))
-    reference = {"items": [
-        {**build.finding("demographic", "adult"), "quote": "adult", "occurrence": 0},
-        {**build.finding("medication", "methotrexate"), "quote": "on MTX qwk", "occurrence": 0},
-        {**build.finding("medication", "trimethoprim_sulfamethoxazole", "unspecified", kind="query", polarity="unknown", certainty="unknown"), "quote": "Bactrim?", "occurrence": 0}], "discards": []}
-    from pointer.contract import scores
-    expected = core.validate(source, reference)
-    score = scores(source, [{**x, "start": x["span"]["start"], "end": x["span"]["end"]} for x in expected["items"]], json.loads(raw))
-    write_files(case, {"reference.json": core.canonical(reference), "score.json": core.canonical(score)})
-    result = assets.create_case(case / "decision", store, list(identities.values()), source, raw, native,
-                                {"kind": "live_local_reader_on_test_only_fixture", "reader": model.metadata,
-                                 "training_eligible": False, "fixture_not_a_patient_record": True}, allow_candidate=True)
-    replay = assets.replay_case(case / "decision", store, native)
-    write_files(case, {"report.json": core.canonical({"score": score, "case": result, "replay": replay,
-                                                    "complete": interpreted["complete"], "clinical_validation": "not_established"})})
-    return {"score": score, "replay": replay}
+    from .live import live as run_live
+    return run_live(root, case, weights, native)
 
 
 def main(argv=None):

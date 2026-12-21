@@ -1,0 +1,21 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+  premise finding(patient, medication, nitrofurantoin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"nitrofurantoin\"}" @139]
+  premise finding(patient, condition, pyelonephritis, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"pyelonephritis\"}" @286]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__review_flag(Rule, Drug):
+  abx_precautions__review_flag(r08_nitro_pyelo, nitrofurantoin)  <= inference [source "abx_precautions:model_draft" trust inferred quote "{\"id\":\"r08_nitro_pyelo\",\"group\":\"precautions\",\"title\":\"Nitrofurantoin and pyelonephritis\",\"drug\":\"nitrofurantoin\",\"risks\":[{\"predicate\":\"condition\",\"value\":\"pyelonephritis\",\"times\":[\"current\"]}],\"claim\":\"Proposed nitrofurantoin in an adult with established current pyelonephritis warrants indication review because renal-parenchymal treatment requires appropriate tissue exposure.\",\"review_focus\":\"Confirm the diagnosis/indication and current guidance on nitrofurantoin's inadequate role for upper-tract infection.\",\"exceptions\":\"A coexisting condition does not prove the proposed drug's indication. This card requests clarification, does not diagnose pyelonephritis and does not select therapy.\",\"source_status\":\"model_draft_unverified\"}" @4814]
+    premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+    premise finding(patient, medication, nitrofurantoin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"nitrofurantoin\"}" @139]
+    premise finding(patient, condition, pyelonephritis, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"pyelonephritis\"}" @286]
+Argument for abx_precautions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

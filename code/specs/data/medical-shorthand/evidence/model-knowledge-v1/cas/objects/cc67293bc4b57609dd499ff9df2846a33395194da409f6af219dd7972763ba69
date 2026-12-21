@@ -1,0 +1,2 @@
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"medication","subject":"patient","time":"planned","value":"levofloxacin"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"condition","subject":"patient","time":"current","value":"myasthenia_gravis"}
