@@ -35,7 +35,9 @@ BUILD line                                  counts for crate ``foo``?
 ``cargo test -p bar -p foo``                yes (``foo`` is among them)
 ``cargo test -p bar``                       no  (R4: another crate's tests)
 ``cargo build -p foo``                      no  (builds, never tests)
+``cargo build -p foo && cargo test -p bar`` no  (each statement on its own)
 ``sh tools/run-tests.sh``                   whatever that script's lines say
+``BUILD_disabled`` with ``cargo test``      no  (the build tool never runs it)
 =========================================  ===================================
 
 The ratchet
@@ -61,6 +63,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -73,31 +76,49 @@ ALLOWLIST = Path("code/specs/data/rust-build-tests/allowlist.json")
 # The trees R1 scans.  Each is walked for directories holding a Cargo.toml.
 SCAN_ROOTS = ("code/packages", "code/programs")
 
-# Directories that never hold a crate of their own and are expensive to walk.
-SKIP_DIRS = frozenset({"target", "node_modules", ".git", ".build", "build"})
+# The BUILD files the build tool runs (discovery.go,
+# `buildFileCandidatesForPlatform`).  A `BUILD_disabled` is never run, so it
+# must not count as running anything.
+BUILD_NAMES = ("BUILD", "BUILD_linux", "BUILD_mac", "BUILD_mac_and_linux", "BUILD_windows")
 
-# R2: `#[test]`, `#[tokio::test]`, `#[async_std::test]` ... but not
-# `#[test_case(...)]` alone (that crate also needs `#[test]` to run) and not
-# `#[cfg(test)]`, which only gates compilation.
-TEST_ATTRIBUTE = re.compile(r"#\[\s*(?:[A-Za-z_]\w*\s*::\s*)*test\s*[\]\(]")
-
-# R3: the commands that run Rust tests.  `\b` keeps `cargo testify` out.
-TEST_COMMAND = re.compile(
-    r"\bcargo\s+(?:\+\S+\s+)?(?:test|nextest|llvm-cov|tarpaulin)\b"
-    r"|\bwasm-pack\s+test\b"
+# Never descended into: the build tool's own list (validator/orphans.go,
+# `skipDirNames`), so the two agree on what is a package.
+SKIP_DIRS = frozenset(
+    {".git", "target", "node_modules", "vendor", ".venv", "_build", "deps",
+     ".build", "dist-newstyle", ".cargo"}
 )
 
-# `-p foo`, `-pfoo`, `--package foo`, `--package=foo`.
-PACKAGE_FLAG = re.compile(r"(?:^|\s)(?:-p\s*|--package(?:\s+|=))([A-Za-z0-9_-]+)")
+# Repository files are attacker-controlled in a pull request.  A cap keeps
+# a hostile one from exhausting memory.  The largest real file scanned is a
+# 4.7 MB generated `lib.rs`; anything over the cap is an error, never
+# skipped, so an oversized file cannot hide a test either.
+MAX_FILE_BYTES = 32 * 1024 * 1024
 
-# A Starlark BUILD that loads one of the Rust rules.  Both rules generate
-# `cargo test -p <name>` for the crate they describe.
-STARLARK_RUST_RULE = re.compile(
-    r'^\s*load\(\s*"[^"]*/rust_(?:library|binary)\.star"', re.MULTILINE
+# R2: `#[test]`, `#[tokio::test]`, `#[async_std::test(…)]`, and the
+# attribute macros that generate a `#[test]` themselves: `#[rstest]`,
+# `#[test_case(…)]`, `#[wasm_bindgen_test]`.  Not `#[cfg(test)]`, which
+# only gates compilation.
+TEST_ATTRIBUTE = re.compile(
+    r"#\[\s*(?:[A-Za-z_]\w*\s*::\s*)*(?:test|rstest|test_case|wasm_bindgen_test)\s*[\]\(]"
 )
 
-# A script the BUILD runs: `sh tools/x.sh`, `bash ./x.sh`, `./x.sh`.
-SCRIPT_CALL = re.compile(r"(?:^|[\s;&|])(?:(?:ba)?sh\s+)?((?:\./)?[\w./-]+\.sh)\b")
+# A Starlark BUILD whose targets come from the Rust rules.  Both rules
+# generate `cargo test -p <name>` for the crate they describe.
+RUST_RULE_CALL = re.compile(r"\brust_(?:library|binary)\(")
+
+# What the build tool's `IsStarlarkBuild` accepts as a first significant
+# line: `load(`, `def `, or a known rule call.
+STARLARK_FIRST_LINE = re.compile(r"(?:load\(|def |[a-z]+_(?:library|binary)\()")
+
+# A cargo package name (also what `-p` may name).
+PACKAGE_NAME = re.compile(r"[A-Za-z0-9_-]+")
+
+# Words that may come before the command itself in a statement.
+PREFIX_WORDS = frozenset(
+    {"exec", "time", "command", "env", "then", "else", "elif", "do", "if",
+     "while", "until", "!", "{", "("}
+)
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 
 
 class PolicyError(Exception):
@@ -114,25 +135,55 @@ class Finding:
 
 
 # ---------------------------------------------------------------------------
+# Reading repository files safely
+# ---------------------------------------------------------------------------
+
+
+def regular_file(path: Path) -> bool:
+    """A real file in the repository: not a symlink, device or directory.
+
+    Git can commit symlinks.  Following one could read outside the checkout
+    (`BUILD -> /elsewhere`) or never finish (`src/x.rs -> /dev/zero`).
+    """
+    return path.is_file() and not path.is_symlink()
+
+
+def real_dir(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink()
+
+
+def read_text(path: Path, *, strict: bool = False) -> str:
+    """At most `MAX_FILE_BYTES` of `path`, as text.  Errors are PolicyErrors."""
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(MAX_FILE_BYTES + 1)
+    except OSError as error:
+        raise PolicyError(f"{path}: {error}") from error
+    if len(data) > MAX_FILE_BYTES:
+        raise PolicyError(f"{path}: larger than {MAX_FILE_BYTES} bytes")
+    try:
+        return data.decode("utf-8", errors="strict" if strict else "replace")
+    except UnicodeDecodeError as error:
+        raise PolicyError(f"{path}: not UTF-8 ({error})") from error
+
+
+# ---------------------------------------------------------------------------
 # R1 / R2: what is a crate, and does it have tests?
 # ---------------------------------------------------------------------------
 
 
 def build_files(crate: Path) -> list[Path]:
-    """`BUILD` and every `BUILD_<platform>` in the crate directory."""
-    return sorted(
-        p
-        for p in crate.iterdir()
-        if p.is_file() and (p.name == "BUILD" or p.name.startswith("BUILD_"))
-    )
+    """The BUILD files of `crate` that the build tool would run."""
+    return [crate / name for name in BUILD_NAMES if regular_file(crate / name)]
 
 
 def package_name(crate: Path) -> str | None:
     """`[package].name`, or None for a workspace-only manifest (R1)."""
+    path = crate / "Cargo.toml"
     try:
-        manifest = tomllib.loads((crate / "Cargo.toml").read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        raise PolicyError(f"{crate / 'Cargo.toml'}: {error}") from error
+        manifest = tomllib.loads(read_text(path, strict=True))
+    except tomllib.TOMLDecodeError as error:
+        raise PolicyError(f"{path}: {error}") from error
     package = manifest.get("package")
     if not isinstance(package, dict):
         return None
@@ -141,52 +192,195 @@ def package_name(crate: Path) -> str | None:
 
 
 def rust_files(directory: Path):
-    """Every `.rs` file below `directory`, skipping build output."""
+    """Every regular `.rs` file below `directory`, skipping build output.
+
+    `os.walk` does not follow symlinked subdirectories; symlinked files are
+    skipped by `regular_file`.
+    """
     for dirpath, dirnames, filenames in os.walk(directory):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for filename in filenames:
-            if filename.endswith(".rs"):
-                yield Path(dirpath) / filename
+            path = Path(dirpath) / filename
+            if filename.endswith(".rs") and regular_file(path):
+                yield path
 
 
 def has_tests(crate: Path) -> bool:
     """R2: an integration test file, or a test attribute in `src/`."""
     tests = crate / "tests"
-    if tests.is_dir() and any(rust_files(tests)):
+    if real_dir(tests) and any(rust_files(tests)):
         return True
     src = crate / "src"
-    if not src.is_dir():
+    if not real_dir(src):
         return False
-    for path in rust_files(src):
-        if TEST_ATTRIBUTE.search(path.read_text(encoding="utf-8", errors="replace")):
-            return True
-    return False
+    return any(TEST_ATTRIBUTE.search(read_text(path)) for path in rust_files(src))
 
 
 # ---------------------------------------------------------------------------
 # R3 / R4: does a BUILD file run this crate's tests?
 # ---------------------------------------------------------------------------
+#
+# A shell BUILD is split into statements, and each statement is judged on
+# its own (R3).  Reading a whole line would let `cargo build -p foo &&
+# cargo test -p bar` count for `foo`, or `echo cargo test` count at all.
+#
+# ==========================================  =============================
+# statement                                    counts for crate ``foo``?
+# ==========================================  =============================
+# ``cargo test`` / ``cargo test -p foo``       yes
+# ``cargo test -p bar -p foo``                 yes
+# ``cargo nextest run`` / ``cargo llvm-cov``   yes
+# ``cargo test -p bar``                        no: another crate (R4)
+# ``cargo test -p "$PKG"``                     no: cannot tell which crate
+# ``cargo test --no-run`` / ``--doc``          no: compiles, or doc tests only
+# ``--manifest-path Cargo.toml`` (or ../)      yes: this crate or its workspace
+# ``cargo test --manifest-path x/Cargo.toml``  no: another manifest
+# ``cargo test --workspace --exclude foo``     no
+# ``cargo nextest list`` / ``llvm-cov report`` no: runs nothing
+# ``echo cargo test``                          no: not the command
+# ``cargo test -- -p foo``                     after ``--``: not cargo's
+# ==========================================  =============================
 
 
-def line_runs_tests_of(line: str, package: str) -> bool | str:
-    """True if `line` runs `package`'s tests.
+def statements(text: str) -> list[list[str]]:
+    """Shell statements of `text`, as word lists.
 
-    Returns the other package names (a string) when the line runs tests but
-    only for other crates (R4), so the finding can say so.  False when the
-    line runs no tests at all.
+    `\\`-newline continuations are joined; `;`, `&`, `&&`, `||` and `|`
+    end a statement; `#` starts a comment.  A line shlex cannot split
+    (an unclosed quote) yields no statement: it cannot be shown to run
+    tests, so it does not count.
     """
-    code = line.split("#", 1)[0]  # a shell comment is not a command
-    if not TEST_COMMAND.search(code):
+    joined = re.sub(r"\\\r?\n", " ", text)
+    out: list[list[str]] = []
+    for line in joined.splitlines():
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        lexer.commenters = "#"
+        try:
+            words = list(lexer)
+        except ValueError:
+            continue
+        current: list[str] = []
+        for word in words:
+            if word and set(word) <= set(";&|"):
+                if current:
+                    out.append(current)
+                current = []
+            else:
+                current.append(word)
+        if current:
+            out.append(current)
+    return out
+
+
+def command_words(statement: list[str]) -> list[str]:
+    """`statement` without leading assignments and shell keywords."""
+    i = 0
+    while i < len(statement) and (
+        statement[i] in PREFIX_WORDS or ASSIGNMENT.match(statement[i])
+    ):
+        i += 1
+    return statement[i:]
+
+
+def flag_value(words: list[str], i: int, short: str | None, long: str) -> tuple[str | None, int]:
+    """The value of `-p`/`--package`-style flag at `words[i]`, and the next index."""
+    word = words[i]
+    if word == long or (short and word == short):
+        return (words[i + 1] if i + 1 < len(words) else ""), i + 2
+    if word.startswith(long + "="):
+        return word[len(long) + 1 :], i + 1
+    if short and word.startswith(short) and not word.startswith("--"):
+        return word[len(short) :].removeprefix("="), i + 1
+    return None, i
+
+
+def manifest_is_this_crates(value: str, crate: Path | None) -> bool:
+    """Whether `--manifest-path value` still reaches `crate`.
+
+    It does when it names the crate's own `Cargo.toml`, or the manifest of a
+    directory that contains the crate (its workspace root); `-p` then picks
+    the package as usual.  Any other manifest is another crate's.
+    """
+    if crate is None or not value or "$" in value:
         return False
-    named = PACKAGE_FLAG.findall(code)
-    if not named or package in named:
+    target = (crate / value).resolve()
+    here = crate.resolve()
+    return target.name == "Cargo.toml" and (
+        target.parent == here or target.parent in here.parents
+    )
+
+
+def statement_runs_tests_of(
+    statement: list[str], package: str, crate: Path | None = None
+) -> bool | str:
+    """True if `statement` runs `package`'s tests.
+
+    Returns the other package names (a string) when it runs tests of other
+    crates only (R4), and False when it runs no tests.  `crate` resolves a
+    relative `--manifest-path`.
+    """
+    argv = command_words(statement)
+    if argv[:2] == ["wasm-pack", "test"]:
         return True
-    return ", ".join(named)
+    if not argv or argv[0] != "cargo":
+        return False
+    rest = argv[1:]
+    if rest and rest[0].startswith("+"):
+        rest = rest[1:]  # `cargo +nightly test`
+    if not rest:
+        return False
+    sub, args = rest[0], rest[1:]
+    if sub == "nextest":
+        if args[:1] != ["run"]:
+            return False  # `list`, `archive`, … run no tests
+        args = args[1:]
+    elif sub == "llvm-cov":
+        if args[:1] and args[0] in ("report", "clean", "show-env", "run"):
+            return False
+        if args[:1] and args[0] in ("test", "nextest"):
+            args = args[1:]
+    elif sub not in ("test", "tarpaulin"):
+        return False
+
+    packages: list[str] = []
+    excluded: list[str] = []
+    i = 0
+    while i < len(args):
+        word = args[i]
+        if word == "--":
+            break  # the rest goes to the test binary, not to cargo
+        if word in ("--no-run", "--doc"):
+            return False
+        value, after = flag_value(args, i, None, "--manifest-path")
+        if value is not None:
+            if not manifest_is_this_crates(value, crate):
+                return f"manifest {value}"
+            i = after
+            continue
+        value, after = flag_value(args, i, "-p", "--package")
+        if value is not None:
+            packages.append(value if PACKAGE_NAME.fullmatch(value) else f"unknown({value!r})")
+            i = after
+            continue
+        value, after = flag_value(args, i, None, "--exclude")
+        if value is not None:
+            excluded.append(value)
+            i = after
+            continue
+        i += 1
+    if package in excluded:
+        return False
+    if packages:
+        return True if package in packages else ", ".join(packages)
+    return True
 
 
-def text_runs_tests_of(text: str, package: str, others: list[str]) -> bool:
-    for line in text.splitlines():
-        verdict = line_runs_tests_of(line, package)
+def text_runs_tests_of(
+    text: str, package: str, others: list[str], crate: Path | None = None
+) -> bool:
+    for statement in statements(text):
+        verdict = statement_runs_tests_of(statement, package, crate)
         if verdict is True:
             return True
         if verdict:
@@ -195,34 +389,54 @@ def text_runs_tests_of(text: str, package: str, others: list[str]) -> bool:
 
 
 def scripts_called(text: str, crate: Path) -> list[Path]:
-    """Shell scripts inside the crate that `text` runs (one level, R3)."""
+    """Shell scripts inside the crate that `text` runs (one level, R3).
+
+    Only a statement that *runs* the script counts: `sh x.sh`, `bash ./x.sh`
+    or `./x.sh`.  `echo x.sh` does not.
+    """
     found = []
-    for line in text.splitlines():
-        code = line.split("#", 1)[0]
-        for match in SCRIPT_CALL.finditer(code):
-            path = (crate / match.group(1)).resolve()
-            # Stay inside the crate: `../other/run.sh` is not this crate's.
-            if path.is_file() and crate.resolve() in path.parents:
-                found.append(path)
+    root = crate.resolve()
+    for statement in statements(text):
+        argv = command_words(statement)
+        if argv[:1] in (["sh"], ["bash"]) and len(argv) > 1:
+            target = argv[1]
+        elif argv and argv[0].endswith(".sh"):
+            target = argv[0]
+        else:
+            continue
+        path = (crate / target).resolve()
+        # Stay inside the crate: `../other/run.sh` is not this crate's.
+        if root in path.parents and regular_file(path):
+            found.append(path)
     return found
 
 
-def build_runs_tests_of(build: Path, crate: Path, package: str, others: list[str]) -> bool:
-    text = build.read_text(encoding="utf-8", errors="replace")
-    if STARLARK_RUST_RULE.search(text):
-        return True
-    if text_runs_tests_of(text, package, others):
-        return True
-    for script in scripts_called(text, crate):
-        script_text = script.read_text(encoding="utf-8", errors="replace")
-        if text_runs_tests_of(script_text, package, others):
-            return True
+def is_starlark(text: str) -> bool:
+    """The build tool's `IsStarlarkBuild`: judged by the first real line."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        return STARLARK_FIRST_LINE.match(stripped) is not None
     return False
+
+
+def build_runs_tests_of(build: Path, crate: Path, package: str, others: list[str]) -> bool:
+    text = read_text(build)
+    if is_starlark(text):
+        # Starlark is evaluated, never run as shell.
+        return RUST_RULE_CALL.search(text) is not None
+    if text_runs_tests_of(text, package, others, crate):
+        return True
+    return any(
+        text_runs_tests_of(read_text(script), package, others, crate)
+        for script in scripts_called(text, crate)
+    )
 
 
 def judge(crate: Path, root: Path) -> Finding | None:
     """The finding for one directory, or None if it is fine or no crate."""
-    if not (crate / "Cargo.toml").is_file():
+    if not regular_file(crate / "Cargo.toml"):
         return None
     builds = build_files(crate)
     if not builds:
@@ -246,7 +460,7 @@ def scan(root: Path) -> list[Finding]:
     findings = []
     for scan_root in SCAN_ROOTS:
         top = root / scan_root
-        if not top.is_dir():
+        if not real_dir(top):
             continue
         for dirpath, dirnames, filenames in os.walk(top):
             dirnames[:] = sorted(
@@ -269,7 +483,8 @@ def parse_allowlist(text: str, origin: str) -> dict[str, dict]:
         data = json.loads(text)
     except json.JSONDecodeError as error:
         raise PolicyError(f"{origin}: not JSON ({error})") from error
-    if not isinstance(data, dict) or data.get("schema") != 1:
+    # `type(...) is int`: `true == 1` in Python, and `1.0 == 1`.
+    if not isinstance(data, dict) or type(data.get("schema")) is not int or data["schema"] != 1:
         raise PolicyError(f"{origin}: expected an object with \"schema\": 1")
     entries = data.get("entries")
     if not isinstance(entries, list):
@@ -309,10 +524,16 @@ def load_base_allowlist(root: Path, ref: str) -> dict[str, dict] | None:
     if commit.returncode != 0:
         raise PolicyError(f"cannot resolve base ref {ref!r}")
     sha = commit.stdout.strip()
-    spec = f"{sha}:{ALLOWLIST.as_posix()}"
-    if git(root, "cat-file", "-e", spec).returncode != 0:
+    # Is the file in the base tree?  `ls-tree` reads trees only, so it works
+    # in a blobless clone, and it tells "absent" (empty output) apart from
+    # "git failed" (non-zero exit).  Only "absent" may switch the growth
+    # check off; any failure is an error (CWE-636).
+    listed = git(root, "ls-tree", "--name-only", sha, "--", ALLOWLIST.as_posix())
+    if listed.returncode != 0:
+        raise PolicyError(f"cannot list the tree of {ref!r}: {listed.stderr.strip()}")
+    if not listed.stdout.strip():
         return None
-    shown = git(root, "show", spec)
+    shown = git(root, "show", f"{sha}:{ALLOWLIST.as_posix()}")
     if shown.returncode != 0:
         raise PolicyError(f"cannot read the allowlist at {ref!r}: {shown.stderr.strip()}")
     return parse_allowlist(shown.stdout, f"{ref}:{ALLOWLIST}")
@@ -344,8 +565,7 @@ def compare(
 
 
 def check(root: Path, base_ref: str | None) -> int:
-    allowlist_path = root / ALLOWLIST
-    allowed = parse_allowlist(allowlist_path.read_text(encoding="utf-8"), str(ALLOWLIST))
+    allowed = parse_allowlist(read_text(root / ALLOWLIST, strict=True), str(ALLOWLIST))
     base = load_base_allowlist(root, base_ref) if base_ref else None
     findings = scan(root)
     problems = compare(findings, allowed, base)
