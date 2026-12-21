@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Ported the test suite (22 tests, unchanged) off `pytest` / `pytest-asyncio` / `pytest-cov` onto the zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`). Coroutine tests run to completion under `asyncio.run` (a fresh event loop per test, as before), the parametrized cases are named tests via the shared `parametrize`, and the `monkeypatch` test uses the shared `MonkeyPatch`. `BUILD` / `BUILD_windows` run the combined runner under `coverage run --parallel-mode` (`coverage` replaces `pytest-cov` in the dev extra; the 85% gate is unchanged) and declare `python/test-bootstrap`.
+
 - Fix a race in `test_runner_exits_after_termination_signal`. It sent
   SIGTERM after a fixed 0.1 s, about as long as the interpreter takes to
   start. On a loaded CI runner the signal arrived before the runner's
