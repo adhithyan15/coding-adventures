@@ -1019,9 +1019,29 @@ extension. The authoritative identities for this extension are:
 | `code/packages/rust/regex-engine/src/ast.rs` | `1f3d7ddb1d7b02e57f6920823d480b1dcf7e5257` | `a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e` |
 | `code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs` | `31177c8136059285a48a2c0ef23f0117f744069e` | `81aeb1020fb893d7bf48b8fa1816616ece2cd88d9365bc5bcabb6c04100b55af` |
 
-The AST replacement occupies its existing fixed identity slot; the fixture is
-the 46th current profile input and does not add a fixed identity slot. Preserve
-the remaining 13 fixed identity records and refresh identities for any
-SAFEX16/helper/helper-test inputs changed to register this target. The full
-46-input identity reconciliation must succeed before running the profile;
-earlier 45-input receipts do not qualify the changed source and test.
+The checked.rs row in the historical seven-source table above
+(`6b53cd6d9ef3528fd84858546ad4a6effdb797b3` / SHA-256
+`7c84d33c2a00f238193f6b4b2ef2b328ece9cfc000e5c0ddf71b7f22ee74d080`) is also
+superseded for this repair revision. The only planned checked.rs change is the
+existing `#[cfg(test)]` assertion in
+`diagnostics_pin_stable_ids_and_utf8_byte_spans`: replace its expected
+`SourceSpan { start_byte: 0, end_byte: 8 }` for `r"\k<name>"` with the
+independent normative constant `SourceSpan { start_byte: 0, end_byte: 3 }`.
+SAFEX13 defines the named-backreference discriminator as exactly the three
+ASCII bytes backslash, `k`, and `<`; the expected span must remain a literal
+contract value and must not be calculated from the production result. No
+production code in checked.rs changes.
+
+| Input | Git blob | SHA-256 | Fixed identity slot |
+| --- | --- | --- | --- |
+| `code/packages/rust/regex-engine/src/ast.rs` | `1f3d7ddb1d7b02e57f6920823d480b1dcf7e5257` | `a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e` | existing |
+| `code/packages/rust/regex-engine/src/checked.rs` | `0cdcccd6c11975aa5744250516a6b2217e5f54a6` | `d98131e1d1eea70cf8570c71c161413cf845171cca5ba7c90b411201ac693a67` | existing |
+| `code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs` | `31177c8136059285a48a2c0ef23f0117f744069e` | `81aeb1020fb893d7bf48b8fa1816616ece2cd88d9365bc5bcabb6c04100b55af` | none; profile input 46 |
+
+The AST and test-only checked.rs changes replace two of the existing 14 fixed
+identity records; preserve the remaining 12 unchanged. The fixture is the 46th
+current profile input and does not add a fixed identity slot. Preserve command
+count 3, source/API inventories 13/13, compatibility inventory 1, receipt
+additions, all other profile semantics, and the partial-coverage limit. The
+full 46-input identity reconciliation must succeed before running the profile;
+earlier receipts do not qualify the changed source or test.
