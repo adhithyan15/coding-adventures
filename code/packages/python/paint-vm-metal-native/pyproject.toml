@@ -13,9 +13,3 @@ dependencies = [
     "coding-adventures-pixel_container",
     "coding-adventures-paint-instructions",
 ]
-
-[project.optional-dependencies]
-dev = ["pytest>=8.0"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
