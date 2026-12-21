@@ -1173,7 +1173,13 @@ dropped: it is justified by the first of these that applies, and the receipt nam
 | `exhaustive` | on every state and input the mutant and the original agree on every output and every next-state bit (at most `enum_bits` AIG input bits) | enumeration of both |
 | `sat-equal` | the same statement, as a SAT miter of original against mutant over the cut AIGs: UNSAT with a DRAT certificate accepted by `drat-check` | rung `checked` |
 | `inv-equal` | the same statement restricted to the states that satisfy the **established invariant** of the netlist (the invariant claim's own rows, cited by id): UNSAT with an accepted DRAT | rung `checked`, and no higher than the cited rows |
-| `ignored-observable` | the mutant differs from the original only on a port or flop the claim set declares unobserved (an `ignored` or `don't-care` field of the refinement), and the differing state or port is named | `tested` unless the declaration is itself checked |
+| `abs-equal` | the claim-set argument plus a lockstep run: the original and the mutant run side by side on the cycle model E1 from the reset image under seeded random inputs (the reset predicate held false, the environment true when a draw allows) for `N` clocks, comparing **every output bit and every flop each clock**; only differences in the declared don't-care flops of the abstraction (for the Ingot-4 CPU: the instruction register `IR`) are tolerated and counted, and the receipt records `N` and the number tolerated | rung `tested`: a run is a sample, not a check |
+
+A survivor of `abs-equal` is the weakest form and the one to shrink: it means "the product miter
+finds a difference only in states the run does not reach". It is tried **last**, after `sat-equal`
+and `inv-equal`, and **a lockstep difference in any flop or output that is not declared don't-care
+makes the survivor a gap, not an equivalent**: no relabelled, weaker comparison (for example, one
+that compared only at instruction boundaries) is accepted in its place.
 
 If none applies, the survivor is a **gap**: the claim set accepts a design the original is not
 equivalent to. A gap is a finding to be closed by strengthening a claim or adding one (and
@@ -1218,16 +1224,43 @@ The labels are exact strings, `labels.rs` asserts each, and none uses a forbidde
 | Row | Printed (before `_` substitution) |
 |---|---|
 | `mutation`, all equivalents of form `dead`, `exhaustive`, `sat-equal` or `inv-equal` | `mutation adequacy: every single-site mutant was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; equivalents are structural, exhaustive or DRAT-checked; assumes the encoder and the checker` |
-| `mutation`, any equivalent of form `ignored-observable` | the row above with `; some equivalents are tested, not checked` |
+| `mutation`, any equivalent of form `abs-equal` | the row above with `; some equivalents are tested, not checked` |
 | `vacuity` | `vacuity check: the constraint or start set is satisfiable and the claim depends on its outputs; a statement about the claim, not about the design` |
 
 The rung of a `mutation` row is `checked` when every kill is a SAT counterexample that replays or a
 failed enumeration and every equivalent is `dead`, `exhaustive`, `sat-equal` or `inv-equal`; one
-`ignored-observable` equivalent or one walk-only vacuity row caps it at `tested`. **No row ever says
+`abs-equal` equivalent or one walk-only vacuity row caps it at `tested`. **No row ever says
 `proved`**, and a mutation score is the count `(killed + equivalent) / mutants`, never a statement
 that the design is correct: mutation adequacy bounds how blind the claim set is to single-site
 faults, it does not enumerate faults of other shapes (two gates, a wrong spec shared by both
 specification forms, the physical boundary of 3.6).
+
+**The adequacy manifest.** `evidence/hw-adequacy.json` (schema `hw-adequacy-v1`) translates the
+committed mutation receipt into one row per target (`gate/<chip>/<target>/mutation`: counts, table
+digest, rung, label) and is regenerated and byte-compared like `hw-claims.json`. It is a **separate**
+manifest: `ca-assurance-report --check-hw-claims` is strict about reading exactly the two receipts
+of `hw-claims.json`, and reading this one is a follow-up (not part of slice A1).
+
+#### 7.6.6 What the audit found: the first-byte frame (Ingot-4)
+
+The first run of the audit left one survivor at each CPU width, `c96/in0-const1`: the mutant
+replaces the `phase` input of the gate that enables a register write by constant 1, so the register
+pair addressed by an `FIM` first byte is written one clock early. The state in the middle of a
+two-byte instruction differs, and neither a boundary state nor any output ever shows it (the second
+clock rewrites the same pair), so the boundary-to-boundary refinement of `cpu.txt` could not fail.
+It was a gap, not an equivalent: the lockstep run differs in flops `u_regs_r10_q_*` at the first
+byte. It was closed by adding a claim, not by weakening a justification. The claim
+(`gate/ingot4/cpu-w{8,12}/frame`, receipt `receipts/cpu-frame.txt`, rows invariant, second-form
+reset and refinement) is a **one-clock refinement over any fetch phase**, with the invariant
+"stack pointer is not 3, and if the phase flop is 1 then `IR` holds the first byte of a two-byte
+instruction and the machine is not halted". Its specification is, for the first byte of a live
+two-byte instruction, the frame "`pc` becomes the second-byte address (from the ISA model),
+`phase` becomes 1, `ir` becomes the byte, every other field (sixteen registers, `ACC`, `CY`, the
+three stack entries, the stack pointer, `HALTED`) is unchanged"; for any other first byte or a
+halted machine, the one-clock ISA step with `phase` 0 and `ir` held; and for phase 1, the ISA step
+of the instruction `(IR, byte)` from `PC - 1`. It states the same of every clock that
+`cpu.txt` states of the end of an instruction, so the two together cover each clock of an
+instruction, not only its end.
 
 **Cost control.** A receipt for a chip may cover the full mutant set (`mode full`) or a seeded,
 deterministic sample (`mode sample`, every `stride`-th mutant of the stable list starting at
