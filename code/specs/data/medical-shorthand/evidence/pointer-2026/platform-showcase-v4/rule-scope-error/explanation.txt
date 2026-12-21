@@ -1,0 +1,20 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(mother, condition, hepatic_severe, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"mother\",\"time\":\"current\",\"value\":\"hepatic_severe\"}" @0]
+  premise finding(mother, condition, renal_severe, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"mother\",\"time\":\"current\",\"value\":\"renal_severe\"}" @145]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for hepatorenal__dose_review(Drug):
+  hepatorenal__dose_review(ceftriaxone)  <= inference [source "hepatorenal:guideline" trust authoritative quote "Patients with hepatic impairment and significant renal impairment should not receive more than 2 grams per day of ceftriaxone." @0]
+    premise finding(mother, condition, hepatic_severe, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"mother\",\"time\":\"current\",\"value\":\"hepatic_severe\"}" @0]
+    premise finding(mother, condition, renal_severe, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"mother\",\"time\":\"current\",\"value\":\"renal_severe\"}" @145]
+  hepatorenal__dose_review(ceftriaxone)  <= inference [source "hepatorenal:guideline" trust authoritative quote "Patients with hepatic impairment and significant renal impairment should not receive more than 2 grams per day of ceftriaxone." @0]
+    premise finding(mother, condition, hepatic_severe, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"mother\",\"time\":\"current\",\"value\":\"hepatic_severe\"}" @0]
+    premise finding(mother, condition, renal_severe, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"mother\",\"time\":\"current\",\"value\":\"renal_severe\"}" @145]

@@ -1,0 +1,1 @@
+Synthetic-reader capability declaration passes the repository JSON schema. No network capability; scoped host-interface generation and transitive analysis gaps remain disclosed.

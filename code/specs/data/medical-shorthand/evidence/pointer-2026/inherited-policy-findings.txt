@@ -1,0 +1,29 @@
+note: 4 file(s) contained NUL bytes and were scanned with them replaced
+monkey-patch policy failed (CI-S16; see code/specs/CI-S16-no-monkey-patching.md):
+  code/packages/rust/game-rollback-net/tests/runtime_capability.rs::RS1: 1 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 49: std::panic::set_hook(Box::new(|_| {}));
+  code/packages/rust/logic-engine/tests/generated/warrant_evidence.rs::RS1: 1 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 2025: std::panic::set_hook(Box::new(|_| ()));
+  code/packages/rust/warrant-grammar/examples/gen_evidence.rs::RS1: 1 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 42: const PANIC_HOOK_LINE: &[u8] = b"std::panic::set_hook(Box::new(|_| ()));";
+  code/packages/rust/warrant-grammar/tests/gen_evidence_driver.rs::RS1: 2 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 166: text.contains("std::panic::set_hook(Box::new(|_| ()));"),
+      line 171: .filter(|l| l.trim() != "std::panic::set_hook(Box::new(|_| ()));")
+  code/packages/rust/warrant-grammar/tests/v0_compat.rs::RS1: 1 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 260: let hook: &[u8] = b"std::panic::set_hook(Box::new(|_| ()));";
+  code/packages/typescript/board-vm-client/tests/upload_payload.test.mjs::JS2: 2 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 240: globalThis.Uint8Array = new Proxy(NativeUint8Array, {
+      line 255: globalThis.Uint8Array = NativeUint8Array;
+  code/programs/go/build-tool/internal/gitdiff/hostile_config_test.go::GO3: 3 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 206: t.Setenv(key, "")
+      line 207: os.Unsetenv(key)
+      line 742: t.Setenv("GIT_TEST_COMMIT_GRAPH", "1")
+  code/programs/go/build-tool/internal/gitdiff/hostile_fifo_unix_test.go::GO2: 2 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 23: fileDiffTimeout = time.Second
+      line 24: defer func() { fileDiffTimeout = saved }()
+  code/programs/go/build-tool/internal/gitexec/gitexec_test.go::GO3: 3 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 42: t.Setenv("GIT_ALLOW_PROTOCOL", "file:https:ext")
+      line 43: t.Setenv("GIT_TERMINAL_PROMPT", "1")
+      line 44: t.Setenv("GIT_NO_LAZY_FETCH", "0")
+  code/scripts/tests/test_vitest_legacy_policy.py::PY2: 1 unlisted finding(s). Remove the patch and inject the collaborator instead (CI-S16 R2); do not add to the allowlist.
+      line 282: with mock.patch.object(legacy, "legacy_inventory", return_value={}):
