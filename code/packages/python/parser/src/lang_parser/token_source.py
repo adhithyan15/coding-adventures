@@ -413,7 +413,7 @@ class LexerTokenSource[S]:
             raise reentrant
         self._active = True
         try:
-            return operation(*args)
+            result = operation(*args)
         except BaseException as exc:
             if self._broken is None:  # keep the first error
                 self._broken = exc
@@ -421,6 +421,16 @@ class LexerTokenSource[S]:
             raise
         finally:
             self._active = False
+        if self._broken is not None:
+            # Broken during this call, though it returned: a refused re-entry
+            # that the lexer caught. What the call built is out of step.
+            first = self._broken
+            del self.tokens[:]
+            raise TokenSourceError(
+                "the token source failed during this call "
+                f"({type(first).__name__}: {first})"
+            ) from first
+        return result
 
     def _token_at(self, index: int) -> Token:
         self._fill(index)

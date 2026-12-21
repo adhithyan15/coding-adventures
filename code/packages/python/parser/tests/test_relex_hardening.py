@@ -31,6 +31,7 @@ Every refusal has its negative control: the same thing done right works.
 
 from __future__ import annotations
 
+import contextlib
 import gc
 from collections.abc import Callable
 from enum import Enum
@@ -655,6 +656,24 @@ class TestAFailedSourceStaysFailed:
         lx.next_token = inner.next_token  # type: ignore[method-assign]
         with raises(TokenSourceError, match="called again"):  # the first error kept
             source.token_at(0)
+
+    def test_a_swallowed_refusal_still_fails_the_outer_call(self) -> None:
+        # The lexer calls back in and catches the refusal; the outer call
+        # must not return what it lexed into the emptied buffer.
+        lx = RaisingLexer(lexer_for("a b c d"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, [])
+        inner = lx.inner
+        source.fill(0)
+
+        def swallows(mode: str | None = None) -> Token:
+            with contextlib.suppress(TokenSourceError):
+                source.fill(99)
+            return inner.next_token(mode)
+
+        lx.next_token = swallows  # type: ignore[method-assign]
+        with raises(TokenSourceError, match="failed during this call"):
+            source.token_at(10)
+        assert source.tokens == []
 
     def test_a_failure_empties_the_buffer(self) -> None:
         lx = RaisingLexer(lexer_for("a /b/ c"))

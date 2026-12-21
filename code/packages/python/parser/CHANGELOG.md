@@ -19,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so this is defence in depth, matching the TypeScript port (#22388).
 - A failure also empties `tokens` in place, so the parser, which reads the
   buffer directly, falls through to `fill` and gets the error too, and the
-  first error is the one kept.
+  first error is the one kept. A call that returns after the source broke
+  during it (a re-entry refusal the lexer caught) raises too.
 - A call into the source while another call runs (a lexer holding its own
   source and calling back in) is refused and breaks the source: it would
   change the buffer under the outer call.
