@@ -2,7 +2,6 @@ package trace
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"os"
 	"runtime"
@@ -440,21 +439,20 @@ func Diagnose(data []byte, helperRoot bool) string {
 		lines++
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "  trace: %d bytes, %d lines, ends with newline: %v, helper root: %v\n",
-		len(data), lines, endsNL, helperRoot)
+	b.WriteString(diagTraceLine(len(data), lines, endsNL, helperRoot))
 	// Diagnose is pass 1 (the line reader) only.  A trace both readers accept
 	// here can still be refused later, by pass 2 (the model).
-	fmt.Fprintf(&b, "  pass 1 only: if both readers accepted, any refusal is in pass 2 (the model), not shown here\n")
+	b.WriteString(diagPassOneOnly)
 	describe := func(name string, e *Error, at int) {
 		if e == nil {
-			fmt.Fprintf(&b, "  %s: accepted pass 1 (stop line %d)\n", name, at)
+			b.WriteString(diagAcceptedLine(name, at))
 			return
 		}
-		fmt.Fprintf(&b, "  %s: refused %q at error line %d, stop line %d\n", name, e.Reason, e.Line, at)
+		b.WriteString(diagRefusedLine(name, e.Reason, e.Line, at))
 	}
-	describe("old scanner", eOld, atOld)
-	describe("grammar reader", eNew, atNew)
-	fmt.Fprintf(&b, "  grammar panics recovered: %d\n", panics)
+	describe(readerOld, eOld, atOld)
+	describe(readerGrammar, eNew, atNew)
+	b.WriteString(diagPanicsLine(panics))
 
 	// The earlier of the stop lines of the readers that refused.
 	stop := 0
@@ -477,16 +475,16 @@ func Diagnose(data []byte, helperRoot bool) string {
 			name string
 			e    *Error
 			at   int
-		}{{"old scanner", eOld, atOld}, {"grammar reader", eNew, atNew}} {
+		}{{readerOld, eOld, atOld}, {readerGrammar, eNew, atNew}} {
 			if r.e != nil && r.e.Line > 0 && r.e.Line != r.at && !shown[r.e.Line] {
 				shown[r.e.Line] = true
-				fmt.Fprintf(&b, "  error line (%s):\n%s\n", r.name, windowOf(data, r.e.Line, 0, true))
+				b.WriteString(diagErrorLineBlock(r.name, windowOf(data, r.e.Line, 0, true)))
 			}
 		}
 		if prev, pid := lastLineOfSamePid(data, stop); prev > 0 && !shown[prev] {
-			fmt.Fprintf(&b, "  last earlier line of pid %d:\n%s\n", pid, windowOf(data, prev, 0, true))
+			b.WriteString(diagLastOfPidBlock(pid, windowOf(data, prev, 0, true)))
 		}
-		fmt.Fprintf(&b, "  window around line %d:\n%s\n", stop, windowOf(data, stop, 3, true))
+		b.WriteString(diagWindowBlock(stop, windowOf(data, stop, 3, true)))
 	}
 	out := b.String()
 	if len(out) > maxDiagnoseBytes {
