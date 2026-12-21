@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "write",
       "target": "*",
-      "justification": "The ingotg1-render binary writes exactly two files, and only at the paths the caller names on its command line: the PPM at --out and, when --vcd is given, the VCD at --vcd. Each path is written once with std::fs::write after the render, and the program creates no other file and deletes none. No path is built from a fixed name, an environment variable or a directory listing. The target is '*' only because the paths are chosen by the caller, not by the program; the directory of each path is checked to exist before the render starts."
+      "justification": "The ingotg1-render binary writes exactly two files, and only at the paths the caller names on its command line: the PPM at --out and, when --vcd is given, the VCD at --vcd. Each path is written once after the render: the bytes go to a temporary file in the same directory (opened with create_new, so a planted symlink is skipped, not followed) and std::fs::rename moves it over the path. The program creates no other file that it keeps, and deletes none (a failed write leaves its temporary file and names it). The same path for --out and --vcd is refused. No path is built from a fixed name, an environment variable or a directory listing. The target is '*' only because the paths are chosen by the caller, not by the program; the directory of each path is checked to exist before the render starts."
     },
     {
       "category": "fs",

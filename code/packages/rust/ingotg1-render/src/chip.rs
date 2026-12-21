@@ -31,8 +31,8 @@ use gate_netlist_format::Netlist;
 use hardware_vm::hnl::HnlError;
 use ingotg1_netlist::{build_top, TopGpu, SLOTS};
 
-use crate::recover::{recover_frame, Frame, RecoverError};
-use crate::timing::{FRAME_CLOCKS, SEEK_CAPTURE, SEEK_H, SEEK_V};
+use crate::recover::{find_frame_start, recover_frame, Frame, RecoverError};
+use crate::timing::{FRAME_CLOCKS, SEEK_CAPTURE, SEEK_H, SEEK_LEAD, SEEK_V};
 
 /// Everything that can go wrong in a render, with the layer that failed.
 #[derive(Debug)]
@@ -43,6 +43,12 @@ pub enum RenderError {
     Sim(HnlError),
     /// The pins did not describe a legal frame.
     Recover(RecoverError),
+    /// A seeked capture's line 0 is not where the seek point puts it: the recovered frame start
+    /// is not [`SEEK_LEAD`]. The seek and the pins disagree about the timing.
+    SeekAlignment {
+        /// The sample index at which the pins put line 0.
+        found: usize,
+    },
 }
 
 impl std::fmt::Display for RenderError {
@@ -51,6 +57,10 @@ impl std::fmt::Display for RenderError {
             RenderError::Build(msg) => write!(f, "netlist build failed: {msg}"),
             RenderError::Sim(e) => write!(f, "simulator: {e:?}"),
             RenderError::Recover(e) => write!(f, "frame recovery: {e}"),
+            RenderError::SeekAlignment { found } => write!(
+                f,
+                "seeked capture: line 0 starts at sample {found}, expected {SEEK_LEAD}"
+            ),
         }
     }
 }
@@ -127,6 +137,20 @@ pub fn capture_seeked(
     capture(gpu, clocks)
 }
 
+/// Recover the frame of a **seeked** capture of one lane, after checking that the pins put line 0
+/// exactly [`SEEK_LEAD`] clocks after the seek point.
+///
+/// `recover_frame` finds line 0 from the vsync pulse alone, so it would accept a capture whose
+/// timing is shifted. For a seeked run the position is known (`h = 770` of the last line), so a
+/// different start means the chip or the seek is wrong, and it is an error and not a picture.
+pub fn recover_seeked(pins: &[u8]) -> Result<Frame, RenderError> {
+    let found = find_frame_start(pins)?;
+    if found != SEEK_LEAD {
+        return Err(RenderError::SeekAlignment { found });
+    }
+    Ok(recover_frame(pins)?)
+}
+
 /// The frames of the simulator lanes for frame number `n`, one [`Frame`] per lane.
 ///
 /// `n = 0` is the first frame after reset (the start-up exception applies to it). `n >= 1` is
@@ -140,9 +164,7 @@ pub fn render(gpu: &mut TopGpu, n: u64) -> Result<Vec<Frame>, RenderError> {
     } else {
         let shown = (n % 256) as u8;
         let pins = capture_seeked(gpu, shown, SEEK_CAPTURE)?;
-        pins.iter()
-            .map(|lane| recover_frame(lane).map_err(RenderError::from))
-            .collect()
+        pins.iter().map(|lane| recover_seeked(lane)).collect()
     }
 }
 
@@ -204,6 +226,9 @@ mod tests {
         );
         let build = RenderError::Build("no room".into());
         assert_eq!(build.to_string(), "netlist build failed: no room");
+        let shifted = RenderError::SeekAlignment { found: 31 };
+        assert!(shifted.to_string().contains("31"), "{shifted}");
+        assert!(shifted.to_string().contains("30"), "{shifted}");
         let as_error: &dyn std::error::Error = &build;
         assert!(as_error.source().is_none());
     }

@@ -13,8 +13,17 @@
 //! | `--shader NAME` | one of `S1..S6`, `T1`, `T2` (spec 8), run on the chip |
 //! | `--frame N` | the frame after reset, default `0`. `0` is the natural first frame (the start-up exception applies); `N >= 1` is reached by seek and shows counter `N mod 256` |
 //! | `--out FILE` | the PPM (P6) file to write (required) |
-//! | `--vcd FILE` | optionally, the VCD of group 20 and of the hsync pulse of line 0 |
+//! | `--vcd FILE` | optionally, the VCD of group 20 and of the hsync pulse of line 0 of the **same frame** as `--frame` (for `--frame 0`, traced from reset, like the PPM); must not be the same path as `--out` |
 //! | `--check` | compare with the closed form, print the counts, and exit 1 on any mismatch |
+//!
+//! ## How the files are written
+//!
+//! Each output is written to a **temporary file in the same directory** (`.NAME.tmpN`, opened
+//! with `create_new`, so an existing name, a planted symlink included, is skipped and never
+//! followed) and then renamed over the final path. `rename` replaces the directory entry, so a
+//! symlink planted at the final path is replaced and not followed, and overwriting an existing
+//! output is still the normal case. If a write fails, the temporary file is left behind (the
+//! crate declares no `fs:delete` capability) and the error names it.
 //!
 //! Exit codes: `0` success, `1` a `--check` mismatch (the files are still written, so the
 //! picture can be inspected), `2` a usage or I/O error.
@@ -100,10 +109,17 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
+    let out: PathBuf = out.ok_or("--out is required")?;
+    if vcd.as_ref() == Some(&out) {
+        return Err(format!(
+            "--out and --vcd are the same path ({}): the second write would replace the first",
+            out.display()
+        ));
+    }
     Ok(Command::Render(Options {
         shader: shader.ok_or("--shader is required")?,
         frame,
-        out: out.ok_or("--out is required")?,
+        out,
         vcd,
         check,
     }))
@@ -168,8 +184,47 @@ pub(crate) fn report_check(
 }
 
 /// Write `bytes` to `path`, the one place a file is written, with the path in any error.
-pub(crate) fn write_output(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    std::fs::write(path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))
+///
+/// The bytes go to a new temporary file next to `path` (`create_new`: it fails rather than
+/// follows if the name exists, a symlink included, and the next name is tried), are flushed to
+/// disk, and the temporary file is renamed over `path`. A symlink planted at `path` is replaced
+/// by the rename, not written through. A failed write leaves the temporary file and names it.
+pub fn write_output(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::ErrorKind;
+    let name = path
+        .file_name()
+        .ok_or_else(|| format!("cannot write {}: not a file name", path.display()))?
+        .to_string_lossy()
+        .into_owned();
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
+    for n in 0..64u32 {
+        let tmp_name = format!(".{name}.tmp{n}");
+        let tmp = dir.map_or_else(|| PathBuf::from(&tmp_name), |d| d.join(&tmp_name));
+        let mut file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("cannot write {}: {e}", path.display())),
+        };
+        return file
+            .write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| std::fs::rename(&tmp, path))
+            .map_err(|e| {
+                format!(
+                    "cannot write {} (temporary file {} left behind): {e}",
+                    path.display(),
+                    tmp.display()
+                )
+            });
+    }
+    Err(format!(
+        "cannot write {}: no free temporary file name",
+        path.display()
+    ))
 }
 
 /// Render, optionally check, and write the requested files.
@@ -185,6 +240,23 @@ fn render_to_files(
             return Err(format!(
                 "cannot write {}: its directory does not exist",
                 path.display()
+            ));
+        }
+    }
+    // The parser refused two equal paths; this catches two spellings of one file (`a/../x` and
+    // `x`) by comparing where the directories and the file names resolve to.
+    if let Some(vcd) = &options.vcd {
+        let resolved = |p: &Path| {
+            let dir = p.parent().filter(|d| !d.as_os_str().is_empty());
+            let dir = dir.unwrap_or_else(|| Path::new("."));
+            dir.canonicalize()
+                .ok()
+                .zip(p.file_name().map(|n| n.to_owned()))
+        };
+        if resolved(&options.out).is_some_and(|a| Some(a) == resolved(vcd)) {
+            return Err(format!(
+                "--out and --vcd name the same file ({})",
+                options.out.display()
             ));
         }
     }
@@ -205,7 +277,8 @@ fn render_to_files(
     let _ = writeln!(out, "wrote {}", options.out.display());
 
     if let Some(path) = &options.vcd {
-        let text = group_trace(&mut harness, 0, &roms[0], shown).map_err(|e| e.to_string())?;
+        let text = group_trace(&mut harness, 0, &roms[0], shown, options.frame == 0)
+            .map_err(|e| e.to_string())?;
         write_output(path, text.as_bytes())?;
         let _ = writeln!(out, "wrote {}", path.display());
     }
@@ -324,5 +397,7 @@ mod tests {
     fn a_write_that_fails_is_a_reported_error() {
         let err = write_output(Path::new("."), b"x").unwrap_err();
         assert!(err.starts_with("cannot write ."), "{err}");
+        let err = write_output(Path::new("/"), b"x").unwrap_err();
+        assert!(err.contains("not a file name"), "{err}");
     }
 }

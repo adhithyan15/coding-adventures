@@ -68,3 +68,84 @@ fn the_binary_exits_two_on_a_usage_error() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown argument"));
 }
+
+/// `--out` and `--vcd` naming the same path is a usage error (exit 2), before any render.
+#[test]
+fn the_same_path_for_out_and_vcd_is_refused() {
+    let args: Vec<String> = ["--shader", "S1", "--out", "x.ppm", "--vcd", "x.ppm"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    assert_eq!(run(&args, &mut out, &mut err), 2);
+    assert!(String::from_utf8_lossy(&err).contains("same path"));
+    assert!(out.is_empty());
+}
+
+/// Two spellings of one file (`d/../d/x.ppm` and `d/x.ppm`) are caught at run time, before the
+/// render, and nothing is written.
+#[test]
+fn two_spellings_of_one_output_file_are_refused() {
+    let dir = std::env::temp_dir().join(format!("ingotg1-render-same-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = dir.join("x.ppm");
+    let dotted = dir.join("..").join(dir.file_name().unwrap()).join("x.ppm");
+    let args: Vec<String> = [
+        "--shader",
+        "S1",
+        "--out",
+        &plain.to_string_lossy(),
+        "--vcd",
+        &dotted.to_string_lossy(),
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    assert_eq!(run(&args, &mut out, &mut err), 2);
+    assert!(String::from_utf8_lossy(&err).contains("same file"));
+    assert!(!plain.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A write replaces an existing file (overwriting is normal use), leaves no temporary file, and
+/// does not follow a symlink planted at the final path: the symlink's target is untouched and the
+/// path becomes a regular file.
+#[cfg(unix)]
+#[test]
+fn a_write_replaces_a_symlink_instead_of_following_it() {
+    use ingotg1_render::cli::write_output;
+    let dir = std::env::temp_dir().join(format!("ingotg1-render-link-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let victim = dir.join("victim.txt");
+    std::fs::write(&victim, b"precious").unwrap();
+    let target = dir.join("frame.ppm");
+    std::os::unix::fs::symlink(&victim, &target).unwrap();
+
+    write_output(&target, b"new bytes").unwrap();
+    assert_eq!(std::fs::read(&victim).unwrap(), b"precious", "not followed");
+    assert!(!std::fs::symlink_metadata(&target)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(std::fs::read(&target).unwrap(), b"new bytes");
+
+    // Overwriting a plain file works, and no temporary file is left in the directory.
+    write_output(&target, b"third").unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), b"third");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["frame.ppm", "victim.txt"]);
+
+    // A squatter at the first temporary name (a planted symlink) is skipped, not followed.
+    std::os::unix::fs::symlink(&victim, dir.join(".frame.ppm.tmp0")).unwrap();
+    write_output(&target, b"fourth").unwrap();
+    assert_eq!(std::fs::read(&victim).unwrap(), b"precious");
+    assert_eq!(std::fs::read(&target).unwrap(), b"fourth");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

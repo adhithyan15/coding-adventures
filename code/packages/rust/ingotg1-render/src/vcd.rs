@@ -9,8 +9,10 @@
 //! * **The hsync pulse.** The pulse of line 0 starts at `h = 656`. The window is the 20 clocks
 //!   from `h = 644`, so 12 clocks precede the pulse and 8 show it.
 //!
-//! Both windows come from one run: the trace seeks to the pre-roll (as [`crate::chip::render`]
-//! does for frame `f`), clocks through the first line, and records the windows only.
+//! Both windows come from one run, started the way [`crate::chip::render`] starts the same frame:
+//! for frame 0 (`from_reset`) the chip is reset and released, so the trace is the PPM's frame 0
+//! with its start-up exception; for any other frame the trace seeks to the pre-roll. Either way
+//! it clocks through the first line and records the windows only.
 //!
 //! ## What each signal is
 //!
@@ -47,28 +49,49 @@ pub const GROUP_WINDOW_START: usize = 16 * TRACED_GROUP - 8;
 /// Canonical clock of line 0 at which the hsync window starts: 12 clocks before `h = 656`.
 pub const HSYNC_WINDOW_START: usize = HSYNC_OFFSET - 12;
 
-/// The clock within the seek capture of canonical clock `c` of line 0 (line 0 starts at
-/// [`SEEK_LEAD`]).
-fn sample_of(c: usize) -> usize {
-    SEEK_LEAD + c
+/// The clocks before line 0 in a trace: [`SEEK_LEAD`] after a seek, none from reset.
+fn lead_of(from_reset: bool) -> usize {
+    if from_reset {
+        0
+    } else {
+        SEEK_LEAD
+    }
+}
+
+/// The clock within the capture of canonical clock `c` of line 0 (line 0 starts at `lead`).
+fn sample_of(lead: usize, c: usize) -> usize {
+    lead + c
 }
 
 /// True when capture sample `i` is inside one of the two windows.
-fn in_window(i: usize) -> bool {
+fn in_window(lead: usize, i: usize) -> bool {
     [GROUP_WINDOW_START, HSYNC_WINDOW_START]
         .iter()
-        .any(|&start| i >= sample_of(start) && i < sample_of(start + WINDOW_CLOCKS))
+        .any(|&start| i >= sample_of(lead, start) && i < sample_of(lead, start + WINDOW_CLOCKS))
 }
 
 /// The VCD text of the two windows of frame `shown_f` in simulator lane `lane`, whose ROM is
 /// `rom` (the rotated image, as the lane was built with).
+///
+/// With `from_reset` the chip is reset and released first and the trace is the natural first
+/// frame after reset (what `render` shows for frame 0, start-up exception included); the
+/// timestamps then count from the first clock after reset. Otherwise the trace seeks to the
+/// pre-roll of frame `shown_f` and the timestamps count from the seek point, so line 0 starts
+/// [`SEEK_LEAD`] clocks in.
 pub fn group_trace(
     gpu: &mut TopGpu,
     lane: usize,
     rom: &[u8; SLOTS],
     shown_f: u8,
+    from_reset: bool,
 ) -> Result<String, RenderError> {
-    seek_before_frame(gpu, shown_f)?;
+    let lead = lead_of(from_reset);
+    if from_reset {
+        gpu.assert_reset()?;
+        gpu.release()?;
+    } else {
+        seek_before_frame(gpu, shown_f)?;
+    }
     let h_bus = bus_flops(gpu, "u_vga", "h");
     let v_bus = bus_flops(gpu, "u_vga", "v");
     let f_bus = bus_flops(gpu, "u_lead", "f");
@@ -91,10 +114,10 @@ pub fn group_trace(
     w.close_scope();
     w.end_definitions();
 
-    let end = sample_of(HSYNC_WINDOW_START + WINDOW_CLOCKS);
+    let end = sample_of(lead, HSYNC_WINDOW_START + WINDOW_CLOCKS);
     for i in 0..end {
         gpu.tick()?;
-        if !in_window(i) {
+        if !in_window(lead, i) {
             continue;
         }
         let uo = gpu.uo(lane)? as u8;
@@ -134,9 +157,13 @@ mod tests {
     fn the_windows_are_where_the_docs_say() {
         assert_eq!(GROUP_WINDOW_START, 312);
         assert_eq!(HSYNC_WINDOW_START, 644);
-        assert!(in_window(sample_of(312)));
-        assert!(!in_window(sample_of(311)));
-        assert!(in_window(sample_of(644 + 19)));
-        assert!(!in_window(sample_of(644 + 20)));
+        for lead in [0, SEEK_LEAD] {
+            assert!(in_window(lead, sample_of(lead, 312)));
+            assert!(!in_window(lead, sample_of(lead, 311)));
+            assert!(in_window(lead, sample_of(lead, 644 + 19)));
+            assert!(!in_window(lead, sample_of(lead, 644 + 20)));
+        }
+        assert_eq!(lead_of(true), 0);
+        assert_eq!(lead_of(false), 30);
     }
 }

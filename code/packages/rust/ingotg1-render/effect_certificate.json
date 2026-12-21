@@ -1,8 +1,8 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/ingotg1-render",
-  "source_digest": "41235d836958c36959ecd88015460554818b7158c7946dd8c52afcee38324580",
-  "manifest_digest": "64fdca0e68110fbc4780182ce21b1934e7c40985d3e9fd7e293880056e8ced55",
+  "source_digest": "ccb544d7fdf95346ecf9857c8f9664dd767848a5a40bd430b01fb7fc8afdbcc5",
+  "manifest_digest": "305577e58cb52ed9fe54aae1e5041cebd31947f24c10106652c92409785d4c40",
   "declared_effects": [
     "fs:write:*",
     "fs:list:*",

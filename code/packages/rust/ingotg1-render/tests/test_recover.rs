@@ -6,6 +6,7 @@
 //! planted fault is the evidence that the check has teeth.
 
 use ingotg1_netlist::UO_COLOUR_BIT;
+use ingotg1_render::chip::{recover_seeked, RenderError};
 use ingotg1_render::recover::{
     find_frame_start, hsync_low, recover_frame, recover_line, vsync_low, RecoverError, HEIGHT,
     WIDTH,
@@ -72,6 +73,27 @@ fn a_frame_after_a_pre_roll_is_found_at_its_own_start() {
     assert_eq!(find_frame_start(&pins), Ok(30));
     let frame = recover_frame(&pins).unwrap();
     assert_eq!(frame.at(639, 479), pattern(639, 479));
+}
+
+/// A seeked capture must put line 0 exactly 30 clocks in: 29 or 31 is an error, not a picture.
+#[test]
+fn a_seeked_capture_with_a_shifted_line_zero_is_refused() {
+    assert!(recover_seeked(&synthetic(30, pattern)).is_ok());
+    for prefix in [29, 31, 0] {
+        let pins = synthetic(prefix, pattern);
+        assert!(
+            matches!(
+                recover_seeked(&pins),
+                Err(RenderError::SeekAlignment { found }) if found == prefix
+            ),
+            "prefix {prefix}"
+        );
+    }
+    // A recovery error still surfaces as itself.
+    assert!(matches!(
+        recover_seeked(&[0x88; 10]),
+        Err(RenderError::Recover(RecoverError::NoVsync))
+    ));
 }
 
 #[test]

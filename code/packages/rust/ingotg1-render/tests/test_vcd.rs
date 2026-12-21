@@ -12,7 +12,7 @@ fn the_group_trace_declares_its_signals_and_covers_both_windows() {
     let netlist = chip().unwrap();
     let rom = Golden::S3.image().rom_image();
     let mut harness = gpu(&netlist, &[rom]).unwrap();
-    let text = group_trace(&mut harness, 0, &rom, 5).unwrap();
+    let text = group_trace(&mut harness, 0, &rom, 5, false).unwrap();
 
     assert!(text.contains("$timescale 1 ns $end"));
     assert!(text.contains("$scope module ingotg1_top $end"));
@@ -51,4 +51,27 @@ fn the_group_trace_declares_its_signals_and_covers_both_windows() {
         .max()
         .unwrap();
     assert!(max_time <= 40 * last as u64, "max time {max_time}");
+}
+
+/// With `from_reset` (what `--vcd` does for `--frame 0`) the trace is the natural first frame:
+/// timestamps count from the first clock after reset, so line 0 starts at clock 0, and the hsync
+/// falling edge of line 0 is at clock 656.
+#[test]
+fn the_trace_from_reset_starts_line_zero_at_clock_zero() {
+    let netlist = chip().unwrap();
+    let rom = Golden::S3.image().rom_image();
+    let mut harness = gpu(&netlist, &[rom]).unwrap();
+    let text = group_trace(&mut harness, 0, &rom, 0, true).unwrap();
+    assert!(text.contains(&format!("#{}\n", 40 * GROUP_WINDOW_START)));
+    assert!(text.contains(&format!("#{}\n", 40 * 656)));
+    let min_time: u64 = text
+        .lines()
+        .filter_map(|l| l.strip_prefix('#')?.parse().ok())
+        .filter(|&t| t > 0)
+        .min()
+        .unwrap();
+    assert_eq!(min_time, 40 * GROUP_WINDOW_START as u64);
+    // Reusing a dirty harness gives the same text: the trace resets the chip itself.
+    let again = group_trace(&mut harness, 0, &rom, 0, true).unwrap();
+    assert_eq!(text, again);
 }
