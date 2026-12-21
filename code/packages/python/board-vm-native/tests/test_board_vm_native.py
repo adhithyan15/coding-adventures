@@ -1,10 +1,12 @@
 import builtins
+import functools
 import io
 import os
 import pathlib
 import select
 import socket
 import struct
+import sys
 import tempfile
 import threading
 import time
@@ -268,6 +270,43 @@ class _SocketStream:
         self.stream.close()
 
 
+
+# ---------------------------------------------------------------------------
+# Windows: no file-descriptor streams
+#
+# The rfcomm tests stand a ``socket.socketpair()`` end in for the Bluetooth
+# serial stream, and the transport reads it with ``os.get_blocking`` /
+# ``os.set_blocking`` / ``select`` on its descriptor.  On Windows a socket
+# handle is not a file descriptor, so ``os.get_blocking`` raises EBADF and the
+# transport (correctly) refuses with ``UnsupportedTimeoutError``.  These tests
+# therefore return early on Windows with a note; the tcp cases and everything
+# else still run there.
+# ---------------------------------------------------------------------------
+
+_WINDOWS = sys.platform == "win32"
+
+
+def _posix_fd_streams_only(check, *, always=False):
+    """Skip ``check`` on Windows (explicit early return, like the other skips).
+
+    ``always`` is for tests that are rfcomm-only; otherwise only the cases
+    whose arguments name the ``"rfcomm"`` transport are skipped.
+    """
+
+    @functools.wraps(check)
+    def guarded(*args):
+        if _WINDOWS and (always or "rfcomm" in args):
+            print(
+                f"note: {check.__name__}: skipped on Windows "
+                "(socket handles are not file descriptors)",
+                file=sys.stderr,
+            )
+            return None
+        return check(*args)
+
+    return guarded
+
+
 class _UnsupportedStream:
     def __init__(self):
         self.closed = False
@@ -474,6 +513,7 @@ def test_tcp_transport_accepts_delimiter_at_wire_cap_and_latches_overflow():
             transport.transact(b"Q\x00")
 
 
+@_posix_fd_streams_only
 def check_stream_transport_accepts_delimiter_at_exact_wire_cap(transport_kind):
     limit = 1
     cap = _wire_cap(limit)
@@ -535,6 +575,7 @@ def test_tcp_write_and_connect_failures_close_and_latch():
         _assert_latched(transport)
 
 
+@_posix_fd_streams_only
 def check_stream_transport_deadline_expires_before_first_read(transport_kind):
     with MonkeyPatch() as monkeypatch:
         if transport_kind == "tcp":
@@ -559,6 +600,7 @@ def check_stream_transport_deadline_expires_before_first_read(transport_kind):
 
 
 
+@_posix_fd_streams_only
 def check_stream_transport_checks_deadline_after_terminal_delimiter(
     transport_kind,
     read_completed_at,
@@ -591,6 +633,7 @@ def check_stream_transport_checks_deadline_after_terminal_delimiter(
 
 
 
+@functools.partial(_posix_fd_streams_only, always=True)
 def test_rfcomm_unsupported_wait_and_write_errors_fail_closed():
     with MonkeyPatch() as monkeypatch:
         local, peer = socket.socketpair()
@@ -637,6 +680,7 @@ def check_session_latches_tcp_after_malformed_response_but_raw_api_returns_it(ma
 
 
 
+@functools.partial(_posix_fd_streams_only, always=True)
 def check_session_latches_rfcomm_after_malformed_response_but_raw_api_returns_it(malformed):
     with MonkeyPatch() as monkeypatch:
         local, peer, thread = _socketpair_bluetooth_reply(malformed)
@@ -764,6 +808,7 @@ def test_session_clamps_post_hello_outgoing_payload_before_transport_io():
     assert len(transport.frames) == calls_after_hello
 
 
+@_posix_fd_streams_only
 def check_stream_transports_enforce_one_deadline_during_continuous_progress(transport_kind):
     local, peer, thread = _socketpair_bluetooth_reply(
         b"A" * 30 + b"\x00", delay=0.01, trickle=True
@@ -787,6 +832,7 @@ def check_stream_transports_enforce_one_deadline_during_continuous_progress(tran
 
 
 
+@_posix_fd_streams_only
 def check_stream_transport_returns_a_valid_maximum_payload_frame(transport_kind):
     limit = 16
     frame = _wire_frame(0x7F, b"x" * limit)
@@ -805,6 +851,7 @@ def check_stream_transport_returns_a_valid_maximum_payload_frame(transport_kind)
 
 
 
+@_posix_fd_streams_only
 def check_stream_transports_enforce_wire_cap(transport_kind):
     limit = 1
     cap = _wire_cap(limit)
@@ -824,6 +871,7 @@ def check_stream_transports_enforce_wire_cap(transport_kind):
 
 
 
+@_posix_fd_streams_only
 def check_stream_transports_timeout_silent_and_partial_peers(transport_kind, reply):
     local, peer, thread = _socketpair_bluetooth_reply(reply, delay=0.15)
     with MonkeyPatch() as monkeypatch:
@@ -844,6 +892,7 @@ def check_stream_transports_timeout_silent_and_partial_peers(transport_kind, rep
 
 
 
+@functools.partial(_posix_fd_streams_only, always=True)
 def test_rfcomm_retries_readiness_race_and_rejects_unbounded_stream():
     with MonkeyPatch() as monkeypatch:
         local, peer = socket.socketpair()
@@ -878,6 +927,7 @@ def test_rfcomm_retries_readiness_race_and_rejects_unbounded_stream():
 
 
 
+@functools.partial(_posix_fd_streams_only, always=True)
 def test_rfcomm_retries_none_read_and_fails_closed_when_nonblocking_unavailable():
     with MonkeyPatch() as monkeypatch:
         local, peer = socket.socketpair()
@@ -1354,6 +1404,7 @@ def test_bluetooth_transport_uses_rust_backend_open_plan():
     assert transport.backend["endpoint"]["endpoint_transport"] == "bluetooth_classic_rfcomm"
 
 
+@functools.partial(_posix_fd_streams_only, always=True)
 def test_bluetooth_stream_is_reused_until_transport_close():
     # Observed through the public transact/write/close methods and the bytes
     # that land in the stream file: a reused stream keeps its file position, a

@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner
   (`tests/test_b_plus_tree.py`, using the shared `raises` and `register_namespace`
   helpers from `coding_adventures_test_bootstrap`). Dropped pytest dev dependencies and config.
+- Added `BUILD_windows` (the port's `PYTHONPATH` uses `;` on Windows, so the Unix `BUILD` cannot run there).
 
 ## [0.1.0] — 2026-04-11
 
