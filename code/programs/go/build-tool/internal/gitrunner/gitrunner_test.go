@@ -9,10 +9,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -163,5 +166,57 @@ func TestStartFailure(t *testing.T) {
 	}
 	if _, statErr := os.Stat(missing); statErr == nil {
 		t.Fatal("the program exists")
+	}
+}
+
+// TestOnlyTheComposerImportsTheRunnerAndAdapter: the Runner holds process
+// authority and the adapter names git, so only the composer (package main
+// at the build tool's root) may import either. Reusable packages depend on
+// the port alone (KILN19 §2, CLAUDE.md 16-18). Tests may import them, as
+// test composers, and the Runner may import the adapter whose interface it
+// implements.
+func TestOnlyTheComposerImportsTheRunnerAndAdapter(t *testing.T) {
+	root := filepath.Join("..", "..")
+	guarded := map[string]bool{
+		"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitrunner": true,
+		"github.com/adhithyan15/coding-adventures/code/packages/go/source-control-git":            true,
+	}
+	importers := 0
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range file.Imports {
+			name, _ := strconv.Unquote(imp.Path.Value)
+			if !guarded[name] {
+				continue
+			}
+			// The Runner itself implements the adapter's Runner interface.
+			self := filepath.Base(filepath.Dir(path)) == "gitrunner"
+			if !self && (filepath.Dir(path) != root || file.Name.Name != "main") {
+				t.Errorf("%s imports %s; only the composer (package main) may", path, name)
+			}
+			importers++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if importers < 2 {
+		t.Fatalf("found %d composer imports; the walk is not reaching main", importers)
 	}
 }
