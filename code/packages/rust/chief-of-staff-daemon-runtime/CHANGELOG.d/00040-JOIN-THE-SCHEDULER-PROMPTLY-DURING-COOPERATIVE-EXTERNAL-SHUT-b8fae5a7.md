@@ -1,0 +1,1 @@
+- Join the scheduler promptly during cooperative external shutdown.

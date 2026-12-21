@@ -527,6 +527,54 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
     entryShape: "bullet",
   },
+
+  // Chief of Staff and Vault changelogs, migrated as one batch so parallel
+  // Chief of Staff PRs add separate shard files instead of colliding on the one
+  // "next bullet goes here" line under `## Unreleased`. Every document is a
+  // list of top-level bullets, so each plan splits on bullets and any
+  // `##`/`###` marker rides at the end of the bullet above it.
+  // `newestFirst` is true when the document leads with `## Unreleased` (or
+  // newest-first versions) and false for a single released section that is
+  // appended to. Entries are [path, newestFirst].
+  ...(
+    [
+      ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-agent-stdio-host/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-agent-stdio-protocol/CHANGELOG.md", false],
+      ["code/packages/rust/chief-of-staff-biometric-approval/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-broker-callbacks/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-broker-e2e/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-broker-launcher/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-broker-protocol/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-broker-roots/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-channel-crypto/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-channel-endpoints/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-channel-epoch-activation/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-cli-core/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-cli/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-daemon-api/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-daemon-config/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md", false],
+      ["code/packages/rust/chief-of-staff-daemon-installer/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-daemon-keyring/CHANGELOG.md", false],
+      ["code/packages/rust/chief-of-staff-daemon-policy/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-daemon-runtime/CHANGELOG.md", false],
+      ["code/packages/rust/chief-of-staff-daemon-secret-file/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-daemon-service-files/CHANGELOG.md", true],
+      ["code/packages/rust/chief-of-staff-daemon/CHANGELOG.md", true],
+    ] as const
+  ).map(
+    ([path, newestFirst]): DocShardPlan => ({
+      path,
+      headingLevel: 2,
+      newestFirst,
+      entryShape: "bullet",
+    }),
+  ),
 ];
 
 const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";
