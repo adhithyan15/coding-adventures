@@ -22,6 +22,24 @@ before evaluation. Fresh development/test sets mix new target layouts and new
 scenarios in the original grammar; shared language and prior test exposure
 remain. The old test is exposed secondary regression data, never a selector.
 
+Run the complete CPU schedule using the published run/cache and selected reader:
+
+```sh
+JAX_PLATFORMS=cpu OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=4 \
+  XLA_FLAGS='--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=4' \
+  python -m source_curriculum.train /private/original-corpus /private/targets \
+  /private/original-run /private/published-reader /private/fresh-training \
+  --allow-assistant-synthetic --checkpoint-every 5000 --seed 7259
+```
+
+Add `--resume /private/prior-training/step-000020000` and choose a fresh output
+root to continue an exact optimizer checkpoint. Keep the original parent,
+dataset, sampler settings, checkpoint cadence, runtime and numeric environment
+unchanged. Best eligible model/threshold history survives resume, even when
+the current optimizer checkpoint is worse. Cross-host bitwise equality has not
+been established. The original signed cache can be regenerated from its exact
+corpus and vocabulary and checked against the published run's cache hashes.
+
 The training plan covers all 1,000,000 original and 100,000 targeted notes, then
 100,000 balanced rehearsal draws: 37,500 updates at batch 32. Only checkpoints
 after all original and targeted rows have been seen are eligible for deployment
