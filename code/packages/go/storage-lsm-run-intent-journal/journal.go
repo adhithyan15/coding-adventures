@@ -430,15 +430,8 @@ func (session *Session) finalizeIdentity(identity OperationIdentity) (AppendRece
 }
 
 func (session *Session) appendEvent(event Event) (AppendReceipt, *storagelsmrunintentreplay.ReplayResult, error) {
-	return session.appendEventWith(event, storageleveldblogdurableappend.Append)
-}
-
-func (session *Session) appendEventWith(event Event, appendFn func(storageleveldblogdurableappend.SyncWriter, int64, []byte) (storageleveldblogdurableappend.Receipt, error)) (AppendReceipt, *storagelsmrunintentreplay.ReplayResult, error) {
 	state := session.state
 	receipt := AppendReceipt{Operation: identityFromEvent(event)}
-	if appendFn == nil {
-		return receipt, nil, ErrAppendContract
-	}
 	if state.poisoned {
 		receipt.Poisoned = true
 		return receipt, nil, ErrSessionPoisoned
@@ -489,7 +482,7 @@ func (session *Session) appendEventWith(event Event, appendFn func(storageleveld
 		return receipt, nil, ErrWorkLimit
 	}
 	receipt.LowerCallAttempted = true
-	lower, appendErr := appendFn(state.writer, state.cursor, frame)
+	lower, appendErr := storageleveldblogdurableappend.Append(state.writer, state.cursor, frame)
 	receipt.Lower = lower
 	receipt.WorkUnits++
 	switch lower.Stage {

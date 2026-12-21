@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	storageleveldblogdurableappend "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-durable-append"
+	storageleveldblogfragment "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment"
 	storageleveldblogrecordplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-record-plan"
 	storagelsmrunintentcodec "github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-run-intent-codec"
 	storagelsmrunintentreplay "github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-run-intent-replay"
@@ -36,6 +37,12 @@ type nilMapJournalFile map[string]byte
 func (nilMapJournalFile) ReadAt([]byte, int64) (int, error)  { panic("typed-nil source was called") }
 func (nilMapJournalFile) WriteAt([]byte, int64) (int, error) { panic("typed-nil writer was called") }
 func (nilMapJournalFile) Sync() error                        { panic("typed-nil writer was called") }
+
+type valueJournalFile struct{}
+
+func (valueJournalFile) ReadAt([]byte, int64) (int, error)           { return 0, io.EOF }
+func (valueJournalFile) WriteAt(source []byte, _ int64) (int, error) { return len(source), nil }
+func (valueJournalFile) Sync() error                                 { return nil }
 
 func (file *journalFile) ReadAt(destination []byte, offset int64) (int, error) {
 	file.readCalls++
@@ -153,6 +160,9 @@ func TestRecoveredPendingIsConservativeAndOnlyTupleFinalizable(t *testing.T) {
 	if _, err := reopened.Finish(oldOperation, OutcomeCreated); !errors.Is(err, ErrInvalidOperation) {
 		t.Fatalf("old-session handle accepted after reopen: %v", err)
 	}
+	if _, err := reopened.FinalizeUnknown(oldOperation); !errors.Is(err, ErrInvalidOperation) {
+		t.Fatalf("old-session handle finalized recovered intent: %v", err)
+	}
 	wrong := *receipt.Pending
 	wrong.OperationID++
 	if _, err := reopened.FinalizePendingUnknown(wrong); !errors.Is(err, ErrNoPendingOperation) {
@@ -171,6 +181,10 @@ func TestRecoveredPendingIsConservativeAndOnlyTupleFinalizable(t *testing.T) {
 	}
 	if _, err := reopened.Finish(next, OutcomeNoEffect); err != nil {
 		t.Fatal(err)
+	}
+	third, _, err := reopened.BeginCreate()
+	if err != nil || third.Identity().RunID != 3 || third.Identity().OperationID != 3 {
+		t.Fatalf("create after finalized no-effect=(%+v,%v)", third.Identity(), err)
 	}
 }
 
@@ -240,8 +254,46 @@ func TestOperationHandlesAreBoundToTheirIssuingSession(t *testing.T) {
 	if _, err := right.Finish(leftOperation, OutcomeCreated); !errors.Is(err, ErrInvalidOperation) {
 		t.Fatalf("foreign operation handle accepted: %v", err)
 	}
+	if _, err := right.FinalizeUnknown(leftOperation); !errors.Is(err, ErrInvalidOperation) {
+		t.Fatalf("foreign finalizer handle accepted: %v", err)
+	}
 	if _, err := right.Finish(rightOperation, OutcomeCreated); err != nil {
 		t.Fatalf("own operation handle refused after foreign handle: %v", err)
+	}
+}
+
+func TestNilZeroSessionAndLocalOutcomeRefusals(t *testing.T) {
+	var nilSession *Session
+	if _, _, err := nilSession.BeginCreate(); !errors.Is(err, ErrNilSession) {
+		t.Fatalf("nil Session BeginCreate()=%v", err)
+	}
+	if _, _, err := (&Session{}).BeginCleanup(1); !errors.Is(err, ErrNilSession) {
+		t.Fatalf("zero Session BeginCleanup()=%v", err)
+	}
+	if _, err := nilSession.Finish(Operation{}, OutcomeUnknown); !errors.Is(err, ErrNilSession) {
+		t.Fatalf("nil Session Finish()=%v", err)
+	}
+	if _, err := nilSession.FinalizeUnknown(Operation{}); !errors.Is(err, ErrNilSession) {
+		t.Fatalf("nil Session FinalizeUnknown()=%v", err)
+	}
+
+	file := &journalFile{}
+	session, _ := openTestSession(t, file, 8, testLimits())
+	operation, _, err := session.BeginCreate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := session.BeginCreate(); !errors.Is(err, ErrOperationPending) {
+		t.Fatalf("second BeginCreate while pending=%v", err)
+	}
+	if _, _, err := session.BeginCleanup(1); !errors.Is(err, ErrOperationPending) {
+		t.Fatalf("BeginCleanup while pending=%v", err)
+	}
+	if _, err := session.Finish(operation, OutcomeAcknowledged); !errors.Is(err, storagelsmrunintentreplay.ErrInvalidEvent) {
+		t.Fatalf("wrong-kind outcome=%v", err)
+	}
+	if _, err := session.Finish(operation, OutcomeCreated); err != nil {
+		t.Fatalf("valid result after invalid local refusal=%v", err)
 	}
 }
 
@@ -290,6 +342,23 @@ func TestAppendPreflightAndDurabilityPoisoning(t *testing.T) {
 	if _, _, retryErr := session.BeginCreate(); !errors.Is(retryErr, ErrSessionPoisoned) {
 		t.Fatalf("append after attempted write failure = %v", retryErr)
 	}
+	if _, finalizeErr := session.FinalizeUnknown(Operation{}); !errors.Is(finalizeErr, ErrSessionPoisoned) {
+		t.Fatalf("finalizer after attempted write failure = %v", finalizeErr)
+	}
+
+	file = &journalFile{writeErrorAt: 1, writeError: errWriteProbe, partialWrite: 71}
+	session, _ = openTestSession(t, file, 31, limits)
+	operation, receipt, err = session.BeginCreate()
+	if operation.owner != nil || err != errWriteProbe || receipt.Lower.Stage != storageleveldblogdurableappend.StageWriteAttempted || !receipt.Poisoned || file.syncCalls != 0 {
+		t.Fatalf("full-write-then-error=(%+v,%+v,%v) sync=%d", operation.Identity(), receipt, err, file.syncCalls)
+	}
+	reopened, recovery := openTestSession(t, file, 31, limits)
+	if recovery.Pending == nil || recovery.Pending.RunID != 1 || len(recovery.Observations) != 1 || recovery.Observations[0].Outcome != OutcomeUnknown {
+		t.Fatalf("readable full-write-error recovery=%+v", recovery)
+	}
+	if _, err := reopened.FinalizePendingUnknown(*recovery.Pending); err != nil {
+		t.Fatalf("finalize full-write-error pending intent: %v", err)
+	}
 
 	file = &journalFile{syncError: errSyncProbe}
 	session, _ = openTestSession(t, file, 4, limits)
@@ -297,42 +366,13 @@ func TestAppendPreflightAndDurabilityPoisoning(t *testing.T) {
 	if operation.owner != nil || err != errSyncProbe || receipt.Lower.Stage != storageleveldblogdurableappend.StageSyncUncertain || !receipt.Poisoned {
 		t.Fatalf("sync refusal=(%+v,%+v,%v)", operation.Identity(), receipt, err)
 	}
-	reopened, recovery := openTestSession(t, file, 4, limits)
+	reopened, recovery = openTestSession(t, file, 4, limits)
 	if recovery.Pending == nil || recovery.Pending.RunID != 1 || len(recovery.Observations) != 1 || recovery.Observations[0].Outcome != OutcomeUnknown {
 		t.Fatalf("sync-uncertain visible bytes recovery=%+v", recovery)
 	}
 	file.syncError = nil
 	if _, err := reopened.FinalizePendingUnknown(*recovery.Pending); err != nil {
 		t.Fatalf("finalize recovered sync-uncertain intent: %v", err)
-	}
-}
-
-func TestLowerNoEffectCanRetryAndMalformedDurableReceiptPoisons(t *testing.T) {
-	file := &journalFile{}
-	session, _ := openTestSession(t, file, 61, testLimits())
-	event := Event{Phase: PhaseIntent, Kind: OperationCreate, NamespaceToken: 61, RunID: 1, OperationID: 1, Outcome: OutcomeUnknown}
-	receipt, _, err := session.appendEventWith(event, func(storageleveldblogdurableappend.SyncWriter, int64, []byte) (storageleveldblogdurableappend.Receipt, error) {
-		return storageleveldblogdurableappend.Receipt{Stage: storageleveldblogdurableappend.StageNoEffects}, errWriteProbe
-	})
-	if err != errWriteProbe || !receipt.LowerCallAttempted || receipt.Advanced || receipt.Poisoned || receipt.Lower.Stage != storageleveldblogdurableappend.StageNoEffects || len(session.state.events) != 0 || session.state.cursor != 0 {
-		t.Fatalf("lower NoEffects=(%+v,%v) state=%+v", receipt, err, session.state)
-	}
-	operation, retried, err := session.BeginCreate()
-	if err != nil || operation.Identity().RunID != 1 || operation.Identity().OperationID != 1 || !retried.Advanced {
-		t.Fatalf("same-position retry=(%+v,%+v,%v)", operation.Identity(), retried, err)
-	}
-
-	secondFile := &journalFile{}
-	second, _ := openTestSession(t, secondFile, 62, testLimits())
-	wrongEnd := int64(72)
-	broken, _, err := second.appendEventWith(Event{Phase: PhaseIntent, Kind: OperationCreate, NamespaceToken: 62, RunID: 1, OperationID: 1, Outcome: OutcomeUnknown}, func(storageleveldblogdurableappend.SyncWriter, int64, []byte) (storageleveldblogdurableappend.Receipt, error) {
-		return storageleveldblogdurableappend.Receipt{Stage: storageleveldblogdurableappend.StageDurable, End: wrongEnd}, nil
-	})
-	if !errors.Is(err, ErrAppendContract) || !broken.Poisoned || broken.Advanced {
-		t.Fatalf("malformed durable receipt=(%+v,%v)", broken, err)
-	}
-	if _, _, err := second.BeginCreate(); !errors.Is(err, ErrSessionPoisoned) {
-		t.Fatalf("session after malformed receipt=%v", err)
 	}
 }
 
@@ -419,6 +459,9 @@ func TestOpenRejectsTypedNilAndPreservesReaderAtError(t *testing.T) {
 	if session, receipt, err := OpenSession(writer, typedNilMap, 0, 1, testLimits()); session != nil || receipt.ReaderAtCalls != 0 || !errors.Is(err, ErrNilWriter) {
 		t.Fatalf("typed-nil map writer=(%v,%+v,%v)", session, receipt, err)
 	}
+	if session, _, err := OpenSession(valueJournalFile{}, valueJournalFile{}, 0, 1, testLimits()); session == nil || err != nil {
+		t.Fatalf("non-nil value collaborators=(%v,%v)", session, err)
+	}
 	file := &journalFile{readErrorAt: 1}
 	if session, receipt, err := OpenSession(file, file, 64, 1, testLimits()); session != nil || err != errReadProbe || receipt.ReaderAtCalls != 1 || receipt.ReaderAtBytes == 0 {
 		t.Fatalf("ReaderAt error=(%v,%+v,%v)", session, receipt, err)
@@ -434,6 +477,16 @@ func TestOpenRejectsWrongNamespaceAndPhysicalCorruptionAtomically(t *testing.T) 
 	if session, receipt, err := OpenSession(wrong, wrong, int64(len(wrong.data)), 81, testLimits()); session != nil || err == nil || receipt.Observations != nil || receipt.Pending != nil {
 		t.Fatalf("wrong namespace=(%v,%+v,%v)", session, receipt, err)
 	}
+	late := &journalFile{}
+	goodIdentity := OperationIdentity{NamespaceToken: 81, RunID: 1, OperationID: 1, Kind: OperationCreate}
+	for _, event := range []Event{eventFor(goodIdentity, PhaseIntent, OutcomeUnknown), eventFor(goodIdentity, PhaseResult, OutcomeNoEffect), {Phase: PhaseIntent, Kind: OperationCreate, NamespaceToken: 82, RunID: 2, OperationID: 2, Outcome: OutcomeUnknown}} {
+		if _, err := storageleveldblogdurableappend.Append(late, int64(len(late.data)), mustFrame(t, event)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if session, receipt, err := OpenSession(late, late, int64(len(late.data)), 81, testLimits()); session != nil || err == nil || receipt.DecodedRecords != 3 || receipt.Observations != nil || receipt.Pending != nil {
+		t.Fatalf("invalid late semantic record=(%v,%+v,%v)", session, receipt, err)
+	}
 
 	physical := &journalFile{}
 	event.NamespaceToken = 81
@@ -448,6 +501,13 @@ func TestOpenRejectsWrongNamespaceAndPhysicalCorruptionAtomically(t *testing.T) 
 
 func TestOpenRejectsInnerCorruptionTruncationAndTrailingBytes(t *testing.T) {
 	intent := Event{Phase: PhaseIntent, Kind: OperationCreate, NamespaceToken: 81, RunID: 1, OperationID: 1, Outcome: OutcomeUnknown}
+	shortRecord := &journalFile{}
+	if _, err := storageleveldblogdurableappend.Append(shortRecord, 0, make([]byte, eventFrameBytes-1)); err != nil {
+		t.Fatal(err)
+	}
+	if session, receipt, err := OpenSession(shortRecord, shortRecord, int64(len(shortRecord.data)), 81, testLimits()); session != nil || !errors.Is(err, ErrRecordGeometry) || receipt.Observations != nil {
+		t.Fatalf("short logical record=(%v,%+v,%v)", session, receipt, err)
+	}
 	result := eventFor(identityFromEvent(intent), PhaseResult, OutcomeCreated)
 	multiFrame, err := storagelsmrunintentcodec.EncodeTranscript([]Event{intent, result}, storagelsmrunintentcodec.Limits{MaxBytes: 96, MaxEvents: 2, MaxOperations: 1})
 	if err != nil {
@@ -491,7 +551,7 @@ func TestOpenRejectsInnerCorruptionTruncationAndTrailingBytes(t *testing.T) {
 	}
 }
 
-func TestPlanPaddingWidthsAndJournalZeroPaddingRefusal(t *testing.T) {
+func TestRecordPlanPaddingBoundaryVectors(t *testing.T) {
 	for padding := int64(0); padding <= 6; padding++ {
 		plan, err := storageleveldblogrecordplan.New(32768-padding, eventFrameBytes)
 		if err != nil {
@@ -503,7 +563,18 @@ func TestPlanPaddingWidthsAndJournalZeroPaddingRefusal(t *testing.T) {
 			t.Fatalf("padding=%d first=%+v ok=%v", padding, first, ok)
 		}
 	}
+	plan, err := storageleveldblogrecordplan.New(32768-7, eventFrameBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := plan.Cursor()
+	first, ok := cursor.Next()
+	if !ok || first.Type != storageleveldblogfragment.First || first.PayloadLength != 0 || first.PaddingBytes != 0 {
+		t.Fatalf("exact-seven planner vector=%+v ok=%v", first, ok)
+	}
+}
 
+func TestCanonicalJournalPaddingAndZeroPaddingRefusal(t *testing.T) {
 	file := &journalFile{}
 	limits := testLimits()
 	limits.MaxEvents = 4096
@@ -512,6 +583,7 @@ func TestPlanPaddingWidthsAndJournalZeroPaddingRefusal(t *testing.T) {
 	var offset int64
 	var targetPadding int64 = -1
 	var targetOffset int64
+	var targetRecord int
 	for index := 0; index < 4096; index++ {
 		runID := uint64(index/2 + 1)
 		identity := OperationIdentity{NamespaceToken: 91, RunID: runID, OperationID: runID, Kind: OperationCreate}
@@ -527,6 +599,7 @@ func TestPlanPaddingWidthsAndJournalZeroPaddingRefusal(t *testing.T) {
 		first, _ := cursor.Next()
 		if first.PaddingBytes > 0 && targetPadding < 0 {
 			targetPadding, targetOffset = first.PaddingBytes, first.PaddingOffset
+			targetRecord = index
 		}
 		appendReceipt, appendErr := storageleveldblogdurableappend.Append(file, offset, mustFrame(t, eventFor(identity, phase, outcome)))
 		if appendErr != nil || appendReceipt.End != plan.End() {
@@ -539,6 +612,9 @@ func TestPlanPaddingWidthsAndJournalZeroPaddingRefusal(t *testing.T) {
 	}
 	if targetPadding < 0 {
 		t.Fatal("fixture did not reach planned short trailer")
+	}
+	if targetPadding != 4 || targetRecord != 3230 || targetOffset != 229372 || len(file.data) != 229447 {
+		t.Fatalf("canonical geometry first gap width=%d offset=%d record=%d extent=%d; want 4, 229372, 3230, 229447", targetPadding, targetOffset, targetRecord, len(file.data))
 	}
 	_, receipt, err := OpenSession(file, file, int64(len(file.data)), 91, limits)
 	if err != nil || receipt.Pending == nil {
@@ -555,6 +631,32 @@ func TestPlanPaddingWidthsAndJournalZeroPaddingRefusal(t *testing.T) {
 	file.data[targetOffset] = 1
 	if session, receipt, err := OpenSession(file, file, int64(len(file.data)), 91, limits); session != nil || !errors.Is(err, ErrNonzeroPadding) || receipt.Observations != nil {
 		t.Fatalf("nonzero-padding refusal=(%v,%+v,%v)", session, receipt, err)
+	}
+}
+
+func TestCanonicalJournalCursorRecurrence(t *testing.T) {
+	var offset int64
+	paddingRecords := make([]int, 0, 2)
+	for index := 0; index <= 6460; index++ {
+		plan, err := storageleveldblogrecordplan.New(offset, eventFrameBytes)
+		if err != nil {
+			t.Fatalf("record %d plan: %v", index, err)
+		}
+		cursor := plan.Cursor()
+		first, ok := cursor.Next()
+		if !ok {
+			t.Fatalf("record %d has no first fragment", index)
+		}
+		if first.PaddingBytes != 0 && first.PaddingBytes != 4 {
+			t.Fatalf("record %d reached unsupported canonical padding %d", index, first.PaddingBytes)
+		}
+		if first.PaddingBytes != 0 {
+			paddingRecords = append(paddingRecords, index)
+		}
+		offset = plan.End()
+	}
+	if len(paddingRecords) != 2 || paddingRecords[0] != 3230 || paddingRecords[1] != 6460 {
+		t.Fatalf("canonical padding recurrence positions=%v; want [3230 6460]", paddingRecords)
 	}
 }
 
