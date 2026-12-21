@@ -356,6 +356,26 @@ chip's own `check` (K1a and K3). The label (pinned or re-run) is the chip client
 report prints it as `(claimed)`. `ca-assurance-report` reads the same lines with its own parser and labels each
 citation **pinned** or **re-run** (VER18 8.8.1).
 
+## Structural boundary checks (A5, #22228)
+
+The proofs rest on a cut model: one clock, and asynchronous controls that depend only on the reset input
+(`gate.single-clock-domain`, `gate.reset.async-controls-state-independent`, VER18 section 9.3). Those are
+facts about the netlist value, so `boundary` checks them instead of declaring them:
+
+```rust
+use hw_proof::{check_boundary, BoundaryRefusal};
+# fn demo(net: &hnl_flat::FlatNetlist) -> Result<(), BoundaryRefusal> {
+let (clock, reset) = check_boundary(net, "clk", "rst")?;
+assert!(!clock.vacuous()); // a netlist with no flop passes vacuously, and says so
+# let _ = reset; Ok(()) }
+```
+
+A chip names its clock and reset ports; the check has no chip names. Refused: a gated clock, a second clock
+input, a flop clocked from another flop, the clock read as data, an asynchronous reset or set driven from a
+flop or from any input other than the reset. A pass is a statement about the netlist, not about silicon: the
+clock tree, the board's reset timing and the reset synchroniser stay declared. A chip program runs the check
+on every netlist its receipts cite (`ingot4-proofs check-boundary`).
+
 ## Outcomes
 
 | Outcome | Code | Where it comes from | Test |
