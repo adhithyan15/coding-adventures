@@ -860,3 +860,24 @@ ID, all three commands, target selectors, test-name sets, resource bounds,
 configuration checks, workflow selection and completion verifier unchanged. A
 matching preflight is not qualification: the full three-command profile and
 its result verification must execute again against the combined candidate.
+
+### Twig return candidate reconciliation with lighting workspace inputs
+
+Reconcile the bounded Twig return candidate with public main
+`b3317e71110d897b780d5bb0c677ede4fef01bb4`. Preserve main's complete workspace
+manifest and dependency union, including `lighting2d-visibility`, and retain the
+existing local Warrant grammar development-dependency edge in `twig-type-checker`.
+The combined candidate has these exact input identities:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `ac011633f286a507a8473fbf5e98c776e907b68e` | `4c8bbe351f80c4a09d25c0eb704f458099be1de12d8a6eed500aedc4359c9a46` |
+| `code/packages/rust/Cargo.lock` | `583707244f84be87e22db9aaf828d3878bb792c7` | `8e806a8e03951055cabdc4e26d383bc40d821e24e7b0735d60082417b62bef01` |
+
+The following merge resolution must keep main's manifest pin and replace only
+the conflicting lock pin with the combined lock identity above. Every other
+profile input identity, all three fixed commands, selectors, counters, resource
+bounds, workflow and completion verifier remain unchanged. Validate the exact
+combined manifest and lock; neither parent lock is authoritative for the merged
+candidate. An old-parent lock must still fail identity validation. A successful
+identity check is distinct from execution of the full qualification profile.
