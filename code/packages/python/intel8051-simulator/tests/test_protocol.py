@@ -7,7 +7,7 @@ specified.
 
 from __future__ import annotations
 
-from _support import raises
+from coding_adventures_test_bootstrap import raises
 from simulator_protocol import ExecutionResult, Simulator, StepTrace
 
 from intel8051_simulator import I8051Simulator, I8051State
