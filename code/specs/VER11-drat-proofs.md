@@ -377,3 +377,87 @@ Both crates are pure computation over strings and in-memory data. Their
    - **D9 (spec).** Section 5 claimed 95% coverage and "thousands of random
      mutations" without recording a measurement; the measured figure is in
      the crate CHANGELOG.
+
+## 8. Part 3: LRAT certificates and a second, independent checker
+
+**Status:** Slice 1 of assurance issue #22225 (A2, independent proof
+checking). Implemented by the LRAT recorder in `code/packages/rust/cdcl-sat`
+(`proof::LratProof`), the new crate `code/packages/rust/lrat-check`, and the
+double check in `code/packages/rust/hw-proof` (`solve::judge`).
+
+**Why.** Every certificate-backed proof row rests on one checker, `drat-check`
+(the open assumption `tcb.drat.checker-correct`). A second checker, written
+separately, for a different certificate format, turns that single point into
+two that would have to share a bug. This slice builds the second checker; it
+does not remove the assumption. A third, external vote (`cake_lpr`) is a
+follow-up.
+
+### 8.1 LRAT in one page
+
+LRAT is DRAT plus **hints**. Every added clause carries the ids of the clauses
+that make it RUP, in the order unit propagation uses them:
+
+```
+   p cnf 2 4 / 1 2 0 / 1 -2 0 / -1 2 0 / -1 -2 0      clauses 1..4
+   5 1 0 1 2 0     add clause 5 = (x1); hints: clause 1 gives x2, clause 2 is falsified
+   6 0 5 3 4 0     add the empty clause; hints: 5 gives x1, 3 gives x2, 4 is falsified
+   6 d 1 2 0       delete clauses 1 and 2 ("<last id> d <ids> 0")
+```
+
+- **Add line:** `id lit… 0 hint… 0`. `id` is strictly greater than every earlier
+  id and than the formula's clause count (formula clauses are numbered
+  `1..=N` in file order).
+- **Delete line:** `id d clauseid… 0`, where `id` repeats the id of the most
+  recently added clause (or `N` before any addition).
+- **Checking an add line** is unit propagation restricted to the hints.
+  Assign every literal of the new clause false; visit the hint clauses in
+  order; each must be **unit** (exactly one unassigned literal, none true:
+  assign it) or **falsified** (every literal false: conflict). The last hint
+  must be the conflict and nothing may follow it. This is linear in the hint
+  sizes: there are no watch lists and no search.
+- **Deletions** name ids; an unknown or already deleted id is an error.
+- **The end:** the proof must add the empty clause.
+
+Only the RUP form is supported. A **negative hint** (the RAT extension) is
+refused with a clear error. The solver never needs RAT.
+
+### 8.2 Where hints come from (untrusted)
+
+`cdcl-sat` records an `LratProof` when `Solver::enable_lrat` is called before
+the first clause (in memory, no file I/O, like `DratProof`; DRAT and LRAT may
+be on together). Hints are collected during conflict analysis: the conflict
+clause, the reason of every resolved and every minimised-away literal, and, for
+each level-0 literal met, a *unit lemma* `(l)` derived on first use from the
+reason of `l` (units are not stored clauses in the solver, but LRAT needs an
+id for them). Hints are sorted into trail order, so each reason is unit when
+reached. The producer is **not trusted**: a wrong hint is rejected by the
+checker.
+
+### 8.3 The checker: `lrat-check`
+
+- Shares **no code** with `drat-check` or `cdcl-sat`: its own DIMACS reader,
+  its own LRAT reader, its own propagation. No dependencies at all.
+- Rejects: truncated lines, a missing `0`, non-integer tokens (including `-0`,
+  `+1`, leading zeros), non-UTF-8 bytes, ids not strictly increasing or not
+  above `N`, hints naming an unknown or deleted clause, a hint that is neither
+  unit nor falsified, a proof whose hints do not end in a conflict, hints
+  after the conflict, deletions of unknown ids, tautological lemmas, negative
+  hints, and proofs without the empty clause.
+- Limits like `drat-check`: variable indices at most `2^20` by default
+  (hard cap `2^30`), clause count at most `2^24`, and a work budget in
+  literal visits (default `2^32`). Exhaustion only rejects.
+- API: `check(formula, proof)` and `check_with_limits`, over bytes.
+
+### 8.4 Double checking in `hw-proof`
+
+`solve_cnf(.., proof = true)` now returns both the DRAT text and the LRAT text.
+`judge` runs both checkers; **any disagreement is a failure** (`HW04`): DRAT
+accepted and LRAT rejected is as bad as the reverse. The certificate id and
+every receipt byte stay as before: LRAT is a second look at the same UNSAT
+answer, not a new field. The label text is unchanged and the assumption
+`tcb.drat.checker-correct` stays open until an external checker also agrees.
+
+### 8.5 Out of scope for this slice
+
+`cake_lpr` as an external vote, the assurance-report changes that would
+record the second checker as evidence, and the kernel spike (#20814).
