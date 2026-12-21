@@ -543,6 +543,10 @@ trusted party, so the following rules hold on that path:
    `ToolApprovalGrant` or nothing. With nothing, the call fails with
    `ToolApprovalRequired`. The default provider denies every request, so an
    unwired surface fails closed. Tier0 and Tier1 tools are unaffected.
+   The daemon assembles the bridge with an explicit deny-all provider
+   (`DenyAllToolApprovals`), because no production surface can answer an
+   approval challenge synchronously inside a model-tool call: the pairing
+   tools stay closed until a real provider replaces it at that boundary.
 
 ---
 
