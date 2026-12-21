@@ -41,3 +41,21 @@ ruff check code/scripts/release_gate.py code/scripts/tests/test_release_gate.py 
 ```
 
 The archive regression suite is also registered through a portfolio-check shard.
+
+[VER35ev](../specs/VER35ev-original-archive-budget-controls.md) replaces four
+legacy parser/identity spies or lowered-limit sites with direct original-byte
+controls. The separate `test_release_archive_budgets.py` registered suite uses
+real per-member8MiB, total64MiB, expansion128MiB, header20000, PAX/path/index and
+read-operation100000 policies; each refusal names its intended stage. Large
+expanded fixtures are built in owned compressed chunks and no archive member
+is extracted or executed. Metadata tests bracket the actual16MiB index ceiling;
+a PAX body at64KiB reaches its tighter schema refusal rather than pretending
+to be a valid maximum document. Compressed oversized sparse input and direct
+budget helpers have explicitly narrower premises than whole-archive acceptance.
+
+These local fixtures explicitly stage temporary `.crate` files; they are not
+pure core or native/SDK tests. The existing suite's three host facility/fdopen/
+fstat fault methods retain their separately tracked legacy patches. Only its
+existing allowance row shrinks7->3; no global enforcement/allowance changes or
+runtime-isolation/source/effect/origin/release qualification follow. Production
+parser, pinned reader, all limits and public behavior are unchanged.
