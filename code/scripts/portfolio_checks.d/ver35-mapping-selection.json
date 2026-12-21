@@ -1,0 +1,6 @@
+{
+  "description": "VER35eh retains every raw context/strict refusal while modeling pinned zero-hash dummy and stable NameRef slot metadata; literal low-tag/transition guards, unselected failures, real4096-record/slot controls; partial data only, no semantic universe or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mapping_selection.py"]
+  ]
+}
