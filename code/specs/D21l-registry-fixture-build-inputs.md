@@ -439,3 +439,41 @@ new final head before updating the existing PR normally. Rebuild the final Go
 metadata tool with exact full source identity and unmodified status before its
 metadata-only exports. All earlier source/origin/effect/consumer/F8/F13 and
 release-qualification limitations remain open; no registry or signing action.
+
+
+## Preserve the current Python bootstrap boundary during PR integration
+
+Main dcdc4dcae5d3e7c908b45b1e2ce1e48798b290da ports remaining Python tests
+to the repository bootstrap and intentionally removes three exact roots from
+the existing Python workspace source-input boundary. This integration retains
+that upstream membership change rather than restoring obsolete scope roots.
+The complete reviewed 441-line specification above remains the exact prefix.
+
+Normally merge this main into reviewed D21l head
+7d49d271334fc612aeeb01b2ed231760996f8720. Preserve all upstream source/test
+changes, the complete latest policy ledger including every shrink/deletion and
+cap731, and the already main-available direct Python child bytecode fix. No
+unrelated package tests or native builds are part of this integration.
+
+Keep D21l's exact nine registry fixture/source/configuration inputs and its
+generator-only boundary record. All forty-eight upstream boundary records
+retain their current ordered data. Recompute semantic boundary digest, counts,
+generated projections and fixed corpus expectations through the existing
+sync-boundary dispatcher. The merged rows, not either side's stale generated
+projections or count pins, define the result. No source collector algorithm,
+registry admission bound, language registry or public API changes are intended.
+
+Retain all original generator runtime/test inputs and the three byte-exact
+sharded histories. Preserve the three fixed document plans and every existing
+shard. Add a separate package changelog shard only if describing this integration
+requires one; never append to a shared rendered view.
+
+Run the changed-context metadata corpus checks, scoped Go checks, dispatcher
+check, policy, current documentation and whitespace checks. Carry earlier Node
+runtime evidence only through exact executable source/test/input identities.
+Obtain independent exact-head security review before normal push to the same
+PR. Rebuild the final metadata-only Go tool with exact source revision and
+unmodified status before exports. No full package BUILD dispatch, native SDK,
+source acquisition, Q/candidate/container, registry, key or signing operations.
+This conflict repair does not qualify source, effects, origin, consumers or a
+package release. Existing exclusions and retained policy findings remain open.
