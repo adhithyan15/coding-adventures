@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+### Added (F12 phase 2 — the `relex:` section, Go port)
+- `.grammar` files may carry an F12 `relex:` section
+  (`TARGET from A | B in mode MODE` per line; spec F12 §1, issue #21952),
+  parsed exactly as the TypeScript and Rust grammar-tools do: the section
+  starts at a line that is exactly `relex:`, runs over indented, blank and
+  comment lines, ends at the first line in column 0, and is blanked before the
+  EBNF parser runs, so every other line keeps its number.
+- `RelexRule{Target, From, Mode, LineNumber}` and `ParserGrammar.Relex`:
+  nil when the file has no section (so every existing grammar parses,
+  compares and compiles as before), an empty non-nil slice for an empty one.
+- Refusals, each `Line N: …`: a malformed line (no `from`, no `in mode
+  MODE`, a bad terminal or mode name, sources not separated by `|`, a
+  trailing `|`, a source listed twice, a target among its own sources,
+  `EOF` or `LEX_ERROR` named), a second section, a `(target, source)` pair
+  declared twice, and the caps `MaxRelexRules` (4096), `MaxRelexFrom` (64)
+  and `MaxRelexLine` (4096 bytes, checked before the line is split). The line
+  is split by hand and duplicates are found with a set, so a hostile line
+  stays linear. The message texts are exported constants (`RelexMalformedMessage`,
+  `RelexExpectedShape`, `RelexDuplicateSectionMessage`, …).
+- `ValidateParserGrammar` reports a relex terminal missing from the token
+  names it is given; `CrossValidate` reports, as errors, a relex terminal the
+  `.tokens` file does not define and a mode that is neither `default` nor one
+  of its groups. Messages match the TypeScript port's.
+- `CompileParserGrammar` emits `Relex: []gt.RelexRule{…}` for a grammar with
+  the section (and `[]gt.RelexRule{}` for an empty one). Output for every
+  grammar without the section is unchanged byte for byte. A test compiles and
+  runs the generated file to prove the literal round-trips.
+- Tests: `relex_test.go` (the TypeScript `relex.test.ts` and Rust
+  `relex.rs` cases, with negative controls at every cap). New code is 100%
+  covered.
+
+### Not supported
+- `GenerateTwigParser` has no relex support: a Twig parser reads a token
+  list, so there is nothing to re-read. The Go grammar-tools program refuses
+  to generate Twig from a grammar with a `relex:` section.
+
 ### Fixed
 - Sort pattern-group names in `CompileTokenGrammar` output: Go map
   iteration order is random, so generated files were never

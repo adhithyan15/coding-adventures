@@ -93,3 +93,84 @@ node code/packages/go/parser/verify_alt_token_run_sat.mjs
 
 The SAT model covers only its explicit 32-row token-input domain. It is a finite
 semantic cross-check, not a proof of the Go source or all parser executions.
+
+### Lazy lexing and re-reading (F12 `relex:`)
+
+Some tokens cannot be decided by a lexer alone. In JavaScript, `/` starts a
+regular expression where an operand is expected and is division elsewhere;
+only the parser knows which. A `.grammar` file can say how to fix a wrong
+first guess with a `relex:` section (parsed by grammar-tools, spec F12):
+
+```
+relex:
+  SLASH from REGEX in mode div
+```
+
+"Where the grammar expects a SLASH but the lexer produced a REGEX, read that
+text again in the lexer's `div` mode." To do that the parser must pull tokens
+from the lexer one at a time, so it can rewind the lexer and re-lex:
+
+```go
+lx, _ := lexer.Compile(tokenGrammar)
+p := parser.NewGrammarParserWithLexer[lexer.LexerSnapshot](
+    lx.NewLexer(source), parserGrammar, parser.Options{})
+ast, err := p.Parse()
+st := p.RelexStats() // Attempts, Work, Budget: deterministic accounting
+```
+
+The parser depends only on the narrow `ResumableLexer[S]` interface
+(`Snapshot`, `Restore`, `NextTokenInMode`, `Offset`), which
+`*lexer.GrammarLexer` satisfies, so tests and other lexers can be injected.
+`ExampleNewGrammarParserWithLexer` is a runnable version of the snippet.
+
+How it behaves:
+
+- **Same answers without re-reads.** With no `relex:` rules (or none that
+  fire) a lazy parse returns exactly what `NewGrammarParser` returns on the
+  lexer's `Tokenize` output, trees and error messages alike. A differential
+  test checks this over every grammar and corpus file in `code/grammars`
+  that the Go lexer can run, plus random token streams. The one exception
+  is the stack-frame budget (below): input nested deeply enough to reach
+  it is refused by a lazy parse at about half the depth.
+- **Look, then commit.** A re-read is first tried without changing anything;
+  only a reading that yields the expected token is kept. Every kept re-read
+  is logged and undone when the element that made it fails, so the next
+  alternative sees the original tokens.
+- **Precise memo invalidation.** Each memo entry records the furthest token
+  its computation looked at. Accepting a re-read at token `i` moves only the
+  entries that looked at `i` or later aside; undoing it drops the entries
+  computed from the new tokens and puts the old ones back. Backtracking never
+  recomputes, or re-reads, what it had already worked out.
+- **Bounded cost.** At most `4 × relexable tokens + 64` re-read attempts
+  (`ErrRelexLimit`), and a work budget of `16 × rules × tokens + 8 × bytes
+  + 2^20` (`ErrRelexBudget`), charged only from the first re-read on: every
+  element tried, memo hit, token lexed (one plus its bytes), override moved
+  and memo entry moved or restored. Both refusals are sticky: the parse fails
+  closed with a stable message and a `*GrammarParseError` whose `Err` matches
+  with `errors.Is`. The ES2025 sample costs 0.64 work units per rule×token,
+  far inside the factor of 16.
+- **Fails closed on bad lexers.** A lexer error (`ErrLexerFailed`), an
+  `Offset` that moves backwards (`ErrOffsetBackwards`), a stream that ends at
+  a `LEX_ERROR` instead of an EOF (`ErrInputDoesNotLex`), a reading the
+  source promised but did not deliver: each refuses the parse.
+- **Single use.** The lexer is read once, so a second `Parse` is
+  `ErrLazyParserReused`. Pre-parse hooks need the whole token list and are
+  refused (`ErrLazyPreParseHooks`); post-parse hooks run as usual.
+- **Left recursion.** A hit on the seed of a left-recursive rule that is
+  still growing depends on the tokens the seed looked at, so the caller's
+  memo entry is invalidated with them. A growth attempt that re-read a
+  token inside its own seed cannot use that seed any more: a hit on it
+  fails. What is guaranteed: a successful parse's leaves spell the source
+  and every node derives from its rule. With indirect left recursion the
+  outcome can still depend on which memo entries a re-read invalidated
+  (an entry built inside a growing rule saw the rule's seed at the time),
+  so it is not always the tree a token-slice parse of the final tokens
+  would give.
+- **Bounded stack.** A lazy parse nests about twice the Go frames per
+  element (`match` → `matchLazy` → `match`), so each rule level is charged
+  `2 × weight + 1` against `HardMaxFrames`; at the budget it fits the same
+  64 MB stack as a token-slice parse (checked in a child process).
+- **Almost no cost to the token-slice path.** The lazy machinery hangs off
+  one `slow` flag the matcher already tested; cachegrind counts of the
+  instructions in this package for the expression, strace and TypeScript
+  benchmarks are within about 1% of the engine before this change.

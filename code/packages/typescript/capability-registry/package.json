@@ -1,6 +1,6 @@
 {
   "name": "@coding-adventures/capability-registry",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Private memory-only snapshot identity/allocation engine; generated guards and qualification unavailable",
   "type": "module",
   "main": "dist/index.js",
@@ -17,8 +17,8 @@
   ],
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
-    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/registry.test.js dist-test/tests/packaging.test.js",
-    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-functions=95 --test dist-test/tests/registry.test.js dist-test/tests/packaging.test.js"
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/context.test.js dist-test/tests/registry.test.js dist-test/tests/packaging.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-functions=95 --test dist-test/tests/context.test.js dist-test/tests/registry.test.js dist-test/tests/packaging.test.js"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",

@@ -74,6 +74,25 @@ and every `js1.x` release have no pair.
 `python3 code/scripts/release_inventory.py check --matrix` validates this
 file and `subsets.csv`.
 
+## Lexer modes in es2015–es2025
+
+The es2015–es2025 `.tokens` files carry F10 lexer modes: `default`/`div` for
+regex-vs-division, and the flat `template`/`template_div` pair that lets a `}`
+close a `${...}` substitution as TEMPLATE_MIDDLE or TEMPLATE_TAIL.
+
+A `}` that lexes as a bare RBRACE in a template mode means MIDDLE and TAIL just
+failed: no backtick or `${` follows, so the template is unterminated. The
+transitions `on RBRACE in template -> set-mode div` and
+`on RBRACE in template_div -> set-mode div` leave the template modes there.
+Without them every later `}` retried both forward scans to the end of the
+input, so `` `${ `` followed by n braces lexed in O(n²) time (#21923).
+`ts5.8.tokens` has the same two rules. Valid templates lex exactly as before,
+because their closing `}` matches MIDDLE or TAIL first.
+
+Editing a file here means updating its sha256 in
+`code/specs/fixtures/language-frontends-v1/grammars.json` and regenerating the
+compiled copies in the language packages (see their CHANGELOGs).
+
 ## Subsets (`subsets.csv`)
 
 `subsets.csv` (LANG84 phase 2b) declares the subsets that `grammar_subset`,

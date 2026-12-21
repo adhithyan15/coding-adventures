@@ -24,3 +24,9 @@ mistaken for the full lesson path. Its missing-file read prevented the chained
 remaining contract reads from running. Discover exact changed names with
 `git diff --name-only` before opening them, and rerun every skipped inspection;
 a failed first read is not evidence that later chained reads completed.
+
+D21j follow-up research guessed `D21d-snapshot-read-types.md` although the
+tracked specification is `D21d-snapshot-read-type-artifacts.md`. The read-only
+command exited2; no edit or validation depended on that missing read. Discover
+the actual tracked spec path before opening it, even when its identifier is
+known. Repeat the intended contract read using the returned complete name.

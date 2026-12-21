@@ -549,6 +549,50 @@ reads real modules. One PR each:
   Until a port lands, its grammar-tools reject a `relex:` section with an
   error that names it (Decision 3); today all nine fail with a bare
   "Unexpected character ':'".
+
+  **Go port (T1 and T2, issue #21952).** Same design and limits as
+  TypeScript and Rust; F13's overread counter is not part of it. Where Go
+  differs:
+  - API: `parser.NewGrammarParserWithLexer[S](lx ResumableLexer[S], …)`,
+    generic over the lexer's snapshot type (Go does not infer `S` from a
+    concrete lexer, so callers write `[lexer.LexerSnapshot]`), and
+    `RelexStats()`. Refusals are sentinel errors (`ErrRelexLimit`,
+    `ErrRelexBudget`, …) matched with `errors.Is`; the texts are the
+    reference ones.
+  - `ParserGrammar.Relex` is a field, nil without a section. The line cap
+    is in bytes, as in Rust (TypeScript counts characters).
+  - `LEX_ERROR` has its own `lexer.TokenLexError` type besides its type
+    name, and the parser refuses a token with either mark. End of input is
+    recognised by type name, so hand-built token streams work too.
+  - The lexer's scan cache is keyed by position and pattern table.
+  - Memo entries stay in the token-slice engine's per-position chains;
+    invalidation unlinks them (charged per link walked) and the stash links
+    them back, so trees, heights and the flat tree are shared code. The
+    leading-token alternative run (a token-slice optimisation) is off in a
+    lazy parse.
+  - `compile-grammar-twig` refuses a grammar with the section: a Twig
+    parser reads a pre-lexed token list.
+  - Seeds of growing left-recursive rules (the Go engine grows seeds,
+    Warth-style; in Rust's a left-recursive call just fails). A hit on a
+    seed depends on the tokens the seed looked at, as TypeScript records:
+    Go marks each seed before every growth attempt and raises the caller's
+    mark to it. A growth attempt can also re-read a token inside its own
+    seed before something hits that seed; the seed cannot be recomputed in
+    place, so such a hit fails. (The first gap was found by the Go
+    security review, the second by the random test written for it. Each
+    let a stale tree through, such as `a(Y, Q)` for `a = … | Y Z`.)
+  - What a lazy parse now guarantees: a successful parse's leaves spell the
+    source, in order, and every node's children derive from its rule.
+    Random tests check both over indirect left recursion with gated first
+    calls. It does not guarantee the tree a token-slice parse of the final
+    tokens would give: with indirect left recursion, an entry built inside
+    a growing rule depends on when it was computed (in the token-slice
+    engine too), so which entries a re-read invalidates, or a stale seed
+    hit failing, can change the outcome. Without re-reads the result is
+    byte-identical to the token-slice parse.
+  - The frame budget charges a lazy rule level `2 × weight + 1` (lazy
+    matching has about twice the frames per element), so a lazy parse at
+    `HardMaxFrames` fits the same 64 MB stack as a token-slice parse.
 - Grammar-only changes do not trigger consumer package builds in CI
   (build-tool maps `code/grammars/**` to no package), so each T3 step runs
   the consumers' tests explicitly and lists them in its PR.

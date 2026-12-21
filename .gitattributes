@@ -86,6 +86,11 @@ code/learning/human-languages/core/generated-*-hashes/** linguist-generated=true
 **/pubspec.lock linguist-generated=true
 **/mix.lock linguist-generated=true
 
+# ING05 K3: the generated brick indexes list one line per brick; two branches that each add a brick
+# add lines at the same place.  `union` keeps both sides' lines, so the merge needs no hand work
+# (`brick-proofs index` sorts the result again).
+code/programs/rust/brick-proofs/src/bricks/mod.rs merge=union
+code/packages/rust/brick-models/src/models/mod.rs merge=union
 # VER04z: Warrant layout fixtures are byte-exact inputs (CRLF, bare CR, NUL,
 # invalid UTF-8, trailing spaces). Normalizing any of them would test nothing.
 code/specs/fixtures/warrant-layout-v1/inputs/** binary

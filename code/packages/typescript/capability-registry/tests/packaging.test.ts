@@ -115,7 +115,7 @@ test("actual packed bytes have a closed one-instance graph and foreign compiled 
     const packed = JSON.parse(run([npm, "pack", "--ignore-scripts", "--offline", "--json",
       "--cache", join(work, "npm-cache"), "--pack-destination", destination], stage, 20000));
     assert.ok(Array.isArray(packed) && packed.length === 1);
-    assert.equal(packed[0].filename, "coding-adventures-capability-registry-0.1.0.tgz");
+    assert.equal(packed[0].filename, "coding-adventures-capability-registry-0.2.0.tgz");
     const files = unpackExact(read(join(destination, packed[0].filename), 1048576), expected);
     const sourceManifest = JSON.parse(expected.get("package.json")!.toString("utf8"));
     const shippedManifest = JSON.parse(files.get("package.json")!.toString("utf8"));

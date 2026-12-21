@@ -4,6 +4,38 @@ All notable changes to the JavaScript Lexer (TypeScript) package will be documen
 
 ## Unreleased
 
+### Fixed
+
+- Regenerated `_grammar_es2015.ts` … `_grammar_es2025.ts` in full from the
+  current `code/grammars/ecmascript/es20xx.tokens`, which now carry
+  `on RBRACE in template -> set-mode div` and
+  `on RBRACE in template_div -> set-mode div` (#21923). The committed copies
+  predated the compiler emitting `startMode`/`transitions`, so this lexer never
+  switched modes; they also lagged several source fixes. Regenerating brings
+  in all of it:
+  - The F10 lexer modes now apply. `/` after a value lexes as SLASH, and a
+    template with substitutions lexes as TEMPLATE_HEAD/MIDDLE/TAIL instead of
+    failing at its closing backtick (`` `${a}` `` used to throw).
+  - The token-pattern fixes already in the sources arrive: numeric-separator
+    and legacy-octal number forms, templates that end at `` `$` ``, `/***/`
+    as a block comment, regexes that cannot hold `\r`, and comments,
+    hashbangs and whitespace that respect U+2028/U+2029.
+  - The new RBRACE rules keep the modes safe on untrusted input. Regenerating
+    without them would have made `` `${ `` followed by n braces quadratic here
+    (8,000 braces: 443 ms; 40,000: 8 s). With them 100,000 braces lex in
+    0.3–0.7 s, and the rules alone change no token of a 29-input
+    valid-template corpus in any edition.
+  - Still a first-slice limitation of flat modes (#21917): a substitution
+    containing an operator, braces or a nested template, such as
+    `` `${a + b}` ``, ends in a lexer error at its closing backtick.
+
+### Added
+
+- `tests/template-rbrace.test.ts`: the mode after a bare RBRACE (`/x/` must
+  lex as SLASH NAME SLASH, not REGEX), a valid-template positive control, and
+  `` `${ `` + 100,000 braces in every edition after a 40,000-brace probe (3 s
+  and 10 s bounds).
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to

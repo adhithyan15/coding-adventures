@@ -1,5 +1,18 @@
 # Changelog — grammar-tools (Go program)
 
+## [Unreleased]
+
+### Changed (F12 phase 2 — `relex:` sections, issue #21952)
+- `compile-grammar-twig` refuses a `.grammar` file that has a `relex:`
+  section (even an empty one, and even with `--force`, which only skips
+  validation): it prints `UNSUPPORTED` and the rule count and exits 1
+  without writing anything. A Twig CST parser reads a token list lexed up
+  front, so it cannot re-read a token in another lexer mode, and generating
+  one would silently drop the section. Grammars without the section compile
+  exactly as before. Tests: `TestCompileGrammarTwig*` in `main_test.go`.
+- The other commands (`validate`, `validate-grammar`, `compile-grammar`)
+  accept `relex:` sections through the grammar-tools library.
+
 ## [2.2.0] - 2026-05-16
 
 ### Added (LANG63 — grammar-driven Twig lexer and CST parser)

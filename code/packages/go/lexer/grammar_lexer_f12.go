@@ -358,5 +358,8 @@ func (l *GrammarLexer) startIncremental() error {
 	}
 	l.source = source
 	l.incremental = true
+	// The source is final now, so what a scan finds at a position can be
+	// remembered (grammar_lexer_f12_scan.go).
+	l.scans = newScanCache()
 	return nil
 }
