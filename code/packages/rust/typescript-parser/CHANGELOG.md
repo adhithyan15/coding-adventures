@@ -6,6 +6,23 @@ All notable changes to the `coding-adventures-typescript-parser` crate will be d
 
 ### Fixed
 
+- Assignments now parse under every versioned grammar (#22207). The six
+  `v_ts*` modules of `_grammar.rs` are regenerated from `.grammar` files
+  whose `assignment_expression` lists the assignment form first and
+  `conditional_expression` last. The parser is an ordered-choice PEG, so
+  with the conditional first `x = 5;` matched `x` and failed at `=` under
+  ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8, and arrows, `as` and `satisfies`
+  were unreachable in ts3.0-ts5.8. Only the `v_ts*` modules are taken from
+  `grammar-tools generate-rust-compiled-grammars typescript`: the generator
+  also emits the `generic` module and `""` version that 0.3.0 removed.
+  Regenerating the unchanged sources reproduced every `v_ts*` module byte
+  for byte. New `assignment_order_tests` cover each form per version, plus
+  a negative control that moves the conditional back to the front and
+  expects `x = 5;` to fail.
+- Parenthesised nesting under `MAX_RULE_DEPTH` now parses to 28 levels
+  under ts5.8 (was 7): the assignment form's short
+  `left_hand_side_expression` path parses inner groups at a shallower depth.
+  The cap itself is unchanged.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (compiled `v_ts*` modules in `_grammar.rs` regenerated; #21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with
