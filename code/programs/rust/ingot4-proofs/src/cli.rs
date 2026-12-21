@@ -30,6 +30,7 @@
 //! check and the size cap bound what such a swap can do, they do not prevent it.
 
 use crate::cpu::{self, CpuSpecs, Cpus};
+use crate::mutation::{self, Mode};
 use crate::{check_bytes, evidence, generate, Blocks, Specs};
 use hw_proof::{Failure, Generated};
 use std::fs;
@@ -56,11 +57,47 @@ pub enum Cmd {
     GenEvidence(PathBuf),
     /// Translate the committed receipts and compare with the committed manifest.
     CheckEvidence(PathBuf),
+    /// Run the mutation audit and write its receipt (VER18 7.6).
+    GenMutation(Mode, PathBuf),
+    /// Run the mutation audit and compare with the committed receipt, byte for byte.
+    CheckMutation(Mode, PathBuf),
+    /// Translate the committed mutation receipt into the adequacy manifest and write it.
+    GenAdequacyEvidence(PathBuf),
+    /// Translate the committed mutation receipt and compare with the committed manifest.
+    CheckAdequacyEvidence(PathBuf),
 }
 
 /// Parse the arguments after the program name; `None` is a usage error.
 pub fn parse(args: &[String]) -> Option<Cmd> {
     let (verb, rest) = args.split_first()?;
+    if let "gen-mutation" | "check-mutation" = verb.as_str() {
+        let (mode, rest) = match rest.split_first() {
+            Some((f, r)) if f == "--sample" => (Mode::SAMPLE, r),
+            _ => (Mode::FULL, rest),
+        };
+        let path = match rest {
+            [] => PathBuf::from(mode.default_receipt()),
+            [f, p] if f == "--receipt" => PathBuf::from(p),
+            _ => return None,
+        };
+        return Some(if verb == "gen-mutation" {
+            Cmd::GenMutation(mode, path)
+        } else {
+            Cmd::CheckMutation(mode, path)
+        });
+    }
+    if let "gen-adequacy-evidence" | "check-adequacy-evidence" = verb.as_str() {
+        let path = match rest {
+            [] => PathBuf::from(mutation::DEFAULT_MANIFEST),
+            [f, p] if f == "--manifest" => PathBuf::from(p),
+            _ => return None,
+        };
+        return Some(if verb == "gen-adequacy-evidence" {
+            Cmd::GenAdequacyEvidence(path)
+        } else {
+            Cmd::CheckAdequacyEvidence(path)
+        });
+    }
     let (default, flag) = match verb.as_str() {
         "gen" | "check" => (DEFAULT_RECEIPT, "--receipt"),
         "gen-cpu" | "check-cpu" => (cpu::DEFAULT_RECEIPT, "--receipt"),
@@ -230,6 +267,12 @@ pub fn report(g: &Generated) -> Vec<String> {
 
 /// Run a command on the real blocks. Returns `(exit code, stdout lines, stderr lines)`.
 pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
+    if let Cmd::GenMutation(..) | Cmd::CheckMutation(..) = cmd {
+        return run_mutation(cmd, mutation::default_threads());
+    }
+    if let Cmd::GenAdequacyEvidence(_) | Cmd::CheckAdequacyEvidence(_) = cmd {
+        return run_adequacy_evidence(cmd);
+    }
     if let Cmd::GenEvidence(_) | Cmd::CheckEvidence(_) = cmd {
         let receipts: Vec<PathBuf> = evidence::RECEIPTS.iter().map(PathBuf::from).collect();
         return run_evidence(cmd, &receipts);
@@ -261,6 +304,14 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
             2,
             vec![],
             vec!["an evidence command needs run_evidence".to_string()],
+        ),
+        Cmd::GenMutation(..)
+        | Cmd::CheckMutation(..)
+        | Cmd::GenAdequacyEvidence(_)
+        | Cmd::CheckAdequacyEvidence(_) => (
+            2,
+            vec![],
+            vec!["a mutation command needs run_mutation".to_string()],
         ),
         Cmd::Gen(path) => {
             if let Err(e) = validate_path(path) {
@@ -434,6 +485,108 @@ pub fn run_evidence(cmd: &Cmd, receipts: &[PathBuf]) -> (u8, Vec<String>, Vec<St
     }
 }
 
+/// The summary lines of an audit: one per netlist, then the verdict.
+fn mutation_summary(a: &mutation::Audit) -> Vec<String> {
+    let mut out = Vec::new();
+    for r in &a.reports {
+        let c = r.counts();
+        out.push(format!(
+            "{} mutants {} killed {} equivalent {} unknown {} gaps {}",
+            r.target, c.mutants, c.killed, c.equivalent, c.unknown, c.gaps
+        ));
+    }
+    out
+}
+
+/// `gen-mutation` and `check-mutation`: run the audit on `threads` threads. Exit 0: the audit
+/// has no gap and no unknown mutant and every vacuity row passes (and, for `check`, the
+/// committed receipt is byte for byte what the run wrote). Exit 1: a gap, an unknown mutant, a
+/// failed vacuity row or a stale receipt. Exit 2: a bad path or a file problem.
+pub fn run_mutation(cmd: &Cmd, threads: usize) -> (u8, Vec<String>, Vec<String>) {
+    let (mode, path, check) = match cmd {
+        Cmd::GenMutation(m, p) => (*m, p, false),
+        Cmd::CheckMutation(m, p) => (*m, p, true),
+        _ => return (2, vec![], vec!["not a mutation command".to_string()]),
+    };
+    if let Err(e) = validate_path(path) {
+        return (2, vec![], vec![e]);
+    }
+    let a = match mutation::audit(mode, threads) {
+        Ok(a) => a,
+        Err(e) => return (2, vec![], vec![format!("cannot run the audit: {e}")]),
+    };
+    let mut out = mutation_summary(&a);
+    if !a.ok {
+        let mut err = vec![
+            "the audit found a gap, an unknown mutant or a failed vacuity row (see the lines `gap`, `unknown` and `FAIL` of the receipt text)".to_string(),
+        ];
+        for l in a.text.lines().filter(|l| {
+            l.starts_with("gap ") || l.starts_with("unknown ") || l.contains(" verdict FAIL")
+        }) {
+            err.push(l.chars().take(240).collect());
+        }
+        return (1, out, err);
+    }
+    if check {
+        let committed = match read_receipt(path).and_then(|b| {
+            String::from_utf8(b).map_err(|_| "the receipt is not UTF-8".to_string())
+        }) {
+            Ok(t) => t,
+            Err(e) => return (2, out, vec![e]),
+        };
+        return match hw_proof::compare(&committed, &a.text) {
+            Ok(()) => {
+                out.push(format!("{} is current", show(path)));
+                (0, out, vec![])
+            }
+            Err(f) => (1, out, vec![f.to_string()]),
+        };
+    }
+    if let Err(e) = write_receipt(path, &a.text) {
+        return (2, out, vec![e]);
+    }
+    out.push(format!("wrote {}", show(path)));
+    (0, out, vec![])
+}
+
+/// `gen-adequacy-evidence` and `check-adequacy-evidence`: the adequacy manifest is a pure
+/// function of the committed full receipt, so this runs no audit.
+pub fn run_adequacy_evidence(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
+    let (Cmd::GenAdequacyEvidence(path) | Cmd::CheckAdequacyEvidence(path)) = cmd else {
+        return (2, vec![], vec!["not an adequacy evidence command".to_string()]);
+    };
+    if let Err(e) = validate_path(path) {
+        return (2, vec![], vec![e]);
+    }
+    let receipt = match read_receipt(Path::new(mutation::RECEIPT_FULL)).and_then(|b| {
+        String::from_utf8(b).map_err(|_| "the receipt is not UTF-8".to_string())
+    }) {
+        Ok(t) => t,
+        Err(e) => return (2, vec![], vec![e]),
+    };
+    let manifest = match mutation::evidence_text(mutation::RECEIPT_FULL, &receipt) {
+        Ok(m) => m,
+        Err(e) => return (1, vec![], vec![format!("cannot translate the receipt: {e}")]),
+    };
+    let rows = manifest.matches("\"kind\"").count();
+    if let Cmd::GenAdequacyEvidence(_) = cmd {
+        if let Err(e) = write_receipt(path, &manifest) {
+            return (2, vec![], vec![e]);
+        }
+        return (0, vec![format!("wrote {} ({rows} rows)", show(path))], vec![]);
+    }
+    let committed = match read_receipt(path)
+        .and_then(|b| String::from_utf8(b).map_err(|_| "the manifest is not UTF-8".to_string()))
+    {
+        Ok(t) => t,
+        Err(e) => return (2, vec![], vec![e]),
+    };
+    match evidence::compare(&committed, &manifest) {
+        Ok(()) => (0, vec![format!("{} is current ({rows} rows)", show(path))], vec![]),
+        Err(e) => (1, vec![], vec![e]),
+    }
+}
+
 /// The whole program: arguments in, two writers out, exit code back. `main` only calls this,
 /// so every path is testable. An argument that is not UTF-8 arrives as `None` and is a usage
 /// error (exit 2), and a failed write to standard output is exit 2, never a panic.
@@ -442,7 +595,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu> [--receipt <path>] | <gen-evidence|check-evidence> [--manifest <path>]"
+            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu> [--receipt <path>] | <gen-evidence|check-evidence|gen-adequacy-evidence|check-adequacy-evidence> [--manifest <path>] | <gen-mutation|check-mutation> [--sample] [--receipt <path>]"
         );
         return 2;
     };

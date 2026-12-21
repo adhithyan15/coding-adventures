@@ -46,6 +46,17 @@ pub const LABEL_REFINE_SYSTEM: &str = "step refinement of a transition system to
 /// The `init` row of such a system: its initial states map into the machine's.
 pub const LABEL_INIT_SYSTEM: &str = "initial states of a transition system map to initial states of a machine, DRAT certificate checked by drat-check; not a statement about any netlist; assumes the encoder, the construction of the system and the checker";
 
+/// A mutation-adequacy row (VER18 7.6.5): every single-site mutant was killed by a claim of
+/// the set or justified equivalent, and every justification is structural, exhaustive or
+/// DRAT-checked.
+pub const LABEL_MUTATION: &str = "mutation adequacy: every single-site mutant was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; equivalents are structural, exhaustive or DRAT-checked; assumes the encoder and the checker";
+
+/// The same row when some equivalent rests on a sampled or declared-unobserved argument.
+pub const LABEL_MUTATION_TESTED: &str = "mutation adequacy: every single-site mutant was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; some equivalents are tested, not checked; assumes the encoder and the checker";
+
+/// A vacuity row (VER18 7.6.5).
+pub const LABEL_VACUITY: &str = "vacuity check: the constraint or start set is satisfiable and the claim depends on its outputs; a statement about the claim, not about the design";
+
 /// Words no label or message may contain (VER18 section 8.6). Matched case-insensitively.
 pub const FORBIDDEN_WORDS: [&str; 7] = [
     "proved",

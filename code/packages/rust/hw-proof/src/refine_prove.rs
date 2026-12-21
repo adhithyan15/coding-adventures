@@ -1183,6 +1183,20 @@ enum Role {
 }
 
 impl Role {
+    /// A short, token-safe name of the witness (the `start-set` row's field).
+    fn name(self, cases: &[String]) -> String {
+        match self {
+            Role::RstSat => "rst".to_string(),
+            Role::NotRstSat => "not-rst".to_string(),
+            Role::BoundarySat => "boundary".to_string(),
+            Role::InvSat => "inv".to_string(),
+            Role::PremiseSat => "premise".to_string(),
+            Role::CaseSat(j) => format!("case-{}", cases.get(j).map_or("?", String::as_str)),
+            Role::ClockSat(k) => format!("clock-{}", k + 1),
+            Role::InitSat => "init".to_string(),
+        }
+    }
+
     fn complaint(self, cases: &[String]) -> String {
         match self {
             Role::RstSat => "the reset predicate (with the environment) is unsatisfiable: no input asserts reset, so every claim under it would hold vacuously".to_string(),
@@ -3095,6 +3109,104 @@ pub(crate) fn prove_over(
 // Silence an unused import on the `Constraint` alias used only by the doc.
 #[allow(dead_code)]
 type _Unused<'a> = Constraint<'a>;
+
+/// The solver-only check of a `refine` claim (or the second form of `reset`) on `net`, for
+/// mutation adequacy (VER18 7.6): the same plan and miter as [`prove_form`], solved with no
+/// proof, no witnesses and no controls. SAT is replayed by the same `counterexample` code as a
+/// real obligation (concrete predicates, machine and the cycle model); UNSAT is "still holds".
+pub(crate) fn light_refine(
+    claim: &Claim<'_>,
+    net: &hnl_flat::FlatNetlist,
+    limits: &Limits,
+) -> crate::adequacy::Full {
+    use crate::adequacy::Full;
+    let run = || -> Result<Full, Failure> {
+        let rf = claim_refinement(claim)?;
+        check_citations(claim, true)?;
+        let sys = NetlistSystem::new(net)?;
+        let rules = sys.rules();
+        let cut = sys.transition();
+        let form = if claim.kind == Kind::Refine {
+            Form::Refine
+        } else {
+            Form::ResetSecondForm
+        };
+        let plan = plan(rf, cut, rules.requires_reset, limits, form)?;
+        let conjs = conj_list(form, &plan, rf.boundary.len(), rf.invs.len());
+        let rb = Rb::build(rf, &plan, form, cut, RMode::Real, limits)?;
+        let ctx = Ctx {
+            rf,
+            plan: &plan,
+            form,
+            sys: &sys,
+            limits,
+            reference: rb.digests.clone(),
+            conjs,
+        };
+        let enc = rb.encode();
+        check_checker_size(&enc.cnf)?;
+        match solve_cnf(&enc.cnf, limits.max_conflicts, false).verdict {
+            Verdict::Unsat => Ok(Full::Holds),
+            Verdict::Unknown => Ok(Full::Unknown("the conflict budget ran out".to_string())),
+            Verdict::Sat(model) => Ok(match counterexample(&ctx, &rb, &enc, &model, &claim.id) {
+                Failure::Counterexample(_) => Full::Killed,
+                other => Full::Unknown(other.to_string()),
+            }),
+        }
+    };
+    run().unwrap_or_else(|e| Full::Unknown(e.to_string()))
+}
+
+/// The non-vacuity witnesses of a `refine` claim (or second-form `reset`), by name: for each,
+/// whether it is satisfiable, with the model replayed on the graph (VER18 7.6.4 `start-set`).
+/// The engine already requires every witness before it writes a refine row; this reports them.
+/// `Ok` is the list in witness order; an unsatisfiable witness is reported `false`, not an error.
+pub(crate) fn start_set(
+    claim: &Claim<'_>,
+    net: &hnl_flat::FlatNetlist,
+    limits: &Limits,
+) -> Result<Vec<(String, bool)>, Failure> {
+    let rf = claim_refinement(claim)?;
+    let sys = NetlistSystem::new(net)?;
+    let rules = sys.rules();
+    let cut = sys.transition();
+    let form = if claim.kind == Kind::Refine {
+        Form::Refine
+    } else {
+        Form::ResetSecondForm
+    };
+    let plan = plan(rf, cut, rules.requires_reset, limits, form)?;
+    let rb = Rb::build(rf, &plan, form, cut, RMode::Real, limits)?;
+    let mut out = Vec::new();
+    for (role, edges) in &rb.witnesses {
+        let enc = rb.encode_edges(edges);
+        check_checker_size(&enc.cnf)?;
+        let name = role.name(&plan.cases);
+        match solve_cnf(&enc.cnf, limits.max_conflicts, false).verdict {
+            Verdict::Unknown => {
+                return Err(hw(
+                    Code::Hw05,
+                    "no verdict: the conflict budget ran out checking a start-set witness",
+                ))
+            }
+            Verdict::Unsat => out.push((name, false)),
+            Verdict::Sat(model) => {
+                let pt = rb.decode(&enc, &model);
+                let all = rb.assignment(&pt);
+                let holds =
+                    model_satisfies(&enc.cnf, &model) && edges.iter().all(|&e| rb.aig.eval(e, &all));
+                if !holds {
+                    return Err(Failure::Internal(
+                        "a start-set witness model does not satisfy its constraints when replayed"
+                            .to_string(),
+                    ));
+                }
+                out.push((name, true));
+            }
+        }
+    }
+    Ok(out)
+}
 
 #[cfg(test)]
 mod tests {

@@ -737,7 +737,7 @@ pub(crate) fn eval_pred(
 
 /// The next states of `is.len()` clocks from `s`, by **both** engines (the AIG evaluator and
 /// `hnl_flat::Machine`); they must agree on every clock or the run is an internal error.
-fn run_clocks(
+pub(crate) fn run_clocks(
     net: &FlatNetlist,
     cut: &CutAig,
     s: &[bool],
@@ -1651,6 +1651,67 @@ pub(crate) fn prove_transition(
         },
         calibration: None,
     })
+}
+
+/// The solver-only check of a transition claim (reset, invariant, bmc) on `net`, for mutation
+/// adequacy (VER18 7.6): build each obligation exactly as [`prove_transition`] does and solve it
+/// with no proof, no controls and no witnesses. SAT is replayed on the concrete predicates and
+/// the cycle model by the same `counterexample` code the real obligation uses, so a kill is a
+/// counterexample that replays; UNSAT is "the obligation still holds" (not a proof: nothing
+/// here writes a row).
+pub(crate) fn light_transition(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> crate::adequacy::Full {
+    use crate::adequacy::Full;
+    let run = || -> Result<Full, Failure> {
+        let cut = import(net).map_err(|e| {
+            hw(
+                Code::Hw01,
+                format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+            )
+        })?;
+        check_claim(claim, &cut, limits)?;
+        let obls: Vec<Obl> = match claim.kind {
+            Kind::Reset => vec![Obl::Reset],
+            Kind::Bmc => vec![Obl::Bmc],
+            _ => (0..claim.invs.len())
+                .flat_map(|j| [Obl::Base(j), Obl::Step(j)])
+                .collect(),
+        };
+        let first = *obls
+            .first()
+            .ok_or_else(|| hw(Code::Hw10, "a transition claim with no obligation"))?;
+        let reference = Ob::build(claim, &cut, first, Mode::Real, limits)?.digests;
+        let ctx = Ctx {
+            claim,
+            net,
+            cut: &cut,
+            limits,
+            reference,
+        };
+        for obl in obls {
+            let ob = Ob::build(claim, &cut, obl, Mode::Real, limits)?;
+            let enc = ob.encode();
+            check_checker_size(&enc.cnf)?;
+            match solve_cnf(&enc.cnf, limits.max_conflicts, false).verdict {
+                Verdict::Unsat => {}
+                Verdict::Unknown => {
+                    return Ok(Full::Unknown("the conflict budget ran out".to_string()))
+                }
+                Verdict::Sat(model) => {
+                    let id = row_id(claim, obl);
+                    return match counterexample(&ctx, &ob, &enc, &model, obl, &id) {
+                        Failure::Counterexample(_) => Ok(Full::Killed),
+                        other => Ok(Full::Unknown(other.to_string())),
+                    };
+                }
+            }
+        }
+        Ok(Full::Holds)
+    };
+    run().unwrap_or_else(|e| Full::Unknown(e.to_string()))
 }
 
 #[cfg(test)]
