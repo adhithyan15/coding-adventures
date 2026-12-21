@@ -131,8 +131,8 @@ Verilog text, the synchronizer or the board. Nothing here is "proved".
 * Copying `package/` over a fresh template leaves three template files to delete: `src/project.v`, `test/test.py` and
   `test/requirements.txt`.
 * Watch the escaped net names (`#` and `@` in the flattened core): untested through hardening and the gate-level netlist.
-* Decide how the board drives `clk`: stepped by the microcontroller after it has set `ui_in` (no ROM-latency condition,
-  slow), or free-running (the `gate.rom.latency-zero` condition applies). `clock_hz: 1000` is nominal either way.
+* The board drives `clk` (owner decision 2026-12-21): the microcontroller steps it after setting `ui_in`, so there is no
+  ROM-latency condition on the demo board. `clock_hz: 1000` is nominal. Write the board firmware to that protocol.
 * Run the GDS action and the gate-level test in the Tiny Tapeout project repository; send back the area.
 
 ## Code map

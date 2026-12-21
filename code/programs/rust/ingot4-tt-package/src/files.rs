@@ -286,14 +286,14 @@ clocks.
 1. Put the program image in a ROM that answers `ui_in = rom[uo_out]`. The
    programs in `test/` (`G1.hex` ... `T1b.hex`) are one hex byte per line.
 2. Pull `rst_n` low for at least one clock period, clock, then release `rst_n`.
-3. **Let the board drive the clock itself.** The simplest robust set-up is for
-   the board's microcontroller to generate `clk` in software: read `uo_out`,
+3. **The board drives the clock** (the chosen set-up). The board's
+   microcontroller generates `clk` in software: read `uo_out`,
    put the matching byte on `ui_in`, and only then raise `clk`. Stepping like
    this removes any timing condition on the ROM, because the chip never
    advances until the byte is there. The price is speed: a software-stepped
    clock is slow (hundreds of Hz to a few kHz), so the `clock_hz` in
    `info.yaml` (1000) is a nominal figure, not a requirement.
-4. If instead a free-running clock from the board drives `clk`, the ROM must
+4. Not the chosen set-up: if a free-running clock drove `clk`, the ROM would have to
    answer within one clock period: after each rising edge the PC changes and
    the matching byte must be on `ui_in` before the next rising edge. The
    simulation models a zero-latency ROM. This is the stated condition

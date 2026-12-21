@@ -1000,9 +1000,13 @@ chain starts from constant 1, so release reaches the core only on a `clk` edge
 clock-edge-only release.
 
 **ROM operating condition.** The program memory is outside the chip (7.2,
-Option B). The recommended board set-up is for the microcontroller to step `clk`
-itself (set `ui_in`, then raise `clk`), which removes the timing condition at
-the cost of speed. With a free-running clock instead, the board's
+Option B). **Owner decision 2026-12-21: the board drives the clock.** The
+board's microcontroller steps `clk` itself (read `uo_out`, set `ui_in`, then
+raise `clk`), so the chip never advances before its byte is present. Under this
+protocol `gate.rom.latency-zero` holds by construction on the demo board, at the
+cost of speed; the board firmware is what enforces it. A latency-tolerant
+memory port is a separate brick for later chips (ING05 B16, #22234). With a
+free-running clock instead (not the chosen set-up), the board's
 microcontroller reads the address on `uo_out` and must present the byte on
 `ui_in` before the *next* rising `clk` edge, so the chip is run at a slow clock (info.yaml says `clock_hz: 1000`, provisional;
 owner action 7). This is exactly the declared assumption
@@ -1045,9 +1049,8 @@ the netlist, not this Verilog, the wrapper, or the ROM condition.
 10. Watch the escaped net names: the flattened core has identifiers containing
    `#` and `@` (Verilog escaped identifiers). They are untested through
    hardening and the gate-level netlist; if the flow or the gate-level test
-   chokes on them, say so.  Also confirm whether the board microcontroller
-   steps `clk` itself (no ROM-latency condition) or a free-running clock is used
-   (the `gate.rom.latency-zero` condition applies).
+   chokes on them, say so.  The board microcontroller steps `clk` itself
+   (owner decision 2026-12-21); write the board firmware to that protocol.
 
 Claude's role ends at "a lint-clean, simulated, hardened-in-CI-ready package".
 
