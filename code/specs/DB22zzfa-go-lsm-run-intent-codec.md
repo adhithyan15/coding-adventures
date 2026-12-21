@@ -31,12 +31,11 @@
    journal. The run codec uses one whole-transcript DBRF envelope, not LevelDB
    log fragmentation or the page-slot WAL protocol.
 
-3. **Whole-transcript limit.** The inner payload begins with an eight-byte
+3. **Whole-transcript limit.** The inner payload begins with a 16-byte
    header and contains zero or more fixed 32-byte event records. The DBRF
    payload ceiling therefore permits at most
-   `floor((65,520 - 8) / 32) = 2,047` events. The largest legal envelope is
-   `16 + 8 + 2,047 * 32 = 65,528` bytes, below DBRF's 65,536-byte outer frame
-   maximum because eight payload bytes cannot fit another whole event. This
+   `floor((65,520 - 16) / 32) = 2,047` events. The largest legal envelope is
+   `16 + 16 + 2,047 * 32 = 65,536` bytes, exactly DBRF's outer frame maximum. This
    value is a complete-transcript format limit, not an appendable journal
    chunk size. Durable append, chunking, multi-frame order, and crash-safe
    replacement remain separate contracts.
@@ -45,26 +44,29 @@
 
    | Payload offset | Width | Field | Canonical values |
    | --- | ---: | --- | --- |
-   | 0 | 2 | Schema version | uint16 value 1 |
-   | 2 | 2 | Reserved | zero |
-   | 4 | 4 | Event count | uint32, 0 through 2,047 |
-   | 8 + 32n | 1 | Phase | 1 Intent, 2 Result, 3 FinalizeUnknown |
-   | 9 + 32n | 1 | Operation kind | 1 Create, 2 Cleanup |
-   | 10 + 32n | 1 | Outcome | 0 Unknown, 1 Created, 2 NoEffect, 3 Acknowledged, 4 Refused, 5 Uncertain |
-   | 11 + 32n | 1 | Reserved | zero |
-   | 12 + 32n | 8 | Namespace token | nonzero uint64 |
-   | 20 + 32n | 8 | Store-local run ID | nonzero uint64 |
-   | 28 + 32n | 8 | Operation ID | nonzero uint64 |
-   | 36 + 32n | 4 | Reserved | zero |
+   | 0 | 4 | Inner magic | ASCII `DBRI` |
+   | 4 | 2 | Schema version | uint16 value 1 |
+   | 6 | 2 | Reserved | zero |
+   | 8 | 4 | Event count | uint32, 0 through 2,047 |
+   | 12 | 4 | Reserved | zero |
+   | 16 + 32n | 1 | Phase | 1 Intent, 2 Result, 3 FinalizeUnknown |
+   | 17 + 32n | 1 | Operation kind | 1 Create, 2 Cleanup |
+   | 18 + 32n | 1 | Outcome | 0 Unknown, 1 Created, 2 NoEffect, 3 Acknowledged, 4 Refused, 5 Uncertain |
+   | 19 + 32n | 1 | Reserved | zero |
+   | 20 + 32n | 8 | Namespace token | nonzero uint64 |
+   | 28 + 32n | 8 | Store-local run ID | nonzero uint64 |
+   | 36 + 32n | 8 | Operation ID | nonzero uint64 |
+   | 44 + 32n | 4 | Reserved | zero |
 
-   The payload length must equal exactly `8 + 32 * EventCount`; no padding or
+   The payload length must equal exactly `16 + 32 * EventCount`; no padding or
    extra payload bytes are accepted. Intent and FinalizeUnknown records require
    outcome zero. Create Result records allow only Unknown, Created, or NoEffect.
    Cleanup Result records allow only Unknown, Acknowledged, Refused, or
    Uncertain. Unknown is an explicit conservative result classification; an
    absent record is never synthesized as NoEffect. Unknown phase, kind, or
    outcome values, nonzero reserved fields, zero identity fields, and inner
-   versions other than one are refused.
+   versions other than one are refused. `DBRI` is a type discriminator for
+   this payload family, not an authentication tag.
 
 5. **API and semantic separation.** `EncodeTranscript(events, limits)` returns
    one owned DBRF frame. `DecodeTranscript(frame, limits)` returns detached
@@ -96,10 +98,11 @@
 7. **Refusal and exact consumption.** Encode refusal returns nil bytes; Decode
    refusal returns nil events. No valid prefix is exposed if a later event is
    malformed. Empty transcript is an eight-byte inner header inside a valid
-   24-byte DBRF frame; an empty byte slice is not a transcript. A truncated
+   32-byte DBRF frame; an empty byte slice is not a transcript. A truncated
    outer header/frame, a DBRF length mismatch, bad outer magic/version/reserved
    bytes, checksum mismatch, wrong inner version, inner count/length mismatch,
-   trailing bytes, cap excess, or malformed event refuses the whole call.
+   wrong inner magic, trailing bytes, cap excess, or malformed event refuses
+   the whole call.
    Outer DBRF failures preserve the lower DBRF error identity; inner format
    and budget failures use stable codec errors. A full CRC-valid transcript
    ending after Intent is valid wire data and remains a pending tail for
@@ -108,9 +111,12 @@
 
 8. **Validation and dependency closure.** Tests use independent fixed byte
    vectors and a standard-library Castagnoli CRC oracle, round-trip valid
-   events, check every truncation prefix, mutate version/count/reserved/identity
-   and outcome fields, verify exact consumption and whole-call atomic refusal,
-   and fuzz within bounded byte/event limits. Mutation controls must kill
+   events, check every truncation prefix, reject a valid same-width DBRF payload
+   from another typed consumer (such as `DBWF`), and mutate `DBRI` to a same-
+   length wrong tag while recomputing the outer CRC. Tests also mutate
+   version/count/reserved/identity and outcome fields, verify exact consumption
+   and whole-call atomic refusal, and fuzz within bounded byte/event limits.
+   Mutation controls must kill
    checksum omission, trailing-byte admission, unchecked allocation/count, and
    semantic-field acceptance errors. The package's direct runtime dependencies
    are `storage-record-frame` and `storage-lsm-run-intent-replay`; the local Go
