@@ -1471,6 +1471,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "brick-models"
+version = "0.1.0"
+dependencies = [
+ "hw-proof",
+]
+
+[[package]]
 name = "brotli"
 version = "0.1.0"
 dependencies = [
@@ -16567,6 +16574,7 @@ dependencies = [
 name = "twig-type-checker"
 version = "0.10.0"
 dependencies = [
+ "coding_adventures_warrant_grammar",
  "grammar-type-checker",
  "lang-refined-types",
  "lang-refinement-protocol",

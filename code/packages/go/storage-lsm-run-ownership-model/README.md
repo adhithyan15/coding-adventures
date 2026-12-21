@@ -10,6 +10,11 @@ must provide a fresh namespace token for each Store lifetime whenever old
 evidence or retries might reappear. The model checks token equality but cannot
 prove freshness or identify a physical file.
 
+Copying a `Model` value copies a handle to the same private state; it does not
+fork the cursor or records. Serialize calls across all copies. Use `New` for
+an independent model, with a fresh namespace token when evidence can cross
+Store lifetimes.
+
 `Created`, `NoEffect`, and `Unknown` all consume a contiguous run ID. Unknown
 remains unresolved, and a gap is refused without inventing an outcome. Only a
 known-created identity accepts cleanup observations. Refused or uncertain

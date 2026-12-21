@@ -143,6 +143,36 @@ walks every host per tick; a per-host failure that aborts the walk takes every
 disable supervision for the whole deployment. Quarantine is per host and
 recorded; that is the shape to follow.
 
+**R2a — an undecodable registry record is one host's failure, not the daemon's.**
+The same argument applies to the registry the walk starts from. `serve`
+reconciles once before it accepts any request, so if one stored record fails to
+decode (bit rot, a torn write, a restored backup, a version downgrade — the
+daemon cannot rewrite a record it cannot read) and that aborted the listing, the
+daemon would never come up and there would be no control plane left to repair
+it. The reconciler therefore walks `ServiceRegistry::list_entries`, which
+returns each record's outcome individually; the strict `list` is unchanged for
+callers that want all-or-nothing. Rules:
+
+- A record whose key names a valid host but whose body does not decode becomes
+  a `ReconcileAction::Failed` outcome for that host, with a bounded,
+  fixed-vocabulary diagnostic. Its `status` is absent (`None`), because the
+  stored status is exactly what could not be read; reporting a guessed one
+  would be false.
+- A record whose key is itself unusable (wrong prefix, not a valid host name)
+  cannot be attributed to a host. It is listed in `ReconcileReport::
+  unreadable_records()` with the same kind of diagnostic, so it is never
+  dropped silently. The key is not echoed: it is attacker- or rot-controlled.
+- **Desired state of an undecodable record is "unknown", and unknown means
+  hands off.** The reconciler never starts and never stops a host on the
+  strength of a record it could not decode, and does not call the supervisor
+  for it. A process already running for that host is left alone rather than
+  stopped: killing a healthy agent because its bookkeeping rotted turns a
+  storage fault into an outage, and the operator can still repair the record
+  and let the next tick decide.
+- Record contents are never echoed into errors or reports.
+- Store-wide failures (backend error, more than 4096 hosts) still fail the
+  whole call: there is no per-host attribution for them.
+
 **R3 — restarting an agent host re-verifies the package.** `spawn_verified`
 already checks the signature and re-checks `package.digest()` against
 `registration.package_hash()`. A restart is a spawn and takes the same path. A

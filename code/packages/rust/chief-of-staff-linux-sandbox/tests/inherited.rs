@@ -163,6 +163,23 @@ fn what_runs_is_the_file_that_was_verified_not_what_is_at_its_path_later() {
 }
 
 #[test]
+fn one_verified_executable_can_be_prepared_any_number_of_times() {
+    // The daemon holds one verified broker program and prepares it for every
+    // agent. The descriptor is a duplicate that shares its file offset, so
+    // preparing must read it positionally: a read that moved the offset would
+    // leave the second preparation looking at the end of the file.
+    let scratch = Scratch::new();
+    let copy = scratch.file("broker", &fs::read(PROBE).unwrap(), 0o755);
+    let executable = verified(&copy);
+    for round in 0..3 {
+        let confinement = LinuxConfinement::prepare_verified(&deny_all(), &executable)
+            .unwrap_or_else(|error| panic!("preparation {round} failed: {error}"));
+        let output = run(&confinement, Vec::new(), &["hello"]);
+        assert!(stdout(&output).starts_with("hello"), "{round}: {output:?}");
+    }
+}
+
+#[test]
 fn a_binary_changed_since_it_was_verified_is_refused() {
     let scratch = Scratch::new();
     let copy = scratch.file("broker", &fs::read(PROBE).unwrap(), 0o755);
