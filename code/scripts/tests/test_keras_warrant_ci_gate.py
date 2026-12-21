@@ -210,7 +210,15 @@ class KerasWarrantCIGateTests(unittest.TestCase):
     def test_stale_shared_python_bootstrap_is_rejected(self) -> None:
         # Owned text input, never foreign module state.
         current = "python-version: '3.13.17'"
-        stale = self.ci.replace(current, "python-version: '3.12.16'", 1)
+        marker = "      - name: Set up Python for model CI binding\n"
+        body = model_step(self.ci, "Set up Python for model CI binding")
+        self.assertIn(current, body)
+        self.assertEqual(self.ci.count(marker + body), 1)
+        stale = self.ci.replace(
+            marker + body,
+            marker + body.replace(current, "python-version: '3.12.16'"),
+            1,
+        )
         self.assertNotEqual(stale, self.ci, "actual current bootstrap must be present")
         with self.assertRaisesRegex(AssertionError, "bootstrap"):
             require_python_bootstrap(stale)
