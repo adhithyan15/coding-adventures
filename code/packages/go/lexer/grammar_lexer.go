@@ -413,6 +413,10 @@ type GrammarLexer struct {
 	tokenized   bool
 	stopped     bool
 	one         [1]Token
+
+	// scans is the F12 scan cache (grammar_lexer_f12_scan.go), built when
+	// the incremental API starts; nil for Tokenize, which never consults it.
+	scans *scanCache
 }
 
 // bracketCounts holds the per-type bracket depths (see BracketDepth). It is a
@@ -631,22 +635,34 @@ func (l *GrammarLexer) classify(r *rule, value string) (TokenType, string, error
 // ---------------------------------------------------------------------------
 
 // trySkip attempts to match and consume a skip pattern at the current position.
+//
+// On the F12 incremental path the scan goes through the scan cache
+// (grammar_lexer_f12_scan.go), so a position is scanned at most once however
+// often the parser rewinds over it.
 func (l *GrammarLexer) trySkip() (bool, error) {
 	remaining := l.source[l.pos:]
-	for _, r := range l.c.skip.byByte[remaining[0]] {
-		n := r.matchLen(remaining)
-		if n < 0 {
-			continue
+	var r *rule
+	n := -1
+	if l.scans != nil {
+		r, n = l.scans.skip(l)
+	} else {
+		for _, cand := range l.c.skip.byByte[remaining[0]] {
+			if m := cand.matchLen(remaining); m >= 0 {
+				r, n = cand, m
+				break
+			}
 		}
-		if n == 0 {
-			// The legacy loop would spin forever here; refuse instead.
-			return false, &LexError{l.line, l.column,
-				fmt.Sprintf("Skip pattern %s matched the empty string", r.name)}
-		}
-		l.advanceN(n)
-		return true, nil
 	}
-	return false, nil
+	if r == nil {
+		return false, nil
+	}
+	if n == 0 {
+		// The legacy loop would spin forever here; refuse instead.
+		return false, &LexError{l.line, l.column,
+			fmt.Sprintf("Skip pattern %s matched the empty string", r.name)}
+	}
+	l.advanceN(n)
+	return true, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -670,51 +686,63 @@ func (l *GrammarLexer) tableFor() *ruleTable {
 // matches. Errors consume nothing: (_, false, n, err) is a reserved word of n
 // bytes (F12 turns that into one LEX_ERROR token for the whole word), and
 // (_, false, 0, err) a rule that matched the empty string.
+//
+// On the F12 incremental path the scan goes through the scan cache
+// (grammar_lexer_f12_scan.go): which rule matches here, and how long, is
+// looked up rather than scanned again. Everything after the scan (keywords,
+// reserved words, quotes, flags) still runs for every token.
 func (l *GrammarLexer) matchToken(t *ruleTable) (Token, bool, int, error) {
 	remaining := l.source[l.pos:]
-
-	for _, r := range t.byByte[remaining[0]] {
-		n := r.matchLen(remaining)
-		if n < 0 {
-			continue
-		}
-		if n == 0 {
-			// The legacy loop would emit tokens forever here; refuse instead.
-			return Token{}, false, 0, &LexError{l.line, l.column,
-				fmt.Sprintf("Token rule %s matched the empty string", r.name)}
-		}
-
-		value := remaining[:n]
-		tType, typeName, err := l.classify(r, value)
-		if err != nil {
-			return Token{}, false, n, err
-		}
-
-		// In case-insensitive mode, normalize KEYWORD token values to
-		// uppercase. This ensures grammar literals like "SELECT" match
-		// regardless of how the user typed the keyword (select/SELECT/Select).
-		if l.c.caseInsensitive && tType == TokenKeyword {
-			value = strings.ToUpper(value)
-		}
-
-		if r.stringLike {
-			value = l.stripQuotes(value, n)
-		}
-
-		// Context keywords are emitted as NAME with the TokenContextKeyword
-		// flag, leaving the final decision to the parser or a callback.
-		var flags int
-		if typeName == "NAME" && len(l.c.contextKeywordSet) > 0 {
-			if _, isCtx := l.c.contextKeywordSet[value]; isCtx {
-				flags = TokenContextKeyword
+	var r *rule
+	n := -1
+	if l.scans != nil {
+		r, n = l.scans.token(l, t)
+	} else {
+		for _, cand := range t.byByte[remaining[0]] {
+			if m := cand.matchLen(remaining); m >= 0 {
+				r, n = cand, m
+				break
 			}
 		}
-
-		tok := Token{Type: tType, Value: value, Line: l.line, Column: l.column, TypeName: typeName, Flags: flags}
-		l.advanceN(n)
-		return tok, true, 0, nil
 	}
-	return Token{}, false, 0, nil
+	if r == nil {
+		return Token{}, false, 0, nil
+	}
+	if n == 0 {
+		// The legacy loop would emit tokens forever here; refuse instead.
+		return Token{}, false, 0, &LexError{l.line, l.column,
+			fmt.Sprintf("Token rule %s matched the empty string", r.name)}
+	}
+
+	value := remaining[:n]
+	tType, typeName, err := l.classify(r, value)
+	if err != nil {
+		return Token{}, false, n, err
+	}
+
+	// In case-insensitive mode, normalize KEYWORD token values to
+	// uppercase. This ensures grammar literals like "SELECT" match
+	// regardless of how the user typed the keyword (select/SELECT/Select).
+	if l.c.caseInsensitive && tType == TokenKeyword {
+		value = strings.ToUpper(value)
+	}
+
+	if r.stringLike {
+		value = l.stripQuotes(value, n)
+	}
+
+	// Context keywords are emitted as NAME with the TokenContextKeyword
+	// flag, leaving the final decision to the parser or a callback.
+	var flags int
+	if typeName == "NAME" && len(l.c.contextKeywordSet) > 0 {
+		if _, isCtx := l.c.contextKeywordSet[value]; isCtx {
+			flags = TokenContextKeyword
+		}
+	}
+
+	tok := Token{Type: tType, Value: value, Line: l.line, Column: l.column, TypeName: typeName, Flags: flags}
+	l.advanceN(n)
+	return tok, true, 0, nil
 }
 
 // stripQuotes implements the legacy rule for tokens whose rule name (or alias)
