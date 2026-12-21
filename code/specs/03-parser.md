@@ -284,6 +284,30 @@ never a partial tree, so consumers can fail closed. (The "Error recovery"
 future extension below is a separate, opt-in feature for the hand-written
 parser and would not change this guarantee.)
 
+## Bounded recursion (Dart engine)
+
+The Dart `GrammarParser` (`code/packages/dart/parser`) follows the same rules
+as the Go engine above, with limits measured against the Dart VM's default
+stack (issue #22210):
+
+- **On by default.** `GrammarParserOptions.maxDepth` defaults to
+  `defaultMaxDepth` = 256 open rules. Callers may set 1 to `maxDepthCeiling`
+  = 1,024; anything else is a `RangeError`, and no value turns the limit off.
+- **Frames as well as rules.** The parser also counts its own stack frames,
+  weighted by element kind, against the fixed `maxFrameDepth` = 2,048 units,
+  which raising `maxDepth` does not raise. The default stack overflowed at
+  9,480 units at the earliest (fresh process, linux_x64), so the limit has 4.6
+  times headroom; `test/grammar_parser_headroom_test.dart` re-checks four
+  times on every run.
+- **Tree height.** A memo replay or left-recursive growth step that would make
+  the tree taller than `maxDepth` is refused, so a successful parse returns a
+  tree at most `maxDepth` nodes tall.
+- **Fatal and sticky.** Every refusal throws `GrammarDepthExceededError` (a
+  `GrammarParseError`, message `input nests deeper than the supported limit
+  (N)`); it is never returned as a no-match, so no alternative, optional,
+  repetition, lookahead or memo entry can backtrack past it, and a second
+  `parse()` on the same parser throws it again.
+
 ## Future Extensions
 
 - **Grammar-driven parser generator**: Define grammar in BNF/PEG, generate the parser

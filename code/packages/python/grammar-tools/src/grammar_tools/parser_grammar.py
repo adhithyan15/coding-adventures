@@ -63,8 +63,16 @@ descent parsers) were invented to solve.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass, field
+
+from grammar_tools.relex import (
+    RelexRule,
+    RelexSectionError,
+    extract_relex_section,
+    validate_relex_rules,
+)
 
 # ---------------------------------------------------------------------------
 # Magic comment regex
@@ -348,10 +356,18 @@ class ParserGrammar:
             both file types.
         rules: Ordered list of grammar rules. The first rule is the
             entry point (start symbol).
+        relex: The F12 relex rules of a ``relex:`` section, in file order
+            (see ``grammar_tools.relex``). ``None`` when the file has no
+            such section, so a grammar without one parses, compares and
+            compiles exactly as before; an empty section gives an empty
+            list. Only a parser that pulls tokens from a resumable lexer
+            (``GrammarParser.with_lexer``) applies the rules: a parser over
+            a token list has nothing to re-read and ignores them.
     """
 
     version: int = 0
     rules: list[GrammarRule] = field(default_factory=list)
+    relex: list[RelexRule] | None = None
 
     def rule_names(self) -> set[str]:
         """Return all defined rule names."""
@@ -395,7 +411,11 @@ def _collect_token_refs(node: GrammarElement, refs: set[str]) -> None:
                 _collect_token_refs(c, refs)
         case Repetition(element=e) | Optional(element=e) | Group(element=e):
             _collect_token_refs(e, refs)
-        case PositiveLookahead(element=e) | NegativeLookahead(element=e) | OneOrMoreRepetition(element=e):
+        case (
+            PositiveLookahead(element=e)
+            | NegativeLookahead(element=e)
+            | OneOrMoreRepetition(element=e)
+        ):
             _collect_token_refs(e, refs)
         case SeparatedRepetition(element=e, separator=sep):
             _collect_token_refs(e, refs)
@@ -419,7 +439,11 @@ def _collect_rule_refs(node: GrammarElement, refs: set[str]) -> None:
                 _collect_rule_refs(c, refs)
         case Repetition(element=e) | Optional(element=e) | Group(element=e):
             _collect_rule_refs(e, refs)
-        case PositiveLookahead(element=e) | NegativeLookahead(element=e) | OneOrMoreRepetition(element=e):
+        case (
+            PositiveLookahead(element=e)
+            | NegativeLookahead(element=e)
+            | OneOrMoreRepetition(element=e)
+        ):
             _collect_rule_refs(e, refs)
         case SeparatedRepetition(element=e, separator=sep):
             _collect_rule_refs(e, refs)
@@ -779,6 +803,10 @@ def parse_parser_grammar(source: str) -> ParserGrammar:
     written for a newer grammar-tools version still parse correctly with
     older tooling.
 
+    A ``relex:`` section (F12, see ``grammar_tools.relex``) is read into
+    ``ParserGrammar.relex`` before the EBNF is parsed; its lines are blanked,
+    so every rule keeps its line number.
+
     Args:
         source: The full text content of a .grammar file.
 
@@ -802,14 +830,22 @@ def parse_parser_grammar(source: str) -> ParserGrammar:
             key = magic.group(1)
             value = magic.group(2).strip()
             if key == "version":
-                try:
+                # A non-integer version is ignored silently.
+                with contextlib.suppress(ValueError):
                     grammar.version = int(value)
-                except ValueError:
-                    pass  # Non-integer version — ignore silently
             # All other keys are intentionally ignored (forward compat)
 
-    # --- Pass 2: tokenize and parse the EBNF rules ---
-    tokens = _tokenize_grammar(source)
+    # --- Pass 2: take out the F12 relex: section ---
+    # It is not EBNF. Its lines are blanked, so the rule parser below still
+    # reports the right line numbers. Without a section the source is
+    # untouched and ``grammar.relex`` stays None.
+    try:
+        rest, grammar.relex = extract_relex_section(source)
+    except RelexSectionError as exc:
+        raise ParserGrammarError(exc.message, exc.line_number) from None
+
+    # --- Pass 3: tokenize and parse the EBNF rules ---
+    tokens = _tokenize_grammar(rest)
     parser = _Parser(tokens)
     grammar.rules = parser.parse()
     return grammar
@@ -834,6 +870,9 @@ def validate_parser_grammar(
       to distinguish them from token names.
     - **Unreachable rules**: A rule that is defined but never referenced
       by any other rule. The first rule (start symbol) is exempt.
+    - **Relex terminals** (F12): every terminal a ``relex:`` rule names must
+      be in token_names (only checked if token_names is provided). The
+      modes need the .tokens file; ``cross_validate`` checks them.
 
     Args:
         grammar: A parsed ParserGrammar to validate.
@@ -883,6 +922,13 @@ def validate_parser_grammar(
         for ref in sorted(referenced_tokens):
             if ref not in token_names and ref not in synthetic_tokens:
                 issues.append(f"Undefined token reference: '{ref}'")
+
+    # --- F12 relex rules: every terminal must be a token ---
+    # Unlike rule references, the synthetic tokens are not exempt: a relex
+    # rule re-reads a token the lexer produced from a pattern, and EOF can
+    # never take part (the section parser refuses it already).
+    if token_names is not None:
+        issues.extend(validate_relex_rules(grammar.relex, token_names))
 
     # --- Unreachable rules ---
     if grammar.rules:

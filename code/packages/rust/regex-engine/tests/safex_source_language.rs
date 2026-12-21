@@ -7,9 +7,14 @@ mod safex_model;
 #[path = "support/safex_source.rs"]
 mod safex_source;
 
+use coding_adventures_sha256::sha256_hex;
 use regex_engine::checked::{CheckedPattern, CompileError, CompileLimits, MatchLimits, MatchMode};
-use safex_model::{input_domain, Mode};
-use safex_source::{load_domain, recognize, Ast, ParseError, Reject, Resource};
+use safex_model::{Mode, input_domain};
+use safex_source::{Ast, ParseError, Reject, Resource, load_domain, recognize};
+#[allow(dead_code)]
+#[path = "support/safex_receipt.rs"]
+mod safex_receipt;
+
 use std::collections::BTreeMap;
 
 const TOKEN_FIXTURE: &str = include_str!("../../../../specs/fixtures/safex-v0/source_tokens.json");
@@ -36,21 +41,51 @@ fn independent_grammar_agrees_on_every_token_sequence() {
     let mut rejection_counts = BTreeMap::<Reject, usize>::new();
     let mut mismatch_count = 0_usize;
     let mut mismatches = Vec::with_capacity(32);
+    let mut fragment = safex_receipt::FragmentBuilder::new(
+        "source-oracle-v1",
+        "safex-v0",
+        sha256_hex(include_bytes!(
+            "../../../../specs/SAFEX00-checked-pattern-language.md"
+        )),
+    );
+    fragment.increment("compile_resource_refusal", 0);
+    fragment.increment("recognizer_resource_refusal", 0);
+    fragment.omission("outcome-digest-is-trusted-harness-observation");
+    fragment.omission("bounded-token-sequences-only");
 
     for case in &domain.cases {
+        let mismatches_before = mismatch_count;
+        let comparisons_before = semantic_comparisons;
         attempts = attempts.checked_add(1).expect("attempt count overflow");
-        unique_sources.insert(case.source.clone());
+        if unique_sources.insert(case.source.clone()) {
+            fragment.increment("unique_sources", 1);
+        }
         let identity = format!("tokens={:?};source={:?}", case.token_indices, case.source);
         let expected = recognize(&case.source);
         let result = CheckedPattern::compile(&case.source, CompileLimits::default());
+        let oracle_status = match &expected {
+            Ok(_) => 1_u8,
+            Err(ParseError::Rejected(Reject::UnsupportedConstruct)) => 2,
+            Err(ParseError::Rejected(Reject::InvalidSyntax)) => 3,
+            Err(ParseError::ResourceLimit(_)) => 4,
+        };
+        let compile_status = match &result {
+            Ok(_) => 1_u8,
+            Err(CompileError::InvalidPattern { .. }) => 2,
+            Err(CompileError::Unsupported { .. }) => 3,
+            Err(CompileError::ResourceLimitExceeded { .. }) => 4,
+            Err(CompileError::CompilerInvariant { .. }) => 5,
+        };
         compiler_comparisons = compiler_comparisons
             .checked_add(1)
             .expect("compiler comparison count overflow");
         match expected {
             Ok(ast) => {
                 accepted += 1;
+                fragment.increment("recognized", 1);
                 match result {
                     Ok(checked) => {
+                        fragment.increment("compile_accepted", 1);
                         for input in &semantic_inputs {
                             let text = input.iter().collect::<String>();
                             for (model_mode, checked_mode) in [
@@ -61,29 +96,37 @@ fn independent_grammar_agrees_on_every_token_sequence() {
                                 semantic_comparisons = semantic_comparisons
                                     .checked_add(1)
                                     .expect("semantic comparison count overflow");
-                                match checked.is_match(&text, checked_mode, MatchLimits::default()) {
-                                Ok(actual) if actual == expected_match => {}
-                                Ok(actual) => record_mismatch(
-                                    &mut mismatch_count,
-                                    &mut mismatches,
-                                    format!("{identity}, input={text:?}, mode={checked_mode:?}: expected {expected_match}, got {actual}"),
-                                ),
-                                Err(error) => record_mismatch(
-                                    &mut mismatch_count,
-                                    &mut mismatches,
-                                    format!("{identity}, input={text:?}, mode={checked_mode:?}: runtime error {error:?}"),
-                                ),
-                            }
+                                match checked.is_match(&text, checked_mode, MatchLimits::default())
+                                {
+                                    Ok(actual) if actual == expected_match => {}
+                                    Ok(actual) => record_mismatch(
+                                        &mut mismatch_count,
+                                        &mut mismatches,
+                                        format!(
+                                            "{identity}, input={text:?}, mode={checked_mode:?}: expected {expected_match}, got {actual}"
+                                        ),
+                                    ),
+                                    Err(error) => record_mismatch(
+                                        &mut mismatch_count,
+                                        &mut mismatches,
+                                        format!(
+                                            "{identity}, input={text:?}, mode={checked_mode:?}: runtime error {error:?}"
+                                        ),
+                                    ),
+                                }
                             }
                         }
                     }
                     Err(CompileError::ResourceLimitExceeded { resource, .. }) => {
                         valid_but_resource_limited += 1;
+                        fragment.increment("compile_resource_refusal", 1);
                         record_mismatch(
-                        &mut mismatch_count,
-                        &mut mismatches,
-                        format!("independently accepted {identity}, but compile exhausted {resource:?}"),
-                    );
+                            &mut mismatch_count,
+                            &mut mismatches,
+                            format!(
+                                "independently accepted {identity}, but compile exhausted {resource:?}"
+                            ),
+                        );
                     }
                     Err(error) => record_mismatch(
                         &mut mismatch_count,
@@ -97,39 +140,48 @@ fn independent_grammar_agrees_on_every_token_sequence() {
             Err(ParseError::Rejected(expected_reject)) => {
                 *rejection_counts.entry(expected_reject).or_default() += 1;
                 match expected_reject {
-                    Reject::UnsupportedConstruct => unsupported += 1,
-                    Reject::InvalidSyntax => invalid += 1,
+                    Reject::UnsupportedConstruct => {
+                        unsupported += 1;
+                        fragment.increment("unsupported", 1);
+                    }
+                    Reject::InvalidSyntax => {
+                        invalid += 1;
+                        fragment.increment("invalid_syntax", 1);
+                    }
                 }
                 match result {
-                Err(CompileError::Unsupported { .. })
-                    if expected_reject == Reject::UnsupportedConstruct =>
-                {
-                }
-                Err(CompileError::InvalidPattern { .. })
-                    if expected_reject == Reject::InvalidSyntax =>
-                {
-                }
-                Err(CompileError::ResourceLimitExceeded { resource, .. }) => {
-                    record_mismatch(
+                    Err(CompileError::Unsupported { .. })
+                        if expected_reject == Reject::UnsupportedConstruct => {}
+                    Err(CompileError::InvalidPattern { .. })
+                        if expected_reject == Reject::InvalidSyntax => {}
+                    Err(CompileError::ResourceLimitExceeded { resource, .. }) => {
+                        record_mismatch(
+                            &mut mismatch_count,
+                            &mut mismatches,
+                            format!(
+                                "independent rejection {expected_reject:?} became resource limit {resource:?}: {identity}"
+                            ),
+                        );
+                    }
+                    Err(actual) => record_mismatch(
                         &mut mismatch_count,
                         &mut mismatches,
-                        format!("independent rejection {expected_reject:?} became resource limit {resource:?}: {identity}"),
-                    );
-                }
-                Err(actual) => record_mismatch(
-                    &mut mismatch_count,
-                    &mut mismatches,
-                    format!("{identity}: expected {expected_reject:?}, production returned {actual:?}"),
-                ),
-                Ok(_) => record_mismatch(
-                    &mut mismatch_count,
-                    &mut mismatches,
-                    format!("independent rejection {expected_reject:?} accepted by production: {identity}"),
-                ),
+                        format!(
+                            "{identity}: expected {expected_reject:?}, production returned {actual:?}"
+                        ),
+                    ),
+                    Ok(_) => record_mismatch(
+                        &mut mismatch_count,
+                        &mut mismatches,
+                        format!(
+                            "independent rejection {expected_reject:?} accepted by production: {identity}"
+                        ),
+                    ),
                 }
             }
             Err(ParseError::ResourceLimit(resource)) => {
                 recognizer_limits += 1;
+                fragment.increment("recognizer_resource_refusal", 1);
                 record_mismatch(
                     &mut mismatch_count,
                     &mut mismatches,
@@ -137,7 +189,61 @@ fn independent_grammar_agrees_on_every_token_sequence() {
                 );
             }
         }
+        let token_indices = case
+            .token_indices
+            .iter()
+            .flat_map(|index| (*index as u64).to_le_bytes())
+            .collect::<Vec<_>>();
+        let mismatch_delta = (mismatch_count - mismatches_before).to_le_bytes();
+        let comparison_delta = (semantic_comparisons - comparisons_before).to_le_bytes();
+        let observed_outcomes = [oracle_status, compile_status];
+        fragment.row(
+            &[&token_indices, case.source.as_bytes()],
+            &[
+                &observed_outcomes[..],
+                &mismatch_delta[..],
+                &comparison_delta[..],
+            ]
+            .concat(),
+        );
+        fragment.increment("sequence_attempts", 1);
+        fragment.increment("compiler_comparisons", 1);
+        if mismatch_count > mismatches_before {
+            fragment.witness(&identity);
+        }
     }
+
+    fragment.increment("semantic_comparisons", semantic_comparisons as u64);
+    fragment.increment("mismatches", mismatch_count as u64);
+    let loop_state = if mismatch_count == 0 {
+        "finished"
+    } else {
+        "stopped(mismatch)"
+    };
+    let report = fragment.report_value(loop_state);
+    assert_eq!(
+        report.get("row_count").and_then(serde_json::Value::as_u64),
+        Some(attempts as u64)
+    );
+    let report_counters = report
+        .get("counters")
+        .and_then(serde_json::Value::as_object)
+        .expect("source report counters must be an object");
+    for (name, expected) in [
+        ("unsupported", unsupported as u64),
+        ("invalid_syntax", invalid as u64),
+        ("sequence_attempts", attempts as u64),
+        ("compiler_comparisons", compiler_comparisons as u64),
+    ] {
+        assert_eq!(
+            report_counters
+                .get(name)
+                .and_then(serde_json::Value::as_u64),
+            Some(expected),
+            "source report counter {name} must match live outcomes"
+        );
+    }
+    safex_receipt::finish_from_env(fragment, loop_state);
 
     assert_eq!(attempts, safex_source::SEQUENCE_ATTEMPT_COUNT);
     assert_eq!(unique_sources.len(), safex_source::UNIQUE_SOURCE_COUNT);
