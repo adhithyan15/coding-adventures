@@ -2,6 +2,15 @@
 
 ## 0.6.0 — Unreleased
 
+### Curated SafeX diagnostic compatibility
+
+- Added a small public-API fixture for the SAFEX13 named-backreference
+  discriminator and the distinction between `\0` and literal U+0000. The
+  fixture asserts normative IDs and UTF-8 byte spans and remains partial; it
+  does not classify the full SAFEX10 source domain or close issue #21175.
+- Named-backreference diagnostics now stop at the public `\k<` discriminator,
+  without scanning the optional name or closing `>` in checked compilation.
+
 ### Bounded SafeX run receipts
 
 - Gate the Linux-only process capture imports and helper type to Linux so Windows Clippy no longer treats unused runner internals as errors; non-Linux bounded runs still refuse with `Unknown`.

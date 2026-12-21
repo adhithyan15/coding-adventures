@@ -74,6 +74,8 @@ TARGET_ARGS = {
         "safex_language_conformance",
         "--test",
         "safex_unicode_qualification",
+        "--test",
+        "safex_diagnostic_compatibility",
         "--",
         "--show-output",
     ],
@@ -135,6 +137,9 @@ API_TESTS = MODEL_TESTS | {
     "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
     "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
 }
+COMPATIBILITY_TESTS = {
+    "curated_diagnostics_follow_the_public_safex13_discriminators",
+}
 API_COST_COUNTS = {"1": 13, "2": 221, "3": 4095}
 API_CONSTRUCTOR_COUNTS = {
     "SFX-ALT-001": 169,
@@ -157,7 +162,8 @@ EXPECTED_CONFIG_SHA256 = {
 }
 EXPECTED_INPUT_IDENTITIES = {
     "code/packages/rust/regex-engine/src/ast.rs": {
-        "git_blob": "8f0b83621ffe1cc259abaca69ca1f2d37515a764",
+        "git_blob": "1f3d7ddb1d7b02e57f6920823d480b1dcf7e5257",
+        "sha256": "a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e",
     },
     "code/packages/rust/regex-engine/src/casefold.rs": {
         "git_blob": "c4e34c7977a53011dd6952a88c116988e45a5a31",
@@ -241,6 +247,7 @@ PROFILE_INPUTS = [
     "code/packages/rust/regex-engine/tests/safex_source_language.rs",
     "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
     "code/packages/rust/regex-engine/tests/safex_unicode_qualification.rs",
+    "code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs",
     "code/specs/SAFEX00-checked-pattern-language.md",
     "code/specs/SAFEX03-rust-checked-compilation.md",
     "code/specs/SAFEX04-rust-boolean-execution.md",
@@ -272,6 +279,7 @@ TARGETS_BY_COMMAND = {
         "safex_source_language": SOURCE_TESTS,
         "safex_language_conformance": API_TESTS,
         "safex_unicode_qualification": {UNICODE_CONTROL, UNICODE_FULL},
+        "safex_diagnostic_compatibility": COMPATIBILITY_TESTS,
     },
     "3": {"safex_unicode_qualification": {UNICODE_FULL}},
 }
@@ -281,6 +289,7 @@ RUNNING_TARGETS = {
     "Running tests/safex_source_language.rs": "safex_source_language",
     "Running tests/safex_language_conformance.rs": "safex_language_conformance",
     "Running tests/safex_unicode_qualification.rs": "safex_unicode_qualification",
+    "Running tests/safex_diagnostic_compatibility.rs": "safex_diagnostic_compatibility",
 }
 TEST_LINE = re.compile(
     r"(?:^|[\s\[(])test ([^\s]+)(?: - should panic)? \.\.\. (ok|ignored|FAILED)(?:,.*)?$"
