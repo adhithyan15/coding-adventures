@@ -114,7 +114,7 @@
       "title": "from_netlist (including the flatten() it calls) preserves behaviour",
       "statement": "`hnl_flat::from_netlist`, including the `flatten()` it calls, preserves the behaviour of the hierarchical HNL it converts.",
       "depends_on": [],
-      "discharge_plan": "Still open. Partial evidence at rung tested (A4, #22227): `hnl-flat-check` re-elaborates the hierarchical HNL without calling `flatten()` and checks each flat netlist cell for cell (instance paths, port bindings, top ports), run by `ingot4-proofs check-flatten` on the thirteen flattened netlists the receipts cite; `hnl-flat-votes` adds an external Yosys equivalence vote (no rung). Both read the same spec as `flatten()`. To discharge: lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3), or a flattening path independent of both.",
+      "discharge_plan": "Still open. Partial evidence at rung tested (A4, #22227): `hnl-flat-check` re-elaborates the hierarchical HNL without calling `flatten()` and checks each flat netlist cell for cell (instance paths, port bindings, top ports), run by `ingot4-proofs check-flatten` on the thirteen flattened netlists the receipts cite (only the two CPU tops have any hierarchy; the two `dbg_cut` netlists are recomputed from the checked tops, not flattened), and held against `flatten()` on 400 seeded random hierarchies; `hnl-flat-votes` adds an external Yosys equivalence vote (no rung). Both read the same spec text as `flatten()`. To discharge: lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3), or a flattening path independent of both.",
       "used_by": "any claim that relates an HNLF file to its HNL source"
     },
     {
