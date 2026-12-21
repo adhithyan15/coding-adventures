@@ -41,16 +41,22 @@ acquisition receipt.
 Keep nil-root and unsupported checks ahead of platform I/O. The private
 per-call test seam may inject only the lifecycle operations needed by this
 sequence: open, stat, lock, and close. It must not use package globals, alter
-process state, or fabricate native descriptors. A nil handle paired with a
-successful injected open is an invalid seam result: refuse before stat or
-lock, with no acquired-handle or cleanup claim. The production `os.Root`
-adapter must normalize its genuine nil result before converting any concrete
-resource to an interface. Tests use file-like fakes only through this seam.
+process state, or fabricate native descriptors. The injected open operation
+must return either a nil handle with an error, or a usable, non-typed-nil
+handle with nil error, matching `os.Root.OpenFile`'s result contract. A
+handle-plus-error pair is invalid seam behavior and is not an acquisition
+receipt case. A nil handle with nil error, including a typed-nil handle hidden
+inside an interface, is also invalid: refuse before stat or lock, with no
+acquired-handle or cleanup claim. The production `os.Root` adapter must
+normalize a genuine nil result before converting any concrete resource to an
+interface. Tests use file-like fakes only through this seam.
 
 Do not change `Lease` copy/close semantics: copies share one `sync.Once`, a
-zero lease closes successfully, and a transferred lease is the only object
-whose later close releases the descriptor. Preserve `Acquire`'s existing
-`BusyError` wrapping and nil-root-before-unsupported precedence.
+zero lease closes successfully, and a transferred lease owns the descriptor
+until its `Close` method is called. That call's nil return acknowledges only
+the method result; it does not prove physical descriptor closure or kernel
+lock release. Preserve `Acquire`'s existing `BusyError` wrapping and
+nil-root-before-unsupported precedence.
 
 Tests cover open refusal and nil resources, nil root and unsupported platform,
 success transfer, stat/type/lock refusals, exact primary and cleanup error
