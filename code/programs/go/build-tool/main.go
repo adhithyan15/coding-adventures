@@ -720,6 +720,10 @@ func selectPackageRoots(
 	// assurance evidence, an in-place edit of its own Rust BUILD front) is
 	// selected separately and without its dependents; see package_metadata.go
 	// and build_front_local.go. README.md is not package-local.
+	// A modification that left a non-regular file behind (git's "type
+	// changed", which the port reports as modified) is ordinary first, so
+	// the BUILD-front pass never clears it (change_kinds.go).
+	statuses = statuses.WithOrdinary(modifiedNonRegular(filtered, statuses, repoRoot))
 	statuses = statuses.WithClearedFronts(clearedBuildFronts(filtered, statuses, packages, repoRoot))
 	changed, local = gitdiff.ClassifyChangedFiles(filtered, packages, repoRoot, statuses)
 	// External native-acceptance specifications need a producer root as well
