@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/conduit",
+  "capabilities": [
+    {
+      "category": "net",
+      "action": "listen",
+      "target": "*",
+      "justification": "Server/ShardedServer/MailboxServer bind the caller-named host and port through web-core/tcp-runtime. (a hostname bind target is resolved by the server's ToSocketAddrs). No outbound connections."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "server-workers",
+      "justification": "ShardedServer reactor shards and MailboxServer worker pools are requested via worker_count and spawned inside web-core/tcp-runtime; Server itself runs on a single reactor thread. Test-only spawns are not declared."
+    }
+  ],
+  "justification": "Web framework facade: route registration and request dispatch are pure; serving requires listening plus worker threads. No filesystem, process, environment, clock, or randomness access."
+}

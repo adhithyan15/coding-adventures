@@ -34,7 +34,7 @@
 //!
 //! | cap | value | adj109 | adj110 |
 //! |-----|-------|--------|--------|
-//! | type words, all kinds | [`MAX_TYPE_WORDS`] = 4,096 | 16 | 58 |
+//! | type words, all kinds | [`MAX_TYPE_WORDS`] = 4,096 | 16 | 62 |
 //! | relations | [`MAX_RELATIONS`] = 1,024 | 4 | 8 |
 //! | `(from, to)` pairs, all relations | [`MAX_RELATION_PAIRS`] = 65,536 | 54 | 381 |
 //! | functional groups | [`MAX_FUNCTIONAL_GROUPS`] = 64 | 3 | 3 |

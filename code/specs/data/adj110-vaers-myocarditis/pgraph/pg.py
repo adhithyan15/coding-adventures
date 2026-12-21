@@ -16,6 +16,16 @@ Specialised text adds value nodes and semantic edges. The format stays the same:
     n2 Fact(troponin_test) ──result_of──▶ n3 Quantity(0.04 ng_per_ml)   cue "was"
     n4 Quantity(0.03 ng_per_ml) ──limit_of──▶ n2                           cue "ref <"
 
+A document made of several fields (a VAERS report's narrative, lab data, history and
+current illness; ADJ110 5.3) adds one level, the ``Section`` (PG-1.1). Its span is the
+field's bytes; the header line before it belongs to no node::
+
+    bytes  "SYMPTOM_TEXT:\\n" "Chest pain." "\\n\\nLAB_DATA:\\n" "Troponin 2.3 ng/mL." "\\n"
+            header           field         header           field                 end
+
+    n0 Document ─▶ n1 Section(symptom_text) ─▶ n2 Sentence ─▶ n3 Fact(chest_pain)
+               └─▶ n4 Section(lab_data)     ─▶ n5 Sentence ─▶ n6 Fact(troponin_test) ...
+
 What this module does and does not do
 -------------------------------------
 * It defines the record types (``Node``, ``Edge``, ``Graph``), the task ``Schema``
@@ -57,8 +67,12 @@ from typing import Any
 # Closed vocabularies shared by every task (adjudication-ir's enums, spec 3.2-3.3)
 # ---------------------------------------------------------------------------------------
 
-#: adjudication-ir NodeKind values a PG may use.
-KINDS = ("Document", "Sentence", "Fact", "Quantity", "TimeRef", "Entity", "Uncertainty", "Discarded")
+#: adjudication-ir NodeKind values a PG may use. ``Section`` (PG-1.1) is one field of a
+#: multi-field document, such as a VAERS report's ``LAB_DATA``: Document -> Section ->
+#: Sentence -> mention. Like a Sentence it is structural: it carries a span (the field's
+#: bytes, never its header line), but it is not a mention, so V2 does not test its
+#: edges for word boundaries and V9 does not count its bytes as accounted for.
+KINDS = ("Document", "Section", "Sentence", "Fact", "Quantity", "TimeRef", "Entity", "Uncertainty", "Discarded")
 #: Mention kinds: nodes the extractor emits over bytes (V2 and V9 read these).
 MENTION_KINDS = frozenset({"Fact", "Quantity", "TimeRef", "Entity", "Uncertainty", "Discarded"})
 #: Kinds whose spans must sit on word boundaries (V2: fragments are errors).
@@ -129,7 +143,7 @@ class Limits:
 SCHEMA_MAX_BYTES = 1 << 20     # a schema file; the Rust reader has the same caps
 SCHEMA_MAX_DEPTH = 8
 # Size caps on a schema (PG-3 security review), the Rust crate's too, far above the real
-# schemas (adj109: 16 type words, 4 relations, 54 pairs, 3 groups; adj110: 58, 8, 381, 3).
+# schemas (adj109: 16 type words, 4 relations, 54 pairs, 3 groups; adj110: 62, 8, 381, 3).
 SCHEMA_MAX_TYPE_WORDS = 4096
 SCHEMA_MAX_RELATIONS = 1024
 SCHEMA_MAX_RELATION_PAIRS = 65536

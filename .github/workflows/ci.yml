@@ -245,6 +245,25 @@ jobs:
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "Diff base: $BASE"
 
+      # The build tool never fetches (issue #21793): its git runs with
+      # GIT_NO_LAZY_FETCH=1 and no allowed transport, because a fetch's
+      # destination and https session are steered by repository config. This
+      # checkout is a blob:none partial clone, so fetch here, under the
+      # workflow's own authority, the blobs the build tool's patch diffs read:
+      # ci.yml (toolchain selection) and BUILD fronts (the platform-marker -G
+      # pass). Missing blobs never cause a missed build: the build tool then
+      # selects every toolchain / treats every changed BUILD as ordinary,
+      # which only costs runner time.
+      - name: Prefetch blobs for the build tool's diffs
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+        run: |
+          paths=(-- .github/workflows/ci.yml ':(glob)**/BUILD*')
+          git diff --no-ext-diff --no-textconv --stat "$DIFF_BASE...HEAD" "${paths[@]}" >/dev/null ||
+            git diff --no-ext-diff --no-textconv --stat "$DIFF_BASE" HEAD "${paths[@]}" >/dev/null ||
+            echo "::warning::could not prefetch diff blobs; the build tool will fall back to a wider build"
+
       # full_build selects the forced, sharded full build (15 shards).
       # It runs periodically on a schedule (every 6 hours) or via workflow_dispatch,
       # or when a pull request carries the `ci-full-build` label.
@@ -550,6 +569,7 @@ jobs:
           NEEDS_ELIXIR: ${{ steps.toolchains.outputs.needs_elixir }}
           NEEDS_RUST: ${{ steps.toolchains.outputs.needs_rust }}
           NEEDS_OCAML: ${{ steps.toolchains.outputs.needs_ocaml }}
+          NEEDS_DOTNET: ${{ steps.toolchains.outputs.needs_dotnet }}
           NEEDS_LANG_WINDOWS: ${{ steps.lang-windows.outputs.required }}
           NEEDS_VENTURE_WINDOWS: ${{ steps.venture-windows.outputs.required }}
           NEEDS_MOSAIC_XAML_WINDOWS: ${{ steps.mosaic-xaml-windows.outputs.required }}
@@ -4504,6 +4524,44 @@ jobs:
           sparse-checkout-cone-mode: false
           filter: blob:none
 
+      - name: Diagnose tracked root Cargo config after checkout (Windows)
+        if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: pwsh
+        run: |
+          $relativePath = '.cargo/config.toml'
+          $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
+          $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
+          $headOutput = @(& git rev-parse --verify "HEAD:$relativePath" 2>$null)
+          $headExitCode = $LASTEXITCODE
+          $headBlob = [string]($headOutput -join "`n").Trim()
+          $headIdentityValid = $headExitCode -eq 0 -and $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          if (-not $headIdentityValid) { $headBlob = 'unavailable' }
+          $indexOutput = @(& git ls-files -t -- $relativePath 2>$null)
+          $indexExitCode = $LASTEXITCODE
+          $indexTag = 'unavailable'
+          if ($indexExitCode -eq 0) {
+            if ($indexOutput.Count -eq 0) {
+              $indexTag = 'missing'
+            } elseif ($indexOutput.Count -eq 1 -and ([string]$indexOutput[0]) -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') {
+              $indexTag = $Matches[1]
+            } else {
+              $indexTag = 'malformed'
+            }
+          }
+          $worktreeBlob = 'missing'
+          $worktreeIdentityValid = $false
+          if ($fileExists) {
+            $worktreeOutput = @(& git hash-object --path=$relativePath -- $relativePath 2>$null)
+            $worktreeExitCode = $LASTEXITCODE
+            $worktreeBlob = [string]($worktreeOutput -join "`n").Trim()
+            $worktreeIdentityValid = $worktreeExitCode -eq 0 -and $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
+          }
+          Write-Host "checkout identity phase=after-checkout directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
+          if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
+            throw 'Tracked root Cargo config identity changed after checkout.'
+          }
+
       # ── Language toolchains (conditional) ───────────────────────
       #
       # Go is always installed — the build tool is written in Go.
@@ -5740,6 +5798,25 @@ jobs:
         with:
           name: build-plan
 
+      - name: Detect Board VM C# package SDK requirement
+        id: board-vm-csharp-sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) goos=linux ;;
+            macOS) goos=darwin ;;
+            Windows) goos=windows ;;
+            *) echo "unsupported runner OS: $RUNNER_OS" >&2; exit 2 ;;
+          esac
+          python3 code/scripts/board_vm_csharp_sdk_selector.py build-plan.json --goos "$goos" >> "$GITHUB_OUTPUT"
+
+      - name: Set up .NET 10 for the Board VM C# package
+        if: steps.board-vm-csharp-sdk.outputs.required == 'true'
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.404"
+
       # The reader observer is a default-off, development-only lean-kernel
       # feature. Windows Rust-only PR builds are intentionally skipped, so run
       # both the ordinary and observed reader suites on Linux when the package
@@ -5910,6 +5987,44 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64 --normalize-windows-path
+
+      - name: Diagnose tracked root Cargo config after setup (Windows)
+        if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: pwsh
+        run: |
+          $relativePath = '.cargo/config.toml'
+          $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
+          $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
+          $headOutput = @(& git rev-parse --verify "HEAD:$relativePath" 2>$null)
+          $headExitCode = $LASTEXITCODE
+          $headBlob = [string]($headOutput -join "`n").Trim()
+          $headIdentityValid = $headExitCode -eq 0 -and $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          if (-not $headIdentityValid) { $headBlob = 'unavailable' }
+          $indexOutput = @(& git ls-files -t -- $relativePath 2>$null)
+          $indexExitCode = $LASTEXITCODE
+          $indexTag = 'unavailable'
+          if ($indexExitCode -eq 0) {
+            if ($indexOutput.Count -eq 0) {
+              $indexTag = 'missing'
+            } elseif ($indexOutput.Count -eq 1 -and ([string]$indexOutput[0]) -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') {
+              $indexTag = $Matches[1]
+            } else {
+              $indexTag = 'malformed'
+            }
+          }
+          $worktreeBlob = 'missing'
+          $worktreeIdentityValid = $false
+          if ($fileExists) {
+            $worktreeOutput = @(& git hash-object --path=$relativePath -- $relativePath 2>$null)
+            $worktreeExitCode = $LASTEXITCODE
+            $worktreeBlob = [string]($worktreeOutput -join "`n").Trim()
+            $worktreeIdentityValid = $worktreeExitCode -eq 0 -and $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
+          }
+          Write-Host "checkout identity phase=after-platform-setup directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
+          if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
+            throw 'Tracked root Cargo config identity changed after platform setup.'
+          }
 
       - name: Build and test affected Swift packages on Windows
         if: runner.os == 'Windows' && needs.detect.outputs.needs_swift == 'true'
@@ -7056,6 +7171,44 @@ jobs:
       # plus this PR's modest additions) while still turning a real hang into
       # a fast, loud CI failure instead of an hours-long silent stall.
       #
+      - name: Diagnose tracked root Cargo config before Go tests (Windows)
+        if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: pwsh
+        run: |
+          $relativePath = '.cargo/config.toml'
+          $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
+          $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
+          $headOutput = @(& git rev-parse --verify "HEAD:$relativePath" 2>$null)
+          $headExitCode = $LASTEXITCODE
+          $headBlob = [string]($headOutput -join "`n").Trim()
+          $headIdentityValid = $headExitCode -eq 0 -and $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          if (-not $headIdentityValid) { $headBlob = 'unavailable' }
+          $indexOutput = @(& git ls-files -t -- $relativePath 2>$null)
+          $indexExitCode = $LASTEXITCODE
+          $indexTag = 'unavailable'
+          if ($indexExitCode -eq 0) {
+            if ($indexOutput.Count -eq 0) {
+              $indexTag = 'missing'
+            } elseif ($indexOutput.Count -eq 1 -and ([string]$indexOutput[0]) -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') {
+              $indexTag = $Matches[1]
+            } else {
+              $indexTag = 'malformed'
+            }
+          }
+          $worktreeBlob = 'missing'
+          $worktreeIdentityValid = $false
+          if ($fileExists) {
+            $worktreeOutput = @(& git hash-object --path=$relativePath -- $relativePath 2>$null)
+            $worktreeExitCode = $LASTEXITCODE
+            $worktreeBlob = [string]($worktreeOutput -join "`n").Trim()
+            $worktreeIdentityValid = $worktreeExitCode -eq 0 -and $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
+          }
+          Write-Host "checkout identity phase=before-general-build directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
+          if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
+            throw 'Tracked root Cargo config identity changed before the general build.'
+          }
+
       # Why the Windows step timeout is set to 360: attempt 3 reached the
       # 300-minute step cap with lang-aot still running and four affected
       # packages left, after about 22 minutes of setup. The job's 360-minute
