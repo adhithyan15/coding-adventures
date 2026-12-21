@@ -539,7 +539,7 @@ reads real modules. One PR each:
   |---|---|
   | Rust | next (Decision 3); `typescript-warrant-ir` pins AST indices |
   | Go | `go/parser` golden test reads `ts5.8` at test time |
-  | Python | reads `.tokens`/`.grammar` at runtime: no compiled copy |
+  | Python | packages embed 71 `compile-grammar` copies (`_grammar*.py`); 30 of them are already stale against their sources on main |
   | Ruby | CI's `ruby-grammar-regen-check` covers its compiled copies; compiler drops transitions (fixed in its lexer PR) |
   | Dart | conformance tests pin source hashes |
   | Lua | compiler drops transitions (fixed in its lexer PR) |
@@ -593,6 +593,35 @@ reads real modules. One PR each:
   - The frame budget charges a lazy rule level `2 × weight + 1` (lazy
     matching has about twice the frames per element), so a lazy parse at
     `HardMaxFrames` fits the same 64 MB stack as a token-slice parse.
+
+  **Python port (T1 and T2, issue #21952).** Same design and limits as Go;
+  F13's overread counter is not part of it. Where Python differs:
+  - API: `GrammarParser.with_lexer(lexer, grammar)` over any object with
+    `snapshot`, `restore`, `next_token(mode=None)` and an `offset` property
+    (the `ResumableLexer` protocol), and `relex_stats()`. Refusals are
+    `GrammarParseError` subclasses (`RelexLimitError`, `RelexBudgetError`,
+    `LexerFailedError`, `LazyParserReusedError`, `LazyPreParseHooksError`,
+    `InputDoesNotLexError`) with the reference texts.
+  - `ParserGrammar.relex` is None without a section. The line cap counts
+    characters, as in TypeScript. `LEX_ERROR` is a string type name only.
+  - The lexer's scan cache is keyed by position and pattern group.
+  - The memo stays the engine's `(rule, position)` dict; the examined marks,
+    buckets and seed marks are side tables. `with_lexer` installs lazy twins
+    of the three matching methods on the instance, so the token-list path
+    runs exactly its old code, and a lazy parse uses the same Python frames
+    per grammar level (no frame budget: deep input reaches the recursion
+    limit within a few levels of a token-list parse).
+  - The Python engine runs a growth attempt after every successful rule,
+    not only left-recursive ones, so a grammar can make more re-read
+    attempts than in Go for the same input. Seeds are marked, noted and
+    checked for staleness as in Go.
+  - Trees hold `Token` objects, not token indexes, so a stale replay shows
+    up as a token of another reading (same text and column, another type),
+    which "the leaves spell the source" and "every node derives" both miss.
+    The Python random tests add a third check: a successful parse's leaves
+    are exactly the tokens the parse kept. (Without the stale-seed check,
+    `yzzzz` on the seed regression grammar parses to such a tree.)
+  - The Python CLI has no Twig command, so there is nothing to refuse.
 - Grammar-only changes do not trigger consumer package builds in CI
   (build-tool maps `code/grammars/**` to no package), so each T3 step runs
   the consumers' tests explicitly and lists them in its PR.
