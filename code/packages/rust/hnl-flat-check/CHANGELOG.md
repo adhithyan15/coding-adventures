@@ -1,5 +1,21 @@
 # Changelog: `hnl-flat-check`
 
+## 0.1.0, round 3 (polish)
+
+- `check` ends with `FlatNetlist::validate`, so an `Ok` is a valid flattening (clock used as data,
+  widths, reset independence): new step 8, with a hand-built flat file that matches a clock-as-data
+  source and is refused as `Invalid`.
+- `declare` refuses width 0 (`SourceDefect::ZeroWidth`). `MAX_ELAB_WORK` bounds connection bits
+  checked, declarations read and bytes of generated names and paths (`TooBig("elaboration steps")`).
+  Instance names are held to the HNLF name grammar and length (`BadName`, `what: "instance"`).
+  Nodes no longer clone their path: it is read off the parent chain.
+- Tests: zero width, the work bound, instance names, the instance bound by a flat fan of empty
+  modules. The wall-clock assertion is gone from the hostile-chain test.
+- `tests/random.rs`: digit-suffixed names (`a_1`, `a_b_1`, `a_1_1`) join the pool; the guards sit at
+  about half of what the 400 seeds reach (instance depth 4, 672 renamed leaves). The header, the
+  README and VER18 say "five module levels (instance depth four)".
+- Stale comments fixed.
+
 ## 0.1.0, round 2 (review fixes for A4)
 
 - Port lists are compared as `(name, width)` lists, never as formatted text; lengths are compared

@@ -9,7 +9,7 @@ mod common;
 
 use common::*;
 use gate_netlist_format::Netlist;
-use hnl_flat::{write, Cell, CellKind, FlatNetlist, InputPort, OutputPort};
+use hnl_flat::{write, Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, OutputPort, Symbol};
 use hnl_flat_check::{check, check_bytes, elab_limits, Refusal, SourceDefect};
 
 fn one(m: gate_netlist_format::Module) -> Netlist {
@@ -206,10 +206,13 @@ fn an_exponential_hierarchy_stops_at_the_instance_bound() {
         mods.push(module(&format!("m{i}"), &[("a", IN, 1)], &[], insts));
     }
     let nl = netlist("m0", mods);
-    let started = std::time::Instant::now();
-    assert_eq!(defect(&nl), SourceDefect::TooBig("instances"));
-    assert!(started.elapsed().as_secs() < 10);
-    assert!(defect(&nl).to_string().contains("too many instances"));
+    // Termination is the assertion: without the bound this would not return.
+    // (Whichever bound trips first: the instance count or the work, which counts path bytes.)
+    assert!(matches!(
+        defect(&nl),
+        SourceDefect::TooBig("instances" | "elaboration steps")
+    ));
+    assert!(defect(&nl).to_string().contains("too many"));
 }
 
 #[test]
@@ -276,4 +279,177 @@ fn a_connection_to_an_undeclared_net_of_a_module_instance_is_refused() {
     );
     let nl = netlist("t", vec![top, child]);
     assert!(matches!(defect(&nl), SourceDefect::BadConnection { .. }));
+}
+
+#[test]
+fn zero_width_declarations_are_source_defects() {
+    // `Port::new` and `Net::new` assert on width 0, so build the records directly.
+    let mut m = module("t", &[("a", IN, 1)], &[], vec![]);
+    m.ports.push(gate_netlist_format::Port {
+        name: "z".into(),
+        direction: OUT,
+        width: 0,
+    });
+    let nl = one(m);
+    let d = defect(&nl);
+    assert!(matches!(d, SourceDefect::ZeroWidth { .. }));
+    assert!(d.to_string().contains("width 0"));
+    // A zero-width net below the top costs a name per instance; it is refused all the same.
+    let mut child = module("c", &[("p", IN, 1)], &[], vec![]);
+    child.nets.push(gate_netlist_format::Net {
+        name: "n".into(),
+        width: 0,
+    });
+    let top = module(
+        "t",
+        &[("a", IN, 1)],
+        &[],
+        vec![sub("u", "c", &[("p", "a", &[0])])],
+    );
+    assert!(matches!(
+        defect(&netlist("t", vec![top, child])),
+        SourceDefect::ZeroWidth { .. }
+    ));
+}
+
+#[test]
+fn elaboration_work_is_bounded_not_only_instance_count() {
+    // One module with a very wide port, instantiated a few thousand times, each connecting every
+    // bit: well under the instance bound, far over the work bound.
+    let w = 4_000u32;
+    let child = module("c", &[("p", IN, w)], &[], vec![]);
+    let bits: Vec<u32> = (0..w).collect();
+    let insts = (0..2_100)
+        .map(|i| {
+            let mut i = gate_netlist_format::Instance::new(format!("u{i}"), "c");
+            i = i.connect(
+                "p",
+                gate_netlist_format::NetSlice {
+                    net: "a".into(),
+                    bits: bits.clone(),
+                },
+            );
+            i
+        })
+        .collect();
+    let top = module("t", &[("a", IN, w)], &[], insts);
+    let d = defect(&netlist("t", vec![top, child]));
+    assert_eq!(d, SourceDefect::TooBig("elaboration steps"));
+}
+
+#[test]
+fn instance_names_outside_the_grammar_or_too_long_are_refused() {
+    for bad in [
+        "bad name",
+        "1x",
+        "",
+        &"n".repeat(elab_limits::MAX_NAME_LEN + 1),
+    ] {
+        let nl = one(module(
+            "t",
+            &[("a", IN, 1), ("o", OUT, 1)],
+            &[],
+            vec![inst(bad, "NOT", &[("A", "a", 0), ("Y", "o", 0)])],
+        ));
+        assert!(
+            matches!(
+                defect(&nl),
+                SourceDefect::BadName {
+                    what: "instance",
+                    ..
+                }
+            ),
+            "{bad:?}"
+        );
+    }
+    // A module instance is checked too, and so is one deep in the hierarchy.
+    let child = module(
+        "c",
+        &[("p", IN, 1)],
+        &[],
+        vec![inst("a b", "NOT", &[("A", "p", 0)])],
+    );
+    let top = module(
+        "t",
+        &[("a", IN, 1)],
+        &[],
+        vec![sub("u", "c", &[("p", "a", &[0])])],
+    );
+    assert!(matches!(
+        defect(&netlist("t", vec![top, child])),
+        SourceDefect::BadName {
+            what: "instance",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_flat_file_that_matches_the_source_but_is_not_valid_hnlf_is_refused() {
+    // The source reads its clock as data (`o = NOT clk`).  The converter refuses it, but a flat
+    // file built by hand matches it exactly; only `validate` (HNLF 5.1 step 8) says no.
+    let nl = one(module(
+        "t",
+        &[("clk", IN, 1), ("d", IN, 1), ("o", OUT, 1)],
+        &[("q", 1)],
+        vec![
+            inst(
+                "f",
+                "DFF",
+                &[("D", "d", 0), ("CLK", "clk", 0), ("Q", "q", 0)],
+            ),
+            inst("n", "NOT", &[("A", "clk", 0), ("Y", "o", 0)]),
+        ],
+    ));
+    assert!(hnl_flat::from_netlist(&nl).is_err());
+    let flat = FlatNetlist {
+        top: "t".into(),
+        inputs: vec![
+            InputPort {
+                name: "clk".into(),
+                width: 1,
+            },
+            InputPort {
+                name: "d".into(),
+                width: 1,
+            },
+        ],
+        outputs: vec![OutputPort {
+            name: "o".into(),
+            bits: vec![5],
+        }],
+        flops: vec![Flop {
+            kind: FlopKind::Dff,
+            d: 3,
+            clk: 2,
+            r: None,
+            s: None,
+        }],
+        cells: vec![Cell {
+            kind: CellKind::Not,
+            ins: vec![2],
+        }],
+        symbols: vec![Symbol {
+            id: 4,
+            name: "q".into(),
+            bit: 0,
+        }],
+    };
+    let r = check(&nl, &flat).unwrap_err();
+    assert!(matches!(r, Refusal::Invalid(_)), "{r:?}");
+    assert!(r.to_string().contains("ClockUsedAsData"), "{r}");
+}
+
+#[test]
+fn a_flat_fan_of_empty_module_instances_stops_at_the_instance_bound() {
+    // No bits, no names to speak of: only the count can stop this.
+    let empty = module("e", &[], &[], vec![]);
+    let insts = (0..=elab_limits::MAX_INSTANCES)
+        .map(|i| sub(&format!("u{i}"), "e", &[]))
+        .collect();
+    let top = module("t", &[("a", IN, 1)], &[], insts);
+    assert_eq!(
+        defect(&netlist("t", vec![top, empty])),
+        SourceDefect::TooBig("instances")
+    );
 }

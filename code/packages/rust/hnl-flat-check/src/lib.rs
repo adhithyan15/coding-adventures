@@ -37,7 +37,9 @@
 //!   say what a primitive type name is.  That those two map names correctly falls under
 //!   `gate.primitives.correct`, not under this check.
 //! * It is **not a validity oracle for the source**: the clock and reset rules of HNLF 5.1 step 8
-//!   are not checked here (the converter refuses such a source, so no flat file exists to check).
+//!   are not checked on the source.  They are enforced on the flat side: `check` ends with
+//!   `FlatNetlist::validate`, so an `Ok` is a valid flattening (a source that breaks the rules is
+//!   refused through the flat file it would have to match).
 //! * It is **not** a proof.  Its strength is that of a differential test against a second
 //!   reading of the same document: it catches a wrong implementation, not a wrong document, and
 //!   a slip both readings share.  In the evidence ladder of VER31 (tested < bounded < exhaustive
@@ -70,7 +72,7 @@ pub use elab::{elaborate, Class, Elab, Leaf, SourceDefect, TopPort, Wire};
 /// The size bounds of the elaboration (the specification's own), for callers and tests.
 pub mod elab_limits {
     pub use crate::elab::{
-        MAX_DEPTH, MAX_INSTANCES, MAX_LEAVES, MAX_NAME_LEN, MAX_PROBES, MAX_WIRES,
+        MAX_DEPTH, MAX_ELAB_WORK, MAX_INSTANCES, MAX_LEAVES, MAX_NAME_LEN, MAX_PROBES, MAX_WIRES,
     };
 }
 pub use expected::{number, Driver, Numbering};

@@ -69,9 +69,10 @@
 //! says so and does not guess.
 //!
 //! **Not refused here:** the clock and reset rules of HNLF 5.1 step 8 (one clock, a top input,
-//! never data; `R`/`S` state independent).  This is not a validity oracle for the source; a
-//! source that breaks those rules has no flat file from the converter, so there is nothing to
-//! compare.
+//! never data; `R`/`S` state independent).  This module is not a validity oracle for the source.
+//! They are enforced on the flat side instead: [`crate::check`] ends with `FlatNetlist::validate`,
+//! and the flat file must equal the source's flattening, so a source that breaks the rules can
+//! only be accepted together with a flat file that `validate` refuses, which is a refusal.
 
 use std::collections::{HashMap, HashSet};
 
@@ -91,6 +92,10 @@ pub const MAX_INSTANCES: usize = 200_000;
 pub const MAX_PROBES: u64 = 2_000_000;
 /// The longest name the flat file may carry (HNLF default limit).
 pub const MAX_NAME_LEN: usize = 256;
+/// The most elementary steps of the elaboration: connection bits checked, declarations read, and
+/// bytes of generated names and paths built.  Instances alone do not bound the work (one instance
+/// can connect thousands of bits, and every path is as long as its depth).
+pub const MAX_ELAB_WORK: u64 = 8_000_000;
 
 /// Why the hierarchical source has no well-defined flattening.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,8 +113,8 @@ pub enum SourceDefect {
     Recursive(String),
     /// The hierarchy is deeper than [`MAX_DEPTH`].
     TooDeep(String),
-    /// More than [`MAX_LEAVES`] primitives, [`MAX_INSTANCES`] instances, [`MAX_WIRES`] net bits or
-    /// [`MAX_PROBES`] name-clash probes.
+    /// More than [`MAX_LEAVES`] primitives, [`MAX_INSTANCES`] instances, [`MAX_WIRES`] net bits,
+    /// [`MAX_PROBES`] name-clash probes or [`MAX_ELAB_WORK`] elementary steps.
     TooBig(&'static str),
     /// A connection names a net that is not declared, or a bit outside it.
     BadConnection {
@@ -180,7 +185,16 @@ pub enum SourceDefect {
         /// The name.
         name: String,
     },
-    /// A name that the flat file would carry is outside the HNLF name grammar.
+    /// A port or net declared with width 0 (HNLF has no such port, and a width-0 net would only
+    /// cost a name).
+    ZeroWidth {
+        /// The module.
+        module: String,
+        /// The name.
+        name: String,
+    },
+    /// A name that the flat file would carry, or an instance name, is outside the HNLF name
+    /// grammar.
     BadName {
         /// Which name: `top`, `port` or `symbol`.
         what: &'static str,
@@ -243,6 +257,9 @@ impl std::fmt::Display for SourceDefect {
             }
             SourceDefect::DuplicateDeclaration { module, name } => {
                 write!(f, "module `{module}` declares `{name}` more than once")
+            }
+            SourceDefect::ZeroWidth { module, name } => {
+                write!(f, "`{name}` of module `{module}` is declared with width 0")
             }
             SourceDefect::BadName { what, name } => write!(
                 f,
@@ -371,12 +388,14 @@ fn classify(cell_type: &str) -> Kind {
     }
 }
 
-/// One module instance, found by the walk: a node of the instance tree.
+/// One module instance, found by the walk: a node of the instance tree.  Nodes do not carry their
+/// path (that would cost nodes x depth x name length); a path is read off the parent chain when
+/// it is needed.
 struct Node<'a> {
     /// The key of the module in the netlist (what the instance's type names).
     key: &'a str,
-    /// The instance names above and including this one, outermost first (empty at the top).
-    path: Vec<String>,
+    /// The instance's own name (empty at the top).
+    local: &'a str,
     /// The node above and the instance in it that made this node (`None` at the top).
     up: Option<(usize, &'a Instance)>,
 }
@@ -401,24 +420,50 @@ struct Tree<'a> {
     decls: HashMap<&'a str, Decls<'a>>,
     stack: Vec<&'a str>,
     count: usize,
+    work: u64,
 }
 
-/// The names of the path joined, ready to prefix a local name (`""` at the top).
-fn prefix_of(path: &[String]) -> String {
-    if path.is_empty() {
-        String::new()
-    } else {
-        format!("{}_", path.join("_"))
+/// Charge `n` elementary steps.
+fn charge(work: &mut u64, n: u64) -> Result<(), SourceDefect> {
+    *work = work.saturating_add(n);
+    if *work > MAX_ELAB_WORK {
+        return Err(SourceDefect::TooBig("elaboration steps"));
     }
+    Ok(())
 }
 
 impl<'a> Tree<'a> {
+    /// The instance names from the top down to `node`, outermost first (empty at the top).
+    fn path(&self, mut node: usize) -> Vec<&'a str> {
+        let mut out = Vec::new();
+        while let Some((parent, _)) = self.nodes[node].up {
+            out.push(self.nodes[node].local);
+            node = parent;
+        }
+        out.reverse();
+        out
+    }
+
+    /// The path joined, ready to prefix a local name (`""` at the top).
+    fn prefix(&self, node: usize) -> String {
+        let p = self.path(node);
+        if p.is_empty() {
+            String::new()
+        } else {
+            format!("{}_", p.join("_"))
+        }
+    }
+
     /// Record what `module` declares, once per module, refusing `inout` ports and repeats.
     fn declare(&mut self, key: &'a str, module: &'a Module, top: bool) -> Result<(), SourceDefect> {
         if self.decls.contains_key(key) {
             return Ok(());
         }
         let mut d: Decls<'a> = HashMap::new();
+        charge(
+            &mut self.work,
+            (module.ports.len() + module.nets.len()) as u64,
+        )?;
         for p in &module.ports {
             if p.direction == Direction::Inout {
                 return Err(SourceDefect::Unsupported(if top {
@@ -439,6 +484,12 @@ impl<'a> Tree<'a> {
                     .map(|n| (n.name.as_str(), n.width, false)),
             );
         for (name, width, is_port) in all {
+            if width == 0 {
+                return Err(SourceDefect::ZeroWidth {
+                    module: module.name.clone(),
+                    name: name.to_string(),
+                });
+            }
             if d.insert(name, (width, is_port)).is_some() {
                 return Err(SourceDefect::DuplicateDeclaration {
                     module: module.name.clone(),
@@ -465,11 +516,15 @@ impl<'a> Tree<'a> {
     /// Pass 1: list the module instances and the primitives below node `node`.
     fn grow(&mut self, node: usize, depth: usize) -> Result<(), SourceDefect> {
         let module = &self.nl.modules[self.nodes[node].key];
-        let prefix = prefix_of(&self.nodes[node].path);
+        let prefix = self.prefix(node);
+        charge(&mut self.work, prefix.len() as u64)?;
         for inst in &module.instances {
             self.count += 1;
             if self.count > MAX_INSTANCES {
                 return Err(SourceDefect::TooBig("instances"));
+            }
+            if !name_ok(&inst.name) {
+                return Err(bad_name("instance", &inst.name));
             }
             match classify(&inst.cell_type) {
                 Kind::Leaf(class) => {
@@ -514,6 +569,7 @@ impl<'a> Tree<'a> {
                                 found: slice.bits.len() as u32,
                             });
                         }
+                        charge(&mut self.work, slice.bits.len() as u64)?;
                         for &b in &slice.bits {
                             self.check_bit(node, &slice.net, b).map_err(|why| {
                                 SourceDefect::BadConnection {
@@ -524,11 +580,9 @@ impl<'a> Tree<'a> {
                             })?;
                         }
                     }
-                    let mut path = self.nodes[node].path.clone();
-                    path.push(inst.name.clone());
                     self.nodes.push(Node {
                         key: key.as_str(),
-                        path,
+                        local: inst.name.as_str(),
                         up: Some((node, inst)),
                     });
                     let child_ix = self.nodes.len() - 1;
@@ -568,7 +622,9 @@ fn claim(
     taken: &mut HashSet<String>,
     wanted: String,
     probes: &mut u64,
+    work: &mut u64,
 ) -> Result<String, SourceDefect> {
+    charge(work, wanted.len() as u64 + 1)?;
     if taken.insert(wanted.clone()) {
         return Ok(wanted);
     }
@@ -659,27 +715,29 @@ pub fn elaborate(nl: &Netlist) -> Result<Elab, SourceDefect> {
         nl,
         nodes: vec![Node {
             key: top_key.as_str(),
-            path: Vec::new(),
+            local: "",
             up: None,
         }],
         leaves: Vec::new(),
         decls: HashMap::new(),
         stack: vec![top_key.as_str()],
         count: 0,
+        work: 0,
     };
     tree.declare(top_key.as_str(), top, true)?;
     tree.grow(0, 0)?;
 
     // ---- pass 2: names, from the paths ---------------------------------------------------------
     let mut probes = 0u64;
+    let mut work = tree.work;
     let mut inst_taken: HashSet<String> = top.instances.iter().map(|i| i.name.clone()).collect();
     let mut leaf_names = Vec::with_capacity(tree.leaves.len());
     for l in &tree.leaves {
         let name = if l.node == 0 {
             l.inst.name.clone()
         } else {
-            let wanted = format!("{}{}", prefix_of(&tree.nodes[l.node].path), l.inst.name);
-            claim(&mut inst_taken, wanted, &mut probes)?
+            let wanted = format!("{}{}", tree.prefix(l.node), l.inst.name);
+            claim(&mut inst_taken, wanted, &mut probes, &mut work)?
         };
         leaf_names.push(name);
     }
@@ -701,7 +759,7 @@ pub fn elaborate(nl: &Netlist) -> Result<Elab, SourceDefect> {
     for (ix, node) in tree.nodes.iter().enumerate().skip(1) {
         let module = &nl.modules[node.key];
         let (_, inst) = node.up.expect("every node but the top has a parent");
-        let prefix = prefix_of(&node.path);
+        let prefix = tree.prefix(ix);
         let ports = module
             .ports
             .iter()
@@ -713,7 +771,12 @@ pub fn elaborate(nl: &Netlist) -> Result<Elab, SourceDefect> {
             if bits > MAX_WIRES {
                 return Err(SourceDefect::TooBig("net bits"));
             }
-            let flat = claim(&mut net_taken, format!("{prefix}{name}"), &mut probes)?;
+            let flat = claim(
+                &mut net_taken,
+                format!("{prefix}{name}"),
+                &mut probes,
+                &mut work,
+            )?;
             net_names.insert((ix, name), flat);
         }
     }
@@ -761,6 +824,7 @@ pub fn elaborate(nl: &Netlist) -> Result<Elab, SourceDefect> {
                     found: slice.bits.len() as u32,
                 });
             }
+            charge(&mut work, 1)?;
             tree.check_bit(l.node, &slice.net, slice.bits[0])
                 .map_err(|why| SourceDefect::BadConnection {
                     instance: name.clone(),
@@ -786,9 +850,11 @@ pub fn elaborate(nl: &Netlist) -> Result<Elab, SourceDefect> {
                 return Err(bad_name("symbol", &arena.wires[q].0));
             }
         }
+        let path = tree.path(l.node);
+        charge(&mut work, path.iter().map(|p| p.len() as u64 + 1).sum())?;
         leaves.push(Leaf {
             name,
-            path: tree.nodes[l.node].path.clone(),
+            path: path.iter().map(|p| p.to_string()).collect(),
             local: l.inst.name.clone(),
             class: l.class,
             pins,

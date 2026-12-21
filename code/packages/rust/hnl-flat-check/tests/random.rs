@@ -3,7 +3,7 @@
 //!
 //! The hand-written fixtures show the features one at a time.  This test shows that the
 //! *second reading* of the specification agrees with the flattener on designs nobody chose:
-//! hierarchies of depth up to five, modules instantiated several times (also from different
+//! hierarchies of up to five module levels (instance depth four), modules instantiated several times (also from different
 //! parents), names drawn from a small pool so that `a_b` + `c` meets `a` + `b_c` and the
 //! `_1`, `_2` suffixes are needed, buses wired in reversed bit order, child outputs left
 //! unconnected (HNL requires every input of an instance to be connected), outputs passed straight through from a child's port to the parent's port,
@@ -47,8 +47,11 @@ impl Rng {
     }
 }
 
-/// Names that join into each other: `a`+`b_c` and `a_b`+`c` are both `a_b_c`.
-const POOL: [&str; 8] = ["a", "b", "c", "u", "a_b", "b_c", "a_b_c", "g"];
+/// Names that join into each other: `a`+`b_c` and `a_b`+`c` are both `a_b_c`; the digit-suffixed
+/// ones (`a_1`, `a_b_1`, `a_1_1`) collide with the `_1`, `_2` suffixes the allocator hands out.
+const POOL: [&str; 11] = [
+    "a", "b", "c", "u", "a_b", "b_c", "a_b_c", "g", "a_1", "a_b_1", "a_1_1",
+];
 
 /// What the generator did, summed over all designs, to show the test is not vacuous.
 #[derive(Default, Debug)]
@@ -360,15 +363,18 @@ fn our_elaboration_agrees_with_flatten_on_random_hierarchies() {
     }
     // The generator really did what the header says.
     assert_eq!(checked, 400);
-    assert!(deepest >= 2, "depth reached: {deepest}");
-    assert!(renamed > 50, "leaves that needed a clash suffix: {renamed}");
+    assert!(deepest >= 4, "depth reached: {deepest}");
     assert!(
-        suffixed_nets > 20,
+        renamed >= 330,
+        "leaves that needed a clash suffix: {renamed}"
+    );
+    assert!(
+        suffixed_nets >= 8_500,
         "nets that needed a clash suffix: {suffixed_nets}"
     );
-    assert!(leaves > 5_000, "primitives compared: {leaves}");
-    assert!(seen.pass_throughs > 100, "{seen:?}");
-    assert!(seen.unconnected_ports > 100, "{seen:?}");
-    assert!(seen.reversed_buses > 50, "{seen:?}");
-    assert!(seen.modules_below_top > 400, "{seen:?}");
+    assert!(leaves >= 34_000, "primitives compared: {leaves}");
+    assert!(seen.pass_throughs >= 750, "{seen:?}");
+    assert!(seen.unconnected_ports >= 1_050, "{seen:?}");
+    assert!(seen.reversed_buses >= 800, "{seen:?}");
+    assert!(seen.modules_below_top >= 590, "{seen:?}");
 }

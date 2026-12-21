@@ -11,6 +11,7 @@
 //!   5  cells, one by one             kind, then every input pin through the port bindings
 //!   6  output bits                   each reads the id of the wire the source drives it from
 //!   7  symbols                       one per flip-flop: the flat net name carries the path
+//!   8  validity                      the flat value passes `FlatNetlist::validate` (HNLF rules)
 //! ```
 //!
 //! The order matters for the quality of the reason, not for the verdict: a dropped cell shifts
@@ -42,9 +43,11 @@ pub enum Refusal {
     Source(SourceDefect),
     /// The flat file is not a valid HNLF file (only [`check_bytes`]).
     Unreadable(String),
-    /// The flat value has a primitive of the wrong shape (a cell with the wrong number of inputs,
-    /// a flip-flop with a pin its kind does not have or without one it needs), so no comparison
-    /// is attempted.
+    /// The flat value is not a valid HNLF value.  Either a primitive has the wrong shape (a cell
+    /// with the wrong number of inputs, a flip-flop with a pin its kind does not have), found
+    /// before any comparison, or the file matches the source but breaks an HNLF rule (a clock
+    /// read as data, a reset that is not state independent), found by `FlatNetlist::validate`
+    /// after every comparison passed.
     Invalid(String),
     /// The design names differ.
     TopName {
@@ -313,7 +316,7 @@ fn port_list(ports: &[(String, u32)]) -> String {
 ///
 /// `Ok` means: the flat file is exactly what the source's flattening must be, by an elaboration
 /// that shares no code with the flattener or the converter (it shares their specification, see the
-/// module documentation of `elab`.  `Err` says which part differs, and how.
+/// module documentation of `elab`).  `Err` says which part differs, and how.
 ///
 /// ```
 /// use gate_netlist_format::{Direction, Instance, Module, NetSlice, Netlist, Port};
@@ -422,7 +425,7 @@ pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Checked, Refusal> {
                 found: f.kind.name(),
             });
         }
-        // `validate` has run and the kind is the source's, so exactly the pins of the kind are set;
+        // `check_shape` has run and the kind is the source's, so exactly the pins of the kind are set;
         // a missing one would read as an id that exists nowhere.
         let found: Vec<u32> = input_pins(leaf.class)
             .iter()
@@ -485,6 +488,13 @@ pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Checked, Refusal> {
 
     // ---- 7: symbols --------------------------------------------------------
     check_symbols(&elab, &num, flat)?;
+
+    // ---- 8: the flat value is a valid HNLF value ---------------------------------------
+    // Everything above says the flat file is what the source flattens to.  This says it is also a
+    // legal HNLF file (widths, the clock rules of section 5.1 step 8, reset independence), so
+    // that an `Ok` is a valid flattening and not merely a faithful copy of an invalid design.
+    flat.validate()
+        .map_err(|e| Refusal::Invalid(e.to_string()))?;
 
     Ok(Checked {
         leaves: elab.leaves.len(),

@@ -29,7 +29,7 @@ bindings down into each child, with a counter-based name allocator. This crate b
 tree first, derives every name from the path (clashes take the smallest free `_1`, `_2`, ... against
 the *set* of names taken, with no scope and no counter), and resolves each pin's wire by climbing
 from the primitive up through the ports its parents connected, on demand. `tests/random.rs` holds the
-two against each other on 400 seeded random hierarchies (up to five levels, modules instantiated
+two against each other on 400 seeded random hierarchies (up to five module levels, instance depth four, modules instantiated
 several times, name clashes that need suffixes, buses wired in reversed order, unconnected outputs,
 pass-throughs): every flat instance name and every pin's net name must agree, and `check` must accept
 the converter's file.
@@ -42,10 +42,12 @@ the converter's file.
 * `CellKind::from_name` and `FlopKind::from_name`, which say which type names are primitives. That
   they map names correctly falls under `gate.primitives.correct`, not under this check.
 
-**Not a validity oracle for the source.** The clock and reset rules of HNLF 5.1 step 8 (one clock, a
-top input, never data; `R` and `S` state independent) are not checked on the source: the converter
-refuses such a source, so there is no flat file to compare. The flat side is held to its shape (a
-cell has the arity of its kind, a flip-flop the pins of its kind), not to every HNLF rule.
+**Not a validity oracle for the source, but `Ok` is a valid flattening.** The clock and reset rules of
+HNLF 5.1 step 8 (one clock, a top input, never data; `R` and `S` state independent) are not checked on
+the source. They are enforced on the flat side: before any comparison the primitives must have the shape
+of their kind, and after every comparison `check` calls `FlatNetlist::validate`, so a flat file that
+matches the source but is not a legal HNLF file (a clock read as data, say) is refused as `Invalid`.
+Zero-width ports and nets are refused in the source (`ZeroWidth`).
 
 **How much hierarchy a run exercised** is reported: `Checked::nested` counts the primitives that sit
 below a module instance and `Checked::depth` the deepest path. Eleven of the thirteen netlists the
@@ -62,7 +64,7 @@ Ingot-4 proofs cite have none (they are written flat); only the two CPU tops nes
 | every pin reads the wire the source binds it to, through every module port on the way | `CrossedNet`, `SwappedPins` |
 | every output bit | `OutputBit` |
 | instance-path naming: one symbol per flip-flop, carrying the flat net name (`u_fa0_axb`, clash suffixes) | `SymbolCount`, `Symbol` |
-| the source has a flattening at all (unknown type, recursion, more than 200 000 instances, a repeated declaration, a name outside the HNLF grammar, two drivers, a loop, ...) | `Source(SourceDefect)` |
+| the source has a flattening at all (unknown type, recursion, more than 200 000 instances or 8 000 000 elaboration steps, a repeated or zero-width declaration, a name outside the HNLF grammar (instance names included), two drivers, a loop, ...) | `Source(SourceDefect)` |
 | the flat value's primitives have the shape of their kind (arity, `R`/`S` pins) | `Invalid` |
 
 Ports are compared as lists of `(name, width)`, never as text; a source port named `x[1] y` is a
