@@ -22,6 +22,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"runtime"
@@ -57,6 +58,8 @@ func sleepMS(n int) { time.Sleep(time.Duration(n) * time.Millisecond) }
 //	report                        print ino=<inode of /proc/self/exe>
 //	selfexec                      exec this very file (a self re-exec)
 //	chain <path>                  exec <path>
+//	chain-completion <path> <fifo> <round>  exec <path>, retaining a completion FIFO
+//	await-completion <fd> <round> report identity, then wait for the harness token
 //	race <a> <b>                  exec a path whose last byte another thread flips between a's and b's
 //	hold [ms]                     stay alive (default 1000 ms): a tmpfs binary that outlives the poller.
 //	                              (Not `cp /bin/sleep`: on Ubuntu 26.04 /bin/sleep is a multi-call
@@ -98,6 +101,52 @@ func ehProbe(args []string, out *os.File) int {
 		err := syscall.Exec(args[1], []string{args[1], "1"}, env)
 		say("chain=%v", err)
 		return 1
+	case "chain-completion":
+		if len(args) != 4 {
+			return 2
+		}
+		if err := syscall.Mkfifo(args[2], 0o600); err != nil {
+			say("completion-error=%v", err)
+			return 1
+		}
+		// This descriptor belongs to this invocation. O_RDWR keeps its reader
+		// present across exec, even before b enters Go code. Deliberately omit
+		// O_CLOEXEC: b must wait on this very FIFO, not reopen a replacement.
+		fd, err := syscall.Open(args[2], syscall.O_RDWR, 0)
+		if err != nil {
+			say("completion-error=%v", err)
+			return 1
+		}
+		err = syscall.Exec(args[1], []string{args[1], execHeadProbeCommand, "await-completion", strconv.Itoa(fd), args[3]}, env)
+		syscall.Close(fd)
+		say("completion-error=%v", err)
+		return 1
+	case "await-completion":
+		if len(args) != 3 {
+			return 2
+		}
+		fd, err := strconv.Atoi(args[1])
+		if err != nil || fd < 3 {
+			return 2
+		}
+		gate := os.NewFile(uintptr(fd), "fixture-completion")
+		if gate == nil {
+			return 2
+		}
+		defer gate.Close()
+		var st syscall.Stat_t
+		if err := syscall.Stat("/proc/self/exe", &st); err != nil {
+			say("completion-error=%v", err)
+			return 1
+		}
+		say("completion-ready=%s dev=%d ino=%d", args[2], uint64(st.Dev), st.Ino)
+		var token [1]byte
+		if _, err := io.ReadFull(gate, token[:]); err != nil || token[0] != 'K' {
+			say("completion-error=invalid token (%v)", err)
+			return 1
+		}
+		say("completion-done=%s", args[2])
+		return 0
 	case "race":
 		a, b := args[1], args[2]
 		last := len(a) - 1

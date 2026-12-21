@@ -36,6 +36,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -246,11 +247,27 @@ func TestSandboxExecHeadPollerAndSettleRaceWritesOneLine(t *testing.T) {
 	f := newSandboxFixture(t)
 	var loop strings.Builder
 	for i := 0; i < 25; i++ {
-		loop.WriteString(` sh -c 'exec {tmp}/a ` + execHeadProbeCommand + ` chain {tmp}/b';`)
+		round := strconv.Itoa(i)
+		loop.WriteString(` sh -c 'exec {tmp}/a ` + execHeadProbeCommand + ` chain-completion {tmp}/b {tmp}/completion-` + round + ` ` + round + `';`)
 	}
 	// Each child: a (pinned, its poller racing) then, in place, b (the same
 	// thread's next notification, which settles a if the poller has not).
-	r := f.ehScript(t, `cp {bin} {tmp}/a && cp /bin/true {tmp}/b;`+loop.String()+` true`, ehOpt{})
+	// b waits for its emitted record instead of racing /bin/true's immediate
+	// exit against the final image recheck. No production observation changes.
+	released := 0
+	r := f.ehScript(t, `cp {bin} {tmp}/a && cp {bin} {tmp}/b;`+loop.String()+` true`, ehOpt{afterLine: func(line exechead.Line) error {
+		if line.Path != f.tmp+"/b" {
+			return nil
+		}
+		if released >= 25 {
+			return fmt.Errorf("extra b record")
+		}
+		if err := completeExecHeadFixture(line, f.tmp+"/b", f.tmp+"/completion-"+strconv.Itoa(released)); err != nil {
+			return err
+		}
+		released++
+		return nil
+	}})
 	r.clean()
 	as, bs := r.byPath(f.tmp+"/a"), r.byPath(f.tmp+"/b")
 	if len(as) != 25 || len(bs) != 25 {
@@ -274,6 +291,16 @@ func TestSandboxExecHeadPollerAndSettleRaceWritesOneLine(t *testing.T) {
 		if n != 1 {
 			t.Errorf("process %d has %d lines for a", tgid, n)
 		}
+	}
+	host, err := os.ReadFile(r.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.exit != 0 || released != 25 {
+		t.Fatalf("exit %d, released %d children", r.exit, released)
+	}
+	if err := checkExecHeadCompletion(as, bs, r.printed("completion-ready"), r.printed("completion-done"), host[:min(len(host), exechead.HeadLimit)], 25); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -43,6 +43,9 @@ import (
 // ehOpt are the knobs of one run.
 type ehOpt struct {
 	timing exechead.Timing
+	// afterLine observes the actual sidecar, owned by this harness invocation.
+	// It can complete a fixture only after its record has been emitted.
+	afterLine func(exechead.Line) error
 	// noOption passes the socket to strace but NOT --exec-notify-fd to the
 	// sandbox: the hand-over is lost, and strace's copy of the socket keeps it open.
 	noOption bool
@@ -163,8 +166,14 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 		}
 	}
 	sup.SetKillStrace(killGroup)
+	stopObserver, err := observeExecHeadLines(ehPath, o.afterLine, killGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stopObserver()
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
+		stopObserver()
 		sup.Finish()
 		t.Fatalf("starting strace: %v", err)
 	}
@@ -190,6 +199,7 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 	deadline := time.AfterFunc(limit, killGroup)
 	defer deadline.Stop()
 	waitErr := cmd.Wait()
+	observerErr := stopObserver()
 	timedOut := time.Since(start) >= limit
 	r.res = sup.Finish()
 	<-doneOut
@@ -201,6 +211,9 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 		r.exit = ee.ExitCode()
 	}
 	t.Logf("step stdout: %q\nstep stderr: %q\nstrace stderr: %q\nexit %d, %s; supervisor: %+v", r.stdout, r.stderr, strErr.String(), r.exit, r.elapsed.Round(time.Millisecond), r.res)
+	if observerErr != nil {
+		t.Fatalf("fixture completion observer: %v", observerErr)
+	}
 	if timedOut {
 		t.Fatalf("the run hit its %s deadline", limit)
 	}

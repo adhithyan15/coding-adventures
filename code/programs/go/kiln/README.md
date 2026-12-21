@@ -644,6 +644,14 @@ when it exits (it is PID 1) the kernel kills everything left behind.
   hand-over, a supervisor that stops, a cap that is passed, a stall or a stuck exec
   makes the step unclean. Nothing reads the file yet: consuming it is D48 step 5
   (`exechead.Decode` is the strict reader).
+- **Exec-head race fixture completion.** The poller-versus-settle test keeps
+  its terminal probe alive on an invocation-owned FIFO until the harness has
+  read its actual sidecar record and independently checked its live executable
+  identity. The probe reports its own identity and acknowledges the release.
+  Per-process count/order controls reject missing, duplicate or reversed pairs.
+  This replaces the terminal `/bin/true` exit race without changing production
+  observation, refusal rules or timeouts. See
+  [the fixture protocol](../../../specs/KILN-exec-head-fixture-completion.md).
 - **`prctl(PR_SET_MM, ...)` is refused** (EPERM, every sub-option, the option's
   high 32 bits ignored like the kernel does): it could re-point
   `/proc/<pid>/exe`, which the exec-head confirm will rely on.
