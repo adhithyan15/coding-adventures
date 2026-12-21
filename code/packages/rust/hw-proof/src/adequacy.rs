@@ -357,6 +357,10 @@ pub enum Justification {
         clocks: usize,
         /// Differences seen in the declared don't-care flops.
         ignored: usize,
+        /// Distinct states the original visited (a run that never moves says little).
+        distinct: usize,
+        /// Clocks on which the drawn input asserted reset (no draw avoided it).
+        resets: usize,
     },
 }
 
@@ -379,8 +383,15 @@ impl Justification {
             Justification::Exhaustive(n) => format!("patterns={n}"),
             Justification::SatEqual => "drat-checked".to_string(),
             Justification::InvEqual { id, digest } => format!("under={id},inv-digest={digest}"),
-            Justification::AbsEqual { clocks, ignored } => {
-                format!("lockstep-clocks={clocks},dont-care-diffs={ignored}")
+            Justification::AbsEqual {
+                clocks,
+                ignored,
+                distinct,
+                resets,
+            } => {
+                format!(
+                    "lockstep-clocks={clocks},distinct-states={distinct},resets={resets},dont-care-diffs={ignored}"
+                )
             }
         }
     }
@@ -751,6 +762,8 @@ pub fn justify(
             return Ok(Ok(Justification::AbsEqual {
                 clocks: r.clocks,
                 ignored: r.ignored_differences,
+                distinct: r.distinct_states,
+                resets: r.resets_applied,
             }));
         }
     }
@@ -1069,7 +1082,9 @@ mod tests {
         assert_eq!(
             Justification::AbsEqual {
                 clocks: 1,
-                ignored: 0
+                ignored: 0,
+                distinct: 1,
+                resets: 0
             }
             .rung(),
             "tested"

@@ -10,7 +10,7 @@ use common::*;
 use hw_proof::{
     apply_mutant, invariant_vacuity, judge_mutant, justify, lockstep, mutants, sample, start_set,
     Claim, ClaimDetector, Detector, Justification, JustifyCtx, KillMethod, Limits, LockstepCfg,
-    Mutant, Outcome, TargetReport,
+    Mutant, Outcome, Refinement, TargetReport,
 };
 
 fn judge_all(
@@ -301,6 +301,28 @@ fn the_toy_cpu_refinement_kills_or_justifies_a_sample_of_its_mutants() {
     let ws = start_set(&claim, &net, &Limits::default()).unwrap();
     assert!(ws.iter().all(|(_, ok)| *ok), "{ws:?}");
     assert!(ws.iter().any(|(n, _)| n == "boundary"));
+    // Both clock counts of the two-clock machine are selected by some input.
+    assert!(ws.iter().any(|(n, v)| n == "clock-1" && *v), "{ws:?}");
+    assert!(ws.iter().any(|(n, v)| n == "clock-2" && *v), "{ws:?}");
+    // A bound larger than the machine needs is accepted for a netlist claim; the start set
+    // reports the clock that is never selected instead of refusing the claim.
+    let big = Refinement::new(&parts.isa, TOY_SRC, 3)
+        .abs(toy_abs())
+        .boundary("phase0", &parts.phase0)
+        .inv(&parts.zlow)
+        .inv(&parts.lat_clear)
+        .rst(&parts.rst)
+        .observe_memory("addr")
+        .observe("acc")
+        .ignore_output("ph")
+        .data_input("rom")
+        .reset_input("rst");
+    let c3 = Claim::refine("gate/toy/refine", &big, "gate/toy/inv", "gate/toy/reset2");
+    let ws3 = start_set(&c3, &net, &Limits::default()).unwrap();
+    assert!(
+        ws3.iter().any(|(n, v)| n == "clock-3" && !*v),
+        "clock-3 is never selected: {ws3:?}"
+    );
     // A comb claim has no start set.
     let spec = AdderSpec { w: 2, bug: false };
     let e = start_set(
@@ -413,6 +435,41 @@ fn the_lockstep_tolerates_only_the_declared_dont_care_flops() {
     let r = lockstep(&net, &mutant, &lax, &Limits::default()).unwrap();
     // Flop 0 still sees the difference through the outputs or its next state (q feeds q0).
     assert!(r.ignored_differences > 0);
+}
+
+#[test]
+fn the_lockstep_records_the_states_it_visited_and_the_resets_it_could_not_avoid() {
+    let net = counter();
+    let rst = RstInput;
+    let claim: Claim<'_> = Claim::invariant("gate/t/inv", "s", &rst)
+        .with_predicate(&NotThree)
+        .into();
+    // A mutant that is equal everywhere is compared to itself: the run covers every clock, moves
+    // through the counter's states, and can avoid the reset on most draws.
+    let same = LockstepCfg {
+        rst: &claim,
+        dont_care: &[],
+        clocks: 300,
+        seed: 3,
+    };
+    let r = lockstep(&net, &net, &same, &Limits::default()).unwrap();
+    assert_eq!((r.clocks, r.core_difference.clone()), (300, None));
+    assert!(r.distinct_states >= 3, "{r:?}");
+    assert_eq!(r.resets_applied, 0, "{r:?}");
+    // When the reset predicate is true of every input, no draw avoids it: every clock applies
+    // the reset, and the run says so instead of silently running outside what it claims.
+    let always = Const(true);
+    let always_reset: Claim<'_> = Claim::invariant("gate/t/inv", "s", &always)
+        .with_predicate(&NotThree)
+        .into();
+    let cfg = LockstepCfg {
+        rst: &always_reset,
+        dont_care: &[],
+        clocks: 50,
+        seed: 3,
+    };
+    let r = lockstep(&net, &net, &cfg, &Limits::default()).unwrap();
+    assert_eq!(r.resets_applied, 50, "{r:?}");
 }
 
 // ------------------------------------------------------------ operators and refusals --
@@ -691,10 +748,12 @@ fn an_environment_shapes_the_walk_and_a_long_witness_is_clipped() {
     assert_eq!(
         Justification::AbsEqual {
             clocks: 3,
-            ignored: 1
+            ignored: 1,
+            distinct: 2,
+            resets: 0
         }
         .detail(),
-        "lockstep-clocks=3,dont-care-diffs=1"
+        "lockstep-clocks=3,distinct-states=2,resets=0,dont-care-diffs=1"
     );
     // A 40-bit adder has 81 inputs: a differing witness is longer than the receipt prints.
     let net = adder(40);

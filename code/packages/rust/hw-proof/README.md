@@ -502,6 +502,21 @@ generic part of that check. A chip's program supplies its claims and netlists an
 A timeout is `unknown`, never a kill; a survivor with no justification is a **gap** and is never relabelled.
 `abs-equal` is a seeded lockstep run on the cycle model: it is `tested`, not `checked`.
 
+Round-two hardening of the same slice:
+
+* `inv-equal` asserts `Inv(s) OR Rst(i)` (a state outside the invariant is allowed only where the input
+  resets the machine), records the digest of the predicate it asserted, refuses an invariant with no model,
+  and takes several invariants (`JustifyCtx::invs`), the first under which the mutant is equal being cited.
+* Every `equivalent` line prints its rung (`exhaustive`, `checked` or `tested`); the table digest is over
+  the sorted lines; the original and the mutant are compared for interface shape before they are zipped.
+* `invariant_vacuity` tests falsifiability **per conjunct**, fails a walk that visits fewer than two states,
+  and skips (and counts) a clock for which 64 draws find no input inside the environment. The lockstep
+  draws the same way and records the resets it applied and the states it visited.
+* `start_set` also reports `clock-<k>` for a netlist claim (information, not a requirement).
+* `labels::mutation_label(stride, checked)`: a sampled run never says "every single-site mutant".
+* `Refinement::wrapped()` and `LABEL_REFINE_WRAPPED`: the machine of a refine claim is a client-built wrapper
+  around a model; the row says so and is not a basis for `gate.isa-equivalence`.
+
 ## Mutation operators
 
 | Operator | Edit |

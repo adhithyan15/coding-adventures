@@ -1235,6 +1235,9 @@ pub(crate) struct Rb {
     /// part of what a control must leave unchanged.
     sys_init: Option<String>,
     witnesses: Vec<(Role, Vec<Edge>)>,
+    /// The clock-count witnesses of a **netlist** claim: reported by [`start_set`], never
+    /// required (a netlist claim may name a bound larger than the machine needs).
+    clock_report: Vec<(Role, Vec<Edge>)>,
 }
 
 /// What kind of variable an AIG input index is.
@@ -1809,6 +1812,7 @@ impl Rb {
         // The frame, the constraints, the witnesses and Bad.
         let mut constraints: Vec<Edge> = Vec::new();
         let mut witnesses: Vec<(Role, Vec<Edge>)> = Vec::new();
+        let mut clock_report: Vec<(Role, Vec<Edge>)> = Vec::new();
         let env_first: Vec<Edge> = env0.into_iter().collect();
         let bits1 = |e: &[Edge]| -> Vec<BitVec> { e.iter().map(|&x| bit(x)).collect() };
         let nb = bnd_s.len();
@@ -1871,6 +1875,12 @@ impl Rb {
                     let mut v = constraints.clone();
                     v.push(one(ceq, "c = k")?);
                     witnesses.push((Role::ClockSat(k), v));
+                }
+            } else {
+                for (k, ceq) in g.ceq.iter().enumerate() {
+                    let mut v = constraints.clone();
+                    v.push(one(ceq, "c = k")?);
+                    clock_report.push((Role::ClockSat(k), v));
                 }
             }
             // One loop for the real obligation and for every control: a control differs from
@@ -1950,6 +1960,7 @@ impl Rb {
             digests,
             sys_init: sys_init_h,
             witnesses,
+            clock_report,
         })
     }
 
@@ -3180,7 +3191,7 @@ pub(crate) fn start_set(
     let plan = plan(rf, cut, rules.requires_reset, limits, form)?;
     let rb = Rb::build(rf, &plan, form, cut, RMode::Real, limits)?;
     let mut out = Vec::new();
-    for (role, edges) in &rb.witnesses {
+    for (role, edges) in rb.witnesses.iter().chain(&rb.clock_report) {
         let enc = rb.encode_edges(edges);
         check_checker_size(&enc.cnf)?;
         let name = role.name(&plan.cases);

@@ -24,3 +24,25 @@
 - `justify`: a difference found by the exhaustive comparison no longer ends the search: the invariant and
   lockstep forms are still tried (it mattered only for netlists small enough to enumerate that also carry
   an invariant).
+
+### Changed (round two of A1, review findings)
+- `inv-equal` asserts `Inv(s) OR Rst(i)` instead of `Inv(s)`, records the digest of the asserted predicate
+  (`under=<id>,inv-digest=<hex>`), refuses an invariant that has no model, and `JustifyCtx` takes a slice of
+  invariants (`invs`) tried in order. `Justification::InvEqual` is now `{ id, digest }`;
+  `Justification::AbsEqual` also records `distinct` states and `resets`.
+- Every `equivalent` line prints `rung exhaustive|checked|tested`.
+- `TargetReport::table_digest` is over the sorted table lines (the spec said so).
+- `product_check` and `exhaustive_check` compare the interfaces (inputs, state, outputs and next-state bits)
+  before zipping, so a shorter mutant is an error and not a silently shorter comparison.
+- `InvariantVacuity`: falsifiability is per conjunct (`conjuncts`), `passes()` requires a walk that moves
+  (`MIN_WALK_DISTINCT`), and a clock with no draw inside the environment is skipped and counted
+  (`walk_skipped`) instead of run on an excluded input. `lockstep` draws 64 times per clock and records
+  `resets_applied` and `distinct_states`.
+- `start_set` reports `clock-<k>` witnesses for a netlist claim (reported, never required).
+### Added
+- `labels::mutation_label`, `labels::is_full_mutation_label`: a sampled run is labelled "every sampled
+  mutant (1 in N)", never "every single-site mutant".
+- `Refinement::wrapped()` and `LABEL_REFINE_WRAPPED` for a refine claim whose machine is a client-built
+  wrapper around a model; accepted by the receipt reader, not a basis for `gate.isa-equivalence`.
+- Tests: a constant-true conjunct, a stuck walk, an invariant with no model, mismatched interfaces, the
+  rung on the receipt, the sample label, the wrapped label, the clock witnesses.
