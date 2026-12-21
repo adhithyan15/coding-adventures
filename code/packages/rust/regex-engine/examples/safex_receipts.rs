@@ -20,12 +20,12 @@ use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::process::{Command, ExitStatus};
 #[cfg(target_os = "linux")]
 use std::time::Instant;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const PROFILE_ID: &str = "safex-v0";
 const MAX_INPUT_FILE: u64 = 4 * 1024 * 1024;
