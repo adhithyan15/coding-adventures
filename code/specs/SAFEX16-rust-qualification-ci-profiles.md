@@ -1008,10 +1008,20 @@ for command 2. Do not apply a global test-name filter to command 2 because that
 would suppress tests in its other integration targets. Command 3 continues to
 select the ignored full-Unicode qualification test separately.
 
-The `regex-engine/src/ast.rs` source identity and the new integration-test
-identity are derived from the trusted final Git tree and refreshed before
-qualification. Refresh identities for any SAFEX16/helper/helper-test inputs
-changed to register this target. Preserve the receipt additions and all
-unaffected fixed identity records. The full 46-input identity reconciliation
-must succeed before running the profile; earlier 45-input receipts do not
-qualify the changed source and test.
+The earlier `ast.rs` row in the seven-source current-main table above
+(`8f0b83621ffe1cc259abaca69ca1f2d37515a764` / SHA-256
+`defa660fd090dbce606efb2f04ad815c36ee10296bde13c062812f974eec2eb3`) is a
+historical snapshot and is superseded for this current 46-input diagnostic
+extension. The authoritative identities for this extension are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/regex-engine/src/ast.rs` | `1f3d7ddb1d7b02e57f6920823d480b1dcf7e5257` | `a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e` |
+| `code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs` | `31177c8136059285a48a2c0ef23f0117f744069e` | `81aeb1020fb893d7bf48b8fa1816616ece2cd88d9365bc5bcabb6c04100b55af` |
+
+The AST replacement occupies its existing fixed identity slot; the fixture is
+the 46th current profile input and does not add a fixed identity slot. Preserve
+the remaining 13 fixed identity records and refresh identities for any
+SAFEX16/helper/helper-test inputs changed to register this target. The full
+46-input identity reconciliation must succeed before running the profile;
+earlier 45-input receipts do not qualify the changed source and test.
