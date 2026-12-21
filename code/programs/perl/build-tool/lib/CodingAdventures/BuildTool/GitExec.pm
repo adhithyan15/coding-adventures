@@ -360,6 +360,13 @@ sub _drive {
     return $path =~ /\A([A-Za-z]:)/ ? $1 : '';
 }
 
+# _names -- the names in a path, split only at this platform's separators
+# (off Windows a backslash is an ordinary character).
+sub _names {
+    my ($path) = @_;
+    return grep { length } split(_windows() ? qr{[\\/]} : qr{/}, $path);
+}
+
 # _walks_outside -- whether resolving $path reads every name from outside
 # the root. The path is resolved as the kernel resolves it, one name and
 # one symlink hop at a time; $inside->($dir) must be false for every
@@ -378,7 +385,7 @@ sub _walks_outside {
     my ($path, $inside) = @_;
     my $drive = _drive($path);
     my $resolved = "$drive/";
-    my @pending = grep { length } split m{[\\/]}, substr($path, length $drive);
+    my @pending = _names(substr($path, length $drive));
     my $hops = 0;
     while (@pending) {
         my $name = shift @pending;
@@ -402,10 +409,10 @@ sub _walks_outside {
                 $resolved = "$target_drive/";
                 $target = substr($target, 2);
             }
-            elsif ($target =~ m{\A[\\/]}) {
+            elsif ($target =~ (_windows() ? qr{\A[\\/]} : qr{\A/})) {
                 $resolved = _drive($resolved) . '/';
             }
-            unshift @pending, grep { length } split m{[\\/]}, $target;
+            unshift @pending, _names($target);
         }
         else {
             $resolved = $candidate;
