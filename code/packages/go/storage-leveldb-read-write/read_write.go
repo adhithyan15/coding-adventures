@@ -11,6 +11,7 @@ import (
 	"os"
 	"sync"
 
+	storageboundeddirectorylisting "github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing"
 	storageleveldbbootstraplinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory"
 	storageleveldbbootstrapplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan"
 	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
@@ -115,6 +116,12 @@ func openDirectory(directory storageleveldbdirectoryrecovery.Directory, open sto
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
 	}
+	return openDiscoveredDirectory(directory, open, limits, budget, discovery, names)
+}
+
+// openDiscoveredDirectory admits tables and recovers the writable WAL from
+// exactly the names used to construct both catalogs and the file cursor.
+func openDiscoveredDirectory(directory fs.FS, open storageleveldbwritablewalopen.OpenFileFunc, limits storageleveldbdirectoryrecovery.Limits, budget *storageleveldbwalcatalogrecovery.Budget, discovery storageleveldbdirectoryrecovery.Discovery, names []string) (DB, storageleveldbwaltailrestore.Receipt, error) {
 	cursor, cursorErr := recoveredFileCursor(discovery.Manifest.Snapshot.Counters.NextFileNumber, names)
 	tables, err := storageleveldblivetableset.Open(directory, discovery.Tables)
 	if err != nil {
@@ -187,12 +194,21 @@ func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 }
 
 func openLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, budget *storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	return openLockedRootWithDiscovery(root, func() (DB, storageleveldbwaltailrestore.Receipt, error) {
+		return openRoot(root, limits, budget)
+	})
+}
+
+// openLockedRootWithDiscovery owns the common lease and adapter lifecycle for
+// every locked existing-directory open. The callback runs only after the
+// lease and legacy rotation adapter have been established.
+func openLockedRootWithDiscovery(root *os.Root, open func() (DB, storageleveldbwaltailrestore.Receipt, error)) (DB, storageleveldbwaltailrestore.Receipt, error) {
 	lease, err := storageleveldbdirectorylock.Acquire(root)
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
 	}
 	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
-	db, receipt, err := openRoot(root, limits, budget)
+	db, receipt, err := open()
 	if err != nil {
 		if rotationDir != nil {
 			_ = rotationDir.Close()
@@ -209,6 +225,24 @@ func openLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 		db.state.flushRoot = ownedRoot
 	}
 	return db, receipt, nil
+}
+
+// OpenLockedRootWithRecoveryBudget opens an existing database while holding
+// LOCK and bounds the one sorted directory snapshot used for discovery,
+// cursor allocation, and WAL selection. LOCK itself counts toward the cap.
+// The root is borrowed during this call; a successful DB owns the lease.
+func OpenLockedRootWithRecoveryBudget(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, maxDirectoryEntries uint64, budget storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	return openLockedRootWithDiscovery(root, func() (DB, storageleveldbwaltailrestore.Receipt, error) {
+		directory := rootDirectory{root: root}
+		discovery, names, err := storageleveldbdirectoryrecovery.DiscoverBounded(directory, "leveldb.BytewiseComparator", limits.Manifest, func() (storageboundeddirectorylisting.Stream, error) {
+			return root.Open(".")
+		}, maxDirectoryEntries)
+		if err != nil {
+			return DB{}, storageleveldbwaltailrestore.Receipt{}, err
+		}
+		openWAL := func(name string) (fs.File, error) { return root.OpenFile(name, os.O_RDWR, 0) }
+		return openDiscoveredDirectory(directory, openWAL, limits, &budget, discovery, names)
+	})
 }
 
 // OpenLockedRootWithWALBudget acquires the existing kernel LOCK before
