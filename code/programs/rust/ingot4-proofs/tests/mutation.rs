@@ -3,7 +3,7 @@
 
 use ingot4_proofs::cli::{main_with, parse, run, run_adequacy_evidence, run_mutation, Cmd};
 use ingot4_proofs::mutation::{
-    evidence_text, Mode, DEFAULT_MANIFEST, LOCKSTEP_CLOCKS, RECEIPT_FULL, RECEIPT_SAMPLE,
+    cross_check, evidence_text, Mode, DEFAULT_MANIFEST, RECEIPT_FULL, RECEIPT_SAMPLE,
     SAMPLE_STRIDE, SCHEMA,
 };
 use std::path::PathBuf;
@@ -11,6 +11,15 @@ use std::path::PathBuf;
 const FULL: &str = include_str!("../receipts/mutation.txt");
 const SAMPLE: &str = include_str!("../receipts/mutation-sample.txt");
 const MANIFEST: &str = include_str!("../evidence/hw-adequacy.json");
+
+/// Re-seal a receipt body with a correct `end` digest, so an edit is judged on its content.
+fn seal(body: &str) -> String {
+    let body = body.rsplit_once("end ").unwrap().0.to_string();
+    format!(
+        "{body}end {}\n",
+        coding_adventures_sha256::sha256_hex(body.as_bytes())
+    )
+}
 
 fn args(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
@@ -76,7 +85,7 @@ fn the_committed_receipts_are_closed_and_have_no_gap() {
             "{name}"
         );
         assert!(text.contains(mode), "{name}");
-        assert!(text.contains(&format!("lockstep-clocks {LOCKSTEP_CLOCKS}")));
+        assert!(text.contains(" walk-clocks "), "{name}");
         let (body, end) = text.rsplit_once("end ").expect("an end line");
         assert_eq!(
             end.trim_end(),
@@ -123,6 +132,39 @@ fn the_committed_receipts_are_closed_and_have_no_gap() {
     assert!(!FULL.contains("c96/in0-const1"));
 }
 
+/// Every equivalent line says its form, its rung and (for `inv-equal`) the invariant and the
+/// digest of the predicate it leaned on; the label of a row says what the run covered.
+#[test]
+fn every_equivalent_names_its_rung_and_the_labels_say_what_was_covered() {
+    for (name, text) in [("full", FULL), ("sample", SAMPLE)] {
+        for l in text.lines().filter(|l| l.starts_with("equivalent ")) {
+            let form = l.split(" form ").nth(1).unwrap().split(' ').next().unwrap();
+            let rung = l.split(" rung ").nth(1).unwrap().split(' ').next().unwrap();
+            let want = match form {
+                "exhaustive" => "exhaustive",
+                "abs-equal" => "tested",
+                "dead" | "sat-equal" | "inv-equal" => "checked",
+                other => panic!("{name}: unknown form {other}"),
+            };
+            assert_eq!(rung, want, "{name}: {l}");
+            if form == "inv-equal" {
+                let d = l.split(" detail ").nth(1).unwrap();
+                let (under, digest) = d.split_once(",inv-digest=").expect(l);
+                assert!(under.starts_with("under=gate/ingot4/"), "{l}");
+                assert_eq!(digest.len(), 64, "{l}");
+            }
+        }
+    }
+    assert!(FULL.contains("label mutation_adequacy:_every_single-site_mutant"));
+    assert!(!SAMPLE.contains("every_single-site_mutant"));
+    assert!(SAMPLE.contains("every_sampled_mutant_(1_in_16)"));
+    // The frame claim retires every abs-equal: nothing in either receipt is merely tested.
+    assert!(!FULL.contains(" form abs-equal "));
+    assert!(!FULL.contains("some_equivalents_are_tested"));
+    // The first-byte frame invariant is among the invariants the CPU equivalences lean on.
+    assert!(FULL.contains("under=gate/ingot4/cpu-w8/frame/inv,inv-digest="));
+}
+
 #[test]
 fn the_adequacy_manifest_is_the_translation_of_the_full_receipt() {
     assert_eq!(evidence_text(RECEIPT_FULL, FULL).unwrap(), MANIFEST);
@@ -138,7 +180,7 @@ fn the_adequacy_manifest_is_the_translation_of_the_full_receipt() {
         .filter(|l| l.starts_with("mutation ") || l.starts_with("vacuity "))
         .count();
     assert_eq!(MANIFEST.matches("\"kind\"").count(), want);
-    // A CPU row is tested (it has abs-equal equivalents), a block row is checked.
+    // Every row, CPU included, is checked: no equivalent is a sample any more.
     let row = |id: &str| {
         MANIFEST
             .lines()
@@ -146,18 +188,22 @@ fn the_adequacy_manifest_is_the_translation_of_the_full_receipt() {
             .unwrap()
             .to_string()
     };
-    assert!(row("gate/ingot4/cpu-w8/mutation").contains("\"rung\": \"tested\""));
+    assert!(row("gate/ingot4/cpu-w8/mutation").contains("\"rung\": \"checked\""));
     assert!(row("gate/ingot4/alu/mutation").contains("\"rung\": \"checked\""));
     // A changed receipt changes the manifest.
     assert_ne!(
-        evidence_text(RECEIPT_FULL, &FULL.replacen("killed 967", "killed 966", 1)).unwrap(),
+        evidence_text(
+            RECEIPT_FULL,
+            &seal(&FULL.replacen("killed 967", "killed 966", 1))
+        )
+        .unwrap(),
         MANIFEST
     );
 }
 
 #[test]
 fn a_malformed_receipt_does_not_translate() {
-    let bad_label = FULL.replacen("label mutation_adequacy", "label something_else", 1);
+    let bad_label = seal(&FULL.replacen("label mutation_adequacy", "label something_else", 1));
     assert!(evidence_text("f", &bad_label)
         .unwrap_err()
         .contains("label"));
@@ -176,6 +222,101 @@ fn a_malformed_receipt_does_not_translate() {
     assert!(evidence_text("f", "mutation\n").is_err());
     assert!(evidence_text("f", "vacuity inv x\n").is_err());
     assert!(evidence_text("f", "").is_err());
+}
+
+/// The manifest rests on a complete full run and on nothing less.
+#[test]
+fn only_a_complete_full_receipt_translates() {
+    // A sample receipt, however well formed, is refused.
+    let e = evidence_text("f", SAMPLE).unwrap_err();
+    assert!(e.contains("not a full run"), "{e}");
+    // A receipt whose end digest is wrong (any edit) is refused.
+    let edited = FULL.replacen("killed 967", "killed 966", 1);
+    let e = evidence_text("f", &edited).unwrap_err();
+    assert!(e.contains("end digest"), "{e}");
+    // A truncated receipt has no end line.
+    let cut: String = FULL.lines().take(10).collect::<Vec<_>>().join("\n");
+    assert!(evidence_text("f", &cut).is_err());
+    // Re-sealing does not help when the content is a finding: a gap, an unknown, a failed
+    // vacuity row, or the label of a sample on a full receipt.
+    let gap = seal(&FULL.replacen("unknown 0 gaps 0", "unknown 0 gaps 1", 1));
+    assert!(evidence_text("f", &gap).unwrap_err().contains("gap"));
+    let unk = seal(&FULL.replacen("unknown 0 gaps", "unknown 1 gaps", 1));
+    assert!(evidence_text("f", &unk).unwrap_err().contains("unknown"));
+    let fail = seal(&FULL.replacen(" verdict pass ", " verdict FAIL ", 1));
+    assert!(evidence_text("f", &fail).unwrap_err().contains("failed"));
+    let sample_label = seal(&FULL.replacen(
+        "label mutation_adequacy:_every_single-site_mutant",
+        "label mutation_adequacy_of_a_sample:_every_sampled_mutant_(1_in_16)",
+        1,
+    ));
+    assert!(evidence_text("f", &sample_label)
+        .unwrap_err()
+        .contains("full-run label"));
+    // The honest receipt is accepted.
+    assert!(evidence_text("f", FULL).is_ok());
+}
+
+fn totals_of(full: &str) -> Vec<(String, usize)> {
+    full.lines()
+        .filter(|l| l.starts_with("mutation "))
+        .map(|l| {
+            let t = l.split(' ').nth(1).unwrap().to_string();
+            let n = l
+                .split(" mutants ")
+                .nth(1)
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap();
+            (t, n.parse().unwrap())
+        })
+        .collect()
+}
+
+/// `check-mutation --sample` also re-derives what it can of the full receipt (VER18 7.6.5).
+#[test]
+fn the_sample_is_cross_checked_against_the_full_receipt() {
+    let totals = totals_of(FULL);
+    cross_check(SAMPLE, FULL, &totals).expect("the committed receipts agree");
+    // A full receipt for other netlists, or other claim sets.
+    let stale = FULL.replacen("netlist hnlf-sha256:", "netlist hnlf-sha256:0", 1);
+    assert!(cross_check(SAMPLE, &stale, &totals)
+        .unwrap_err()
+        .contains("netlist"));
+    let claims = FULL.replacen("claims ", "claims x,", 1);
+    assert!(cross_check(SAMPLE, &claims, &totals)
+        .unwrap_err()
+        .contains("claims"));
+    // A full receipt that does not cover the netlist's whole mutant list as derived now.
+    let mut short = totals.clone();
+    short[0].1 += 1;
+    assert!(cross_check(SAMPLE, FULL, &short)
+        .unwrap_err()
+        .contains("mutants"));
+    // One that does not account for every mutant.
+    let lost = FULL.replacen(" equivalent ", " equivalent 1", 1);
+    assert!(cross_check(SAMPLE, &lost, &totals).is_err());
+    // One that lacks an equivalent the sample found, or has it with another digest.
+    let first = SAMPLE
+        .lines()
+        .find(|l| l.starts_with("equivalent ") && l.contains("inv-equal"))
+        .unwrap();
+    let missing = FULL.replacen(&format!("{first}\n"), "", 1);
+    assert!(cross_check(SAMPLE, &missing, &totals)
+        .unwrap_err()
+        .contains("not in the full receipt"));
+    let other = FULL.replacen(first, &first.replacen("inv-digest=", "inv-digest=0", 1), 1);
+    assert!(cross_check(SAMPLE, &other, &totals).is_err());
+    // One whose vacuity section differs by a byte.
+    let vac = FULL.replacen("vacuity inv ", "vacuity  inv ", 1);
+    assert!(cross_check(SAMPLE, &vac, &totals)
+        .unwrap_err()
+        .contains("vacuity"));
+    // One that is not a full run.
+    assert!(cross_check(SAMPLE, SAMPLE, &totals)
+        .unwrap_err()
+        .contains("mode full"));
 }
 
 #[test]
@@ -234,7 +375,14 @@ fn a_small_real_audit_gen_then_check_is_byte_exact() {
     // Same bytes again.
     let (code, out, err) = run_mutation(&Cmd::CheckMutation(mode, path.clone()));
     assert_eq!(code, 0, "{out:?} {err:?}");
-    assert!(out.last().unwrap().ends_with("is current"));
+    assert!(out.iter().any(|l| l.ends_with("is current")), "{out:?}");
+    // A sample check also cross-checks against the committed full receipt.
+    assert!(
+        out.last()
+            .unwrap()
+            .contains("agrees with receipts/mutation.txt"),
+        "{out:?}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

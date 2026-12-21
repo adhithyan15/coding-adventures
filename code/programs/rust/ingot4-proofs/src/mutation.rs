@@ -27,27 +27,33 @@
 //! ## What is claimed, and what is not
 //!
 //! * A **kill** is a counterexample that replays on the cycle model (`hw-proof` `adequacy`).
-//! * An **equivalent** carries its form: `dead`, `exhaustive`, `sat-equal`, `inv-equal` are
-//!   structural, exhaustive or DRAT-checked; **`abs-equal` is a sample** (a seeded lockstep run
-//!   from the reset image) plus the claim set's own statement that the mutant refines the ISA
-//!   model: it is `tested`, and the label of any row that has one says so.
-//! * The CPU's `IR` flops are the don't-care state of the refinement: a mutant whose only
-//!   observable difference is in them is `abs-equal` (module `cpu_spec`: IR is read only in
-//!   fetch phase 1, and every two-byte opcode has bit 7 clear).
+//! * An **equivalent** carries its form and its rung: `dead`, `sat-equal` and `inv-equal` are
+//!   `checked` (structural or DRAT-checked), `exhaustive` is `exhaustive`; **`abs-equal` is a
+//!   sample** (a seeded lockstep run from the reset image) and `tested`, and the label of any
+//!   row that has one says so. `inv-equal` leans on an invariant of the claim set, asserted as
+//!   `Inv(s) OR Rst(i)`, and names it with the digest of the predicate that was asserted.
+//! * The CPU offers two invariants to `inv-equal`, tried in order: the stack-pointer invariant of
+//!   `cpu.txt` and the frame invariant of `cpu-frame.txt` (which also pins the instruction
+//!   register to a first byte whenever `phase` is 1). The frame claim compares `IR`, so the CPU
+//!   has no don't-care flop and the audit does not offer the sampled lockstep to the CPU: a
+//!   mutant that no claim kills and no checked comparison justifies is a gap, not a sample.
 //! * Nothing here says the design is correct. It says how blind the claims are to a single
 //!   wrong gate.
 
 use crate::cpu::{self, inv_id, CpuSpecs, Cpus};
-use crate::cpu_dbg::{dbg_claim, dbg_cut};
+use crate::cpu_dbg::{dbg_claim, dbg_cut, dbg_id};
 use crate::cpu_frame::{self, FrameSpecs};
 use crate::cpu_spec::{CpuParts, CPU_RST, MACHINE_SRC};
 use crate::{jobs, limits as block_limits, Blocks, Specs, CHIP};
 use coding_adventures_sha256::sha256_hex;
 use hnl_flat::FlatNetlist;
-use hw_proof::labels::{label_token, LABEL_MUTATION, LABEL_MUTATION_TESTED, LABEL_VACUITY};
+use hw_proof::labels::{
+    is_full_mutation_label, label_token, mutation_label, LABEL_MUTATION, LABEL_MUTATION_TESTED,
+    LABEL_VACUITY,
+};
 use hw_proof::{
-    apply_mutant, mutants, Claim, ClaimDetector, Detector, Full, JustifyCtx, Limits, LockstepCfg,
-    MutantResult, Quick, Refinement, TargetReport,
+    apply_mutant, mutants, Claim, ClaimDetector, Detector, Full, JustifyCtx, Limits, MutantResult,
+    Quick, Refinement, TargetReport,
 };
 use std::fmt::Write as _;
 
@@ -57,8 +63,6 @@ pub const RECEIPT_FULL: &str = "receipts/mutation.txt";
 pub const RECEIPT_SAMPLE: &str = "receipts/mutation-sample.txt";
 /// The sample keeps every `SAMPLE_STRIDE`-th mutant of each netlist's list.
 pub const SAMPLE_STRIDE: usize = 16;
-/// Clocks of the lockstep run behind an `abs-equal` justification.
-pub const LOCKSTEP_CLOCKS: usize = 20_000;
 /// Clocks of the random walk behind the `inv-walk` vacuity check.
 pub const WALK_CLOCKS: usize = 4_096;
 
@@ -104,12 +108,14 @@ impl Mode {
 
 /// The groups a claim names, for the output-dependence check (VER18 7.6.4).
 struct Dep {
-    /// Index into the target's detectors.
-    det: usize,
+    /// The id of the claim: looked up by id in the target's detectors, never by position.
+    claim: String,
     /// Output ports whose bits the claim compares.
     ports: Vec<String>,
     /// Flops whose `D` (next-state bit) the claim compares.
     flops: Vec<usize>,
+    /// The name of the flop group in the row (`next-state`, or `reset-image` for a reset claim).
+    flop_group: &'static str,
 }
 
 /// A netlist and the claims that run on it.
@@ -118,12 +124,8 @@ struct Target<'a> {
     net: &'a FlatNetlist,
     dets: Vec<ClaimDetector<'a>>,
     limits: Limits,
-    /// The invariant claim `inv-equal` may lean on, with its id.
-    inv: Option<(Claim<'a>, String)>,
-    /// The flops that are the don't-care state of the claim set (the CPU's `IR`).
-    dont_care: Vec<usize>,
-    /// The lockstep run is available (a claim with a reset predicate exists).
-    lockstep: bool,
+    /// The invariant claims `inv-equal` may lean on, with their ids, in the order they are tried.
+    invs: Vec<(Claim<'a>, String)>,
     deps: Vec<Dep>,
 }
 
@@ -190,17 +192,24 @@ fn build_targets<'a>(w: &'a World<'a>, specs: &'a Specs, cx: &'a Cx<'a>) -> Vec<
         }
         let deps = dets
             .iter()
-            .enumerate()
-            .filter_map(|(k, d)| match d.kind() {
+            .filter_map(|d| match d.kind() {
                 hw_proof::Kind::Comb => Some(Dep {
-                    det: k,
+                    claim: d.id().to_string(),
                     ports: all_ports(net),
                     flops: Vec::new(),
+                    flop_group: "next-state",
                 }),
                 hw_proof::Kind::Step => Some(Dep {
-                    det: k,
+                    claim: d.id().to_string(),
                     ports: all_ports(net),
                     flops: (0..net.flops.len()).collect(),
+                    flop_group: "next-state",
+                }),
+                hw_proof::Kind::Reset => Some(Dep {
+                    claim: d.id().to_string(),
+                    ports: Vec::new(),
+                    flops: (0..net.flops.len()).collect(),
+                    flop_group: "reset-image",
                 }),
                 _ => None,
             })
@@ -210,9 +219,7 @@ fn build_targets<'a>(w: &'a World<'a>, specs: &'a Specs, cx: &'a Cx<'a>) -> Vec<
             net,
             dets,
             limits: block_limits(),
-            inv: None,
-            dont_care: Vec::new(),
-            lockstep: false,
+            invs: Vec::new(),
             deps,
         });
     }
@@ -228,7 +235,6 @@ fn build_targets<'a>(w: &'a World<'a>, specs: &'a Specs, cx: &'a Cx<'a>) -> Vec<
                 dets.push(ClaimDetector::new(j.claim, cpu::limits()));
             }
         }
-        let refine_at = dets.len().saturating_sub(2);
         dets.push(
             ClaimDetector::new(dbg_claim(width, dbg_spec), cpu::limits())
                 .on_prepared(Box::new(dbg_cut)),
@@ -240,39 +246,61 @@ fn build_targets<'a>(w: &'a World<'a>, specs: &'a Specs, cx: &'a Cx<'a>) -> Vec<
         } else {
             &cx.frame.w12
         };
-        let frame_from = dets.len();
         for j in cpu_frame::jobs_at(width, net, fw, &cx.frefs[k]) {
-            dets.push(ClaimDetector::new(j.claim, cpu::limits()));
+            dets.push(ClaimDetector::new(j.claim, cpu_frame::limits()));
         }
-        let frame_at = dets.len() - 1;
         let layout_ir: Vec<usize> = parts.layout.ir.clone();
         let observed_flops: Vec<usize> = (0..net.flops.len())
             .filter(|f| !layout_ir.contains(f))
             .collect();
-        let _ = frame_from;
+        let all_flops: Vec<usize> = (0..net.flops.len()).collect();
+        let pins = || {
+            ["rom_addr", "cy", "halted", "phase"]
+                .map(String::from)
+                .to_vec()
+        };
         let deps = vec![
             Dep {
-                det: frame_at - 3,
+                claim: dbg_id(width),
                 ports: vec!["dbg".to_string()],
                 flops: Vec::new(),
+                flop_group: "next-state",
             },
             Dep {
                 // The refinement observes the fetch address, the carry, `halted` and `phase`
                 // and compares every flop of the abstraction (all but `IR`).
-                det: refine_at,
-                ports: ["rom_addr", "cy", "halted", "phase"]
-                    .map(String::from)
-                    .to_vec(),
-                flops: observed_flops,
+                claim: cpu::refine_id(width),
+                ports: pins(),
+                flops: observed_flops.clone(),
+                flop_group: "next-state",
             },
             Dep {
                 // The frame claim observes the same pins and compares every flop, `IR` and the
                 // phase flop included.
-                det: frame_at,
-                ports: ["rom_addr", "cy", "halted", "phase"]
-                    .map(String::from)
-                    .to_vec(),
-                flops: (0..net.flops.len()).collect(),
+                claim: cpu_frame::frame_id(width),
+                ports: pins(),
+                flops: all_flops.clone(),
+                flop_group: "next-state",
+            },
+            Dep {
+                // The reset claims: one clock with `rst` leaves the reset image; a flop tied to
+                // the wrong constant must show in it.
+                claim: cpu::reset_all_id(width),
+                ports: Vec::new(),
+                flops: all_flops.clone(),
+                flop_group: "reset-image",
+            },
+            Dep {
+                claim: cpu::reset_id(width),
+                ports: Vec::new(),
+                flops: observed_flops,
+                flop_group: "reset-image",
+            },
+            Dep {
+                claim: cpu_frame::frame_reset_id(width),
+                ports: Vec::new(),
+                flops: all_flops,
+                flop_group: "reset-image",
             },
         ];
         out.push(Target {
@@ -280,9 +308,14 @@ fn build_targets<'a>(w: &'a World<'a>, specs: &'a Specs, cx: &'a Cx<'a>) -> Vec<
             net,
             dets,
             limits: cpu::limits(),
-            inv: Some((cpu_inv_claim(width, parts), inv_id(width))),
-            dont_care: layout_ir,
-            lockstep: true,
+            // The weaker invariant first: the first one under which a mutant is equal is cited.
+            invs: vec![
+                (cpu_inv_claim(width, parts), inv_id(width)),
+                (
+                    cpu_frame::inv_claim(width, fw),
+                    cpu_frame::frame_inv_id(width),
+                ),
+            ],
             deps,
         });
     }
@@ -297,19 +330,13 @@ fn cpu_inv_claim<'a>(w: usize, parts: &'a CpuParts) -> Claim<'a> {
         .into()
 }
 
-fn context<'c, 'a>(t: &'c Target<'a>) -> JustifyCtx<'c, 'a> {
+/// What a survivor of `t` may lean on: its invariants, and no sampled lockstep (no netlist of
+/// this chip has a don't-care flop any more, so a survivor that the checked forms cannot
+/// justify is a gap, never a sample).
+fn context<'c, 'a>(invs: &'c [(&'c Claim<'a>, &'c str)]) -> JustifyCtx<'c, 'a> {
     JustifyCtx {
-        inv: t.inv.as_ref().map(|(c, id)| (c, id.as_str())),
-        lockstep: t
-            .inv
-            .as_ref()
-            .filter(|_| t.lockstep)
-            .map(|(c, _)| LockstepCfg {
-                rst: c,
-                dont_care: &t.dont_care,
-                clocks: LOCKSTEP_CLOCKS,
-                seed: 0x1A60_74D5,
-            }),
+        invs,
+        lockstep: None,
     }
 }
 
@@ -326,16 +353,30 @@ fn identity_of(net: &FlatNetlist) -> Result<String, String> {
 /// cores; it is not used because the capability declaration of this program is unchanged by
 /// this slice.)
 pub fn run_audit(blocks: &Blocks, cpus: &Cpus, mode: Mode) -> Result<Vec<TargetReport>, String> {
+    run_audit_totals(blocks, cpus, mode).map(|(r, _)| r)
+}
+
+/// The reports of a run and the size of each target's whole mutant list.
+pub type Audited = (Vec<TargetReport>, Vec<(String, usize)>);
+
+/// [`run_audit`], and for each target the number of mutants of its **whole** list (what a full
+/// run covers, whatever the mode): `check-mutation --sample` compares it with the full receipt.
+pub fn run_audit_totals(blocks: &Blocks, cpus: &Cpus, mode: Mode) -> Result<Audited, String> {
     let world = World { blocks, cpus };
     let specs = Specs::default();
-    with_cx(cpus, |cx| -> Result<Vec<TargetReport>, String> {
+    with_cx(cpus, |cx| -> Result<_, String> {
         let targets = build_targets(&world, &specs, cx);
         let mut reports = Vec::new();
+        let mut totals = Vec::new();
         for target in &targets {
-            let list = hw_proof::sample(&mutants(target.net), mode.stride, mode.offset);
+            let whole = mutants(target.net);
+            totals.push((target.name.clone(), whole.len()));
+            let list = hw_proof::sample(&whole, mode.stride, mode.offset);
             let cone = hw_proof::mutate::cone_cells(target.net);
             let dets: Vec<&dyn Detector> = target.dets.iter().map(|d| d as &dyn Detector).collect();
-            let ctx = context(target);
+            let invs: Vec<(&Claim<'_>, &str)> =
+                target.invs.iter().map(|(c, id)| (c, id.as_str())).collect();
+            let ctx = context(&invs);
             let results: Vec<MutantResult> = list
                 .iter()
                 .map(|m| hw_proof::judge_mutant(target.net, m, &cone, &dets, &ctx, &target.limits))
@@ -350,7 +391,7 @@ pub fn run_audit(blocks: &Blocks, cpus: &Cpus, mode: Mode) -> Result<Vec<TargetR
                 results,
             });
         }
-        Ok(reports)
+        Ok((reports, totals))
     })?
 }
 
@@ -383,7 +424,18 @@ fn dependence(t: &Target<'_>) -> Vec<DepRow> {
     let all = mutants(t.net);
     let mut rows = Vec::new();
     for dep in &t.deps {
-        let d = &t.dets[dep.det];
+        let Some(d) = t.dets.iter().find(|d| d.id() == dep.claim) else {
+            // A dependence row names a claim by id; one the target does not run is a failure.
+            rows.push(DepRow {
+                claim: dep.claim.clone(),
+                group: "missing-claim".to_string(),
+                bits: 0,
+                depends: 0,
+                both: 0,
+                unknown: 0,
+            });
+            continue;
+        };
         // (group name, mutant-id prefix, number of bits)
         let mut groups: Vec<(String, Vec<&hw_proof::Mutant>)> = Vec::new();
         for port in &dep.ports {
@@ -395,17 +447,23 @@ fn dependence(t: &Target<'_>) -> Vec<DepRow> {
             groups.push((format!("port:{port}"), ms));
         }
         if !dep.flops.is_empty() {
+            // The next-state group ties a flop's `D` to a constant. The reset-image group drops a
+            // flop's reset (or set) pin instead: tying `D` cannot show in the image of a reset
+            // clock, because the reset overrides it.
+            let reset_group = dep.flop_group == "reset-image";
             let ms: Vec<&hw_proof::Mutant> = all
                 .iter()
                 .filter(|m| {
-                    m.is_tie()
-                        && dep
-                            .flops
-                            .iter()
-                            .any(|k| m.id.starts_with(&format!("f{k}/const")))
+                    dep.flops.iter().any(|k| {
+                        if reset_group {
+                            m.id == format!("f{k}/drop-reset") || m.id == format!("f{k}/drop-set")
+                        } else {
+                            m.is_tie() && m.id.starts_with(&format!("f{k}/const"))
+                        }
+                    })
                 })
                 .collect();
-            groups.push(("next-state".to_string(), ms));
+            groups.push((dep.flop_group.to_string(), ms));
         }
         for (group, ms) in groups {
             // Bits: the mutants come in pairs (const0, const1) per bit, or one of the two when
@@ -473,13 +531,14 @@ fn vacuity_rows(
             *ok &= v.passes();
             let _ = writeln!(
                 out,
-                "vacuity inv {id} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} violations {} verdict {} label {label}",
+                "vacuity inv {id} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} skipped {} violations {} verdict {} label {label}",
                 yes(v.satisfiable),
                 yes(v.falsifiable),
                 yes(v.rst_satisfiable),
                 yes(v.reset_image_holds),
                 v.walk_clocks,
                 v.walk_distinct,
+                v.walk_skipped,
                 v.walk_violations,
                 if v.passes() { "pass" } else { "FAIL" },
             );
@@ -540,19 +599,20 @@ fn vacuity_rows(
                     *ok &= v.passes();
                     let _ = writeln!(
                         out,
-                        "vacuity inv {id} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} violations {} verdict {} label {label}",
+                        "vacuity inv {id} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} skipped {} violations {} verdict {} label {label}",
                         yes(v.satisfiable),
                         yes(v.falsifiable),
                         yes(v.rst_satisfiable),
                         yes(v.reset_image_holds),
                         v.walk_clocks,
                         v.walk_distinct,
+                        v.walk_skipped,
                         v.walk_violations,
                         if v.passes() { "pass" } else { "FAIL" },
                     );
                 }
                 hw_proof::Kind::Refine | hw_proof::Kind::ResetSecondForm => {
-                    let ws = hw_proof::start_set(&j.claim, net, &cpu::limits())
+                    let ws = hw_proof::start_set(&j.claim, net, &cpu_frame::limits())
                         .map_err(|e| format!("{id}: {e}"))?;
                     let pass = ws.iter().all(|(_, s)| *s);
                     *ok &= pass;
@@ -585,7 +645,9 @@ fn vacuity_rows(
     // 3. Output dependence, per claim and group.
     for t in &targets {
         for r in dependence(t) {
-            let pass = r.depends == r.bits && r.unknown == 0;
+            // A group with no bits tested says nothing: it fails (a claim that names no bit of
+            // the group it is listed for is not shown to depend on anything).
+            let pass = r.bits > 0 && r.depends == r.bits && r.unknown == 0;
             *ok &= pass;
             let _ = writeln!(
                 out,
@@ -611,20 +673,22 @@ pub struct Audit {
     pub ok: bool,
     /// The per-target reports, for the caller's summary.
     pub reports: Vec<TargetReport>,
+    /// The size of each target's whole mutant list, for the sample-versus-full cross-check.
+    pub totals: Vec<(String, usize)>,
 }
 
 /// Run the audit and render the receipt.
 pub fn audit(mode: Mode) -> Result<Audit, String> {
     let blocks = Blocks::build()?;
     let cpus = Cpus::build()?;
-    let reports = run_audit(&blocks, &cpus, mode)?;
+    let (reports, totals) = run_audit_totals(&blocks, &cpus, mode)?;
     let mut text = String::new();
     let _ = writeln!(text, "hw-adequacy 1");
     let _ = writeln!(text, "chip {CHIP}");
     let _ = writeln!(text, "spec VER18-7.6");
     let _ = writeln!(
         text,
-        "mode {} stride {} offset {} lockstep-clocks {LOCKSTEP_CLOCKS} walk-clocks {WALK_CLOCKS}",
+        "mode {} stride {} offset {} walk-clocks {WALK_CLOCKS}",
         mode.word(),
         mode.stride,
         mode.offset
@@ -633,12 +697,7 @@ pub fn audit(mode: Mode) -> Result<Audit, String> {
     for r in &reports {
         let c = r.counts();
         ok &= c.gaps == 0 && c.unknown == 0 && c.killed + c.equivalent == c.mutants;
-        let label = if r.all_checked() {
-            LABEL_MUTATION
-        } else {
-            LABEL_MUTATION_TESTED
-        };
-        text.push_str(&r.render(label));
+        text.push_str(&r.render(&mutation_label(mode.stride, r.all_checked())));
     }
     let specs = Specs::default();
     let world = World {
@@ -649,7 +708,100 @@ pub fn audit(mode: Mode) -> Result<Audit, String> {
         vacuity_rows(&world, &specs, cx, &mut text, &mut ok)
     })??;
     let _ = writeln!(text, "end {}", sha256_hex(text.as_bytes()));
-    Ok(Audit { text, ok, reports })
+    Ok(Audit {
+        text,
+        ok,
+        reports,
+        totals,
+    })
+}
+
+/// The lines of `text` that start with `word `.
+fn lines_of<'t>(text: &'t str, word: &str) -> Vec<&'t str> {
+    let p = format!("{word} ");
+    text.lines().filter(|l| l.starts_with(&p)).collect()
+}
+
+/// The `mutation` line of `target`.
+fn mutation_line<'t>(text: &'t str, target: &str) -> Option<&'t str> {
+    lines_of(text, "mutation")
+        .into_iter()
+        .find(|l| l.split(' ').nth(1) == Some(target))
+}
+
+/// What BUILD re-derives from the committed **full** receipt, given a fresh sample run
+/// (`check-mutation --sample`, VER18 7.6.5): for every target of the sample,
+///
+/// * the full receipt has the same `netlist`, `cells`, `flops` and `claims`, so it was written
+///   for these netlists and these claim sets;
+/// * its `mutants` equals the size of the netlist's whole mutant list **as derived now**, and
+///   `killed + equivalent` accounts for all of them, with `gaps 0 unknown 0`;
+/// * every `equivalent` line of the sample (the same form, rung and detail, including the
+///   digest of the invariant it leaned on) is present in the full receipt;
+///
+/// and the full receipt's vacuity section is **byte-equal** to the fresh one. The full table
+/// itself (every mutant) is not re-derived here: that is `cargo run --release -- check-mutation`.
+pub fn cross_check(sample: &str, full: &str, totals: &[(String, usize)]) -> Result<(), String> {
+    if !full
+        .lines()
+        .any(|l| l.starts_with("mode full stride 1 offset 0 "))
+    {
+        return Err("the full receipt does not say `mode full stride 1 offset 0`".to_string());
+    }
+    for line in lines_of(sample, "mutation") {
+        let target = line
+            .split(' ')
+            .nth(1)
+            .ok_or("a mutation line has no target")?;
+        let f = mutation_line(full, target)
+            .ok_or_else(|| format!("the full receipt has no mutation line for {target}"))?;
+        for key in ["module", "netlist", "cells", "flops", "claims"] {
+            if field(line, key) != field(f, key) {
+                return Err(format!(
+                    "the full receipt differs from the sample on {key} of {target}: the full receipt is stale"
+                ));
+            }
+        }
+        let whole = totals
+            .iter()
+            .find(|(t, _)| t == target)
+            .map(|(_, n)| *n)
+            .ok_or_else(|| format!("no mutant count for {target}"))?;
+        let num = |k: &str| -> Result<usize, String> {
+            field(f, k)
+                .and_then(|v| v.parse().ok())
+                .ok_or_else(|| format!("the full mutation line of {target} lacks {k}"))
+        };
+        if num("mutants")? != whole {
+            return Err(format!(
+                "the full receipt covers {} mutants of {target}, the netlist has {whole}: the full receipt is stale",
+                num("mutants")?
+            ));
+        }
+        if num("killed")? + num("equivalent")? != whole || num("gaps")? != 0 || num("unknown")? != 0
+        {
+            return Err(format!(
+                "the full receipt of {target} does not account for every mutant, or has a gap or an unknown"
+            ));
+        }
+    }
+    let full_equiv: std::collections::BTreeSet<&str> =
+        lines_of(full, "equivalent").into_iter().collect();
+    for l in lines_of(sample, "equivalent") {
+        if !full_equiv.contains(l) {
+            return Err(format!(
+                "the sample's equivalent `{}` is not in the full receipt (a different form, rung, detail or digest)",
+                l.chars().take(160).collect::<String>()
+            ));
+        }
+    }
+    if lines_of(sample, "vacuity") != lines_of(full, "vacuity") {
+        return Err(
+            "the vacuity section of the full receipt is not byte-equal to the one just derived"
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 /// The schema name of the adequacy manifest.
@@ -706,6 +858,32 @@ fn json_str(s: &str) -> String {
 /// reader is strict about the two block receipts, and teaching it a second kind of receipt is a
 /// separate change.
 pub fn evidence_text(file: &str, receipt: &str) -> Result<String, String> {
+    // Only a complete receipt is translated: a full run, whole and self-consistent, with no gap,
+    // no unknown mutant and no failed vacuity row. A sample receipt, a truncated one or one with
+    // a finding is refused here, so the manifest cannot rest on less than the whole audit.
+    if !receipt
+        .lines()
+        .any(|l| l.starts_with("mode full stride 1 offset 0 "))
+    {
+        return Err("the receipt is not a full run (`mode full stride 1 offset 0`)".to_string());
+    }
+    let (body, end) = receipt
+        .strip_suffix('\n')
+        .and_then(|t| t.rsplit_once('\n'))
+        .map(|(b, l)| (format!("{b}\n"), l.to_string()))
+        .ok_or("the receipt has no end line")?;
+    let digest = end
+        .strip_prefix("end ")
+        .ok_or("the last line is not `end <digest>`")?;
+    if digest.len() != 64
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+        || digest != sha256_hex(body.as_bytes())
+    {
+        return Err("the end digest does not match the receipt".to_string());
+    }
+    if receipt.lines().any(|l| l.contains(" verdict FAIL")) {
+        return Err("the receipt has a vacuity row that failed".to_string());
+    }
     let mut rows: Vec<String> = Vec::new();
     for line in receipt.lines() {
         let word = line.split(' ').next().unwrap_or("");
@@ -722,6 +900,14 @@ pub fn evidence_text(file: &str, receipt: &str) -> Result<String, String> {
                     .ok_or("a mutation line has no target")?;
                 let get = |k: &str| field(line, k).ok_or(format!("mutation line lacks {k}"));
                 let label = get("label")?;
+                if get("gaps")? != "0" || get("unknown")? != "0" {
+                    return Err(format!("{target} has a gap or an unknown mutant"));
+                }
+                if !is_full_mutation_label(label) {
+                    return Err(format!(
+                        "{target} carries a label that is not the full-run label (a sample?)"
+                    ));
+                }
                 let rung = if label == label_token(LABEL_MUTATION) {
                     "checked"
                 } else if label == label_token(LABEL_MUTATION_TESTED) {

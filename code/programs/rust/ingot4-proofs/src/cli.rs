@@ -611,13 +611,34 @@ pub fn run_mutation(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
         return (1, out, err);
     }
     if let Some(committed) = committed {
-        return match hw_proof::compare(&committed, &a.text) {
-            Ok(()) => {
-                out.push(format!("{} is current", show(path)));
-                (0, out, vec![])
+        if let Err(f) = hw_proof::compare(&committed, &a.text) {
+            return (1, out, vec![f.to_string()]);
+        }
+        out.push(format!("{} is current", show(path)));
+        // A sample run is only evidence about the full receipt if the two agree: the full
+        // receipt's identity, claim sets, mutant counts, equivalents and vacuity section are
+        // re-derived against it (the full table itself is `check-mutation` without `--sample`).
+        if mode.stride > 1 {
+            let full = match read_receipt(Path::new(mutation::RECEIPT_FULL)).and_then(|b| {
+                String::from_utf8(b).map_err(|_| "the full receipt is not UTF-8".to_string())
+            }) {
+                Ok(t) => t,
+                Err(e) => return (2, out, vec![e]),
+            };
+            if let Err(e) = mutation::cross_check(&a.text, &full, &a.totals) {
+                return (
+                    1,
+                    out,
+                    vec![format!("the sample disagrees with the full receipt: {e}")],
+                );
             }
-            Err(f) => (1, out, vec![f.to_string()]),
-        };
+            out.push(format!(
+                "{} agrees with {} (identity, claims, mutant counts, equivalents, vacuity)",
+                show(path),
+                mutation::RECEIPT_FULL
+            ));
+        }
+        return (0, out, vec![]);
     }
     if let Err(e) = write_receipt(path, &a.text) {
         return (2, out, vec![e]);
