@@ -12,10 +12,10 @@ use coding_adventures_warrant_grammar::{
 };
 use lang_refined_types::Predicate;
 use twig_parser::{parse, Apply, Expr, Form, TypeAnnotation, TypedMode};
-use twig_type_checker::check_program;
 use twig_type_checker::narrowing::{
     extract_false_branch_facts_where, extract_narrowing_facts_where,
 };
+use twig_type_checker::{check_program, TypeEnv};
 
 const WARRANT: &str = include_str!("../../../../specs/twig-refinement-branch-consequence.warrant");
 
@@ -353,7 +353,10 @@ fn parsed_guard_facts_obey_finite_warrant_consequences() {
 
             // The fixture grammar has no rebinding or imports; these source cases
             // explicitly assume the ordinary comparison and not builtins.
-            let is_builtin = |name: &str| matches!(name, "<" | "<=" | ">" | ">=" | "=" | "not");
+            for name in ["<", "<=", ">", ">=", "=", "not"] {
+                assert!(checked.typed_ast.env.resolves_to_builtin(name));
+            }
+            let is_builtin = |name: &str| checked.typed_ast.env.resolves_to_builtin(name);
             let branches = [
                 extract_narrowing_facts_where(&guard, &is_builtin),
                 extract_false_branch_facts_where(&guard, &is_builtin),
@@ -477,6 +480,7 @@ struct CheckerObservation {
     ok: bool,
     errors: Vec<String>,
     guard: Expr,
+    env: TypeEnv,
 }
 
 fn observe_checker(source: &str) -> CheckerObservation {
@@ -518,6 +522,7 @@ fn observe_checker(source: &str) -> CheckerObservation {
             .map(|error| error.message)
             .collect(),
         guard,
+        env: checked.typed_ast.env,
     }
 }
 
@@ -572,7 +577,8 @@ fn full_checker_source_controls_accept_only_justified_sinks() {
         "{header}(define (< (a : int) (b : int)) #f)\n{sink}{signature} (if (< x 0) 0 (sink x)))"
     );
     let shadowed_record = observe_checker(&shadowed);
-    let actual_shadow_binding = |name: &str| name != "<";
+    assert!(!shadowed_record.env.resolves_to_builtin("<"));
+    let actual_shadow_binding = |name: &str| shadowed_record.env.resolves_to_builtin(name);
     assert!(
         extract_narrowing_facts_where(&shadowed_record.guard, &actual_shadow_binding).is_empty()
     );
@@ -583,7 +589,9 @@ fn full_checker_source_controls_accept_only_justified_sinks() {
 
     let opaque = format!("{prefix}(define (opaque (v : int)) #f)\n{signature} (if (and (< x 0) (opaque y)) 0 (sink x)))");
     let opaque_record = observe_checker(&opaque);
-    let ordinary_builtins = |name: &str| matches!(name, "<" | "<=" | ">" | ">=" | "=" | "not");
+    assert!(opaque_record.env.resolves_to_builtin("<"));
+    assert!(!opaque_record.env.resolves_to_builtin("opaque"));
+    let ordinary_builtins = |name: &str| opaque_record.env.resolves_to_builtin(name);
     assert!(extract_narrowing_facts_where(&opaque_record.guard, &ordinary_builtins).is_empty());
     assert!(extract_false_branch_facts_where(&opaque_record.guard, &ordinary_builtins).is_empty());
     assert_refinement_refusal(&opaque_record, &opaque);

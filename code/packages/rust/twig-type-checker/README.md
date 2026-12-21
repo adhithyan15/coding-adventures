@@ -153,7 +153,8 @@ defining it, so an importer does not take it for a shadowing definition.
 
 `tests/guard_warrant_binding.rs` parses 242 explicitly listed builtin integer
 guard fixtures, verifies their AST/formal annotations, and uses the production
-true/false fact extractors. It enumerates every pair of values in `-3..=3` and
+true/false fact extractors with name-resolution metadata built by the actual
+checker for that parsed program. It enumerates every pair of values in `-3..=3` and
 independently interprets the guard and each actual returned predicate. The
 unchanged `twig-refinement-branch-consequence.warrant` model evaluates the
 branch-implies-fact obligation using a declared canonical Boolean embedding.
