@@ -4,6 +4,8 @@
 # as the other Warrant adopters' BUILD_windows).  KEEP IN SYNC WITH BUILD.
 cargo test --locked -p coding_adventures_zeroize -- --nocapture
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check zeroize
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/zeroize
 cargo test --locked -q -p coding_adventures_zeroize --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=stale-post&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding_adventures_zeroize --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=skip-last-write&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding_adventures_zeroize --test warrant_evidence
