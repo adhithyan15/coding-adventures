@@ -667,6 +667,9 @@ pub enum ErrorKind {
     InvalidPrimitiveUsage,
     /// The AST has an unexpected shape (internal error).
     InternalError,
+    /// The interface descriptor passed to [`validate`] is not a well-formed
+    /// mosmodel descriptor (#22282, UI14 §9). Nothing is checked against it.
+    MalformedInterface,
 }
 
 impl std::fmt::Display for CompileError {
@@ -807,7 +810,15 @@ pub fn validate(
 
     // Build known slot/emit name sets from interface descriptor.
     let (known_slots, known_emits, slot_kinds) = if let Some(json) = interface_json {
-        parse_interface_sets(json)
+        // A corrupted hand-off is refused before anything is checked
+        // against it (#22282): an empty or partial slot set would blame
+        // the layout for the descriptor's defect, or pass it vacuously.
+        parse_interface_sets(json).map_err(|message| {
+            vec![CompileError {
+                kind: ErrorKind::MalformedInterface,
+                message,
+            }]
+        })?
     } else {
         (HashSet::new(), HashSet::new(), HashMap::new())
     };
@@ -2299,10 +2310,23 @@ fn unescape_string_literal(raw: &str) -> Result<String, CompileError> {
 // Interface descriptor parsing (for validation)
 // ===========================================================================
 
-/// Parse slot names and emit names from an interface descriptor JSON.
+/// Read the slot and emit names from an interface descriptor.
 ///
-/// The descriptor JSON is produced by `mosmodel_compiler::compile()`.
-/// This is a minimal parser — we only need name sets, not full types.
+/// The descriptor is `mosmodel_compiler::compile().descriptor_json`: the
+/// serde form of `MosmodelComponent`. It is read into the typed shape below,
+/// not poked at through `serde_json::Value`, so the hand-off fails closed
+/// (#22282, UI14 §9 `MalformedInterface`):
+///
+/// | document                          | `Value` poking (before) | typed (now) |
+/// |-----------------------------------|-------------------------|-------------|
+/// | not JSON, truncated, BOM          | empty sets              | error       |
+/// | `slots` or `emits` missing        | empty set               | error       |
+/// | a slot without a string `name`    | that slot skipped       | error       |
+/// | `slots` given twice               | last copy wins          | error       |
+/// | extra keys (`component`, …)       | ignored                 | ignored     |
+///
+/// Only the names and the `node` / `list<node>` kinds are needed here, so
+/// `type` is kept as a raw value and classified below.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InterfaceSlotKind {
     Node,
@@ -2310,50 +2334,71 @@ enum InterfaceSlotKind {
     Other,
 }
 
-fn parse_interface_sets(
-    json: &str,
-) -> (
+#[derive(Deserialize)]
+struct InterfaceDoc {
+    slots: Vec<InterfaceSlotDoc>,
+    emits: Vec<InterfaceEmitDoc>,
+}
+
+#[derive(Deserialize)]
+struct InterfaceSlotDoc {
+    name: String,
+    #[serde(rename = "type")]
+    slot_type: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct InterfaceEmitDoc {
+    name: String,
+}
+
+type InterfaceSets = (
     HashSet<String>,
     HashSet<String>,
     HashMap<String, InterfaceSlotKind>,
-) {
+);
+
+fn parse_interface_sets(json: &str) -> Result<InterfaceSets, String> {
+    let doc: InterfaceDoc = serde_json::from_str(json).map_err(|error| {
+        format!(
+            "MalformedInterface: the interface descriptor is not a valid mosmodel \
+             descriptor ({}); refusing to validate against it",
+            bounded_serde_error(&error)
+        )
+    })?;
     let mut slots = HashSet::new();
-    let mut emits = HashSet::new();
     let mut slot_kinds = HashMap::new();
-
-    // Simple string scanning: look for "name": "..." inside slot/emit arrays.
-    // Works for the JSON format produced by mosmodel-compiler.
-    let v: serde_json::Value = match serde_json::from_str(json) {
-        Ok(v) => v,
-        Err(_) => return (slots, emits, slot_kinds),
-    };
-
-    if let Some(slot_arr) = v["slots"].as_array() {
-        for s in slot_arr {
-            if let Some(name) = s["name"].as_str() {
-                slots.insert(name.to_string());
-                let kind = match &s["type"] {
-                    serde_json::Value::String(value) if value == "node" => InterfaceSlotKind::Node,
-                    serde_json::Value::Object(value)
-                        if value.get("list") == Some(&serde_json::Value::String("node".into())) =>
-                    {
-                        InterfaceSlotKind::NodeList
-                    }
-                    _ => InterfaceSlotKind::Other,
-                };
-                slot_kinds.insert(name.to_string(), kind);
+    for slot in doc.slots {
+        let kind = match &slot.slot_type {
+            serde_json::Value::String(value) if value == "node" => InterfaceSlotKind::Node,
+            serde_json::Value::Object(value)
+                if value.get("list") == Some(&serde_json::Value::String("node".into())) =>
+            {
+                InterfaceSlotKind::NodeList
             }
-        }
+            _ => InterfaceSlotKind::Other,
+        };
+        slot_kinds.insert(slot.name.clone(), kind);
+        slots.insert(slot.name);
     }
-    if let Some(emit_arr) = v["emits"].as_array() {
-        for e in emit_arr {
-            if let Some(name) = e["name"].as_str() {
-                emits.insert(name.to_string());
-            }
-        }
-    }
+    let emits = doc.emits.into_iter().map(|emit| emit.name).collect();
+    Ok((slots, emits, slot_kinds))
+}
 
-    (slots, emits, slot_kinds)
+/// serde's message for a hand-off error, safe to put in a diagnostic.
+///
+/// serde can quote the offending input (`invalid type: string "…"`), and
+/// the input may be huge or hold control characters. So the message is cut
+/// to 160 characters and printed with `{:?}`: one bounded line that cannot
+/// forge another (CWE-117).
+pub(crate) fn bounded_serde_error(error: &serde_json::Error) -> String {
+    let text = error.to_string();
+    let cut: String = text.chars().take(160).collect();
+    if cut.len() < text.len() {
+        format!("{cut:?}…")
+    } else {
+        format!("{cut:?}")
+    }
 }
 
 // ===========================================================================
