@@ -103,3 +103,12 @@
    adapter recovery, engine adoption, publication acknowledgment, and temporary
    namespace caps remain separate work. The namespace token is an ordinary
    caller-supplied identity value, not a cryptographic proof.
+
+9. **Model value copies.** `Model` values may be copied, but a copy is not a
+   fork. Copies share one private state object containing namespace, limits,
+   high-water mark, and retained records, so a transition through any copy is
+   visible through every copy and cannot overwrite a later tombstone with a
+   stale cursor. Callers serialize transitions across copies just as they do
+   through one pointer; concurrent use is not supported. Call `New` to create
+   an independent state fold, with a fresh namespace token when histories can
+   cross Store lifetimes.
