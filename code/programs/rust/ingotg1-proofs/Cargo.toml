@@ -1,0 +1,32 @@
+[package]
+name = "ingotg1-proofs"
+version = "0.1.0"
+edition = "2021"
+description = "Chip client of the hardware-proof engine (VER18) for Ingot-G1 (GPU00 slice G1-09): checks the lane ALU, the shader decoder, one clock of the decoded lane (P3 and the mask semantics P4), the glue counters of ig1_lead (P6b) and the reset of the whole 4 x 8 chip (P8) with a SAT miter (DRAT certificate), a full enumeration where the cut is small enough, and sabotage controls; gen writes the committed receipt, check regenerates it byte for byte"
+license = "MIT"
+# An evidence-only host program, not a published package.
+publish = false
+
+[lib]
+name = "ingotg1_proofs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ingotg1-proofs"
+path = "src/main.rs"
+
+# A standalone cargo root, like ingot4-proofs and the other programs under code/programs/rust:
+# every dependency is an in-repository path crate.
+[dependencies]
+coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }
+hw-proof = { path = "../../../packages/rust/hw-proof" }
+hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
+hnl-builder = { path = "../../../packages/rust/hnl-builder" }
+hnl-bricks-comb = { path = "../../../packages/rust/hnl-bricks-comb" }
+gate-netlist-format = { path = "../../../packages/rust/gate-netlist-format" }
+ingotg1-netlist = { path = "../../../packages/rust/ingotg1-netlist" }
+ingotg1-isa = { path = "../../../packages/rust/ingotg1-isa" }
+
+[dev-dependencies]
+hnl-aig = { path = "../../../packages/rust/hnl-aig" }
+hardware-vm = { path = "../../../packages/rust/hardware-vm" }

@@ -1,0 +1,53 @@
+//! Shared helpers: the netlists built once, and the **replay** of a counterexample on the
+//! concrete netlist by the AIG evaluator (64 patterns a word), independently of the engine's
+//! verdict: the faulty netlist must behave differently from the fault-free one at the point the
+//! engine named.
+#![allow(dead_code)]
+
+use hnl_aig::import;
+use hnl_flat::FlatNetlist;
+use hw_proof::{Claim, Counterexample, Failure};
+use ingotg1_proofs::{limits, Blocks, Specs};
+use std::sync::OnceLock;
+
+pub fn blocks() -> &'static Blocks {
+    static B: OnceLock<Blocks> = OnceLock::new();
+    B.get_or_init(|| Blocks::build().expect("the netlists build"))
+}
+
+pub fn specs() -> &'static Specs {
+    static S: OnceLock<Specs> = OnceLock::new();
+    S.get_or_init(|| Specs::new(blocks()).expect("the specifications resolve"))
+}
+
+fn words(bits: &[bool]) -> Vec<u64> {
+    bits.iter().map(|&b| if b { !0 } else { 0 }).collect()
+}
+
+/// `(outputs, next state)` of `net` at one point, as bit vectors.
+pub fn step_at(net: &FlatNetlist, i: &[bool], s: &[bool]) -> (Vec<bool>, Vec<bool>) {
+    let cut = import(net).expect("imports");
+    let st = cut.step64(&words(i), &words(s)).expect("step");
+    let bits = |w: &[u64]| w.iter().map(|x| x & 1 == 1).collect::<Vec<_>>();
+    (bits(&st.o), bits(&st.d))
+}
+
+/// Run `claim` on `net` and return its counterexample; any other verdict fails the test.
+pub fn rejected(claim: &Claim<'_>, net: &FlatNetlist) -> Counterexample {
+    match hw_proof::prove(claim, net, &limits()) {
+        Err(Failure::Counterexample(c)) => {
+            assert!(!c.groups.is_empty(), "a counterexample names the groups");
+            *c
+        }
+        other => panic!("expected a counterexample, got {other:?}"),
+    }
+}
+
+/// Replay `c` on the faulty netlist and on the fault-free one: they must disagree there (the
+/// outputs or the next state).
+pub fn replays(faulty: &FlatNetlist, good: &FlatNetlist, c: &Counterexample) {
+    assert_eq!(faulty.flops.len(), good.flops.len());
+    let f = step_at(faulty, &c.i, &c.s);
+    let g = step_at(good, &c.i, &c.s);
+    assert_ne!(f, g, "the counterexample does not replay: the netlists agree there");
+}

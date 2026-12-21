@@ -1,0 +1,370 @@
+//! # The named sabotages of GPU00 section 7.2
+//!
+//! Every proof ships a sabotage control that must be **rejected**: the same claim, run on a
+//! netlist with one deliberate mistake, must come back SAT with a counterexample that replays on
+//! the concrete netlist (VER18 7, `HW06`; the lesson `lessons.d/` records is that the control must
+//! break the property the claim actually checks, not a sibling of it). The engine makes its own
+//! control for every row (a single-cell mutant, `control sat` in the receipt); this module
+//! builds the **named** ones the spec lists, from the same generators the chip uses, with
+//! the fault hooks `ingotg1-netlist` already carries (`AluFault`, `LaneFault`, `MaskFault`)
+//! and, where the generator has none, a netlist edit or a small re-build that says in one
+//! line what it changes.
+//!
+//! ```text
+//!   P1   AluFault::{AddCarryIn, SwapShifts, SignedLt}          the three of the spec row
+//!   P2   DecoderFault::{ReservedIsMset, IgnoresDoneEff}        "drop one reserved code to a real
+//!                                                               op; ignore done_eff"
+//!   P3   LaneFault::{OutReadsRd, DisplayLoadsOldC, RdsSwapsXy, CondInverted, LaneIdFromX,
+//!                    LaneIdHighZero, Alu(..)}                  "wire OUT to the wrong register field"
+//!   P4   MaskFault::{ReplaceNotAnd, MnotReadsRawM, DoneNeverCleared, SlotZeroEndIgnored,
+//!                    ForcingMissing, WriteIgnoresMask}, PipeFault::{OutNotFrozen, DoneClearsLate}
+//!   P6b  LeadFault::{FEveryLine, GWithoutPlusOne, YWithoutNextLine}
+//!   P8   TopFault::{DoneResetsToOne, SyncPinReadsFlop, FlopWithoutReset}
+//! ```
+//!
+//! ## Two faults that are not faults of the decoded pipeline
+//!
+//! `MaskFault::MaskIgnoresFreeze` and `MaskFault::WriteIgnoresFreeze` are observable only on the
+//! standalone mask unit (`ingotg1-netlist/src/mask.rs` says so): the decoder already gates
+//! every state-changing line with `go`, so removing the second `go` in the lane changes nothing
+//! the pipeline can see. They are therefore **equivalent mutants** in the harness, and the
+//! test says so (the miter is UNSAT). The pipeline's rejectable control for "make `END` not
+//! freeze `OUT`" breaks **both** gates at once ([`PipeFault::OutNotFrozen`]).
+
+use crate::blocks::{fail, module_as_top, top_net, PipeIo, LANES, WIDTH};
+use crate::cutnet::{flop_index_of, output_bits};
+use hnl_bricks_comb::{equals_const, half_adder};
+use hnl_builder::{Bus, NetlistBuilder, Sig};
+use hnl_flat::{from_netlist, FlatNetlist, Flop, FlopKind};
+use ingotg1_netlist::{
+    decode, done_gate, done_next, lane, lane_alu, DoneGate, LaneCfg, LaneCtl, LaneFault,
+    LaneInputs, MaskFault,
+};
+
+pub use ingotg1_netlist::AluFault;
+
+// ------------------------------------------------------------------ P1 --
+
+/// The lane ALU with one fault, as a module-shaped top (same ports as `ig1_lane_alu_w8`).
+pub fn alu_with(fault: Option<AluFault>) -> Result<FlatNetlist, String> {
+    let mut b = NetlistBuilder::new("ig1_lane_alu_w8");
+    let op = b.input("op", 4);
+    let a = b.input("a", WIDTH);
+    let x = b.input("b", WIDTH);
+    let o = lane_alu(&mut b, &op, &a, &x, fault);
+    b.output_bus("result", &o.result);
+    b.output_sig("eq", o.eq);
+    b.output_sig("lt", o.lt);
+    b.output_sig("cond", o.cond);
+    let nl = b.finish().map_err(fail("alu sabotage"))?;
+    from_netlist(&nl).map_err(fail("alu sabotage"))
+}
+
+// ------------------------------------------------------------------ P2 --
+
+/// A fault of the decoder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecoderFault {
+    /// The reserved byte `0xE6` raises `mset` (one reserved code made a real op).
+    ReservedIsMset,
+    /// `go` is ignored: every state-changing line is ungated (`done_eff` has no effect).
+    IgnoresDoneEff,
+}
+
+/// The decoder with one fault (same ports as `ig1_decoder`).
+pub fn decoder_with(fault: DecoderFault) -> Result<FlatNetlist, String> {
+    let mut b = NetlistBuilder::new("ig1_decoder");
+    let byte = b.input("byte", 8);
+    let go = b.input_bit("go");
+    let one = b.konst(true);
+    let used_go = if fault == DecoderFault::IgnoresDoneEff {
+        one
+    } else {
+        go
+    };
+    let d = decode(&mut b, &byte, used_go);
+    let mset = if fault == DecoderFault::ReservedIsMset {
+        let nb: Bus = byte.iter().map(|&s| b.not(s)).collect();
+        // 0xE6 = 1110 0110: bits 7,6,5,2,1 high, bits 4,3,0 low.
+        let lits: Vec<Sig> = (0..8)
+            .map(|k| if (0xE6u8 >> k) & 1 == 1 { byte[k] } else { nb[k] })
+            .collect();
+        let hit = b.and_n(&lits);
+        let gated = b.and(hit, used_go);
+        b.or(d.mset, gated)
+    } else {
+        d.mset
+    };
+    b.output_bus("rd", &d.rd);
+    let singles = d.singles();
+    for (k, port) in ingotg1_netlist::DECODER_SINGLE_PORTS.iter().enumerate() {
+        b.output_sig(port, if *port == "mset" { mset } else { singles[k] });
+    }
+    let nl = b.finish().map_err(fail("decoder sabotage"))?;
+    from_netlist(&nl).map_err(fail("decoder sabotage"))
+}
+
+// ------------------------------------------------------------------ P3, P4 --
+
+/// A fault of the lane harness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PipeFault {
+    /// A fault of the lane itself (its mask unit, its ALU or its wiring); a mask fault is also
+    /// applied to the shared `done` logic, where it has one.
+    Lane(LaneFault),
+    /// `END` does not freeze `OUT`: the decoder's `out` line ignores `go` **and** the lane's
+    /// write enable ignores the freeze (either gate alone is covered by the other).
+    OutNotFrozen,
+    /// `done` is cleared one slot late: the freeze lifts at slot 1, not at slot 0.
+    DoneClearsLate,
+}
+
+/// The harness with one fault, built inline from the chip's own functions (`decode`,
+/// `done_gate`, `done_next`, `lane`); with `None` it is the same circuit as [`crate::blocks::pipe_net`]
+/// (the test `an_unfaulted_inline_build_passes_the_same_claims` runs the claims on it).
+pub fn pipe_with(fault: Option<PipeFault>) -> Result<FlatNetlist, String> {
+    let mut b = NetlistBuilder::new("ig1_pipe");
+    let p = PipeIo::declare(&mut b);
+    let cfg = LaneCfg {
+        lanes: LANES,
+        width: WIDTH,
+    };
+    let (lane_fault, mask_fault) = match fault {
+        Some(PipeFault::Lane(f)) => (
+            Some(f),
+            match f {
+                LaneFault::Mask(m) => Some(m),
+                _ => None,
+            },
+        ),
+        Some(PipeFault::OutNotFrozen) => (Some(LaneFault::Mask(MaskFault::WriteIgnoresFreeze)), None),
+        _ => (None, None),
+    };
+    // ---- the front end (ig1_front, inline)
+    let ir = b.wires("ir", 8);
+    b.dff_r_bus_into(&p.rom, p.clk, p.rst, &ir);
+    let done = b.wire("done");
+    let g = if fault == Some(PipeFault::DoneClearsLate) {
+        let one_nib = equals_const(&mut b, &p.t, 1);
+        let late = done_gate(&mut b, done, one_nib, None);
+        // The lane still sees the real slot-0 strobe for the mask forcing.
+        DoneGate {
+            nstart: p.nstart,
+            done_eff: late.done_eff,
+            go: late.go,
+        }
+    } else {
+        done_gate(&mut b, done, p.start, mask_fault)
+    };
+    let dec = decode(&mut b, &ir, g.go);
+    let nxt = done_next(&mut b, &g, dec.end, mask_fault);
+    b.dff_r_into(nxt, p.clk, p.rst, done);
+    let mut ctl = LaneCtl::from_decoded(&dec);
+    if fault == Some(PipeFault::OutNotFrozen) {
+        let one = b.konst(true);
+        ctl.out = decode(&mut b, &ir, one).out;
+    }
+    // ---- the lane
+    let o = lane(
+        &mut b,
+        &cfg,
+        &LaneInputs {
+            ir: ir.clone(),
+            ctl,
+            gate: g,
+            dload: p.dload,
+            x: p.x.clone(),
+            y: p.y.clone(),
+            f: p.f.clone(),
+            lane_id: p.lane_id.clone(),
+            clk: p.clk,
+            rst: p.rst,
+        },
+        lane_fault,
+    );
+    PipeIo::outputs(&mut b, o.moff, &o.c, &o.d, &ir, done);
+    let nl = b.finish().map_err(fail("pipe sabotage"))?;
+    from_netlist(&nl).map_err(fail("pipe sabotage"))
+}
+
+// ------------------------------------------------------------------ P6b --
+
+/// A fault of the glue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeadFault {
+    /// `f` increments every line (`tick` ignores `v == 524`).
+    FEveryLine,
+    /// `g` without the `+ 1`: the group computed is the group displayed.
+    GWithoutPlusOne,
+    /// `y` without the next-line step: no `v + 1` during the pre-roll.
+    YWithoutNextLine,
+}
+
+/// `a + cin` modulo `2^len`, the glue's own incrementer.
+fn increment(b: &mut NetlistBuilder, a: &Bus, cin: Sig) -> Bus {
+    let mut carry = cin;
+    let mut sum = Vec::with_capacity(a.len());
+    for (i, &ai) in a.iter().enumerate() {
+        if i + 1 == a.len() {
+            sum.push(b.xor(ai, carry));
+        } else {
+            let (s, c) = half_adder(b, ai, carry);
+            sum.push(s);
+            carry = c;
+        }
+    }
+    sum
+}
+
+/// `ig1_lead_l4_w8` rebuilt from the recipe of `ingotg1-netlist/src/lead.rs` with one fault (the
+/// ports are the module's). With `None` it is the module's circuit again; the test
+/// `an_unfaulted_lead_rebuild_passes_the_same_claims` runs the three claims on it.
+pub fn lead_with(fault: Option<LeadFault>) -> Result<FlatNetlist, String> {
+    let mut b = NetlistBuilder::new("ig1_lead_l4_w8");
+    let h = b.input("h", 10);
+    let v = b.input("v", 10);
+    let hold = b.input_bit("hold");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let w = WIDTH;
+    let t: Bus = h[..4].to_vec();
+    let nstart = b.cell("OR4", &t);
+    let start = b.not(nstart);
+    let dload = b.cell("AND4", &t);
+    let grp = b.dff_r(dload, clk, rst);
+    let hi: Bus = h[4..].to_vec();
+    let pre = equals_const(&mut b, &hi, 49);
+    let one = b.konst(true);
+    let g_src: Bus = if fault == Some(LeadFault::GWithoutPlusOne) {
+        hi.clone()
+    } else {
+        increment(&mut b, &hi, one)
+    };
+    let npre = b.not(pre);
+    let g: Bus = g_src.iter().map(|&s| b.and(s, npre)).collect();
+    let zero = b.konst(false);
+    let x: Vec<Bus> = (0..LANES)
+        .map(|k| {
+            (0..w)
+                .map(|i| {
+                    if i < 2 {
+                        b.konst((k >> i) & 1 == 1)
+                    } else {
+                        g.get(i - 2).copied().unwrap_or(zero)
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let cin = if fault == Some(LeadFault::YWithoutNextLine) {
+        zero
+    } else {
+        b.and(pre, v[0])
+    };
+    let ve: Bus = v[1..=w].to_vec();
+    let ye = increment(&mut b, &ve, cin);
+    let v_last = equals_const(&mut b, &v, 524);
+    let wrap = b.and(pre, v_last);
+    let keep = b.not(wrap);
+    let y = b.wires("y", w);
+    for (&src, &dst) in ye.iter().zip(&y) {
+        b.cell_into("AND2", &[src, keep], dst);
+    }
+    let h_783 = equals_const(&mut b, &h, 783);
+    let tick_raw = if fault == Some(LeadFault::FEveryLine) {
+        h_783
+    } else {
+        b.and(h_783, v_last)
+    };
+    let frm = b.dff_r(tick_raw, clk, rst);
+    let hold_a = b.dff_r(hold, clk, rst);
+    let hold_s = b.dff_r(hold_a, clk, rst);
+    let go_on = b.not(hold_s);
+    let tick = b.and(tick_raw, go_on);
+    let f = b.wires("f", w);
+    let f_next = increment(&mut b, &f, tick);
+    b.dff_r_bus_into(&f_next, clk, rst, &f);
+    b.output_sig("nstart", nstart);
+    b.output_sig("start", start);
+    b.output_sig("dload", dload);
+    b.output_sig("grp", grp);
+    b.output_sig("frm", frm);
+    for (k, xk) in x.iter().enumerate() {
+        b.output_bus(&format!("x{k}"), xk);
+    }
+    b.output_bus("y", &y);
+    b.output_bus("f", &f);
+    let nl = b.finish().map_err(fail("lead sabotage"))?;
+    from_netlist(&nl).map_err(fail("lead sabotage"))
+}
+
+// ------------------------------------------------------------------ P8 --
+
+/// A fault of the whole chip's reset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TopFault {
+    /// The `done` flop resets to 1 (an asynchronous *set* in place of the reset).
+    DoneResetsToOne,
+    /// The `hsync_n` pin reads the stored flop directly, so the pin is low in the reset image
+    /// (the stored polarity and the pin polarity agree, where the design stores the pulse
+    /// active-high and inverts once).
+    SyncPinReadsFlop,
+    /// One `ir` flop has no reset at all (a plain `DFF`): it keeps its state through reset.
+    FlopWithoutReset,
+}
+
+/// The index of the flop carrying the symbol `name[0]`.
+fn flop_named(net: &FlatNetlist, name: &str) -> Result<usize, String> {
+    crate::blocks::symbol_flop(net, name, 0)
+}
+
+/// The whole chip with one reset fault, as a netlist edit.
+pub fn top_with(fault: TopFault) -> Result<FlatNetlist, String> {
+    let mut net = top_net()?;
+    match fault {
+        TopFault::DoneResetsToOne => {
+            let k = flop_named(&net, "u_front_done_0")?;
+            let f = &mut net.flops[k];
+            let r = f.r.ok_or("the done flop has no reset")?;
+            *f = Flop {
+                kind: FlopKind::DffS,
+                d: f.d,
+                clk: f.clk,
+                r: None,
+                s: Some(r),
+            };
+        }
+        TopFault::SyncPinReadsFlop => {
+            let uo = output_bits(&net, "uo_out")?;
+            let pin = uo[7];
+            let c0 = net.first_cell_id() as u32;
+            let cell = &net.cells[(pin - c0) as usize];
+            let q = *cell.ins.first().ok_or("the hsync pin is not a gate")?;
+            flop_index_of(&net, q).ok_or("the hsync pin is not driven from a flop")?;
+            let port = net
+                .outputs
+                .iter_mut()
+                .find(|p| p.name == "uo_out")
+                .ok_or("no uo_out")?;
+            port.bits[7] = q;
+        }
+        TopFault::FlopWithoutReset => {
+            let k = flop_named(&net, "u_front_ir_0")
+                .or_else(|_| crate::blocks::symbol_flop(&net, "u_front_ir_0", 3))?;
+            let f = &mut net.flops[k];
+            f.kind = FlopKind::Dff;
+            f.r = None;
+        }
+    }
+    net.validate().map_err(|e| format!("sabotaged top: {e:?}"))?;
+    Ok(net)
+}
+
+/// A module-as-top helper re-exported for the tests that build a block from a different
+/// generator than the chip's own module.
+pub fn as_top(
+    what: &str,
+    define: impl FnOnce(&mut NetlistBuilder) -> String,
+) -> Result<FlatNetlist, String> {
+    module_as_top(what, define)
+}
