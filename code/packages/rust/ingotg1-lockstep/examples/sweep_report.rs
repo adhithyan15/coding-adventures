@@ -1,7 +1,7 @@
 //! Prints the mutation-sweep numbers quoted in the README: `cargo run --release -p
 //! ingotg1-lockstep --example sweep_report`. It asserts nothing; `tests/sweep.rs` does.
 
-use ingotg1_lockstep::classify::{classify, Explanation};
+use ingotg1_lockstep::classify::{classify, noop_indices, Explanation};
 use ingotg1_lockstep::corpus;
 use ingotg1_lockstep::mutation::{all_indices, plan, sweep};
 use ingotg1_lockstep::Reference;
@@ -15,13 +15,12 @@ fn main() {
         flat.stats().total_cells,
         plan(&flat).len()
     );
-    let mut refs = Vec::new();
-    for seed in 1..=3u64 {
-        refs.push(Reference::build(corpus::mixed(seed, 1700).expect("batch")).expect("reference"));
-    }
-    for b in corpus::acceptance().expect("acceptance") {
-        refs.push(Reference::build(b).expect("reference"));
-    }
+    // The sweep's own stimulus: the same batches tests/sweep.rs runs.
+    let refs: Vec<Reference> = corpus::sweep_batches()
+        .expect("batches")
+        .into_iter()
+        .map(|b| Reference::build(b).expect("reference"))
+        .collect();
     let t = std::time::Instant::now();
     let report = sweep(&nl, &refs, all_indices(&flat)).expect("sweep");
     println!("{report}");
@@ -45,4 +44,13 @@ fn main() {
         println!("  UNEXPLAINED {x:?}");
     }
     println!("classify elapsed {:?}", t.elapsed());
+    let noops = noop_indices(&nl).expect("noops").len();
+    let faults = report.total - noops;
+    println!(
+        "mutants {} = {noops} no-op edits + {faults} faults; faults killed {} ({:.2}%); raw {:.2}%",
+        report.total,
+        report.killed,
+        100.0 * report.killed as f64 / faults as f64,
+        report.percent_killed()
+    );
 }

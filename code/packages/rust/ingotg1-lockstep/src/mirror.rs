@@ -37,6 +37,7 @@ use ingotg1_isa::concrete::step_cases;
 use ingotg1_isa::interp;
 use ingotg1_isa::opcodes::{LANES, REGS};
 use ingotg1_isa::state::{ArrayScalar, Clock};
+use ingotg1_isa::ShaderImage;
 
 use crate::beam::Beam;
 use crate::error::LockstepError;
@@ -314,8 +315,11 @@ pub fn clock_of(m: &Mirror) -> Clock {
     }
 }
 
-/// Step every mirror by one clock. `roms[i]` is scenario `i`'s external ROM (a rotated image),
-/// `hold[i]` the hold pin it sees this clock. The ISA model runs on all scenarios at once on the
+/// Step every mirror by one clock. `images[i]` is scenario `i`'s shader. The byte the ROM puts on
+/// the bus is fetched here **from the unrotated image, one slot ahead**: `ir` is loaded with
+/// `image.slot((t + 1) mod 16)` while the slot counter reads `t`. The netlist's ROM, by
+/// contrast, holds `ShaderImage::rom_image()`; computing the rotation twice, in two places,
+/// is what makes an off-by-one in either visible. `hold[i]` the hold pin it sees this clock. The ISA model runs on all scenarios at once on the
 /// concrete domain; the plain interpreter runs on each separately; they must agree.
 ///
 /// `clock` is the number of clocks stepped so far (for the report) and `names[i]` is scenario
@@ -323,7 +327,7 @@ pub fn clock_of(m: &Mirror) -> Clock {
 /// plain interpreter on the other) and the mirrors are left untouched.
 pub fn step_all(
     mirrors: &mut [Mirror],
-    roms: &[[u8; 16]],
+    images: &[ShaderImage],
     hold: &[bool],
     clock: u64,
     names: &[String],
@@ -361,7 +365,7 @@ pub fn step_all(
         let (grp, frm) = (m.beam.slot() == 15, m.beam.frame_edge());
         m.array = model[i];
         m.plain = plain[i];
-        m.ir = roms[i][usize::from(m.beam.slot())];
+        m.ir = images[i].slot((usize::from(m.beam.slot()) + 1) % 16);
         m.colour = next_colour;
         m.hs = hs;
         m.vs = vs;

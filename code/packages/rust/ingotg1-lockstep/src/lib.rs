@@ -1,8 +1,9 @@
 //! # ingotg1-lockstep
 //!
 //! The per-clock, 4-lane **lock-step harness** of Ingot-G1 (GPU00 slice G1-08,
-//! `code/specs/GPU00-ingot-g1.md` sections 7 and 9). It runs four independent descriptions of the
-//! chip over the same stimulus and stops at the first clock where any of them disagrees:
+//! `code/specs/GPU00-ingot-g1.md` sections 7 and 9). It runs four descriptions of the lane
+//! state (two of everything else, see "Honest status") over the same stimulus and stops at the
+//! first clock where any of them disagrees:
 //!
 //! ```text
 //!   (a) closed form    C(x, y, f), hand-written integers           ingotg1_isa::reference
@@ -17,6 +18,7 @@
 //!   (b) = (d) every field      (c) = reference on all 229   one wrong cell at a time:
 //!   (b) = (a) every clean      flops and the 3 pin words    does the check notice?
 //!   pixel                      every clock, reset included
+//!   (the mirror fetches `ir` from the unrotated image; the netlist's ROM is the rotated one)
 //! ```
 //!
 //! ## Why this is not `cpu-lockstep`
@@ -36,10 +38,15 @@
 //! lock-step reading only flop state killed 58% of mutants. So here:
 //!
 //! * **Pins every clock.** `uo_out`, `uio_out` and `uio_oe` are compared on every clock, besides
-//!   every flop. (Six sweep mutants are caught by a pin and by nothing else.)
+//!   every flop. (Six sweep mutants are first caught, in the run phase, by a pin with every flop
+//!   still right; 31 more are booked under the reset check, which sees flops and pins alike.)
 //! * **Dirty state.** Registers are not cleared per group (spec 2.5), so scenarios start from
-//!   random `r0..r3`, `moff`, `c`, `d`, `done` and `ir` ([`scenario::Scenario::dirty`]). 53 of
-//!   the 1,223 lane-0 and front-end mutants survive a clean-only run.
+//!   random `r0..r3`, `moff`, `c`, `d`, `done` and `ir`, and the nine flops outside the array
+//!   (the six colour registers, `hs`, `vs`, `grp`, `frm`, `hold_a`, `hold_s`)
+//!   ([`scenario::Scenario::dirty`]). 53 of the 1,223 lane-0 and front-end mutants survive a
+//!   clean-only run.
+//! * **Entered by reset.** [`corpus::reset_entry`] releases reset and loads nothing, so the
+//!   start-up exception of spec 4.6 (the first 32 pixels of line 0) is executed.
 //! * **Past `END`.** The goldens are zero-padded after `END`, which hides a gate that fails to
 //!   freeze the lanes. [`corpus::past_end`] follows `END` with live code; eight mutants that the
 //!   zero-padded goldens miss die on it.
@@ -81,9 +88,26 @@
 //!
 //! ## Honest status
 //!
-//! The words are the evidence ladder of the spec: runs are **tested**; the probes of
-//! [`classify`] are **exhaustive** over the canonical beam positions and **tested** over the
-//! decode space; nothing here is `checked` by a solver and nothing is called proved.
+//! The words are the evidence ladder of the spec: runs are **tested**; nothing here is `checked`
+//! by a solver.
+//!
+//! * "Four independent descriptions" holds for the **lane state** (`r0..r3`, `moff`, `c`, `d`,
+//!   `done`): the closed form (on clean pixels), the ISA model, the plain interpreter and the
+//!   netlist. The beam, `ir`, `grp`, `frm`, `hold`, the sync strobes, the colour registers and
+//!   the pins have two descriptions: the mirror and the netlist.
+//! * The model and the interpreter share `ingotg1_isa::opcodes::decode`, so the decode table is
+//!   one description, checked against the netlist only. The ROM rotation is not shared: the
+//!   mirror indexes the unrotated image, the netlist runs `rom_image()`.
+//! * `MOV`, `SUB`, `SHL`, `RDS LANE` and the reserved no-op range appear in no golden: they are
+//!   compared model = interpreter = netlist (every byte in [`corpus::opcode_tour`]), never
+//!   against the closed form.
+//! * The probes of [`classify`]: the **timing probe** is one tick from each of the 420,000 beam
+//!   positions at three fixed variants (exhaustive over the positions only); the **decode probe**
+//!   is sampled (tested). Each equivalence also has a hand argument in `tests/sweep.rs`.
+//! * The mutation model is **single-cell output faults** (dual, invert, stuck-at, swapped mux
+//!   inputs, dropped reset): "99.11%" means 99.11% of the cell-output faults of this plan, not of
+//!   input-pin (fanout-branch) faults or multiple faults.
+//! * Only `build_top(4, 8)` is covered.
 
 #![forbid(unsafe_code)]
 

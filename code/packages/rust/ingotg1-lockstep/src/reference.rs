@@ -44,6 +44,7 @@
 
 use gate_netlist_format::Netlist;
 use ingotg1_isa::reference::closed_form;
+use ingotg1_isa::ShaderImage;
 use ingotg1_netlist::{build_top, pin, TopGpu};
 
 use crate::error::LockstepError;
@@ -190,6 +191,7 @@ impl Reference {
             .iter()
             .map(|s| s.image.rom_image())
             .collect();
+        let images: Vec<ShaderImage> = batch.scenarios.iter().map(|s| s.image).collect();
         let mut mirrors: Vec<Mirror> = batch.scenarios.iter().map(|s| s.start()).collect();
         let mut rows = vec![row_of(&mirrors, &layout)];
         let mut pixels = 0u64;
@@ -224,7 +226,7 @@ impl Reference {
             }
             // (b) against (d), and the step itself.
             let holds: Vec<bool> = batch.scenarios.iter().map(|s| s.hold.at(clock)).collect();
-            step_all(&mut mirrors, &roms, &holds, clock, &names)?;
+            step_all(&mut mirrors, &images, &holds, clock, &names)?;
             rows.push(row_of(&mirrors, &layout));
         }
         let zero: Vec<Mirror> = Vec::new();
@@ -234,6 +236,11 @@ impl Reference {
         reset_row.uio = pin_words((0..n).map(|_| 0), 8);
         reset_row.oe = pin_words((0..n).map(|_| Mirror::UIO_OE), 8);
         reset_row.beams = vec![crate::beam::Beam::default(); n];
+        if batch.from_reset() && (rows[0].flops != reset_row.flops || rows[0].uo != reset_row.uo) {
+            return Err(LockstepError::Scenario(
+                "a reset entry's first row is not the reset image".into(),
+            ));
+        }
         let mut rng = Rng::new(batch.seed);
         let mask = lane_mask(n);
         let scramble = (0..layout.fields.len())
@@ -317,11 +324,15 @@ impl Reference {
             return Ok(Some(d));
         }
         gpu.release()?;
-        gpu.sim_mut().load_state(&self.rows[0].flops)?;
+        // A batch entered by reset runs on from the released reset image (the start-up exception
+        // of spec 4.6 is executed); every other batch loads its start state.
+        if !self.batch.from_reset() {
+            gpu.sim_mut().load_state(&self.rows[0].flops)?;
+        }
         // Run.
         let mut last_hold = 0u64;
-        for clock in 0..=self.batch.clocks {
-            if let Some(d) = self.diff(gpu, &self.rows[clock as usize], clock, Phase::Run)? {
+        for (clock, row) in (0u64..).zip(&self.rows) {
+            if let Some(d) = self.diff(gpu, row, clock, Phase::Run)? {
                 return Ok(Some(d));
             }
             if clock < self.batch.clocks {

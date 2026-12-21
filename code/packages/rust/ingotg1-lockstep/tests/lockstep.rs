@@ -297,3 +297,45 @@ fn hold_scenarios_move_f_only_when_the_pin_is_low() {
     );
     assert_eq!(r.check(&chip()).unwrap(), None);
 }
+
+#[test]
+fn a_run_entered_by_releasing_reset_executes_the_start_up_exception_and_agrees() {
+    let chip = chip();
+    let batch = corpus::reset_entry().unwrap();
+    assert!(batch.clocks >= 840);
+    let reference = Reference::build(batch).expect("closed form agrees from pixel 32 of line 0");
+    // line 0 from pixel 32, the rest of the run, 8 goldens
+    assert!(reference.closed_form_pixels() >= 8 * 600);
+    assert_eq!(reference.check(&chip).unwrap(), None);
+}
+
+#[test]
+fn every_instruction_byte_runs_in_a_shader_without_end_and_agrees_three_ways() {
+    let chip = chip();
+    for (i, batch) in corpus::opcode_tour().unwrap().into_iter().enumerate() {
+        let reference = Reference::build(batch).unwrap();
+        assert_eq!(reference.check(&chip).unwrap(), None, "tour batch {i}");
+    }
+}
+
+#[test]
+fn the_mirror_fetches_the_next_slot_of_the_plain_image_not_the_rotated_rom() {
+    // A shader whose 16 bytes are all different: after the clock that leaves slot t the
+    // instruction register must hold slot (t + 1) mod 16 of the image as written. The netlist
+    // runs the rotated ROM image, so any off-by-one in `rom_image` shows up as a disagreement
+    // in `ir` between the mirror and the chip, which `every_instruction_byte...` would catch.
+    let bytes: Vec<u8> = (0..16u8).map(|i| 0x80 + i).collect();
+    let image = ingotg1_isa::ShaderImage::new(&bytes).unwrap();
+    let beam = Beam { h: 3, v: 10, f: 0 };
+    let s = ingotg1_lockstep::scenario::Scenario::new("distinct", image, beam);
+    let r = Reference::build(Batch::new(vec![s], 40, 1).unwrap()).unwrap();
+    for n in 0..39usize {
+        let t = (3 + n) % 16; // slot during clock n
+        let want = bytes[(t + 1) % 16];
+        let got = (0..8).fold(0u8, |v, b| {
+            v | (u8::from(r.expected_word(n + 1, Field::Ir(b)).unwrap() & 1 == 1) << b)
+        });
+        assert_eq!(got, want, "ir after clock {n} (slot {t})");
+    }
+    assert_eq!(r.check(&chip()).unwrap(), None);
+}

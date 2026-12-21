@@ -2,159 +2,248 @@
 //! stimulus, with every survivor accounted for.
 //!
 //! `#[ignore]`d in the default profile: it simulates 5,446 mutated chips and runs the two
-//! exhaustive probes against the survivors. BUILD runs it in release:
+//! probes (exhaustive over the 420,000 beam positions at one tick, tested over the decode space)
+//! against the survivors. BUILD runs it in release:
 //! `cargo test --release -p ingotg1-lockstep --test sweep -- --ignored full_sweep`.
 //!
 //! What is asserted:
 //!
 //! * the healthy chip agrees with every reference (the sweep refuses to start otherwise);
-//! * at least 99% of the mutants that are *faults* are killed (a stuck-at fault at the constant
-//!   a cell always carries is not a fault, see [`ingotg1_lockstep::classify`]);
-//! * **every** survivor is in the table below with its reason, and the table has no entry that
-//!   did not survive. A new survivor (a changed netlist, a weaker stimulus) fails this test and
-//!   has to be explained here.
+//! * the numbers quoted in the spec and the README are pinned: 5,446 edits = 38 no-ops + 5,408
+//!   faults, 5,360 killed (99.11% of the faults of this plan: output faults of single cells);
+//! * no-op edits are found over the **whole plan** (not only among the survivors) and none of
+//!   them is ever killed;
+//! * **every** survivor is in the tables below, keyed on (cell, fault), with its reason, and
+//!   the tables have no entry that did not survive. A new survivor (a changed netlist, a weaker
+//!   stimulus) fails this test and has to be explained here.
 
 mod common;
 
 use common::*;
-use ingotg1_lockstep::classify::{classify, Explanation};
+use ingotg1_lockstep::classify::{classify, noop_indices, Explanation};
 use ingotg1_lockstep::corpus;
 use ingotg1_lockstep::mutation::{all_indices, plan, sweep};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The four faults of a four-input AND that the plan holds (`label` without the cell name).
+const AND4_FAULTS: [&str; 4] = [
+    "AND4 -> OR4",
+    "AND4 -> NAND4",
+    "AND4 output stuck-at-0",
+    "AND4 output stuck-at-1",
+];
+/// The same for a two-input AND.
+const AND2_FAULTS: [&str; 4] = [
+    "AND2 -> OR2",
+    "AND2 -> NAND2",
+    "AND2 output stuck-at-0",
+    "AND2 output stuck-at-1",
+];
 
 /// Cells whose output nothing reads: dead logic of the design (a finding, not a harness gap).
-const DEAD: [(&str, &str); 8] = [
-    ("u_front_u_and4_0", "decoder line with no consumer in build_top (h_mov: a two-register MOV needs no write line of its own)"),
-    ("u_front_u_and4_1", "decoder product term of a line build_top leaves unconnected"),
-    ("u_front_u_and4_2", "decoder product term of a line build_top leaves unconnected"),
-    ("u_front_u_and4_3", "decoder product term of a line build_top leaves unconnected"),
-    ("u_front_u_and4_4", "decoder product term of a line build_top leaves unconnected"),
-    ("u_front_u_and4_5", "decoder product term of a line build_top leaves unconnected"),
-    ("u_vga_u_and2_18", "carry out of the top bit of the brick's h counter: never read"),
-    ("u_vga_u_and2_28", "carry out of the top bit of the brick's v counter: never read"),
+/// Every fault of the cell survives.
+const DEAD: [(&str, &[&str], &str); 8] = [
+    ("u_front_u_and4_0", &AND4_FAULTS, "decoder line with no consumer in build_top (h_mov: a two-register MOV needs no write line of its own)"),
+    ("u_front_u_and4_1", &AND4_FAULTS, "decoder product term of a line build_top leaves unconnected"),
+    ("u_front_u_and4_2", &AND4_FAULTS, "decoder product term of a line build_top leaves unconnected"),
+    ("u_front_u_and4_3", &AND4_FAULTS, "decoder product term of a line build_top leaves unconnected"),
+    ("u_front_u_and4_4", &AND4_FAULTS, "decoder product term of a line build_top leaves unconnected"),
+    ("u_front_u_and4_5", &AND4_FAULTS, "decoder product term of a line build_top leaves unconnected"),
+    ("u_vga_u_and2_18", &AND2_FAULTS, "carry out of the top bit of the brick's h counter: never read"),
+    ("u_vga_u_and2_28", &AND2_FAULTS, "carry out of the top bit of the brick's v counter: never read"),
 ];
+
+const NOT_AT_1: &[&str] = &["NOT output stuck-at-1"];
 
 /// Cells that decode a constant of the timing counters and ignore a bit that is 0 in that
 /// constant: the counter never reaches the constant with that bit set, so the mutant is the
-/// healthy chip on every reachable state (the timing probe checks all 420,000 positions).
-const RANGE: [(&str, &str); 14] = [
-    ("u_lead_u_not_1", "h' = 783 decode ignoring h5: 815 > 799"),
-    ("u_lead_u_not_2", "h' = 783 decode ignoring h6: 847 > 799"),
-    ("u_lead_u_not_3", "h' = 783 decode ignoring h7: 911 > 799"),
-    ("u_lead_u_not_5", "v' = 524 decode ignoring v0: 525 > 524"),
-    ("u_lead_u_not_6", "v' = 524 decode ignoring v1: 526 > 524"),
-    ("u_lead_u_not_7", "v' = 524 decode ignoring v4: 540 > 524"),
-    ("u_lead_u_not_8", "v' = 524 decode ignoring v5: 556 > 524"),
-    ("u_lead_u_not_9", "v' = 524 decode ignoring v6: 588 > 524"),
-    ("u_lead_u_not_10", "v' = 524 decode ignoring v7: 652 > 524"),
-    ("u_lead_u_not_11", "v' = 524 decode ignoring v8: 780 > 524"),
+/// healthy chip on every state of the two probes. Each reason is the hand argument (the
+/// timing probe is exhaustive over the 420,000 beam positions at one tick, which confirms it).
+const RANGE: [(&str, &[&str], &str); 14] = [
+    (
+        "u_lead_u_not_1",
+        NOT_AT_1,
+        "h' = 783 decode ignoring h5: 815 > 799",
+    ),
+    (
+        "u_lead_u_not_2",
+        NOT_AT_1,
+        "h' = 783 decode ignoring h6: 847 > 799",
+    ),
+    (
+        "u_lead_u_not_3",
+        NOT_AT_1,
+        "h' = 783 decode ignoring h7: 911 > 799",
+    ),
+    (
+        "u_lead_u_not_5",
+        NOT_AT_1,
+        "v' = 524 decode ignoring v0: 525 > 524",
+    ),
+    (
+        "u_lead_u_not_6",
+        NOT_AT_1,
+        "v' = 524 decode ignoring v1: 526 > 524",
+    ),
+    (
+        "u_lead_u_not_7",
+        NOT_AT_1,
+        "v' = 524 decode ignoring v4: 540 > 524",
+    ),
+    (
+        "u_lead_u_not_8",
+        NOT_AT_1,
+        "v' = 524 decode ignoring v5: 556 > 524",
+    ),
+    (
+        "u_lead_u_not_9",
+        NOT_AT_1,
+        "v' = 524 decode ignoring v6: 588 > 524",
+    ),
+    (
+        "u_lead_u_not_10",
+        NOT_AT_1,
+        "v' = 524 decode ignoring v7: 652 > 524",
+    ),
+    (
+        "u_lead_u_not_11",
+        NOT_AT_1,
+        "v' = 524 decode ignoring v8: 780 > 524",
+    ),
     (
         "u_lead_u_not_14",
+        NOT_AT_1,
         "pre-roll decode h'[9:4] = 49 ignoring bit 1: 51 > 49",
     ),
     (
         "u_lead_u_not_15",
+        NOT_AT_1,
         "pre-roll decode h'[9:4] = 49 ignoring bit 2: 53 > 49",
     ),
     (
         "u_lead_u_not_16",
+        NOT_AT_1,
         "pre-roll decode h'[9:4] = 49 ignoring bit 3: 57 > 49",
     ),
     (
         "u_lead_u_and4_3",
+        &["AND4 -> OR4", "AND4 output stuck-at-1"],
         "AND of not-v4..v7 inside the v' = 524 decode: OR or stuck-1 differ only at 524 + 16k",
     ),
 ];
 
 /// A decoder product term shadowed by the mask unit's priority.
-const SHADOWED: [(&str, &str); 1] = [(
+const SHADOWED: [(&str, &[&str], &str); 1] = [(
     "u_front_u_not_8",
+    NOT_AT_1,
     "the mset term for 0xE4 ignoring ir0 also fires on MNOT (0xE5); MNOT has priority over MSET in the mask unit (mask.rs), so the result is the same",
 )];
 
+/// The label of a fault without its cell name.
+fn fault_of(m: &ingotg1_lockstep::mutation::Mutation) -> String {
+    m.label()
+        .strip_prefix(&format!("{}: ", m.name))
+        .unwrap_or_default()
+        .to_string()
+}
+
 #[test]
-#[ignore = "5,446 mutated chips and the exhaustive probes: run in release by BUILD (--ignored full_sweep)"]
+#[ignore = "5,446 mutated chips and the probes: run in release by BUILD (--ignored full_sweep)"]
 fn full_sweep() {
     let chip = chip();
     let flat = flat();
     // The whole stimulus: three mixed batches (random programs, past-END goldens, timing carries,
-    // hold), the six acceptance batches, and the past-END batch.
-    let mut batches = Vec::new();
-    for seed in 1..=3 {
-        batches.push(corpus::mixed(seed, 1700).unwrap());
-    }
-    batches.extend(corpus::acceptance().unwrap());
-    batches.extend(corpus::past_end(3).unwrap());
-    let refs = refs(batches);
+    // hold), the six acceptance batches, the past-END batch, the reset entry and the tour.
+    let refs = refs(corpus::sweep_batches().unwrap());
 
     let report = sweep(&chip, &refs, all_indices(&flat)).unwrap();
     println!("{report}");
-    assert_eq!(report.total, plan(&flat).len());
+    let full = plan(&flat);
+    assert_eq!(report.total, full.len());
 
+    // No-op edits over the whole plan: none was killed.
+    let noops = noop_indices(&chip).unwrap();
+    let survivors: BTreeSet<usize> = report.survivors.iter().map(|s| s.index).collect();
+    for i in &noops {
+        assert!(
+            survivors.contains(i),
+            "a no-op edit was counted as killed: {}",
+            full[*i].label()
+        );
+    }
+
+    // The pinned numbers of the spec and the README.
+    assert_eq!(report.total, 5446);
+    assert_eq!(noops.len(), 38);
+    let faults = report.total - noops.len();
+    assert_eq!(faults, 5408);
+    assert_eq!(report.killed, 5360);
+    assert_eq!(
+        (report.by.reset, report.by.state, report.by.pin),
+        (260, 5094, 6)
+    );
+    let pct = 100.0 * report.killed as f64 / faults as f64;
+    assert!(pct >= 99.0, "{pct:.2}% of the faults killed");
+
+    // Every survivor, keyed on (cell, fault), against the tables.
     let why = classify(&chip, &report.survivors).unwrap();
-    let mut noop = 0;
-    let mut by_cell: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut observed: BTreeMap<(String, String), &'static str> = BTreeMap::new();
     for (s, w) in &why {
-        match w {
-            Explanation::ConstantNoOp => noop += 1,
-            Explanation::DeadLogic => {
-                assert!(
-                    DEAD.iter().any(|d| d.0 == s.mutation.name),
-                    "new dead logic: {}",
-                    s.mutation.label()
-                );
-                by_cell
-                    .entry(s.mutation.name.clone())
-                    .or_default()
-                    .push("dead".into());
-            }
+        let class = match w {
+            Explanation::ConstantNoOp => "no-op",
+            Explanation::DeadLogic => "dead",
             Explanation::Equivalent(probes) => {
-                assert!(
-                    RANGE
-                        .iter()
-                        .chain(SHADOWED.iter())
-                        .any(|d| d.0 == s.mutation.name),
-                    "new equivalent survivor: {}",
-                    s.mutation.label()
-                );
                 assert_eq!(probes.len(), 2, "equivalent on both probes");
-                by_cell
-                    .entry(s.mutation.name.clone())
-                    .or_default()
-                    .push("equivalent".into());
+                "equivalent"
             }
             Explanation::Unexplained(m) => {
                 panic!("UNEXPLAINED survivor {}: {m}", s.mutation.label())
             }
+        };
+        observed.insert((s.mutation.name.clone(), fault_of(&s.mutation)), class);
+    }
+    let mut expected: BTreeMap<(String, String), &'static str> = BTreeMap::new();
+    for i in &noops {
+        expected.insert((full[*i].name.clone(), fault_of(&full[*i])), "no-op");
+    }
+    for (cell, faults, _) in DEAD {
+        for f in faults {
+            expected.insert((cell.to_string(), (*f).to_string()), "dead");
         }
     }
-    // every table entry is real: no explanation without a survivor
-    for (name, _) in DEAD.iter().chain(RANGE.iter()).chain(SHADOWED.iter()) {
-        assert!(
-            by_cell.contains_key(*name),
-            "{name} is in the table but no mutant of it survived"
-        );
+    for (cell, faults, _) in RANGE.iter().chain(SHADOWED.iter()) {
+        for f in *faults {
+            expected.insert((cell.to_string(), (*f).to_string()), "equivalent");
+        }
     }
-    let faults = report.total - noop;
-    let pct = 100.0 * report.killed as f64 / faults as f64;
+    let new: Vec<_> = observed
+        .iter()
+        .filter(|(k, v)| expected.get(*k) != Some(*v))
+        .collect();
+    let gone: Vec<_> = expected
+        .iter()
+        .filter(|(k, v)| observed.get(*k) != Some(*v))
+        .collect();
+    assert!(
+        new.is_empty(),
+        "survivors the tables do not explain: {new:?}"
+    );
+    assert!(
+        gone.is_empty(),
+        "table entries that did not survive: {gone:?}"
+    );
+    assert_eq!(observed.len(), 86);
+
     println!(
-        "mutants {} = {} no-op edits + {} faults; faults killed {} ({pct:.2}%); survivors {}: \
-         {noop} no-op, {} dead logic, {} equivalent",
+        "mutants {} = {} no-op edits + {faults} faults; faults killed {} ({pct:.2}%); survivors {}",
         report.total,
-        noop,
-        faults,
+        noops.len(),
         report.killed,
         report.survivors.len(),
-        why.iter().filter(|w| w.1 == Explanation::DeadLogic).count(),
-        why.iter()
-            .filter(|w| matches!(w.1, Explanation::Equivalent(_)))
-            .count(),
     );
-    assert!(pct >= 99.0, "{pct:.2}% of the faults killed");
     assert!(
         report.by.reset > 0 && report.by.state > 0 && report.by.pin > 0,
         "{:?}",
         report.by
     );
-    assert!(report.percent_killed() >= 98.0, "{report}");
 }

@@ -1,11 +1,12 @@
-//! Explaining survivors: constant folding, dead logic, and the exhaustive probes.
+//! Explaining survivors: constant folding, dead logic, and the two probes.
 
 mod common;
 
 use common::*;
 use hnl_builder::NetlistBuilder;
 use ingotg1_lockstep::classify::{
-    classify_with, constant_outputs, decode_probe, equivalent_on, timing_probe, Explanation, Probe,
+    classify_with, constant_outputs, decode_probe, equivalent_on, noop_indices, timing_probe,
+    Explanation, Probe,
 };
 use ingotg1_lockstep::mutation::{live_cells, Fault, Survivor};
 use ingotg1_lockstep::Layout;
@@ -143,7 +144,10 @@ fn each_kind_of_survivor_gets_its_own_explanation() {
     let Explanation::Unexplained(why) = &out[3].1 else {
         panic!("{:?}", out[3].1)
     };
-    assert!(why.contains("differs on a state of the probe"), "{why}");
+    assert!(
+        why.contains("shows a difference on a state of the probe"),
+        "{why}"
+    );
     // a stuck-at the OTHER value on a constant cell is not a no-op: it is found by the probes
     let other = survivor(&flat, "u_gather_0", Fault::Stuck(false));
     let out = classify_with(&chip, &[other], &probes).unwrap();
@@ -197,4 +201,29 @@ fn the_timing_probe_visits_every_canonical_position_in_three_variants() {
     let h5 = names.iter().position(|n| n == "u_vga_u_h_5").unwrap();
     assert_eq!(t.states[0][h0], 0xAAAA_AAAA_AAAA_AAAA);
     assert_eq!(t.states[0][h5], 0xFFFF_FFFF_0000_0000);
+}
+
+#[test]
+fn no_op_edits_are_found_over_the_whole_plan_and_are_all_stuck_at_their_constant() {
+    let chip = chip();
+    let flat = flat();
+    let full = ingotg1_lockstep::mutation::plan(&flat);
+    let consts = constant_outputs(&flat);
+    let noops = noop_indices(&chip).unwrap();
+    assert_eq!(noops.len(), 38);
+    for i in noops {
+        let m = &full[i];
+        assert!(
+            matches!(m.fault, Fault::Stuck(v) if consts[m.cell] == Some(v)),
+            "{}",
+            m.label()
+        );
+    }
+}
+
+#[test]
+fn a_chip_that_does_not_flatten_has_no_no_op_list() {
+    use gate_netlist_format::Netlist;
+    let nl = Netlist::new("missing");
+    assert!(noop_indices(&nl).is_err());
 }

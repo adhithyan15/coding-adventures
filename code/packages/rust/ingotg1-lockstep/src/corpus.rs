@@ -140,6 +140,69 @@ pub fn past_end(seed: u64) -> Result<Vec<Batch>, LockstepError> {
     chunk(v, LINE_RUN, seed ^ 0xE4D)
 }
 
+/// Entered by releasing reset, with nothing loaded: the eight goldens on the beam's reset
+/// position `(0, 0, f = 0)`, 1,700 clocks (the whole first line and the pre-roll after it into
+/// line 1). The start-up exception of spec 4.6 (the first 32 pixels of line 0 are not the
+/// shader's) is executed here and nowhere else; flops and pins are compared as everywhere, the
+/// closed form only from pixel 32 of line 0 (the clean-pixel rule excludes exactly the first
+/// two groups).
+pub fn reset_entry() -> Result<Batch, LockstepError> {
+    let v: Vec<Scenario> = Golden::ALL
+        .into_iter()
+        .map(|g| {
+            let mut s = Scenario::new(
+                format!("{} from reset", g.name()),
+                g.image(),
+                Beam::default(),
+            );
+            s.golden = Some(g);
+            s.from_reset = true;
+            s
+        })
+        .collect();
+    Batch::new(v, 1700, 0x4E5E7)
+}
+
+/// The instruction tour: each of the 256 bytes executed in slot 4 of a 16-byte shader with no
+/// `END` of its own (slots 0-3 load `r0..r3` with 9, 5, 12, 3; slots 5-15 are `OUT`s, so every
+/// one of the 16 slots matters), alternately from a clean and a dirty start, four batches of 64
+/// on a line run. No golden: the closed form knows nothing of `MOV`, `SUB`, `SHL`, `RDS LANE`
+/// or the reserved no-op range; these runs have the model, the interpreter and the netlist
+/// compared flop by flop and pin by pin, and the mirror's `ir` fetched from the unrotated
+/// image while the netlist's ROM is the rotated one.
+pub fn opcode_tour() -> Result<Vec<Batch>, LockstepError> {
+    let mut rng = Rng::new(0x7_0412);
+    let v: Vec<Scenario> = (0..=255u8)
+        .map(|b| {
+            let mut bytes = vec![0x89, 0x95, 0xAC, 0xB3, b];
+            bytes.extend((0..11).map(|i| 0xE0 + (i % 4) as u8));
+            let mut s = Scenario::new(
+                format!("tour {b:#04X}"),
+                ShaderImage::new(&bytes).unwrap_or_default(),
+                line_start(9, 7),
+            );
+            s.dirty = (b % 2 == 1).then(|| rng.next_u64());
+            s
+        })
+        .collect();
+    chunk(v, LINE_RUN, 0x7_0412)
+}
+
+/// The whole stimulus of the mutation sweep, in the order it is run: three 1,700-clock mixed
+/// batches, the six acceptance batches, the past-`END` batch, the reset entry and the four
+/// batches of the instruction tour (15 batches of up to 64 scenarios).
+pub fn sweep_batches() -> Result<Vec<Batch>, LockstepError> {
+    let mut batches = Vec::new();
+    for seed in 1..=3 {
+        batches.push(mixed(seed, 1700)?);
+    }
+    batches.extend(acceptance()?);
+    batches.extend(past_end(3)?);
+    batches.push(reset_entry()?);
+    batches.extend(opcode_tour()?);
+    Ok(batches)
+}
+
 /// A random 16-byte program, with `END` at a random slot one time in three.
 pub fn random_image(rng: &mut Rng) -> ShaderImage {
     let mut bytes: Vec<u8> = (0..16).map(|_| rng.byte()).collect();
@@ -248,9 +311,11 @@ pub fn mixed(seed: u64, clocks: u64) -> Result<Batch, LockstepError> {
         let mut s = Scenario::new(format!("random {}", v.len()), random_image(&mut rng), beam);
         s.dirty = (rng.below(8) != 0).then(|| rng.next_u64());
         if rng.below(6) == 0 {
+            let (a, b) = (rng.below(clocks), rng.below(clocks));
+            // Sorted, so the window is empty only when the two draws are equal.
             s.hold = Hold::Window {
-                from: rng.below(clocks),
-                to: rng.below(clocks),
+                from: a.min(b),
+                to: a.max(b),
             };
         }
         v.push(s);
@@ -290,6 +355,31 @@ mod tests {
     }
 
     #[test]
+    fn the_tour_runs_every_byte_once_in_a_shader_without_end_in_its_own_slots() {
+        let batches = opcode_tour().unwrap();
+        assert_eq!(batches.len(), 4);
+        let all: Vec<&Scenario> = batches.iter().flat_map(|b| &b.scenarios).collect();
+        assert_eq!(all.len(), 256);
+        for (b, s) in all.iter().enumerate() {
+            assert_eq!(s.image.slot(4), b as u8);
+            assert_eq!(s.image.len(), 16);
+            if b != 0xFF {
+                assert!(!s.image.slots().contains(&0xFF), "{}", s.name);
+            }
+        }
+        assert_eq!(all.iter().filter(|s| s.dirty.is_some()).count(), 128);
+    }
+
+    #[test]
+    fn the_reset_entry_is_the_eight_goldens_released_from_reset() {
+        let b = reset_entry().unwrap();
+        assert!(b.from_reset());
+        assert_eq!(b.scenarios.len(), 8);
+        assert!(b.clocks >= 840);
+        assert!(b.scenarios.iter().all(|s| s.golden.is_some()));
+    }
+
+    #[test]
     fn past_end_images_keep_the_golden_then_add_live_code() {
         let mut rng = Rng::new(1);
         let img = past_end_image(Golden::S1, &mut rng);
@@ -313,6 +403,18 @@ mod tests {
             );
         }
         assert!(a.scenarios.iter().any(|s| matches!(s.hold, Hold::On)));
-        assert!(a.scenarios.iter().any(|s| s.dirty.is_none()) || a.scenarios.len() == 64);
+        assert!(a.scenarios.iter().any(|s| s.dirty.is_none()));
+        assert!(a.scenarios.iter().any(|s| s.dirty.is_some()));
+        let windows: Vec<(u64, u64)> = a
+            .scenarios
+            .iter()
+            .filter_map(|s| match s.hold {
+                Hold::Window { from, to } => Some((from, to)),
+                _ => None,
+            })
+            .collect();
+        assert!(windows.len() >= 4);
+        assert!(windows.iter().all(|&(f, t)| f <= t));
+        assert!(windows.iter().filter(|&&(f, t)| f < t).count() >= 4);
     }
 }

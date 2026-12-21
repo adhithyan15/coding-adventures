@@ -10,11 +10,13 @@
 //!                  Found by constant folding the whole netlist, so it is exact.
 //!   DeadLogic      the cell's output reaches no flop and no output port, so no stimulus can
 //!                  see it. Found structurally (`live_cells`). It is a finding about the design.
-//!   Equivalent     the mutant behaves exactly like the healthy chip over every probe state
-//!                  below. "Exhaustive" over the timing probe (every canonical beam position
-//!                  `(h', v')`, 420,000 of them, three instruction/mask/done variants) and
-//!                  "tested" over the decode probe (all 256 bytes x mask x done x slot x random
-//!                  registers). The usual cause is a don't-care by range: a decoder for
+//!   Equivalent     the mutant is identical to the healthy chip, in every flop and pin before
+//!                  and after one clock, on every state of the two probes below: the timing
+//!                  probe covers every canonical beam position `(h', v')` (420,000 of them),
+//!                  one tick each, at three fixed variants of instruction/mask/done/f with
+//!                  hold 0, ROM 0 and the output flops at 0 (exhaustive over the positions,
+//!                  not over the other state); the decode probe samples 256 bytes x mask x
+//!                  done x slot x random registers (tested). The usual cause is a don't-care by range: a decoder for
 //!                  `h' = 783` that ignores bit 5 still fires only at 783, because `783 + 32` is
 //!                  past the last column.
 //! ```
@@ -61,8 +63,9 @@ pub struct Probe {
 
 /// Every canonical position `(h', v')` (`800 x 525`), at three variants of the executing
 /// instruction (`RDS r0,X` with all lanes active, `RDS r0,Y` with masked lanes, `RDS r0,F` with
-/// masked lanes and `done` set) and two frame counters. One tick from each state shows the whole
-/// next-state function of the timing glue: `g`, `y`, the strobes, `f`, the slot decodes.
+/// masked lanes and `done` set), the three variants carrying the frame counters 255, 90 and 0, with
+/// hold 0, ROM 0 and the output flops at 0. One tick from each state shows the next-state function
+/// of the timing glue **on those variants**: `g`, `y`, the strobes, `f`, the slot decodes.
 pub fn timing_probe(layout: &Layout) -> Probe {
     let mut states = Vec::new();
     let variants: [(u8, bool, bool, u8); 3] = [
@@ -220,6 +223,23 @@ fn fold_gate(kind: &str, input: &dyn Fn(&str) -> Option<bool>) -> Option<bool> {
     })
 }
 
+/// The indices of the plan that are no-op edits: a stuck-at-`v` of a cell whose output constant
+/// folding shows to be `v` already. Over the **whole** plan, not only the survivors, so a test
+/// can assert that no such edit was ever counted as killed (a killed no-op would mean the
+/// harness flags a healthy chip).
+pub fn noop_indices(healthy: &Netlist) -> Result<Vec<usize>, LockstepError> {
+    let flat = healthy
+        .flatten()
+        .map_err(|e| LockstepError::Mutation(format!("flatten: {e:?}")))?;
+    let consts = constant_outputs(&flat);
+    Ok(plan(&flat)
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| matches!(m.fault, Fault::Stuck(v) if consts[m.cell] == Some(v)))
+        .map(|(i, _)| i)
+        .collect())
+}
+
 /// Explain every survivor with the two full probes ([`timing_probe`] and [`decode_probe`]).
 /// Slow (about a second per live survivor in release): the sweep's report calls it once.
 pub fn classify(
@@ -264,7 +284,10 @@ pub fn classify_with(
                 if same {
                     names.push(p.name);
                 } else {
-                    verdict = Some(format!("differs on a state of the probe {:?}", p.name));
+                    verdict = Some(format!(
+                        "shows a difference on a state of the probe {:?}",
+                        p.name
+                    ));
                     break;
                 }
             }

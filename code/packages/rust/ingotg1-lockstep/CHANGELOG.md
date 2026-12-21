@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Review round 2 (G1-08)
+
+- The mirror fetches `ir` from the unrotated image (`image.slot((t + 1) mod 16)`); the netlist's
+  ROM stays `rom_image()`, so the rotation is computed in two places.
+- `corpus::opcode_tour` (every byte in a 16-byte shader with no `END`; `MOV`, `SUB`, `SHL`,
+  `RDS LANE` and the reserved range run in no golden) and `corpus::reset_entry` (the eight
+  goldens entered by releasing reset with no `load_state`, executing the start-up exception);
+  `Scenario::from_reset`, `Batch::from_reset`. `corpus::sweep_batches` is the sweep's stimulus.
+- A dirty start also scrambles the colour registers, `hs`, `vs`, `grp`, `frm`, `hold_a`,
+  `hold_s` (drawn after the array, so existing dirty arrays are unchanged).
+- `Batch::validate` refuses more than `MAX_CLOCKS` (16,384) clocks and mixed reset/loaded entries.
+- `classify::noop_indices`: no-ops over the whole plan; `tests/sweep.rs` asserts none is killed,
+  pins 5446 / 38 / 5408 / 5360 and (260, 5094, 6), and keys the survivor tables on (cell, fault).
+- Honest-status wording: "four descriptions" holds for the lane state only; one shared decode
+  table; the timing probe is exhaustive over beam positions at one tick (not "the timing
+  space"); the kill rate is of single-cell output faults; only `build_top(4, 8)`.
+- Fixes: hold windows sorted in `mixed`, the vacuous assert in its test, `examples/sweep_report`
+  runs the same stimulus as the test, "three frame counters" in the docs.
+
 ### Added
 
 - New crate (Ingot-G1 lock-step harness, GPU00 slice **G1-08**,
@@ -23,7 +42,8 @@
 - `mutation`: the single-cell fault plan (5,446 mutants of the flattened chip), `apply`,
   `with_mutation` (restores on error), `live_cells`, `sweep`, `SweepReport`.
 - `classify`: survivors explained as constant no-op (constant folding), dead logic (structural),
-  or equivalent on the exhaustive timing probe (420,000 beam positions) and the decode probe.
+  or identical to the healthy chip on every state of two probes (the timing probe: one tick from
+  each of the 420,000 beam positions at three fixed variants; the decode probe: sampled).
 - Sweep result: 5,446 mutants = 38 no-op edits + 5,408 faults; 5,360 faults killed (99.11%; raw
   98.42%); 86 survivors, every one explained (38 constant no-op, 32 dead logic in 8 cells, 16
   equivalent on every probe state). `tests/sweep.rs` holds the table of reasons.
