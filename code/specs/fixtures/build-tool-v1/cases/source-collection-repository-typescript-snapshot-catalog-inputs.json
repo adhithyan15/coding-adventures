@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "id": "source-collection/repository-typescript-snapshot-catalog-inputs",
+  "domain": "source_collection",
+  "summary": "The partial snapshot type generator collects exactly its two shared catalog/schema inputs; lookalikes and unrelated workspace data stay outside the boundary.",
+  "platforms": [
+    "darwin",
+    "linux",
+    "windows"
+  ],
+  "capabilities": [
+    "source_collection"
+  ],
+  "workspace": {
+    "files": []
+  },
+  "input": {
+    "operation": "source_collection",
+    "options": {
+      "mode": "repository_boundary",
+      "language": "typescript",
+      "package_root": "code/packages/typescript/capability-ts-generator",
+      "boundary_sha256": "dcb3f872a0f81c423088f5e6b5e9693a9a52d6021e3471a6f3c4dd644f03754d",
+      "candidates": [
+        {
+          "path": "code/packages/typescript/.env",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "696e6572742d756e726567697374657265640a"
+        },
+        {
+          "path": "code/specs/schemas/capability_operations.schema.json",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "736368656d612d646174610a"
+        },
+        {
+          "path": "code/specs/schemas/capability_operations.v1.json",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "636174616c6f672d646174610a"
+        },
+        {
+          "path": "code/specs/schemas/capability_operations.v10.json",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "696e6572742d756e726567697374657265640a"
+        },
+        {
+          "path": "code/specs/schemas/required_capabilities.schema.json",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "696e6572742d756e726567697374657265640a"
+        },
+        {
+          "path": "code/nested/code/specs/schemas/capability_operations.v1.json",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "696e6572742d756e726567697374657265640a"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "schema_version": 1,
+    "case_id": "source-collection/repository-typescript-snapshot-catalog-inputs",
+    "domain": "source_collection",
+    "outcome": "ok",
+    "result": {
+      "files": [
+        {
+          "path": "code/specs/schemas/capability_operations.schema.json",
+          "digest": "15863bc82602d5376a195318f5b08d1c5f015c6b03b4f35ce1181059b69ac6d1"
+        },
+        {
+          "path": "code/specs/schemas/capability_operations.v1.json",
+          "digest": "7123a0e2def1a799e7b50a5148867440b0ddcf02ae0b18074d36bfcce19c0022"
+        }
+      ]
+    },
+    "diagnostics": []
+  },
+  "limits": {
+    "wall_time_ms": 1000,
+    "output_bytes": 1048576,
+    "workspace_bytes": 1048576,
+    "process_count": 1,
+    "memory_mib": 128,
+    "cpu_time_ms": 1000
+  }
+}
