@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Ported the E2E tests off `pytest` onto the zero-dependency
+  `coding_adventures_test_bootstrap` TAP v14 harness; all 27 tests are preserved.
+  The module-scoped `server` fixture became a lazily started shared server stopped
+  by `shutdown()`; tests are collected with the shared `register_namespace`. `BUILD` and
+  `BUILD_windows` no longer borrow the conduit package's virtualenv: they build the
+  conduit extension and run the tests with `PYTHONPATH` pointing at the conduit
+  and test-bootstrap `src/` directories.
+
 - Windows: added a `BUILD_windows`. The POSIX `BUILD` ran `bash BUILD` in the
   conduit package, which searched for `libconduit_native.*` (cargo names the
   Windows cdylib `conduit_native.dll`) and used `.venv/bin/python`, so the build
