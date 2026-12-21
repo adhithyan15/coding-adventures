@@ -23,7 +23,7 @@ length plus the existing convenience API. It no longer claims a spy proves
 that no path was reopened or that a host boundary is isolated.
 
 Replace the old lowered-limit method with a separately registered direct-fixture
-suite in `test_ver35_archive_budgets.py`; do not inherit/run old patched host methods
+suite in `test_release_archive_budgets.py`; do not inherit/run old patched host methods
 through that class. Compose owned memory readers/standard-library archive
 builders and temporary harmless `.crate` files. No module/function/class/global/
 limit/env/stream replacement. Fixed native limits stay unmodified.
@@ -76,9 +76,11 @@ lane. Report that explicit scope. Preserve all existing positive/path/type/PAX/
 framing/CRC/padding tests and validate the changed identity method. Scoped
 coverage reports the unchanged archive parser's exercised lines/branches, not
 whole-release-gate qualification. Run relevant policy-contract tests, exact
-allowance-shrink/source-provenance, registry structure/new pure check, Ruff,
+allowance-shrink/source-provenance, registry structure/new fixture check, Ruff,
 docs/lessons/shards/whitespace, and independent exact-head security review.
-Runtime parser behavior is unchanged; tests here are meaningful boundary
+The new suite explicitly stages owned temporary files and is therefore a local
+fixture lane, separate from the pure core VER35 discovery glob. Runtime parser
+behavior is unchanged; tests here are meaningful boundary
 regressions, not an implemented isolation or capability certification layer.
 
 Spec -> direct fixture tests/precise allowance shrink -> changelog/README ->
