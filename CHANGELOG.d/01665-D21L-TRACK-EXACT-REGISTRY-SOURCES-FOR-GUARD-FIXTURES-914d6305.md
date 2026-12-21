@@ -7,3 +7,9 @@ graph/plan/model/sync machinery, and compile only an owned bounded real-registry
 memory fixture. Derive49boundaries/73inputs/515scopes/545authorizations while
 preserving upstream and historical content. No emitter/consumer/authority or
 qualification change; parent coverage does not measure child fixture execution.
+
+The current changelog-plan table is also covered by both books-workflow guards:
+new generator, C# and Swift histories refuse shard deletion and aggregate
+re-tracking. The guard repair preserves the existing entries, mutable-plan
+exclusions and shell argument continuations; focused regression checks cover
+all current plans and detect removed/commented entries and broken continuations.
