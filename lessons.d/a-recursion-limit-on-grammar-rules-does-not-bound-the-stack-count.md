@@ -17,9 +17,11 @@ overflowed at 774 rules, 3.0 times the limit.
 
 Fix: a second counter, of frames, kept in `matchElement`, which every
 recursive path passes through (2 per element, 1 per open rule, 1 while a
-left-recursive match grows), capped at `maxRuleDepth * 6`. Counted in
-frames, every grammar measured overflowed at 6,783 or more, so the cap is
-4.4 times under it whatever the grammar.
+left-recursive match grows), capped at `maxRuleDepth * 5`. Counted in
+frames, every grammar measured overflowed at 6,783 or more on x64 Linux and
+5,819 or more on a macOS arm64 runner, so the cap is 4.5 times under it
+whatever the grammar. (The first cap, `* 6`, was 4.4 times under on x64 but
+only 3.8 on arm64; the headroom test caught it on the macOS runner.)
 
 What to do:
 

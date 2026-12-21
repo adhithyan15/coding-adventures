@@ -332,7 +332,7 @@ describe("ts5.8 template literals", () => {
 // ---------------------------------------------------------------------------
 //
 // The shared GrammarParser refuses input nested deeper than its depth
-// limits (256 rules, 1,536 frames) with a GrammarParseError instead of
+// limits (256 rules, 1,280 frames) with a GrammarParseError instead of
 // overflowing the JavaScript stack. ts5.8 spends 21 rules per parenthesis,
 // so the limit falls between 5 and 20 nested parentheses here.
 

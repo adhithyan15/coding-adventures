@@ -13,7 +13,7 @@ All notable changes to the `@coding-adventures/parser` package will be documente
   `RangeError: Maximum call stack size exceeded`, a denial of service on
   hostile input.
   - At most `DEFAULT_MAX_RULE_DEPTH` (256) rules may be open at once, at
-    most `DEFAULT_MAX_RULE_DEPTH * FRAMES_PER_RULE` (1,536) of the
+    most `DEFAULT_MAX_RULE_DEPTH * FRAMES_PER_RULE` (1,280) of the
     parser's own stack frames, and no tree may be taller than 256 nodes.
     Past any of them, `parse()` throws a `GrammarParseError` with
     `depthExceeded: true` and the message
@@ -46,11 +46,16 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     both limits removed, every grammar tried overflowed at 6,783 counted
     frames or more (synthetic wrappers of every element kind, the
     left-recursive grammar, and the in-repo grammars' nesting shapes), so
-    1,536 leaves 4.4x headroom; a test re-measures it on every run for
+    1,280 leaves 5.3x headroom. Frames are bigger on arm64: on a macOS
+    arm64 CI runner the widest synthetic grammar overflowed at 5,819, so
+    the headroom there is 4.5x. (A factor of 6, 1,536 frames, left only
+    3.8x on that runner, and the headroom test caught it.) A test
+    re-measures it on every run for
     synthetic grammars with 20 and 40 wrappers, the left-recursive
     grammar, q, JSON, csharp 7.0 and ruby, and fails below 4x. Grammars
-    spending more than 6 frames per rule stop short of 256 rules on deep
-    nesting (JSON arrays at 109 levels, 220 rules). Real code needs far
+    spending more than 5 frames per rule stop short of 256 rules on deep
+    nesting (JSON arrays at 90 levels, 184 rules; q's `if` at 104 rules;
+    csharp 7.0 and ruby parentheses at 226 and 232). Real code needs far
     less: the deepest of 696 ES2025 corpus files needs 54 open rules and
     306 frames.
   - Tests cover nested parentheses and templates under, at and one past

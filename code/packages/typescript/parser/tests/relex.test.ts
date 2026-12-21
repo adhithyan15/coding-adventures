@@ -373,7 +373,9 @@ describe("cost", () => {
       "rest = item { item } ;",
       "item = NAME | QA ;",
     ].join("\n"));
-    const source = "q ".repeat(200) + "z ".repeat(5000);
+    // 150 levels stays under the frame limit (7 frames a level, 1,280
+    // frames), so the work budget, not the depth limit, is what stops it.
+    const source = "q ".repeat(150) + "z ".repeat(7000);
     const start = performance.now();
     expect(() => GrammarParser.withLexer(new GrammarLexer(source, tokens), grammar).parse())
       .toThrow(/Re-lex work budget exceeded/);

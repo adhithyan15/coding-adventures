@@ -241,7 +241,7 @@ export const DEFAULT_MAX_RULE_DEPTH = 256;
 
 /**
  * Frames the parser may hold per allowed rule: the frame limit is
- * `maxRuleDepth * FRAMES_PER_RULE`, 1,536 frames by default.
+ * `maxRuleDepth * FRAMES_PER_RULE`, 1,280 frames by default.
  *
  * What a frame is here
  * --------------------
@@ -271,16 +271,20 @@ export const DEFAULT_MAX_RULE_DEPTH = 256;
  * -------------------------
  *
  * With both limits removed, the frame count at the overflow of Node's
- * default stack (Node 22, x64, fresh process) was:
+ * default stack (Node 22, x64 Linux, fresh process) was:
  *
  *     synthetic wrappers, W = 0 to 200, each element kind   6,783 to 14,486
  *       (the widest frame is a separated repetition: 6,783 to 7,021)
  *     synthetic left recursion  1+(1+(1+( ...                  7,068
  *     in-repo grammars, every nesting shape tried              7,143 to 10,198
  *
- * so a frame costs at most about 984 KB / 6,783 = 145 bytes. 1,536 frames
- * is 6,783 / 1,536 = 4.4 times below the earliest overflow, which also
- * covers whatever stack the caller was already using. A test in
+ * Frames are bigger on arm64: on a macOS arm64 CI runner (Node 22.23) the
+ * separated-repetition wrappers overflowed at 5,819 and the sequence
+ * wrappers at 6,117. The factor was 6 at first (1,536 frames), which left
+ * 4.4 times headroom on x64 but only 3.8 on that runner, and the test
+ * below caught it. At 5 the limit is 1,280 frames: 5,819 / 1,280 = 4.5
+ * times below the earliest overflow seen anywhere, which also covers
+ * whatever stack the caller was already using. A test in
  * `tests/depth-limit.test.ts` measures the overflow again on every run, for
  * the synthetic wrappers, the left-recursive grammar and the widest in-repo
  * grammars, and fails if the headroom ever drops below four times.
@@ -290,16 +294,16 @@ export const DEFAULT_MAX_RULE_DEPTH = 256;
  *
  * A grammar written as `alternation -> sequence -> rule reference` spends 7
  * frames per rule level, so on nesting deep enough to hit a limit the frame
- * limit comes first: JSON arrays stop at 220 open rules (109 nested arrays
- * parse, 110 do not) rather than 256, and q's `if` nesting, at 12.8 frames
- * per rule the widest measured, at 123. Grammars spending 6 or fewer, such
- * as csharp, ts5.8 and ruby (5 to 6), still reach 256. Nothing real comes
- * near: the deepest corpus file above needed
- * 306 frames, a fifth of the limit. A larger factor would let more grammars
- * reach 256 rules, but only by giving up the four times headroom; at 8 it
- * would be 3.3 times.
+ * limit comes first: JSON arrays stop at 184 open rules (90 nested arrays
+ * parse, 91 do not) rather than 256, q's `if` nesting, at 12.8 frames per
+ * rule the widest measured, at 104, and csharp 7.0 and ruby parentheses
+ * (5.7 and 5.5) at 226 and 232. Grammars spending 5 or fewer still reach
+ * 256. Nothing real comes near: the deepest corpus file above needed 306
+ * frames, under a quarter of the limit. A larger factor would let more
+ * grammars reach 256 rules, but only by giving up the four times headroom
+ * on arm64; at 6 it was 3.8 times.
  */
-export const FRAMES_PER_RULE = 6;
+export const FRAMES_PER_RULE = 5;
 
 /**
  * Validate `GrammarParserOptions.maxRuleDepth`: omitted means the default;

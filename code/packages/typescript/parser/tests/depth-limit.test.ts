@@ -16,7 +16,7 @@
  *   - `maxRuleDepth` open rules (default `DEFAULT_MAX_RULE_DEPTH`, 256),
  *     which also caps the height of the tree;
  *   - `maxRuleDepth * FRAMES_PER_RULE` of the parser's own stack frames
- *     (1,536), which is what actually bounds the stack, because the frames
+ *     (1,280), which is what actually bounds the stack, because the frames
  *     a rule level costs depend on how the grammar is written.
  *
  * Most tests use two toy grammars where each nesting level costs exactly
@@ -325,12 +325,12 @@ describe("nested parentheses: the rule limit", () => {
 });
 
 describe("nested parentheses: the frame limit", () => {
-  // At 7 frames per level, the default frame limit (1,536) admits 218
-  // levels: 219 rules open, 1,533 frames at the innermost token try.
+  // At 7 frames per level, the default frame limit (1,280) admits 181
+  // levels: 182 rules open, 1,274 frames at the innermost token try.
   const fit = parensFit(DEFAULT_MAX_RULE_DEPTH);
 
-  it("the arithmetic: 218 levels fit the default", () => {
-    expect(fit).toBe(218);
+  it("the arithmetic: 181 levels fit the default", () => {
+    expect(fit).toBe(181);
   });
 
   it("parse at the limit", () => {
@@ -404,11 +404,11 @@ describe("maxRuleDepth option", () => {
   });
 
   it("lowers the frame limit with it", () => {
-    // 8 rules allow 48 frames: 5 levels of PARENS (6 rules, 42 frames).
+    // 8 rules allow 40 frames: 4 levels of PARENS (5 rules, 35 frames).
     const options = { maxRuleDepth: 8 };
-    expect(parensFit(8)).toBe(5);
-    expect(exprDepth(new GrammarParser(nestedParens(5), PARENS, options).parse())).toBe(6);
-    expectDepthError(thrown(() => new GrammarParser(nestedParens(6), PARENS, options).parse()), 8);
+    expect(parensFit(8)).toBe(4);
+    expect(exprDepth(new GrammarParser(nestedParens(4), PARENS, options).parse())).toBe(5);
+    expectDepthError(thrown(() => new GrammarParser(nestedParens(5), PARENS, options).parse()), 8);
   });
 
   it("accepts the default itself", () => {
@@ -427,9 +427,9 @@ describe("maxRuleDepth option", () => {
 
   it("applies to a parser built withLexer", () => {
     const tokens = parseTokenGrammar(["LPAREN = /\\(/", "RPAREN = /\\)/", "NUMBER = /[0-9]+/"].join("\n"));
-    // 4 levels: 5 rules, 35 frames. maxRuleDepth 6 allows 36 frames; 5
-    // allows 30.
-    const source = "(".repeat(4) + "1" + ")".repeat(4);
+    // 3 levels: 4 rules, 28 frames. maxRuleDepth 6 allows 30 frames; 5
+    // allows 25.
+    const source = "(".repeat(3) + "1" + ")".repeat(3);
     expect(() => GrammarParser.withLexer(new GrammarLexer(source, tokens), PARENS, { maxRuleDepth: 6 }).parse())
       .not.toThrow();
     expectDepthError(

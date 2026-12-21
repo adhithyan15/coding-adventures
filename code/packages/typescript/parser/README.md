@@ -129,7 +129,7 @@ bounds hold, and past any of them `parse()` throws an ordinary
 `GrammarParseError`:
 
 - at most `DEFAULT_MAX_RULE_DEPTH` (256) rules open at once;
-- at most `DEFAULT_MAX_RULE_DEPTH * FRAMES_PER_RULE` (256 x 6 = 1,536) of
+- at most `DEFAULT_MAX_RULE_DEPTH * FRAMES_PER_RULE` (256 x 5 = 1,280) of
   the parser's own stack frames. This is the bound that keeps the stack
   safe: between one rule and the next the parser holds a frame for every
   grammar element on the path, so how much stack a rule level costs
@@ -160,18 +160,20 @@ try {
   default 984 KB stack overflowed at anything from 79 open rules (a
   synthetic grammar with 40 wrapper elements per rule level) through 774
   (q's `if` nesting) and 943 (a left-recursive grammar) to 1,313 (ruby).
-  Counted in frames, every grammar measured overflowed at 6,783 or more,
-  so 1,536 frames leaves 4.4 times headroom. A test re-measures this on
+  Counted in frames, every grammar measured overflowed at 6,783 or more
+  on x64 Linux and 5,819 or more on a macOS arm64 runner, so 1,280 frames
+  leaves 4.5 times headroom. A test re-measures this on
   every run, for synthetic wrapper grammars, a left-recursive grammar and
   the widest in-repo grammars, and fails below four times. See the
   comments on `DEFAULT_MAX_RULE_DEPTH` and `FRAMES_PER_RULE`.
 - On deep enough nesting, the frame bound usually binds first: a grammar
   written `alternation -> sequence -> rule reference` spends 7 frames per
-  rule, so JSON arrays stop at 109 nested arrays (220 rules), and q's `if`
-  nesting at 123 rules. Real code needs far less: the deepest of 696
+  rule, so JSON arrays stop at 90 nested arrays (184 rules), q's `if`
+  nesting at 104 rules, and csharp 7.0 and ruby parentheses at 226 and 232
+  rules. Real code needs far less: the deepest of 696
   ES2025 corpus files needs 54 rules and 306 frames.
 - `new GrammarParser(tokens, grammar, { maxRuleDepth: 64 })` (or the same
-  option to `withLexer`) lowers both counts (to 64 rules and 384 frames).
+  option to `withLexer`) lowers both counts (to 64 rules and 320 frames).
   It cannot be raised: a higher value is only safe on a bigger stack,
   which the parser cannot check.
 - The limits count rules and frames, not brackets. A grammar spends
