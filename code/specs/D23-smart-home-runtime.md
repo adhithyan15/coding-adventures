@@ -504,6 +504,46 @@ output
 
 Side effects: `read`
 
+### Model-Facing Pairing Tools (`pair_bridge`, `complete_pairing`)
+
+These two tools are `Tier2` and are reachable by a model through the D18D
+agent surface (`SmartHomeToolBridge::invoke_for_agent`). A model is not a
+trusted party, so the following rules hold on that path:
+
+1. **Trusted completion time.** `complete_pairing` takes its completion time
+   from the invocation clock (`ToolExecutionContext.requested_at`). The
+   `completed_at_ms` input property is removed from the input schema. The
+   schema is closed (`additionalProperties: false`), so a caller that still
+   sends `completed_at_ms` is rejected with a validation error rather than
+   having the field ignored. Expiry is judged on the trusted clock only.
+2. **Session owner.** Only the principal that started a session may complete
+   it (`session.requested_by == principal`). A session started by anyone
+   else, or one that does not exist, returns the same `UnknownPairingSession`
+   error, so the response does not reveal whether a session exists.
+3. **The model never chooses the credential reference.** The `vault_ref` input
+   property is removed (closed schema, so sending it is rejected). The
+   completion uses the `VaultRef` already bound to the session by trusted
+   code through `bind_pairing_credential`. No tool, and no model-reachable
+   path, can call that binder. If no reference is bound, completion is
+   refused with `PairingCredentialNotBound`. At the time of writing no
+   production service mints and binds a reference before a model-driven
+   completion, so a model-driven completion currently always refuses; the
+   credential-minting pairing services complete through the trusted runtime
+   API instead. Binding rejects an empty reference.
+4. **No Online on the model's word.** A model-driven completion records the
+   session as `Completed` and sets the bridge `auth_ref` to the bound
+   reference, but leaves the bridge health and `last_seen_at_ms` unchanged
+   and publishes no health event. The bridge becomes `Online` only through a
+   real observation (a bridge health report from the integration).
+5. **Tier enforcement with an injected approval provider.** The agent
+   surface enforces each tool's declared `required_tier`: a tool at `Tier2` or
+   above is held by a policy that requires approval. The bridge is given a
+   `ToolApprovalProvider` (dependency injection; no global). The provider is
+   handed the challenge for the call and returns a challenge-bound
+   `ToolApprovalGrant` or nothing. With nothing, the call fails with
+   `ToolApprovalRequired`. The default provider denies every request, so an
+   unwired surface fails closed. Tier0 and Tier1 tools are unaffected.
+
 ---
 
 ## Philips Hue Adapter
