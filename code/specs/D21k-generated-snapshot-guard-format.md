@@ -280,3 +280,44 @@ checks/review remain required before delivery. Native/browser confinement,
 source/effect/origin/consumer/Warrant/F8/F13 and release qualification remain
 open; no source factory, candidate, private actual source/artifact, SDK, device,
 key, account, signing, enrollment, registry or approval activation occurs.
+
+## Actual registration merge and main delivery context
+
+The registration dependency is now on main through protected PR #22265,
+squash merge 84d1be669a8757f3ced3f3a62940418643857b48 from reviewed head
+0f3dfaca077374c34eb8eedad8faf33fd37139e4. Two fresh PR observations and
+both exact-head native CI gates confirmed that merge; all sixteen own
+mode/blob entries match the reviewed registration head. Its final head and
+original shelf are remotely archived, all 314 observed owned build-output
+entries have verified private custody, and its clean owned worktree is removed.
+These are delivery observations, not authenticated evidence origin or F8.
+
+This design normally integrates reviewed warehouse
+75debc16da6554f6c317be2d4f081312971103de with current main
+383ceb83137669952f870229c10dd756ef41328c. The entire 282-line reviewed
+format above remains an exact prefix, including its historical pending and
+warehouse observations. Those observations describe earlier selections;
+actual registration availability for this delivery is the merge above.
+The complete selected 219-line D21i text remains before the original exact
+twelve-line module-split clarification. Original root/slug-lesson mode/blob
+identities and the private scope-audit lesson bytes remain unchanged.
+
+All twenty registry and twenty-one capability-ts-generator entries remain
+nonempty, counted individually and exact across original, reviewed,
+registration, current-main and final inputs. Both runtime dependency tables
+remain empty. The only five paths changed from selected main are Markdown;
+all other production/test/schema/catalog/build/CI/policy mode/blobs remain
+exact. No emitter, runtime dependency, generated executable, registry API,
+consumer or grant is activated. The fixed bare registry import remains a real
+unresolved generated-runtime closure obligation.
+
+Full-checkout documentation shards, lessons, quirks, whitespace and complete
+source/prefix preservation plus an independent exact-head design review are
+the appropriate acceptance checks. No runtime test or fabricated semantic red
+applies. Archive-budget PR #22301 retains priority for failures, conflicts and
+actual merge; keep at most two main PRs, with protected squash auto-merge only
+after the reviewed head is pushed normally and attached to this thread.
+Source/compiled/instance/dispatch/effect/tool/CI/evidence origin, hostile
+runtime confinement, actual consumer binding, Warrant, F8/F13 and package
+qualification remain open. No source factory, private actual artifact, native
+SDK, device, key, account, signing, registry or approval activation occurs.
