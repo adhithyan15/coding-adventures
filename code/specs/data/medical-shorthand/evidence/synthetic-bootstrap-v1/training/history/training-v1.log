@@ -1,0 +1,24 @@
+{"step": 100, "loss": 8.692205429077148, "seconds": 38.50974493799731}
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/__main__.py", line 12, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/cmdline.py", line 1135, in main
+    status = CoverageScript().command_line(argv)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/cmdline.py", line 834, in command_line
+    return self.do_run(options, args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/cmdline.py", line 1023, in do_run
+    runner.run()
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/execfile.py", line 213, in run
+    exec(code, main_mod.__dict__)
+  File "/workspace/coding-adventures/code/specs/data/medical-shorthand/synthetic_reader/train.py", line 149, in <module>
+    train(**vars(parser.parse_args()))
+  File "/workspace/coding-adventures/code/specs/data/medical-shorthand/synthetic_reader/train.py", line 84, in train
+    parameters, state, value = update(parameters, state, bx, by)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<string>", line 1, in <lambda>
+KeyboardInterrupt
