@@ -904,6 +904,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/programs/rust/hnl-verilog-votes",
                   "code/programs/rust/ingot4-golden",
                   "code/programs/rust/ingot4-proofs",
+                  "code/programs/rust/ingotg1-proofs",
                   "code/programs/rust/ircd",
                   "code/programs/rust/vos-capacity-probe",
                   "code/programs/rust/vos-link",
