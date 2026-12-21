@@ -20,6 +20,13 @@ actual assistant-authored antibiotic review proposals with inferred provenance,
 executable CPU controls and doctor-facing rule cards. This is separate from
 collecting reader-training annotations.
 
+The [synthetic bootstrap](synthetic_reader/README.md) is the explicitly
+authorized assistant-authored reader-training path: messy notes and intended
+interpretations generated together, actual compact CPU training, synthetic
+realization-family holdouts and native execution/replay of actual predictions.
+It requires no physician labeling. Its unreviewed synthetic tier is separate
+from historical test-only sources and human-adjudicated clinical exports.
+
 The live producer is the existing pinned **Phi-4-mini 3.8B teacher**. This proves
 local integration, not a newly trained tiny model or broad medical accuracy.
 The [pointer extension](pointer/README.md) supplies actual compact-reader training,

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add an explicitly authorized assistant-synthetic reader bootstrap: structured
+  interpretations rendered into messy notes with exact byte spans, distinct
+  JSONL corpora, family/text isolation, source guards and positive training opt-in.
+  Run actual CPU gradients with immutable checkpoints/dev selection, untrained
+  baseline and complete test predictions; reuse native CAS reasoning/replay.
+
 - Add actual pretrained-model-authored antibiotic review assets, inferred
   provenance, executable controls, hypothetical questions and doctor rule cards.
   Keep this knowledge-authoring path separate from extractor-training text.
