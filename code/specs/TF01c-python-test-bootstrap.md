@@ -55,6 +55,7 @@ code/packages/python/test-bootstrap/
   │       ├── verdict.py                   # Pure L0 core: deep_equal, error_is, closed vocabulary
   │       ├── harness.py                   # L0 Suite, Ctx, TAP v14 reporter, CLI arg parser/runner
   │       ├── assertions.py                # Lightweight L1 expect() matchers over deep_equal
+  │       ├── testkit.py                   # Porting helpers: raises, approx, parametrize, register_namespace, MonkeyPatch
   │       ├── self_corpus.py               # Pure evaluator/Suite builder for test-bootstrap-v1
   │       ├── evidence.py                  # VER00/VER13 evidence summaries (existing)
   │       ├── pbt.py / pbt_corpus.py       # VER05c PBT engine (existing)
@@ -65,6 +66,7 @@ code/packages/python/test-bootstrap/
       ├── test_verdict.py                  # deep_equal, error_is, failure IDs, assertions
       ├── test_harness.py                  # Suite, TAP v14, YAML escaping, bail-out, CLI, closed stdout
       ├── test_tfv.py                      # Legacy parse_tfv + strict TF01 §2 / §8.1 matrix
+      ├── test_testkit.py                  # raises, approx, parametrize, register_namespace, MonkeyPatch
       ├── test_prng.py                     # SplitMix64, FNV-1a, shuffle, shuffled, sub_seed
       └── ...                              # Existing evidence, pbt, fuzz test suites
 ```
@@ -226,3 +228,21 @@ Comparisons use exact string equality (no trimming or case folding).
    - Runs `tests/self_corpus_runner.py` normally (must exit `0` with all 85 cases passing).
    - Runs `code/scripts/warrant_negctl.py -- ... tests/self_corpus_runner.py --sabotage always-pass` externally (must exit non-zero with one `1..85` plan, numbered points `1..85`, no `Bail out!`, and real `not ok` lines).
    - Runs `code/scripts/bootstrap_harness_conformance.py` to verify the independent reference agrees with `cases.json` and `cases.tfv`.
+
+---
+
+## 8. Porting Helpers (`testkit.py`)
+
+Suites ported off third-party runners are written in a few familiar idioms. `testkit.py` supplies exactly those, as pure in-memory code, so the package keeps `capabilities: []`:
+
+| Helper | Contract |
+| --- | --- |
+| `raises(exc, match=None)` | Context manager. Passes only when the body raises `exc` (class or tuple). `match` is either a `str` (a *substring* test over `str(exception)`) or any object with a `search` method such as a caller-compiled `re.Pattern` (a regex test); anything else is a `TypeError`. The bootstrap never imports `re` (the capability analyzer treats `regex:re` as a capability and §1 requires `capabilities: []`), so a test wanting a regex imports `re` in its own file. Nothing raised or a non-matching message is an `AssertionError`; a *different* exception type propagates unchanged. Yields `ExceptionInfo` (`.type`, `.value`). |
+| `approx(expected, rel=1e-6, abs=1e-12)` | Comparison wrapper (`==` / `!=`). NaN is never close to anything; equal infinities match; booleans compare by identity, never numerically; sequences and mapping values compare element-wise with equal lengths / key sets, and nesting deeper than 32 levels is a `ValueError` (bounded recursion). |
+| `parametrize(suite, prefix, cases, body, ids=None)` | Registers one test per case (`body(*case)` for tuples). Ids are mapped into the TF01 test-id alphabet and de-duplicated deterministically. |
+| `register_namespace(suite, prefix, namespace)` | Registers every `test_*` function and every `Test*` class's `test_*` methods. A fresh instance per test; `setup_method` / `teardown_method` honoured (teardown also after a failure). A test that takes parameters (fixture style) is a `TypeError`, never silently dropped. |
+| `MonkeyPatch` | Reversible `setattr` / `delattr` / `setitem` / `delitem`, undone newest-first by `undo()` or leaving the `with` block. |
+
+Assertion failures raised by `assert` statements inside these bodies become the registered failure id `not-deep-equal` with the assertion text as the message; any other exception is contained by the runner as a panic (§6).
+
+**Deliberately out of scope.** Regular expressions (callers pass a compiled pattern), temporary directories, `chdir`, environment patching (host authority) and `skip` / `xfail` outcomes (the TAP vocabulary in §6 is closed). Tests needing host services import them explicitly; a test whose precondition is absent returns early with a comment stating why.
