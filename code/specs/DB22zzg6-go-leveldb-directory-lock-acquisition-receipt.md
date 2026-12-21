@@ -49,10 +49,10 @@ receipt case. A nil handle with nil error, including a typed-nil handle hidden
 inside an interface, is also invalid: refuse before stat or lock, with no
 acquired-handle or cleanup claim. The production `os.Root` adapter must
 normalize a genuine nil result before converting any concrete resource to an
-interface. If injected stat returns nil information with nil error, refuse
-before lock, attempt one close, and report the acquired handle and cleanup
-result with a private invariant error. Tests use file-like fakes only through
-this seam.
+interface. If injected stat returns nil or typed-nil information with nil
+error, refuse before lock, attempt one close, and report the acquired handle
+and cleanup result with a private invariant error. Tests use file-like fakes
+only through this seam.
 
 Do not change `Lease` copy/close semantics: copies share one `sync.Once`, a
 zero lease closes successfully, and a transferred lease owns the descriptor
