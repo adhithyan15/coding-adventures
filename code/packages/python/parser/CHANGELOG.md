@@ -5,6 +5,76 @@ All notable changes to the parser package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — F12 phase 2: lex as it parses, re-read on mismatch (#21952)
+
+### Added
+- `GrammarParser.with_lexer(lexer, grammar)`: a parser that pulls tokens
+  from an injected `ResumableLexer` (`snapshot`, `restore`,
+  `next_token(mode)`, `offset`; `lexer.GrammarLexer` is one) as it parses,
+  and applies the grammar's `relex:` rules (`ParserGrammar.relex`): when the
+  grammar expects `T`, finds `U`, and a rule says `T from U in mode M`, the
+  token is peeked in mode `M` and, if it is a `T`, re-read for good.
+- `lang_parser/token_source.py`: `LexerTokenSource`, the lazy token buffer
+  over a lexer, modelled as a pure function of an override map (token
+  index -> mode) kept sorted with `bisect`. Lexer snapshots are kept only
+  for tokens that may be re-read; each reading of such a token is cached by
+  mode with the lexer state after it; undo records hold only override
+  entries. The stream ends at EOF or at a `LEX_ERROR`. Work (tokens lexed
+  plus characters consumed, readings reused, overrides moved) is counted.
+  A lexer exception, or an `offset` that moves backwards or is not an
+  `int >= 0`, becomes `TokenSourceError` (`RecursionError` passes through).
+- `lang_parser/relex.py`: `LazyState`, the memo bookkeeping (examined marks,
+  buckets, the undo log with its stash, seed marks), `RelexStats`, and the
+  limit constants `RELEX_CAP_FACTOR`/`RELEX_CAP_BASE` (attempt cap
+  `4 × relexable tokens seen + 64`) and `RELEX_WORK_FACTOR`,
+  `RELEX_CHAR_FACTOR`, `RELEX_WORK_BASE` (work budget
+  `16 × rules × tokens seen + 8 × characters seen + 2**20`).
+- Refusals, all `GrammarParseError` subclasses with the Go port's message
+  texts: `RelexLimitError`, `RelexBudgetError`, `LexerFailedError`,
+  `LazyParserReusedError`, `LazyPreParseHooksError`,
+  `InputDoesNotLexError`. `GrammarParser.relex_stats()` reports attempts,
+  work and budget (all zero for a token-list parser).
+- Soundness, as in the Go/TypeScript/Rust ports: re-reads are undone newest
+  first when a failing element finishes, after every lookahead, when a
+  separator matches with no element after it, and when a left-recursion
+  growth attempt does not grow. Memo entries carry the furthest token their
+  computation looked at and are moved aside on a re-read at or before it,
+  then put back on undo; in-progress entries (guards, seeds) never move. A
+  memo hit raises the caller's mark to the entry's (or, for a growing seed,
+  the seed's) mark, and a hit on a seed whose tokens the growth attempt in
+  progress re-read fails (the Go review's stale-seed finding). Failure
+  information at or past a re-read token is reset.
+- One work counter for everything after the first re-read attempt: element
+  matches, memo hits, stale-seed checks, skipped newlines, node-position
+  walk steps, tokens lexed and their characters, readings reused, overrides
+  moved, memo buckets and entries visited and moved. Over the budget the
+  parse fails closed.
+- Tests: `test_relex.py` (port of the Go `relex_test.go`: undo, memo
+  invalidation, LEX_ERROR, cap and budget, linear scaling, token source
+  contract and faults, recursion depth equal to the list path within 4
+  levels), `test_relex_oracle.py` (16 random-input grammars against the
+  conservative-memo, spells-the-source and derivability oracles; 400 random
+  indirect-left-recursion grammars; the memo-hit and stale-seed
+  regressions), and `test_relex_differential.py` with the frozen oracle
+  `tests/_legacy_grammar_parser.py`: over every `.grammar`/`.tokens` pair in
+  `code/grammars`, the token-list parser and the lazy parser must both give
+  exactly the pre-T2 parser's result.
+
+### Changed
+- None on the token-list path: `with_lexer` swaps in lazy twins of
+  `_current`, `_parse_rule` and `_match_element` on the instance, so a
+  parser built from a token list runs the same code as before (the
+  differential test holds it to that, byte for byte), and a lazy parse uses
+  the same number of frames per grammar level.
+- Formatting only: a stray blank line in `parser.py`'s import block is
+  removed, so `ruff check src` passes for the whole package.
+
+### Notes
+- Unlike the Go port, this engine runs a growth attempt after every
+  successful rule (any rule may be left-recursive), so a grammar can make a
+  few more re-read attempts here than in Go for the same input; the
+  attempt counts asserted by the tests say where.
+
 ## [Unreleased] — F12 phase 1: never consume a LEX_ERROR token (#21952)
 
 ### Added
