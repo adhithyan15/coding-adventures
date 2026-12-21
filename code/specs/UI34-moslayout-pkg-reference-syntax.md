@@ -524,15 +524,29 @@ The resolver surfaces precise, fixable errors:
 | Variant | Meaning | Suggested fix |
 |---|---|---|
 | `PackageNotFound { package }` | No `mosaic-package.toml` matched | Add the package directory to `--package-search-path` or check the kebab-case name. |
-| `ComponentNotExported { package, component }` | Manifest's `[components].exports` does not list the component | Add the component to the manifest, or re-check the PascalCase name. |
+| `ComponentNotExported { package, component, available, exported }` | Manifest's `[components].exports` does not list the component. `available` holds at most 8 exports, each cut to 128 bytes; `exported` is how many there are | Add the component to the manifest, or re-check the PascalCase name. |
 | `ComponentSourceMissing { package, component, file }` | `src/<C>.mil` (or `.mll`/`.msl`) is missing | Add the missing file to the package. |
 | `CircularPackageReference { cycle }` | `pkg::A::X → pkg::B::Y → pkg::A::X` | Refactor the cycle out; package graphs must be DAGs. |
-| `BudgetExceeded(BudgetExceeded { limit, max, mount_chain })` | The composed tree passed `max_depth` levels, `max_nodes` nodes or `max_components` components (§5.1.1) | Find the component in `mount_chain` that nests or repeats without bound. If the layout is trusted and really this large, raise the limit with `with_budget`. |
+| `BudgetExceeded(BudgetExceeded { limit, max, mount_chain })` | The composed tree passed `max_depth` levels, `max_nodes` nodes, `max_components` components or `max_bytes` bytes, or substitution nested an expression too deeply (§5.1.1) | Find the component in `mount_chain` that nests or repeats without bound. If the layout is trusted and really this large, raise the limit with `with_budget`. |
 | `SlotBindingMissing { package, component, slot }` | Call site did not supply a required slot | Bind the slot at the call site, or give it a default in the component's `.mil` (`slot x : text = "" ;`). |
 | `UndeclaredPackageReference { consumer, package, component, call_site, manifest_path, found_version }` | `pkg::P::C` names a package that is neither the referencing package nor in its `mosaic-package.toml` `[dependencies]` | Add `P = "<version>"` to `[dependencies]` in the named manifest (mosaic-package-publishing-v1 §10 Phase 1b). |
 
 Each error carries the source span of the offending `pkg::` reference
 so editors and language-server clients can underline it.
+
+**An error is bounded and safe to print (#22354).** Errors are built
+from what a package supplies, which is untrusted:
+
+- **Bounded (CWE-770).** No error holds more than a bounded amount of a
+  package's text: `ComponentNotExported` lists a few names and a count,
+  not the whole export list. Compiler output, manifest and requirement
+  errors and I/O details are cut to 4 KiB (`MAX_ERROR_DETAIL_BYTES`) when
+  the error is built, ending `… (N bytes omitted)`.
+- **Escaped (CWE-150).** Every path, detail and quoted expression is
+  printed with control characters and Unicode bidi formatting characters
+  written as `\u{…}`. A directory named `x<ESC>[2J<LF>FAKE` cannot clear
+  a terminal or forge a log line, and a reader still sees the characters
+  it holds.
 
 **Implementation note: `SlotBindingMissing` (2026-10-26,
 mosaic-unbound-slot-semantics-v1 §4 R1 / follow-up F1).** Built in
