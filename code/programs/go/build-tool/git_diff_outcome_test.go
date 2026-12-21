@@ -25,7 +25,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
 )
 
 // mustChangedFiles is change detection, wired exactly as main wires it
