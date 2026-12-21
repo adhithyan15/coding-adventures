@@ -167,13 +167,55 @@ class CharLexer:
 def char_parse(
     grammar: str, src: str, conservative: bool = False
 ) -> tuple[ASTNode | None, Any, Exception | None]:
-    """Parse ``src`` with the char lexer: (tree, stats, error)."""
+    """Parse ``src`` with the char lexer: (tree, stats, error).
+
+    A successful parse is also checked against the stream it kept (see
+    ``kept_stream_mismatch``), so every oracle test applies that check.
+    """
     parser = GrammarParser.with_lexer(CharLexer(src), parse_parser_grammar(grammar))
     parser._relex_conservative_memo = conservative
     try:
-        return parser.parse(), parser.relex_stats(), None
+        ast = parser.parse()
     except Exception as exc:  # noqa: BLE001 - the caller compares errors
         return None, parser.relex_stats(), exc
+    mismatch = kept_stream_mismatch(ast, parser._tokens)
+    assert mismatch is None, (grammar, src, mismatch)
+    return ast, parser.relex_stats(), None
+
+
+def _leaf_tokens(ast: ASTNode) -> list[Token]:
+    out: list[Token] = []
+    stack: list[Any] = [ast]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, ASTNode):
+            stack.extend(reversed(item.children))
+        else:
+            out.append(item)
+    return out
+
+
+def kept_stream_mismatch(ast: ASTNode, kept: list[Token]) -> str | None:
+    """Oracle 2b: the tree's leaves are exactly the tokens the parse kept.
+
+    The parser's buffer, once the parse has succeeded, is the one reading
+    of the input the parse settled on. Its tokens (types included, not just
+    text and columns) must be the tree's leaves, in order. A memo entry or
+    seed replayed from another reading keeps the Token objects of that
+    reading: same text, same column, but another type (a Z where the kept
+    stream has a Q), which spells_source cannot see and which can even be
+    derivable from its own rule. Returns a complaint, or None.
+    """
+    got = [t for t in _leaf_tokens(ast) if type_name(t) != "EOF"]
+    want = [t for t in kept if type_name(t) != "EOF"]
+    if got != want:
+        return (
+            "leaves "
+            + " ".join(f"{type_name(t)}:{t.value}" for t in got)
+            + " but the parse kept "
+            + " ".join(f"{type_name(t)}:{t.value}" for t in want)
+        )
+    return None
 
 
 def spells_source(ast: ASTNode, src: str) -> str | None:

@@ -19,6 +19,11 @@ Go port's ``relex_oracle_test.go`` and ``relex_leftrec_oracle_test.go``):
 2. THE SOURCE ITSELF. A successful parse consumed every token up to EOF, so
    its leaves, in order, spell the source without its spaces, at strictly
    increasing columns. A tree mixing tokens from two readings cannot.
+   2b. THE STREAM KEPT. The leaves must also be exactly the tokens the
+   parse kept (its final buffer), types included. A tree here holds Token
+   objects, so an entry replayed from another reading carries that
+   reading's tokens: same text and column, another type. ``char_parse``
+   applies this check to every successful parse.
 3. THE GRAMMAR. Every node's children must be derivable from its rule's
    body. A stale memo entry replayed over re-read tokens shows up as a node
    whose children its rule cannot produce.
@@ -38,6 +43,7 @@ from _relex_support import (
     CharLexer,
     char_parse,
     derivable,
+    kept_stream_mismatch,
     leaves,
     spells_source,
 )
@@ -115,6 +121,16 @@ def test_random_re_reading_agrees_with_every_oracle() -> None:
     # The test must exercise what it claims to.
     assert reread >= INPUTS_PER_GRAMMAR // 3, (parsed, reread)
     assert several > 0
+
+
+def test_the_kept_stream_oracle_can_fail() -> None:
+    z = Token("Z", "z", 1, 2)  # type: ignore[arg-type]
+    q = Token("Q", "z", 1, 2)  # type: ignore[arg-type]
+    y = Token("Y", "y", 1, 1)  # type: ignore[arg-type]
+    tree = ASTNode("s", [y, z])
+    assert kept_stream_mismatch(tree, [y, z]) is None
+    assert kept_stream_mismatch(tree, [y, q]) is not None
+    assert kept_stream_mismatch(tree, [y]) is not None
 
 
 def test_the_oracles_can_fail() -> None:
@@ -272,11 +288,18 @@ def test_a_stale_seed_is_not_replayed_over_its_re_read_tokens() -> None:
     # c's seed is Y Z; growing c calls b, whose seed Y Q re-reads that Z;
     # growing b then hits c's seed, which would put c(Y, Q) in the tree.
     pg = LEFT_REC_RELEX + "s = c ;\nc = & ( c ) b Z | Y Z ;\nb = & ( b ) c Q Q | Y Q ;"
+    # Without the stale-seed check, "yzzzz" parses here to a tree whose
+    # second leaf is the seed's old Z token while the stream the parse kept
+    # has a Q there: derivable from each rule, spelling the source, and
+    # still wrong. char_parse's kept-stream check (oracle 2b) catches it.
     g = parse_parser_grammar(pg)
+    outcomes = []
     for src in ["yzzzz", "yzzz", "yz", "yzz"]:
         ast, _, err = char_parse(pg, src)
+        outcomes.append(err is None)
         if err is not None:
             continue  # failing is allowed; a wrong tree is not
         assert ast is not None
         assert derivable(g, ast) is None, (src, derivable(g, ast), leaves(ast))
         assert spells_source(ast, src) is None
+    assert outcomes == [False, False, True, True], outcomes

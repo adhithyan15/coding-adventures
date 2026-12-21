@@ -21,10 +21,12 @@ from typing import Any
 import lexer
 from _harness import raises
 from _relex_support import (
+    ORACLE_RELEX,
     RELEX_DIV,
     RELEX_RULES,
     RELEX_TOKENS,
     CharLexer,
+    char_parse,
     lazy_parser,
     leaves,
     lexer_for,
@@ -700,6 +702,22 @@ class TestLimits:
         assert not isinstance(info.value, RelexBudgetError)
         assert "Expected" in str(info.value)
 
+    def test_every_element_match_is_charged(self) -> None:
+        # After the first re-read (AB as A, then B), `item` tries k failing
+        # alternatives at every token before X matches. Nothing is lexed
+        # twice and the memo holds `item` once per position, so only the
+        # per-element charge sees the alternatives: 20 more alternatives
+        # must cost at least 20 units per item.
+        def work(k: int) -> int:
+            alts = " | ".join(["V V"] * k)
+            pg = ORACLE_RELEX + f"program = A B {{ item }} ;\nitem = {alts} | X ;"
+            ast, stats, err = char_parse(pg, "ab" + "x" * 200)
+            assert err is None and ast is not None, err
+            assert len(leaves(ast)) == 202 and stats.attempts == 1
+            return stats.work
+
+        assert work(21) - work(1) >= 20 * 200
+
     def test_charges_skipped_newlines(self) -> None:
         tokens = (
             "X = /x/\nSEMI = /;/\nSTOP = /!/\nNEWLINE = /\\n/\ngroup q:\n  Q = /x/\n"
@@ -758,7 +776,7 @@ class TestLimits:
         lx2 = CountingLexer("x/" + "x" * k + " " * (1 << 16), scan)
         GrammarParser.with_lexer(lx2, parse_parser_grammar(pg2)).parse()
         assert lx2.calls < 3 * k, lx2.calls
-        assert lx2.scan_count < 8 * k, lx2.scan_count
+        assert 0 < lx2.scan_count < 8 * k, lx2.scan_count
 
     def test_does_not_rescan_after_rewinding(self) -> None:
         tokens = RELEX_TOKENS.replace("  WS = /[ \\t]+/", "  WS = /[ \\t\\n]+/")
