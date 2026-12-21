@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (assurance epic #22223, slice A3: #22226)
+
+- **The CNF composition test (VER18 6.7)**: `tests/cnf_composition.rs` re-derives, for each of the 28 SAT
+  obligations of `receipts/blocks.txt` (comb, step, reset and invariant rows; the three `refine` receipts are out
+  of scope), the CNF gate by gate from the AIG (`hw_proof::obligation_aigs`) and requires it to equal the
+  encoder's CNF as a multiset of clauses modulo the encoder's own node-to-variable map, which it first requires
+  to be a bijection of the cone onto the variables; every clause is owned by exactly one gate and mentions only
+  that gate's output and operand variables; the units are exactly the constant pin and the roots. The SHA-256 of
+  the replayed DIMACS equals the `cnf` field of the committed row, so the CNF analysed is the one solved. The
+  check is shown to refuse a missing, a duplicate, a cross-gate and a flipped clause, and fails when a clause of
+  the real encoder is mutated. Rung: `tested`. New dev-dependencies `bit-blaster` and `cdcl-sat` (in-repository).
+  No receipt, manifest or digest changed.
+
 ## Unreleased (assurance epic #22223, slice A1: #22224)
 
 - **Mutation adequacy and vacuity (VER18 7.6)**: `gen-mutation` / `check-mutation` run every single-gate
