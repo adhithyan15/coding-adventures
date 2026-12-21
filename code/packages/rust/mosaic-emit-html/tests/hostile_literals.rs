@@ -1399,13 +1399,19 @@ fn payloads_in_style_values_stay_inside_the_style_attribute() {
         if STYLE_PROPS.iter().any(applied) {
             probe_reached.insert(*tag);
         }
+        // The same node with no style at all: what a value the emitter
+        // dropped instead of escaping would leave.
+        let unstyled = emit_unstyled(tag);
+        let unstyled_fragment = unstyled.as_ref().map(|e| e.fragment.as_str()).unwrap_or("");
         for (cwe, why, payload) in PAYLOADS {
             let emitted = emit_styled(tag, payload);
             tally.record(tag, emitted.is_some());
             if let Some(emitted) = emitted {
-                // The output differs from the probe's wherever a hostile
-                // value (or what sanitising left of it) took the probe's place.
-                if emitted.fragment != probe_fragment {
+                // The value reached the output: it differs from the probe's
+                // where the hostile value (or what escaping made of it) took
+                // the probe's place, and from the unstyled output, which is
+                // what dropping the value would have produced.
+                if emitted.fragment != probe_fragment && emitted.fragment != unstyled_fragment {
                     *styled_by_tag.entry(*tag).or_default() += 1;
                 }
                 assert_clean(&format!("{tag} style / {cwe} {why}"), tag, &emitted);
@@ -1415,9 +1421,16 @@ fn payloads_in_style_values_stay_inside_the_style_attribute() {
     coverage_is_not_vacuous(&tally, PAYLOADS.len());
     let pinned: BTreeSet<&str> = STYLED_TAGS.iter().copied().collect();
     assert_eq!(probe_reached, pinned, "tags that apply part styles changed");
+    // Every hostile value must reach every styled tag's output: a value the
+    // emitter dropped instead of escaping would prove nothing about escaping.
     for tag in STYLED_TAGS {
         let n = styled_by_tag.get(tag).copied().unwrap_or(0);
-        assert!(n > 0, "{tag}: no hostile style value reached its output");
+        assert_eq!(
+            n,
+            PAYLOADS.len(),
+            "{tag}: only {n} of {} hostile style values reached its output",
+            PAYLOADS.len()
+        );
     }
     eprintln!("hostile style values that changed the output, per tag: {styled_by_tag:?}");
 }
@@ -1475,6 +1488,21 @@ const STYLED_TAGS: &[&str] = &[
 ];
 
 /// Emit `tag` with a part whose every [`STYLE_PROPS`] entry is `value`.
+/// [`emit_styled`]'s node with no part style.
+fn emit_unstyled(tag: &str) -> Option<Emitted> {
+    let mut root = node(tag, base_props(tag), children(tag, "x"));
+    root.part_name = Some("hostile-part".to_string());
+    let style = StyleDef {
+        component_name: "Hostile".to_string(),
+        parts: Vec::new(),
+    };
+    let options = EmitOptions {
+        emit_project: true,
+        slot_values: HashMap::new(),
+    };
+    emit_full(&component(Vec::new()), &layout(root), &style, options)
+}
+
 fn emit_styled(tag: &str, value: &str) -> Option<Emitted> {
     let mut root = node(tag, base_props(tag), children(tag, "x"));
     root.part_name = Some("hostile-part".to_string());
