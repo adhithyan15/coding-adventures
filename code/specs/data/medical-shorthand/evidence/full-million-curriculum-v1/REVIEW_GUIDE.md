@@ -1,5 +1,8 @@
 # Reviewing the medical reader and CPU audit trail
 
+Preparatory guide: the measured-result paths below are populated after the
+running full-corpus experiment completes. `RUN.json` preserves its launch stage.
+
 This is a research demonstration with assistant-authored synthetic labels and
 unconfirmed draft medical rules. Review the interpretation and the medical
 rules separately. A successful replay verifies a saved computation; it does
