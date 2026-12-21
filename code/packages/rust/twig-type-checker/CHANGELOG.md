@@ -1,5 +1,28 @@
 # Changelog — twig-type-checker
 
+## Unreleased — TW06b bounded return obligations
+
+### Added
+
+- Explicit function return annotations check the final body expression using
+  bounded literal and same-frame formal evidence. Strict mode refuses unsafe
+  and unknown outcomes; lenient mode diagnoses known unsafe outcomes while
+  preserving acceptance. Lowercase `any` opts out.
+- Known non-integer results under integer range or membership annotations are
+  classified as unsafe; unknown integer range facts remain unknown.
+- Return diagnostics retain parser-provided final-expression positions, including
+  compound expressions and string literals.
+
+### Tests
+
+- Added checked Warrant policy evaluation over all 18 valid Boolean encodings,
+  explicit rejection of 14 invalid encodings, and actual parsed-source checker
+  binding for finite literal/range/member/kind cases in every mode. Wrong-input
+  and parsed constant-true model controls preserve the same refused record.
+- Added parsed-source coverage for return annotation retention, mode behavior,
+  range and membership boundaries, parameter identity, duplicate names,
+  opaque annotations, and known wrong-kind values.
+
 ## Unreleased — LANG86 same-program direct-call base-kind checks
 
 ### Added
