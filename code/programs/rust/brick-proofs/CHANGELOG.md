@@ -175,3 +175,16 @@ A re-review reached `validated` three ways; each is closed and has a test that f
   `test_independence` and `test_index` follow the ten registered bricks; `conform` is run among every
   registered brick (the lock pins them all); the planted-defect `Dummy` keeps the worked brick's first two
   sets (real `width=4`, twin `width=2`).
+
+### B1a round 2
+
+- **Collapsed miters fixed**: the `incrementer` and `decoder` models are reshaped (`a - (0 - cin)`, and a
+  pair of unsigned comparisons per output); every `/miter` row of every brick says `collapsed no`
+  (`tests/test_comb_bricks.rs::no_miter_row_collapses`).
+- **Row 6 amended**: new required hook `BrickProof::no_size_parameter()` (no default).  A brick answering
+  `true` registers exactly one real set that is itself enumerated with `domain full`, instead of a twin;
+  otherwise `parameterless-shape` (new reason), `no-real-instance` or `exhaustive-not-full`.  `full-adder` is
+  the first such brick: `variant=twin` and `full_adder_twin` are gone, its one set is `form=instance`.
+- `equal` and `is-zero` twins are `width=5` (they take the builder's chunked path).
+- Sabotage test pins a counterexample and `no such model sabotage`; contract wording says the model does
+  not call or restate the builder; README and ING05 follow.

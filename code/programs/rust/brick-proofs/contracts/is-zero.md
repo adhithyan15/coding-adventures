@@ -2,7 +2,7 @@
 
 contract: pending
 
-The module `is_zero_w<w>` of `hnl-bricks-comb`, used through `is_zero_inst`.  Registered parameter sets: `width=8` (the real instance) and `width=3` (its enumerable twin).  The contract text is `pending`
+The module `is_zero_w<w>` of `hnl-bricks-comb`, used through `is_zero_inst`.  Registered parameter sets: `width=8` (the real instance) and `width=5` (its enumerable twin, wide enough to take the same NOR path as the real instance).  The contract text is `pending`
 until the Warrant evaluator (VER04w slice 4) lands and `contracts/is-zero.warrant` can be written
 (ING05 2.11, K6).
 
@@ -31,7 +31,7 @@ Not applicable: the brick has no state.
 ## Provenance
 
 builder: `hnl-bricks-comb` (moved whole from `hnl-builder::datapath` by K2, #21592), the module form
-model: `brick-models/src/models/is_zero.rs`, written for B1a (#21576) from the statement above, not from the builder
+model: `brick-models/src/models/is_zero.rs`, written for B1a (#21576) from the statement above; it does not call or restate the builder
 
 The netlist is a NOR of all the bits; the model is written in a different style on purpose: the `BvDomain` model asks whether `a < 1`, and the native model is the integer `== 0`.  The
 enumeration compares the two model spellings on every input of the enumerable sets (the number of

@@ -87,6 +87,8 @@ pub struct Dummy {
     /// 0`): the claims are narrower than the design, so many mutants are equivalent only under it.
     pub narrow_env: bool,
     /// What the brick answers to `constrained_equivalents`: `(params, expected count, reason)`.
+    /// Declare that the brick has no size parameter (conform row 6, amended in B1a).
+    pub paramless: bool,
     pub justification: Vec<(String, usize, String)>,
 }
 
@@ -113,6 +115,7 @@ impl Dummy {
             wrong_model: false,
             drop_set_claim: false,
             narrow_env: false,
+            paramless: false,
             justification: Vec::new(),
         }
     }
@@ -121,6 +124,9 @@ impl Dummy {
 impl BrickProof for Dummy {
     fn time_dependent(&self) -> bool {
         false
+    }
+    fn no_size_parameter(&self) -> bool {
+        self.paramless
     }
     fn constrained_equivalents(&self, params: &str) -> Option<(usize, String)> {
         self.justification

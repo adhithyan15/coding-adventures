@@ -5,13 +5,13 @@ The proofs program of the brick kit (ING05, slice K3): `gen`, `check`, `conform`
 
 | brick | registered sets (role) | rows per set |
 |---|---|---|
-| `full-adder` | `variant=real` (module `full_adder`), `variant=twin` (the same gates as `full_adder_twin`) | `miter`, `exhaustive` |
+| `full-adder` | `form=instance` (real; declares no size parameter, so no twin) | `miter`, `exhaustive` |
 | `ripple-adder` | `width=4` (real), `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
 | `incrementer` | `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
 | `decrementer` | `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
 | `subtractor` | `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
-| `equal` | `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
-| `is-zero` | `width=8` (real), `width=3` (twin) | `miter`, `exhaustive` |
+| `equal` | `width=8` (real), `width=5` (twin) | `miter`, `exhaustive` |
+| `is-zero` | `width=8` (real), `width=5` (twin) | `miter`, `exhaustive` |
 | `mux-tree` | `n=8;w=4` (real, 35 input bits: `miter` only), `n=4;w=2` (twin) | `miter` (+ `exhaustive` for the twin) |
 | `decoder` | `bits=4` (real), `bits=2` (twin) | `miter`, `exhaustive` |
 | `vga-timing` | one real 640x480 instance and three enumerable twins (`6 x 3`, `5 x 5`, `8 x 5`) | see below |
@@ -21,8 +21,10 @@ The nine combinational bricks are the retro-claims of slice B1a (#21576): the **
 every Ingot-4 receipt is byte-identical.  Their independent models are in `brick-models`.  `mux-tree`
 registers powers of two only: for other `n` the builder's documented "clamp to the last input" is not
 what the tree does (for `n = 6` select 6 picks input 4), so no claim is made there.  `full-adder` has no
-width, so its "twin" is a second, separately named copy of the same five gates, enumerated like the real
-module (the contract says so).
+size, so it declares so (`BrickProof::no_size_parameter`) and registers one real set that is itself
+enumerated in full; conform row 6 accepts that instead of a twin (a renamed copy would be a second claim
+about one circuit).  The `equal` and `is-zero` twins are width 5, so they take the same chunked path through
+the builder as the real width 8.
 
 `vga-timing` (B14) is the sequential brick whose time-dependent pattern (ING05 2.10) is reported by
 `conform` as row 6b with the rung of each part (`tested`, `exhaustive`, `checked`) and the weakest. Part 2's `exhaustive` is
@@ -48,7 +50,7 @@ never a panic).
 `registration`, `module-name`, `params-accepted`, `model-imports-builder`, `model-imports-hidden`,
 `model-files-mismatch`, `model-in-brick`, `manifest-edge`, `model-files`, `spec-digest`, `contract-missing`, `contract-incomplete`, `contract-not-pending`,
 `prove-failed`, `obligation-missing`, `registry-mismatch`, `control-missing`, `sabotage-accepted`,
-`sabotage-not-run`, `sweep-survivor`, `sweep-not-run`, `sweep-constrained-equivalent`, `sweep-not-enumerated`, `no-real-instance`, `no-twin`, `twin-not-enumerated`, `receipt-missing`, `receipt-stale`,
+`sabotage-not-run`, `sweep-survivor`, `sweep-not-run`, `sweep-constrained-equivalent`, `sweep-not-enumerated`, `no-real-instance`, `no-twin`, `parameterless-shape`, `twin-not-enumerated`, `receipt-missing`, `receipt-stale`,
 `lock-not-pinned`, `lock-transition`, `lock-stale`, `index-stale`, `netlist-not-built`,
 `model-crate-layout`, `exhaustive-not-full`. Row 5c (the K4 sweep) runs on every registered instance, real and twin:
 every single-cell mutant must be killed by the brick's claims (the miters and the reset, invariant and

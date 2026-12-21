@@ -246,8 +246,8 @@ fn the_registered_modules_are_the_bricks_own() {
     let m = registered_modules(&bricks());
     assert_eq!(
         m.len(),
-        23,
-        "three ripple-adder modules, four vga-timing modules and two modules for each of the eight other bricks"
+        22,
+        "three ripple-adder modules, four vga-timing modules, one full-adder module and two modules for each of the seven other bricks"
     );
     assert!(m.iter().any(|(n, _)| n == "ripple_adder_w4"));
     // and are what the chip's instance form digests to

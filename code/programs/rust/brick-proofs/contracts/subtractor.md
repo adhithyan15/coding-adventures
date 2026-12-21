@@ -36,7 +36,7 @@ Not applicable: the brick has no state.
 ## Provenance
 
 builder: `hnl-bricks-comb` (moved whole from `hnl-builder::datapath` by K2, #21592), the module form
-model: `brick-models/src/models/subtractor.rs`, written for B1a (#21576) from the statement above, not from the builder
+model: `brick-models/src/models/subtractor.rs`, written for B1a (#21576) from the statement above; it does not call or restate the builder
 
 The netlist is an add-invert chain: `b` and `bin` inverted into a ripple adder, `bout` the inverted carry; the model is written in a different style on purpose: the `BvDomain` model subtracts directly and compares `a` with `b + bin` in `w + 1` bits, and the native model is `wrapping_sub` twice and an integer comparison.  The
 enumeration compares the two model spellings on every input of the enumerable sets (the number of

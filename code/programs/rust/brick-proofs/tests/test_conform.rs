@@ -365,6 +365,9 @@ fn row_4_prove_failed_and_a_claim_that_differs_from_the_registration() {
         fn time_dependent(&self) -> bool {
             false
         }
+        fn no_size_parameter(&self) -> bool {
+            false
+        }
         fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
             None
         }
@@ -420,6 +423,80 @@ fn row_4_prove_failed_and_a_claim_that_differs_from_the_registration() {
     let (found, claims) = check_claims(&good, &registry, "garbage");
     assert_eq!(found[0].name(), "prove-failed");
     assert!(claims.is_empty());
+}
+
+/// Row 6, amended in B1a: a brick that declares **no size parameter** has no enumerable twin to
+/// register; it registers exactly one set, the real one, enumerated over the full domain.
+#[test]
+fn row_6_a_parameterless_brick_with_one_exhaustive_real_set_passes() {
+    let mut d = Dummy::good();
+    d.paramless = true;
+    d.sets.truncate(1);
+    d.sabotages = vec!["carry-in-inverted".to_string()];
+    let (_dir, ctx) = fixture(&d);
+    let r = conform(&d, &ctx);
+    assert!(r.validated(), "{:?}", r.failures);
+    assert!(
+        r.passed.iter().any(|p| p.starts_with("6 ")),
+        "{:?}",
+        r.passed
+    );
+}
+
+#[test]
+fn row_6_a_parameterless_brick_without_an_exhaustive_row_fails() {
+    let mut d = Dummy::good();
+    d.paramless = true;
+    d.sets.truncate(1);
+    d.drop_native_of = Some(0);
+    let (_dir, ctx) = fixture(&d);
+    let n = names(&conform(&d, &ctx));
+    assert!(n.contains(&"exhaustive-not-full"), "{n:?}");
+    // the missing row is also the row 4 finding, said once there
+    assert!(n.contains(&"obligation-missing"), "{n:?}");
+}
+
+#[test]
+fn row_6_a_parameterless_brick_registers_exactly_one_real_set() {
+    // two sets: the second would be a copy, not a twin
+    let mut d = Dummy::good();
+    d.paramless = true;
+    let (_dir, ctx) = fixture(&d);
+    assert!(names(&conform(&d, &ctx)).contains(&"parameterless-shape"));
+    // one set, but a twin: nothing real
+    let mut d = Dummy::good();
+    d.paramless = true;
+    d.sets.truncate(1);
+    d.sets[0].role = Role::Twin;
+    let (_dir, ctx) = fixture(&d);
+    assert!(names(&conform(&d, &ctx)).contains(&"no-real-instance"));
+    // the detail names the count
+    let r = check_roles(
+        &{
+            let mut d = Dummy::good();
+            d.paramless = true;
+            d
+        },
+        &[],
+    );
+    assert!(r
+        .iter()
+        .any(|f| f.name() == "parameterless-shape" && f.detail().contains("2 parameter sets")));
+    // and no set at all is no real instance
+    let mut d = Dummy::good();
+    d.paramless = true;
+    d.sets.clear();
+    assert_eq!(names_of(&check_roles(&d, &[])), ["no-real-instance"]);
+}
+
+/// A brick with a size parameter that registers no twin still fails, whatever else it declares.
+#[test]
+fn row_6_a_parameterized_brick_with_no_twin_still_fails() {
+    let mut d = Dummy::good();
+    d.sets.truncate(1);
+    assert!(!d.no_size_parameter());
+    let (_dir, ctx) = fixture(&d);
+    assert!(names(&conform(&d, &ctx)).contains(&"no-twin"));
 }
 
 #[test]
@@ -547,6 +624,9 @@ impl<B: BrickProof> Wrap<B> {
 
 impl<B: BrickProof> BrickProof for Wrap<B> {
     fn time_dependent(&self) -> bool {
+        false
+    }
+    fn no_size_parameter(&self) -> bool {
         false
     }
     fn constrained_equivalents(&self, params: &str) -> Option<(usize, String)> {
@@ -715,6 +795,9 @@ fn blocker_2_an_error_that_is_not_a_counterexample_is_not_a_rejection() {
     struct WrongWidth(Dummy);
     impl BrickProof for WrongWidth {
         fn time_dependent(&self) -> bool {
+            false
+        }
+        fn no_size_parameter(&self) -> bool {
             false
         }
         fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
@@ -959,6 +1042,9 @@ impl BrickProof for Miswired {
     fn time_dependent(&self) -> bool {
         false
     }
+    fn no_size_parameter(&self) -> bool {
+        false
+    }
     fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
         None
     }
@@ -1073,6 +1159,9 @@ fn b2_a_sabotage_claim_must_name_a_registered_parameter_set() {
     struct WrongId(Dummy);
     impl BrickProof for WrongId {
         fn time_dependent(&self) -> bool {
+            false
+        }
+        fn no_size_parameter(&self) -> bool {
             false
         }
         fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
@@ -1316,6 +1405,9 @@ fn n_the_receipt_is_the_engines_text_not_the_bricks() {
     struct Writes(Dummy, bool);
     impl BrickProof for Writes {
         fn time_dependent(&self) -> bool {
+            false
+        }
+        fn no_size_parameter(&self) -> bool {
             false
         }
         fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {

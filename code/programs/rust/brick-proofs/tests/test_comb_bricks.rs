@@ -32,15 +32,12 @@ fn expected() -> Vec<(&'static str, Vec<(&'static str, &'static str, Role, bool)
             "equal",
             vec![
                 ("width=8", "equal_w8", Role::Real, true),
-                ("width=2", "equal_w2", Role::Twin, true),
+                ("width=5", "equal_w5", Role::Twin, true),
             ],
         ),
         (
             "full-adder",
-            vec![
-                ("variant=real", "full_adder", Role::Real, true),
-                ("variant=twin", "full_adder_twin", Role::Twin, true),
-            ],
+            vec![("form=instance", "full_adder", Role::Real, true)],
         ),
         (
             "incrementer",
@@ -53,7 +50,7 @@ fn expected() -> Vec<(&'static str, Vec<(&'static str, &'static str, Role, bool)
             "is-zero",
             vec![
                 ("width=8", "is_zero_w8", Role::Real, true),
-                ("width=3", "is_zero_w3", Role::Twin, true),
+                ("width=5", "is_zero_w5", Role::Twin, true),
             ],
         ),
         (
@@ -113,7 +110,13 @@ fn every_brick_of_the_slice_registers_the_expected_sets() {
             assert_eq!(b.constrained_equivalents(params), None, "{name} {params}");
         }
         assert!(got.iter().any(|s| s.role == Role::Real), "{name}");
-        assert!(got.iter().any(|s| s.role == Role::Twin), "{name}");
+        // row 6: a twin, unless the brick declares it has no size parameter (the full adder),
+        // in which case it has exactly one set and it is real
+        if b.no_size_parameter() {
+            assert_eq!((name, got.len()), ("full-adder", 1));
+        } else {
+            assert!(got.iter().any(|s| s.role == Role::Twin), "{name}");
+        }
         // the registry accepts it (grammar, slug and module-name injectivity)
         assert!(kit::registry(&[b.as_ref()]).is_ok(), "{name}");
     }
@@ -177,9 +180,9 @@ fn width_bricks_accept_their_documented_range_only() {
     assert!(m.build("n=1;w=1").is_err());
     assert!(m.build("n=32;w=1").is_err());
     let f = brick("full-adder");
-    assert!(f.build("variant=real").is_ok());
-    assert!(f.build("variant=twin").is_ok());
-    assert!(f.build("variant=Real").is_err());
+    assert!(f.build("form=instance").is_ok());
+    assert!(f.build("variant=twin").is_err(), "no copy is registered");
+    assert!(f.build("form=Instance").is_err());
 }
 
 #[test]
@@ -218,16 +221,41 @@ fn each_receipt_is_the_engines_and_files_the_promised_rows() {
 }
 
 #[test]
-fn every_model_sabotage_is_rejected_by_the_engine() {
+fn every_model_sabotage_is_rejected_by_a_counterexample() {
     for (name, _) in expected() {
         let b = brick(name);
         let n = b.sabotages().len();
         assert!(n >= 2, "{name} lists at least two model sabotages");
         for i in 0..n {
-            let e = kit::receipt(b.as_ref(), Some(i)).unwrap_err().to_string();
-            assert!(!e.is_empty(), "{name} sabotage {i}");
+            // a counterexample, not a refusal, a budget or a build error
+            match kit::receipt(b.as_ref(), Some(i)) {
+                Err(hw_proof::Failure::Counterexample(_)) => {}
+                other => panic!("{name} sabotage {i}: expected a counterexample, got {other:?}"),
+            }
         }
-        assert!(kit::receipt(b.as_ref(), Some(n)).is_err(), "{name}");
+        let e = kit::receipt(b.as_ref(), Some(n)).unwrap_err().to_string();
+        assert!(e.contains("no such model sabotage"), "{name}: {e}");
+    }
+}
+
+/// VER18 6.6: a miter that the encoder folded to a constant is no independent evidence.  Every
+/// `/miter` row of every registered brick must say `collapsed no`.
+#[test]
+fn no_miter_row_collapses() {
+    for b in bricks::all() {
+        let text = kit::receipt(b.as_ref(), None).unwrap();
+        let miters: Vec<&str> = text
+            .lines()
+            .filter(|l| {
+                l.strip_prefix("claim ")
+                    .and_then(|r| r.split(' ').next())
+                    .is_some_and(|id| id.ends_with("/miter"))
+            })
+            .collect();
+        assert!(!miters.is_empty(), "{}", b.name());
+        for l in miters {
+            assert!(l.contains(" collapsed no "), "{}: {l}", b.name());
+        }
     }
 }
 

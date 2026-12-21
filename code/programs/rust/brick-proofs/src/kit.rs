@@ -158,6 +158,16 @@ pub trait BrickProof {
     /// check (which inputs the environment excludes and why); it is not a switch to make a gate
     /// pass, and an empty reason is refused.
     fn constrained_equivalents(&self, params: &str) -> Option<(usize, String)>;
+    /// Whether the brick has **no size parameter** at all (a full adder: one column, nothing to
+    /// scale).  Row 6 asks for a real instance and an enumerable twin, the same generator at a
+    /// small size; a block that has no size has no such twin, and a renamed copy of the same
+    /// gates would be a second claim about one circuit, not evidence about a generator.  A brick
+    /// that answers `true` registers **exactly one** parameter set, role real, and that set must
+    /// itself be enumerated over the full domain (conform row 6, ING05 2.14).
+    ///
+    /// There is deliberately **no default**, as for [`BrickProof::time_dependent`]: a brick that
+    /// wants to skip the twin must say so in its own registration.
+    fn no_size_parameter(&self) -> bool;
     /// Prove every registered parameter set: build, make the claims, call `engine` on the jobs.
     /// `sabotage` is `None` for the real models and `Some(i)` to substitute the `i`-th wrong
     /// model in every claim (it must then be **rejected** by the engine).

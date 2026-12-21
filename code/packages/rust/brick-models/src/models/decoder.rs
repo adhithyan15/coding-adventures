@@ -16,8 +16,11 @@
 //! The netlist ANDs, per output, the select bits (true or inverted) and the enable.  This file
 //! compares numbers:
 //!
-//! * [`DecoderModel`] (the `BvDomain` form) builds output `i` as "the select number equals the
-//!   constant `i`" ANDed with the enable, and joins the outputs into one bus.
+//! * [`DecoderModel`] (the `BvDomain` form) builds output `i` as "the select number is below
+//!   `i + 1` and not below `i`" (two unsigned comparisons against constants) ANDed with the
+//!   enable, and joins the outputs into one bus.  An equality test against `i` is the same AND of
+//!   literals as the netlist and the miter collapses to a constant (`collapsed constant-fold`),
+//!   which is no independent evidence (VER18 6.6); the comparison form does not.
 //! * [`native`] (the plain-integer form) is `en << sel`, a single shifted bit (or zero).
 //!
 //! ## The deliberately wrong models
@@ -90,8 +93,21 @@ impl Spec for DecoderModel {
             } else {
                 i
             };
-            let c = d.constant(bits, named as u128);
-            let hit = d.eq(&sel, &c);
+            // sel == named  <=>  sel < named + 1  and not  sel < named.  For the last output
+            // `named + 1` is 2^bits, which a `bits`-wide constant cannot hold, and "sel < 2^bits"
+            // is always true, so only the second test remains.
+            let below = d.constant(bits, named as u128);
+            let not_below = {
+                let lt = d.ult(&sel, &below);
+                d.not(&lt)
+            };
+            let hit = if named + 1 < n {
+                let next = d.constant(bits, (named + 1) as u128);
+                let lt_next = d.ult(&sel, &next);
+                d.and(&lt_next, &not_below)
+            } else {
+                not_below
+            };
             let out = d.and(&hit, &en);
             // output i goes above the outputs 0 .. i-1 already joined
             y = Some(match y {

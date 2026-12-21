@@ -12,7 +12,12 @@
 //!
 //! ## Two spellings, on purpose
 //!
-//! The netlist inverts `b` and `bin` and feeds an adder (two's complement).  This file does not:
+//! The netlist inverts `b` and `bin` and feeds an adder (two's complement).  This file states the
+//! result as a subtraction and the borrow as a comparison.  Be clear about how far that goes: the
+//! `BvDomain` `sub` and `ult` are themselves encoded with the same add-invert recipe, so at the CNF
+//! level the model and the netlist are not unrelated circuits.  What is independent is the **source**
+//! (nothing here names or restates the builder's chain of full adders) and the **native
+//! enumeration**, which compares the netlist with plain integer arithmetic on every input:
 //!
 //! * [`SubtractorModel`] (the `BvDomain` form) subtracts directly, and finds the borrow with an
 //!   unsigned comparison of `a` against `b + bin` taken in `w + 1` bits (so the sum cannot wrap).

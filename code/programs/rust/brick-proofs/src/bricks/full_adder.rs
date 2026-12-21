@@ -5,19 +5,16 @@
 //! `hnl-bricks-comb`, taken as the top of its own netlist, which is what a chip gets from the
 //! *instance form* `full_adder_inst` (the inline `full_adder` leaves no module to cite: ING05 2.1).
 //!
-//! ## One block, two registered sets
+//! ## One block, one registered set, no twin
 //!
-//! A full adder has no width, so the kit's "real instance and enumerable twin" has nothing to
-//! scale.  The block is as small as a twin already (three input bits, eight cases), so both
-//! registered sets are enumerated in full and swept; they differ in **which module is claimed**:
+//! A full adder has no width, so the kit's "real instance and enumerable twin" (the same generator
+//! at a small size) has nothing to scale.  A renamed copy of the same five gates would be a second
+//! claim about one circuit, so the brick instead **declares that it has no size parameter**
+//! ([`BrickProof::no_size_parameter`]) and registers exactly one set, `form=instance`, role real.
+//! Conform row 6 then asks that this set itself be enumerated over the full domain (three input
+//! bits, eight cases) rather than asking for a twin.
 //!
-//! * `variant=real` is the shared module `full_adder` that adders instantiate;
-//! * `variant=twin` is a separately named module `full_adder_twin` holding the same inline gates
-//!   (`hnl_bricks_comb::full_adder`).  It exists so that the rows of the generator's gates are
-//!   also filed under a second module name; it is a copy, **not a different size**, and the
-//!   README and the contract say so.
-//!
-//! Each set has two rows: `<claim>/miter` (SAT, DRAT certificate checked, rung `checked`) and
+//! The set has two rows: `<claim>/miter` (SAT, DRAT certificate checked, rung `checked`) and
 //! `<claim>/exhaustive` (all eight inputs against the counting form, `domain: full`).
 //!
 //! ## The model is independent
@@ -27,7 +24,7 @@
 use crate::kit::{claim_id, refusal, tag, BrickProof, Engine, Role, SetInfo};
 use brick_kit::Params;
 use brick_models::models::full_adder::{native, Fault, FullAdderModel, FILES};
-use hnl_bricks_comb::{full_adder, full_adder_module};
+use hnl_bricks_comb::full_adder_module;
 use hnl_builder::NetlistBuilder;
 use hnl_flat::{from_netlist, FlatNetlist};
 use hw_proof::{BrickKind, Claim, Failure, Job};
@@ -38,46 +35,30 @@ pub struct Brick;
 /// The brick's name in the kit.
 pub const NAME: &str = "full-adder";
 
-/// The two registered variants: `(token, module, role)`.
-const SETS: [(&str, &str, Role); 2] = [
-    ("real", "full_adder", Role::Real),
-    ("twin", "full_adder_twin", Role::Twin),
-];
+/// The one registered set: `(params token, module)`.
+const FORM: &str = "instance";
 
-/// The canonical params of a variant token.
-fn params_of(variant: &str) -> String {
+/// The canonical params of the one set.
+fn params_of() -> String {
     Params::new()
-        .token("variant", variant)
+        .token("form", FORM)
         .canonical()
         .unwrap_or_default()
 }
 
-/// The variant a canonical `variant=<token>` string names, or why it is refused.  The string must
-/// be exactly what [`params_of`] writes.
-fn variant_of(params: &str) -> Result<&'static str, String> {
-    SETS.iter()
-        .map(|s| s.0)
-        .find(|v| params_of(v) == params)
-        .ok_or_else(|| "the params are `variant=real` or `variant=twin`".to_string())
+/// Whether `params` is exactly the one registered string.
+fn check_params(params: &str) -> Result<(), String> {
+    if params == params_of() {
+        Ok(())
+    } else {
+        Err("the params are `form=instance`".to_string())
+    }
 }
 
-/// The module of `variant` as the top of a flat netlist.
-fn module_as_top(variant: &str) -> Result<FlatNetlist, String> {
+/// The module `full_adder` as the top of a flat netlist.
+fn module_as_top() -> Result<FlatNetlist, String> {
     let mut b = NetlistBuilder::new("brick_unused_root");
-    let name = if variant == "real" {
-        full_adder_module(&mut b)
-    } else {
-        // The same five inline gates under a second module name.
-        b.define_module("full_adder_twin", |m| {
-            let a = m.input_bit("a");
-            let x = m.input_bit("b");
-            let c = m.input_bit("cin");
-            let (s, co) = full_adder(m, a, x, c);
-            m.output_sig("sum", s);
-            m.output_sig("cout", co);
-        });
-        "full_adder_twin".to_string()
-    };
+    let name = full_adder_module(&mut b);
     let mut nl = b
         .finish()
         .map_err(|e| format!("the builder refused: {e:?}"))?;
@@ -89,6 +70,10 @@ impl BrickProof for Brick {
     /// A combinational brick: no sequence of clocks, so no row 6b pattern (ING05 2.10).
     fn time_dependent(&self) -> bool {
         false
+    }
+    /// A full adder has nothing to scale: one real set, enumerated in full, and no twin (row 6).
+    fn no_size_parameter(&self) -> bool {
+        true
     }
     fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
         None
@@ -106,29 +91,30 @@ impl BrickProof for Brick {
     }
 
     fn sets(&self) -> Vec<SetInfo> {
-        SETS.iter()
-            .map(|&(v, module, role)| SetInfo {
-                params: params_of(v),
-                module: module.to_string(),
-                role,
-                obligations: vec!["miter".to_string(), "exhaustive".to_string()],
-            })
-            .collect()
+        vec![SetInfo {
+            params: params_of(),
+            module: "full_adder".to_string(),
+            role: Role::Real,
+            obligations: vec!["miter".to_string(), "exhaustive".to_string()],
+        }]
     }
 
     fn build(&self, params: &str) -> Result<FlatNetlist, String> {
-        module_as_top(variant_of(params)?)
+        check_params(params)?;
+        module_as_top()
     }
 
     fn hostile(&self) -> Vec<String> {
         [
             "",
-            "variant=",
-            "variant=other",
-            "variant=Real",
-            "variant=real;x=1",
+            "form=",
+            "form=other",
+            "form=Instance",
+            "form=instance;x=1",
+            "variant=real",
+            "variant=twin",
             "width=1",
-            "x=real",
+            "x=instance",
         ]
         .iter()
         .map(|s| s.to_string())

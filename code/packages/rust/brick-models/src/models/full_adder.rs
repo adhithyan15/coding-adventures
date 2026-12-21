@@ -16,11 +16,13 @@
 //!
 //! ## Two spellings, on purpose
 //!
-//! The netlist is five gates (`xor`, `xor`, `and`, `and`, `or`).  This file does not look like
-//! that:
+//! The netlist is five gates (`xor`, `xor`, `and`, `and`, `or`).  This file does not restate
+//! them, though the independence is at source level and in the native enumeration: the domain's
+//! `add` is itself a gate-level adder, so at the CNF level the model is a ripple of the same
+//! kind.
 //!
 //! * [`FullAdderModel`] (the `BvDomain` form, used by the SAT miter) widens each bit to two bits
-//!   and **adds the three numbers**; the two-bit total *is* `cout:sum`.  No gate appears.
+//!   and **adds the three numbers**; the two-bit total *is* `cout:sum`.  No gate is written here.
 //! * [`native`] (the plain-integer form, used by the enumeration) counts the ones among the
 //!   three inputs: an odd count gives `sum = 1`, a count of two or more gives `cout = 1`.
 //!

@@ -95,6 +95,10 @@ impl BrickProof for Brick {
     fn time_dependent(&self) -> bool {
         false
     }
+    /// The brick has a size parameter (a width, a depth, a table shape): row 6 asks for a twin.
+    fn no_size_parameter(&self) -> bool {
+        false
+    }
     fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
         None
     }

@@ -36,7 +36,7 @@ Not applicable: the brick has no state.
 ## Provenance
 
 builder: `hnl-bricks-comb` (moved whole from `hnl-builder::datapath` by K2, #21592), the module form
-model: `brick-models/src/models/decrementer.rs`, written for B1a (#21576) from the statement above, not from the builder
+model: `brick-models/src/models/decrementer.rs`, written for B1a (#21576) from the statement above; it does not call or restate the builder
 
 The netlist is a borrow rippling through the zero bits (`xor`, `not`, `and` per bit); the model is written in a different style on purpose: the `BvDomain` model subtracts the zero-extended borrow-in and finds the borrow-out with an unsigned comparison, and the native model is `wrapping_sub` and an integer comparison.  The
 enumeration compares the two model spellings on every input of the enumerable sets (the number of

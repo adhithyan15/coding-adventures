@@ -36,7 +36,7 @@ Not applicable: the brick has no state.
 ## Provenance
 
 builder: `hnl-bricks-comb` (moved whole from `hnl-builder::datapath` by K2, #21592), the module form
-model: `brick-models/src/models/incrementer.rs`, written for B1a (#21576) from the statement above, not from the builder
+model: `brick-models/src/models/incrementer.rs`, written for B1a (#21576) from the statement above; it does not call or restate the builder
 
 The netlist is a chain of half adders (`xor`, `and` per bit); the model is written in a different style on purpose: the `BvDomain` model adds the zero-extended carry-in in `w + 1` bits, and the native model is one `u64` addition.  The
 enumeration compares the two model spellings on every input of the enumerable sets (the number of

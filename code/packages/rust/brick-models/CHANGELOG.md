@@ -43,3 +43,10 @@
   `full_adder`, `incrementer`, `decrementer`, `subtractor`, `equal`, `is_zero`, `mux_tree` (powers of
   two only), `decoder`.  New `tests/test_comb_models.rs` (every input of small sizes, native against
   `BvDomain`, every fault observable).  The effect certificate is regenerated.
+
+### B1a round 2
+
+- `incrementer` model is `a - (0 - cin)` in `w + 1` bits and `decoder` is a pair of unsigned comparisons
+  per output: the first versions made the SAT miter collapse (`constant-fold`).  Independence wording of
+  `subtractor` and `full_adder` now says: source level plus the native enumeration.  Literal vectors and
+  a mux model test at (8, 2) in `tests/test_comb_models.rs`.

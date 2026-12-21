@@ -15,8 +15,12 @@
 //! The netlist is a chain of half adders in which the carry runs on while the bits below are
 //! ones.  This file has no carry chain:
 //!
-//! * [`IncrementerModel`] (the `BvDomain` form) widens `a` to `w + 1` bits and adds the carry-in
-//!   as one number; bit `w` of the total is `cout`.
+//! * [`IncrementerModel`] (the `BvDomain` form) widens `a` to `w + 1` bits and **subtracts a
+//!   negated carry-in**: `a - (0 - cin)`, the way the worked `ripple-adder` model does.  Written as
+//!   a plain `a + cin` the encoder folds the model into the half-adder chain's own structure and
+//!   the miter collapses to a constant (`collapsed constant-fold`), which is no independent
+//!   evidence (VER18 6.6); the subtraction form keeps the two circuits apart.  Bit `w` of the
+//!   total is `cout`.
 //! * [`native`] (the plain-integer form) is one `u64` addition.
 //!
 //! ## The deliberately wrong models
@@ -84,7 +88,10 @@ impl Spec for IncrementerModel {
         } else {
             d.concat(&zero_w, &io.inputs[1])
         };
-        let total = d.add(&a, &cin);
+        // a + cin written as a - (0 - cin): no half adder in sight, and no collapse.
+        let zero = d.constant(w + 1, 0);
+        let neg_cin = d.sub(&zero, &cin);
+        let total = d.sub(&a, &neg_cin);
         let sum = d.slice(&total, w - 1, 0);
         let cout = if self.fault == Fault::CarryOutDropped {
             d.constant(1, 0)

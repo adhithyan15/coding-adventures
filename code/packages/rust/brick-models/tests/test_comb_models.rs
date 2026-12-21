@@ -226,7 +226,7 @@ fn the_is_zero_model_asks_whether_the_number_is_zero() {
 #[test]
 fn the_mux_model_indexes_the_inputs() {
     use mux_tree::{native, select_bits, Fault, MuxModel};
-    for (n, w) in [(2usize, 1usize), (2, 2), (4, 1), (4, 2), (8, 1)] {
+    for (n, w) in [(2usize, 1usize), (2, 2), (4, 1), (4, 2), (8, 1), (8, 2)] {
         let mut ws = vec![w; n];
         ws.push(select_bits(n));
         check("mux-tree", &MuxModel::new(n, w), native(n, w), &ws, |v| {
@@ -283,4 +283,37 @@ fn the_decoder_model_raises_one_wire() {
     });
     assert_eq!(n.outputs, vec![1u64 << 63]);
     assert_eq!(decoder::FILES[0].0, "decoder.rs");
+}
+
+/// Hand-written vectors, so the tests do not only compare the model with an expression of itself.
+#[test]
+fn literal_vectors() {
+    // subtractor, w = 4: 3 - 3 - 1 = -1 = 15 with a borrow; 0 - 1 = all ones with a borrow
+    let m = subtractor::SubtractorModel::new(4);
+    let ws = [4, 4, 1];
+    assert_eq!(run(&m, &ws, &[3, 3, 1]), vec![15, 1]);
+    assert_eq!(run(&m, &ws, &[0, 1, 0]), vec![15, 1]);
+    assert_eq!(run(&m, &ws, &[5, 3, 1]), vec![1, 0]);
+    let n = subtractor::native(4);
+    assert_eq!(
+        n(&NativeIo {
+            inputs: vec![3, 3, 1],
+            state: 0
+        })
+        .outputs,
+        vec![15, 1]
+    );
+    // decoder: sel = 2, en = 1 raises exactly output 2; en = 0 raises none
+    let d = decoder::DecoderModel::new(2);
+    assert_eq!(run(&d, &[2, 1], &[2, 1]), vec![0b0100]);
+    assert_eq!(run(&d, &[2, 1], &[2, 0]), vec![0]);
+    assert_eq!(run(&d, &[2, 1], &[3, 1]), vec![0b1000]);
+    // mux: n = 4, w = 2, sel = 2 gives d2
+    let x = mux_tree::MuxModel::new(4, 2);
+    assert_eq!(run(&x, &[2, 2, 2, 2, 2], &[0, 1, 2, 3, 2]), vec![2]);
+    assert_eq!(run(&x, &[2, 2, 2, 2, 2], &[3, 1, 0, 2, 3]), vec![2]);
+    // incrementer: 0111 + 1 = 1000; 1111 + 1 wraps with a carry-out
+    let i = incrementer::IncrementerModel::new(4);
+    assert_eq!(run(&i, &[4, 1], &[7, 1]), vec![8, 0]);
+    assert_eq!(run(&i, &[4, 1], &[15, 1]), vec![0, 1]);
 }

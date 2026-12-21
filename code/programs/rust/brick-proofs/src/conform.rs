@@ -26,7 +26,8 @@
 //!          netlist; (5c) every single-cell mutant of every registered     sweep-survivor, sweep-not-run,
 //!          instance is killed or equivalent, none only under Env/Inv      sweep-constrained-equivalent,
 //!          unless the brick says why, twins swept with enumeration        sweep-not-enumerated
-//!   row 6  a real instance and a twin enumerated over the full domain   no-real-instance, no-twin, twin-not-enumerated
+//!   row 6  a real instance and a twin enumerated over the full domain   no-real-instance, no-twin, twin-not-enumerated,
+//!          (a brick with no size parameter: one real set, enumerated)  parameterless-shape, exhaustive-not-full
 //!   row 7  the committed receipt is current; the versions table pins    receipt-missing, receipt-stale,
 //!          it and holds no row for an unregistered brick                 lock-not-pinned, lock-transition, lock-stale
 //!   row 8  Verilog votes (K5)                                            pending, never a pass
@@ -202,6 +203,8 @@ pub enum Reason {
     LockStale(String),
     /// Precondition: a generated index and its directory disagree.
     IndexStale(String),
+    /// Row 6 (a brick that declares no size parameter): it must register exactly one parameter set.
+    ParamlessShape(String),
     /// Row 6b (a time-dependent brick, ING05 2.10): a part of the pattern failed, is missing, or
     /// is not what the receipt's rows support.
     PatternFailed(String),
@@ -240,6 +243,7 @@ impl Reason {
             Reason::NoTwin => "no-twin",
             Reason::TwinNotEnumerated(_) => "twin-not-enumerated",
             Reason::ExhaustiveNotFull(_) => "exhaustive-not-full",
+            Reason::ParamlessShape(_) => "parameterless-shape",
             Reason::ReceiptMissing(_) => "receipt-missing",
             Reason::ReceiptStale(_) => "receipt-stale",
             Reason::LockNotPinned(_) => "lock-not-pinned",
@@ -280,6 +284,7 @@ impl Reason {
             | Reason::SweepNotEnumerated(d)
             | Reason::TwinNotEnumerated(d)
             | Reason::ExhaustiveNotFull(d)
+            | Reason::ParamlessShape(d)
             | Reason::ReceiptMissing(d)
             | Reason::ReceiptStale(d)
             | Reason::LockNotPinned(d)
@@ -1499,6 +1504,39 @@ fn row5_sabotage(b: &dyn BrickProof) -> Vec<Reason> {
 pub fn check_roles(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> Vec<Reason> {
     let sets = b.sets();
     let mut found = Vec::new();
+    if b.no_size_parameter() {
+        // A block with no size has nothing to shrink, so the "enumerable twin" has no meaning
+        // and a renamed copy would be a second claim about the same circuit.  Instead: exactly
+        // one parameter set, the real one, and it must itself be enumerated over the full
+        // domain (a block with no size parameter is small by construction; if its inputs did
+        // not fit the bound, it would not be a candidate for this declaration).
+        match sets.as_slice() {
+            [] => found.push(Reason::NoRealInstance),
+            [s] => {
+                if s.role != Role::Real {
+                    found.push(Reason::NoRealInstance);
+                }
+                let full = claims
+                    .iter()
+                    .filter(|c| c.line.params == s.params)
+                    .flat_map(|c| c.rows.iter().filter(|r| c.line.requires.contains(&r.id)))
+                    .any(|r| {
+                        r.method == "enumerated" && word_after(&r.text, "domain") == Some("full")
+                    });
+                if !full {
+                    found.push(Reason::ExhaustiveNotFull(format!(
+                        "{} declares no size parameter, so its one real set must itself be enumerated over the full domain, and no row says `method enumerated` with `domain full`",
+                        s.params
+                    )));
+                }
+            }
+            many => found.push(Reason::ParamlessShape(format!(
+                "the brick declares no size parameter but registers {} parameter sets; it registers exactly one, the real instance",
+                many.len()
+            ))),
+        }
+        return found;
+    }
     if !sets.iter().any(|s| s.role == Role::Real) {
         found.push(Reason::NoRealInstance);
     }

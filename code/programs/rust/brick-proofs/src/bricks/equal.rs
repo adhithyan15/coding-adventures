@@ -14,7 +14,7 @@
 //!   integer form (`domain: full`, rung `exhaustive`).  Both registered widths have at most
 //!   2w input bits, well inside the 24-bit enumeration bound.
 //!
-//! The real instance is `width=8` and the enumerable twin is `width=2`.
+//! The real instance is `width=8` and the enumerable twin is `width=5` (wide enough to take the same chunked path through the builder as the real instance).
 //!
 //! ## The model is independent
 //!
@@ -38,7 +38,7 @@ pub struct Brick;
 pub const NAME: &str = "equal";
 
 /// The real instance and its twin: `(width, role)`.
-const SETS: [(usize, Role); 2] = [(8, Role::Real), (2, Role::Twin)];
+const SETS: [(usize, Role); 2] = [(8, Role::Real), (5, Role::Twin)];
 
 /// The canonical params of width `w`.
 fn params_of(w: usize) -> String {
@@ -80,6 +80,10 @@ fn module_as_top(w: usize) -> Result<FlatNetlist, String> {
 impl BrickProof for Brick {
     /// A combinational brick: no sequence of clocks, so no row 6b pattern (ING05 2.10).
     fn time_dependent(&self) -> bool {
+        false
+    }
+    /// The brick has a size parameter (a width, a depth, a table shape): row 6 asks for a twin.
+    fn no_size_parameter(&self) -> bool {
         false
     }
     fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
