@@ -313,7 +313,16 @@ pub fn flag_value(rng: &mut SplitMix64) -> u8 {
 
 /// A byte of the given `(Z,S,P)` class: `0` is zero, `1..=4` are non-zero with
 /// `(sign, odd parity) = ((class-1) / 2, (class-1) % 2)`.
+///
+/// # Panics
+///
+/// If `class > 4`. No byte has such a class, so the rejection loop below would never end;
+/// the guard turns that hang into an immediate, named failure.
 pub fn flag_value_of_class(rng: &mut SplitMix64, class: u64) -> u8 {
+    assert!(
+        class <= 4,
+        "flag class {class} is not one of the five classes 0..=4"
+    );
     if class == 0 {
         return 0;
     }

@@ -753,6 +753,34 @@ fn replay_with_a_wrong_random_count_says_so() {
     let _ = state_plan(SEED, 1000, 10);
 }
 
+/// A flag class outside `0..=4` has no byte, so the rejection loop could never end; the guard
+/// turns that into a named panic instead of a hang.
+#[test]
+#[should_panic(expected = "flag class 5 is not one of the five classes")]
+fn flag_class_outside_the_five_panics_instead_of_hanging() {
+    let _ = ingot8_oracle_ledger::fuzz::flag_value_of_class(&mut SplitMix64::new(1), 5);
+}
+
+/// Every one of the five classes yields a byte of that class.
+#[test]
+fn every_flag_class_yields_a_byte_of_that_class() {
+    let mut rng = SplitMix64::new(7);
+    assert_eq!(
+        ingot8_oracle_ledger::fuzz::flag_value_of_class(&mut rng, 0),
+        0
+    );
+    for class in 1..=4u64 {
+        let v = ingot8_oracle_ledger::fuzz::flag_value_of_class(&mut rng, class);
+        let (sign, odd) = (v & 0x80 != 0, v.count_ones() & 1 == 1);
+        assert_ne!(v, 0);
+        assert_eq!(
+            u64::from(sign) * 2 + u64::from(odd) + 1,
+            class,
+            "byte {v:#04X}"
+        );
+    }
+}
+
 // ---- negative controls for the input-coverage assertions -------------------------------------
 
 /// Hand-built counters that satisfy every coverage assertion, to knock one hole in at a time.

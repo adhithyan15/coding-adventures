@@ -75,6 +75,8 @@
   and counted (none occur).
 - Unit tests for the harness (SplitMix64 reference outputs, plan well-formedness, counters, a
   scaffold that misses its plan is reported).
+- `flag_value_of_class` asserts `class <= 4`. No byte has a higher class, so its rejection
+  loop would never end; the guard turns that hang into a named panic (security-review INFO).
 
 ### Changed
 
