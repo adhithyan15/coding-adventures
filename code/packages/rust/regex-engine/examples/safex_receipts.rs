@@ -20,8 +20,12 @@ use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::process::{Command, ExitStatus};
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(target_os = "linux")]
+use std::time::Instant;
 
 const PROFILE_ID: &str = "safex-v0";
 const MAX_INPUT_FILE: u64 = 4 * 1024 * 1024;
@@ -2266,6 +2270,7 @@ fn run_bounded_linux(
     }
 }
 
+#[cfg(target_os = "linux")]
 struct CaptureBuilder {
     cap: usize,
     prefix_cap: usize,
@@ -2277,6 +2282,7 @@ struct CaptureBuilder {
     over: bool,
 }
 
+#[cfg(target_os = "linux")]
 impl CaptureBuilder {
     fn new(cap: usize) -> Self {
         let full_capture = cap > 128 * 1024;
