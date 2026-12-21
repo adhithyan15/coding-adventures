@@ -177,13 +177,21 @@ class SafeXProfileTests(unittest.TestCase):
             "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
             "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
         }
-        self.assertEqual(len(profile.PROFILE_INPUTS), 46)
+        self.assertEqual(len(profile.PROFILE_INPUTS), 48)
         self.assertTrue(receipt_inputs.issubset(profile.PROFILE_INPUTS))
         self.assertEqual(len(profile.SOURCE_TESTS), 13)
         self.assertEqual(len(profile.API_TESTS), 13)
         self.assertEqual(len(profile.COMPATIBILITY_TESTS), 1)
         self.assertIn(
             "code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs",
+            profile.PROFILE_INPUTS,
+        )
+        self.assertIn(
+            "code/packages/rust/regex-engine/tests/safex_scalar_receipt.rs",
+            profile.PROFILE_INPUTS,
+        )
+        self.assertIn(
+            "code/specs/SAFEX09-source-bound-helper-receipts.md",
             profile.PROFILE_INPUTS,
         )
         self.assertEqual(len(profile.EXPECTED_INPUT_IDENTITIES), 14)

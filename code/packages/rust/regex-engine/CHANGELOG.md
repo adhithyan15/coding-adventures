@@ -12,6 +12,8 @@
   without scanning the optional name or closing `>` in checked compilation.
 - Updated the existing checked diagnostic regression assertion to pin that
   three-byte discriminator span directly.
+- Refreshed the source-bound scalar receipt pins for the checked-profile AST
+  and test-only checked diagnostic span assertion.
 
 ### Bounded SafeX run receipts
 
