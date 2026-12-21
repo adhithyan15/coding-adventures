@@ -5,6 +5,12 @@ from __future__ import annotations
 import contextlib
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from indian_music_theory import (
     DEFAULT_MPE_BEND_RANGE_SEMITONES,
     MIDI_PITCH_BEND_MAX,
@@ -163,3 +169,14 @@ def test_pbt_scl_fuzz_never_crashes() -> None:
         doc = "".join(chars)
         with contextlib.suppress(MusicTheoryError):
             parse_scl(doc)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "indian-music-theory/test_pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

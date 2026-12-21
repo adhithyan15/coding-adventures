@@ -5,6 +5,81 @@ All notable changes to the lexer package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — F12 phase 1: resumable lexing (#21952)
+
+### Added
+- `GrammarLexer.next_token(mode=None)`, `snapshot()`, `restore(snapshot)` and
+  the `offset` property: the lexer half of F12 (parser-driven lexical goals),
+  the Python row of the ports track. Mirrors the Go (#22166) and TypeScript
+  (#21898) ports.
+  - `next_token(mode)` lexes exactly one token; a named mode replaces the
+    active group for that token only, then the F10 transitions run on the
+    real group stack. An unknown mode raises `UnknownLexerModeError` (a
+    `ValueError`); a mode that is not a string raises `TypeError`.
+  - `LexerSnapshot` is opaque and immutable (it cannot be constructed,
+    assigned, deleted or pickled; copying returns the same object) and
+    records the lexer that issued it. `restore()` refuses anything else with
+    `ForeignSnapshotError`, checked by exact type so a spoofed `__class__`
+    does not pass.
+    The owner check runs before the API starts, so a refused snapshot runs no
+    pre-tokenize hook and leaves `tokenize()` usable.
+  - `add_pre_tokenize()` after the API has started raises
+    `HookAfterIncrementalError`: the hooks have already run, so a late one
+    would be silently skipped (a redaction hook, say), and the lexer refuses
+    it instead.
+  - Deferred errors: text that matches nothing becomes one token of type
+    `LEX_ERROR` (`LEX_ERROR_TYPE_NAME`, a string type): one code point, or a
+    whole reserved word. It moves no bracket depth and fires no transition.
+  - A `LEX_ERROR` ends the stream: every later call returns EOF just after
+    it without scanning, until a restore. The stopped flag is part of the
+    snapshot.
+  - Any error rolls the lexer back to its state on entry, including errors
+    raised after the cursor moved. A pattern that matches the empty string
+    raises `LexerError` on this path instead of returning the same token
+    forever.
+  - Refusals (`IncrementalLexingUnsupportedError`): indentation mode, layout
+    mode, on-token callbacks and post-tokenize hooks, checked on every call.
+    `tokenize()` and the incremental API exclude each other on one lexer
+    (`TokenizeAfterIncrementalError`, `IncrementalAfterTokenizeError`).
+    Pre-tokenize hooks run once, all or none, on the first call; a refused
+    first call runs none.
+  - All new errors derive from `IncrementalLexingError`; everything new is
+    exported from `lexer`.
+
+### Changed
+- The group stack is now a persistent, structure-sharing linked list
+  (`_ModeNode`), so a snapshot is O(1) however deep the stack. Depth-1
+  frames are cached per group, so a `set-mode` at depth 1 allocates nothing.
+  `LexerContext.active_group()` and `group_stack_depth()` read it.
+- `_tokenize_standard`'s loop body moved into `_standard_step`, which
+  `tokenize()` and `next_token()` both run, so they cannot drift.
+  `_try_match_token_in_group` is split into `_patterns_for_group`,
+  `_first_match` and `_build_token`, and the reserved-word check into
+  `_is_reserved` / `_reserved_error`, so a step can report a reserved word
+  instead of raising. `tokenize()` output and errors are unchanged.
+- Formatting only: the nine pre-existing over-long lines in
+  `grammar_lexer.py` are wrapped, so the file passes `ruff check`.
+
+### Tests
+- `tests/test_f12_alldiff.py`: a frozen copy of the pre-F12 lexer
+  (`tests/_legacy_grammar_lexer.py`) is the oracle. Over every grammar under
+  `code/grammars` that Python's grammar tools and `re` accept (299 grammars:
+  273 standard, 26 indentation/layout), `tokenize()` must be byte-identical
+  and pulling `next_token()` must match it (or end in one `LEX_ERROR` and
+  EOF where it raises), with random restores. Inputs come from the grammar
+  corpora, string literals in the Python `*-lexer` test suites, each
+  grammar's literals and keywords, and seeded mutations (including control
+  and Unicode whitespace): 98,660 inputs (86,864 pulled) and 28,989 restore
+  runs by default (about 20 s); 482,166 inputs with
+  `LEXER_F12_FULL_DIFF=1`. Callback (push, pop at the floor, emit,
+  suppress, skip toggles, context queries), error-pattern, hook,
+  indentation and layout `tokenize()` paths are compared with the oracle
+  too.
+- `tests/test_f12_incremental.py`: equivalence, snapshot/restore
+  determinism, mode-override containment, the stopped stream, rollback,
+  O(1) snapshots (20,000 snapshots at group depth 2,001 share one frame),
+  and every refusal.
+
 ## [Unreleased]
 
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
