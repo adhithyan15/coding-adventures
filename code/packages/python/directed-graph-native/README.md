@@ -72,6 +72,6 @@ pip install maturin
 # Build and install in development mode
 maturin develop
 
-# Run tests
-pytest tests/ -v
+# Run tests (zero-dependency test-bootstrap harness, no pytest)
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_graph.py
 ```
