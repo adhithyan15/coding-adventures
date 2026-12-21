@@ -5,6 +5,12 @@ All notable changes to the intel4004-gatelevel package will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- Ported the test suite off `pytest` / `pytest-cov` onto the zero-dependency `coding_adventures_test_bootstrap` TAP v14 harness (`tests/run_tests.py`). 63 tests preserved (55 always-run tests plus the 8 cross-validation cases, which the old suite parametrized and skipped when the behavioral simulator was not installed; the same condition is kept, and the 8 cases were verified passing locally with `intel4004-simulator` on `PYTHONPATH`). Removed the `pytest` / `pytest-cov` dev dependencies and `[tool.pytest.ini_options]` from `pyproject.toml`. `BUILD` / `BUILD_windows` now run the tests directly with `PYTHONPATH` instead of creating a venv and installing pytest.
+
 ## [0.1.0] - 2026-03-21
 
 ### Added
