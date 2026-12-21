@@ -1,0 +1,12 @@
+-- TW06b: finite policy model for bounded explicit return obligations.
+-- is_off, is_opt_out, is_strict, is_safe, and is_unsafe are Boolean flags
+-- supplied only after admission has established a valid finite case encoding.
+-- This policy model does not parse Twig or prove arbitrary source programs.
+-- The finite cases distinguish Off, lowercase-any opt-out, Lenient, and Strict
+-- decisions for known Safe, Unsafe, or Unknown return observations. Unknown is
+-- represented by is_safe=false and is_unsafe=false. Invalid flag encodings
+-- are outside the model's domain and must be rejected by the binding layer.
+-- This finite policy is not a general all-i64 or whole-Twig proof.
+warrant twig_return_admission v1 profile algorithm
+  model return_admitted(is_off: Bool, is_opt_out: Bool, is_strict: Bool, is_safe: Bool) -> Bool = is_off or is_opt_out or not is_strict or is_safe
+  model return_diagnostic(is_off: Bool, is_opt_out: Bool, is_strict: Bool, is_safe: Bool, is_unsafe: Bool) -> Bool = not is_off and not is_opt_out and ((is_strict and not is_safe) or is_unsafe)
