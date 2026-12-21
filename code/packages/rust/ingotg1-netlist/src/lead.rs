@@ -45,7 +45,7 @@
 //!
 //! The counters `f` and the strobes are `DFF_R`, asynchronous reset to 0, like every other flop.
 
-use hnl_bricks_comb::{equals_const, incrementer};
+use hnl_bricks_comb::{equals_const, half_adder};
 use hnl_builder::{BuildError, Bus, NetlistBuilder, Sig};
 
 /// The shape of the glue.
@@ -109,6 +109,24 @@ pub struct Lead {
     pub frm: Sig,
 }
 
+/// `a + cin` modulo `2^len`: a chain of half adders whose last stage keeps only the sum (the
+/// carry out of the top bit is never read here, and `hnl_bricks_comb::incrementer` would leave
+/// that `AND2` driving nothing: three dead cells in the chip).
+fn increment(b: &mut NetlistBuilder, a: &Bus, cin: Sig) -> Bus {
+    let mut carry = cin;
+    let mut sum = Vec::with_capacity(a.len());
+    for (i, &ai) in a.iter().enumerate() {
+        if i + 1 == a.len() {
+            sum.push(b.xor(ai, carry));
+        } else {
+            let (s, c) = half_adder(b, ai, carry);
+            sum.push(s);
+            carry = c;
+        }
+    }
+    sum
+}
+
 /// Inline glue. `h` and `v` are the brick's 10-bit counters; `hold` is the raw pin.
 pub fn lead(
     b: &mut NetlistBuilder,
@@ -139,7 +157,7 @@ pub fn lead(
     let hi: Bus = h[4..].to_vec();
     let pre = equals_const(b, &hi, 49);
     let one = b.konst(true);
-    let (inc, _) = incrementer(b, &hi, one);
+    let inc = increment(b, &hi, one);
     let npre = b.not(pre);
     let g: Bus = inc.iter().map(|&s| b.and(s, npre)).collect();
 
@@ -164,7 +182,7 @@ pub fn lead(
     // ---- y: ((pre ? v+1 : v) >> 1), low W bits, forced to 0 for pre AND v == 524
     let v_odd_pre = b.and(pre, v[0]);
     let ve: Bus = v[1..=w].to_vec();
-    let (ye, _) = incrementer(b, &ve, v_odd_pre);
+    let ye = increment(b, &ve, v_odd_pre);
     let v_last = equals_const(b, v, 524);
     let wrap = b.and(pre, v_last);
     let keep = b.not(wrap);
@@ -182,7 +200,7 @@ pub fn lead(
     let go_on = b.not(hold_s);
     let tick = b.and(tick_raw, go_on);
     let f = b.wires("f", w);
-    let (f_next, _) = incrementer(b, &f, tick);
+    let f_next = increment(b, &f, tick);
     b.dff_r_bus_into(&f_next, clk, rst, &f);
 
     Some(Lead {

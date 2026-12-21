@@ -53,8 +53,9 @@
 //! ## `W` below six
 //!
 //! The colour is `min(6, W)` bits wide (the 4-bit RGBI colour of the spec's G0 instance at
-//! `W = 4`). It is zero-extended to the six colour pins at the low end: `c[0]` is `B0` and the
-//! missing high bits are 0 (see the README, Decisions).
+//! `W = 4`). It is zero-extended at the *top* to the six colour pins: the colour register's
+//! bits keep their pins (`c[0]` is `B0`, `c[3]` is `G1`) and the missing high bits (`c[5:4]`,
+//! the red pair, at `W = 4`) are 0 (see the README, Decisions).
 
 use gate_netlist_format::Netlist;
 use hardware_vm::hnl::{HnlError, HnlSimulator64};
@@ -339,6 +340,19 @@ impl TopGpu {
         self.sim.set_input_lanes(pin::UI_IN, &lanes)
     }
 
+    /// Replace the external ROM of simulator lane `lane` (a rotated image, as
+    /// [`ingotg1_isa::ShaderImage::rom_image`] gives it) while the chip runs. The new bytes are
+    /// on the data pins from the next presented address, so the switch point is whatever clock the
+    /// caller picks (see the README, "Switching the shader").
+    pub fn set_rom(&mut self, lane: usize, rom: [u8; SLOTS]) -> Result<(), HnlError> {
+        let slot = self
+            .roms
+            .get_mut(lane)
+            .ok_or_else(|| HnlError::BadLane(format!("no simulator lane {lane}")))?;
+        *slot = rom;
+        self.present_rom()
+    }
+
     /// Drive `rst_n` high: the chip starts at `h' = v' = 0`.
     pub fn release(&mut self) -> Result<(), HnlError> {
         self.sim.set_input(pin::RST_N, 1)?;
@@ -411,6 +425,9 @@ impl TopGpu {
     /// before `h' = 784`): the shader state is dirty (registers are not cleared per group, spec
     /// 2.5), but a valid shader never reads it, and the group before the one that matters has
     /// recomputed everything by the time the beam gets there.
+    ///
+    /// `h` must be below 800, `v` below 525 and `f` below `2^W` (the width of the frame
+    /// counter); anything else is an `HnlError::BadLane` and nothing is written.
     pub fn seek(&mut self, h: u64, v: u64, f: u64) -> Result<(), HnlError> {
         let names: Vec<String> = self
             .sim
@@ -418,11 +435,17 @@ impl TopGpu {
             .into_iter()
             .map(str::to_string)
             .collect();
+        let f_bits = self.f_width(&names);
+        if h >= 800 || v >= 525 || (f_bits < 64 && f >> f_bits != 0) {
+            return Err(HnlError::BadLane(format!(
+                "seek({h}, {v}, {f}): h < 800, v < 525 and f < 2^{f_bits} expected"
+            )));
+        }
         // (instance, net, value, how many bits it must have)
         let fields: [(&str, &str, u64, usize); 3] = [
             ("u_vga", "h", h, 10),
             ("u_vga", "v", v, 10),
-            ("u_lead", "f", f, self.f_width(&names)),
+            ("u_lead", "f", f, f_bits),
         ];
         let mut writes: Vec<(&str, u64)> = Vec::new();
         for (inst, net, value, bits) in fields {
