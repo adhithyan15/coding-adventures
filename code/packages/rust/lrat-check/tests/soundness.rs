@@ -6,6 +6,10 @@
 //! A single acceptance would be a false UNSAT. For the unsatisfiable ones we
 //! only check the checker agrees with brute force that *a* proof exists in the
 //! easy case: a formula with the empty clause, or two contradicting units.
+//!
+//! This file is a smoke test: random hints rarely get a step through, so it
+//! says little about the kernel. The real pressure is in `tests/kernel.rs`
+//! (guided hint chains, near misses, a brute-force oracle).
 
 use lrat_check::check;
 
