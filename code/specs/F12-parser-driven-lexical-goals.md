@@ -593,6 +593,26 @@ reads real modules. One PR each:
   - The frame budget charges a lazy rule level `2 × weight + 1` (lazy
     matching has about twice the frames per element), so a lazy parse at
     `HardMaxFrames` fits the same 64 MB stack as a token-slice parse.
+  - Hardened after the Python port's security review (#22360):
+    - The relex tables are hashed: a set of `from` names and one of their
+      built-in types, and per target a `from -> mode` table keyed both
+      ways, so "may this token be re-read" and "which mode re-reads it" are
+      at most two lookups each, not a scan of the section. A token can match
+      one source by name and another by built-in type; the earlier declared
+      wins, as the scan did.
+    - grammar-tools caps a section at 4096 (target, from) pairs in all
+      (`MaxRelexPairs`), and the parser holds hand-built grammars to all
+      three caps.
+    - The reading cache is keyed by mode.
+    - `ResumableLexer` gains `Claim() bool` (`GrammarLexer`'s is atomic).
+      `NewGrammarParserWithLexer` refuses a lexer whose `Offset` is not 0,
+      or that another parser has claimed (`ErrLexerInUse`, returned by
+      `Parse`). The offset is checked first, so a refused lexer stays
+      unclaimed.
+    - The token source tracks the offset it left the lexer at (saved with
+      every state it keeps) and fails the parse (`ErrLexerFailed`, text
+      `ErrLexerMoved`) when the lexer is anywhere else before it lexes or
+      saves a state.
 - Grammar-only changes do not trigger consumer package builds in CI
   (build-tool maps `code/grammars/**` to no package), so each T3 step runs
   the consumers' tests explicitly and lists them in its PR.
