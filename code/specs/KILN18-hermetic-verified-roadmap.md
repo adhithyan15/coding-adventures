@@ -318,6 +318,130 @@ Bans are removed piece by piece, not all at once:
    in-repo replacements take over the remaining standard-library roles
    (strings, JSON, regular expressions, Unicode) one at a time.
 
+#### 3.5.1 The first piece: no `fmt` in Kiln or the build tool
+
+`fmt` is the first standard-library package taken off the list, and it
+goes further than the `fmt.Print*` entry above. Kiln
+(`code/programs/go/kiln`) and the build tool
+(`code/programs/go/build-tool`) MUST NOT import `fmt` in any non-test
+file, `main` included (issue #21842). There are three reasons:
+
+- **Portability.** Some hosts, such as a browser running WebAssembly or a
+  small runtime, may not offer `fmt`.
+- **Where text goes is the composer's choice.** Diagnostics may belong in
+  a log collector, a structured store or a test, not a text stream.
+- **Nothing to depend on.** A caller that can read an error's text will
+  parse it (Hyrum's law). A caller that gets a value branches on the
+  value.
+
+**Scope.** The rule, and the ratchet below, cover *direct* use of `fmt`
+in Kiln's and the build tool's own non-test files. They do not take
+`fmt` out of the binary. It still arrives through the standard library
+(`flag`, `encoding/json`, `math/big`, `runtime/debug` and others) and
+through in-repo dependencies such as `grammar-tools`, `lexer` and
+`parser`. Getting `fmt` out of the binary needs the dependency and
+standard-library work of §3.5 above and the analyzer of §3.4. A check
+that `go list -deps` of the shipped binary has no `fmt` is `not-live`
+and planned as a later slice.
+
+The pattern is the one `code/packages/go/source-control` and
+`code/packages/go/source-control-git` already follow (KILN19 §5):
+
+- **Errors are values.** Each package has a closed `Problem` enum of
+  everything it can refuse. Its `*Error` carries a `Problem` and at most
+  one `Index`: the position the problem applies to, such as a change or a
+  line, or -1 when there is none. `Unwrap` returns the `Problem`, so
+  callers use `errors.Is`. Error text comes from the package's own catalog
+  and never includes outside data: no paths, revisions or tool output.
+  Those come from outside and are not the package's to echo.
+- **Diagnostics go to an injected `Recorder`.** The package hands
+  structured `Event` values to a `Recorder` the composer supplies at the
+  application boundary. `Discard` keeps nothing, and tests pass doubles.
+  For composers that want text, a `RenderEvent` gives one `key=value` line
+  using only `strconv`.
+- **Every string has one home.**
+  - `tokens.go` holds stable machine tokens: format keywords, kind words,
+    problem and outcome codes, and arguments for other programs. They are
+    never translated, and changing one is a format change.
+  - `messages.go` holds every sentence a person reads, in a `Messages`
+    catalog. `English()` returns a fresh copy. To reword a message, edit
+    it there. To add a language, copy `English()` and replace its entries.
+    `MessagesComplete` reports whether a catalog has a sentence for every
+    problem and outcome.
+- **Tests hold the line.** A package that has finished migrating keeps an
+  import allowlist test that excludes `fmt`. It also fails on any
+  sentence-like string literal outside `messages.go` and `tokens.go`.
+
+`main` follows the same rule. It joins catalog sentences and `strconv`
+values itself, and writes them to the stream it was given.
+
+Each package does not need to hand-roll this shape. A shared, generated
+catalog and recorder is planned as later work, possibly emitted from
+Warrant `port` declarations (VER04z G4 and G5). Until it exists, a
+migrating package copies the `source-control` shape.
+
+**The ratchet.** Migration goes package by package (§9), so existing uses
+are recorded in a baseline that only shrinks:
+
+1. A test walks every non-test `.go` file under the module root. It
+   parses files without build tags, so files for every build tag are
+   counted, whatever the host running the test. For each package
+   directory, it counts the references to `fmt`: every selector such as
+   `fmt.Errorf` or `fmt.Stringer`, under whatever name the file imported
+   `fmt`. A local that shadows that name is counted too: resolving shadows
+   needs Go's scope rules, and a mistake there would undercount, while
+   counting every selector can only overcount. A blank import counts as
+   one. A dot import is refused outright, because its uses cannot be
+   counted, and so is any `//go:linkname`, which can bind a local name to
+   an `fmt` function without importing `fmt`.
+2. It compares those counts with a checked-in baseline that lists each
+   directory and its count.
+3. It fails if a directory missing from the baseline uses `fmt`, or if a
+   count is above its baseline. The message sends the developer to the
+   package's `Messages` and `Recorder`.
+4. It also fails if a count is *below* its baseline, until the same
+   change lowers the baseline. A directory that reaches zero is removed
+   from the baseline. So the baseline only goes down. Lowering it is an
+   ordinary commit; raising it needs the reviewed exemption process of
+   VER00 §9.2, as in §3.4.
+5. It fails if the walk saw fewer files than a floor, or missed a known
+   landmark file. A broken walk cannot pass by seeing nothing.
+6. It fails on any symlink in the tree, a directory or a file. The go
+   tool compiles through a symlinked directory that the walk would not
+   enter, and a symlinked file can point outside the tree.
+7. It fails on a file that does not parse. An unread file is not a clean
+   file.
+
+The walk includes `testdata` directories. `go vet ./...` and
+`go build ./...` skip them, but Kiln compiles and runs Go programs kept
+there; `testdata/declared-package-tool/main.go` is the driver of the
+KILN07 Go pilot. A `testdata` exemption would also be a place to hide
+new uses. Only `_test.go` files are exempt, because tests never ship.
+
+This gate is an interim one, and it has holes:
+
+- It is coarser than §3.4's set of sites. It counts per directory, so
+  moving a use from one file to another in the same directory passes.
+- It counts direct references only. A file that already uses `fmt` can
+  export a wrapper, such as `func Sprintf(...)`, that `fmt`-free files
+  then call. Those calls are not counted. In the same way, a function
+  value, method value or type alias of an `fmt` name (`var p =
+  fmt.Sprintf`, `type S = fmt.Stringer`) counts once, however often it is
+  then used.
+
+Only the call graph of the `ca-capability-analyzer` baseline (§3.4)
+closes these, and it replaces this gate once that analyzer runs in
+Kiln's build.
+When a package reaches zero, it SHOULD gain the import allowlist test
+above, which also stops `fmt` from coming back.
+
+**Status.** The ratchet is live for `code/programs/go/kiln`, as
+`fmt_ratchet_test.go` with its baseline in `fmt_ratchet_baseline_test.go`.
+For the build tool it is `not-live`. It is a later slice, waiting until
+open changes to the build tool (PR #22198) have landed. Kiln's packages
+migrate smallest first, and each one lowers the baseline in the same
+change.
+
 ## 4. The hermeticity ladder
 
 ### 4.1 Levels
