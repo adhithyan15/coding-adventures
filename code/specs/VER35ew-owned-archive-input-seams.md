@@ -285,3 +285,40 @@ immediately and enable protected squash auto-merge while #22344 continues CI.
 Keep at most two main PRs and interrupt for failures/conflicts/actual merges.
 Native/provider/procfs/staging/failed-close/ABA/source/effects/origin/consumer/
 F8/F13 and release qualification remain unavailable; no signing/registry action.
+
+
+## Preserve the current approved dependency shrink before CI delivery
+
+The metadata job for reviewed head
+05ae02a709558d918238c2177c2f33beda2dcb57 failed because actual main removed
+pytest-asyncio from its approved Python dependency names after this branch
+started. The shrink-only check correctly refuses the older branch's larger
+approved set. The native failure is real, not an expected-red test or permission
+to restore a removed dependency. Preserve the complete287-line reviewed design
+above before this integration context.
+
+Normally merge current main85768e7dfb2b3f1ea8ec0beaa1e6ce1f96a3bbc4 into
+this reviewed design. Retain the entire current approved Python dependency set
+and constraints exactly, including pytest-asyncio removal, every monkey-patch
+ledger shrink/deletion/cap and all upstream bootstrap/diagnostic/lexer/parser
+paths. Do not change ratchet logic, add an exception, reintroduce a name, weaken
+checks or edit unrelated upstream whitespace to repair this metadata baseline.
+
+The design still changes only its four original Markdown paths. Keep original
+production/CAS/source references, selected guide and all previous runtime/test
+inputs exact. This current-main integration creates no archive API or new
+semantic red, and earns no new runtime/coverage/native qualification. Earlier
+fixture evidence carries only through exact executable/test/input identities.
+
+Freshly run the actual Python third-party dependency check against current main,
+whole-ledger/manifest preservation, full current documentation/lessons/quirks
+and own whitespace. The failed native job and its cause remain recorded; do not
+rerun or cancel it to hide the failure. Obtain mandatory independent exact-head
+review, save a verified named bundle and normally push the same PR. Monitor the
+new expected head and retain protected squash auto-merge; actual CI failures,
+conflicts or merges interrupt warehouse work and the two-PR cap remains.
+
+No native SDK/source acquisition, Rust/LLVM/container/candidate/Q/private actual
+source or artifact/device/key/account/enrollment/registry/signing/F13 operation.
+This remains DESIGN ONLY; provider/source/effects/origin/consumer/native and
+package release qualification stay open.
