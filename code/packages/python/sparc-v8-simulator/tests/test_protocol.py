@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import struct
 
-from _support import raises
+from coding_adventures_test_bootstrap import raises
 from simulator_protocol import ExecutionResult, Simulator, StepTrace
 
 from sparc_v8_simulator import SPARCSimulator, SPARCState
