@@ -5,7 +5,9 @@
 //! point, with fakes for every collaborator and no patching of anything.
 
 use super::*;
+use chief_of_staff_tool_api::ApprovalAssurance;
 use smart_home_runtime::{PairingSessionStatus, RuntimePairingSession};
+use std::sync::Mutex;
 
 const OTHER_PRINCIPAL: &str = "agent:other-principal";
 const BOUND_REF: &str = "vault://smart-home/hue/bridge-1/session-credential";
@@ -22,19 +24,16 @@ fn pairing_fixture() -> (
     let controller = test_controller(hue_lighting_runtime());
     {
         let mut runtime = controller.borrow_mut();
-        for (grant_id, principal) in [
-            ("grant-agent", AGENT_ID),
-            ("grant-other", OTHER_PRINCIPAL),
-        ] {
-            runtime.registry_mut().upsert_capability_grant(
-                CapabilityGrant::for_all_smart_home(
+        for (grant_id, principal) in [("grant-agent", AGENT_ID), ("grant-other", OTHER_PRINCIPAL)] {
+            runtime
+                .registry_mut()
+                .upsert_capability_grant(CapabilityGrant::for_all_smart_home(
                     CapabilityGrantId::trusted(grant_id),
                     AgentId::trusted(principal),
                     PrivilegeTier::HumanApproval,
                     "user:test",
                     1_000,
-                ),
-            );
+                ));
         }
         let mut bridge = runtime
             .registry()
@@ -46,7 +45,8 @@ fn pairing_fixture() -> (
         bridge.auth_ref = None;
         runtime.registry_mut().upsert_bridge(bridge).unwrap();
     }
-    let bridge = SmartHomeToolBridge::new(controller.clone(), AgentId::trusted(AGENT_ID));
+    let bridge = SmartHomeToolBridge::new(controller.clone(), AgentId::trusted(AGENT_ID))
+        .with_approval_provider(FakeApprovals::new(true));
     (bridge, controller)
 }
 
@@ -64,7 +64,7 @@ fn start_session(
         .bridge(&BridgeId::trusted(BRIDGE_ID))
         .cloned()
         .unwrap();
-    let mut session = RuntimePairingSession::pending(
+    let session = RuntimePairingSession::pending(
         RuntimePairingSessionId::trusted(session_id),
         &bridge,
         AgentId::trusted(starter),
@@ -72,11 +72,20 @@ fn start_session(
         2_000,
         Vec::new(),
     );
-    session.vault_ref = bound_ref.map(VaultRef::trusted);
     runtime.start_pairing_session(session).unwrap();
+    if let Some(bound_ref) = bound_ref {
+        runtime
+            .bind_pairing_credential(&RuntimePairingSessionId::trusted(session_id), bound_ref)
+            .unwrap();
+    }
 }
 
-fn complete_call(call_id: &str, principal: &str, arguments: JsonValue, at: u64) -> ToolInvocationRequest {
+fn complete_call(
+    call_id: &str,
+    principal: &str,
+    arguments: JsonValue,
+    at: u64,
+) -> ToolInvocationRequest {
     let mut call = request(call_id, SMART_HOME_COMPLETE_PAIRING_TOOL_ID, arguments, at);
     call.agent_id = Some(principal.to_string());
     call
@@ -101,6 +110,59 @@ fn bridge_state(controller: &TestSmartHomeController) -> (Health, Option<u64>, O
         bridge.last_seen_at_ms,
         bridge.auth_ref.clone(),
     )
+}
+
+/// A fake approval surface. `approve` decides whether the (simulated) human
+/// approves; `asked` records every challenge it was shown, so a test can also
+/// prove it was NOT consulted.
+struct FakeApprovals {
+    approve: bool,
+    asked: Mutex<Vec<String>>,
+}
+
+impl FakeApprovals {
+    fn new(approve: bool) -> Arc<Self> {
+        Arc::new(Self {
+            approve,
+            asked: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl ToolApprovalProvider for FakeApprovals {
+    fn approve(&self, challenge: &ToolApprovalChallenge) -> Option<ToolApprovalGrant> {
+        self.asked.lock().unwrap().push(challenge.tool_id.clone());
+        self.approve.then(|| {
+            challenge.grant(
+                "user:approver",
+                challenge.requested_at,
+                challenge.required_assurance,
+            )
+        })
+    }
+}
+
+/// Grants for a different call than the one challenged: a confused or hostile
+/// approval surface. The runtime must still refuse.
+struct MisboundApprovals;
+
+impl ToolApprovalProvider for MisboundApprovals {
+    fn approve(&self, challenge: &ToolApprovalChallenge) -> Option<ToolApprovalGrant> {
+        Some(
+            ToolApprovalGrant::new(
+                "some-other-call",
+                challenge.tool_id.clone(),
+                "user:approver",
+                challenge.requested_at,
+            )
+            .with_challenge_id("approval:some-other-call")
+            .with_assurance(ApprovalAssurance::required_for(challenge.required_tier)),
+        )
+    }
 }
 
 fn call_error(result: &ToolResult) -> &ToolCallError {
@@ -141,7 +203,10 @@ fn another_principal_cannot_complete_a_session_it_did_not_start() {
         "the error reveals whether the session exists"
     );
 
-    assert_eq!(session_status(&controller), PairingSessionStatus::PendingUserPresence);
+    assert_eq!(
+        session_status(&controller),
+        PairingSessionStatus::PendingUserPresence
+    );
     assert_eq!(bridge_state(&controller), (Health::Unpaired, None, None));
 }
 
@@ -164,7 +229,11 @@ fn the_session_owner_completes_with_the_bound_ref_and_stays_unobserved() {
     let (health, last_seen, auth_ref) = bridge_state(&controller);
     assert_eq!(auth_ref, Some(VaultRef::trusted(BOUND_REF)));
     // The model's word is not an observation of the bridge.
-    assert_eq!(health, Health::Unpaired, "bridge marked online on the model's word");
+    assert_eq!(
+        health,
+        Health::Unpaired,
+        "bridge marked online on the model's word"
+    );
     assert_eq!(last_seen, None, "last_seen set on the model's word");
 }
 
@@ -185,9 +254,15 @@ fn a_supplied_completed_at_ms_is_rejected_and_expiry_uses_the_trusted_clock() {
             2_500,
         ))
         .unwrap();
-    assert!(!replay.ok, "an expired session completed on a supplied time");
+    assert!(
+        !replay.ok,
+        "an expired session completed on a supplied time"
+    );
     assert_eq!(call_error(&replay).kind, ToolErrorKind::ToolValidationError);
-    assert_eq!(session_status(&controller), PairingSessionStatus::PendingUserPresence);
+    assert_eq!(
+        session_status(&controller),
+        PairingSessionStatus::PendingUserPresence
+    );
 
     // Without the field the trusted clock decides, and it says expired.
     let expired = bridge
@@ -221,7 +296,10 @@ fn a_model_chosen_vault_ref_is_refused() {
         .unwrap();
     assert!(!chosen.ok, "a model-chosen vault_ref was accepted");
     assert_eq!(call_error(&chosen).kind, ToolErrorKind::ToolValidationError);
-    assert_eq!(session_status(&controller), PairingSessionStatus::PendingUserPresence);
+    assert_eq!(
+        session_status(&controller),
+        PairingSessionStatus::PendingUserPresence
+    );
     assert_eq!(bridge_state(&controller), (Health::Unpaired, None, None));
 }
 
@@ -238,26 +316,26 @@ fn completion_refuses_when_trusted_code_bound_no_credential() {
             1_500,
         ))
         .unwrap();
-    assert!(!unbound.ok, "completed with no credential bound to the session");
-    assert_eq!(session_status(&controller), PairingSessionStatus::PendingUserPresence);
+    assert!(
+        !unbound.ok,
+        "completed with no credential bound to the session"
+    );
+    assert_eq!(
+        session_status(&controller),
+        PairingSessionStatus::PendingUserPresence
+    );
     assert_eq!(bridge_state(&controller), (Health::Unpaired, None, None));
 }
 
 #[test]
-fn a_blank_bound_ref_is_refused() {
-    let (bridge, controller) = pairing_fixture();
-    start_session(&controller, SESSION_ID, AGENT_ID, Some("   "));
+fn trusted_code_cannot_bind_a_blank_reference() {
+    let (_bridge, controller) = pairing_fixture();
+    start_session(&controller, SESSION_ID, AGENT_ID, None);
 
-    let blank = bridge
-        .invoke_for_agent(&complete_call(
-            "call-blank",
-            AGENT_ID,
-            object([("session_id", string(SESSION_ID))]),
-            1_500,
-        ))
-        .unwrap();
-    assert!(!blank.ok);
-    assert_eq!(bridge_state(&controller), (Health::Unpaired, None, None));
+    let blank = controller
+        .borrow_mut()
+        .bind_pairing_credential(&RuntimePairingSessionId::trusted(SESSION_ID), "   ");
+    assert!(blank.is_err(), "a blank credential reference was bound");
 }
 
 fn pair_call() -> ToolInvocationRequest {
@@ -280,12 +358,125 @@ fn session_exists(controller: &TestSmartHomeController, id: &str) -> bool {
         .is_some()
 }
 
+fn bridge_with(
+    controller: &TestSmartHomeController,
+    provider: Option<Arc<dyn ToolApprovalProvider>>,
+) -> SmartHomeToolBridge<InMemoryStorageBackend> {
+    let bridge = SmartHomeToolBridge::new(controller.clone(), AgentId::trusted(AGENT_ID));
+    match provider {
+        Some(provider) => bridge.with_approval_provider(provider),
+        None => bridge,
+    }
+}
+
 #[test]
 fn a_tier2_tool_on_the_agent_surface_needs_an_approval_it_never_gets_by_default() {
-    let (bridge, controller) = pairing_fixture();
+    let (_, controller) = pairing_fixture();
+    // No provider injected: the default denies everything.
+    let bridge = bridge_with(&controller, None);
 
     let held = bridge.invoke_for_agent(&pair_call()).unwrap();
     assert!(!held.ok, "pair_bridge ran with no approval");
     assert_eq!(call_error(&held).kind, ToolErrorKind::ToolApprovalRequired);
     assert!(!session_exists(&controller, "pairing-session-new"));
+
+    start_session(&controller, SESSION_ID, AGENT_ID, Some(BOUND_REF));
+    let held = bridge
+        .invoke_for_agent(&complete_call(
+            "call-complete-held",
+            AGENT_ID,
+            object([("session_id", string(SESSION_ID))]),
+            1_500,
+        ))
+        .unwrap();
+    assert_eq!(call_error(&held).kind, ToolErrorKind::ToolApprovalRequired);
+    assert_eq!(
+        session_status(&controller),
+        PairingSessionStatus::PendingUserPresence
+    );
+}
+
+#[test]
+fn an_approving_provider_lets_the_tier2_tool_run() {
+    let (_, controller) = pairing_fixture();
+    let approvals = FakeApprovals::new(true);
+    let bridge = bridge_with(&controller, Some(approvals.clone()));
+
+    let allowed = bridge.invoke_for_agent(&pair_call()).unwrap();
+    assert!(
+        allowed.ok,
+        "approved pair_bridge failed: {:?}",
+        allowed.error
+    );
+    assert!(session_exists(&controller, "pairing-session-new"));
+    assert_eq!(
+        approvals.asked(),
+        vec![SMART_HOME_PAIR_BRIDGE_TOOL_ID.to_string()]
+    );
+}
+
+#[test]
+fn a_declining_provider_holds_the_tier2_tool() {
+    let (_, controller) = pairing_fixture();
+    let approvals = FakeApprovals::new(false);
+    let bridge = bridge_with(&controller, Some(approvals.clone()));
+
+    let held = bridge.invoke_for_agent(&pair_call()).unwrap();
+    assert_eq!(call_error(&held).kind, ToolErrorKind::ToolApprovalRequired);
+    assert!(!session_exists(&controller, "pairing-session-new"));
+    assert_eq!(approvals.asked().len(), 1);
+}
+
+#[test]
+fn a_grant_bound_to_another_call_does_not_approve_this_one() {
+    let (_, controller) = pairing_fixture();
+    let bridge = bridge_with(&controller, Some(Arc::new(MisboundApprovals)));
+
+    let refused = bridge.invoke_for_agent(&pair_call()).unwrap();
+    assert!(!refused.ok, "a grant for another call approved this call");
+    assert!(!session_exists(&controller, "pairing-session-new"));
+}
+
+#[test]
+fn tier0_and_tier1_tools_need_no_approval_and_never_consult_the_provider() {
+    let (_, controller) = pairing_fixture();
+    let approvals = FakeApprovals::new(false);
+    let bridge = bridge_with(&controller, Some(approvals.clone()));
+
+    for tool_id in [
+        SMART_HOME_LIST_BRIDGES_TOOL_ID,
+        SMART_HOME_LIST_DEVICES_TOOL_ID,
+        SMART_HOME_GET_HEALTH_TOOL_ID,
+    ] {
+        let definition = smart_home_tool_definition(tool_id).unwrap();
+        assert!(definition.required_tier < ToolPrivilegeTier::Tier2);
+        let result = bridge
+            .invoke_for_agent(&request(
+                &format!("call-{tool_id}"),
+                tool_id,
+                object([]),
+                1_200,
+            ))
+            .unwrap();
+        assert!(result.ok, "{tool_id} failed: {:?}", result.error);
+    }
+    assert!(approvals.asked().is_empty());
+}
+
+#[test]
+fn only_the_pairing_tools_are_tier2_or_above_in_the_catalog() {
+    let mut gated: Vec<String> = smart_home_tool_definitions()
+        .into_iter()
+        .filter(|definition| definition.required_tier >= ToolPrivilegeTier::Tier2)
+        .map(|definition| definition.tool_id)
+        .collect();
+    gated.sort();
+    assert_eq!(
+        gated,
+        vec![
+            SMART_HOME_COMPLETE_PAIRING_TOOL_ID.to_string(),
+            SMART_HOME_PAIR_BRIDGE_TOOL_ID.to_string(),
+        ],
+        "a tool gained or lost approval gating on the agent surface"
+    );
 }

@@ -51,11 +51,12 @@ use chief_of_staff_process_supervisor::{
 };
 use chief_of_staff_service_reconciler::{ConfigError as ReconcileConfigError, ReconcileConfig};
 use chief_of_staff_smart_home_tools::{
-    smart_home_tool_definition, SmartHomeToolBridge, SMART_HOME_COMMAND_TOOL_ID,
-    SMART_HOME_COMPLETE_PAIRING_TOOL_ID, SMART_HOME_DESCRIBE_CAPABILITIES_TOOL_ID,
-    SMART_HOME_DISCOVER_TOOL_ID, SMART_HOME_GET_HEALTH_TOOL_ID, SMART_HOME_GET_STATE_TOOL_ID,
-    SMART_HOME_LIST_BRIDGES_TOOL_ID, SMART_HOME_LIST_DEVICES_TOOL_ID,
-    SMART_HOME_OBSERVE_SUPERVISION_TOOL_ID, SMART_HOME_PAIR_BRIDGE_TOOL_ID,
+    smart_home_tool_definition, DenyAllToolApprovals, SmartHomeToolBridge,
+    SMART_HOME_COMMAND_TOOL_ID, SMART_HOME_COMPLETE_PAIRING_TOOL_ID,
+    SMART_HOME_DESCRIBE_CAPABILITIES_TOOL_ID, SMART_HOME_DISCOVER_TOOL_ID,
+    SMART_HOME_GET_HEALTH_TOOL_ID, SMART_HOME_GET_STATE_TOOL_ID, SMART_HOME_LIST_BRIDGES_TOOL_ID,
+    SMART_HOME_LIST_DEVICES_TOOL_ID, SMART_HOME_OBSERVE_SUPERVISION_TOOL_ID,
+    SMART_HOME_PAIR_BRIDGE_TOOL_ID,
 };
 use chief_of_staff_tool_api::{RequestedBy, ToolInvocationRequest};
 use chief_of_staff_vault_runtime::ChiefVaultRuntime;
@@ -1400,10 +1401,7 @@ fn compose_data_plane_service_with_controller(
         )));
     }
     let agent_tools = agent_tools.resolve(config, home)?;
-    let bridge = SmartHomeToolBridge::new(
-        controller,
-        SmartHomeAgentId::trusted("chief-daemon-model-tools"),
-    );
+    let bridge = production_smart_home_bridge(controller);
     // Smart home is now ONE source behind a composite, not the tool surface.
     // The service takes a single `ModelToolDispatcher`, which is what made it
     // the whole surface: there was no way to add a second source without
@@ -3177,6 +3175,25 @@ fn provision_smart_home_http_grant<B: StorageBackend>(
         })
         .map_err(|_| ChiefDaemonError::SmartHomeGrantProvisioning)?;
     Ok(())
+}
+
+/// The model-facing smart-home bridge as the daemon assembles it.
+///
+/// Tools declared `Tier2` or above (`pair_bridge`, `complete_pairing`) need a
+/// human approval grant. The daemon has no synchronous approval surface to
+/// hand the bridge: the notification, biometric and hardware-key approval
+/// crates verify an out-of-band answer to a challenge, and nothing here can
+/// wait on one inside a model-tool call. So the provider wired is explicit
+/// deny-all, and those tools fail with `ToolApprovalRequired` until a real
+/// provider replaces it at this boundary.
+fn production_smart_home_bridge<B: StorageBackend + 'static>(
+    controller: SmartHomeControllerRuntime<B>,
+) -> SmartHomeToolBridge<B> {
+    SmartHomeToolBridge::new(
+        controller,
+        SmartHomeAgentId::trusted("chief-daemon-model-tools"),
+    )
+    .with_approval_provider(Arc::new(DenyAllToolApprovals))
 }
 
 struct D18dSmartHomeModelTools<B> {

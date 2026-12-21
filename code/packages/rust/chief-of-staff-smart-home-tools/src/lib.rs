@@ -14,9 +14,10 @@
 
 use chief_of_staff_tool_api::{
     InMemoryToolRuntime, JsonSchema, PrivilegeTier as ToolPrivilegeTier, SchemaProperty,
-    ToolApiError, ToolCallError, ToolConcurrency, ToolDefinition, ToolErrorKind, ToolEventKind,
-    ToolExecutionContext, ToolHandlerOutput, ToolIdempotency, ToolInvocationRequest, ToolResult,
-    ToolSideEffects, ToolStability, ToolStreaming,
+    ToolApiError, ToolApprovalChallenge, ToolApprovalGrant, ToolCallError, ToolConcurrency,
+    ToolDefinition, ToolErrorKind, ToolEventKind, ToolExecutionContext, ToolHandlerOutput,
+    ToolIdempotency, ToolInvocationRequest, ToolPolicyProfile, ToolResult, ToolSideEffects,
+    ToolStability, ToolStreaming,
 };
 use coding_adventures_json_value::{JsonNumber, JsonValue};
 use smart_home_controller_runtime::{
@@ -32,7 +33,7 @@ use smart_home_core::{
     EventId, Health, IntegrationCatalogSummary, IntegrationId, MediaCommandType, Metadata,
     PrivilegeTier, ProtocolFamily, ProtocolIdentifier, RuntimeKind, Scene, SceneAction, SceneId,
     SceneScope, SmartHomeToolCatalogSummary, StateConfidence, StateDelta, StateSnapshot,
-    StateSource, Value, VaultRef,
+    StateSource, Value,
 };
 use smart_home_discovery::{
     DiscoveryPairingAction, DiscoveryPairingPlan, DiscoveryPairingPlanOptions,
@@ -231,17 +232,17 @@ use smart_home_runtime::{
     RuntimeCapabilityGrantSort, RuntimeClearDesiredStateToolOutput,
     RuntimeClearDesiredStateToolRequest, RuntimeCommandResultQuery, RuntimeCommandResultRecord,
     RuntimeCommandResultSort, RuntimeCommandResultSummary, RuntimeCommandToolRequest,
-    RuntimeCompletePairingToolOutput, RuntimeCompletePairingToolRequest, RuntimeDiscoverToolOutput,
-    RuntimeDiscoverToolRequest, RuntimeError, RuntimeEvent, RuntimeEventCheckpoint,
-    RuntimeEventDeliveryBatch, RuntimeEventDeliveryOptions, RuntimeEventDeliverySummary,
-    RuntimeEventFilter, RuntimeEventLogRecord, RuntimeEventLogSummary, RuntimeEventQuery,
-    RuntimeEventSort, RuntimePairBridgeToolOutput, RuntimePairBridgeToolRequest,
-    RuntimePairingPlanToolRequest, RuntimePairingSession, RuntimePairingSessionId,
-    RuntimePairingSessionInventorySummary, RuntimePairingSessionQuery, RuntimePairingSessionSort,
-    RuntimePendingWorkSummary, RuntimePollEventsToolOutput, RuntimePollEventsToolRequest,
-    RuntimeReadSnapshot, RuntimeReadToolOutput, RuntimeReadToolRequest,
-    RuntimeReportEventToolOutput, RuntimeReportEventToolRequest, RuntimeRoomQuery, RuntimeRoomSort,
-    RuntimeRoomSummary, RuntimeSetDesiredStateToolOutput, RuntimeSetDesiredStateToolRequest,
+    RuntimeCompletePairingToolOutput, RuntimeDiscoverToolOutput, RuntimeDiscoverToolRequest,
+    RuntimeError, RuntimeEvent, RuntimeEventCheckpoint, RuntimeEventDeliveryBatch,
+    RuntimeEventDeliveryOptions, RuntimeEventDeliverySummary, RuntimeEventFilter,
+    RuntimeEventLogRecord, RuntimeEventLogSummary, RuntimeEventQuery, RuntimeEventSort,
+    RuntimePairBridgeToolOutput, RuntimePairBridgeToolRequest, RuntimePairingPlanToolRequest,
+    RuntimePairingSession, RuntimePairingSessionId, RuntimePairingSessionInventorySummary,
+    RuntimePairingSessionQuery, RuntimePairingSessionSort, RuntimePendingWorkSummary,
+    RuntimePollEventsToolOutput, RuntimePollEventsToolRequest, RuntimeReadSnapshot,
+    RuntimeReadToolOutput, RuntimeReadToolRequest, RuntimeReportEventToolOutput,
+    RuntimeReportEventToolRequest, RuntimeRoomQuery, RuntimeRoomSort, RuntimeRoomSummary,
+    RuntimeSetDesiredStateToolOutput, RuntimeSetDesiredStateToolRequest,
     RuntimeSubscribeToolOutput, RuntimeSubscribeToolRequest, RuntimeSubscriptionBacklogStatus,
     RuntimeSubscriptionId, RuntimeSubscriptionInventorySummary, RuntimeSubscriptionQuery,
     RuntimeSubscriptionSnapshot, RuntimeSubscriptionSort, RuntimeSupervisionObservation,
@@ -254,6 +255,7 @@ use smart_home_runtime::{
 };
 use std::collections::BTreeSet;
 use std::convert::Infallible;
+use std::sync::Arc;
 use storage_core::StorageBackend;
 
 macro_rules! heap_object {
@@ -847,10 +849,38 @@ pub const SMART_HOME_LIST_INTEGRATION_READINESS_GAPS_TOOL_ID: &str =
 pub const SMART_HOME_GET_INTEGRATION_READINESS_GAP_SUMMARY_TOOL_ID: &str =
     "smart_home.get_integration_readiness_gap_summary";
 
+/// Source of approval grants for tools that declare a privilege tier at or
+/// above `Tier2`.
+///
+/// The model-facing agent surface does not decide approval itself. It builds
+/// the challenge for the call and asks this injected provider, which stands
+/// for whatever trusted approval surface the host has (a notification, a
+/// biometric prompt, a hardware key). The provider returns a challenge-bound
+/// [`ToolApprovalGrant`] only after a human approved; `None` means no approval
+/// was given and the call fails with `ToolApprovalRequired`.
+///
+/// The provider is injected through
+/// [`SmartHomeToolBridge::with_approval_provider`]; there is no global.
+pub trait ToolApprovalProvider: Send + Sync {
+    fn approve(&self, challenge: &ToolApprovalChallenge) -> Option<ToolApprovalGrant>;
+}
+
+/// Provider that never approves. This is the bridge default, so a host that
+/// has not wired a real approval surface fails closed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DenyAllToolApprovals;
+
+impl ToolApprovalProvider for DenyAllToolApprovals {
+    fn approve(&self, _challenge: &ToolApprovalChallenge) -> Option<ToolApprovalGrant> {
+        None
+    }
+}
+
 /// Thread-safe D18D adapter over the central durable smart-home controller.
 pub struct SmartHomeToolBridge<B> {
     controller: SmartHomeControllerRuntime<B>,
     default_principal_id: AgentId,
+    approvals: Arc<dyn ToolApprovalProvider>,
 }
 
 impl<B> Clone for SmartHomeToolBridge<B> {
@@ -858,6 +888,7 @@ impl<B> Clone for SmartHomeToolBridge<B> {
         Self {
             controller: self.controller.clone(),
             default_principal_id: self.default_principal_id.clone(),
+            approvals: Arc::clone(&self.approvals),
         }
     }
 }
@@ -870,7 +901,17 @@ impl<B: StorageBackend + 'static> SmartHomeToolBridge<B> {
         Self {
             controller: controller.into(),
             default_principal_id,
+            approvals: Arc::new(DenyAllToolApprovals),
         }
+    }
+
+    /// Replace the approval provider consulted by
+    /// [`SmartHomeToolBridge::invoke_for_agent`] for `Tier2`-and-above tools.
+    /// The default denies everything.
+    #[must_use]
+    pub fn with_approval_provider(mut self, approvals: Arc<dyn ToolApprovalProvider>) -> Self {
+        self.approvals = approvals;
+        self
     }
 
     pub fn controller(&self) -> SmartHomeControllerRuntime<B> {
@@ -971,14 +1012,30 @@ impl<B: StorageBackend + 'static> SmartHomeToolBridge<B> {
         agent_surface: bool,
     ) -> Result<ToolResult, ToolApiError> {
         let mut runtime = if agent_surface {
-            InMemoryToolRuntime::agent_surface()
+            // The agent surface enforces each tool's declared tier: anything
+            // at `Tier2` or above is held until an approval grant arrives.
+            let mut runtime = InMemoryToolRuntime::agent_surface();
+            runtime.set_policy(
+                ToolPolicyProfile::allow_all()
+                    .with_approval_required_at_or_above(ToolPrivilegeTier::Tier2),
+            );
+            runtime
         } else {
             InMemoryToolRuntime::new()
         };
         let definition = smart_home_tool_definition(&request.tool_id)
             .ok_or_else(|| ToolApiError::UnknownTool(request.tool_id.clone()))?;
+        let grant = (agent_surface && definition.required_tier >= ToolPrivilegeTier::Tier2)
+            .then(|| {
+                self.approvals
+                    .approve(&ToolApprovalChallenge::for_invocation(&definition, request))
+            })
+            .flatten();
         runtime.register_handler(definition, self.handler_for(&request.tool_id))?;
-        Ok(runtime.invoke(request))
+        Ok(match grant {
+            Some(grant) => runtime.invoke_with_approval(request, &grant),
+            None => runtime.invoke(request),
+        })
     }
 
     fn handler_for(
@@ -3239,9 +3296,17 @@ impl<B: StorageBackend + 'static> SmartHomeToolBridge<B> {
                     Ok(pair_bridge_output_handler_output(output))
                 }
                 SMART_HOME_COMPLETE_PAIRING_TOOL_ID => {
-                    let request = complete_pairing_request(&arguments, now_ms)?;
+                    let (session_id, metadata) = complete_pairing_arguments(&arguments)?;
+                    // `now_ms` is the trusted invocation clock. The credential
+                    // reference is the one trusted code bound to the session;
+                    // the model supplies neither.
                     let output = runtime
-                        .execute_complete_pairing_tool(principal_id, request, now_ms)
+                        .execute_agent_complete_pairing_tool(
+                            principal_id,
+                            session_id,
+                            metadata,
+                            now_ms,
+                        )
                         .map_err(runtime_error)?;
                     Ok(complete_pairing_output_handler_output(output))
                 }
@@ -11247,16 +11312,14 @@ fn complete_pairing_definition() -> ToolDefinition {
         tool_id: SMART_HOME_COMPLETE_PAIRING_TOOL_ID.to_string(),
         display_name: "Complete smart-home pairing".to_string(),
         description:
-            "Complete a D23 bridge-pairing session using a VaultRef and non-secret metadata only."
+            "Complete a D23 bridge-pairing session you started, using the credential reference trusted code bound to it; the time and reference are never supplied by the caller."
                 .to_string(),
         input_schema: object_schema(
             vec![
                 SchemaProperty::new("session_id", JsonSchema::String),
-                SchemaProperty::new("vault_ref", JsonSchema::String),
-                SchemaProperty::new("completed_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("metadata", JsonSchema::Any),
             ],
-            vec!["session_id", "vault_ref"],
+            vec!["session_id"],
             false,
         ),
         output_schema: Some(object_schema(
@@ -13155,20 +13218,17 @@ fn pair_bridge_request(
     Ok(request)
 }
 
-fn complete_pairing_request(
+/// The only model-supplied inputs to `complete_pairing`: which session, and
+/// non-secret metadata. The completion time and the credential reference are
+/// never read from the arguments (the input schema is closed, so a caller that
+/// sends `completed_at_ms` or `vault_ref` is rejected at validation).
+fn complete_pairing_arguments(
     arguments: &JsonValue,
-    now_ms: u64,
-) -> Result<RuntimeCompletePairingToolRequest, ToolCallError> {
-    let mut request = RuntimeCompletePairingToolRequest::new(
+) -> Result<(RuntimePairingSessionId, Vec<Metadata>), ToolCallError> {
+    Ok((
         RuntimePairingSessionId::trusted(required_string(arguments, "session_id")?),
-        VaultRef::trusted(required_string(arguments, "vault_ref")?),
-        optional_u64(arguments, "completed_at_ms")?.unwrap_or(now_ms),
-    );
-    let metadata = optional_metadata(arguments)?;
-    if !metadata.is_empty() {
-        request = request.with_metadata(metadata);
-    }
-    Ok(request)
+        optional_metadata(arguments)?,
+    ))
 }
 
 fn integration_catalog_query(
@@ -96878,7 +96938,7 @@ mod tests {
         RequestedBy, ToolCatalogExport, ToolExecutionJournal, ToolExecutionTrace,
         ToolInvocationRequest, ToolValidationReport,
     };
-    use smart_home_core::{smart_home_tool_catalog, CapabilityGrant, CapabilityGrantId};
+    use smart_home_core::{smart_home_tool_catalog, CapabilityGrant, CapabilityGrantId, VaultRef};
     use smart_home_discovery::{
         DiscoveryWorkerFailure, DiscoveryWorkerId, DiscoveryWorkerKind, DiscoveryWorkerRun,
         MDNS_DISCOVERY_SERVICE_TYPE_METADATA_KEY,
@@ -114475,16 +114535,20 @@ mod tests {
             Some(&string("pending_user_presence"))
         );
 
+        // Trusted code (a pairing service) binds the credential reference to
+        // the session. The model neither chooses it nor supplies a time.
+        runtime
+            .borrow_mut()
+            .bind_pairing_credential(
+                &RuntimePairingSessionId::trusted("pairing-session-1"),
+                "vault://smart-home/hue/bridge-1/app-key",
+            )
+            .unwrap();
         let complete_pairing_request = request(
             "call-complete-pairing",
             SMART_HOME_COMPLETE_PAIRING_TOOL_ID,
             object([
                 ("session_id", string("pairing-session-1")),
-                (
-                    "vault_ref",
-                    string("vault://smart-home/hue/bridge-1/app-key"),
-                ),
-                ("completed_at_ms", integer(1_050)),
                 (
                     "metadata",
                     object([("credential_kind", string("application_key"))]),
