@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- An undecodable registry record no longer fails the whole tick (D18R R2a,
+  #12137). The reconciler walks `ServiceRegistry::list_entries`: a corrupt
+  record for a readable host name becomes a `ReconcileAction::Failed` outcome, a
+  record with an unusable key is reported in `ReconcileReport::unreadable_records()`.
+  Neither starts or stops a host, and no record contents are echoed.
+- BREAKING: `HostReconcileOutcome::status` now returns `Option<&HostStatus>`;
+  it is `None` when the stored status could not be read.
+- Add `UnreadableRecord` and `ReconcileReport::unreadable_records`.
+
 ## 0.1.0
 
 - Add deterministic desired-state reconciliation over the CAS-backed service registry.
