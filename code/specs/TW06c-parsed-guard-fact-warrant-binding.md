@@ -111,4 +111,3 @@ ownership, independent >95% line AND branch coverage, all guard outcomes,
 unbounded proof, new Warrant implementation generation, Miri at another head or
 release qualification. Unsupported cases and remaining verification gates stay
 explicit.
-
