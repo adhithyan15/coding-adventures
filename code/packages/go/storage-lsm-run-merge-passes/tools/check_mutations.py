@@ -14,6 +14,7 @@ GO = os.environ.get("GO", "go")
 ENV = os.environ.copy()
 ENV.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS": "-p=1", "GOMAXPROCS": "2"})
 MUTATIONS = [
+    {"name": "flatten-batch-reader-close-evidence", "old": "for _, item := range receipt.Cleanup {", "new": "for _, item := range []batch.CleanupFailure{} {", "test": "TestExecuteFlattensFailedAdmissionCloseEvidenceExactlyOnce", "witness": "result="},
     {"name": "keep-caller-originals", "old": "if _, isOwned := owned[inputID]; !isOwned {", "new": "if _, isOwned := owned[inputID]; !isOwned && inputID == 0 {", "test": "TestExecuteAllPassesPreserveTiesTombstonesAndOriginals", "witness": "original "},
     {"name": "advance-through-every-scheduled-pass", "old": "current = outputs", "new": "current = current", "test": "TestExecuteAllPassesPreserveTiesTombstonesAndOriginals", "witness": "backend contract violation"},
     {"name": "remove-over-budget-output", "old": "return fail(ErrEntryBudget)", "new": "return result, ErrEntryBudget", "test": "TestExecuteAggregateRefusalCleansOnlyOutput", "witness": "output "},

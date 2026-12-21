@@ -38,6 +38,7 @@ type memoryBackend struct {
 	createScripts    map[runstore.ID]createScript
 	removeErrors     map[runstore.ID][]error
 	openErrors       map[runstore.ID]error
+	openHandleErrors map[runstore.ID]error
 	closeErrors      map[runstore.ID]error
 	removeCalls      []runstore.ID
 	openCalls        []runstore.ID
@@ -70,7 +71,7 @@ type memoryReader struct {
 func newMemoryBackend() *memoryBackend {
 	return &memoryBackend{
 		files: make(map[runstore.ID]*memoryFile), createScripts: make(map[runstore.ID]createScript),
-		removeErrors: make(map[runstore.ID][]error), openErrors: make(map[runstore.ID]error), closeErrors: make(map[runstore.ID]error),
+		removeErrors: make(map[runstore.ID][]error), openErrors: make(map[runstore.ID]error), openHandleErrors: make(map[runstore.ID]error), closeErrors: make(map[runstore.ID]error),
 	}
 }
 
@@ -95,10 +96,16 @@ func (backend *memoryBackend) CreateExclusive(id runstore.ID) (io.WriteCloser, r
 func (backend *memoryBackend) Open(id runstore.ID) (runstore.ReadAtCloser, int64, error) {
 	backend.events = append(backend.events, fmt.Sprintf("open:%d", id))
 	backend.openCalls = append(backend.openCalls, id)
+	file := backend.files[id]
+	if err := backend.openHandleErrors[id]; err != nil {
+		if file == nil {
+			return nil, 0, fs.ErrNotExist
+		}
+		return &memoryReader{data: bytes.Clone(file.data), closeErr: backend.closeErrors[id], backend: backend, id: id}, int64(len(file.data)), err
+	}
 	if err := backend.openErrors[id]; err != nil {
 		return nil, 0, err
 	}
-	file := backend.files[id]
 	if file == nil {
 		return nil, 0, fs.ErrNotExist
 	}
@@ -638,6 +645,47 @@ func TestExecuteCarriesBatchHandleCleanupEvidence(t *testing.T) {
 	result, err := Execute(store, ids, mergeLimits(2))
 	if !errors.Is(err, errReaderClose) || len(result.Cleanup) != 1 || result.Cleanup[0].Kind != batch.CleanupReaderClose || result.Cleanup[0].ID != ids[0] {
 		t.Fatalf("cleanup=%+v err=%v", result.Cleanup, err)
+	}
+	for _, id := range ids {
+		if backend.files[id] == nil {
+			t.Fatalf("original %d removed", id)
+		}
+	}
+}
+
+func TestExecuteFlattensFailedAdmissionCloseEvidenceExactlyOnce(t *testing.T) {
+	backend := newMemoryBackend()
+	store := makeStore(t, backend)
+	ids := []runstore.ID{
+		makeRun(t, store, []memtable.Entry{internalEntry(t, "a", 1, internalkey.KindValue, "a")}),
+		makeRun(t, store, []memtable.Entry{internalEntry(t, "b", 1, internalkey.KindValue, "b")}),
+	}
+	backend.openHandleErrors[ids[1]] = errOpen
+	backend.closeErrors[ids[1]] = errReaderClose
+	backend.closeErrors[ids[0]] = errClose
+	backend.events = nil
+
+	result, err := Execute(store, ids, mergeLimits(2))
+	if err != errOpen || len(result.Batches) != 1 || len(result.Cleanup) != 2 {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	wantBatch := []batch.CleanupFailure{
+		{Kind: batch.CleanupReaderClose, ID: ids[1], Err: errReaderClose},
+		{Kind: batch.CleanupReaderClose, ID: ids[0], Err: errClose},
+	}
+	wantFlattened := []CleanupFailure{
+		{Kind: batch.CleanupReaderClose, ID: ids[1], Err: errReaderClose},
+		{Kind: batch.CleanupReaderClose, ID: ids[0], Err: errClose},
+	}
+	if !reflect.DeepEqual(result.Cleanup, wantFlattened) || !reflect.DeepEqual(result.Batches[0].Receipt.Cleanup, wantBatch) {
+		t.Fatalf("flattened cleanup=%+v batch cleanup=%+v, want %+v and %+v", result.Cleanup, result.Batches[0].Receipt.Cleanup, wantFlattened, wantBatch)
+	}
+	wantEvents := []string{
+		fmt.Sprintf("open:%d", ids[0]), fmt.Sprintf("open:%d", ids[1]),
+		fmt.Sprintf("close-reader:%d", ids[1]), fmt.Sprintf("close-reader:%d", ids[0]),
+	}
+	if !reflect.DeepEqual(backend.events, wantEvents) {
+		t.Fatalf("callbacks=%v, want %v", backend.events, wantEvents)
 	}
 	for _, id := range ids {
 		if backend.files[id] == nil {
