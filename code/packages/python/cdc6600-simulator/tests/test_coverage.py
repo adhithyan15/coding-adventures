@@ -1,6 +1,6 @@
 """Edge-case and coverage tests for the CDC 6600 simulator."""
 
-from _support import raises
+from coding_adventures_test_bootstrap import raises
 
 from cdc6600_simulator import HALT, CDC6600Simulator, long_instr, short_instr
 from cdc6600_simulator.simulator import (
