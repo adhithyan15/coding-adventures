@@ -2,6 +2,9 @@
 
 ## Unreleased (assurance epic #22223, slice A3: #22226)
 
+- Review round 2: `cnf_composition` now asserts the obligation count (28), that every committed `cnf` digest is tied to
+  exactly one obligation, and that some obligation has constraint roots; a vacuous `contains` assertion was removed.
+
 - **The CNF composition test (VER18 6.7)**: `tests/cnf_composition.rs` re-derives, for each of the 28 SAT
   obligations of `receipts/blocks.txt` (comb, step, reset and invariant rows; the three `refine` receipts are out
   of scope), the CNF gate by gate from the AIG (`hw_proof::obligation_aigs`) and requires it to equal the
@@ -9,8 +12,8 @@
   to be a bijection of the cone onto the variables; every clause is owned by exactly one gate and mentions only
   that gate's output and operand variables; the units are exactly the constant pin and the roots. The SHA-256 of
   the replayed DIMACS equals the `cnf` field of the committed row, so the CNF analysed is the one solved. The
-  check is shown to refuse a missing, a duplicate, a cross-gate and a flipped clause, and fails when a clause of
-  the real encoder is mutated. Rung: `tested`. New dev-dependencies `bit-blaster` and `cdcl-sat` (in-repository).
+  check is shown to refuse a missing, a duplicate, a cross-gate and a flipped clause (a manual one-clause mutation of
+  the real encoder also failed it; no committed test does that). Rung: `tested`. New dev-dependencies `bit-blaster` and `cdcl-sat` (in-repository).
   No receipt, manifest or digest changed.
 
 ## Unreleased (assurance epic #22223, slice A1: #22224)

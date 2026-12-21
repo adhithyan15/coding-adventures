@@ -199,10 +199,6 @@ fn analyse(id: &str, aig: &Aig, roots: &[Edge], cnf: &Cnf, t: &Tseitin, seen: &m
                         "{id}: a clause of node {owner} reads node {m}"
                     );
                 }
-                assert!(
-                    ns.contains(&owner),
-                    "{id}: gate clause without the gate's variable"
-                );
                 *per_owner.entry(owner).or_default() += 1;
             }
             // A clause whose last node is not an AND is a unit (a root or the constant pin).
@@ -295,7 +291,21 @@ fn every_committed_obligation_is_the_conjunction_of_its_gate_clause_sets() {
         seen.obligations, with_roots[1], with_roots[2], with_roots[3], seen.nodes, seen.ands,
         seen.clauses, seen.vectors
     );
-    assert!(seen.obligations >= 25, "the job list shrank: {seen:?}");
+    // Counts derived from what is committed, not floors.
+    assert_eq!(seen.obligations, 28, "the job list changed: {seen:?}");
+    assert_eq!(
+        tied,
+        digests.len(),
+        "every committed cnf digest is tied to one obligation"
+    );
+    assert_eq!(
+        seen.obligations, tied,
+        "an obligation without a committed digest"
+    );
+    assert!(
+        with_roots[2] + with_roots[3] > 0,
+        "no obligation with constraint roots: the Env/Inv path is untested ({with_roots:?})"
+    );
 }
 
 /// Does `analyse` accept this CNF for this obligation? (It panics on a refusal.)
