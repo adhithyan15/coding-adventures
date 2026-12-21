@@ -18,15 +18,16 @@ from pathlib import Path
 import numpy as np
 
 import core
-from runtime import write_files
+from runtime import read, write_files
 from pointer import contract as c
-from pointer.experiment import evaluate, load_student, save_student
+from pointer.experiment import evaluate, load_student, load_student_bytes, save_student
 from pointer.network import Config, encode, initialize, loss
+from pointer.warmstart import carry_forward
 from .app import check_loaded_code, load_dataset
 
 
 def train(dataset: Path, output: Path, *, allow_assistant_synthetic=False, steps=4000,
-          batch_size=24, seed=4919, width=96, checkpoint_every=1000):
+          batch_size=24, seed=4919, width=96, checkpoint_every=1000, initial_student: Path | None = None):
     if not allow_assistant_synthetic:
         raise core.Invalid("assistant-authored unreviewed supervision requires --allow-assistant-synthetic")
     if (type(steps) is not int or not 1 <= steps <= 100000
@@ -37,6 +38,12 @@ def train(dataset: Path, output: Path, *, allow_assistant_synthetic=False, steps
     code = check_loaded_code()
     records, identity = load_dataset(dataset)
     vocabulary = c.schema(records["train"])
+    parent_manifest = read(initial_student / "manifest.json") if initial_student is not None else None
+    previous = (load_student_bytes(parent_manifest, read(initial_student / "weights.npz"))
+                if parent_manifest is not None else None)
+    if previous is not None:
+        vocabulary = {k: sorted(set(vocabulary[k]) | set(previous[2][k])) for k in c.ATTRIBUTES}
+        c.check_schema(vocabulary)
     # Schema is built from train only. Reject unsupported held-out labels rather
     # than adding their vocabulary to the model after reading the test set.
     for split in ("dev", "test"):
@@ -46,12 +53,20 @@ def train(dataset: Path, output: Path, *, allow_assistant_synthetic=False, steps
     config = Config(width=width, heads=4, layers=2, feedforward=width * 3, context=context)
     config.validate()
     parameters = initialize(config, vocabulary, seed)
+    baseline_dev, _ = evaluate(parameters, config, vocabulary, records["dev"])
+    initialization = {"kind": "random", "seed": seed}
+    if previous is not None:
+        parameters = carry_forward(parameters, config, vocabulary, previous[0], previous[1], previous[2])
+        initialization = {"kind": "local_student_update", "parent_weights_sha256": previous[3]["weights_sha256"],
+                          "parent_manifest_sha256": core.digest(parent_manifest),
+                          "parent_steps": previous[3]["training"].get("steps"),
+                          "optimizer": "new AdamW state, not exact interrupted-run resume"}
     # Training arrays are bounded by the corpus limits and allocated before JAX.
     encoded = [encode(r, vocabulary, config) for r in records["train"]]
     xs = np.stack([x for x, _ in encoded])
     ys = {k: np.stack([y[k] for _, y in encoded]) for k in ("bio", *c.ATTRIBUTES)}
     del encoded
-    baseline_dev, _ = evaluate(parameters, config, vocabulary, records["dev"])
+    starting_dev, _ = evaluate(parameters, config, vocabulary, records["dev"])
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     write_files(output, {"baseline-dev.json": core.canonical(baseline_dev), "dataset.json": core.canonical(identity)})
     import jax
@@ -98,6 +113,7 @@ def train(dataset: Path, output: Path, *, allow_assistant_synthetic=False, steps
                         "dataset": identity, "code": code, "batch_size": batch_size,
                         "batches_sha256": batch_hash.hexdigest(), "dev": dev_results,
                         "selected_threshold": chosen["threshold"], "clinical_validation": False,
+                        "initialization": initialization,
                         "optimizer_state": "not saved; checkpoint is inference weights, not exact optimizer resume"}
             manifest = save_student(checkpoint, numeric, config, vocabulary, metadata)
             entry = {"step": step, "path": checkpoint.name, "weights_sha256": manifest["weights_sha256"],
@@ -119,6 +135,7 @@ def train(dataset: Path, output: Path, *, allow_assistant_synthetic=False, steps
               "seed": seed, "steps": steps, "batch_size": batch_size, "losses": losses,
               "checkpoints": checkpoints, "selected_checkpoint": best[2], "test": test,
               "untrained_baseline_test": baseline, "baseline_dev": baseline_dev,
+              "initialization": initialization, "starting_dev": starting_dev,
               "selected_threshold": threshold, "batches_sha256": batch_hash.hexdigest(),
               "training_records": len(records["train"]), "batch_records_seen": steps * batch_size,
               "devices": [str(d) for d in jax.devices()],
@@ -149,4 +166,5 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=4919)
     parser.add_argument("--width", type=int, default=96)
     parser.add_argument("--checkpoint-every", type=int, default=1000)
+    parser.add_argument("--initial-student", type=Path)
     train(**vars(parser.parse_args()))

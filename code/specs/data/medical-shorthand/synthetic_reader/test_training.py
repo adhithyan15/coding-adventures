@@ -23,7 +23,7 @@ class TrainingTests(unittest.TestCase):
     def test_actual_gradient_update_and_numeric_roundtrip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            generate(root / "data", count=128, eval_count=16)
+            generate(root / "data", count=256, eval_count=16, seed=813)
             report = train(root / "data", root / "run", allow_assistant_synthetic=True,
                            steps=1, batch_size=2, width=16, checkpoint_every=1)
             parameters, config, vocabulary, manifest = load_student(root / "run/student")
@@ -36,6 +36,11 @@ class TrainingTests(unittest.TestCase):
             predictions = json.loads((root / "run/test-predictions.json").read_bytes())
             self.assertEqual(len(predictions), 16)
             self.assertTrue(all(p["score"]["byte_valid"] for p in predictions))
+            updated = train(root / "data", root / "update", allow_assistant_synthetic=True,
+                            steps=1, batch_size=2, width=16, checkpoint_every=1,
+                            initial_student=root / "run/student")
+            self.assertEqual(updated["initialization"]["parent_weights_sha256"], manifest["weights_sha256"])
+            self.assertEqual(updated["initialization"]["kind"], "local_student_update")
 
 
 if __name__ == "__main__":

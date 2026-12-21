@@ -42,6 +42,14 @@ selection and bounded numeric checkpoint loader. It initializes randomly, saves
 immutable periodic inference checkpoints, chooses checkpoint/abstention on dev,
 and retains every final test prediction and an untrained baseline. Optimizer
 state is not saved; a checkpoint is not an exact interrupted-run resume.
+`--initial-student /private/previous-checkpoint` continues from a validated local
+model, recording parent hashes and remapping label columns with a fresh
+optimizer. The train-only refinement emphasizes short clauses with default
+patient/current scope and retains reported weekly MTX wording inside evidence;
+it does not add a separate learned frequency field. Dev/test wording is unchanged
+by this refinement. The recorded first run was stopped after its 2,000-step
+checkpoint because plain diagnostic notes remained poor despite 85.5% dev F1;
+those diagnostics are development inputs, not independent test performance.
 Seeds/versions/hashes support reproduction, not cross-platform bitwise identity
 of floating-point retraining. Inference uses NumPy and no JAX.
 

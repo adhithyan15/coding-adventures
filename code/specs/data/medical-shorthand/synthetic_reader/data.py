@@ -106,6 +106,18 @@ def clause(catalog: dict, split: str, rng: random.Random) -> tuple[str, dict, di
     if time == "current" and kind != "query" and rng.randrange(4) == 0:
         time_word = ""  # Declared shorthand convention: unmarked assertion is current.
     family = rng.choice([f for f in catalog["families"] if f["split"] == split])
+    # Train-only refinement after the recorded plain-note development failures.
+    # Retain the original RNG path for dev/test so their frozen bytes do not
+    # change. These are declared subject/time defaults, not clinical deductions.
+    if split == "train" and rng.randrange(5) < 3:
+        family = next(f for f in catalog["families"] if f["id"] == "subject_time")
+        if subject == "patient":
+            subject_word = ""
+        if time == "current" and kind != "query":
+            time_word = ""
+        if (concept["value"] == "methotrexate" and kind == "fact" and polarity == "affirmed"
+                and time == "current" and rng.randrange(2) == 0):
+            phrase += rng.choice((" qwk", " weekly", " once weekly"))
     text = " ".join(family["template"].format(subject=subject_word, time=time_word, phrase=phrase).split())
     origin = {"id": core.digest(core.canonical({"family": family["id"], "text": text, "meaning": item})),
               "family": family["id"], "text": text, "meaning": item}

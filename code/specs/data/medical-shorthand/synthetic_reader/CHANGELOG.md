@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Refine training-only plain shorthand after recorded development failures;
+  retain byte-identical dev/test files, earlier checkpoints and all diagnostics.
+  Add validated local checkpoint continuation with parent hashes and a fresh
+  optimizer, separate from exact interrupted-run resume.
+
 - Add explicitly authorized assistant-authored structured-state-first medical
   supervision with exact byte spans and disjoint realization families.
 - Materialize bounded distinct JSONL corpora and validate provenance, hashes,

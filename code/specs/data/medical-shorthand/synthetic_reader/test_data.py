@@ -90,6 +90,14 @@ class DataTests(unittest.TestCase):
                 found += 1
         self.assertGreater(found, 50)
 
+    def test_train_refinement_preserves_original_holdout_bytes(self):
+        source = catalog()
+        expected = {"dev": "5ea3bfcc213d9682c69ba0410d6dfa9cec280c0b627b150650bf23d732f734fe",
+                    "test": "0fbec948be3fc53c81872f01c1106c2f15d8cc6600a7a06f83ccce758809b187"}
+        for split, digest in expected.items():
+            raw = b"".join(core.canonical(data.record(source, split, i, 4919)) for i in range(16))
+            self.assertEqual(core.digest(raw), digest)
+
 
 class AppTests(unittest.TestCase):
     def test_loaded_source_update_is_refused_in_isolated_copy(self):
