@@ -44,6 +44,7 @@ from lexer.grammar_lexer import (
     LEX_ERROR_TYPE_NAME,
     ForeignSnapshotError,
     GrammarLexer,
+    HookAfterIncrementalError,
     IncrementalAfterTokenizeError,
     IncrementalLexingError,
     IncrementalLexingUnsupportedError,
@@ -67,6 +68,7 @@ from lexer.tokenizer import (
 __all__ = [
     "ForeignSnapshotError",
     "GrammarLexer",
+    "HookAfterIncrementalError",
     "IncrementalAfterTokenizeError",
     "IncrementalLexingError",
     "IncrementalLexingUnsupportedError",

@@ -47,6 +47,7 @@ from lexer.grammar_lexer import (
     LEX_ERROR_TYPE_NAME,
     ForeignSnapshotError,
     GrammarLexer,
+    HookAfterIncrementalError,
     IncrementalAfterTokenizeError,
     IncrementalLexingError,
     IncrementalLexingUnsupportedError,
@@ -251,6 +252,7 @@ class TestEquivalence:
             "LexerSnapshot", "IncrementalLexingError", "ForeignSnapshotError",
             "UnknownLexerModeError", "IncrementalLexingUnsupportedError",
             "IncrementalAfterTokenizeError", "TokenizeAfterIncrementalError",
+            "HookAfterIncrementalError",
         ):
             assert name in lexer.__all__ and hasattr(lexer, name), name
 
@@ -374,6 +376,39 @@ class TestSnapshotRestore:
         assert state(two) == before
         assert issubclass(ForeignSnapshotError, ValueError)
         assert issubclass(ForeignSnapshotError, IncrementalLexingError)
+
+    def test_a_foreign_snapshot_as_the_first_call_starts_nothing(self) -> None:
+        # The owner check runs before the API starts: a refused restore()
+        # neither runs the pre-tokenize hooks nor commits the lexer to the
+        # incremental API, so tokenize() still works afterwards.
+        grammar = g(PLAIN)
+        one = GrammarLexer("aaa", grammar)
+        foreign = one.snapshot()
+        calls: list[str] = []
+        two = GrammarLexer("x", grammar)
+        two.add_pre_tokenize(lambda src: calls.append(src) or src)
+        with raises(ForeignSnapshotError):
+            two.restore(foreign)
+        assert calls == []
+        assert [t.value for t in two.tokenize()][:1] == ["x"]
+        assert calls == ["x"]
+
+    def test_a_pre_tokenize_hook_added_after_the_start_is_refused(self) -> None:
+        # The hooks run once, when the API starts. A later hook could never
+        # run, so the source would be lexed without a transform the caller
+        # asked for: refuse it instead of ignoring it.
+        grammar = g(PLAIN)
+        lx = GrammarLexer("aaa bbb", grammar)
+        lx.snapshot()
+        with raises(HookAfterIncrementalError, match="already lexing"):
+            lx.add_pre_tokenize(lambda src: src.upper())
+        assert lx.next_token().value == "aaa"
+        assert issubclass(HookAfterIncrementalError, IncrementalLexingError)
+        assert issubclass(HookAfterIncrementalError, RuntimeError)
+        # Before the start, adding hooks is fine and they run.
+        early = GrammarLexer("aaa", grammar)
+        early.add_pre_tokenize(lambda src: src + " bbb")
+        assert [early.next_token().value for _ in range(2)] == ["aaa", "bbb"]
 
 
 # ---------------------------------------------------------------------------

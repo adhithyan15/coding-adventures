@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     records the lexer that issued it. `restore()` refuses anything else with
     `ForeignSnapshotError`, checked by exact type so a spoofed `__class__`
     does not pass.
+    The owner check runs before the API starts, so a refused snapshot runs no
+    pre-tokenize hook and leaves `tokenize()` usable.
+  - `add_pre_tokenize()` after the API has started raises
+    `HookAfterIncrementalError`: the hooks have already run, so a late one
+    would be silently skipped (a redaction hook, say), and the lexer refuses
+    it instead.
   - Deferred errors: text that matches nothing becomes one token of type
     `LEX_ERROR` (`LEX_ERROR_TYPE_NAME`, a string type): one code point, or a
     whole reserved word. It moves no bracket depth and fires no transition.

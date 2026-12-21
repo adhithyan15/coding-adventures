@@ -178,6 +178,18 @@ class TokenizeAfterIncrementalError(IncrementalLexingError, RuntimeError):
     """``tokenize()`` was called after the one-token-at-a-time API started."""
 
 
+class HookAfterIncrementalError(IncrementalLexingError, RuntimeError):
+    """A pre-tokenize hook was added after the one-token-at-a-time API
+    started.
+
+    The pre-tokenize hooks run once, on the first ``next_token()``,
+    ``snapshot()`` or ``restore()``. A hook added later could never run, so
+    the source would be lexed without a transform the caller asked for
+    (a redaction, say). Refusing it fails closed, as the per-call checks do
+    for late callbacks and post-tokenize hooks.
+    """
+
+
 class ForeignSnapshotError(IncrementalLexingError, ValueError):
     """``restore()`` was given something this lexer did not issue.
 
@@ -825,7 +837,18 @@ class GrammarLexer:
 
         Args:
             hook: A function str → str.
+
+        Raises:
+            HookAfterIncrementalError: The one-token-at-a-time API has
+                already started, so its hooks have already run and this one
+                never could.
         """
+        if self._incremental:
+            raise HookAfterIncrementalError(
+                "add_pre_tokenize(): this lexer is already lexing one token at "
+                "a time, and its pre-tokenize hooks have run; register hooks "
+                "before the first next_token/snapshot/restore"
+            )
         self._pre_tokenize_hooks.append(hook)
 
     def add_post_tokenize(self, hook: Callable[[list[Token]], list[Token]]) -> None:
@@ -961,13 +984,19 @@ class GrammarLexer:
             IncrementalLexingUnsupportedError: As for ``snapshot()``.
             IncrementalAfterTokenizeError: As for ``snapshot()``.
         """
-        self._start_incremental()
-        # ``type(...) is`` rather than isinstance(): isinstance() consults a
-        # spoofable ``__class__`` attribute.
+        # Order matters. The configuration refusals come first; they only
+        # read. Then the owner check, before the API starts, so a foreign
+        # snapshot changes nothing: it neither runs the pre-tokenize hooks
+        # nor commits the lexer to the incremental API. (A snapshot this
+        # lexer issued means the API has already started, so
+        # _start_incremental() is then a no-op.) ``type(...) is`` rather
+        # than isinstance(): isinstance() consults a spoofable ``__class__``.
+        self._refuse_incremental()
         if type(snapshot) is not LexerSnapshot or snapshot._owner is not self:
             raise ForeignSnapshotError(
                 "restore(): the snapshot was not issued by this lexer"
             )
+        self._start_incremental()
         self._reinstate(snapshot)
 
     def next_token(self, mode: str | None = None) -> Token:
