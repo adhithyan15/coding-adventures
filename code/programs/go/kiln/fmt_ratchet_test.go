@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/adhithyan15/coding-adventures/code/packages/go/diagnostics"
 	"github.com/adhithyan15/coding-adventures/code/packages/go/diagnostics/guard"
 )
 
@@ -95,8 +96,8 @@ const (
 // without touching the logic. Each is a printf format for t.Errorf or
 // t.Fatalf; the verbs it takes are listed beside it.
 const (
-	// the walk's error
-	msgFmtWalkFailed = "walking the module for fmt uses: %v"
+	// the walk's error, then its problem and fields (which name the path)
+	msgFmtWalkFailed = "walking the module for fmt uses: %v (%s)"
 	// files seen, floor
 	msgFmtWalkTooFew = "the walk saw only %d non-test .go files (floor %d); it is not looking at Kiln"
 	// the landmark file
@@ -127,7 +128,10 @@ const (
 func TestFmtRatchet(t *testing.T) {
 	c, err := guard.CountImportRefs(os.DirFS("."), fmtImportPath, fmtPkgName)
 	if err != nil {
-		t.Fatalf(msgFmtWalkFailed, err)
+		// Error() is the catalog sentence only; the path that failed is a
+		// field, so render the event to say where.
+		ev, _ := diagnostics.EventOf[guard.Problem](err)
+		t.Fatalf(msgFmtWalkFailed, err, diagnostics.RenderEvent(ev))
 	}
 
 	// A broken walk must not pass by seeing nothing.
