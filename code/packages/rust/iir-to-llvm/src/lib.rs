@@ -1341,9 +1341,13 @@ define internal void @__iir_windows_stdout_binary() {\n\
     for func in &module.functions {
         out.push('\n');
         let internal = module.entry_point.as_deref().is_some_and(|entry| entry != func.name);
+        // The C start-up code calls the entry `main` and reads its result as
+        // a C `int` exit status (see `c_main_return_extension`).
+        let c_entry = module.entry_point.as_deref() == Some(func.name.as_str()) && func.name == "main";
         lower_function(
             func,
             internal,
+            c_entry,
             &callee_sigs,
             &globals,
             &global_types,
@@ -1746,6 +1750,34 @@ impl FnState<'_> {
     }
 }
 
+/// The return attribute (`"zeroext "`, `"signext "` or `""`) for a program's
+/// C entry `main` whose return type is narrower than a C `int`.
+///
+/// The C start-up code calls `main` and uses all 32 bits of its result as the
+/// process exit status. The x86-64 calling conventions do **not** require a
+/// callee to extend an `i1`/`i8`/`i16` result to 32 bits, so a bare
+/// `define i1 @main() { ret i1 true }` compiles to `movb $1, %al` and leaves
+/// whatever was in the upper bits of `eax`:
+///
+/// | host    | exit status seen      | why                                        |
+/// |---------|-----------------------|--------------------------------------------|
+/// | Linux   | 1 (by luck)           | `waitpid` keeps only the low 8 bits        |
+/// | Windows | e.g. -194659583       | `GetExitCodeProcess` reports all 32 bits   |
+///
+/// The `zeroext` / `signext` attribute makes the callee extend the value
+/// itself (`movzbl %al, %eax` / `movsbl %al, %eax`), so the exit status is the
+/// returned value on every host. `bool` and the unsigned widths zero-extend;
+/// the signed widths sign-extend, as a C `int main` would. Wider returns need
+/// nothing.
+fn c_main_return_extension(iir_return_type: &str, llvm_ret_ty: &str) -> &'static str {
+    match llvm_ret_ty {
+        "i1" => "zeroext ",
+        "i8" | "i16" if iir_return_type.starts_with('i') => "signext ",
+        "i8" | "i16" => "zeroext ",
+        _ => "",
+    }
+}
+
 /// Emit one LLVM `define` block for one IIR function.
 // One argument per module-wide table the body needs (LANG83 PR5a added the
 // string ceiling); bundling them into a struct would only rename the list.
@@ -1753,6 +1785,7 @@ impl FnState<'_> {
 fn lower_function(
     func: &IIRFunction,
     internal: bool,
+    c_entry: bool,
     callee_sigs: &HashMap<String, FnSig>,
     globals: &HashMap<String, String>,
     global_types: &HashMap<String, &'static str>,
@@ -1763,7 +1796,8 @@ fn lower_function(
     // ── Header line: `define <ret> @<name>(<params>) {`
     let ret_ty = llvm_type_for(&func.return_type, &func.name)?;
     let linkage = if internal { "internal " } else { "" };
-    out.push_str(&format!("define {linkage}{ret_ty} @{}(", llvm_fn_ident(&func.name)));
+    let ret_ext = if c_entry { c_main_return_extension(&func.return_type, ret_ty) } else { "" };
+    out.push_str(&format!("define {linkage}{ret_ext}{ret_ty} @{}(", llvm_fn_ident(&func.name)));
     for (i, (pname, pty)) in func.params.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");

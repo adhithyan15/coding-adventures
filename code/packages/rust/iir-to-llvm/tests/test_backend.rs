@@ -4395,3 +4395,82 @@ fn word_width_mov_of_a_bool_call_result_widens_the_i1() {
     assert!(ll.contains("zext i1 %b to i64"), "{ll}");
     assert!(ll.contains("ret i64 %__bwide"), "{ll}");
 }
+
+// ===========================================================================
+// The C entry `main` extends a narrow result to a C `int` exit status
+// ===========================================================================
+//
+// The C start-up code reads all 32 bits of `main`'s result as the exit status.
+// x86-64 does not make a callee extend an `i1`/`i8`/`i16` result, so without an
+// attribute `ret i1 true` is `movb $1, %al` and Windows reported an exit status
+// of -194659583 for `fn main() -> bool { return true; }` (Linux keeps only the
+// low 8 bits, so it passed there by luck).
+
+/// `main` returning `ret_type`, with the constant `value` as its result.
+fn narrow_main(name: &str, ret_type: &str, value: Operand) -> IIRFunction {
+    IIRFunction::new(
+        name,
+        vec![],
+        ret_type,
+        vec![
+            IIRInstr::new("const", Some("v".into()), vec![value], ret_type),
+            IIRInstr::new("ret", None, vec![Operand::Var("v".into())], ret_type),
+        ],
+    )
+}
+
+#[test]
+fn c_entry_main_zero_extends_a_bool_or_unsigned_result() {
+    for (ty, value, want) in [
+        ("bool", Operand::Bool(true), "define zeroext i1 @main()"),
+        ("u8", Operand::Int(200), "define zeroext i8 @main()"),
+        ("u4", Operand::Int(9), "define zeroext i8 @main()"),
+        ("u16", Operand::Int(60000), "define zeroext i16 @main()"),
+    ] {
+        let ll = lower(&module_with(narrow_main("main", ty, value)));
+        assert!(ll.contains(want), "{ty}: expected `{want}` in:\n{ll}");
+    }
+}
+
+#[test]
+fn c_entry_main_sign_extends_a_signed_narrow_result() {
+    for (ty, want) in [("i8", "define signext i8 @main()"), ("i16", "define signext i16 @main()")] {
+        let ll = lower(&module_with(narrow_main("main", ty, Operand::Int(-3))));
+        assert!(ll.contains(want), "{ty}: expected `{want}` in:\n{ll}");
+    }
+}
+
+#[test]
+fn c_entry_main_of_c_int_width_or_wider_carries_no_attribute() {
+    for (ty, want) in [("i32", "define i32 @main()"), ("u32", "define i32 @main()"), ("i64", "define i64 @main()")] {
+        let ll = lower(&module_with(narrow_main("main", ty, Operand::Int(7))));
+        assert!(ll.contains(want), "{ty}: expected `{want}` in:\n{ll}");
+    }
+}
+
+/// Only the C entry is extended: an entry under another name is not what the
+/// C start-up code calls, a non-entry `main` is internal, and a library (no
+/// entry point) keeps its declared ABI.
+#[test]
+fn only_the_c_entry_main_is_extended() {
+    let ll = lower(&module_with(narrow_main("answer", "bool", Operand::Bool(true))));
+    assert!(ll.contains("define i1 @answer()"), "a non-`main` entry is unchanged:\n{ll}");
+
+    let module = IIRModule {
+        name: "test".into(),
+        functions: vec![narrow_main("main", "bool", Operand::Bool(true)), narrow_main("f", "i64", Operand::Int(1))],
+        entry_point: Some("f".into()),
+        language: "test".into(),
+        exports: vec![],
+        imports: vec![],
+        release: None,
+        str_max_bytes: None,
+    };
+    let ll = lower(&module);
+    assert!(ll.contains("define internal i1 @main()"), "a non-entry `main` is unchanged:\n{ll}");
+
+    let mut library = module_with(narrow_main("main", "u8", Operand::Int(1)));
+    library.entry_point = None;
+    let ll = lower(&library);
+    assert!(ll.contains("define i8 @main()"), "a library keeps its declared ABI:\n{ll}");
+}

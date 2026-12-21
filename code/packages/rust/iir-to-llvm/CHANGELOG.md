@@ -1,5 +1,24 @@
 # Changelog — iir-to-llvm
 
+## Unreleased - 2026-12-21 (#21479: a narrow `main` result is a whole C `int` exit status)
+
+- The program's C entry `main` with a result narrower than a C `int` (`bool`, `u4`,
+  `u8`, `u16`, `i8`, `i16`) is now declared `zeroext` (`bool` and the unsigned
+  widths) or `signext` (the signed widths). The C start-up code reads all 32 bits
+  of `main`'s result as the exit status, and x86-64 does not make a callee extend
+  a narrow result, so `define i1 @main() { ret i1 true }` was `movb $1, %al` with
+  whatever was left in the upper bits of `eax`. Linux keeps only the low 8 bits of
+  an exit status, so it passed there; Windows reported all 32 bits
+  (`fn main() -> bool { return true; }` exited with -194659583). With the
+  attribute the callee extends (`movzbl %al, %eax` / `movsbl %al, %eax`).
+- Only the C entry changes: an entry under another name, a `main` that is not the
+  entry (it is `internal`), and a library (no entry point) keep their declared ABI.
+  New helper `c_main_return_extension`; `lower_function` takes a `c_entry` flag.
+- Tests (`tests/test_backend.rs`): `c_entry_main_zero_extends_a_bool_or_unsigned_result`,
+  `c_entry_main_sign_extends_a_signed_narrow_result`,
+  `c_entry_main_of_c_int_width_or_wider_carries_no_attribute`,
+  `only_the_c_entry_main_is_extended`.
+
 ## Unreleased - 2026-12-17 (#21478: `bool` values at function and global boundaries)
 
 - A `bool` return, a `bool` parameter and a `bool` module global are LLVM `i1`, but a
