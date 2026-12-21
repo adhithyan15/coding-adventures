@@ -1471,6 +1471,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "brick-models"
+version = "0.1.0"
+dependencies = [
+ "hw-proof",
+]
+
+[[package]]
 name = "brotli"
 version = "0.1.0"
 dependencies = [

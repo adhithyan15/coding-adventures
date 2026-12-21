@@ -1,0 +1,3 @@
+brick-versions 1
+brick-version ripple-adder v1 params width=2 module-sha hnlf-sha256:50f788ef189ac55ecd47a97977f472e6951e2a741421ab965abcbe55aaaf874b
+brick-version ripple-adder v1 params width=4 module-sha hnlf-sha256:9182e8d537e9afc9768e7ace6e3e5d8206e53ccda0fec7eabdd82cdc9ebb340c
