@@ -985,3 +985,33 @@ closure of 45 inputs, all 14 fixed identities, the complete 13-name source and
 selectors, counters, diagnostics, bounds, configuration checks and verifier
 semantics. Derive and validate the final input identities from the frozen
 combined Git tree before qualification.
+
+### Reviewed diagnostic compatibility profile extension
+
+The next diagnostic compatibility change is additive to the current combined
+profile. Its tracked integration fixture is the 46th explicit profile input.
+The existing 45 inputs, all 14 fixed identity slots, 13-name source-test
+inventory, 13-name API-test inventory, two receipt helper tests, all semantic
+counters, full Unicode domain, configuration checks, resource bounds, workflow
+selection and completion verifier remain in force. The one curated diagnostic
+test is registered separately as one compatibility test; it is not counted as
+a source-language or API-domain test.
+
+Keep the profile at three fixed commands. Command 2 adds the dedicated
+`safex_diagnostic_compatibility` integration target to its existing set of
+unfiltered integration targets. The target contains exactly one test function,
+`curated_diagnostics_follow_the_public_safex13_discriminators`. Register its
+Cargo heading and exact expected test event under command 2. The strict parser
+must account for the target's test events and result summary independently,
+require exactly that one passing event, and continue rejecting filtered tests
+for command 2. Do not apply a global test-name filter to command 2 because that
+would suppress tests in its other integration targets. Command 3 continues to
+select the ignored full-Unicode qualification test separately.
+
+The `regex-engine/src/ast.rs` source identity and the new integration-test
+identity are derived from the trusted final Git tree and refreshed before
+qualification. Refresh identities for any SAFEX16/helper/helper-test inputs
+changed to register this target. Preserve the receipt additions and all
+unaffected fixed identity records. The full 46-input identity reconciliation
+must succeed before running the profile; earlier 45-input receipts do not
+qualify the changed source and test.
