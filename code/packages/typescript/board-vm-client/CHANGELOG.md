@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add an allocation-observed regression for oversized PROGRAM_CHUNK pre-copy rejection.
 - Add a deterministic loopback TCP peer-reset regression for pending-read failure.
 - Add deterministic TCP regressions for pending-read exclusion, invalid Uint16 writes, idempotent close, and clean EOF.
 - Add standalone typed PROGRAM_BEGIN, PROGRAM_CHUNK, and PROGRAM_END payload

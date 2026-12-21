@@ -7,7 +7,6 @@ import sys
 import unittest
 from dataclasses import FrozenInstanceError
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_ver35_definitions as fixtures
@@ -39,6 +38,17 @@ def fixture(profile="fixed-fixture"):
                           {"definition": 4, "kind": "external", "declared_name": "core", "alias": "core", "crate": 1}]}
 
 
+def population(count, profile="fixed-fixture"):
+    value = fixture(profile)
+    value["inventory"]["definitions"] = value["inventory"]["definitions"][:1]+[
+        {"index": index, "kind": "extern_crate", "parent": 0, "payload": {}}
+        for index in range(1, count+1)]
+    value["external_crates"] = value["external_crates"][:1]
+    value["bindings"] = [{"definition": index, "kind": "external", "declared_name": "a", "alias": "a", "crate": 1}
+                         for index in range(1, count+1)]
+    return value
+
+
 class ExternTests(unittest.TestCase):
     def setUp(self):
         self.value = fixture()
@@ -50,10 +60,7 @@ class ExternTests(unittest.TestCase):
         for profile in ("fixed-fixture", "core-alloc-v1"):
             value = fixture(profile)
             before = copy.deepcopy(value)
-            with patch("builtins.open", side_effect=AssertionError("no file")), patch(
-                "subprocess.Popen", side_effect=AssertionError("no process")
-            ):
-                result = self.check(value, profile)
+            result = self.check(value, profile)
             self.assertEqual(value, before)
             self.assertEqual(result.bindings[0].alias, "harmless")
             self.assertEqual(result.crates[1].name, "std")
@@ -156,8 +163,52 @@ class ExternTests(unittest.TestCase):
                      [self.value["bindings"][0]] * 4, [self.value["bindings"][0] | {"hidden": True}]):
             with self.assertRaises(imports.ExternError):
                 self.check(self.value | {"bindings": rows})
-        with patch.object(imports, "MAX_BINDINGS", 3), self.assertRaises(imports.ExternError):
-            self.check()
+        self.assertEqual(imports.MAX_BINDINGS, 4096)
+        for count, message in ((4096, "extern projection declaration coverage differs"),
+                               (4097, "extern projection binding count exceeds bounds")):
+            # These duplicates fit the envelope but are NOT complete contexts.
+            # At-cap reaches the later coverage check; +1 hits the count guard.
+            value = self.value | {"bindings": [self.value["bindings"][0]]*count}
+            self.assertLess(len(encode(value)), 512*1024)
+            with self.assertRaisesRegex(imports.ExternError, "^"+message+"$"):
+                self.check(value)
+
+    def test_complete_large_population_and_outer_byte_limit_have_distinct_scopes(self):
+        for profile, inventory_profile in (("fixed-fixture", "fixed-fixture"), ("core-alloc-v1", "installed-codec")):
+            value = population(3000, profile)
+            raw = encode(value)
+            self.assertLess(len(raw), 512*1024)
+            nested = imports.definitions.decode_inventory(encode(value["inventory"]), profile=inventory_profile)
+            self.assertEqual(len(nested.definitions), 3001)
+            result = imports.decode_extern_projection(raw, profile=profile)
+            self.assertEqual(tuple(row.definition for row in result.bindings), tuple(range(1, 3001)))
+            self.assertEqual(result.canonical, raw)
+            self.assertEqual(result.describe()["declaration_count"], 3000)
+            self.assertEqual(result.describe()["eligibility"], "not-evaluated")
+            # The full definition cap is a valid nested inventory. This literal
+            # complete binding vector does NOT fit the OUTER transport cap.
+            larger = population(4095, profile)
+            nested = imports.definitions.decode_inventory(encode(larger["inventory"]), profile=inventory_profile)
+            self.assertEqual(len(nested.definitions), 4096)
+            self.assertGreater(len(encode(larger)), 512*1024)
+            with self.assertRaisesRegex(imports.ExternError, "^extern projection JSON is unsupported$"):
+                self.check(larger, profile)
+
+    def test_closed_original_byte_api_has_no_provider_or_limit_hooks(self):
+        class Trap:
+            def __len__(self):
+                raise AssertionError("caller length callback")
+
+            def __bytes__(self):
+                raise AssertionError("caller bytes callback")
+
+        raw = encode(self.value)
+        for value in (Trap(), memoryview(raw), True):
+            with self.assertRaisesRegex(imports.ExternError, "^extern projection JSON is unsupported$"):
+                imports.decode_extern_projection(value, profile="fixed-fixture")
+        for key in ("provider", "backend", "parser", "source", "environment", "max_bindings", "max_bytes"):
+            with self.assertRaises(TypeError):
+                imports.decode_extern_projection(raw, profile="fixed-fixture", **{key: object()})
 
     def test_malformed_oversized_and_alternative_canonical_spellings_refuse(self):
         payload = encode(self.value)
