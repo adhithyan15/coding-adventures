@@ -1,0 +1,1 @@
+- Flattened no-action scheduler flags in supervisor drain run summaries.

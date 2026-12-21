@@ -1,0 +1,1 @@
+- Add a shell-free external command adapter for Tier 2 biometric approval.
