@@ -18,10 +18,18 @@ const (
 	currentDir = "."
 )
 
+// Import names and the directive the reference ratchet recognises.
+const (
+	dotImport         = "."
+	blankImport       = "_"
+	linknameDirective = "//go:linkname"
+)
+
 // Field keys on this package's errors.
 const (
 	keyDir  = "dir"
 	keyFile = "file"
+	keyPath = "path"
 )
 
 // Problem codes, used by Problem.String and in log records.
@@ -30,4 +38,7 @@ var problemCodes = [problemEnd]string{
 	ProblemUnlistable: "unlistable",
 	ProblemUnreadable: "unreadable",
 	ProblemUnparsable: "unparsable",
+	ProblemSymlink:    "symlink",
+	ProblemDotImport:  "dot-import",
+	ProblemLinkname:   "linkname",
 }

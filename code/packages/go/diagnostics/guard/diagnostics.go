@@ -17,6 +17,9 @@ const (
 	ProblemUnlistable         // a directory could not be listed (Fields: dir)
 	ProblemUnreadable         // a file could not be read (Fields: file)
 	ProblemUnparsable         // a file is not valid Go (Fields: file)
+	ProblemSymlink            // the ratchet's walk met a symlink (Fields: path)
+	ProblemDotImport          // a dot import of the counted package (Fields: file)
+	ProblemLinkname           // a //go:linkname directive (Fields: file)
 	problemEnd                // one past the last; keep last
 )
 
