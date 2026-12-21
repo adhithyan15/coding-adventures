@@ -66,11 +66,20 @@ type Limits struct {
 	MaxRecords int
 }
 
-// Model is a caller-serialized state fold for one Store lifetime. Its
-// namespace token must be fresh whenever evidence or cleanup retries from an
-// earlier Store lifetime may reappear. The model checks equality, not
-// freshness. It retains no event transcript; callers bound replay work.
-type Model struct {
+// Model is a caller-serialized handle to one state fold for one Store
+// lifetime. Copying a Model copies the handle, not the state: all value copies
+// share their namespace, limits, high-water mark, and records. Callers must
+// serialize transitions across every copy. Its namespace token must be fresh
+// whenever evidence or cleanup retries from an earlier Store lifetime may
+// reappear. The model checks equality, not freshness. It retains no event
+// transcript; callers bound replay work.
+type Model struct{ state *modelState }
+
+// modelState keeps the issuance cursor beside the map it protects. Storing a
+// map on Model while keeping highWater as a Model scalar would let a value
+// copy share records but retain a stale cursor, reopening an ID and replacing
+// a tombstone.
+type modelState struct {
 	namespaceToken uint64
 	limits         Limits
 	highWater      uint64
@@ -88,9 +97,11 @@ func New(namespaceToken uint64, limits Limits) (*Model, error) {
 		return nil, ErrInvalidLimits
 	}
 	return &Model{
-		namespaceToken: namespaceToken,
-		limits:         limits,
-		records:        make(map[uint64]Record),
+		state: &modelState{
+			namespaceToken: namespaceToken,
+			limits:         limits,
+			records:        make(map[uint64]Record),
+		},
 	}, nil
 }
 
@@ -99,19 +110,20 @@ func New(namespaceToken uint64, limits Limits) (*Model, error) {
 // unrecognized domain value is normalized to Unknown. A gap or capacity
 // refusal leaves the model unchanged and says nothing about physical effects.
 func (model *Model) ObserveCreate(identity RunIdentity, outcome CreateOutcome) (Record, error) {
-	if model == nil {
+	if model == nil || model.state == nil {
 		return Record{}, ErrNilModel
 	}
+	state := model.state
 	if err := model.validateIdentity(identity); err != nil {
 		return Record{}, err
 	}
-	if identity.RunID <= model.highWater {
+	if identity.RunID <= state.highWater {
 		return Record{}, ErrDuplicateRunID
 	}
-	if identity.RunID != model.highWater+1 {
+	if identity.RunID != state.highWater+1 {
 		return Record{}, ErrRunIDGap
 	}
-	if len(model.records) >= model.limits.MaxRecords {
+	if len(state.records) >= state.limits.MaxRecords {
 		return Record{}, ErrRecordCapacity
 	}
 
@@ -120,8 +132,8 @@ func (model *Model) ObserveCreate(identity RunIdentity, outcome CreateOutcome) (
 		CreateOutcome:  normalizeCreateOutcome(outcome),
 		CleanupOutcome: CleanupNotAttempted,
 	}
-	model.records[identity.RunID] = record
-	model.highWater = identity.RunID
+	state.records[identity.RunID] = record
+	state.highWater = identity.RunID
 	return record, nil
 }
 
@@ -130,13 +142,14 @@ func (model *Model) ObserveCreate(identity RunIdentity, outcome CreateOutcome) (
 // Acknowledged leaves a permanent tombstone. Unknown, no-effect, foreign, and
 // already acknowledged identities cannot be used to alter cleanup state.
 func (model *Model) ObserveCleanup(identity RunIdentity, outcome CleanupOutcome) (Record, error) {
-	if model == nil {
+	if model == nil || model.state == nil {
 		return Record{}, ErrNilModel
 	}
+	state := model.state
 	if err := model.validateIdentity(identity); err != nil {
 		return Record{}, err
 	}
-	record, exists := model.records[identity.RunID]
+	record, exists := state.records[identity.RunID]
 	if !exists {
 		return Record{}, ErrUnknownRunID
 	}
@@ -148,27 +161,27 @@ func (model *Model) ObserveCleanup(identity RunIdentity, outcome CleanupOutcome)
 	}
 
 	record.CleanupOutcome = normalizeCleanupOutcome(outcome)
-	model.records[identity.RunID] = record
+	state.records[identity.RunID] = record
 	return record, nil
 }
 
 // Lookup returns one detached record only when the exact namespace token and
 // run ID match. A foreign namespace is indistinguishable from an absent key.
 func (model *Model) Lookup(identity RunIdentity) (Record, bool) {
-	if model == nil || identity.NamespaceToken != model.namespaceToken || identity.RunID == 0 {
+	if model == nil || model.state == nil || identity.NamespaceToken != model.state.namespaceToken || identity.RunID == 0 {
 		return Record{}, false
 	}
-	record, exists := model.records[identity.RunID]
+	record, exists := model.state.records[identity.RunID]
 	return record, exists
 }
 
 // Snapshot returns a detached ascending-ID copy bounded by MaxRecords.
 func (model *Model) Snapshot() []Record {
-	if model == nil || len(model.records) == 0 {
+	if model == nil || model.state == nil || len(model.state.records) == 0 {
 		return nil
 	}
-	records := make([]Record, 0, len(model.records))
-	for _, record := range model.records {
+	records := make([]Record, 0, len(model.state.records))
+	for _, record := range model.state.records {
 		records = append(records, record)
 	}
 	sort.Slice(records, func(left, right int) bool {
@@ -179,36 +192,39 @@ func (model *Model) Snapshot() []Record {
 
 // NamespaceToken identifies the one namespace/incarnation accepted here.
 func (model *Model) NamespaceToken() uint64 {
-	if model == nil {
+	if model == nil || model.state == nil {
 		return 0
 	}
-	return model.namespaceToken
+	return model.state.namespaceToken
 }
 
 // HighWatermark reports the greatest contiguous create ID admitted so far.
 func (model *Model) HighWatermark() uint64 {
-	if model == nil {
+	if model == nil || model.state == nil {
 		return 0
 	}
-	return model.highWater
+	return model.state.highWater
 }
 
 // RecordCount reports retained creation identities, including tombstones.
 func (model *Model) RecordCount() int {
-	if model == nil {
+	if model == nil || model.state == nil {
 		return 0
 	}
-	return len(model.records)
+	return len(model.state.records)
 }
 
 func (model *Model) validateIdentity(identity RunIdentity) error {
+	if model == nil || model.state == nil {
+		return ErrNilModel
+	}
 	if identity.NamespaceToken == 0 {
 		return ErrInvalidNamespace
 	}
 	if identity.RunID == 0 {
 		return ErrInvalidRunID
 	}
-	if identity.NamespaceToken != model.namespaceToken {
+	if identity.NamespaceToken != model.state.namespaceToken {
 		return ErrWrongNamespace
 	}
 	return nil

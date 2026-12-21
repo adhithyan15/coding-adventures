@@ -11,7 +11,7 @@
  * cold-import, compiler origin or capability qualification evidence.
  */
 import { refuse } from "./errors.js";
-import { copyDocumentBytes } from "./bytes.js";
+import { copyDocumentBytes, copyBindingBytes } from "./bytes.js";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -24,7 +24,8 @@ class Reader {
   private at = 0;
   private nodes = 0;
 
-  constructor(private readonly text: string) {}
+  // Only the two fixed module wrappers choose a role; callers get no limit seam.
+  constructor(private readonly text: string, private readonly nodeLimit: 1024 | 256 = 1024) {}
 
   parse(): Json {
     const value = this.value(0);
@@ -34,7 +35,7 @@ class Reader {
   }
 
   private tick(): void {
-    if (++this.nodes > 1024) refuse("input");
+    if (++this.nodes > this.nodeLimit) refuse("input");
   }
 
   private space(): void {
@@ -148,6 +149,15 @@ export function parseBytes(input: Uint8Array): Json {
   return new Reader(text).parse();
 }
 
+/** Same lexical/depth/accounting rules, with the fixed smaller binding role. */
+export function parseBindingBytes(input: Uint8Array): Json {
+  const bytes = copyBindingBytes(input);
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { refuse("input"); }
+  return new Reader(text, 256).parse();
+}
+
 /** Only called after closed-shape validation; all admitted object keys are ASCII. */
 export function canonical(value: Json): string {
   function write(item: Json): string {
@@ -161,4 +171,5 @@ export function canonical(value: Json): string {
 }
 
 Object.freeze(parseBytes);
+Object.freeze(parseBindingBytes);
 Object.freeze(canonical);

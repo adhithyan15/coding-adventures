@@ -70,3 +70,28 @@
    contract proves only the supplied in-memory and adapter histories; it does
    not qualify temporary namespace recovery, engine caps, publication, or
    cold-open cleanup.
+
+8. **Failed run admission close evidence.** `Store.OpenWithReceipt` is an
+   additive form of `Store.Open`. It returns the same reader and primary error
+   result as `Open`, plus a detached receipt naming the requested ID and
+   whether the backend supplied a handle and whether this call attempted to
+   close it. When a close was attempted, the receipt carries its exact error,
+   including nil for a successful close. The receipt never claims that a
+   handle is closed after a close refusal. Backend-open errors, extent
+   mismatches, and ordered-run admission failures each attempt one close for a
+   nonnil acquired handle. The original operation error remains the returned
+   error by identity; close evidence never replaces or wraps it. Validation
+   refusals before backend access have no acquired handle or close attempt.
+   Legacy `Open` keeps its existing signature and delegates to the same
+   admission path without changing callback order.
+
+   Batch execution uses this additive receipt. If a failed input admission
+   reports a close refusal, the batch records one `CleanupReaderClose` event
+   for that ID before attempting to close earlier readers. It does not retry
+   the failed admission handle's close. The multi-pass result preserves this
+   event once in the batch and flattened cleanup receipts. This evidence does
+   not change reader-slot accounting, run ownership, or exact-ID removal
+   authority. Store does not register the failed handle as an open reader, so
+   it consumes no Store reader slot; after a close refusal, backend handle
+   state is uncertain outside that logical count. The receipt grants no new
+   removal authority; existing Store ownership and removal rules are unchanged.

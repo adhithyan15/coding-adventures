@@ -28,6 +28,13 @@ const (
 	TokenBang
 	TokenNewline
 	TokenEOF
+
+	// TokenLexError marks text the one-token-at-a-time lexer could not lex
+	// (F12, see NextTokenInMode). Its TypeName is LexErrorTypeName. It sits
+	// after every other kind on purpose: no grammar-driven consumer maps a
+	// grammar name to it, and no hand-written consumer that matches on the
+	// enum (a TokenName check, say) mistakes it for a real token.
+	TokenLexError
 )
 
 func (t TokenType) String() string {
@@ -37,6 +44,7 @@ func (t TokenType) String() string {
 		"Equals", "EqualsEquals", "LParen", "RParen",
 		"Comma", "Colon", "Semicolon", "LBrace", "RBrace",
 		"LBracket", "RBracket", "Dot", "Bang", "Newline", "EOF",
+		"LexError",
 	}
 	if int(t) < len(names) {
 		return names[t]
