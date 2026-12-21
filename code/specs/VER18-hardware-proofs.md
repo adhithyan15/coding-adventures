@@ -1095,6 +1095,145 @@ A miter between two circuits built from the same gate recipe tests nothing. Rule
   narrows it for each calibrated block).
 * A collapse (section 6.6) means the independence rule was not met; it is allowed only with the label.
 
+### 7.6 Mutation adequacy and vacuity (amendment, assurance epic #22223, slice A1 #22224)
+
+Section 7.2 gives every UNSAT row **one** control (and one per compared conjunct). That shows the
+pipeline *can* fail; it does not show that the **claim set as a whole** would notice a wrong gate
+anywhere in the design. This amendment adds the two checks that do, both run over the same claims,
+the same netlists and the same budgets as the rows they audit. Neither adds a trusted component:
+a "kill" below is a counterexample that the engine replays on two evaluators exactly as in 7.2
+rule 4, and every "equivalent" carries a justification that is itself a checked or exhaustive
+statement.
+
+#### 7.6.1 The mutants
+
+A **mutant** is the netlist value with exactly one single-site edit. The id of a mutant is
+`<site>/<operator>`, where the site is the HNLF index of the thing edited and the whole id is a
+pure function of the netlist (an HNLF file has no cell names, so the index is the name):
+
+| Site | Form | Meaning |
+|---|---|---|
+| a combinational cell | `c<j>` | cell `j`, in file order |
+| a flip-flop | `f<k>` | flop `k`, in file order |
+| an observed output bit | `o<port>[<b>]` | bit `b` of output port `port` |
+
+| Operator id | Edit | Applies to |
+|---|---|---|
+| `kind-<kind>` | the kind becomes its same-arity dual: `AND`/`OR`, `NAND`/`NOR` (arity 2, 3, 4) | a cell of that family |
+| `compl-<kind>` | the kind becomes its complement: `AND`/`NAND`, `OR`/`NOR`, `XOR`/`XNOR`, `BUF`/`NOT` | every cell but `MUX2` |
+| `mux-swap` | pins `A` and `B` of a `MUX2` are exchanged | `MUX2` |
+| `in<p>-invert` | a `NOT` cell is inserted on input pin `p` (ids after it shift by one; the value stays valid HNLF) | every non-constant pin |
+| `in<p>-const0`, `in<p>-const1` | input pin `p` is replaced by constant 0 or 1 | every pin not already that constant |
+| `d-invert` | a `NOT` cell is appended and the flop's `D` reads it | every flop |
+| `drop-reset` | `R` is tied to constant 0 (inactive) | a flop with an `R` pin |
+| `drop-set` | `S` is tied to constant 0 (inactive) | a flop with an `S` pin |
+| `const0`, `const1` | the observed bit (an output port bit, or a flop `D`, which is the next-state bit) is tied to constant 0 or 1 | every output bit, every flop `D` |
+
+An edit that leaves the value unchanged is not a mutant (a pin that is already that constant). The
+list is the cells in file order, each cell's operators in the order of the table, then the flops,
+then the observed bits. The inserted `NOT` cell is placed immediately before the cell it feeds, so
+the topological rule of HNLF holds and `hnl_flat::write` accepts the mutant. The mutant is a new
+HNLF value and is imported by `hnl-aig` like any other design.
+
+The `const` operators on observed bits are the **output-dependence** check of 7.6.4: they cut a
+compared bit loose from the logic that drives it.
+
+#### 7.6.2 What "caught" means
+
+A **claim set** for a netlist is the list of claims of the receipt that run on it, in receipt
+order (for a CPU also the claim on its cut netlist, `dbg`, whose mutant is the cut of the edited
+netlist). A mutant is **killed by claim C** if running C against the mutant gives one of:
+
+1. **SAT**: the obligation that was UNSAT on the original is SAT on the mutant, and the model
+   replays (7.2 rule 4: `Aig::eval` and the cycle model E1 both see the disagreement);
+2. **an enumerated check fails**: a full enumeration of the claim against the mutant finds a
+   failing pattern (the exhaustive row of C would not be written); or
+3. **a concrete counterexample**: a seeded, deterministic sample of concrete patterns (the same
+   concrete evaluator the enumeration uses) finds a pattern on which the mutant disagrees with C's
+   specification under C's constraints.
+
+Forms 2 and 3 are concrete evaluations and cost no solver time, so they are tried first, over all
+claims of the set, before any SAT call (cheapest first). Where a claim has an exhaustive form,
+form 2 is conclusive in both directions; form 3 is conclusive only when it kills. The attribution
+is therefore deterministic: *the first claim, in receipt order, whose concrete check kills; else the
+first claim, in receipt order, whose SAT check kills.* The receipt records the method.
+
+A SAT call runs under the claim's conflict budget. **A mutant that only times out is `unknown`**,
+reported as such and never as killed. The target is 0 unknown.
+
+#### 7.6.3 Equivalent mutants, and the gap
+
+A mutant that no claim kills is **a survivor**. A survivor is either *equivalent* (the edit changes
+nothing the design is entitled to be judged on) or *a gap in the claim set*. A survivor is never
+dropped: it is justified by the first of these that applies, and the receipt names the form.
+
+| Form | Statement | Evidence |
+|---|---|---|
+| `dead` | the edited cell has no path to an output bit or a flop pin (the cone of 7.2 rule 2 excludes it) | structural; a test walks the cone |
+| `exhaustive` | on every state and input the mutant and the original agree on every output and every next-state bit (at most `enum_bits` AIG input bits) | enumeration of both |
+| `sat-equal` | the same statement, as a SAT miter of original against mutant over the cut AIGs: UNSAT with a DRAT certificate accepted by `drat-check` | rung `checked` |
+| `inv-equal` | the same statement restricted to the states that satisfy the **established invariant** of the netlist (the invariant claim's own rows, cited by id): UNSAT with an accepted DRAT | rung `checked`, and no higher than the cited rows |
+| `ignored-observable` | the mutant differs from the original only on a port or flop the claim set declares unobserved (an `ignored` or `don't-care` field of the refinement), and the differing state or port is named | `tested` unless the declaration is itself checked |
+
+If none applies, the survivor is a **gap**: the claim set accepts a design the original is not
+equivalent to. A gap is a finding to be closed by strengthening a claim or adding one (and
+re-running); it is never relabelled. The committed receipt for a netlist therefore contains zero
+gaps, or it is not committed.
+
+#### 7.6.4 Vacuity checks
+
+A claim that cannot fail says nothing. The kit checks, per claim, and writes a row for each:
+
+| Check | Statement | Method |
+|---|---|---|
+| `inv-sat` | every invariant conjunct set `Inv` is **satisfiable** | SAT on `Inv` alone, the model replayed on the concrete predicate |
+| `inv-falsifiable` | `Inv` excludes some state (its negation is satisfiable), so it is not the constant true | SAT on `NOT Inv`, replayed |
+| `inv-reset` | the **reset image** satisfies `Inv`: one clock with an input that satisfies `Rst`, from the all-zero state, reaches a state where `Inv` holds | cycle model E1, then the concrete predicate |
+| `inv-walk` | `Inv` holds at every state of a seeded random walk of `N` clocks from the reset image (a count of distinct states visited is recorded, so a walk that never moves is visible) | cycle model E1; `tested` |
+| `start-set` | for a `refine` claim, the **start set** (`Boundary`, `Inv`, the environment with `NOT Rst`, and each specification class and clock count) is non-empty | SAT on each, the model replayed (the same witnesses the engine already requires before a refine row, now reported) |
+| `rst-sat` | for a `reset`, `invariant` or `bmc` claim, `Rst` is satisfiable | SAT, replayed |
+| `output-dependence` | for each compared output group and flop `D` bit, tying that bit to a constant makes the claim fail for **at least one** of the two constants | the `const0`/`const1` mutants of 7.6.1, run against that claim alone |
+
+`output-dependence` is the answer to "does the property depend on the outputs it names": a bit that
+is cut loose and tied to both constants without any change of verdict is not compared by the claim.
+(A bit that is genuinely constant on the claim's domain fails for one polarity only.)
+
+#### 7.6.5 Rows and labels
+
+The adequacy receipt (`receipts/mutation.txt` for Ingot-4) is line-based like 8.2 and is
+regenerated and compared byte for byte by `check`. It does not carry one line per mutant: it
+carries, per netlist, the totals, the kills per claim and method, **every** equivalent mutant with
+its justification, and the SHA-256 of the full sorted per-mutant table (`id TAB verdict TAB claim TAB
+method`), so that a single changed verdict anywhere changes a committed byte.
+
+| Row | Fields |
+|---|---|
+| `mutation <target>` | `module`, `netlist` (HNLF identity), `cells`, `flops`, `mutants`, `killed`, `equivalent`, `unknown`, `gaps`, `table` (SHA-256), `label` |
+| `kill <target> <claim>` | `killed`, then `enumerated`, `sampled`, `sat` counts |
+| `equivalent <target> <mutant id>` | `form` of 7.6.3, `detail`, `rung` |
+| `vacuity <check> <claim id>` | the fields of the check in 7.6.4, `verdict`, `label` |
+
+The labels are exact strings, `labels.rs` asserts each, and none uses a forbidden word (8.6):
+
+| Row | Printed (before `_` substitution) |
+|---|---|
+| `mutation`, all equivalents of form `dead`, `exhaustive`, `sat-equal` or `inv-equal` | `mutation adequacy: every single-site mutant was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; equivalents are structural, exhaustive or DRAT-checked; assumes the encoder and the checker` |
+| `mutation`, any equivalent of form `ignored-observable` | the row above with `; some equivalents are tested, not checked` |
+| `vacuity` | `vacuity check: the constraint or start set is satisfiable and the claim depends on its outputs; a statement about the claim, not about the design` |
+
+The rung of a `mutation` row is `checked` when every kill is a SAT counterexample that replays or a
+failed enumeration and every equivalent is `dead`, `exhaustive`, `sat-equal` or `inv-equal`; one
+`ignored-observable` equivalent or one walk-only vacuity row caps it at `tested`. **No row ever says
+`proved`**, and a mutation score is the count `(killed + equivalent) / mutants`, never a statement
+that the design is correct: mutation adequacy bounds how blind the claim set is to single-site
+faults, it does not enumerate faults of other shapes (two gates, a wrong spec shared by both
+specification forms, the physical boundary of 3.6).
+
+**Cost control.** A receipt for a chip may cover the full mutant set (`mode full`) or a seeded,
+deterministic sample (`mode sample`, every `stride`-th mutant of the stable list starting at
+`offset`; the sample is part of the receipt header). Both are regenerated and compared byte for
+byte; the sample is what fits a per-build budget, the full set is the committed `gen` result.
+
 ---
 
 ## 8. Receipts: the committed evidence
