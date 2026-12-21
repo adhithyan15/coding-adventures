@@ -8,3 +8,5 @@
   table opens before replay.
 - Add `DiscoverBounded` to collect one sorted, count-bounded directory snapshot
   after manifest recovery and bind both catalogs from that snapshot.
+- Classify root directory enumeration as `fs.list`, while retaining `fs.read`
+  for CURRENT, manifest, and selected WAL file reads.
