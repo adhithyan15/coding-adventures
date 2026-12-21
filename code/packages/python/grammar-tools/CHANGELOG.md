@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   262,144 pairs, and the parser keeps a table entry per pair; a section of
   4096 one-source rules still fits. The reference ports have no such cap
   yet, so this message is Python's alone for now.
+- `compile_parser_grammar` now checks a relex rule's `target` and `mode`
+  are exactly `str`, and its `line_number` exactly `int` (not `bool`, not a
+  subclass), before rendering them. A hand-built `RelexRule` holding a
+  subclass that overrides `__repr__` could otherwise write code into the
+  generated module; only the `sources` were checked before.
 
 ### Known gap (not changed here)
 - `compile_token_grammar` does not emit `context_keywords` or

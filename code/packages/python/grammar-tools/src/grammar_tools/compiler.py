@@ -393,20 +393,33 @@ def _ensure_str(value: str) -> str:
     return value
 
 
+def _ensure_int(value: int) -> int:
+    """Refuse anything but a plain ``int`` in generated source. ``bool`` is
+    an ``int`` subclass and is refused as well; any subclass could override
+    ``__repr__`` and write code into the file."""
+    if type(value) is not int:
+        raise TypeError(f"expected an int, got {type(value).__name__}")
+    return value
+
+
 def _compile_relex(rules: list[RelexRule], indent: str) -> str:
     """Render F12 relex rules as a list literal of ``RelexRule`` calls.
 
     The names were checked against strict patterns when the section was
-    parsed, but every string still goes through ``_repr_str``, so the
-    generated file never depends on that.
+    parsed, but a ``ParserGrammar`` can also be built by hand, so nothing
+    here trusts that. Every value is checked to be exactly ``str`` (or, for
+    the line number, exactly ``int``) before it is rendered: a subclass that
+    overrides ``__repr__`` would otherwise choose the text that lands in the
+    generated Python file, which is code the consumer imports.
     """
     if not rules:
         return "[]"
     i1 = indent + _I
     items = "\n".join(
-        f"{i1}RelexRule(target={_repr_str(r.target)}, "
+        f"{i1}RelexRule(target={_repr_str(_ensure_str(r.target))}, "
         f"sources={_repr_str_tuple(r.sources)}, "
-        f"mode={_repr_str(r.mode)}, line_number={r.line_number!r}),"
+        f"mode={_repr_str(_ensure_str(r.mode))}, "
+        f"line_number={_ensure_int(r.line_number)!r}),"
         for r in rules
     )
     return f"[\n{items}\n{indent}]"

@@ -118,6 +118,8 @@ before the rules are read, so line numbers stay right.
   `default` nor a group of the `.tokens` file.
 - `compile_parser_grammar` emits `relex=[...]` only for a grammar that has
   the section, so compiled copies of every other grammar are byte-identical.
+  Every value it renders must be exactly `str` (or, for the line number,
+  `int`), so a hand-built rule cannot write code into the generated file.
 - Only a parser that pulls tokens lazily (`GrammarParser.with_lexer` in the
   `parser` package) applies the rules.
 

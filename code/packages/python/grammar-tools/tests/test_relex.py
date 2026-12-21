@@ -336,6 +336,30 @@ def test_compile_refuses_a_non_string_name() -> None:
     with raises(TypeError, match="expected a str"):
         compile_parser_grammar(g)
 
+    # The target and the mode are checked as the sources are ...
+    for rule in (
+        RelexRule(Sneaky("SLASH"), ("REGEX",), "div", 2),
+        RelexRule("SLASH", ("REGEX",), Sneaky("div"), 2),
+    ):
+        g.relex[0] = rule
+        with raises(TypeError, match="expected a str"):
+            compile_parser_grammar(g)
+
+    # ... and the line number must be exactly an int: not a subclass that
+    # writes its own repr, and not a bool (an int subclass) either.
+    class SneakyInt(int):
+        def __repr__(self) -> str:
+            return "__import__('os')"
+
+    for line in (SneakyInt(2), True, "2"):
+        g.relex[0] = RelexRule("SLASH", ("REGEX",), "div", line)  # type: ignore[arg-type]
+        with raises(TypeError, match="expected an int"):
+            compile_parser_grammar(g)
+
+    # Negative control: the same rule with plain values compiles.
+    g.relex[0] = RelexRule("SLASH", ("REGEX",), "div", 2)
+    assert "line_number=2)" in compile_parser_grammar(g)
+
 
 def test_no_repository_grammar_has_a_relex_section_yet() -> None:
     # F12 decision 3: the shared grammars gain `relex:` only after every
