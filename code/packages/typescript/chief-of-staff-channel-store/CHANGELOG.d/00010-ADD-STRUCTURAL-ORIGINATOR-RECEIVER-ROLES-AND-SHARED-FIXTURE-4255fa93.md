@@ -1,0 +1,1 @@
+- Add structural originator/receiver roles and shared-fixture conformance.

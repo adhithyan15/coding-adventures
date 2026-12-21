@@ -1,0 +1,1 @@
+- Add fresh per-spawn X3DH bootstrap offers and authenticated child hellos.

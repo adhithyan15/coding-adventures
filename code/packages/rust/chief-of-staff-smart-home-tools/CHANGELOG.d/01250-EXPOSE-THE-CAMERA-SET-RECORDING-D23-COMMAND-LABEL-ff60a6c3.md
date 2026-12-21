@@ -1,0 +1,1 @@
+- Expose the `camera_set_recording` D23 command label.

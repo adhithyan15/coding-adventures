@@ -1,0 +1,1 @@
+- Bind the protocol to `chief-of-staff-orchestrator-core` and the repository WebSocket runtime.
