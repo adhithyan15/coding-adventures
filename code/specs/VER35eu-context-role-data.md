@@ -184,3 +184,21 @@ twelve pure focused controls and scoped policy/docs checks; earlier meaningful
 Wait for actual dependency delivery and a main slot, then refresh, integrate
 and obtain independent exact-head review before push. No native/source SDK,
 container/candidate, private actual artifacts, keys/accounts or publishing.
+
+## Actual managed-SDK design dependency delivery
+
+The earlier warehouse section records its preparation-time state. SDK design
+PR #22116 subsequently merged exact reviewed head
+524450519cd89a58733025ed7d7fe70561c2969f as main commit
+033dfe31d22600a878b57523696473eabf2020af. Two fresh GitHub observations
+confirmed that head and both successful native named gates. This branch now
+normal-merges that actual main commit, preserving both incoming Markdown
+mode/blobs and the original managed-SDK normative prefix. The design is on
+main; no dynamic Rust SDK producer, adoption or native profile is enabled.
+All eight original non-spec role inputs and modes, full prior normative/data
+contract prefixes, four JSON/CAS02 prerequisites and every other main path
+remain exact. This receiver still handles only bounded inert original role
+DATA with unauthenticated origin and unevaluated capability/eligibility.
+Consumer-context design #21286 remains warehouse-only and establishes no
+qualified context. Validate the actual delivery head and independent review
+before push; no candidate/native SDK/tool, keys or registry action occurs.
