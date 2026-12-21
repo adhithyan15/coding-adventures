@@ -13,8 +13,11 @@
 //! ```
 //!
 //! Sabotage: every single-cell mutant of the glue (AND <-> OR, NOT <-> BUF, ...) is run against
-//! a thinned check (every `h` of 30 chosen `v`), and each must be caught unless it sits in a
-//! cell no combinational output can see.
+//! a thinned check (every `h` of 30 chosen `v`, plus three unreachable ones), and each must be
+//! caught unless it sits in a cell no combinational output can see. That is the **combinational
+//! cone** only: the `f` counter, `frm`, `grp` and the `hold` synchroniser are sequential and are
+//! not outputs of this netlist, so their cells are covered by the top-level tests of
+//! `test_top.rs` (hold, the strobes, the natural frame-boundary crossing and the full-frame run).
 
 mod common;
 
@@ -194,7 +197,7 @@ fn bad_shapes_are_build_errors() {
 }
 
 #[test]
-fn every_single_cell_fault_in_the_glue_is_caught() {
+fn every_single_cell_fault_in_the_combinational_glue_is_caught() {
     let cfg = LeadCfg::G1;
     let nl = lead_nl(cfg, false);
     // thinned `v` set: the edges of the frame, the wrap and a few in the middle
