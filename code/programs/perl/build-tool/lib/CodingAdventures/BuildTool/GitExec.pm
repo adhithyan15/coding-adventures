@@ -72,7 +72,23 @@ package CodingAdventures::BuildTool::GitExec;
 #                                   hunks into one the ci.yml classifier
 #                                   reads as a single toolchain's
 #
-# The environment is the inherited one, overridden by:
+# The environment is built from nothing (issue #22382): git sees exactly
+# these variables and no others, so a caller's GIT_DIR, GIT_WORK_TREE,
+# GIT_INDEX_FILE, GIT_CONFIG_PARAMETERS or GIT_EXEC_PATH cannot point a pass
+# at another repository, index or program directory.
+#
+#   GIT_CONFIG_NOSYSTEM=1      no system gitconfig
+#   GIT_CONFIG_GLOBAL=/dev/null  no global gitconfig either, and so no
+#                              operator safe.directory (as in Go, #22197)
+#   GIT_PAGER=cat              no pager program, even past --no-pager
+#   GIT_CEILING_DIRECTORIES=<parent of the resolved root>
+#                              git never walks up out of the checkout to a
+#                              repository above it. Git splits this list at
+#                              ":" (";" on Windows), so a parent holding
+#                              either is refused rather than half-honoured.
+#   SYSTEMROOT                 Windows only: git for Windows needs it
+#
+# plus the hardening:
 #
 #   GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
 #   GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
@@ -98,6 +114,40 @@ package CodingAdventures::BuildTool::GitExec;
 # itself when asked, and passes git exactly two object ids, so no spelling
 # of a revision or option can turn it into a working-tree diff. Its options
 # come from a fixed list.
+#
+# Which git (issue #22382)
+# ------------------------
+#
+# Earlier build steps run pull-request code and can write anywhere in the
+# checkout. So the build tool finds git itself, never through the shell or
+# an exec-time PATH search:
+#
+#   1. Only absolute PATH entries are searched, and only for `git` (on
+#      Windows `git.exe`; a .bat or .cmd would run through cmd.exe).
+#   2. The program that runs is the found file with every symlink resolved
+#      (Cwd::abs_path), passed to exec as an absolute path. On Windows the
+#      resolved file must itself end in .exe.
+#   3. A program that is, or lies under, the repository root is refused, by
+#      three checks, any one of which refuses:
+#
+#        spelling    the folded paths (slashes unified, case ignored),
+#                    compared on whole components: /work/repo2 is not
+#                    inside /work/repo
+#        resolved    the same comparison on the symlink-free paths
+#        identity    stat of the root against stat of every directory above
+#                    the program: a hard link, a bind mount or a case-
+#                    insensitive alias the spelling missed still matches
+#                    (skipped where stat reports no inode numbers, as on
+#                    older Windows perls; the other two checks still hold)
+#
+#      A step that cannot be answered (a stat that fails, a root that does
+#      not resolve) also refuses.
+#
+# With no trustworthy git every call returns a failed result, exactly as if
+# git were missing, and every caller already reads that as "build more".
+# Between the check and the exec a writer could still swap a file outside
+# the checkout; that needs write access outside it, which the threat here
+# does not have.
 #
 # Git starts without a shell, with the null device as standard input, so a
 # configuration include of /dev/stdin cannot read the build tool's input.
@@ -128,6 +178,7 @@ package CodingAdventures::BuildTool::GitExec;
 use strict;
 use warnings;
 use Cwd ();
+use File::Basename ();
 use File::Spec ();
 use File::Temp ();
 use IO::Select ();
@@ -144,6 +195,10 @@ my $DEFAULT_CAPTURE = ($^O eq 'MSWin32') ? 'files' : 'pipes';
 # The empty hooks directory. Git for Windows maps this spelling to NUL, so
 # one spelling serves every platform.
 my $NULL_DEVICE = '/dev/null';
+
+# _windows -- whether this is native Windows. A function, not a constant,
+# so a test on another platform can stand in for it.
+sub _windows { return $^O eq 'MSWin32' }
 
 our @GLOBAL_ARGS = (
     '--no-pager',
@@ -170,6 +225,9 @@ our @DIFF_ARGS = qw(
 );
 
 our %HARDENED_ENV = (
+    GIT_CONFIG_NOSYSTEM    => '1',
+    GIT_CONFIG_GLOBAL      => $NULL_DEVICE,
+    GIT_PAGER              => 'cat',
     GIT_NO_LAZY_FETCH      => '1',
     GIT_ALLOW_PROTOCOL     => '',
     GIT_TERMINAL_PROMPT    => '0',
@@ -203,7 +261,7 @@ my %MESSAGE = (
     start_failed     => 'cannot start git: %s',
     no_pipe          => 'cannot make a pipe: %s',
     no_fork          => 'cannot fork: %s',
-    no_git           => 'no git on PATH outside the checkout',
+    no_git           => 'no trustworthy git: none on an absolute PATH entry outside the checkout',
     unreadable       => 'cannot read git output: %s',
 );
 
@@ -221,9 +279,101 @@ sub git_args {
     return @out;
 }
 
-# git_env -- the inherited environment overridden by the hardening.
+# git_env -- the whole environment git runs with for a repository root, or
+# the empty list when the root has no usable ceiling (it does not resolve,
+# it is a filesystem root, or its parent holds a list separator).
+#
+#   git_env('/work/repo')
+#   # => (%HARDENED_ENV, GIT_CEILING_DIRECTORIES => '/work')
 sub git_env {
-    return (%ENV, %HARDENED_ENV);
+    my ($root) = @_;
+    return () unless defined $root && length $root;
+    my $real = Cwd::abs_path($root);
+    return () unless defined $real && -d $real;
+    my $parent = File::Basename::dirname($real);
+    return () if $parent eq $real;
+    (my $tail = $parent) =~ s/\A[A-Za-z]://;
+    return () if $tail =~ /[:;]/;
+    my %env = (%HARDENED_ENV, GIT_CEILING_DIRECTORIES => $parent);
+    $env{SYSTEMROOT} = $ENV{SYSTEMROOT} if _windows() && defined $ENV{SYSTEMROOT};
+    return %env;
+}
+
+# _fold -- a path spelled for comparison: forward slashes, no trailing
+# slash, lower case (case-insensitive filesystems are common on every
+# platform this runs on, and folding only ever refuses more).
+sub _fold {
+    my ($path) = @_;
+    $path =~ s{\\}{/}g;
+    $path =~ s{/+\z}{};
+    return lc $path;
+}
+
+# _inside -- whether $path is $dir or lies under it, on whole components.
+#
+#   _inside('/work/repo/bin/git', '/work/repo')   # true
+#   _inside('/work/repo2/git',    '/work/repo')   # false
+#   _inside('/anything',          '/')            # true
+sub _inside {
+    my ($path, $dir) = map { _fold($_) } @_;
+    return 1 if $dir eq '' || $path eq $dir;
+    return index($path, "$dir/") == 0 ? 1 : 0;
+}
+
+# _shares_dir_with -- whether the root is the program's directory or one
+# above it, by file identity. Dies when a stat fails, so an unanswerable
+# step refuses instead of reading as "not inside".
+sub _shares_dir_with {
+    my ($program, $root) = @_;
+    my @root = stat($root) or die "stat $root: $!\n";
+    # No inode numbers: identity cannot be told, so this layer abstains.
+    return 0 if !$root[1];
+    my $current = $program;
+    for (1 .. 4096) {
+        my @here = stat($current) or die "stat $current: $!\n";
+        return 1 if $here[0] == $root[0] && $here[1] == $root[1];
+        my $up = File::Basename::dirname($current);
+        return 0 if $up eq $current;
+        $current = $up;
+    }
+    die "too deep: $program\n";
+}
+
+# resolve_git -- the absolute, symlink-free path of the git to run for a
+# repository root, or undef. The search list defaults to PATH; a test
+# passes its own instead of changing the process environment (CI-S16 R4).
+#
+#   PATH=.:/work/repo/bin:/usr/bin   (root /work/repo)
+#   resolve_git('/work/repo')        # => '/usr/bin/git'
+#
+# The first absolute entry holding an executable git decides: if that git
+# is inside the root it is refused, not skipped, so planting one cannot
+# steer the search to a later entry either.
+sub resolve_git {
+    my ($root, @search) = @_;
+    return undef unless defined $root && length $root;
+    @search = File::Spec->path() unless @search;
+    my $name = _windows() ? 'git.exe' : 'git';
+    my $real_root = Cwd::abs_path($root);
+    return undef unless defined $real_root && -d $real_root;
+    my $found;
+    for my $dir (@search) {
+        next unless defined $dir && length $dir && File::Spec->file_name_is_absolute($dir);
+        my $file = File::Spec->catfile($dir, $name);
+        next unless -f $file && -x _;
+        $found = $file;
+        last;
+    }
+    return undef unless defined $found;
+    my $program = Cwd::abs_path($found);
+    return undef unless defined $program && -f $program && -x _;
+    return undef if _windows() && $program !~ /\.exe\z/i;
+    for my $pair ([$found, $root], [$program, $real_root]) {
+        return undef if _inside(@{$pair});
+    }
+    my $shared = eval { _shares_dir_with($program, $real_root) };
+    return undef if !defined $shared || $shared;
+    return $program;
 }
 
 # run_git -- run rev-parse or merge-base, hardened. Any other subcommand
@@ -312,17 +462,18 @@ sub _resolve_commit {
 #   dup2 null, out, err → 0-2   its only standard streams
 #   close every fd above 2      nothing the build tool inherited (a pipe, a
 #                               file its own parent passed down) reaches git
-#   %ENV = git_env()            the hardened environment
-#   exec { 'git' } ...          no shell; on failure, _exit(127) at once, so
-#                               no END block or test harness runs twice
+#   %ENV = %$env                exactly the built environment, nothing kept
+#   exec { $program } ...       the resolved absolute path: no shell, no
+#                               PATH search; on failure, _exit(127) at once,
+#                               so no END block or test harness runs twice
 sub _spawn {
-    my (@argv) = @_;
+    my ($env, @argv) = @_;
     open(my $null, '<', File::Spec->devnull())
         or die sprintf($MESSAGE{no_null_device}, $!) . "\n";
 
     pipe(my $out, my $out_w) or die sprintf($MESSAGE{no_pipe}, $!) . "\n";
     pipe(my $err, my $err_w) or die sprintf($MESSAGE{no_pipe}, $!) . "\n";
-    my %env = git_env();
+    my %env = %{$env};
     my $pid = fork();
     die sprintf($MESSAGE{no_fork}, $!) . "\n" unless defined $pid;
 
@@ -365,41 +516,6 @@ sub _failure {
     return { stdout => '', stderr => $reason, ok => 0, timed_out => 0 };
 }
 
-# _git_program -- the absolute path of git for the file-capture path.
-#
-# Windows starts a bare program name by searching the current directory
-# before PATH, and `git -C <root>` does not change that directory. A build
-# step could plant git.exe (or git.bat) in the checkout and have it run with
-# the build tool's authority. So the search is done here: absolute PATH
-# entries only, never one inside the checkout or the current directory.
-#
-#   PATH=.;C:\repo\bin;C:\Program Files\Git\cmd   (checkout C:\repo)
-#   # => C:\Program Files\Git\cmd\git.exe
-#
-# The search list defaults to PATH; a caller (a test) can pass its own list
-# instead of changing the process environment (CI-S16 R4).
-sub _git_program {
-    my ($cwd, @search) = @_;
-    @search = File::Spec->path() unless @search;
-    my $windows = $^O eq 'MSWin32';
-    my $name = $windows ? 'git.exe' : 'git';
-    my $fold = sub { my $p = shift; $p =~ s{\\}{/}g; $p =~ s{/+\z}{}; $windows ? lc $p : $p };
-    my @inside = map { $fold->($_) }
-        grep { defined && length } map { Cwd::abs_path($_) } ($cwd, Cwd::getcwd());
-    DIR: for my $dir (@search) {
-        next unless defined $dir && length $dir && File::Spec->file_name_is_absolute($dir);
-        my $real = Cwd::abs_path($dir);
-        next unless defined $real;
-        my $folded = $fold->($real);
-        for my $top (@inside) {
-            next DIR if $folded eq $top || index($folded, "$top/") == 0;
-        }
-        my $file = File::Spec->catfile($real, $name);
-        return $file if -f $file && -x _;
-    }
-    return undef;
-}
-
 # _capture_files -- the same contract as _capture, for platforms where a
 # pipe cannot be select()ed. Git writes to two temporary files; the build
 # tool polls for its exit and reads the files once it is gone.
@@ -408,10 +524,7 @@ sub _git_program {
 #                  │
 #                  └── deadline passed ──► KILL, reap ──► timed_out
 sub _capture_files {
-    my ($argv, $timeout) = @_;
-    my $git = _git_program($argv->[2]);
-    return _failure($MESSAGE{no_git}) unless defined $git;
-    $argv = [$git, @{$argv}[1 .. $#{$argv}]];
+    my ($env, $argv, $timeout) = @_;
     my $out = File::Temp->new();
     my $err = File::Temp->new();
     binmode($out);
@@ -420,7 +533,7 @@ sub _capture_files {
         or return _failure(sprintf($MESSAGE{no_null_device}, $!));
 
     my $pid = eval {
-        local %ENV = git_env();
+        local %ENV = %{$env};
         open3('<&' . fileno($null), '>&' . fileno($out), '>&' . fileno($err), @{$argv});
     };
     my $why = $@;
@@ -494,12 +607,15 @@ sub _capture {
     my ($cwd, $subcommand, $args, $timeout, $capture) = @_;
     $timeout = $DEFAULT_TIMEOUT unless defined $timeout;
 
-    my @argv = ('git', '-C', $cwd, git_args($subcommand, @{$args}));
     $capture = $DEFAULT_CAPTURE unless defined $capture;
     die "capture must be 'files' or 'pipes'\n"
         unless $capture eq 'files' || $capture eq 'pipes';
-    return _capture_files(\@argv, $timeout) if $capture eq 'files';
-    my ($pid, $out, $err) = eval { _spawn(@argv) };
+    my $git = resolve_git($cwd);
+    my %env = git_env($cwd);
+    return _failure($MESSAGE{no_git}) unless defined $git && %env;
+    my @argv = ($git, '-C', $cwd, git_args($subcommand, @{$args}));
+    return _capture_files(\%env, \@argv, $timeout) if $capture eq 'files';
+    my ($pid, $out, $err) = eval { _spawn(\%env, @argv) };
     return _failure(sprintf($MESSAGE{start_failed}, $@ || 'unknown error'))
         unless $pid;
 
