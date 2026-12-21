@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "package": "python/medical-shorthand/source-curriculum",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"*","justification":"Explicit selected original corpus/run/cache/parent/target/resume paths and fixed installed implementation files; pure rendering receives catalog values."},
+    {"category":"fs","action":"create","target":"*","justification":"Fresh private selected target/training roots and owned temporary SQLite audit directories."},
+    {"category":"fs","action":"write","target":"*","justification":"Exclusive bounded shards/checkpoints, signed mapped target cache and owned SQLite index."},
+    {"category":"fs","action":"delete","target":"owned-audit-scratch","justification":"Remove only invocation-owned TemporaryDirectory SQLite scratch."},
+    {"category":"ffi","action":"load","target":"sqlite3,numpy,jaxlib,mmap","justification":"Local indices, safe numeric assets, signed cache and CPU gradients."},
+    {"category":"ffi","action":"call","target":"sqlite3,numpy,jaxlib,mmap","justification":"Parameterized SQL and bounded arrays/CPU AdamW updates, never pickle/eval."},
+    {"category":"thread","action":"spawn","target":"local-numeric-workers","justification":"CPU numerical workers, not an OS confinement claim."},
+    {"category":"env","action":"read","target":"*","justification":"Python/numeric initialization and caller-selected CPU/thread settings."},
+    {"category":"time","action":"read","target":"*","justification":"Resource/progress measurement; clocks never select labels or partitions."},
+    {"category":"rand","action":"read","target":"owned-scratch-names","justification":"Temporary allocation only; renderer and sampler use recorded deterministic seeds."},
+    {"category":"stdout","action":"write","target":"*","justification":"Local progress/checkpoint/evaluation summaries."}
+  ],
+  "justification":"Experimental application adapters, not OS grants. Broad static targets reflect explicitly selected paths. Generated scoped interfaces and complete native/transitive effect analysis remain gaps. There is no network/model-download capability."
+}
