@@ -316,4 +316,22 @@ fn literal_vectors() {
     let i = incrementer::IncrementerModel::new(4);
     assert_eq!(run(&i, &[4, 1], &[7, 1]), vec![8, 0]);
     assert_eq!(run(&i, &[4, 1], &[15, 1]), vec![0, 1]);
+    // decrementer, w = 4: 8 - 1 = 7; 0 - 1 wraps to 15 with a borrow; 0 - 0 = 0
+    let dec = decrementer::DecrementerModel::new(4);
+    assert_eq!(run(&dec, &[4, 1], &[8, 1]), vec![7, 0]);
+    assert_eq!(run(&dec, &[4, 1], &[0, 1]), vec![15, 1]);
+    assert_eq!(run(&dec, &[4, 1], &[0, 0]), vec![0, 0]);
+    // equal, w = 4: 1010 == 1010, 1010 != 1000
+    let eq = equal::EqualModel::new(4);
+    assert_eq!(run(&eq, &[4, 4], &[10, 10]), vec![1]);
+    assert_eq!(run(&eq, &[4, 4], &[10, 8]), vec![0]);
+    // is-zero, w = 4: 0000 is zero, 0100 is not
+    let z = is_zero::IsZeroModel::new(4);
+    assert_eq!(run(&z, &[4], &[0]), vec![1]);
+    assert_eq!(run(&z, &[4], &[4]), vec![0]);
+    // full adder: 1 + 1 + 0 = 10b, 1 + 1 + 1 = 11b, 1 + 0 + 0 = 01b
+    let fa = full_adder::FullAdderModel::new();
+    assert_eq!(run(&fa, &[1, 1, 1], &[1, 1, 0]), vec![0, 1]);
+    assert_eq!(run(&fa, &[1, 1, 1], &[1, 1, 1]), vec![1, 1]);
+    assert_eq!(run(&fa, &[1, 1, 1], &[1, 0, 0]), vec![1, 0]);
 }

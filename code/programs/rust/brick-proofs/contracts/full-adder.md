@@ -6,6 +6,8 @@ The module `full_adder` of `hnl-bricks-comb`, used by a chip through `full_adder
 until the Warrant evaluator (VER04w slice 4) lands and `contracts/full-adder.warrant` can be written
 (ING05 2.11, K6).
 
+The key `form=instance` is a fixed placeholder: the parameter grammar refuses an empty string, and this block has no size to parameterise, so the one registered set carries a constant key and value.
+
 ## Assumes
 
 Nothing about the inputs: every combination of `a`, `b` and `cin` (one bit each) is allowed.  The block is combinational; there is no clock, no reset and no
@@ -41,6 +43,8 @@ model: `brick-models/src/models/full_adder.rs`, written for B1a (#21576) from th
 The netlist is `xor`, `xor`, `and`, `and`, `or`; the model is written in a different style on purpose: the `BvDomain` model adds three zero-extended bits as two-bit numbers, and the native model counts the ones among the three inputs.  The
 enumeration compares the two model spellings on every input of the enumerable sets (the number of
 cases is 8); the miter compares the `BvDomain` model with the netlist.
+
+Independence here is at source level plus the native enumeration: the `BvDomain` operations the model uses are themselves encoded with the same kind of recipe as the netlist (an add-invert chain), so at the CNF level the model and the netlist are not unrelated circuits; what is independent is that no model file names or restates the builder, and that the native plain-integer form is compared with the netlist on every input.
 
 ## Named sabotage
 

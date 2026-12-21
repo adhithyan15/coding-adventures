@@ -33,7 +33,7 @@ Not applicable: the brick has no state.
 builder: `hnl-bricks-comb` (moved whole from `hnl-builder::datapath` by K2, #21592), the module form
 model: `brick-models/src/models/decoder.rs`, written for B1a (#21576) from the statement above; it does not call or restate the builder
 
-The netlist is for each output, an AND of the select bits (true or inverted) and the enable; the model is written in a different style on purpose: the `BvDomain` model compares the select number with the constant `i` and ANDs the enable, and the native model is `en << sel`.  The
+The netlist is for each output, an AND of the select bits (true or inverted) and the enable; the model is written in a different style on purpose: the `BvDomain` model says output `i` is `sel < i + 1` and not `sel < i` (two unsigned comparisons; an equality test made the miter collapse to a constant), ANDed with the enable, and the native model is `en << sel`.  The
 enumeration compares the two model spellings on every input of the enumerable sets (the number of
 cases is 2^(bits+1)); the miter compares the `BvDomain` model with the netlist.
 

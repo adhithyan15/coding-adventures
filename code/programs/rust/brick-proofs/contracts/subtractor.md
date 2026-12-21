@@ -42,6 +42,8 @@ The netlist is an add-invert chain: `b` and `bin` inverted into a ripple adder, 
 enumeration compares the two model spellings on every input of the enumerable sets (the number of
 cases is 2^(2w+1)); the miter compares the `BvDomain` model with the netlist.
 
+Independence here is at source level plus the native enumeration: the `BvDomain` operations the model uses are themselves encoded with the same kind of recipe as the netlist (an add-invert chain), so at the CNF level the model and the netlist are not unrelated circuits; what is independent is that no model file names or restates the builder, and that the native plain-integer form is compared with the netlist on every input.
+
 ## Named sabotage
 
 Model sabotage (a deliberately wrong model, rejected against the unmutated netlist):

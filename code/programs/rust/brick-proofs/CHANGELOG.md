@@ -188,3 +188,12 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - `equal` and `is-zero` twins are `width=5` (they take the builder's chunked path).
 - Sabotage test pins a counterexample and `no such model sabotage`; contract wording says the model does
   not call or restate the builder; README and ING05 follow.
+
+### B1a round 3
+
+- Row 6's report line says when the size-less exception was taken (`6 no size parameter declared: one real
+  set, enumerated`); a test pins that only `full-adder` declares `no_size_parameter()` over all bricks.
+- Row 5c holds the one real set of a size-less brick to the twin's enumerated sweep
+  (`conform::sweep_outcome_for`; `sweep_outcome` is unchanged for callers).
+- Tests: an enumerated-but-restricted row of a size-less brick is `exhaustive-not-full`.  Contracts and
+  READMEs describe the reshaped models and the independence caveat; ING05 wording fixed.

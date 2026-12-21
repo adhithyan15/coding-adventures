@@ -52,7 +52,6 @@ Evidence labels used by the receipts: tested, exhaustive, checked.
 pattern).  `Fault` selects the six named model sabotages.
 
 The combinational models (B1a) each state the block in a form that is not the builder's: an adder as a
-subtraction chain, an incrementer as one widened addition, a decrementer and subtractor by direct
+subtraction chain, an incrementer as `a - (0 - cin)` in one more bit, a decrementer and subtractor by direct
 subtraction and an unsigned comparison, an equality as "the difference is zero", a zero detect as
-`a < 1`, a multiplexer as a chain of "is the select number i?" tests, a decoder as "the select number
-equals the constant i" per output.  Each has two named `Fault` variants that the engine must reject.
+`a < 1`, a multiplexer as a chain of "is the select number i?" tests, a decoder as "the select number is below i + 1 and not below i" per output.  Each has two named `Fault` variants that the engine must reject.

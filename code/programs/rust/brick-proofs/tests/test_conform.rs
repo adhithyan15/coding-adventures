@@ -2024,3 +2024,75 @@ fn row_5c_a_twin_must_be_enumerated_in_full_but_the_real_instance_need_not_be() 
             .is_empty()
     );
 }
+
+/// Row 6 for a size-less brick reads the row's own fields: an enumerated row restricted by an
+/// environment (`domain` not `full`), or a row not enumerated at all, is `exhaustive-not-full`.
+#[test]
+fn row_6_a_parameterless_brick_needs_domain_full_not_just_an_enumerated_row() {
+    let mut d = Dummy::good();
+    d.paramless = true;
+    d.sets.truncate(1);
+    let text = kit::receipt(&d, None).unwrap();
+    let claims = verify_claims(&parse_receipt(&text).unwrap()).unwrap();
+    assert!(check_roles(&d, &claims).is_empty());
+    let mut restricted = claims.clone();
+    for c in &mut restricted {
+        for row in &mut c.rows {
+            if row.id.ends_with("/exhaustive") {
+                row.text = row.text.replace("domain full", "domain restricted");
+            }
+        }
+    }
+    assert_eq!(
+        names_of(&check_roles(&d, &restricted)),
+        ["exhaustive-not-full"]
+    );
+    let mut by_method = claims.clone();
+    for c in &mut by_method {
+        for row in &mut c.rows {
+            if row.id.ends_with("/exhaustive") {
+                row.method = "sat-drat".to_string();
+            }
+        }
+    }
+    assert_eq!(
+        names_of(&check_roles(&d, &by_method)),
+        ["exhaustive-not-full"]
+    );
+}
+
+/// Row 5c for a size-less brick: with no twin, its one real set carries the enumerated sweep.
+#[test]
+fn row_5c_the_one_real_set_of_a_parameterless_brick_must_be_enumerated_in_the_sweep() {
+    let net = Brick.build("width=2").unwrap();
+    let model = brick_models::models::ripple_adder::AdderModel::wrong(
+        2,
+        brick_models::models::ripple_adder::Fault::None,
+    );
+    let claim = hw_proof::Claim::comb("gate/t/adder", "", &model);
+    let sat_only = hw_proof::sweep::SweepConfig {
+        enum_work_cap: 0,
+        ..hw_proof::sweep::SweepConfig::default()
+    };
+    let report = hw_proof::sweep::sweep(&net, &[&claim], &sat_only).unwrap();
+    let (why, _) =
+        brick_proofs::conform::sweep_outcome_for("form=instance", "real", &report, None, true);
+    assert_eq!(names_of(&why), ["sweep-not-enumerated"]);
+    // an ordinary real instance is still SAT-only by design
+    let (why, _) =
+        brick_proofs::conform::sweep_outcome_for("width=2", "real", &report, None, false);
+    assert!(why.is_empty());
+    // and the real full adder, which declares no size, passes row 5c as built
+    let fa = brick_proofs::bricks::full_adder::Brick;
+    let all = brick_proofs::bricks::all();
+    let among: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
+    let r = brick_proofs::conform::conform_among(&fa, &among, &real_ctx());
+    assert!(r.validated(), "{:?}", r.failures);
+    assert!(r
+        .passed
+        .contains(&"6 no size parameter declared: one real set, enumerated"));
+    assert!(r
+        .notes
+        .iter()
+        .any(|n| n.contains("enumeration cross-check: 23 of 23")));
+}

@@ -86,9 +86,9 @@ pub struct Dummy {
     /// The claims are stated under an environment that admits one input point (`a = b = cin =
     /// 0`): the claims are narrower than the design, so many mutants are equivalent only under it.
     pub narrow_env: bool,
-    /// What the brick answers to `constrained_equivalents`: `(params, expected count, reason)`.
     /// Declare that the brick has no size parameter (conform row 6, amended in B1a).
     pub paramless: bool,
+    /// What the brick answers to `constrained_equivalents`: `(params, expected count, reason)`.
     pub justification: Vec<(String, usize, String)>,
 }
 

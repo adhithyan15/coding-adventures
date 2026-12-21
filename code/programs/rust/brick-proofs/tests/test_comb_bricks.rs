@@ -277,3 +277,16 @@ fn the_contracts_and_the_lock_exist_for_every_brick() {
         }
     }
 }
+
+/// The size-less exception of row 6 is a short allowlist: over **every** registered brick (not
+/// only this slice's), exactly the full adder declares it.
+#[test]
+fn only_the_full_adder_declares_no_size_parameter() {
+    let mut names: Vec<String> = bricks::all()
+        .iter()
+        .filter(|b| b.no_size_parameter())
+        .map(|b| b.name().to_string())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["full-adder"]);
+}

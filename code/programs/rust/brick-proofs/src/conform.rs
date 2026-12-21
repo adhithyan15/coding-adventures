@@ -404,7 +404,11 @@ pub fn conform_among(b: &dyn BrickProof, all: &[&dyn BrickProof], ctx: &Ctx) -> 
             );
             r.row("5a an engine control on every row", check_controls(text));
             r.row(
-                "6 a real instance and an enumerable twin",
+                if b.no_size_parameter() {
+                    "6 no size parameter declared: one real set, enumerated"
+                } else {
+                    "6 a real instance and an enumerable twin"
+                },
                 check_roles(b, &claims),
             );
             let (found, notes) = row6b_pattern(b, &claims);
@@ -1260,13 +1264,16 @@ fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
             match hw_proof::sweep::sweep(first.net, &claims, &cfg) {
                 Err(f) => found.push(Reason::SweepNotRun(format!("{} ({role}): {f}", set.params))),
                 Ok(report) => {
-                    let (why, lines) = sweep_outcome(
+                    let (why, lines) = sweep_outcome_for(
                         &set.params,
                         role,
                         &report,
                         b.constrained_equivalents(&set.params)
                             .as_ref()
                             .map(|(n, why)| (*n, why.as_str())),
+                        // a twin carries the enumerated sweep; so does the one real set of a
+                        // brick that has no twin because it has no size
+                        set.role == Role::Twin || b.no_size_parameter(),
                     );
                     found.extend(why);
                     notes.extend(lines);
@@ -1306,6 +1313,19 @@ pub fn sweep_outcome(
     role: &str,
     report: &hw_proof::sweep::SweepReport,
     justification: Option<(usize, &str)>,
+) -> (Vec<Reason>, Vec<String>) {
+    sweep_outcome_for(params, role, report, justification, role == "twin")
+}
+
+/// [`sweep_outcome`] with the enumeration obligation stated: `must_enumerate` is true for a twin
+/// and for the one real set of a brick that declares no size parameter (it has no twin, so its
+/// own sweep carries the enumeration; ING05 row 5c).
+pub fn sweep_outcome_for(
+    params: &str,
+    role: &str,
+    report: &hw_proof::sweep::SweepReport,
+    justification: Option<(usize, &str)>,
+    must_enumerate: bool,
 ) -> (Vec<Reason>, Vec<String>) {
     let mut found = Vec::new();
     let mut lines: Vec<String> = report
@@ -1374,9 +1394,9 @@ pub fn sweep_outcome(
             why.trim()
         )),
     }
-    if role == "twin" && !report.work.fully_enumerated() {
+    if must_enumerate && !report.work.fully_enumerated() {
         found.push(Reason::SweepNotEnumerated(format!(
-            "{params} ({role}): {} of {} comb/step (claim, mutant) pairs were enumerated as well as solved, over {} of {} mutants run (reset, invariant and bmc pairs are never enumerated and are not counted); a twin carries the enumerated sweep",
+            "{params} ({role}): {} of {} comb/step (claim, mutant) pairs were enumerated as well as solved, over {} of {} mutants run (reset, invariant and bmc pairs are never enumerated and are not counted); a twin, or the one real set of a brick with no size parameter, carries the enumerated sweep",
             report.work.enumerated,
             report.work.miter_pairs,
             report.work.mutants_run,
