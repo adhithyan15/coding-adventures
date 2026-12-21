@@ -38,11 +38,14 @@ cargo run --release -p ingotg1-render -- --shader T2 --frame 0 --out first.ppm -
 | `--shader NAME` | one of `S1`..`S6`, `T1`, `T2` (spec 8), run on the chip |
 | `--frame N` | default `0`. `0` is the first frame after reset, with the start-up exception. `N >= 1` is reached by seek and shows the frame counter `N mod 256` (so `256` shows `0`, the wrap) |
 | `--out FILE` | the PPM (P6) file to write; required |
-| `--vcd FILE` | optionally, the VCD of group 20 and the hsync pulse of line 0 |
+| `--vcd FILE` | optionally, the VCD of group 20 and the hsync pulse of line 0 of the same frame as `--frame` (for `--frame 0`, traced from reset like the PPM, so the waveform shows the start-up exception; for `N >= 1`, from the seek point). Must not be the same path as `--out` |
 | `--check` | compare with the closed form, print the counts, and exit `1` on any mismatch |
 
 Exit codes: `0` success, `1` a `--check` mismatch (the files are still written), `2` a usage or
-I/O error. A missing output directory is refused before the render starts.
+I/O error. A missing output directory, or the same path for `--out` and `--vcd`, is refused before
+the render starts. Each file is written to a temporary file in its own directory (`.NAME.tmpN`)
+and renamed over the final path, so overwriting an existing output works, and a symlink planted at
+the final path is replaced and not followed.
 
 ## The timing, and where each pixel comes from
 
@@ -104,12 +107,15 @@ The acceptance runs the real netlist, with the eight shaders in eight simulator 
 | 0, 1 | one natural run from reset | `full_frame_natural_run_frames_0_and_1_match_the_closed_form` |
 | 1 (by seek) | the seek shortcut | `full_frame_seek_matches_the_natural_run`, identical to the natural frame 1 |
 | 255, 256 (`f = 0`) | seek; `256` tests the wrap from 255 | `full_frame_seeked_frames_255_and_256_match_the_closed_form` |
+| 1, a `y >> 2` scratch shader | seek | `full_frame_the_high_bits_of_y_reach_the_pins`: no golden observes bits 6 and 7 of `y` (`y` goes to 239), so this shader (`RDS r0,Y ; SHR ; SHR ; OUT ; END`) shows them on the pins |
 
 The CLI is also run end to end on disk (`full_frame_cli_writes_checked_ppm_and_vcd_files`).
 
 Line-level tests in `tests/test_chip.rs` run in the debug profile too: the goldens on seeked lines
 (0, 1, 3, 100, 240, 478, 479), the start-up exception, the frame-counter wrap, and a one-byte
-change of a shader that the comparison must see.
+change of a shader that the comparison must see, and sample rows (126..479) of the `y >> 2`
+scratch shader that show bits 6 and 7 of `y`. A seeked capture must put line 0 exactly 30 clocks
+after the seek point (`RenderError::SeekAlignment` otherwise).
 
 ## Evidence words
 
@@ -140,16 +146,17 @@ spec's sense, and nothing here claims the chip is correct for frames or inputs n
 ## Capabilities
 
 `required_capabilities.json` declares five effects, all from the binary and its command line:
-`fs:write` (the two output paths given on the command line, and nothing else), `fs:list` (the
-existence check of each output directory), `env:read` (the arguments), `stdout:write` (and stderr)
-and `proc:signal` (the exit status). The library part is pure. The committed
+`fs:write` (the two output paths given on the command line, written through a temporary file and a rename; the target is `*` because the caller chooses the paths, and the declaration does **not** confine writes to a directory: the confinement is the code's, not the declaration's), `fs:list` (the
+existence check of each output directory, and the resolution of the two output directories to
+refuse one file named twice), `env:read` (the arguments), `stdout:write` (and stderr)
+and `proc:signal` (the exit status; the analyzer's catalogue has no `exit` action, and it classifies `std::process::exit` as `proc:signal`). The library part is pure. The committed
 `effect_certificate.json` is re-verified by BUILD. The label in that certificate is the analyzer's
 own schema word; this crate claims only what its tests check.
 
 ## Build
 
-BUILD runs `fmt`, `clippy -D warnings`, `doc -D warnings`, the debug tests, the whole-frame
-acceptance in release (`cargo test --release -- --ignored full_frame`), the capability analyzer,
+BUILD runs `fmt`, `clippy -D warnings`, `doc -D warnings`, the debug tests, every `#[ignore]`d whole-frame
+test in release (`cargo test --release -- --ignored`), the capability analyzer,
 and the coverage gate (95% of `src/`, measured in release with `--include-ignored`). BUILD_windows
 runs the same checks without the coverage gate.
 
@@ -161,5 +168,7 @@ in the commit that changes it:
 * The spec's section 9 places the renderer under `code/programs/rust/`. It lives in
   `code/packages/rust/` as a library with a binary, so that it is a workspace member next to its
   netlist and ISA crates.
+* The spec's section 9 first said the capability declaration limits the program to writing under
+  its output directory. It does not: `fs:write "*"` does not confine writes (see Capabilities).
 * The spec's section 9 describes frames by driving the netlist from reset. Frames `n >= 1` here
   use `TopGpu::seek` to reach the frame, checked against the natural run on the same chip.

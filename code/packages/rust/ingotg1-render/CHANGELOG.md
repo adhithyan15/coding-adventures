@@ -58,6 +58,23 @@
   `P6 18446744073709551615 18446744073709551615 255` is `PpmError::Header`, not a debug panic, and
   `P6 4294967296 4294967296 255` is no longer read as an empty image.
 
+- `cli`: `--out` and `--vcd` naming the same path (also two spellings of one file, resolved before
+  the render) is refused with exit code 2. Outputs are written through a temporary file in the
+  same directory (`create_new`, so a planted name is skipped) and renamed over the final path, so
+  a symlink planted at the final path is replaced and not followed; overwriting an existing output
+  still works.
+- `--vcd` with `--frame 0` now traces from reset, like the PPM's frame 0 (`group_trace` takes
+  `from_reset`; before, it traced a seeked, pre-rolled frame 0). Its timestamps count from the
+  first clock after reset.
+- `chip::render` (seek path) checks that the recovered frame start equals `SEEK_LEAD` and returns
+  `RenderError::SeekAlignment` otherwise (`chip::recover_seeked`).
+- BUILD and BUILD_windows run every ignored test in release (`-- --ignored`, no name filter); the
+  whole-frame suite also has `full_frame_planted_faults_on_the_real_pins_are_refused`.
+- README, `required_capabilities.json` and GPU00 section 9 now say plainly that `fs:write "*"`
+  does not confine writes (the spec's earlier "limits the program to writing under its output
+  directory" was wrong). The `proc:signal` label for `process::exit` stays: the analyzer's own
+  rule maps `std::process::exit` to it and its catalogue has no better label.
+
 ### Divergences from the spec
 
 - The spec's section 9 names `code/programs/rust/ingotg1-render`. The crate is in

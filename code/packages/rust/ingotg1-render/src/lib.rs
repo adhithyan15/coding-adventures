@@ -58,6 +58,10 @@
 /// The sealed capability witness generated from `required_capabilities.json` (see that file:
 /// the binary's five declared effects). Needed by the effect certificate. Its fields are the
 /// witness tokens the certificate names; nothing reads them, by design, so the lint is allowed here.
+// `rustfmt::skip` stays: the capability generator emits a trailing blank line, rustfmt would
+// remove it, and this file is under the effect certificate's digest, so a formatted copy would
+// no longer match what `--emit-cert` and `--verify-cert` read. (Follow-up: make the generator's
+// output rustfmt-clean, then drop the attribute.)
 #[allow(dead_code)]
 #[rustfmt::skip]
 pub mod capabilities;

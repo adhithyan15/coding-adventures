@@ -3,8 +3,8 @@
 //!
 //! Every test here is `#[ignore]`: one frame is 420,000 clocks, which takes minutes in the debug
 //! profile. BUILD and BUILD_windows run them in release with
-//! `cargo test --release -p ingotg1-render -- --ignored full_frame`, and the names all start with
-//! `full_frame` so that filter selects exactly them. Nothing is skipped or weakened: a plain
+//! `cargo test --release -p ingotg1-render -- --ignored` (every ignored test of the crate is in
+//! this file, and the names all start with `full_frame`). Nothing is skipped or weakened: a plain
 //! `cargo test` still runs every line-level test in `test_chip.rs`.
 //!
 //! Each test runs the eight shaders at once, one per simulator lane, so one run checks eight
@@ -118,6 +118,23 @@ fn full_frame_cli_writes_checked_ppm_and_vcd_files() {
         "{}",
         String::from_utf8_lossy(&err)
     );
+    let vcd0 = dir.join("s6-frame0.vcd");
+    let args: Vec<String> = args
+        .into_iter()
+        .chain(["--vcd".to_string(), vcd0.to_string_lossy().into_owned()])
+        .collect();
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    assert_eq!(
+        run(&args, &mut out, &mut err),
+        0,
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    // `--frame 0` traces from reset: the first change of the group window is at clock 312.
+    let text = std::fs::read_to_string(&vcd0).unwrap();
+    assert!(text.contains(&format!("#{}\n", 40 * 312)));
+    assert!(!text.contains(&format!("#{}\n", 40 * (312 - 1))));
     let image = decode(&std::fs::read(&frame0).unwrap()).unwrap();
     assert_eq!((image.width, image.height), (WIDTH, HEIGHT));
     // S6 is red (48 = [255, 0, 0]) at the left of the picture and blue (3) at the right.
