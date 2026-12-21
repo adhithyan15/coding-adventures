@@ -34,3 +34,11 @@ No native producer, compiler/source/vector change, package execution, registry,
 key or account operation is added here. Native same-TyCtxt production and an
 owning installed policy entry follow separately. See
 [VER35co](../specs/VER35co-callee-import-context-data.md), #21333 and #21161/#21184.
+
+[VER35ej](../specs/VER35ej-direct-typed-reader-controls.md) replaces old imported-
+state tests with direct real-cap controls. At-depth/node-cap arrays reach the
+outer field refusal; one over refuses JSON admission. A512KiB whitespace-padded
+context is noncanonical; one over refuses the byte cap. These are transport/
+structure witnesses, not valid complete contexts at each maximum. Closed APIs
+reject caller providers/limits and non-byte callback objects. No cold-import
+host-isolation or conversion call-order evidence is claimed by these tests.

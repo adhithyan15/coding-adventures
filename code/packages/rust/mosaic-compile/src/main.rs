@@ -25,7 +25,6 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process;
 
 // Package composition is delegated to mosaic-package-artifact-builder so the
 // standalone and package CLI entry points share layout resolution and style
@@ -102,7 +101,7 @@ fn main() {
     )
     .unwrap_or_else(|e| {
         eprintln!("mosaic-compile: failed to load CLI spec: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
 
     let parser = Parser::new(spec);
@@ -128,7 +127,7 @@ fn main() {
         Err(e) => {
             eprintln!("{e}");
             eprintln!("Run 'mosaic-compile --help' for usage.");
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 }
@@ -194,13 +193,13 @@ fn run(result: cli_builder::types::ParseResult) {
             for e in errs {
                 eprintln!("  {e:?}");
             }
-            process::exit(1);
+            std::process::exit(1);
         });
         match describe_component_json(&out.component) {
             Ok(json) => println!("{json}"),
             Err(e) => {
                 eprintln!("mosaic-compile: could not serialise component: {e}");
-                process::exit(1);
+                std::process::exit(1);
             }
         }
         return;
@@ -213,7 +212,7 @@ fn run(result: cli_builder::types::ParseResult) {
         .and_then(|v| v.as_str())
         .unwrap_or_else(|| {
             eprintln!("mosaic-compile: --backend is required");
-            process::exit(1);
+            std::process::exit(1);
         });
 
     // UI30: pipeline mode supports every emit-only backend. Paint also keeps
@@ -233,7 +232,7 @@ fn run(result: cli_builder::types::ParseResult) {
             "mosaic-compile: --backend must be one of {allowed:?}, got '{backend}'",
             allowed = allowed_backends,
         );
-        process::exit(1);
+        std::process::exit(1);
     }
 
     // ---- Mode detection: legacy (.mosaic) vs. three-file pipeline -----------
@@ -302,7 +301,7 @@ fn run(result: cli_builder::types::ParseResult) {
             "mosaic-compile: cannot mix SOURCE (legacy mode) with \
              --interface/--layout/--style (pipeline mode); use one or the other"
         );
-        process::exit(1);
+        std::process::exit(1);
     }
 
     if pipeline_any {
@@ -338,7 +337,7 @@ fn run(result: cli_builder::types::ParseResult) {
              mode) or both --interface and --layout (--style is optional in \
              pipeline mode); see --help"
         );
-        process::exit(1);
+        std::process::exit(1);
     });
 
     // Optional flags
@@ -351,7 +350,7 @@ fn run(result: cli_builder::types::ParseResult) {
 
     let mosaic_file = analyze(&source_text).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: error analyzing {source_path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
 
     let component_name = mosaic_file.component.name.clone();
@@ -368,7 +367,7 @@ fn run(result: cli_builder::types::ParseResult) {
             let renderer = WebComponentRenderer::new();
             let result = vm.run(renderer).unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: webcomponent backend error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
 
             write_file_or_die(&out, &result.output);
@@ -385,7 +384,7 @@ fn run(result: cli_builder::types::ParseResult) {
                 let raw = read_file_or_die(path);
                 let val: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|e| {
                     eprintln!("mosaic-compile: error parsing fixtures file {path}: {e}");
-                    process::exit(1);
+                    std::process::exit(1);
                 });
                 val.as_object().cloned().unwrap_or_default()
             } else {
@@ -399,14 +398,14 @@ fn run(result: cli_builder::types::ParseResult) {
                     eprintln!(
                         "mosaic-compile: CSS file '{path}' rejected for security reasons: {e}"
                     );
-                    process::exit(1);
+                    std::process::exit(1);
                 })
             });
 
             let renderer = HtmlRenderer::new(fixtures, css);
             let result = vm.run(renderer).unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: html backend error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
 
             write_file_or_die(&out, &result.output);
@@ -421,7 +420,7 @@ fn run(result: cli_builder::types::ParseResult) {
             let renderer = ReactRenderer::new();
             let result = vm.run(renderer).unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: react backend error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
 
             write_file_or_die(&out, &result.output);
@@ -442,7 +441,7 @@ fn run(result: cli_builder::types::ParseResult) {
             let png_bytes = mosaic_emit_paint::render_png_with_defaults(&source_text)
                 .unwrap_or_else(|e| {
                     eprintln!("mosaic-compile: paint backend error: {e}");
-                    process::exit(1);
+                    std::process::exit(1);
                 });
 
             write_bytes_or_die(&out, &png_bytes);
@@ -452,7 +451,7 @@ fn run(result: cli_builder::types::ParseResult) {
         other => {
             // Should not reach here — caught above.
             eprintln!("mosaic-compile: unknown backend '{other}'");
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 }
@@ -470,7 +469,7 @@ fn require_pipeline_flag<'a>(name: &str, value: Option<&'a str>) -> &'a str {
         eprintln!(
             "mosaic-compile: --{name} is required in pipeline mode (with --interface and --layout; --style is optional)"
         );
-        process::exit(1);
+        std::process::exit(1);
     })
 }
 
@@ -558,7 +557,7 @@ fn build_self_package_registry(
 /// back to the bare `<Component>.mll` (the default variant). This lets
 /// a touch host gracefully degrade to the desktop layout when no
 /// touch-specific layout was authored. If BOTH the variant file AND
-/// the bare default are missing, this function `process::exit(1)`s
+/// the bare default are missing, this function `std::process::exit(1)`s
 /// with a clear error listing both paths tried.
 ///
 /// **Why not just always exit on missing variant.** The fallback rule
@@ -622,7 +621,7 @@ fn resolve_layout_path(layout_arg: &str, component_name: &str, variant: Option<&
              usually means the .mil grammar admitted a name it shouldn't \
              have; please file a bug."
         );
-        process::exit(1);
+        std::process::exit(1);
     }
     if let Some(v) = variant {
         if v != "default" && !is_safe_segment(v) {
@@ -630,7 +629,7 @@ fn resolve_layout_path(layout_arg: &str, component_name: &str, variant: Option<&
                 "mosaic-compile: --variant '{v}' contains characters outside \
                  the allowed ASCII alphanumeric / _ / - set"
             );
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 
@@ -655,7 +654,7 @@ fn resolve_layout_path(layout_arg: &str, component_name: &str, variant: Option<&
             "mosaic-compile: --layout '{layout_arg}' is neither a file nor a \
              directory (does it exist?)"
         );
-        process::exit(1);
+        std::process::exit(1);
     }
 
     // The reserved variant string `default` is the same as omitting
@@ -694,7 +693,7 @@ fn resolve_layout_path(layout_arg: &str, component_name: &str, variant: Option<&
         },
         tried = tried.join(", "),
     );
-    process::exit(1);
+    std::process::exit(1);
 }
 
 // The pipeline entry point threads all CLI-derived inputs (backend selector, the
@@ -724,7 +723,7 @@ fn run_pipeline(
         for e in errs {
             eprintln!("  {e:?}");
         }
-        process::exit(1);
+        std::process::exit(1);
     });
 
     // -- 1b. Resolve the layout file (UI30 multi-layout) -------------------
@@ -813,7 +812,7 @@ fn run_pipeline(
                 style_path,
             ) {
                 eprintln!("{error}");
-                process::exit(1);
+                std::process::exit(1);
             }
         }
     }
@@ -863,7 +862,7 @@ fn run_pipeline(
     }
     .unwrap_or_else(|error| {
         eprintln!("mosaic-compile: package composition failed for {component_name}: {error}");
-        process::exit(1);
+        std::process::exit(1);
     });
     let mosmodel_out = composed.model;
     let layout_out = composed.layout;
@@ -901,7 +900,7 @@ fn run_pipeline(
                 "mosaic-compile: --strict-style: {} unmatched style part(s) — failing.",
                 unmatched.len()
             );
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 
@@ -932,7 +931,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: react pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -971,7 +970,7 @@ fn run_pipeline(
                     if !parent.as_os_str().is_empty() {
                         if let Err(e) = std::fs::create_dir_all(parent) {
                             eprintln!("mosaic-compile: failed to create {}: {e}", parent.display());
-                            process::exit(1);
+                            std::process::exit(1);
                         }
                     }
                 }
@@ -1005,7 +1004,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: xaml pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             // `output_path` is treated as a *base* for the three (or
             // more) generated files. Default base = the component name.
@@ -1088,7 +1087,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: paint pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1126,7 +1125,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: html pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1182,7 +1181,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: webcomponent pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1237,7 +1236,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: swiftui pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1269,7 +1268,7 @@ fn run_pipeline(
                     if !parent.as_os_str().is_empty() {
                         if let Err(e) = std::fs::create_dir_all(parent) {
                             eprintln!("mosaic-compile: failed to create {}: {e}", parent.display());
-                            process::exit(1);
+                            std::process::exit(1);
                         }
                     }
                 }
@@ -1294,7 +1293,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: qt pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1342,7 +1341,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: flutter pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1379,7 +1378,7 @@ fn run_pipeline(
                     if !parent.as_os_str().is_empty() {
                         if let Err(e) = std::fs::create_dir_all(parent) {
                             eprintln!("mosaic-compile: failed to create {}: {e}", parent.display());
-                            process::exit(1);
+                            std::process::exit(1);
                         }
                     }
                 }
@@ -1390,7 +1389,7 @@ fn run_pipeline(
                     if !parent.as_os_str().is_empty() {
                         if let Err(e) = std::fs::create_dir_all(parent) {
                             eprintln!("mosaic-compile: failed to create {}: {e}", parent.display());
-                            process::exit(1);
+                            std::process::exit(1);
                         }
                     }
                 }
@@ -1417,7 +1416,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: compose pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1439,7 +1438,7 @@ fn run_pipeline(
                     )
                     .unwrap_or_else(|e| {
                         eprintln!("mosaic-compile: compose project shell error: {e}");
-                        process::exit(1);
+                        std::process::exit(1);
                     })
                 {
                     let path = match &base {
@@ -1453,7 +1452,7 @@ fn run_pipeline(
                                     "mosaic-compile: failed to create {}: {e}",
                                     parent.display()
                                 );
-                                process::exit(1);
+                                std::process::exit(1);
                             }
                         }
                     }
@@ -1465,7 +1464,7 @@ fn run_pipeline(
         }
         _ => {
             eprintln!("mosaic-compile: unsupported pipeline backend '{backend}'");
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 }
@@ -1490,7 +1489,7 @@ fn emit_single_file<E: std::fmt::Display>(
 ) {
     let body = result.unwrap_or_else(|e| {
         eprintln!("mosaic-compile: {backend} pipeline emit error: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
     let out = output_path
         .map(str::to_string)
@@ -1554,7 +1553,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .and_then(|v| v.as_str())
         .unwrap_or_else(|| {
             eprintln!("mosaic-compile pkg: PACKAGE_ROOT is required");
-            process::exit(1);
+            std::process::exit(1);
         });
 
     let backend_str = flags
@@ -1562,7 +1561,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .and_then(|v| v.as_str())
         .unwrap_or_else(|| {
             eprintln!("mosaic-compile pkg: --backend is required");
-            process::exit(1);
+            std::process::exit(1);
         });
 
     let output = flags
@@ -1570,7 +1569,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .and_then(|v| v.as_str())
         .unwrap_or_else(|| {
             eprintln!("mosaic-compile pkg: --output is required");
-            process::exit(1);
+            std::process::exit(1);
         });
 
     // UI32-M: read the same `--emit-project` flag that the single-
@@ -1588,7 +1587,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .unwrap_or("permissive");
     let profile = pkg_profile_from_str(profile).unwrap_or_else(|| {
         eprintln!("mosaic-compile pkg: --profile must be 'permissive' or 'native-complete'");
-        process::exit(1);
+        std::process::exit(1);
     });
 
     let runtime_library = flags
@@ -1616,12 +1615,12 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .map(|path| {
             let source = fs::read_to_string(path).unwrap_or_else(|error| {
                 eprintln!("mosaic-compile pkg: cannot read token palette {path}: {error}");
-                process::exit(1);
+                std::process::exit(1);
             });
             mosstyle_compiler::parse_token_palette(&source, Some(backend_str)).unwrap_or_else(
                 |error| {
                     eprintln!("mosaic-compile pkg: invalid token palette {path}: {error}");
-                    process::exit(1);
+                    std::process::exit(1);
                 },
             )
         })
@@ -1650,7 +1649,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
                 "mosaic-compile pkg: --theme '{t}' contains characters outside \
                  the allowed ASCII alphanumeric / _ / - set"
             );
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 
@@ -1660,7 +1659,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
             "mosaic-compile pkg: --backend must be one of {}, got '{backend_str}'",
             pkg_backends()
         );
-        process::exit(1);
+        std::process::exit(1);
     });
 
     let opts = BuildOptions {
@@ -1715,7 +1714,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         }
         Err(e) => {
             eprintln!("mosaic-compile pkg: {e}");
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 }
@@ -1780,11 +1779,11 @@ fn pipeline_slot_values(fixtures: FixtureSource<'_>, lists: ListFixtures) -> Has
     let raw = read_file_or_die(path);
     let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: error parsing fixtures file {path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
     let Some(object) = value.as_object() else {
         eprintln!("mosaic-compile: fixtures file {path} must be a JSON object of slot values");
-        process::exit(1);
+        std::process::exit(1);
     };
 
     let mut out = HashMap::new();
@@ -1828,7 +1827,7 @@ fn pipeline_slot_values(fixtures: FixtureSource<'_>, lists: ListFixtures) -> Has
         eprintln!(
             "mosaic-compile: --strict-fixtures: {dropped} fixture value(s) could not be applied; failing."
         );
-        process::exit(1);
+        std::process::exit(1);
     }
     out
 }
@@ -1865,7 +1864,7 @@ fn describe_component_json(
 fn read_file_or_die(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: cannot read {path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     })
 }
 
@@ -1878,13 +1877,13 @@ fn write_file_or_die(path: &str, content: &str) {
                     "mosaic-compile: cannot create directory {}: {e}",
                     parent.display()
                 );
-                process::exit(1);
+                std::process::exit(1);
             });
         }
     }
     fs::write(path, content).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: cannot write {path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
 }
 
@@ -1901,13 +1900,13 @@ fn write_bytes_or_die(path: &str, content: &[u8]) {
                     "mosaic-compile: cannot create directory {}: {e}",
                     parent.display()
                 );
-                process::exit(1);
+                std::process::exit(1);
             });
         }
     }
     fs::write(path, content).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: cannot write {path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
 }
 
@@ -2264,7 +2263,7 @@ version = "1"
 
     // -- UI30 multi-layout — resolve_layout_path tests ----------------------
     //
-    // The error paths in resolve_layout_path() call process::exit(1)
+    // The error paths in resolve_layout_path() call std::process::exit(1)
     // which would terminate the test runner. We only cover the happy
     // paths here; error behaviour is verified in CHANGELOG via manual
     // smoke tests + would deserve an integration-test harness using

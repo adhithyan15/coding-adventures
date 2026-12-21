@@ -2,6 +2,79 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "rust/objc-bridge",
-  "capabilities": [],
-  "justification": "FFI bridge crate declaring extern C functions from Apple frameworks. Links against system libraries at load time but performs no filesystem, network, or process operations itself."
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "libobjc",
+      "justification": "Calls objc_msgSend/sel_registerName through raw extern C declarations (msg_send_id/msg_send_class/alloc_init wrappers, Apple targets only). The previous empty profile was wrong: the crate calls out, it does not merely declare."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "libobjc",
+      "justification": "Links the system objc dylib at load time (#[link(name = \"objc\", kind = \"dylib\")])."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "Metal",
+      "justification": "Links the Metal framework at load time (#[link(name = \"Metal\", kind = \"framework\")])."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "Metal",
+      "justification": "Declares and exposes Metal C entry points such as MTLCreateSystemDefaultDevice for downstream crates."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "CoreGraphics",
+      "justification": "Links the CoreGraphics framework at load time (#[link(name = \"CoreGraphics\", kind = \"framework\")])."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "CoreGraphics",
+      "justification": "Declares the CGContext/CGBitmapContext C families used for rasterization."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "CoreText",
+      "justification": "Links the CoreText framework at load time (#[link(name = \"CoreText\", kind = \"framework\")])."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "CoreText",
+      "justification": "Declares the CTFont/CTLine C families used for text shaping."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "CoreFoundation",
+      "justification": "Links the CoreFoundation framework at load time (#[link(name = \"CoreFoundation\", kind = \"framework\")])."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "CoreFoundation",
+      "justification": "Its own wrappers call CoreFoundation directly (CFStringCreateWithCString family) for string bridging."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "AppKit",
+      "justification": "Links the AppKit framework at load time (#[link(name = \"AppKit\", kind = \"framework\")])."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "AppKit",
+      "justification": "Declares AppKit C entry points such as NSApplicationMain for the windowing backend."
+    }
+  ],
+  "justification": "Objective-C runtime bridge for Apple targets: message dispatch over raw extern C declarations. No filesystem, network, process, environment, clock, randomness, thread, stdin, or stdout access. Non-Apple targets compile the wrappers out (target_vendor cfg)."
 }

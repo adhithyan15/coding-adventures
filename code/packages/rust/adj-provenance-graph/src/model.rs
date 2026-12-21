@@ -172,8 +172,18 @@ impl Default for Limits {
 /// The `adjudication-ir` node kinds a PG may use. This is a *choice* of a
 /// subset (a PG has no `Rule` or `Phrase` nodes), not a copy of names: the
 /// names come from the IR enum itself (see [`Vocabulary`]).
-pub const PG_KINDS: [NodeKind; 8] = [
+///
+/// `Section` (PG-1.1) is one field of a multi-field document, such as a VAERS
+/// report's `LAB_DATA`: `Document → Section → Sentence → mention`. Like a
+/// Sentence it is structural. It carries a span (the field's bytes, never its
+/// header line) but it is not a mention: V2 does not test its edges for word
+/// boundaries, and V9 does not count its bytes as accounted for. (The IR's
+/// own `Section` documents its spans as covering meta-text such as headings;
+/// a PG Section covers the field's content instead, so that "this mention is
+/// in `LAB_DATA`" is the containment test V4 already makes.)
+pub const PG_KINDS: [NodeKind; 9] = [
     NodeKind::Document,
+    NodeKind::Section,
     NodeKind::Sentence,
     NodeKind::Fact,
     NodeKind::Quantity,
@@ -462,11 +472,13 @@ mod tests {
     fn the_vocabulary_names_are_the_ir_variant_names() {
         let v = Vocabulary::get();
         let kinds: Vec<&str> = v.kinds.iter().map(|(n, _)| n.as_str()).collect();
-        // These are exactly the Python reference's pg.KINDS and IR_RELATIONS.
+        // These are exactly the Python reference's pg.KINDS and IR_RELATIONS,
+        // in the same order (PG-1.1 put Section after Document).
         assert_eq!(
             kinds,
             [
                 "Document",
+                "Section",
                 "Sentence",
                 "Fact",
                 "Quantity",
@@ -509,6 +521,11 @@ mod tests {
         assert!(is_mention_kind("Discarded") && !is_mention_kind("Sentence"));
         assert!(is_word_kind("Quantity") && !is_word_kind("Entity"));
         assert!(is_value_kind("TimeRef") && !is_value_kind("Fact"));
+        // A Section is structural, like a Sentence: no class of mention holds it.
+        assert!(
+            !is_mention_kind("Section") && !is_word_kind("Section") && !is_value_kind("Section")
+        );
+        assert_eq!(Vocabulary::get().kind("Section"), Some(NodeKind::Section));
     }
 
     #[test]
