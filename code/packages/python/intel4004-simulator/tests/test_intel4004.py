@@ -17,7 +17,7 @@ works together — including the 4004's original purpose: BCD arithmetic.
   The 4th call overwrites the oldest return address.
 """
 
-from _support import raises
+from coding_adventures_test_bootstrap import raises
 
 from intel4004_simulator.simulator import Intel4004Simulator
 

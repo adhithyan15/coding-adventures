@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import dataclasses
 
-from _support import raises
+from coding_adventures_test_bootstrap import raises
 from simulator_protocol import ExecutionResult, StepTrace
 
 from intel4004_simulator import Intel4004Simulator, Intel4004State
