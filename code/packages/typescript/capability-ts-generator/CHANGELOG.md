@@ -2,6 +2,10 @@
 
 ## 0.2.0 — Partial type artifacts
 
+- Track the two actual shared catalog/schema test inputs in the existing build
+  selector/cache/graph/source-boundary model; add bounded cooperative test reads,
+  strict schema correspondence and owned byte/type/refusal controls (D21e).
+
 - Emit deterministic self-contained read/close type declarations, private nominal
   type brand, exact declared resource bag and ASCII-safe canonical input headers.
 - Return frozen explicitly partial metadata and compare supplied source bytes

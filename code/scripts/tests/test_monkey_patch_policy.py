@@ -537,6 +537,33 @@ class RatchetTests(unittest.TestCase):
         self.assertIn("stale", verdict.problems[0])
         self.assertIn("Delete this entry", verdict.problems[0])
 
+    def test_scoped_run_ignores_entries_outside_its_package(self) -> None:
+        # Package-level form (issue #21974): a stale entry in another
+        # package must not fail this package's scoped run, and a new key
+        # outside the scope is not this run's growth to judge.
+        allow = allowlist([entry("pkg/a.rs::RS1", 1), entry("other/b.rs::RS1", 1)])
+        scoped = policy.evaluate([finding("pkg/a.rs", "RS1")], allow, allow,
+                                 only=("pkg",))
+        self.assertTrue(scoped.ok, scoped.problems)
+
+    def test_scoped_run_still_fails_inside_its_package(self) -> None:
+        allow = allowlist([entry("pkg/a.rs::RS1", 1), entry("other/b.rs::RS1", 1)])
+        # Unlisted finding inside the scope fails.
+        verdict = policy.evaluate([finding("pkg/new.rs", "RS1")], allow, None,
+                                    only=("pkg",))
+        self.assertFalse(verdict.ok)
+        # Stale entry inside the scope fails.
+        verdict = policy.evaluate([], allow, None, only=("pkg",))
+        self.assertFalse(verdict.ok)
+        self.assertIn("pkg/a.rs::RS1", "\n".join(verdict.problems))
+        self.assertNotIn("other/b.rs::RS1", "\n".join(verdict.problems))
+
+    def test_in_scope_prefix_boundaries(self) -> None:
+        self.assertTrue(policy._in_scope("pkg/a.rs", ("pkg",)))
+        self.assertTrue(policy._in_scope("pkg", ("pkg",)))
+        self.assertFalse(policy._in_scope("pkg2/a.rs", ("pkg",)))
+        self.assertTrue(policy._in_scope("anything", ()))
+
     def test_other_detector_in_same_file_is_a_different_key(self) -> None:
         verdict = self.verdict([finding("a.ts", "JS2")], allowlist([entry("a.ts::JS1", 1)]))
         self.assertEqual(len(verdict.problems), 2)
