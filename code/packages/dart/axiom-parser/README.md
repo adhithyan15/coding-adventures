@@ -37,7 +37,9 @@ expression is a syntax error, not a second statement.
   null instead of `Err(String)`: Dart lanes throw or return null
   (the lexer/parser precedent) rather than stringifying errors.
 - All four recursion-shape boundaries were re-measured on this
-  engine and pinned by test; every one matches the reference
-  exactly (parens 13/14, nested calls 13/14, unary chain 130/131,
-  power 65/66 — same grammar cascade, same depth counting at cap
-  140).
+  engine and pinned by test: parens 12/13, nested calls 12/13,
+  unary chain 128/129, power 64/65, at the same cap of 140. Each is
+  one level below the reference's (13/14, 13/14, 130/131, 65/66), or
+  two for the unary chain. The Dart engine's depth refusal is fatal
+  (#22210), and it refuses a probe at the cap that the Rust engine
+  proves would fail and answers exactly. See `maxRuleDepth`.
