@@ -106,7 +106,7 @@ use crate::eval::{broadcast, io_lanes, one_bit_lanes, port_map};
 use crate::induct::{cone_inputs_within, eval_pred, instantiate_both, io_over, Point, Template};
 use crate::labels::{
     CollapseReason, LABEL_INIT_SYSTEM, LABEL_REFINE_NO_OBS, LABEL_REFINE_OBS, LABEL_REFINE_SYSTEM,
-    LABEL_SAT_DRAT,
+    LABEL_REFINE_WRAPPED, LABEL_SAT_DRAT,
 };
 use crate::limits::Limits;
 use crate::miter::{
@@ -2940,7 +2940,9 @@ fn prove_form(
             LABEL_REFINE_SYSTEM.to_string()
         }
     } else if refine {
-        if memory {
+        if memory && rf.wrapped {
+            LABEL_REFINE_WRAPPED.to_string()
+        } else if memory {
             LABEL_REFINE_OBS.to_string()
         } else {
             LABEL_REFINE_NO_OBS.to_string()

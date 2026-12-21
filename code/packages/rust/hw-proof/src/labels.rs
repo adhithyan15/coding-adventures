@@ -36,6 +36,12 @@ pub const LABEL_INDUCTION: &str =
 /// A `refine` row that observes every memory port (a later slice).
 pub const LABEL_REFINE_OBS: &str = "step refinement of the netlist to the ISA model including memory-port observations, DRAT certificate checked; model is Rust, not Warrant";
 
+/// A `refine` row that observes every memory port, against a machine **a client built on top of
+/// the ISA model** (a one-clock wrapper that states a frame the model does not: the first-byte
+/// frame of `ingot4-proofs`, VER18 7.6.6). The wrapper is the client's own Rust, so the row says
+/// so, and it is not a basis for `gate.isa-equivalence`.
+pub const LABEL_REFINE_WRAPPED: &str = "one-clock step refinement of the netlist to a machine built on the ISA model, including memory-port observations, DRAT certificate checked; the first-byte frame is stated by the client, not by the ISA model; model is Rust, not Warrant; not a basis for gate.isa-equivalence";
+
 /// A `refine` row without memory-port observation (a later slice).
 pub const LABEL_REFINE_NO_OBS: &str = "correct given supplied bytes: next state only, memory ports not observed; not a basis for gate.isa-equivalence";
 
