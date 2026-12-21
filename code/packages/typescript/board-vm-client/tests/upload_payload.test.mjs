@@ -226,3 +226,37 @@ test("PROGRAM_CHUNK fits the 65535-byte standalone payload cap", () => {
   assert.equal(encodeProgramChunk({ programId: 0xffff, offset: 0xffff_ffff, bytes }, 65535).length, 65535);
   assertError(() => encodeProgramChunk({ programId: 0xffff, offset: 0xffff_ffff, bytes: new Uint8Array(65527) }, 65535), "PayloadTooLarge", undefined, "standalone M=65535 one-over");
 });
+test("PROGRAM_CHUNK rejects oversized input before private copy", () => {
+  const NativeUint8Array = globalThis.Uint8Array;
+  const calibrationBytes = new NativeUint8Array(17);
+  const oversizedBytes = new NativeUint8Array(0x20_0000);
+  const calibrationInput = { programId: 0x1234, offset: 0, bytes: calibrationBytes };
+  const oversizedInput = { programId: 0x1234, offset: 0, bytes: oversizedBytes };
+  let calibrationCopies = 0;
+  let oversizedCopies = 0;
+  let calibrationOutput;
+  let oversizedError;
+  // Count only one-number-argument constructors matching an input copy; exclude backing-buffer views and other allocations.
+  globalThis.Uint8Array = new Proxy(NativeUint8Array, {
+    construct(target, args) {
+      if (args.length === 1 && args[0] === 17) calibrationCopies += 1;
+      if (args.length === 1 && args[0] === 0x20_0000) oversizedCopies += 1;
+      return Reflect.construct(target, args, target);
+    },
+  });
+  try {
+    calibrationOutput = encodeProgramChunk(calibrationInput, 0xffff);
+    try {
+      encodeProgramChunk(oversizedInput, 0xffff);
+    } catch (error) {
+      oversizedError = error;
+    }
+  } finally {
+    globalThis.Uint8Array = NativeUint8Array;
+  }
+  assert.equal(calibrationCopies, 1, "17-byte calibration observes one private input copy");
+  assert.equal(calibrationOutput.length, 24, "17-byte chunk has literal 24-byte encoded payload");
+  assert.ok(oversizedError instanceof BoardVmError, "oversized chunk must throw BoardVmError");
+  assert.equal(oversizedError.code, "PayloadTooLarge", "oversized chunk has typed payload limit error");
+  assert.equal(oversizedCopies, 0, "oversized PROGRAM_CHUNK must be rejected before the private input copy");
+});
