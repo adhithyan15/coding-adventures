@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from indian_music_theory import (
     CANONICAL_RAGAS,
     CANONICAL_TALAS,
@@ -274,3 +280,14 @@ def test_ornaments_and_mpe_export() -> None:
     assert mpe_pitch_bend_14bit_f64(0.0, 48) == 8192
     assert mpe_pitch_bend_14bit_f64(4800.0, 48) == 16383
     assert mpe_pitch_bend_14bit_f64(-4800.0, 48) == 0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "indian-music-theory/test_indian_music_theory", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
