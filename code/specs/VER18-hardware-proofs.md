@@ -2355,13 +2355,14 @@ Proposals; made by the PRs that implement the corresponding slices. The review a
   (a test scans the sources for their names). The checker builds the instance tree first, derives every
   name from the instance path against a set of taken names, and resolves each pin's wire by climbing up
   through the ports its parents connected, where `flatten` pushes scopes down one walk with a counter
-  allocator. `tests/random.rs` holds the two against each other on 400 seeded random hierarchies (depth
-  up to five, modules instantiated several times, name clashes that need `_1`, `_2` suffixes, reversed
+  allocator. `tests/random.rs` holds the two against each other on 400 seeded random hierarchies (up to five module levels, instance depth four,
+  modules instantiated several times, name clashes that need `_1`, `_2` suffixes, reversed
   bus bits, unconnected outputs, pass-throughs). Shared: the *text of the specification* (a misreading of
   it would be made twice), the data models, and `CellKind::from_name` / `FlopKind::from_name`, whose
   correctness falls under `gate.primitives.correct`. The checker is not a validity oracle for the source:
-  the clock and reset rules of HNLF 5.1 step 8 are not checked on it (the converter refuses such a source,
-  so there is no flat file to compare).
+  the clock and reset rules of HNLF 5.1 step 8 are not checked on it, but `check` ends with
+  `FlatNetlist::validate`, so an `Ok` is a valid flattening (a source that breaks the rules can only
+  match a flat file that `validate` refuses).
 - **`ingot4-proofs check-flatten`** runs it on every flattened netlist the receipts cite. Those netlists
   are built in memory (no HNLF file is committed), so the verb rebuilds the hierarchical source of each,
   checks it, and binds the receipts' `netlist hnlf-sha256:` citations to the checked identities. 13
