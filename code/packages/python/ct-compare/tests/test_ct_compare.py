@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 from coding_adventures_ct_compare import ct_eq, ct_eq_fixed, ct_eq_u64, ct_select_bytes
 
@@ -36,30 +36,30 @@ def test_ct_select_bytes_chooses_without_mutating_inputs() -> None:
     assert ct_select_bytes(left, right, False) == right
     assert ct_select_bytes(b"", b"", True) == b""
 
-    with pytest.raises(ValueError, match="equal-length"):
+    with raises(ValueError, match="equal-length"):
         ct_select_bytes(b"abc", b"abcd", True)
 
 
 def test_bare_integer_is_rejected_not_turned_into_zero_bytes() -> None:
     # Regression: bytes(3) is three zero bytes, so ct_eq(3, b"\0\0\0") was True.
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         ct_eq(3, b"\0\0\0")  # type: ignore[arg-type]
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         ct_select_bytes(2, b"\0\0", True)  # type: ignore[arg-type]
 
 
 def test_non_byte_inputs_are_rejected() -> None:
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         ct_eq("abc", "abc")  # type: ignore[arg-type]
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         ct_eq(None, b"")  # type: ignore[arg-type]
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         ct_eq(memoryview(bytes(8)).cast("I"), bytes(8))
-    with pytest.raises(ValueError, match="0 to 255"):
+    with raises(ValueError, match="0 to 255"):
         ct_eq([256], [0])
-    with pytest.raises(ValueError, match="0 to 255"):
+    with raises(ValueError, match="0 to 255"):
         ct_eq([True], [1])
-    with pytest.raises(ValueError, match="0 to 255"):
+    with raises(ValueError, match="0 to 255"):
         ct_eq((1.0,), (1,))  # type: ignore[arg-type]
 
 
@@ -70,7 +70,7 @@ def test_legitimate_byte_shapes_still_work() -> None:
 
 def test_ct_select_bytes_requires_a_real_bool_choice() -> None:
     for not_a_bool in (1, 0, "0", "", None, [1]):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             ct_select_bytes(b"a", b"b", not_a_bool)  # type: ignore[arg-type]
 
 
@@ -82,7 +82,7 @@ def test_ct_select_bytes_returns_a_fresh_copy() -> None:
 
 
 def test_ct_eq_u64_rejects_bool() -> None:
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         ct_eq_u64(True, 1)
 
 
@@ -95,9 +95,9 @@ def test_ct_eq_u64_handles_edges_and_rejects_out_of_range() -> None:
     for bit in range(64):
         assert not ct_eq_u64(base, base ^ (1 << bit))
 
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         ct_eq_u64(-1, 0)
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         ct_eq_u64(0, 1 << 64)
 
 
@@ -130,11 +130,22 @@ class _LyingBytearray(bytearray):
 
 def test_subclasses_cannot_lie_about_their_bytes() -> None:
     # Regression: each of these used to compare equal to the wrong value.
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         ct_eq(_LyingList([1, 2, 3]), b"")
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         ct_eq(_ShiftyList([1, 2]), [9])
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         ct_eq(_ShortBytes(b"secret"), b"")
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         ct_eq(_LyingBytearray(b"zz"), b"\0")
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all ct-compare tests into ``suite``."""
+    register_namespace(suite, "ct_compare", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
