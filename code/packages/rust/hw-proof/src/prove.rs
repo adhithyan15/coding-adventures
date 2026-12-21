@@ -116,6 +116,12 @@ fn hw(code: Code, m: impl Into<String>) -> Failure {
 /// The variable cap of the *stricter* of the two checkers (`drat-check` and `lrat-check`
 /// each have their own default; today they are equal, and if one is ever lowered this follows
 /// it, so a CNF is refused up front whenever either checker would reject it).
+///
+/// Only the variable cap is combined. `lrat-check` also caps formula clauses (2^24) and
+/// `drat-check` does not, but that cap is unreachable here: the CNF of an AIG gets at most
+/// about three clauses per variable (an AND gate is three clauses; inputs and latches add
+/// none), so 2^20 variables give about 3 * 2^20 clauses, far below 2^24. Should the encoding
+/// ever change that, `lrat-check` rejects the formula, so the run fails closed.
 pub(crate) const CHECKER_MAX_VARS: usize =
     if drat_check::DEFAULT_MAX_VARS < lrat_check::DEFAULT_MAX_VARS {
         drat_check::DEFAULT_MAX_VARS

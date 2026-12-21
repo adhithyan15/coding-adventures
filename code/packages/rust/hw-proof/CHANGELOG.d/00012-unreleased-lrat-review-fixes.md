@@ -12,3 +12,9 @@
   and real certificates over eight respellings of each corpus formula (same clauses). Where they differ
   deliberately (a `%` trailer, a comment inside a clause, form feed or vertical tab as white space), `lrat-check`
   is the stricter one.
+### Changed (polish round after the soundness re-review)
+- `reader_differential.rs`: the "same clauses" claim now says what it detects (a misread that weakens the formula)
+  and what it does not (one that strengthens it), plus a hand-made case: a tautology plus a lemma that would
+  check only if the tautology were read as a unit; both checkers refuse it.
+- `prove.rs`: a comment records why `lrat-check`'s 2^24 clause cap needs no matching `min` (unreachable under the
+  2^20 variable cap for AIG-derived CNFs; if not, `lrat-check` rejects, failing closed). No behaviour change.

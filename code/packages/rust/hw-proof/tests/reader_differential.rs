@@ -11,8 +11,14 @@
 //!   error exactly when the reader rejects the text; otherwise it fails later
 //!   with "no empty clause".
 //! * **same clauses**: for an UNSAT formula, a real solver certificate checks
-//!   under *both* checkers only if both read the clauses the solver numbered.
-//!   A reader that dropped, split or merged a clause would fail on it.
+//!   under *both* checkers. This catches a misread that *weakens* the formula
+//!   (a dropped, split or renumbered clause, a lost literal): the certificate
+//!   then cites a clause that is not what the solver used, and fails. It does
+//!   **not** catch a misread that *strengthens* the formula (a clause read as
+//!   tighter than written, such as a tautology read as a unit): a certificate
+//!   for the tighter formula still checks. The tautology test at the end
+//!   covers that one shape by hand; other strengthening misreads are not
+//!   detected here.
 //!
 //! The new `lrat-check` reader is **stricter** than `drat-check`'s in a few
 //! deliberate ways (a `%` trailer, a comment inside an unterminated clause,
@@ -290,4 +296,28 @@ fn a_formula_one_clause_off_is_rejected_by_both_checkers() {
     let text = write_dimacs(&weak);
     assert!(drat_check::check(&text, &drat).is_err());
     assert!(lrat_check::check(&text, &lrat).is_err());
+}
+
+#[test]
+fn a_tautology_misread_would_make_a_bad_proof_check_but_neither_reader_does() {
+    // F = (x1 or not x1) and (x2): satisfiable, so no honest proof ends in
+    // the empty clause. Read correctly, clause 1 is a tautology and says
+    // nothing. Misread with its negative sign lost, it would be the unit
+    // (x1), and then "x1 is implied, by clause 1" would check. So this
+    // lemma passes exactly when the tautology is misread.
+    //
+    // * `lrat-check`: assume not x1; clause 1 has x1 false and -x1 true, so
+    //   it is satisfied and the hint is refused (`HintNotUnit`).
+    // * `drat-check`: the same lemma without hints; propagation finds no
+    //   conflict, so it is refused and is not a parse error.
+    let text = "p cnf 2 2\n1 -1 0\n2 0\n";
+    assert_eq!(
+        lrat_check::check(text, "3 1 0 1 0\n"),
+        Err(lrat_check::Rejection::HintNotUnit { line: 1, id: 1 })
+    );
+    let r = drat_check::check(text, "1 0\n");
+    assert!(
+        r.is_err() && !matches!(r, Err(drat_check::Rejection::Parse(_))),
+        "{r:?}"
+    );
 }

@@ -45,3 +45,20 @@
   formula text from `cdcl_sat::write_dimacs` is a common-mode input (stated as
   a remaining limit). `Accepted` documents "a refutation of the formula as read".
 
+
+### Fixed (polish round after the soundness re-review)
+
+- A `c` comment line **inside** a multi-line proof step is now a syntax error
+  (as in the formula reader); between steps it is still skipped. `cdcl-sat`'s
+  LRAT writer never writes comments. Tests in `parse.rs` and `hostile.rs`.
+- Docs: only the formula reader is a different design from `drat-check`'s; the
+  proof reader keeps a line filter of the same shape. The deletion-cap comment
+  states the real bound (ids plus one terminator per `d` line, so
+  one-deletion-per-line proofs get `max_clauses` deletions). Title wording:
+  "separately written".
+- Kernel tests: hint clauses up to 12 literals and lemmas up to 8 in the
+  explicit loops; fuzz clauses up to 10 and lemmas up to 7 literals. Two
+  threshold mutants (open ignored only past 7 literals; a unit last hint read
+  as a conflict only for lemmas of 6+ literals) are killed in a scratch copy.
+  New case: a tautological hint clause is `Open` under a partial assignment
+  (`HintNotUnit`).
