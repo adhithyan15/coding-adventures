@@ -103,6 +103,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two existing tests now give their scripted lexer an offset of 0 for the
   construction check before the bad offsets they exercise.
 
+### Security (second review round)
+- **The reading cache is keyed by mode.** `LexerTokenSource._readings[i]`
+  was a list of `(mode, token, state)` searched in order on every lex at
+  index `i`, so each attempt at a token compared its mode with every mode
+  tried there before: uncharged work that grows with the modes a grammar
+  declares (the review counted 982M comparisons at 4096 groups against
+  about 1M units of charged work). It is now `dict[mode, (token, state)]`,
+  one hashed probe; `_truncate` drops whole indexes, so it is unchanged.
+  On the review's grammar at 1024 groups and 2000 tokens the comparisons
+  fall from 6,166,400 to 8,064 with the same attempts and work. Test: the
+  counting-`str` mode finds its reading with the same few comparisons
+  after 1 and after 512 modes were tried at the token, and a cached
+  reading is reused only for its own mode. Negative control: a linear
+  search of the dict fails the test (file restored by sha256).
+
 ### Notes
 - Unlike the Go port, this engine runs a growth attempt after every
   successful rule (any rule may be left-recursive), so a grammar can make a

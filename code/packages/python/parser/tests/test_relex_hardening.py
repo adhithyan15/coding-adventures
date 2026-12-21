@@ -249,6 +249,70 @@ class TestRelexTables:
             assert source._is_relexable(token) is scan, token
 
 
+class AnyModeLexer:
+    """A ResumableLexer over single characters that accepts every mode
+    without comparing it (so only the source touches a counting mode);
+    state is the offset."""
+
+    def __init__(self, src: str) -> None:
+        self.src = src
+        self.pos = 0
+
+    def snapshot(self) -> int:
+        return self.pos
+
+    def restore(self, state: int) -> None:
+        self.pos = state
+
+    @property
+    def offset(self) -> int:
+        return self.pos
+
+    def next_token(self, mode: str | None = None) -> Token:
+        if self.pos >= len(self.src):
+            return Token(TokenType.EOF, "", 1, self.pos + 1)
+        self.pos += 1
+        return Token("X", self.src[self.pos - 1], 1, self.pos)  # type: ignore[arg-type]
+
+
+class TestReadingCache:
+    def test_finding_a_cached_reading_costs_the_same_for_any_number_of_modes(
+        self,
+    ) -> None:
+        # Every mode tried at a token leaves a cached reading there, and a
+        # grammar may declare thousands of modes. Finding the reading for a
+        # mode must not compare it with every mode tried before.
+        def cost(modes: int) -> tuple[Token | None, int]:
+            source: LexerTokenSource[Any] = LexerTokenSource(AnyModeLexer("xy"), ["X"])
+            source.fill(0)
+            tried = [CountingKind(f"g{k}") for k in range(modes)]
+            for mode in tried:
+                source.peek_at(0, mode)
+            work = source.work_count()
+            # The newest mode: a list searched in order compared it with
+            # every one before it.
+            result = measure(lambda: source.peek_at(0, tried[-1]))
+            assert source.work_count() - work == 1  # a reuse: one unit
+            return result
+
+        small, large = cost(1), cost(512)
+        assert small[0] is not None and large[0] is not None
+        assert small[0].value == large[0].value == "x"
+        assert large[1] == small[1] <= 4, (small, large)
+
+    def test_a_reading_is_reused_only_for_its_own_mode(self) -> None:
+        # Control: the cache answers by mode, never another mode's reading.
+        source: LexerTokenSource[Any] = LexerTokenSource(AnyModeLexer("xy"), ["X"])
+        source.fill(0)
+        first = source.peek_at(0, "a")
+        work = source.work_count()
+        again = source.peek_at(0, "a")
+        assert again is first and source.work_count() - work == 1
+        other = source.peek_at(0, "b")
+        assert other is not first and other is not None
+        assert source.work_count() - work == 1 + 2  # lexed: one + one char
+
+
 # ---------------------------------------------------------------------------
 # One lexer, one lazy parser, from the start of the input
 # ---------------------------------------------------------------------------

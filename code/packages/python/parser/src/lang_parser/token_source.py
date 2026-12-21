@@ -282,11 +282,14 @@ class LexerTokenSource[S]:
         # quadratic on a file with one correction per statement.)
         self._override_at: list[int] = []
         self._override_mode: list[str] = []
-        # readings[i]: the readings already lexed at index i, as
-        # (mode, token, state after it). A reading depends only on the state
-        # before i, which changes only when an override before i does, so
-        # they survive a truncation at i and are dropped past it.
-        self._readings: list[list[tuple[str | None, Token, S]]] = []
+        # readings[i]: the readings already lexed at index i, by mode:
+        # mode -> (token, state after it). A reading depends only on the
+        # state before i, which changes only when an override before i does,
+        # so they survive a truncation at i and are dropped past it. Keyed
+        # by mode, finding one is a hashed probe: a list searched by mode
+        # cost O(modes tried at i) per attempt, uncharged, and a grammar can
+        # declare thousands of modes (the second security review).
+        self._readings: list[dict[str | None, tuple[Token, S]]] = []
         # Index of the token that ends the stream (EOF or LEX_ERROR), or -1.
         self._terminal = -1
         self._work = 0
@@ -417,11 +420,12 @@ class LexerTokenSource[S]:
         every reading when ``cache`` is set, are cached.
         """
         if at < len(self._readings):
-            for known_mode, token, after in self._readings[at]:
-                if known_mode == mode:
-                    self._call(self._lexer.restore, after)
-                    self._work += 1
-                    return token
+            known = self._readings[at].get(mode)
+            if known is not None:
+                token, after = known
+                self._call(self._lexer.restore, after)
+                self._work += 1
+                return token
         start = self._offset()
         token = self._call(self._lexer.next_token, mode)
         end = self._offset()
@@ -439,8 +443,8 @@ class LexerTokenSource[S]:
         if cache or self._is_relexable(token):
             after = self._call(self._lexer.snapshot)
             while len(self._readings) <= at:
-                self._readings.append([])
-            self._readings[at].append((mode, token, after))
+                self._readings.append({})
+            self._readings[at][mode] = (token, after)
         return token
 
     def _fill_one(self) -> None:
