@@ -1,0 +1,6 @@
+{
+  "description": "VER35ee original-ELF symbolic mapping graphs: unchanged region admission, consistent/reachable/acyclic expression operators, sparse counter IDs, unique/nonempty/acyclic expansion targets, iterative dependency orders and real deep/combined maxima; no values/profile/source/universe/effect/origin/eligibility proof.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mapping_graphs.py"]
+  ]
+}
