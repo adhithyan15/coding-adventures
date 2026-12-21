@@ -1,0 +1,46 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- New crate `ingotg1-render` (Ingot-G1 slice **G1-11**, `code/specs/GPU00-ingot-g1.md` section 10):
+  the frame renderer. It runs `ingotg1-netlist`'s `build_top(4, 8)` through `TopGpu` for one
+  640x480 VGA frame and recovers the picture from the `uo_out` pins alone.
+- `timing`: the VESA 640x480 clocks (800 per line, 525 lines, 420,000 per frame), the vsync line
+  490, the hsync offset 656, the start-up exception of 32 colour clocks (spec 4.6), and the seek
+  point (`h = 770`, `v = 524`, 30 clocks of pre-roll).
+- `colour`: the Tiny VGA pin order (taken from the netlist's `UO_COLOUR_BIT`) and the 8-bit
+  channels (`level x 85`).
+- `recover`: `find_frame_start` (the vsync pulse must be two lines), `recover_line` (the hsync
+  pulse must be at offset 656 and 96 clocks wide; the blanking must be black), `recover_frame`,
+  and `RecoverError` with one variant per fault, each naming its clock or line.
+- `chip`: `chip`, `gpu`, `capture`, `capture_from_reset`, `seek_before_frame` (which releases the
+  chip before it seeks: `TopGpu::new` leaves it in reset), `capture_seeked`, `render` (frame 0
+  from reset; frame `n >= 1` by seek, showing `n mod 256`), `render_consecutive` (the natural run)
+  and the flip-flop readers used by the waveform.
+- `reference`: `expected` (the closed form of `ingotg1_isa::reference::closed_form` per frame, with
+  `x = column >> 2`, `y = row >> 1`) and `compare`, a pixel-by-pixel comparison that counts checked,
+  excluded (start-up only) and mismatched pixels.
+- `ppm`: the P6 encoder and decoder, with the exact header `P6\n640 480\n255\n`.
+- `vcd`: `group_trace`, a VCD (through `vcd-writer`) of group 20 (8 clocks before its slot 0, 12
+  after) and of the hsync pulse of line 0 (12 clocks before, 8 after), with the colour, the ROM
+  byte, `h`, `v`, `t` and `f`.
+- `cli` and the binary `ingotg1-render`: `--shader`, `--frame`, `--out`, `--vcd`, `--check`. The
+  exit codes are 0 (success), 1 (a `--check` mismatch) and 2 (a usage or I/O error). The output
+  directories are checked before the render.
+- Tests: `test_recover` (synthetic pin streams, one fault per check, and a swapped-pin fault),
+  `test_chip` (the real chip, line by line, from reset and from the seek point, the start-up
+  exception, the frame-counter wrap, and a one-byte change that must be seen), `test_vcd`,
+  `test_cli`, and `test_frames` (whole frames, `#[ignore]`, run in release by BUILD: frames 0 and
+  1 from one natural run, frame 1 by seek equal to the natural frame 1, frames 255 and 256, and
+  the CLI end to end).
+- `required_capabilities.json` (five declared effects, the output paths only for `fs:write`), the
+  generated `capabilities.rs` and a committed `effect_certificate.json`; BUILD and BUILD_windows.
+- README.md.
+
+### Divergences from the spec
+
+- The spec's section 9 names `code/programs/rust/ingotg1-render`. The crate is in
+  `code/packages/rust/` (a library with a binary) so that it is a workspace member.
+- Frames `n >= 1` are reached with `TopGpu::seek`, checked against a natural run from reset.
