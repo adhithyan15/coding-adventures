@@ -1075,19 +1075,19 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
     GT::GrammarRule.new(
       name: "assignment_expression",
       body: GT::Alternation.new(choices: [
-        GT::RuleReference.new(name: "conditional_expression", is_token: false),
-        GT::RuleReference.new(name: "arrow_function", is_token: false),
-        GT::RuleReference.new(name: "async_arrow_function", is_token: false),
-        GT::RuleReference.new(name: "yield_expression", is_token: false),
-        GT::RuleReference.new(name: "ts_as_expression", is_token: false),
-        GT::RuleReference.new(name: "ts_satisfies_expression", is_token: false),
         GT::Sequence.new(elements: [
           GT::RuleReference.new(name: "left_hand_side_expression", is_token: false),
           GT::RuleReference.new(name: "assignment_operator", is_token: false),
           GT::RuleReference.new(name: "assignment_expression", is_token: false),
         ]),
+        GT::RuleReference.new(name: "arrow_function", is_token: false),
+        GT::RuleReference.new(name: "async_arrow_function", is_token: false),
+        GT::RuleReference.new(name: "yield_expression", is_token: false),
+        GT::RuleReference.new(name: "ts_as_expression", is_token: false),
+        GT::RuleReference.new(name: "ts_satisfies_expression", is_token: false),
+        GT::RuleReference.new(name: "conditional_expression", is_token: false),
       ]),
-      line_number: 429,
+      line_number: 439,
     ),
     GT::GrammarRule.new(
       name: "assignment_operator",
@@ -1109,7 +1109,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "AND_AND_EQUALS", is_token: true),
         GT::RuleReference.new(name: "NULLISH_COALESCE_EQUALS", is_token: true),
       ]),
-      line_number: 437,
+      line_number: 447,
     ),
     GT::GrammarRule.new(
       name: "conditional_expression",
@@ -1122,7 +1122,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "assignment_expression", is_token: false),
           ])),
       ]),
-      line_number: 444,
+      line_number: 454,
     ),
     GT::GrammarRule.new(
       name: "nullish_coalescing_expression",
@@ -1133,7 +1133,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "logical_or_expression", is_token: false),
           ])),
       ]),
-      line_number: 447,
+      line_number: 457,
     ),
     GT::GrammarRule.new(
       name: "logical_or_expression",
@@ -1144,7 +1144,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "logical_and_expression", is_token: false),
           ])),
       ]),
-      line_number: 450,
+      line_number: 460,
     ),
     GT::GrammarRule.new(
       name: "logical_and_expression",
@@ -1155,7 +1155,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "bitwise_or_expression", is_token: false),
           ])),
       ]),
-      line_number: 452,
+      line_number: 462,
     ),
     GT::GrammarRule.new(
       name: "bitwise_or_expression",
@@ -1166,7 +1166,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "bitwise_xor_expression", is_token: false),
           ])),
       ]),
-      line_number: 454,
+      line_number: 464,
     ),
     GT::GrammarRule.new(
       name: "bitwise_xor_expression",
@@ -1177,7 +1177,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "bitwise_and_expression", is_token: false),
           ])),
       ]),
-      line_number: 456,
+      line_number: 466,
     ),
     GT::GrammarRule.new(
       name: "bitwise_and_expression",
@@ -1188,7 +1188,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "equality_expression", is_token: false),
           ])),
       ]),
-      line_number: 458,
+      line_number: 468,
     ),
     GT::GrammarRule.new(
       name: "equality_expression",
@@ -1204,7 +1204,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "relational_expression", is_token: false),
           ])),
       ]),
-      line_number: 460,
+      line_number: 470,
     ),
     GT::GrammarRule.new(
       name: "relational_expression",
@@ -1229,7 +1229,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "shift_expression", is_token: false),
         ]),
       ]),
-      line_number: 465,
+      line_number: 475,
     ),
     GT::GrammarRule.new(
       name: "shift_expression",
@@ -1244,7 +1244,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "additive_expression", is_token: false),
           ])),
       ]),
-      line_number: 470,
+      line_number: 480,
     ),
     GT::GrammarRule.new(
       name: "additive_expression",
@@ -1258,7 +1258,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "multiplicative_expression", is_token: false),
           ])),
       ]),
-      line_number: 473,
+      line_number: 483,
     ),
     GT::GrammarRule.new(
       name: "multiplicative_expression",
@@ -1273,7 +1273,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "exponentiation_expression", is_token: false),
           ])),
       ]),
-      line_number: 476,
+      line_number: 486,
     ),
     GT::GrammarRule.new(
       name: "exponentiation_expression",
@@ -1284,7 +1284,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "exponentiation_expression", is_token: false),
           ])),
       ]),
-      line_number: 479,
+      line_number: 489,
     ),
     GT::GrammarRule.new(
       name: "unary_expression",
@@ -1328,7 +1328,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "unary_expression", is_token: false),
         ]),
       ]),
-      line_number: 481,
+      line_number: 491,
     ),
     GT::GrammarRule.new(
       name: "postfix_expression",
@@ -1340,7 +1340,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "BANG", is_token: true),
           ])),
       ]),
-      line_number: 494,
+      line_number: 504,
     ),
     GT::GrammarRule.new(
       name: "left_hand_side_expression",
@@ -1349,7 +1349,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "optional_chain_expression", is_token: false),
         GT::RuleReference.new(name: "new_expression", is_token: false),
       ]),
-      line_number: 496,
+      line_number: 506,
     ),
     GT::GrammarRule.new(
       name: "call_expression",
@@ -1374,7 +1374,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "template_literal", is_token: false),
           ])),
       ]),
-      line_number: 500,
+      line_number: 510,
     ),
     GT::GrammarRule.new(
       name: "optional_chain_expression",
@@ -1416,7 +1416,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "template_literal", is_token: false),
           ])),
       ]),
-      line_number: 504,
+      line_number: 514,
     ),
     GT::GrammarRule.new(
       name: "new_expression",
@@ -1427,7 +1427,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "new_expression", is_token: false),
         ]),
       ]),
-      line_number: 515,
+      line_number: 525,
     ),
     GT::GrammarRule.new(
       name: "member_expression",
@@ -1473,7 +1473,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::Literal.new(value: "target"),
         ]),
       ]),
-      line_number: 518,
+      line_number: 528,
     ),
     GT::GrammarRule.new(
       name: "arguments",
@@ -1485,7 +1485,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::RuleReference.new(name: "RPAREN", is_token: true),
       ]),
-      line_number: 526,
+      line_number: 536,
     ),
     GT::GrammarRule.new(
       name: "argument_list",
@@ -1502,7 +1502,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
               ])),
           ])),
       ]),
-      line_number: 528,
+      line_number: 538,
     ),
     GT::GrammarRule.new(
       name: "spread_element",
@@ -1510,7 +1510,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "ELLIPSIS", is_token: true),
         GT::RuleReference.new(name: "assignment_expression", is_token: false),
       ]),
-      line_number: 531,
+      line_number: 541,
     ),
     GT::GrammarRule.new(
       name: "arrow_function",
@@ -1519,7 +1519,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "ARROW", is_token: true),
         GT::RuleReference.new(name: "concise_body", is_token: false),
       ]),
-      line_number: 533,
+      line_number: 543,
     ),
     GT::GrammarRule.new(
       name: "arrow_parameters",
@@ -1547,7 +1547,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             ])),
         ]),
       ]),
-      line_number: 535,
+      line_number: 545,
     ),
     GT::GrammarRule.new(
       name: "concise_body",
@@ -1559,7 +1559,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "RBRACE", is_token: true),
         ]),
       ]),
-      line_number: 539,
+      line_number: 549,
     ),
     GT::GrammarRule.new(
       name: "primary_expression",
@@ -1588,7 +1588,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "RPAREN", is_token: true),
         ]),
       ]),
-      line_number: 542,
+      line_number: 552,
     ),
     GT::GrammarRule.new(
       name: "dynamic_import",
@@ -1606,7 +1606,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::RuleReference.new(name: "RPAREN", is_token: true),
       ]),
-      line_number: 563,
+      line_number: 573,
     ),
     GT::GrammarRule.new(
       name: "import_meta",
@@ -1615,7 +1615,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "DOT", is_token: true),
         GT::Literal.new(value: "meta"),
       ]),
-      line_number: 565,
+      line_number: 575,
     ),
     GT::GrammarRule.new(
       name: "array_literal",
@@ -1624,7 +1624,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::OptionalElement.new(element: GT::RuleReference.new(name: "element_list", is_token: false)),
         GT::RuleReference.new(name: "RBRACKET", is_token: true),
       ]),
-      line_number: 567,
+      line_number: 577,
     ),
     GT::GrammarRule.new(
       name: "element_list",
@@ -1641,7 +1641,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
               ])),
           ])),
       ]),
-      line_number: 569,
+      line_number: 579,
     ),
     GT::GrammarRule.new(
       name: "object_literal",
@@ -1657,7 +1657,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 572,
+      line_number: 582,
     ),
     GT::GrammarRule.new(
       name: "property_definition",
@@ -1672,7 +1672,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "async_method", is_token: false),
         GT::RuleReference.new(name: "object_spread_property", is_token: false),
       ]),
-      line_number: 574,
+      line_number: 584,
     ),
     GT::GrammarRule.new(
       name: "object_spread_property",
@@ -1680,7 +1680,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "ELLIPSIS", is_token: true),
         GT::RuleReference.new(name: "assignment_expression", is_token: false),
       ]),
-      line_number: 580,
+      line_number: 590,
     ),
     GT::GrammarRule.new(
       name: "property_name",
@@ -1694,7 +1694,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "RBRACKET", is_token: true),
         ]),
       ]),
-      line_number: 582,
+      line_number: 592,
     ),
     GT::GrammarRule.new(
       name: "function_expression",
@@ -1713,7 +1713,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "function_body", is_token: false),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 587,
+      line_number: 597,
     ),
     GT::GrammarRule.new(
       name: "method_definition",
@@ -1771,7 +1771,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "RBRACE", is_token: true),
         ]),
       ]),
-      line_number: 591,
+      line_number: 601,
     ),
     GT::GrammarRule.new(
       name: "template_literal",
@@ -1787,7 +1787,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "TEMPLATE_TAIL", is_token: true),
         ]),
       ]),
-      line_number: 600,
+      line_number: 610,
     ),
     GT::GrammarRule.new(
       name: "type_annotation",
@@ -1795,12 +1795,12 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "COLON", is_token: true),
         GT::RuleReference.new(name: "type_expression", is_token: false),
       ]),
-      line_number: 607,
+      line_number: 617,
     ),
     GT::GrammarRule.new(
       name: "type_expression",
       body: GT::RuleReference.new(name: "conditional_type", is_token: false),
-      line_number: 609,
+      line_number: 619,
     ),
     GT::GrammarRule.new(
       name: "conditional_type",
@@ -1816,7 +1816,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "type_expression", is_token: false),
         ]),
       ]),
-      line_number: 618,
+      line_number: 628,
     ),
     GT::GrammarRule.new(
       name: "union_type",
@@ -1827,7 +1827,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "intersection_type", is_token: false),
           ])),
       ]),
-      line_number: 621,
+      line_number: 631,
     ),
     GT::GrammarRule.new(
       name: "intersection_type",
@@ -1838,7 +1838,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "array_type", is_token: false),
           ])),
       ]),
-      line_number: 623,
+      line_number: 633,
     ),
     GT::GrammarRule.new(
       name: "array_type",
@@ -1849,7 +1849,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "RBRACKET", is_token: true),
           ])),
       ]),
-      line_number: 625,
+      line_number: 635,
     ),
     GT::GrammarRule.new(
       name: "primary_type",
@@ -1893,7 +1893,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "RPAREN", is_token: true),
         ]),
       ]),
-      line_number: 631,
+      line_number: 641,
     ),
     GT::GrammarRule.new(
       name: "predefined_type",
@@ -1911,7 +1911,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Literal.new(value: "null"),
         GT::Literal.new(value: "unknown"),
       ]),
-      line_number: 647,
+      line_number: 657,
     ),
     GT::GrammarRule.new(
       name: "literal_type",
@@ -1922,7 +1922,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Literal.new(value: "true"),
         GT::Literal.new(value: "false"),
       ]),
-      line_number: 650,
+      line_number: 660,
     ),
     GT::GrammarRule.new(
       name: "type_reference",
@@ -1934,7 +1934,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::OptionalElement.new(element: GT::RuleReference.new(name: "type_arguments", is_token: false)),
       ]),
-      line_number: 652,
+      line_number: 662,
     ),
     GT::GrammarRule.new(
       name: "type_arguments",
@@ -1943,7 +1943,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "type_argument_list", is_token: false),
         GT::RuleReference.new(name: "GREATER_THAN", is_token: true),
       ]),
-      line_number: 653,
+      line_number: 663,
     ),
     GT::GrammarRule.new(
       name: "type_argument_list",
@@ -1954,7 +1954,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "type_expression", is_token: false),
           ])),
       ]),
-      line_number: 654,
+      line_number: 664,
     ),
     GT::GrammarRule.new(
       name: "type_parameters",
@@ -1963,7 +1963,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "type_parameter_list", is_token: false),
         GT::RuleReference.new(name: "GREATER_THAN", is_token: true),
       ]),
-      line_number: 656,
+      line_number: 666,
     ),
     GT::GrammarRule.new(
       name: "type_parameter_list",
@@ -1974,7 +1974,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "type_parameter", is_token: false),
           ])),
       ]),
-      line_number: 657,
+      line_number: 667,
     ),
     GT::GrammarRule.new(
       name: "type_parameter",
@@ -1998,7 +1998,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "type_expression", is_token: false),
           ])),
       ]),
-      line_number: 658,
+      line_number: 668,
     ),
     GT::GrammarRule.new(
       name: "object_type",
@@ -2007,7 +2007,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Repetition.new(element: GT::RuleReference.new(name: "type_member", is_token: false)),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 665,
+      line_number: 675,
     ),
     GT::GrammarRule.new(
       name: "type_member",
@@ -2033,7 +2033,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "SEMICOLON", is_token: true),
         ]),
       ]),
-      line_number: 667,
+      line_number: 677,
     ),
     GT::GrammarRule.new(
       name: "property_signature",
@@ -2046,7 +2046,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "type_expression", is_token: false),
           ])),
       ]),
-      line_number: 673,
+      line_number: 683,
     ),
     GT::GrammarRule.new(
       name: "index_signature",
@@ -2059,7 +2059,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "COLON", is_token: true),
         GT::RuleReference.new(name: "type_expression", is_token: false),
       ]),
-      line_number: 675,
+      line_number: 685,
     ),
     GT::GrammarRule.new(
       name: "method_signature",
@@ -2075,7 +2075,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "type_expression", is_token: false),
           ])),
       ]),
-      line_number: 677,
+      line_number: 687,
     ),
     GT::GrammarRule.new(
       name: "call_signature",
@@ -2089,7 +2089,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "type_expression", is_token: false),
           ])),
       ]),
-      line_number: 680,
+      line_number: 690,
     ),
     GT::GrammarRule.new(
       name: "construct_signature",
@@ -2116,7 +2116,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             ])),
         ]),
       ]),
-      line_number: 682,
+      line_number: 692,
     ),
     GT::GrammarRule.new(
       name: "tuple_type",
@@ -2125,7 +2125,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::OptionalElement.new(element: GT::RuleReference.new(name: "tuple_element_list", is_token: false)),
         GT::RuleReference.new(name: "RBRACKET", is_token: true),
       ]),
-      line_number: 696,
+      line_number: 706,
     ),
     GT::GrammarRule.new(
       name: "tuple_element_list",
@@ -2136,7 +2136,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "tuple_element", is_token: false),
           ])),
       ]),
-      line_number: 697,
+      line_number: 707,
     ),
     GT::GrammarRule.new(
       name: "tuple_element",
@@ -2150,7 +2150,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "type_expression", is_token: false),
         GT::OptionalElement.new(element: GT::RuleReference.new(name: "QUESTION", is_token: true)),
       ]),
-      line_number: 698,
+      line_number: 708,
     ),
     GT::GrammarRule.new(
       name: "function_type",
@@ -2162,7 +2162,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "ARROW", is_token: true),
         GT::RuleReference.new(name: "type_expression", is_token: false),
       ]),
-      line_number: 704,
+      line_number: 714,
     ),
     GT::GrammarRule.new(
       name: "constructor_type",
@@ -2187,7 +2187,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "type_expression", is_token: false),
         ]),
       ]),
-      line_number: 706,
+      line_number: 716,
     ),
     GT::GrammarRule.new(
       name: "mapped_type",
@@ -2210,7 +2210,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 713,
+      line_number: 723,
     ),
     GT::GrammarRule.new(
       name: "readonly_modifier",
@@ -2225,7 +2225,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::Literal.new(value: "readonly"),
         ]),
       ]),
-      line_number: 717,
+      line_number: 727,
     ),
     GT::GrammarRule.new(
       name: "question_modifier",
@@ -2240,7 +2240,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "QUESTION", is_token: true),
         ]),
       ]),
-      line_number: 718,
+      line_number: 728,
     ),
     GT::GrammarRule.new(
       name: "template_literal_type",
@@ -2256,7 +2256,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "TEMPLATE_TAIL", is_token: true),
         ]),
       ]),
-      line_number: 724,
+      line_number: 734,
     ),
     GT::GrammarRule.new(
       name: "typed_parameter_list",
@@ -2274,7 +2274,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         ]),
         GT::RuleReference.new(name: "rest_typed_parameter", is_token: false),
       ]),
-      line_number: 731,
+      line_number: 741,
     ),
     GT::GrammarRule.new(
       name: "typed_parameter",
@@ -2300,7 +2300,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "assignment_expression", is_token: false),
           ])),
       ]),
-      line_number: 734,
+      line_number: 744,
     ),
     GT::GrammarRule.new(
       name: "rest_typed_parameter",
@@ -2312,7 +2312,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "type_expression", is_token: false),
           ])),
       ]),
-      line_number: 738,
+      line_number: 748,
     ),
     GT::GrammarRule.new(
       name: "interface_declaration",
@@ -2323,7 +2323,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::OptionalElement.new(element: GT::RuleReference.new(name: "interface_heritage", is_token: false)),
         GT::RuleReference.new(name: "object_type", is_token: false),
       ]),
-      line_number: 744,
+      line_number: 754,
     ),
     GT::GrammarRule.new(
       name: "interface_heritage",
@@ -2335,7 +2335,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "type_reference", is_token: false),
           ])),
       ]),
-      line_number: 746,
+      line_number: 756,
     ),
     GT::GrammarRule.new(
       name: "type_alias_declaration",
@@ -2347,7 +2347,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "type_expression", is_token: false),
         GT::RuleReference.new(name: "SEMICOLON", is_token: true),
       ]),
-      line_number: 748,
+      line_number: 758,
     ),
     GT::GrammarRule.new(
       name: "enum_declaration",
@@ -2359,7 +2359,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::OptionalElement.new(element: GT::RuleReference.new(name: "enum_body", is_token: false)),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 750,
+      line_number: 760,
     ),
     GT::GrammarRule.new(
       name: "enum_body",
@@ -2371,7 +2371,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::OptionalElement.new(element: GT::RuleReference.new(name: "COMMA", is_token: true)),
       ]),
-      line_number: 752,
+      line_number: 762,
     ),
     GT::GrammarRule.new(
       name: "enum_member",
@@ -2382,7 +2382,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "assignment_expression", is_token: false),
           ])),
       ]),
-      line_number: 754,
+      line_number: 764,
     ),
     GT::GrammarRule.new(
       name: "namespace_declaration",
@@ -2396,7 +2396,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Repetition.new(element: GT::RuleReference.new(name: "namespace_element", is_token: false)),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 756,
+      line_number: 766,
     ),
     GT::GrammarRule.new(
       name: "qualified_name",
@@ -2407,7 +2407,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "NAME", is_token: true),
           ])),
       ]),
-      line_number: 758,
+      line_number: 768,
     ),
     GT::GrammarRule.new(
       name: "namespace_element",
@@ -2425,7 +2425,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "export_namespace_element", is_token: false),
         GT::RuleReference.new(name: "statement", is_token: false),
       ]),
-      line_number: 760,
+      line_number: 770,
     ),
     GT::GrammarRule.new(
       name: "export_assignment",
@@ -2435,7 +2435,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "NAME", is_token: true),
         GT::RuleReference.new(name: "SEMICOLON", is_token: true),
       ]),
-      line_number: 765,
+      line_number: 775,
     ),
     GT::GrammarRule.new(
       name: "export_namespace_element",
@@ -2452,7 +2452,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             GT::RuleReference.new(name: "variable_statement", is_token: false),
           ])),
       ]),
-      line_number: 767,
+      line_number: 777,
     ),
     GT::GrammarRule.new(
       name: "ambient_declaration",
@@ -2460,7 +2460,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Literal.new(value: "declare"),
         GT::RuleReference.new(name: "ambient_declaration_body", is_token: false),
       ]),
-      line_number: 771,
+      line_number: 781,
     ),
     GT::GrammarRule.new(
       name: "ambient_declaration_body",
@@ -2480,7 +2480,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "RBRACE", is_token: true),
         ]),
       ]),
-      line_number: 773,
+      line_number: 783,
     ),
     GT::GrammarRule.new(
       name: "ambient_module_declaration",
@@ -2491,7 +2491,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Repetition.new(element: GT::RuleReference.new(name: "namespace_element", is_token: false)),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 778,
+      line_number: 788,
     ),
     GT::GrammarRule.new(
       name: "ambient_function_declaration",
@@ -2508,7 +2508,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::RuleReference.new(name: "SEMICOLON", is_token: true),
       ]),
-      line_number: 782,
+      line_number: 792,
     ),
     GT::GrammarRule.new(
       name: "ts_class_declaration",
@@ -2521,7 +2521,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::OptionalElement.new(element: GT::RuleReference.new(name: "ts_class_heritage", is_token: false)),
         GT::RuleReference.new(name: "ts_class_body", is_token: false),
       ]),
-      line_number: 798,
+      line_number: 808,
     ),
     GT::GrammarRule.new(
       name: "ts_class_expression",
@@ -2534,7 +2534,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::OptionalElement.new(element: GT::RuleReference.new(name: "ts_class_heritage", is_token: false)),
         GT::RuleReference.new(name: "ts_class_body", is_token: false),
       ]),
-      line_number: 801,
+      line_number: 811,
     ),
     GT::GrammarRule.new(
       name: "ts_class_modifiers",
@@ -2542,7 +2542,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Literal.new(value: "abstract"),
         GT::Literal.new(value: "declare"),
       ]),
-      line_number: 804,
+      line_number: 814,
     ),
     GT::GrammarRule.new(
       name: "ts_class_heritage",
@@ -2568,7 +2568,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
             ])),
         ]),
       ]),
-      line_number: 806,
+      line_number: 816,
     ),
     GT::GrammarRule.new(
       name: "ts_class_body",
@@ -2577,7 +2577,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Repetition.new(element: GT::RuleReference.new(name: "ts_class_element", is_token: false)),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 809,
+      line_number: 819,
     ),
     GT::GrammarRule.new(
       name: "ts_class_element",
@@ -2586,7 +2586,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "static_block", is_token: false),
         GT::RuleReference.new(name: "SEMICOLON", is_token: true),
       ]),
-      line_number: 811,
+      line_number: 821,
     ),
     GT::GrammarRule.new(
       name: "ts_class_member",
@@ -2599,7 +2599,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "ts_accessor_declaration", is_token: false),
         GT::RuleReference.new(name: "index_signature", is_token: false),
       ]),
-      line_number: 815,
+      line_number: 825,
     ),
     GT::GrammarRule.new(
       name: "static_block",
@@ -2609,7 +2609,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Repetition.new(element: GT::RuleReference.new(name: "statement", is_token: false)),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 823,
+      line_number: 833,
     ),
     GT::GrammarRule.new(
       name: "ts_private_field_declaration",
@@ -2626,7 +2626,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::RuleReference.new(name: "SEMICOLON", is_token: true),
       ]),
-      line_number: 825,
+      line_number: 835,
     ),
     GT::GrammarRule.new(
       name: "ts_private_method_declaration",
@@ -2687,7 +2687,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "RBRACE", is_token: true),
         ]),
       ]),
-      line_number: 829,
+      line_number: 839,
     ),
     GT::GrammarRule.new(
       name: "ts_constructor_declaration",
@@ -2705,7 +2705,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::RuleReference.new(name: "function_body", is_token: false),
         GT::RuleReference.new(name: "RBRACE", is_token: true),
       ]),
-      line_number: 844,
+      line_number: 854,
     ),
     GT::GrammarRule.new(
       name: "ts_constructor_params",
@@ -2723,7 +2723,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         ]),
         GT::RuleReference.new(name: "rest_typed_parameter", is_token: false),
       ]),
-      line_number: 848,
+      line_number: 858,
     ),
     GT::GrammarRule.new(
       name: "ts_constructor_param",
@@ -2733,7 +2733,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::OptionalElement.new(element: GT::Literal.new(value: "readonly")),
         GT::RuleReference.new(name: "typed_parameter", is_token: false),
       ]),
-      line_number: 851,
+      line_number: 861,
     ),
     GT::GrammarRule.new(
       name: "accessibility_modifier",
@@ -2742,7 +2742,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Literal.new(value: "private"),
         GT::Literal.new(value: "protected"),
       ]),
-      line_number: 853,
+      line_number: 863,
     ),
     GT::GrammarRule.new(
       name: "ts_method_declaration",
@@ -2751,7 +2751,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Repetition.new(element: GT::RuleReference.new(name: "ts_member_modifier", is_token: false)),
         GT::RuleReference.new(name: "ts_method_body", is_token: false),
       ]),
-      line_number: 855,
+      line_number: 865,
     ),
     GT::GrammarRule.new(
       name: "ts_member_modifier",
@@ -2765,7 +2765,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Literal.new(value: "override"),
         GT::Literal.new(value: "declare"),
       ]),
-      line_number: 857,
+      line_number: 867,
     ),
     GT::GrammarRule.new(
       name: "ts_method_body",
@@ -2842,7 +2842,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "RBRACE", is_token: true),
         ]),
       ]),
-      line_number: 860,
+      line_number: 870,
     ),
     GT::GrammarRule.new(
       name: "ts_property_declaration",
@@ -2861,7 +2861,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::RuleReference.new(name: "SEMICOLON", is_token: true),
       ]),
-      line_number: 874,
+      line_number: 884,
     ),
     GT::GrammarRule.new(
       name: "ts_accessor_declaration",
@@ -2881,7 +2881,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           ])),
         GT::RuleReference.new(name: "SEMICOLON", is_token: true),
       ]),
-      line_number: 877,
+      line_number: 887,
     ),
     GT::GrammarRule.new(
       name: "ts_as_expression",
@@ -2890,7 +2890,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Literal.new(value: "as"),
         GT::RuleReference.new(name: "type_expression", is_token: false),
       ]),
-      line_number: 884,
+      line_number: 894,
     ),
     GT::GrammarRule.new(
       name: "ts_satisfies_expression",
@@ -2899,7 +2899,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
         GT::Literal.new(value: "satisfies"),
         GT::RuleReference.new(name: "type_expression", is_token: false),
       ]),
-      line_number: 886,
+      line_number: 896,
     ),
     GT::GrammarRule.new(
       name: "type_predicate",
@@ -2915,7 +2915,7 @@ PARSER_GRAMMAR = GT::ParserGrammar.new(
           GT::RuleReference.new(name: "NAME", is_token: true),
         ]),
       ]),
-      line_number: 891,
+      line_number: 901,
     ),
   ],
 )
