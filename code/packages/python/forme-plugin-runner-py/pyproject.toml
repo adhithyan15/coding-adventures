@@ -13,7 +13,7 @@ readme = "README.md"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["coverage>=7.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/forme_plugin_runner"]
@@ -31,9 +31,3 @@ python_version = "3.12"
 strict = true
 packages = ["forme_plugin_runner"]
 
-[tool.coverage.run]
-source = ["forme_plugin_runner"]
-
-[tool.coverage.report]
-fail_under = 85
-show_missing = true

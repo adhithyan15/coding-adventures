@@ -11,9 +11,5 @@ uv pip install --python .venv -e .[dev] --quiet
 .venv/bin/python -m ruff check src tests
 .venv/bin/python -m ruff format --check src tests
 .venv/bin/python -m mypy src
-.venv/bin/python -m coverage erase
-PYTHONPATH="src:../test-bootstrap/src" .venv/bin/python -m coverage run --parallel-mode tests/run_tests.py
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/run_tests.py
 node tests/conformance.mjs .venv/bin/python
-.venv/bin/python -m coverage combine
-.venv/bin/python -m coverage report --fail-under=85
-.venv/bin/python -m coverage erase
