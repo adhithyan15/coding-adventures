@@ -1374,6 +1374,7 @@ members = [
     "ingot8-isa-table-check",
     "ingot8-oracle-ledger",
     "hnl-flat",
+    "hnl-flat-check",
     "hnl-verilog",
     "hnl-aig",
     "hw-proof",
