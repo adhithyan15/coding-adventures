@@ -64,6 +64,32 @@ adapter, recording parent manifest/weights and a fresh optimizer. This is a
 data/model software update, not an exact optimizer resume or a blind diagnostic
 benchmark. Retain all earlier failed diagnostics and interrupted-run records.
 
+## Explicit CPU alias grounding
+
+Retain the completed raw neural test, including its concept-ID errors. Add an
+optional pure CPU normalizer over the model's already selected source spans.
+Match exact declared aliases with word boundaries; discard strictly nested
+short aliases in favor of their explicit longer phrase. Resolve only a single
+unambiguous canonical value. Preserve the predicted relation when its type is
+allowed for that value; select the sole allowed type if unique, otherwise
+withhold. Preserve assertion kind, polarity, certainty, subject, time and spans.
+Never recover a missing span or repair a qualifier from reference labels.
+
+Store the unreviewed alias table as a separately content-addressed asset. Record
+its identity, matched byte evidence, raw neural completion and every CPU change
+or withheld interpretation. Unknown/ambiguous aliases remain source gaps rather
+than invented facts. A table update can rerun normalization of saved raw output
+without new model inference. This is a hybrid reader, not a claim that the
+neural model learned the corrected entity IDs.
+
+Keep raw and hybrid results separate. Because the original raw test has now
+been observed, freeze a new prospective set before implementing the normalizer:
+512 synthetic notes, four new realization families, shared catalog/components,
+no exact training/dev note or clause collisions. This remains synthetic and
+assistant-authored, not independently adjudicated medical accuracy. Use only dev
+for any decoder policy decisions, retain all prospective predictions, and run
+the actual hybrid outputs through native ADJ and offline replay.
+
 ## Verification and host boundary
 
 Pure generation/validation receives explicit catalog/seed/settings. Filesystem,
