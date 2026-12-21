@@ -10,6 +10,10 @@ formatting, and twelve previously approved CC BY PMC TRAIN reports. Snapshots,
 authors/license evidence and 35 exact wording anchors are preserved. MIMIC's
 credentialed DUA data and mixed-license full RxNorm releases are excluded.
 MedMentions is surveyed as a possible CC0 annotation source, not ingested here.
+See [the source survey](SOURCES.md). Retain `SYNTHEA_NOTICE.txt`, both upstream
+license files and per-article attribution when redistributing the source bank
+or complete corpus package; the full upstream project's extra components are
+not included in this formatting-only snapshot.
 
 The controlled renderer adds narrative/chart forms, alias case variants,
 denial/uncertainty/question cues, explicit patient/family/time scope and paired

@@ -1,0 +1,10 @@
+{
+  "batch_size": 32,
+  "clinical_validation": false,
+  "final_accuracy_available": false,
+  "parent_weights_sha256": "f28210d3dc3aad48bc82eeb6697c964618c1888c566de9ca967ce098375c4408",
+  "requested_examples_seen": 384000,
+  "source_commit": "72343a4e61",
+  "stage": "corpus_complete_training_in_progress",
+  "training_steps_requested": 12000
+}
