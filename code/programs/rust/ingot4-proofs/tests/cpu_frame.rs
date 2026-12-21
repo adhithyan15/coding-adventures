@@ -47,7 +47,7 @@ fn run(r: &Refinement<'_>) -> Result<Report, Failure> {
     prove(
         &Claim::refine(&frame_id(8), r, &frame_inv_id(8), &frame_reset_id(8)),
         &cpus().w8,
-        &cpu::limits(),
+        &ingot4_proofs::cpu_frame::limits(),
     )
 }
 
@@ -132,6 +132,10 @@ fn a_wrong_frame_or_length_rule_is_a_counterexample() {
             fw.machine.with_fault(FrameFault::KeepsPc),
         ),
         (
+            "the second byte steps the ISA from PC instead of PC - 1 (a phase-1 fault)",
+            fw.machine.with_fault(FrameFault::StepsFromPc),
+        ),
+        (
             "JUN is a one-byte instruction",
             fw.machine.with_length_rule(LengthRule::JunIsOneByte),
         ),
@@ -174,8 +178,106 @@ fn the_mutant_that_found_the_hole_survives_the_boundary_refinement_and_dies_on_t
     let frefs = fs.refinements([&cs.w8, &cs.w12]);
     let mut killed = false;
     for job in ingot4_proofs::cpu_frame::jobs_at(8, net, &fs.w8, &frefs[0]) {
-        let d = ClaimDetector::new(job.claim, cpu::limits());
+        let d = ClaimDetector::new(job.claim, ingot4_proofs::cpu_frame::limits());
         killed |= d.full(&mutant) == Full::Killed;
     }
     assert!(killed, "the frame claim must kill c96/in0-const1");
+}
+
+/// The phase-1 fault is a counterexample that is **in phase 1**: the claim is stated from any
+/// phase, so a fault in the second byte's specification is found, not only one in the first's.
+#[test]
+fn a_phase_one_specification_fault_is_found_in_phase_one() {
+    let (parts, fw) = (&specs().w8, &frame().w8);
+    let m = fw.machine.with_fault(FrameFault::StepsFromPc);
+    let (w, _) = with_machine(fw, &m);
+    let r = ingot4_proofs::cpu_frame::refinement(parts, &w);
+    let c = counterexample(run(&r));
+    // The state of the counterexample has the phase flop set: the two-byte instruction's second
+    // byte is what disagrees. (`c.s` is the premise state, flop order.)
+    let phase = parts.layout.phase;
+    assert!(c.s[phase], "{c:?}");
+}
+
+/// The weaker invariant (stack pointer only) does not pin `IR` when `phase = 1`: a state with
+/// `phase = 1` and a one-byte opcode in `IR` is a state the ISA has no step for, and the claim
+/// stated under it fails. The real invariant is what makes the claim true.
+#[test]
+fn the_weak_invariant_breaks_the_frame_claim() {
+    let (parts, fw) = (&specs().w8, &frame().w8);
+    let mut inv = fw.inv;
+    inv.weak = true;
+    let weak = FrameWidth {
+        machine: fw.machine,
+        inv,
+    };
+    let r = ingot4_proofs::cpu_frame::refinement(parts, &weak);
+    let c = counterexample(run(&r));
+    assert!(!c.groups.is_empty(), "{c:?}");
+    // And the healthy one holds (the receipt above).
+    let healthy = ingot4_proofs::cpu_frame::refinement(parts, fw);
+    assert!(run(&healthy).is_ok());
+}
+
+/// The start-set witnesses name every specification class, the clock count and, through the
+/// `second-byte` class, a start state with `phase = 1`.
+#[test]
+fn every_class_clock_and_the_phase_one_start_are_witnessed() {
+    let (parts, fw) = (&specs().w8, &frame().w8);
+    let r = ingot4_proofs::cpu_frame::refinement(parts, fw);
+    let claim = Claim::refine(&frame_id(8), &r, &frame_inv_id(8), &frame_reset_id(8));
+    let ws = hw_proof::start_set(&claim, &cpus().w8, &ingot4_proofs::cpu_frame::limits()).unwrap();
+    let get = |n: &str| ws.iter().find(|(k, _)| k == n).map(|(_, v)| *v);
+    for name in [
+        "case-first-byte-two-byte",
+        "case-first-byte-one-byte",
+        "case-second-byte",
+        "clock-1",
+        "boundary",
+        "inv",
+        "premise",
+    ] {
+        assert_eq!(get(name), Some(true), "{name}: {ws:?}");
+    }
+}
+
+/// The frame machine takes the instruction length from the ISA; the local table `is_two_byte`
+/// (kept for the wrong-rule tests of the test and for nothing else) agrees with it on all 256
+/// first bytes.
+#[test]
+fn the_local_length_table_agrees_with_the_isa_over_every_byte() {
+    use hw_proof::{BvDomain, Concrete};
+    use ingot4_isa::state::State;
+    use ingot4_isa::Isa;
+    use ingot4_proofs::cpu_spec::is_two_byte;
+    let isa = Isa::new(8).unwrap();
+    for b in 0u128..256 {
+        let mut d = Concrete::new();
+        let st = State::reset(&mut d, 8);
+        let byte = d.constant(8, b);
+        let (z8, z1) = (d.constant(8, 0), d.constant(1, 0));
+        let step = isa.step_with(&mut d, &st, &byte, &z8, &z1, None).unwrap();
+        let isa_two = !step.done_1[0] & 1;
+        let local_two = is_two_byte(&mut d, LengthRule::Correct, &byte)[0] & 1;
+        assert_eq!(isa_two, local_two, "byte {b:#04x}");
+    }
+}
+
+#[test]
+fn the_frame_rows_carry_the_wrapped_machine_label() {
+    let refine_rows: Vec<&str> = COMMITTED
+        .lines()
+        .filter(|l| l.contains("/frame ") && l.starts_with("claim "))
+        .collect();
+    assert_eq!(refine_rows.len(), 2);
+    for l in refine_rows {
+        assert!(
+            l.contains("a_machine_built_on_the_ISA_model"),
+            "the frame row must not claim a refinement to the ISA model itself: {l}"
+        );
+        assert!(!l.contains("to_the_ISA_model"), "{l}");
+    }
+    // The invariant is `.../frame/inv`, not a stack-pointer id: it says more than that.
+    assert!(!COMMITTED.contains("frame/inv/stack-ptr"));
+    assert!(COMMITTED.contains("gate/ingot4/cpu-w8/frame/inv/base"));
 }

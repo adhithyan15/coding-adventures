@@ -12,40 +12,54 @@
 //! boundary claim, in the same receipt style:
 //!
 //! ```text
-//!   for every state s with  phase = 0  and  Inv(s)   and ANY first ROM byte b1 and any TEST:
+//!   for every state s with  Inv(s)  (any phase)  and ANY first ROM byte b1 and any TEST:
 //!
 //!       one clock of the netlist          ==        FRAME(abs(s), b1)
 //!
 //!   FRAME(a, b1) =
-//!     if b1 starts a two-byte instruction and the machine is not halted
-//!         a with  pc := PC + 1  (the address of the second byte, from the ISA model),
-//!                 phase := 1,  ir := b1;           every other field unchanged
-//!     else
-//!         the ISA step of (a, b1)  with  phase := 0,  ir := ir     (one clock, as `cpu.txt`)
+//!     if a.phase = 0:
+//!         if b1 starts a two-byte instruction (the ISA's own `done_1` is false) and the
+//!         machine is not halted
+//!             a with  pc := the address of the second byte (the ISA's `fetch_addresses`),
+//!                     phase := 1,  ir := b1;           every other field unchanged
+//!         else
+//!             the ISA step of (a, b1)  with  phase := 0,  ir := ir     (one clock, as `cpu.txt`)
+//!     if a.phase = 1:                       (the second byte b2 is the ROM byte now presented)
+//!         the ISA step of (a with pc := pc - 1, ir as the first byte, b2),  phase := 0,  ir := ir
 //! ```
 //!
 //! "Every other field unchanged" is the frame: the sixteen registers, `ACC`, `CY`, the three
-//! stack entries, the stack pointer and `HALTED`. It is exactly what the ISA model implies for
-//! the first byte of a two-byte instruction: the model has no state between the two bytes, so
-//! nothing the first byte can execute is architectural. The netlist agrees (its table in
-//! `top.rs`: phase 0 of `JCN FIM JUN JMS` is `IR <- rom_data, phase <- 1, PC <- PC + 1` and
-//! nothing else), and `IR` is loaded **only** when `next_phase` is high, so it holds on every
-//! other clock: the `else` branch keeps `ir`. The observed pins are `rom_addr` (the fetch
-//! address of the clock), `cy` and `halted`; the pins presented in phase 1 are functions of the
-//! next state and so are covered by the next state's fields (`rom_addr` **is** the PC flops).
+//! stack entries, the stack pointer and `HALTED`. It is what the ISA model implies for the first
+//! byte of a two-byte instruction (the model has no state between the two bytes, so nothing the
+//! first byte can execute is architectural), **stated here**: `FrameMachine` is a one-clock
+//! wrapper written in this crate around `Isa::step_with`, not the ISA model itself, so its rows
+//! carry the wrapped-machine label and are not a basis for `gate.isa-equivalence`. The netlist
+//! agrees (its table in `top.rs`: phase 0 of `JCN FIM JUN JMS` is `IR <- rom_data, phase <- 1,
+//! PC <- PC + 1` and nothing else), and `IR` is loaded **only** when `next_phase` is high, so it
+//! holds on every other clock. The observed pins are `rom_addr` (the fetch address of the
+//! clock), `cy` and `halted`; the pins presented in phase 1 are functions of the next state and
+//! so are covered by the next state's fields (`rom_addr` **is** the PC flops).
 //!
-//! The claim is three rows, as `cpu.txt` has for the refinement: the stack-pointer invariant,
-//! the second-form reset (the reset image is a boundary state, satisfies the invariant, and
-//! `FRAME`'s initial state: every ISA field 0, `phase` 0, `ir` 0) and the refinement itself,
-//! citing both. They are emitted into their own receipt, `receipts/cpu-frame.txt`, so the
-//! existing receipts and the evidence manifest derived from them do not change.
+//! The claim is three claims per width, in their own receipt, `receipts/cpu-frame.txt`, so the
+//! existing receipts and the evidence manifest derived from them do not change: the frame
+//! invariant (`.../frame/inv`, inductive on this netlist), the second-form reset (the reset image
+//! satisfies the invariant, and is `FRAME`'s initial state: every ISA field 0, `phase` 0, `ir`
+//! 0) and the refinement itself, citing both.
+//!
+//! ## What the invariant says, and why it matters twice
+//!
+//! `Inv` is: the stack pointer is not 3 (the netlist's unused value), **and** whenever `phase` is
+//! 1 the instruction register holds a first byte of a two-byte instruction (by the ISA's
+//! instruction length) and the machine is not halted. Without the second half, `phase = 1` with a
+//! one-byte opcode in `IR` is a state the ISA model has no step for. The mutation audit also
+//! offers this invariant to the equivalence ladder (`inv-equal`): it is strong enough to justify
+//! the edits that matter only in states the netlist never reaches.
 //!
 //! ## Honest reading
 //!
-//! The claim says the first clock of every two-byte instruction (and every other first clock) is
-//! the frame above, for every ROM byte. It does not say anything about the second clock (that is
-//! `cpu.txt`). Together, the two say every one of the (at most) two clocks of an instruction is
-//! right, not only the end state.
+//! The claim says the first clock of every two-byte instruction (and every other clock, from any
+//! state satisfying `Inv`) is the frame above, for every ROM byte. Together with `cpu.txt` it
+//! says each of the (at most) two clocks of an instruction is right, not only the end state.
 
 use crate::cpu::{self, Cpus};
 use crate::cpu_spec::{
@@ -64,14 +78,23 @@ pub const DEFAULT_RECEIPT: &str = "receipts/cpu-frame.txt";
 /// The text the receipt's `spec` column hashes: this file.
 pub const FRAME_SRC: &str = include_str!("cpu_frame.rs");
 
+/// The budgets of the frame receipt: those of `cpu.txt`, with room for the three specification
+/// classes of [`FrameMachine::cases`] (the others are the measured need of the CPU's own).
+pub fn limits() -> hw_proof::Limits {
+    hw_proof::Limits {
+        max_cases: 3,
+        ..cpu::limits()
+    }
+}
+
 /// The claim id prefix of the frame claims of the CPU at width `w`.
 pub fn frame_id(w: usize) -> String {
     format!("{}/frame", cpu::cpu_id(w))
 }
 
-/// The id of the stack-pointer invariant of the frame receipt.
+/// The id of the invariant of the frame receipt.
 pub fn frame_inv_id(w: usize) -> String {
-    format!("{}/inv/stack-ptr", frame_id(w))
+    format!("{}/inv", frame_id(w))
 }
 
 /// The id of the second-form reset claim of the frame receipt.
@@ -88,6 +111,8 @@ pub enum FrameFault {
     ClobbersAcc,
     /// The first byte does not advance the PC.
     KeepsPc,
+    /// The second byte steps the ISA from `PC` instead of `PC - 1` (a phase-1 fault).
+    StepsFromPc,
 }
 
 /// The one-clock specification machine: the ISA fields, the phase flop and the instruction
@@ -109,7 +134,8 @@ impl FrameMachine {
         })
     }
 
-    /// The same machine with a wrong instruction-length rule (a test of the test).
+    /// The same machine with a wrong instruction-length rule (a test of the test; the healthy
+    /// machine takes the length from the ISA's own `done_1`).
     pub fn with_length_rule(mut self, rule: LengthRule) -> FrameMachine {
         self.rule = rule;
         self
@@ -145,9 +171,16 @@ impl Machine for FrameMachine {
             .step_with(d, &s, &e[0], &zero, &e[1], None)
             .map_err(|x| x.to_string())?;
         let (_, second) = self.isa.fetch_addresses(d, &s).map_err(|x| x.to_string())?;
-        let two = is_two_byte(d, self.rule, &e[0]);
-        let live = d.not(&s.halted);
-        let take = d.and(&two, &live);
+        // The ISA's own instruction length: the first byte does not retire on clock 1 exactly
+        // when it starts a two-byte instruction and the machine is live (`done_1` is false).
+        // A deliberately wrong rule (a test of the test) uses the local table instead.
+        let take = if self.rule == LengthRule::Correct {
+            d.not(&full0.done_1)
+        } else {
+            let two = is_two_byte(d, self.rule, &e[0]);
+            let live = d.not(&s.halted);
+            d.and(&two, &live)
+        };
         let mut frame: Vec<D::V> = s.fields().into_iter().cloned().collect();
         if self.fault != FrameFault::KeepsPc {
             frame[0] = second;
@@ -160,7 +193,9 @@ impl Machine for FrameMachine {
         // from `PC - 1` (the address of the first byte) with `ir` as the first byte.
         let one = d.constant(self.isa.width(), 1);
         let mut s1 = s.clone();
-        s1.pc = d.sub(&s.pc, &one);
+        if self.fault != FrameFault::StepsFromPc {
+            s1.pc = d.sub(&s.pc, &one);
+        }
         let full1 = self
             .isa
             .step_with(d, &s1, ir, &e[0], &e[1], None)
@@ -176,6 +211,39 @@ impl Machine for FrameMachine {
         let load = d.mux(&take, &e[0], ir);
         out.push(d.mux(phase, ir, &load));
         Ok(out)
+    }
+
+    /// The three classes of a clock, each witnessed by the start-set check: a first byte that
+    /// starts a two-byte instruction, a first byte that ends the instruction, and the second
+    /// byte of a two-byte instruction (the `phase = 1` start).
+    fn cases(&self) -> Vec<String> {
+        ["first-byte-two-byte", "first-byte-one-byte", "second-byte"]
+            .map(String::from)
+            .to_vec()
+    }
+
+    fn case<D: BvDomain>(
+        &self,
+        d: &mut D,
+        j: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
+        let s = State::<D::V>::from_fields(a[..FIELD_COUNT].to_vec()).map_err(|x| x.to_string())?;
+        let phase = &a[FIELD_COUNT];
+        let zero = d.constant(8, 0);
+        let (rom, test) = (&ins[0].inputs[PORT_ROM], &ins[0].inputs[PORT_TEST]);
+        let full0 = self
+            .isa
+            .step_with(d, &s, rom, &zero, test, None)
+            .map_err(|x| x.to_string())?;
+        let two = d.not(&full0.done_1);
+        let first = d.not(phase);
+        Ok(match j {
+            0 => d.and(&first, &two),
+            1 => d.and(&first, &full0.done_1),
+            _ => phase.clone(),
+        })
     }
 
     /// `Init_A`: the ISA reset state, `phase = 0`, `ir = 0`.
@@ -271,6 +339,11 @@ impl Pred for AnyPhase {
 /// becomes 1 only on a live first byte of `JCN FIM JUN JMS`, which is the byte loaded into `IR`.
 #[derive(Clone, Copy, Debug)]
 pub struct FrameInv {
+    /// The ISA model whose instruction length says what a two-byte first byte is.
+    pub isa: Isa,
+    /// Test only: use the weak invariant (`stack pointer != 3` alone), which lets `phase = 1`
+    /// with a one-byte opcode in `IR` through.
+    pub weak: bool,
     /// The two stack-pointer flops.
     pub ptr: [usize; 2],
     /// The phase flop.
@@ -294,7 +367,19 @@ impl Pred for FrameInv {
             let b = d.bit(&io.state, flop);
             ir = d.concat(&b, &ir);
         }
-        let two = is_two_byte(d, LengthRule::Correct, &ir);
+        if self.weak {
+            return ptr_ok;
+        }
+        // `IR` is the first byte of a live two-byte instruction exactly when the ISA step of
+        // (a live state, `IR`) does not retire on clock 1.
+        let live_state = State::<D::V>::reset(d, self.isa.width());
+        let zero = d.constant(8, 0);
+        let no_test = d.constant(1, 0);
+        let step = self
+            .isa
+            .step_with(d, &live_state, &ir, &zero, &no_test, None)
+            .expect("the ISA step of the reset state is total");
+        let two = d.not(&step.done_1);
         let live = d.not(&halted);
         let ok = d.and(&two, &live);
         let no_phase = d.not(&phase);
@@ -315,6 +400,7 @@ pub struct FrameWidth {
 pub fn refinement<'a>(parts: &'a CpuParts, fw: &'a FrameWidth) -> Refinement<'a> {
     Refinement::new(&fw.machine, FRAME_SRC, 1)
         .abs(frame_abs(&parts.layout, ORACLE_FROM_KIT))
+        .wrapped()
         .boundary("any-phase", &AnyPhase)
         .inv(&fw.inv)
         .rst(&CPU_RST)
@@ -345,6 +431,8 @@ impl FrameSpecs {
             Ok(FrameWidth {
                 machine: FrameMachine::new(l.w)?,
                 inv: FrameInv {
+                    isa: Isa::new(l.w).map_err(|e| e.to_string())?,
+                    weak: false,
                     ptr: l.ptr,
                     phase: l.phase,
                     halted: l.halted,
@@ -367,6 +455,14 @@ impl FrameSpecs {
     }
 }
 
+/// The invariant claim of one width: what the frame claim is stated under, and what the mutation
+/// audit may offer the equivalence ladder.
+pub fn inv_claim<'a>(w: usize, fw: &'a FrameWidth) -> Claim<'a> {
+    Claim::invariant(&frame_inv_id(w), FRAME_SRC, &CPU_RST)
+        .with_predicate(&fw.inv)
+        .into()
+}
+
 /// The three claims of one width, in receipt order.
 pub fn jobs_at<'a>(
     w: usize,
@@ -374,9 +470,7 @@ pub fn jobs_at<'a>(
     fw: &'a FrameWidth,
     r: &'a Refinement<'a>,
 ) -> Vec<Job<'a>> {
-    let inv: Claim<'a> = Claim::invariant(&frame_inv_id(w), FRAME_SRC, &CPU_RST)
-        .with_predicate(&fw.inv)
-        .into();
+    let inv = inv_claim(w, fw);
     vec![
         Job { claim: inv, net },
         Job {
@@ -409,7 +503,7 @@ pub fn generate(
 ) -> Result<Generated, Failure> {
     let refs = specs.refinements(parts);
     let all = jobs(cpus, specs, &refs);
-    let out = hw_proof::gen(crate::CHIP, &cpu::limits(), &all);
+    let out = hw_proof::gen(crate::CHIP, &limits(), &all);
     drop(all);
     out
 }
@@ -429,7 +523,7 @@ pub fn check_bytes(
     };
     let refs = specs.refinements(parts);
     let all = jobs(cpus, specs, &refs);
-    let out = hw_proof::check(crate::CHIP, &cpu::limits(), &all, text);
+    let out = hw_proof::check(crate::CHIP, &limits(), &all, text);
     drop(all);
     out
 }
