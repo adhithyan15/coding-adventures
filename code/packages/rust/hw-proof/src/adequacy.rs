@@ -51,7 +51,7 @@ use crate::enumerate::{enum_work, enumerate};
 use crate::error::{echo, Failure};
 use crate::eval::{lanes_eval, machine_confirms, point_eval};
 use crate::limits::{Limits, MAX_ENUM_WORK};
-use crate::miter::{predicate_edge, Miter};
+use crate::miter::{cone_digest, predicate_edge, set_digest, Miter};
 use crate::mutant::{apply, Mutant, Site};
 use crate::mutate::cone_cells;
 use crate::prove::{check_checker_size, replayed_counterexample};
@@ -337,8 +337,16 @@ pub enum Justification {
     Exhaustive(u64),
     /// The same, as a DRAT-checked SAT miter of the original against the mutant.
     SatEqual,
-    /// The same on every state satisfying the invariant claim of this id (DRAT-checked).
-    InvEqual(String),
+    /// The same on every state and input where the invariant claim of this id holds or its
+    /// reset predicate is asserted (`Inv(s) OR Rst(i)`), DRAT-checked. `digest` is the
+    /// structural digest of the predicate that was asserted (its conjuncts and its `Rst`), so
+    /// the receipt names exactly what the equivalence leaned on.
+    InvEqual {
+        /// The invariant claim's id, as the receipt cites it.
+        id: String,
+        /// The digest of the asserted predicate.
+        digest: String,
+    },
     /// The mutant satisfies every claim of the set (so it refines the specification exactly as
     /// the original does) and a seeded lockstep run of original and mutant from the reset image
     /// found no difference in any output or in any flop that is not declared a don't-care
@@ -359,7 +367,7 @@ impl Justification {
             Justification::Dead => "dead",
             Justification::Exhaustive(_) => "exhaustive",
             Justification::SatEqual => "sat-equal",
-            Justification::InvEqual(_) => "inv-equal",
+            Justification::InvEqual { .. } => "inv-equal",
             Justification::AbsEqual { .. } => "abs-equal",
         }
     }
@@ -370,10 +378,22 @@ impl Justification {
             Justification::Dead => "no-path-to-output-or-flop".to_string(),
             Justification::Exhaustive(n) => format!("patterns={n}"),
             Justification::SatEqual => "drat-checked".to_string(),
-            Justification::InvEqual(id) => format!("under={id}"),
+            Justification::InvEqual { id, digest } => format!("under={id},inv-digest={digest}"),
             Justification::AbsEqual { clocks, ignored } => {
                 format!("lockstep-clocks={clocks},dont-care-diffs={ignored}")
             }
+        }
+    }
+
+    /// The rung of the justification (VER18 7.6.5): `exhaustive` for every state and input
+    /// enumerated, `checked` for a structural or DRAT-checked fact, `tested` for a sample.
+    pub fn rung(&self) -> &'static str {
+        match self {
+            Justification::Exhaustive(_) => "exhaustive",
+            Justification::Dead | Justification::SatEqual | Justification::InvEqual { .. } => {
+                "checked"
+            }
+            Justification::AbsEqual { .. } => "tested",
         }
     }
 
@@ -440,19 +460,40 @@ fn lift(map: &[Edge], e: Edge) -> Edge {
     }
 }
 
+/// What [`product_check`] found.
+struct Product {
+    /// A difference (`Some`), or `None` for "equal on everything asserted".
+    witness: Option<String>,
+    /// With an invariant: the structural digest of the predicate asserted.
+    inv_digest: Option<String>,
+    /// With an invariant: why it cannot be leaned on (it has no model), if so.
+    unusable: Option<String>,
+}
+
+/// The outputs and next-state bits of both cuts must line up before they are zipped.
+fn same_shape(orig: &CutAig, mutant: &CutAig) -> Result<(), Failure> {
+    if orig.i.len() != mutant.i.len()
+        || orig.s.len() != mutant.s.len()
+        || orig.o.len() != mutant.o.len()
+        || orig.d.len() != mutant.d.len()
+    {
+        return Err(Failure::Internal(
+            "the mutant has a different interface from the original".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Is `mutant` equal to `orig` on every output bit and next-state bit, for every state and
-/// input (optionally only for the states satisfying `inv`'s conjuncts)? `Ok(None)` is "equal".
+/// input (optionally only where `inv` holds **or its reset predicate is asserted**: a state
+/// outside the invariant is allowed exactly when the input asserts reset)?
 fn product_check(
     orig: &CutAig,
     mutant: &CutAig,
     inv: Option<&Claim<'_>>,
     limits: &Limits,
-) -> Result<Option<String>, Failure> {
-    if orig.i.len() != mutant.i.len() || orig.s.len() != mutant.s.len() {
-        return Err(Failure::Internal(
-            "the mutant has a different interface from the original".to_string(),
-        ));
-    }
+) -> Result<Product, Failure> {
+    same_shape(orig, mutant)?;
     let mut dst = Aig::new();
     let ins: Vec<Edge> = (0..orig.i.len() + orig.s.len())
         .map(|_| dst.input())
@@ -473,6 +514,7 @@ fn product_check(
     let mut sym = Symbolic::new(dst, limits.max_ands);
     let sym_id = sym.id();
     let mut inv_edges = Vec::new();
+    let mut rst_edge: Option<Edge> = None;
     if let Some(c) = inv {
         let io = SpecIo {
             inputs: orig
@@ -491,18 +533,73 @@ fn product_check(
                 inv_edges.push(e);
             }
         }
+        rst_edge = predicate_edge(
+            &mut sym,
+            sym_id,
+            c.rst.as_ref().map(|k| &k.sym),
+            &io,
+            "reset",
+        )?;
     }
-    let aig = sym.into_aig();
+    let mut aig = sym.into_aig();
+    // `Inv(s) OR Rst(i)`: the state may violate the invariant only where the input asserts
+    // reset. With no `Rst` it is `Inv(s)`.
+    let guard: Option<Edge> = if inv.is_some() {
+        let all = aig.and_all(&inv_edges);
+        Some(match rst_edge {
+            Some(r) => aig.or(all, r),
+            None => all,
+        })
+    } else {
+        None
+    };
+    let (inv_digest, mut unusable) = match (inv, guard) {
+        (Some(_), Some(_)) => {
+            let mut parts: Vec<String> = inv_edges.iter().map(|&e| cone_digest(&aig, e)).collect();
+            parts.push(match rst_edge {
+                Some(r) => format!("rst:{}", cone_digest(&aig, r)),
+                None => "rst:none".to_string(),
+            });
+            // The invariant must have a model, or the comparison below is vacuously equal.
+            let mut c0 = Cnf::new(0);
+            let mut t0 = Tseitin::new();
+            // The invariant itself (not `Inv OR Rst`: a satisfiable `Rst` would excuse an empty one).
+            let only_inv = aig.and_all(&inv_edges);
+            t0.assert_true(&aig, only_inv, &mut c0);
+            check_checker_size(&c0)?;
+            let usable = match solve_cnf(&c0, limits.max_conflicts, false).verdict {
+                Verdict::Sat(_) => None,
+                Verdict::Unsat => Some("the invariant has no model".to_string()),
+                Verdict::Unknown => {
+                    Some("no verdict on whether the invariant has a model".to_string())
+                }
+            };
+            (Some(set_digest(&parts)), usable)
+        }
+        _ => (None, None),
+    };
+    if unusable.is_some() {
+        return Ok(Product {
+            witness: None,
+            inv_digest,
+            unusable: unusable.take(),
+        });
+    }
     let mut cnf = Cnf::new(0);
     let mut t = Tseitin::new();
-    for &e in &inv_edges {
-        t.assert_true(&aig, e, &mut cnf);
+    if let Some(g) = guard {
+        t.assert_true(&aig, g, &mut cnf);
     }
     t.assert_true(&aig, diff, &mut cnf);
     check_checker_size(&cnf)?;
     let out = solve_cnf(&cnf, limits.max_conflicts, true);
+    let done = |witness| Product {
+        witness,
+        inv_digest: inv_digest.clone(),
+        unusable: None,
+    };
     match judge(&cnf, &out, limits)? {
-        Judged::Holds(_) => Ok(None),
+        Judged::Holds(_) => Ok(done(None)),
         Judged::Model(model) => {
             let val = |k: usize| t.input_value(&aig, k, &model).unwrap_or(false);
             let i: String = (0..orig.i.len())
@@ -511,11 +608,11 @@ fn product_check(
             let s: String = (orig.i.len()..orig.i.len() + orig.s.len())
                 .map(|k| if val(k) { '1' } else { '0' })
                 .collect();
-            Ok(Some(format!(
+            Ok(done(Some(format!(
                 "differs at input {} state {}",
                 clip(&i),
                 clip(&s)
-            )))
+            ))))
         }
     }
 }
@@ -530,6 +627,7 @@ fn clip(s: &str) -> String {
 
 /// Exhaustive comparison of two cuts, 64 patterns a word. `Ok(None)` is "equal everywhere".
 fn exhaustive_check(orig: &CutAig, mutant: &CutAig) -> Result<Option<u64>, Failure> {
+    same_shape(orig, mutant)?;
     let (n_i, n_s) = (orig.i.len(), orig.s.len());
     let n = n_i + n_s;
     let total: u64 = 1 << n;
@@ -597,8 +695,9 @@ pub struct LockstepCfg<'c, 'a> {
 /// What a survivor may lean on, beyond the unrestricted comparisons.
 #[derive(Clone, Copy, Default)]
 pub struct JustifyCtx<'c, 'a> {
-    /// The invariant claim of the netlist, with the id the receipt cites for it.
-    pub inv: Option<(&'c Claim<'a>, &'c str)>,
+    /// The invariant claims the survivors may lean on, each with the id the receipt cites for
+    /// it, tried in order (the first under which the mutant is equal is cited).
+    pub invs: &'c [(&'c Claim<'a>, &'c str)],
     /// The lockstep run.
     pub lockstep: Option<LockstepCfg<'c, 'a>>,
 }
@@ -626,16 +725,23 @@ pub fn justify(
             Some(p) => format!("differs at pattern {p}"),
         }
     } else {
-        match product_check(&oc, &mc, None, limits)? {
+        match product_check(&oc, &mc, None, limits)?.witness {
             None => return Ok(Ok(Justification::SatEqual)),
             Some(w) => w,
         }
     };
-    if let Some((claim, id)) = ctx.inv {
-        if product_check(&oc, &mc, Some(claim), limits)?.is_none() {
-            return Ok(Ok(Justification::InvEqual(id.to_string())));
+    for (claim, id) in ctx.invs {
+        let p = product_check(&oc, &mc, Some(claim), limits)?;
+        if let Some(u) = p.unusable {
+            why.push_str(&format!("; invariant {id} is unusable: {u}"));
+        } else if p.witness.is_none() {
+            return Ok(Ok(Justification::InvEqual {
+                id: (*id).to_string(),
+                digest: p.inv_digest.unwrap_or_default(),
+            }));
+        } else {
+            why.push_str(&format!("; also under the invariant {id}"));
         }
-        why.push_str("; also under the invariant");
     }
     if let Some(l) = &ctx.lockstep {
         let r = crate::vacuity::lockstep(orig, mutant, l, limits)?;
@@ -775,7 +881,7 @@ impl TargetReport {
         c
     }
 
-    /// One tab-separated line per mutant, in mutant-list order.
+    /// One tab-separated line per mutant.
     fn table_line(r: &MutantResult) -> String {
         match &r.outcome {
             Outcome::Killed { claim, method } => {
@@ -787,11 +893,14 @@ impl TargetReport {
         }
     }
 
-    /// The SHA-256 of the whole per-mutant table (so one changed verdict changes the receipt).
+    /// The SHA-256 of the whole per-mutant table, **sorted** (so one changed verdict changes the
+    /// receipt, and the order the mutants were listed or run in does not).
     pub fn table_digest(&self) -> String {
+        let mut lines: Vec<String> = self.results.iter().map(Self::table_line).collect();
+        lines.sort();
         let mut t = String::new();
-        for r in &self.results {
-            t.push_str(&Self::table_line(r));
+        for l in &lines {
+            t.push_str(l);
             t.push('\n');
         }
         sha256_hex(t.as_bytes())
@@ -859,10 +968,11 @@ impl TargetReport {
                 Outcome::Equivalent(j) => {
                     let _ = writeln!(
                         out,
-                        "equivalent {} {} form {} detail {}",
+                        "equivalent {} {} form {} rung {} detail {}",
                         self.target,
                         r.id,
                         j.form(),
+                        j.rung(),
                         j.detail()
                     );
                 }
@@ -908,6 +1018,22 @@ mod tests {
     }
 
     #[test]
+    fn a_sample_label_never_claims_every_mutant() {
+        use crate::labels::{is_full_mutation_label, label_token, mutation_label};
+        assert_eq!(mutation_label(1, true), LABEL_MUTATION);
+        assert_eq!(mutation_label(0, false), LABEL_MUTATION_TESTED);
+        for checked in [true, false] {
+            let l = mutation_label(16, checked);
+            assert!(l.contains("every sampled mutant (1 in 16)"), "{l}");
+            assert!(!l.contains("every single-site mutant"), "{l}");
+            assert_eq!(forbidden_word_in(&l), None);
+            assert!(!is_full_mutation_label(&label_token(&l)));
+        }
+        assert!(is_full_mutation_label(&label_token(LABEL_MUTATION)));
+        assert!(is_full_mutation_label(&label_token(LABEL_MUTATION_TESTED)));
+    }
+
+    #[test]
     fn a_stride_one_sample_is_the_whole_list_and_others_partition_it() {
         let all: Vec<Mutant> = (0..10)
             .map(|k| Mutant {
@@ -933,7 +1059,21 @@ mod tests {
         assert_eq!(Justification::Dead.form(), "dead");
         assert_eq!(Justification::Exhaustive(8).detail(), "patterns=8");
         assert_eq!(Justification::SatEqual.form(), "sat-equal");
-        assert_eq!(Justification::InvEqual("x".into()).detail(), "under=x");
+        let inv = Justification::InvEqual {
+            id: "x".into(),
+            digest: "d".into(),
+        };
+        assert_eq!(inv.detail(), "under=x,inv-digest=d");
+        assert_eq!(inv.rung(), "checked");
+        assert_eq!(Justification::Exhaustive(1).rung(), "exhaustive");
+        assert_eq!(
+            Justification::AbsEqual {
+                clocks: 1,
+                ignored: 0
+            }
+            .rung(),
+            "tested"
+        );
         assert!(Justification::Dead.is_checked());
         assert_eq!(KillMethod::Sat.as_str(), "sat");
         assert_eq!(KillMethod::Enumerated.as_str(), "enumerated");
@@ -1000,7 +1140,9 @@ mod tests {
         let text = rep.render("L");
         assert!(text.starts_with("mutation t module m netlist n cells 1 flops 0 claims a,b mutants 5 killed 2 equivalent 1 unknown 1 gaps 1 table "));
         assert!(text.contains("kill t a killed 1 enumerated 1 sampled 0 sat 0\n"));
-        assert!(text.contains("equivalent t c2/x form dead detail no-path-to-output-or-flop\n"));
+        assert!(text.contains(
+            "equivalent t c2/x form dead rung checked detail no-path-to-output-or-flop\n"
+        ));
         assert!(text.contains("gap t c3/x detail why\n"));
         assert!(text.contains("unknown t c4/x detail slow\n"));
         // One changed verdict changes the digest.

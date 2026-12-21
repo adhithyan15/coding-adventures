@@ -125,7 +125,7 @@ fn the_invariant_kills_the_edits_that_break_it_and_justifies_the_rest_under_it()
     let det = ClaimDetector::new(low_claim(&rst, &x, &y), Limits::default());
     assert_eq!(det.kind(), hw_proof::Kind::Invariant);
     let ctx = JustifyCtx {
-        inv: Some((&inv, "gate/t/inv")),
+        invs: &[(&inv, "gate/t/inv")],
         lockstep: None,
     };
     let list = mutants(&net);
@@ -144,7 +144,7 @@ fn the_invariant_kills_the_edits_that_break_it_and_justifies_the_rest_under_it()
     // `x' = 0` differs from the original only when y = 1, a state the invariant excludes.
     let e = by_id("f0/const0");
     assert!(
-        matches!(&e.outcome, Outcome::Equivalent(Justification::InvEqual(id)) if id == "gate/t/inv"),
+        matches!(&e.outcome, Outcome::Equivalent(Justification::InvEqual { id, digest }) if id == "gate/t/inv" && digest.len() == 64),
         "{e:?}"
     );
     // Nothing is left over.
@@ -153,8 +153,17 @@ fn the_invariant_kills_the_edits_that_break_it_and_justifies_the_rest_under_it()
         .filter(|r| matches!(r.outcome, Outcome::Gap(_) | Outcome::Unknown(_)))
         .collect();
     assert!(
-        rest.iter().all(|r| r.id.starts_with('o')),
-        "only output-bit ties remain: {rest:?}"
+        rest.iter()
+            .all(|r| r.id.starts_with('o') || r.id.ends_with("/drop-reset")),
+        "only output-bit ties and dropped resets remain: {rest:?}"
+    );
+    // The invariant is asserted as `Inv(s) OR Rst(i)`: a dropped reset differs exactly where the
+    // input asserts reset from a state outside the invariant, so it is no longer justified by
+    // the invariant, and the gap says it tried.
+    let dropped = by_id("f0/drop-reset");
+    assert!(
+        matches!(&dropped.outcome, Outcome::Gap(w) if w.contains("also under the invariant")),
+        "{dropped:?}"
     );
 }
 
@@ -165,7 +174,7 @@ fn a_difference_only_in_an_unreachable_state_is_abs_equal_and_a_reachable_one_is
     let inv = low_claim(&rst, &x, &y);
     // No invariant to lean on, but a lockstep run from the reset image.
     let ctx = JustifyCtx {
-        inv: None,
+        invs: &[],
         lockstep: Some(LockstepCfg {
             rst: &inv,
             dont_care: &[],
@@ -270,7 +279,7 @@ fn the_toy_cpu_refinement_kills_or_justifies_a_sample_of_its_mutants() {
     let dets = mk();
     let refs: Vec<&dyn Detector> = dets.iter().map(|d| d as &dyn Detector).collect();
     let ctx = JustifyCtx {
-        inv: Some((&inv, "gate/toy/inv")),
+        invs: &[(&inv, "gate/toy/inv")],
         lockstep: None,
     };
     let list = sample(&mutants(&net), 5, 1);
@@ -671,7 +680,14 @@ fn an_environment_shapes_the_walk_and_a_long_witness_is_clipped() {
     assert_eq!(v.rst_satisfiable, Some(false));
     // Every form has a name.
     assert_eq!(Justification::Exhaustive(1).form(), "exhaustive");
-    assert_eq!(Justification::InvEqual("i".into()).form(), "inv-equal");
+    assert_eq!(
+        Justification::InvEqual {
+            id: "i".into(),
+            digest: "d".into()
+        }
+        .form(),
+        "inv-equal"
+    );
     assert_eq!(
         Justification::AbsEqual {
             clocks: 3,
@@ -764,4 +780,121 @@ fn an_environment_that_a_walk_can_satisfy_constrains_the_walk() {
     let v = invariant_vacuity(&claim, &net, &Limits::default(), 200, 5).unwrap();
     assert!(v.passes(), "{v:?}");
     assert_eq!(v.walk_distinct, 3);
+}
+
+#[test]
+fn a_constant_true_conjunct_hiding_in_a_conjunction_is_not_falsifiable() {
+    let net = counter();
+    let (rst, always) = (RstInput, Const(true));
+    // Each conjunct is tested on its own: the conjunction `NotThree and true` is falsifiable,
+    // but the second conjunct never fails.
+    let claim: Claim<'_> = Claim::invariant("gate/t/inv", "s", &rst)
+        .with_conjunct("not_three", &NotThree)
+        .with_conjunct("always", &always)
+        .into();
+    let v = invariant_vacuity(&claim, &net, &Limits::default(), 100, 3).unwrap();
+    assert_eq!(v.conjuncts, 2);
+    assert_eq!(v.falsifiable, Some(false), "{v:?}");
+    assert!(!v.passes());
+}
+
+#[test]
+fn a_walk_that_never_leaves_the_reset_image_does_not_pass() {
+    // `shift_zero` is stuck at `x = y = 0`: the walk visits one state however long it runs.
+    let net = shift_zero();
+    let (rst, x, y) = (RstInput, StateLow(0), StateLow(1));
+    let inv = low_claim(&rst, &x, &y);
+    let v = invariant_vacuity(&inv, &net, &Limits::default(), 200, 5).unwrap();
+    assert_eq!((v.walk_violations, v.walk_distinct), (0, 1), "{v:?}");
+    assert!(!v.passes());
+}
+
+#[test]
+fn a_walk_whose_environment_cannot_be_met_skips_the_clock_instead_of_breaking_it() {
+    // Environment: input 1 (the reset pin) is low. Reset is then never asserted, so the claim
+    // has no reset image (`rst` unsatisfiable under the environment) and the walk does not run;
+    // an environment that forbids every non-reset input leaves nothing to draw.
+    let net = counter();
+    let rst = RstInput;
+    struct Never;
+    impl hw_proof::Pred for Never {
+        fn eval<D: hw_proof::BvDomain>(&self, d: &mut D, io: &hw_proof::SpecIo<D::V>) -> D::V {
+            // `!rst and rst`: no input satisfies it, yet the reset predicate itself can.
+            let n = d.not(&io.inputs[1]);
+            d.and(&n, &io.inputs[1])
+        }
+    }
+    let never = Never;
+    let claim: Claim<'_> = Claim::invariant("gate/t/inv", "s", &rst)
+        .with_predicate(&NotThree)
+        .with_env("gate/t/env", &never)
+        .into();
+    let v = invariant_vacuity(&claim, &net, &Limits::default(), 10, 1).unwrap();
+    assert_eq!(v.rst_satisfiable, Some(false));
+    assert_eq!(v.walk_skipped, 0);
+}
+
+#[test]
+fn an_invariant_with_no_model_is_refused_not_leaned_on() {
+    let net = shift_zero();
+    let (rst, never) = (RstInput, Const(false));
+    let empty: Claim<'_> = Claim::invariant("gate/t/inv", "s", &rst)
+        .with_predicate(&never)
+        .into();
+    // Without the refusal every comparison under it would hold vacuously (nothing satisfies it
+    // unless the input asserts reset, and then the mutant below still differs).
+    let list = mutants(&net);
+    let m = list.iter().find(|m| m.id == "f0/const0").unwrap();
+    let mutant = apply_mutant(&net, m).unwrap();
+    let ctx = JustifyCtx {
+        invs: &[(&empty, "gate/t/inv")],
+        lockstep: None,
+    };
+    let why = justify(&net, &mutant, &ctx, &Limits::default())
+        .unwrap()
+        .unwrap_err();
+    assert!(why.contains("unusable"), "{why}");
+    // A real model-less invariant: `Inv` false and no reset predicate to excuse it.
+    let no_rst: Claim<'_> = Claim::invariant("gate/t/inv", "s", &Contradiction)
+        .with_predicate(&never)
+        .into();
+    let ctx = JustifyCtx {
+        invs: &[(&no_rst, "gate/t/inv")],
+        lockstep: None,
+    };
+    let why = justify(&net, &mutant, &ctx, &Limits::default())
+        .unwrap()
+        .unwrap_err();
+    assert!(!why.is_empty());
+}
+
+#[test]
+fn two_netlists_with_different_interfaces_are_refused_before_they_are_zipped() {
+    let (a, b) = (adder(2), adder(3));
+    assert!(justify(&a, &b, &JustifyCtx::default(), &Limits::default()).is_err());
+    // Same inputs and state, one output bit fewer: the zip would have dropped it silently.
+    let net = shift_zero();
+    let mut fewer = net.clone();
+    fewer.outputs[0].bits.pop();
+    assert!(justify(&net, &fewer, &JustifyCtx::default(), &Limits::default()).is_err());
+}
+
+#[test]
+fn the_receipt_prints_the_rung_of_every_equivalent() {
+    let net = shift_zero();
+    let (rst, x, y) = (RstInput, StateLow(0), StateLow(1));
+    let inv = low_claim(&rst, &x, &y);
+    let ctx = JustifyCtx {
+        invs: &[(&inv, "gate/t/inv")],
+        lockstep: None,
+    };
+    let list = mutants(&net);
+    let res = judge_all(&net, &[], &ctx, &list);
+    let rep = report(&net, &[], res);
+    let text = rep.render("l");
+    assert!(
+        text.lines().any(|l| l.starts_with("equivalent ")
+            && l.contains(" form inv-equal rung checked detail under=gate/t/inv,inv-digest=")),
+        "{text}"
+    );
 }

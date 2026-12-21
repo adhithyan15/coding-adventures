@@ -8,7 +8,7 @@
 //! | Check | Statement | Method |
 //! |---|---|---|
 //! | satisfiable | `Inv` alone has a model | SAT, the model replayed on the concrete predicate |
-//! | falsifiable | `NOT Inv` has a model: the invariant is not the constant true | SAT, replayed |
+//! | falsifiable | `NOT conjunct` has a model for **each** conjunct: none is the constant true inside the conjunction | SAT, replayed |
 //! | reset image | one clock with `Rst` asserted from the all-zero state reaches a state where `Inv` holds | cycle model and AIG evaluator (both must agree), then the concrete predicate |
 //! | walk | `Inv` holds at every state of a seeded random walk from the reset image; the walk's distinct-state count is recorded so a walk that never moves is visible | cycle model; `tested` |
 //! | `Rst` | the reset predicate has a model | SAT, replayed |
@@ -41,8 +41,11 @@ use std::collections::HashSet;
 pub struct InvariantVacuity {
     /// `Inv` alone has a model (`None`: the claim has no invariant conjunct).
     pub satisfiable: Option<bool>,
-    /// `NOT Inv` has a model (`None`: no invariant).
+    /// **Every conjunct** of `Inv` is falsifiable: `NOT conjunct` has a model for each, so no
+    /// conjunct is the constant true hiding inside a larger conjunction (`None`: no invariant).
     pub falsifiable: Option<bool>,
+    /// The conjuncts of the invariant.
+    pub conjuncts: usize,
     /// `Rst` (with the environment) has a model (`None`: the claim has no reset predicate).
     pub rst_satisfiable: Option<bool>,
     /// `Inv` holds at the reset image (`None`: no invariant, or no reset predicate to reach it).
@@ -53,7 +56,19 @@ pub struct InvariantVacuity {
     pub walk_distinct: usize,
     /// States of the walk where `Inv` failed (0 for a sound invariant).
     pub walk_violations: usize,
+    /// Clocks the walk could not take because [`WALK_TRIES`] draws found no input
+    /// with `Rst` false and the environment true: the walk stays inside the environment, so
+    /// such a clock is skipped and counted, never run on a violating input.
+    pub walk_skipped: usize,
 }
+
+/// Draws of the walk's and the lockstep run's input tried before giving up on a clock.
+pub const WALK_TRIES: usize = 64;
+
+/// The fewest distinct states a walk that ran must have visited for [`InvariantVacuity::passes`]
+/// (capped at one more than the clocks walked): a walk that never leaves the reset image is no
+/// evidence that the invariant holds of states a real run visits.
+pub const MIN_WALK_DISTINCT: usize = 2;
 
 impl InvariantVacuity {
     /// Whether every check that ran passed.
@@ -63,6 +78,8 @@ impl InvariantVacuity {
             && self.rst_satisfiable != Some(false)
             && self.reset_image_holds != Some(false)
             && self.walk_violations == 0
+            && (self.walk_clocks == 0
+                || self.walk_distinct >= MIN_WALK_DISTINCT.min(self.walk_clocks + 1))
     }
 }
 
@@ -181,16 +198,22 @@ pub fn invariant_vacuity(
     let mut out = InvariantVacuity {
         satisfiable: None,
         falsifiable: None,
+        conjuncts: inv_parts.len(),
         rst_satisfiable: None,
         reset_image_holds: None,
         walk_clocks: 0,
         walk_distinct: 0,
         walk_violations: 0,
+        walk_skipped: 0,
     };
     let dims = (n_i, n_s);
     if let Some(inv) = inv {
         out.satisfiable = Some(sat_point(&aig, &[inv], dims, limits)?.is_some());
-        out.falsifiable = Some(sat_point(&aig, &[!inv], dims, limits)?.is_some());
+        let mut every = true;
+        for &c in &inv_parts {
+            every &= sat_point(&aig, &[!c], dims, limits)?.is_some();
+        }
+        out.falsifiable = Some(every);
     }
     let Some(rst) = rst else { return Ok(out) };
     let mut rst_edges = vec![rst];
@@ -217,9 +240,9 @@ pub fn invariant_vacuity(
     let mut seen: HashSet<Vec<bool>> = HashSet::new();
     seen.insert(s.clone());
     for _ in 0..walk_clocks {
-        let mut i: Vec<bool> = Vec::new();
-        for _try in 0..8 {
-            i = (0..n_i).map(|_| rng.next() >> 33 & 1 == 1).collect();
+        let mut chosen: Option<Vec<bool>> = None;
+        for _try in 0..WALK_TRIES {
+            let i: Vec<bool> = (0..n_i).map(|_| rng.next() >> 33 & 1 == 1).collect();
             let rst_on = match &claim.rst {
                 Some(c) => eval_pred(c, &cut, &i, &s, "reset")?,
                 None => false,
@@ -229,9 +252,14 @@ pub fn invariant_vacuity(
                 None => true,
             };
             if !rst_on && env_ok {
+                chosen = Some(i);
                 break;
             }
         }
+        let Some(i) = chosen else {
+            out.walk_skipped += 1;
+            continue;
+        };
         s = run_clocks(net, &cut, &s, std::slice::from_ref(&i))?
             .pop()
             .ok_or_else(|| Failure::Internal("a clock produced no state".to_string()))?;
@@ -266,6 +294,11 @@ pub fn start_set(
 pub struct LockstepResult {
     /// Clocks compared after the reset image.
     pub clocks: usize,
+    /// Clocks on which the drawn input asserted the reset predicate (no draw of [`WALK_TRIES`]
+    /// avoided it): the run applied the reset to both machines, and says so.
+    pub resets_applied: usize,
+    /// Distinct states the original visited, the reset image included.
+    pub distinct_states: usize,
     /// Differences in the declared don't-care flops (counted, tolerated).
     pub ignored_differences: usize,
     /// The first difference in any output or in any other flop, if there is one.
@@ -277,8 +310,8 @@ pub struct LockstepResult {
 ///
 /// The reset image is one clock with an input that satisfies the reset predicate of
 /// `cfg.rst`, from the all-zero state. After it the inputs are random, with the reset
-/// predicate held false and the environment true when a draw allows it (eight tries, then the
-/// last draw is used). Both machines are `hnl_flat::Machine`, the cycle model that shares no
+/// predicate held false when a draw allows it ([`WALK_TRIES`] tries; if none does the reset is
+/// applied and counted in `resets_applied`, so the run never silently leaves what it claims). Both machines are `hnl_flat::Machine`, the cycle model that shares no
 /// code with the AIG. Differences in the flops of `cfg.dont_care` are counted and tolerated; a
 /// difference anywhere else ends the run and is returned.
 pub fn lockstep(
@@ -340,17 +373,22 @@ pub fn lockstep(
     step(&mut b, &to_u(&i0))?;
     let dont_care = |k: usize| cfg.dont_care.contains(&k);
     let mut rng = Xs(cfg.seed | 1);
+    let mut seen: HashSet<Vec<bool>> = HashSet::new();
+    seen.insert(a.state().to_vec());
     let mut out = LockstepResult {
+        resets_applied: 0,
+        distinct_states: 1,
         clocks: 0,
         ignored_differences: 0,
         core_difference: None,
     };
     for clock in 0..cfg.clocks {
         let mut i: Vec<bool> = Vec::new();
-        for _try in 0..8 {
+        let mut reset_drawn = true;
+        for _try in 0..WALK_TRIES {
             i = (0..n_i).map(|_| rng.next() >> 33 & 1 == 1).collect();
             let s = a.state().to_vec();
-            let rst_on = eval_pred(
+            reset_drawn = eval_pred(
                 cfg.rst
                     .rst
                     .as_ref()
@@ -360,13 +398,18 @@ pub fn lockstep(
                 &s,
                 "reset",
             )?;
-            if !rst_on {
+            if !reset_drawn {
                 break;
             }
+        }
+        if reset_drawn {
+            out.resets_applied += 1;
         }
         let u = to_u(&i);
         let (oa, ob) = (step(&mut a, &u)?, step(&mut b, &u)?);
         out.clocks += 1;
+        seen.insert(a.state().to_vec());
+        out.distinct_states = seen.len();
         if let Some(k) = (0..oa.len()).find(|&k| oa[k] != ob[k]) {
             out.core_difference = Some(format!("output bit {k} at clock {clock}"));
             return Ok(out);
