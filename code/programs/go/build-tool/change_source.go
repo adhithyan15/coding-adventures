@@ -15,6 +15,13 @@ package main
 //	                                              │
 //	                                              └─ Runner: gitrunner.Runner
 //
+// It is also where the run's one git is resolved (newHostGit): the absolute
+// program, checked against the repository by place rather than by
+// spelling, and the environment built from nothing. The port's adapter and
+// the passes that still run git through internal/gitexec all get that same
+// git, so none of them searches PATH again or inherits the build tool's
+// environment (issue #22197).
+//
 // Nothing here can make detection say less. Every way it can go wrong
 // (no git on PATH, a git inside the repository, a repository root the
 // adapter refuses, a timeout) leaves gitdiff with no answer, and the run
@@ -32,6 +39,7 @@ import (
 	sc "github.com/adhithyan15/coding-adventures/code/packages/go/source-control"
 	gitadapter "github.com/adhithyan15/coding-adventures/code/packages/go/source-control-git"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitrunner"
 )
 
@@ -48,25 +56,55 @@ const gitProgram = "git"
 // lookup that fails or that resolves inside the repository.
 var lookPath = exec.LookPath
 
-// newChangeSource assembles change detection's source for the repository
-// at repoRoot (absolute and clean, as main computes it). Git's own
-// complaints, when it fails, go to diagnostics.
+// newHostGit resolves the build tool's one git for the repository at
+// repoRoot (absolute and clean, as main computes it): the program
+// resolveGit accepts, and the environment the source-control adapter
+// builds from nothing (gitadapter.Environment, KILN19 §6.1). Every git
+// question of the run uses it: the port's adapter for the change list, and
+// gitexec for the passes the port cannot ask yet (the BUILD-front -G pass,
+// the CI-workflow patch and the ls-files validators; issue #22197).
 //
-// When no trustworthy git can be found, the Source has no Provider: gitdiff
-// then reports "no provider", and the caller falls back.
-func newChangeSource(repoRoot string, diagnostics io.Writer) gitdiff.Source {
+//	main ─ newHostGit ─▶ gitexec.Git{Program, Env}
+//	                        ├─▶ newChangeSource ─▶ gitadapter.Git{Program, …}
+//	                        │                      and gitdiff.Source.Git (-G)
+//	                        ├─▶ gitdiff.AnalyzeCIWorkflowChanges (ci.yml patch)
+//	                        └─▶ validator.Validate… (ls-files)
+//
+// When no trustworthy git can be found, or the root is one the adapter
+// refuses, it returns the zero Git, which every pass treats as a failed
+// git: detection falls back, the -G pass marks every front ordinary, the
+// ci.yml patch selects every toolchain, and a validator fails.
+func newHostGit(repoRoot string) gitexec.Git {
 	program, ok := resolveGit(repoRoot)
 	if !ok {
+		return gitexec.Git{}
+	}
+	env, err := gitadapter.Environment(repoRoot)
+	if err != nil {
+		return gitexec.Git{}
+	}
+	return gitexec.Git{Program: program, Env: env}
+}
+
+// newChangeSource assembles change detection's source for the repository
+// at repoRoot (absolute and clean, as main computes it) from the run's git
+// (newHostGit). Git's own complaints, when it fails, go to diagnostics.
+//
+// When there is no git (the zero Git), the Source has no Provider: gitdiff
+// then reports "no provider", and the caller falls back.
+func newChangeSource(git gitexec.Git, repoRoot string, diagnostics io.Writer) gitdiff.Source {
+	if git.Program == "" {
 		return gitdiff.Source{Recorder: sc.Discard{}}
 	}
 	return gitdiff.Source{
 		Provider: gitadapter.Git{
-			Program:  program,
+			Program:  git.Program,
 			RepoRoot: repoRoot,
 			Runner:   gitrunner.Runner{Diagnostics: diagnostics},
 			Limits:   sc.DefaultLimits(),
 		},
 		Recorder: sc.Discard{},
+		Git:      git,
 	}
 }
 

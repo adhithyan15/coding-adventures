@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,7 +65,7 @@ func TestNewChangeSourceAssemblesTheGitAdapter(t *testing.T) {
 	git := touch(t, filepath.Join(tmp, "tools", "git"))
 	withLookPath(t, func(string) (string, error) { return git, nil })
 	var diag bytes.Buffer
-	src := newChangeSource(repo, &diag)
+	src := newChangeSource(newHostGit(repo), repo, &diag)
 	adapter, ok := src.Provider.(gitadapter.Git)
 	if !ok {
 		t.Fatalf("provider = %T, want gitadapter.Git", src.Provider)
@@ -75,6 +76,41 @@ func TestNewChangeSourceAssemblesTheGitAdapter(t *testing.T) {
 	}
 	if adapter.Program != git || adapter.RepoRoot != repo || adapter.Limits != sc.DefaultLimits() || src.Recorder == nil {
 		t.Fatalf("adapter = %+v, recorder %v", adapter, src.Recorder)
+	}
+	// The -G pass gets the same program, and the adapter's environment.
+	env, err := gitadapter.Environment(repo)
+	if err != nil || src.Git.Program != git || !slices.Equal(src.Git.Env, env) {
+		t.Fatalf("Source.Git = %+v, want %s with %q (%v)", src.Git, git, env, err)
+	}
+}
+
+// Issue #22197: the run's one git is built from nothing. An inherited
+// GIT_DIR, GIT_INDEX_FILE or GIT_CONFIG_PARAMETERS is not in it.
+func TestNewHostGitBuildsTheEnvironmentFromNothing(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := touch(t, filepath.Join(tmp, "tools", "git"))
+	withLookPath(t, func(string) (string, error) { return git, nil })
+	t.Setenv("GIT_DIR", filepath.Join(tmp, "elsewhere", ".git"))
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(tmp, "elsewhere", "index"))
+	t.Setenv("GIT_CONFIG_PARAMETERS", "'core.fsmonitor'='x'")
+	got := newHostGit(repo)
+	env, err := gitadapter.Environment(repo)
+	if err != nil || got.Program != git || !slices.Equal(got.Env, env) {
+		t.Fatalf("newHostGit = %+v, want %s with %q (%v)", got, git, env, err)
+	}
+	for _, kv := range got.Environment() {
+		if strings.HasPrefix(kv, "GIT_DIR=") || strings.HasPrefix(kv, "GIT_INDEX_FILE=") || strings.HasPrefix(kv, "GIT_CONFIG_PARAMETERS=") {
+			t.Errorf("%s reached git's environment", kv)
+		}
+	}
+	// No trustworthy git: the zero Git, which fails every pass closed.
+	withLookPath(t, func(string) (string, error) { return "", exec.ErrNotFound })
+	if got := newHostGit(repo); got.Program != "" || got.Env != nil {
+		t.Errorf("no git on PATH gave %+v", got)
 	}
 }
 
@@ -96,8 +132,8 @@ func TestNoTrustworthyGitMeansNoProvider(t *testing.T) {
 	}
 	for name, fake := range cases {
 		withLookPath(t, fake)
-		src := newChangeSource(repo, nil)
-		if src.Provider != nil {
+		src := newChangeSource(newHostGit(repo), repo, nil)
+		if src.Provider != nil || src.Git.Program != "" {
 			t.Errorf("%s: provider %T, want none", name, src.Provider)
 			continue
 		}
@@ -295,11 +331,11 @@ func TestDetectChangesThroughRealGit(t *testing.T) {
 	run("commit", "-qm", "head")
 
 	var diag bytes.Buffer
-	files, statuses, err := detectChanges(newChangeSource(root, &diag), root, "base")
+	files, statuses, err := detectChanges(newChangeSource(newHostGit(root), root, &diag), root, "base")
 	if err != nil || strings.Join(files, ",") != "b.txt" || statuses["b.txt"] != 'A' {
 		t.Fatalf("answer = %v %v %v", files, statuses, err)
 	}
-	files, statuses, err = detectChanges(newChangeSource(root, &diag), root, "no-such-base")
+	files, statuses, err = detectChanges(newChangeSource(newHostGit(root), root, &diag), root, "no-such-base")
 	if files != nil || statuses != nil || err == nil || !strings.Contains(err.Error(), `"no-such-base"`) {
 		t.Fatalf("unknown base = %v %v %v", files, statuses, err)
 	}
