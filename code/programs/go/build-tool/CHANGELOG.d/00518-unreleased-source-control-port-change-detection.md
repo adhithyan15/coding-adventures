@@ -49,10 +49,13 @@ git and a new process Runner, `internal/gitrunner` (KILN18, KILN19 §6.1).
   (for example a `:`, `\`, `?`, a Windows device name, or a trailing dot), and
   then everything is treated as changed.
 - **Type changes.** The port reports git's `T` as modified. `main`'s new
-  `change_kinds.go` vetoes a modified path whose checked-out entry is not a
-  regular file, so a metadata file that became a symlink or a submodule
-  still propagates. A symlink whose target was edited now propagates too; a
-  symlink that became a regular file may stay package-local.
+  `change_kinds.go` vetoes a modified path unless its checked-out entry is
+  shown to be a regular file, so a metadata file that became a symlink or a
+  submodule still propagates. A missing entry or any `Lstat` error is
+  vetoed too (security review, LOW): not knowing only adds work, so a
+  sparse checkout or an unreadable entry now propagates. A symlink whose
+  target was edited now propagates too; a symlink that became a regular
+  file may stay package-local.
 - **The `-G` marker pass** asks only about `base...HEAD`. If that fails
   for any reason (an unrelated base included), every changed BUILD front is
   ordinary. The old code retried the two tips, which could miss a marker

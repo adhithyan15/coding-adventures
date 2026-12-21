@@ -17,18 +17,23 @@ package main
 // it dangling. Git's T used to keep such a change propagating.
 //
 // So the host checks the checked-out tree itself. A path the port calls
-// Modified whose entry in the work tree exists but is not a regular file is
-// vetoed to gitdiff.StatusOrdinary, exactly as the marker and BUILD-front
-// vetoes are:
+// Modified is vetoed to gitdiff.StatusOrdinary, exactly as the marker and
+// BUILD-front vetoes are, unless its work-tree entry is shown to be a
+// regular file. Anything the host cannot show (the entry is missing, or
+// Lstat fails for any other reason) is vetoed too: the veto only adds work,
+// so not knowing must not keep a change package-local.
 //
 //	port says    work tree has          status the classifier sees
 //	---------    -------------------    --------------------------
 //	Modified     a regular file         M   (may stay local)
 //	Modified     a symlink              !   (ordinary: propagates)
 //	Modified     a directory            !   (a submodule, say)
-//	Modified     nothing (sparse, or    M   (unchanged; nothing to look at)
-//	             removed but not
+//	Modified     nothing (sparse, or    !   (ordinary: nothing shows it is
+//	             removed but not            a plain file)
 //	             committed)
+//	Modified     unreadable (Lstat      !   (ordinary, likewise)
+//	             fails: permissions,
+//	             a name too long, …)
 //	anything     anything               unchanged
 //	else
 //
@@ -50,7 +55,8 @@ import (
 )
 
 // modifiedNonRegular returns the changed paths with status M whose work-tree
-// entry exists and is not a regular file. A nil result means none.
+// entry is not shown to be a regular file: it is something else, it is
+// missing, or Lstat fails. A nil result means none.
 func modifiedNonRegular(changed []string, statuses gitdiff.ChangeStatuses, repoRoot string) map[string]bool {
 	var vetoed map[string]bool
 	for _, path := range changed {
@@ -58,7 +64,7 @@ func modifiedNonRegular(changed []string, statuses gitdiff.ChangeStatuses, repoR
 			continue
 		}
 		info, err := os.Lstat(filepath.Join(repoRoot, filepath.FromSlash(path)))
-		if err != nil || info.Mode().IsRegular() {
+		if err == nil && info.Mode().IsRegular() {
 			continue
 		}
 		if vetoed == nil {

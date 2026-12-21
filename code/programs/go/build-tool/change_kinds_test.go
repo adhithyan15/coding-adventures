@@ -48,7 +48,7 @@ func TestModifiedNonRegular(t *testing.T) {
 	}
 	symlinkOrSkip(t, "file", filepath.Join(root, "p", "added-link"))
 	got := modifiedNonRegular(changed, statuses, root)
-	want := map[string]bool{"p/link": true, "p/dangling": true, "p/sub": true}
+	want := map[string]bool{"p/link": true, "p/dangling": true, "p/sub": true, "p/absent": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("vetoed = %v, want %v", got, want)
 	}
@@ -57,6 +57,40 @@ func TestModifiedNonRegular(t *testing.T) {
 	}
 	if got := modifiedNonRegular(changed, nil, root); got != nil {
 		t.Fatalf("unknown statuses examined: %v", got)
+	}
+}
+
+// TestUnknownEntriesAreVetoed: a modified path whose work-tree entry the
+// host cannot show to be a regular file is vetoed, whatever the reason:
+// missing, or an Lstat error such as a parent that is a file or a name the
+// OS refuses. The veto only adds work, so not knowing must propagate.
+// (No symlinks here, so this also runs on Windows.)
+func TestUnknownEntriesAreVetoed(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "p"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "p", "file"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unknown := []string{"p/absent", "p/file/under-a-file", "p/nul\x00name"}
+	for _, path := range unknown[1:] {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path))); err == nil {
+			t.Fatalf("control: Lstat(%q) = %v; want an error", path, err)
+		}
+	}
+	changed := append([]string{"p/file"}, unknown...)
+	statuses := gitdiff.ChangeStatuses{}
+	for _, path := range changed {
+		statuses[path] = 'M'
+	}
+	got := modifiedNonRegular(changed, statuses, root)
+	want := map[string]bool{}
+	for _, path := range unknown {
+		want[path] = true
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("vetoed = %v, want %v (and never the regular p/file)", got, want)
 	}
 }
 
