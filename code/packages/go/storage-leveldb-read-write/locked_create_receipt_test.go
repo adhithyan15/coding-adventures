@@ -34,6 +34,16 @@ type createReceiptBootstrap struct {
 	calls  int
 }
 
+type nilMapBootstrap map[string]struct{}
+
+func (nilMapBootstrap) Lstat(string) (fs.FileInfo, error) { return nil, fs.ErrNotExist }
+func (nilMapBootstrap) CreateExclusive(string, fs.FileMode) (storageleveldbbootstrappublish.File, error) {
+	return nil, errors.New("unused")
+}
+func (nilMapBootstrap) PublishNoReplace(string, string) error { return nil }
+func (nilMapBootstrap) Sync() error                           { return nil }
+func (nilMapBootstrap) Close() error                          { return nil }
+
 func (directory *createReceiptBootstrap) Lstat(string) (fs.FileInfo, error) {
 	return nil, fs.ErrNotExist
 }
@@ -53,6 +63,15 @@ type createReceiptRotation struct {
 	err    error
 	calls  int
 }
+
+type nilMapRotation map[string]struct{}
+
+func (nilMapRotation) CreateExclusive(string) (storageleveldbwalprepare.File, error) {
+	return nil, errors.New("unused")
+}
+func (nilMapRotation) Sync() error            { return nil }
+func (nilMapRotation) RemoveWAL(string) error { return nil }
+func (nilMapRotation) Close() error           { return nil }
 
 func (*createReceiptRotation) CreateExclusive(string) (storageleveldbwalprepare.File, error) {
 	return nil, errors.New("unused")
@@ -351,6 +370,16 @@ func TestCreateLockedRootWithReceiptRejectsInvalidLifecycleResults(t *testing.T)
 			t.Fatalf("err=%v lease calls=%d receipt=%+v", err, scenario.lease.calls, receipt)
 		}
 	})
+	t.Run("nil map bootstrap adapter", func(t *testing.T) {
+		scenario := newCreateReceiptScenario()
+		lifecycle := scenario.lifecycle()
+		var adapter nilMapBootstrap
+		lifecycle.openBootstrap = func(*os.Root) (createBootstrapDirectory, error) { return adapter, nil }
+		_, receipt, err := createLockedRootWithLifecycle(createReceiptRoot(t), testLimits(), lifecycle)
+		if err != errLockedCreateLifecycleInvalid || scenario.lease.calls != 1 || receipt.BootstrapAdapter.Acquired {
+			t.Fatalf("err=%v lease calls=%d receipt=%+v", err, scenario.lease.calls, receipt)
+		}
+	})
 	t.Run("nil rotation adapter without error", func(t *testing.T) {
 		scenario := newCreateReceiptScenario()
 		lifecycle := scenario.lifecycle()
@@ -393,6 +422,16 @@ func TestCreateLockedRootWithReceiptRejectsInvalidLifecycleResults(t *testing.T)
 			t.Fatalf("err=%v lease calls=%d receipt=%+v", err, scenario.lease.calls, receipt)
 		}
 	})
+	t.Run("nil map rotation adapter", func(t *testing.T) {
+		scenario := newCreateReceiptScenario()
+		lifecycle := scenario.lifecycle()
+		var rotation nilMapRotation
+		lifecycle.openRotation = func(*os.Root) (rotationDirectory, error) { return rotation, nil }
+		_, receipt, err := createLockedRootWithLifecycle(createReceiptRoot(t), testLimits(), lifecycle)
+		if err != errLockedCreateLifecycleInvalid || scenario.lease.calls != 1 || receipt.OpenAttempted {
+			t.Fatalf("err=%v lease calls=%d receipt=%+v", err, scenario.lease.calls, receipt)
+		}
+	})
 }
 
 func TestCreateLockedRootWithReceiptNilRootPrecedesLifecycle(t *testing.T) {
@@ -400,6 +439,29 @@ func TestCreateLockedRootWithReceiptNilRootPrecedesLifecycle(t *testing.T) {
 	_, receipt, err := createLockedRootWithLifecycle(nil, testLimits(), scenario.lifecycle())
 	if err != ErrNilDirectory || len(scenario.events) != 0 || receipt != (CreateLockedReceipt{}) {
 		t.Fatalf("err=%v events=%v receipt=%+v", err, scenario.events, receipt)
+	}
+}
+
+func TestNilDynamicResourceCoversNilAbleInterfaceKinds(t *testing.T) {
+	var nilChannel chan struct{}
+	var nilFunction func()
+	var nilMap map[string]struct{}
+	var nilPointer *createReceiptCloser
+	var nilSlice []byte
+	for name, resource := range map[string]any{
+		"nil interface": nil,
+		"nil channel":   nilChannel,
+		"nil function":  nilFunction,
+		"nil map":       nilMap,
+		"nil pointer":   nilPointer,
+		"nil slice":     nilSlice,
+	} {
+		if !nilDynamicResource(resource) {
+			t.Errorf("%s was accepted as nonnil", name)
+		}
+	}
+	if nilDynamicResource(0) {
+		t.Fatal("non-nil scalar was rejected")
 	}
 }
 

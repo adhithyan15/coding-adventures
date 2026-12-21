@@ -185,17 +185,22 @@ func createLockedRootWithLifecycle(root *os.Root, limits storageleveldbdirectory
 }
 
 func nilCreateBootstrapDirectory(directory createBootstrapDirectory) bool {
-	if directory == nil {
-		return true
-	}
-	value := reflect.ValueOf(directory)
-	return (value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface) && value.IsNil()
+	return nilDynamicResource(directory)
 }
 
 func nilRotationDirectory(directory rotationDirectory) bool {
-	if directory == nil {
+	return nilDynamicResource(directory)
+}
+
+func nilDynamicResource(resource any) bool {
+	if resource == nil {
 		return true
 	}
-	value := reflect.ValueOf(directory)
-	return (value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface) && value.IsNil()
+	value := reflect.ValueOf(resource)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
 }
