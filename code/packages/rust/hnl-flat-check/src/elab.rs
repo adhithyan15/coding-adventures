@@ -214,6 +214,10 @@ pub enum Class {
 pub struct Leaf {
     /// The flat instance name (hierarchical path joined with `_`, clashes suffixed).
     pub name: String,
+    /// The names of the module instances above it, outermost first (empty at the top).
+    pub path: Vec<String>,
+    /// Its own instance name inside its module.
+    pub local: String,
     /// What it is.
     pub class: Class,
     /// The input pins in file order (`A B C D`, `A B S`, `D CLK R S`), with the wire each reads.
@@ -349,6 +353,8 @@ struct Walker<'a> {
     net_names: Names,
     inst_names: Names,
     stack: Vec<&'a str>,
+    /// The instance names of the module instances being walked, outermost first.
+    path: Vec<String>,
 }
 
 impl<'a> Walker<'a> {
@@ -495,6 +501,8 @@ impl<'a> Walker<'a> {
         }
         self.leaves.push(Leaf {
             name,
+            path: self.path.clone(),
+            local: inst.name.clone(),
             class,
             pins,
             out: by_pin.get(out_pin).copied(),
@@ -563,7 +571,9 @@ impl<'a> Walker<'a> {
             child_scope.insert(net.name.clone(), wires);
         }
         self.stack.push(inst.cell_type.as_str());
+        self.path.push(inst.name.clone());
         let done = self.walk(child, &child_prefix, &child_scope, depth + 1);
+        self.path.pop();
         self.stack.pop();
         done
     }
@@ -606,6 +616,7 @@ pub fn elaborate(nl: &Netlist) -> Result<Elab, SourceDefect> {
         ),
         inst_names: Names::new(top.instances.iter().map(|i| i.name.clone())),
         stack: vec![nl.top.as_str()],
+        path: Vec::new(),
     };
     // The top scope: ports first, then nets; on a repeated name the first declaration wins.
     let mut scope: Scope = HashMap::new();

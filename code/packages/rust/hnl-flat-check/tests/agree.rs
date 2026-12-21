@@ -27,6 +27,11 @@ fn the_design_has_every_feature_the_fixture_claims() {
     let names: Vec<&str> = e.leaves.iter().map(|l| l.name.as_str()).collect();
     // Two levels deep, joined with `_`.
     assert!(names.contains(&"f_h1_x"));
+    let x = e.leaves.iter().find(|l| l.name == "f_h1_x").unwrap();
+    assert_eq!(
+        (x.path.as_slice(), x.local.as_str()),
+        (&["f".to_string(), "h1".to_string()][..], "x")
+    );
     // The clash: the second `a_b_c` is suffixed.
     assert!(names.contains(&"a_b_c"));
     assert!(names.contains(&"a_b_c_1"));
