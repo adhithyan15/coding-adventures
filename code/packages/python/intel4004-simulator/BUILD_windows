@@ -1,1 +1,2 @@
+REM # build-tool: deps=python/simulator-protocol,python/virtual-machine
 set PYTHONPATH=src;..\test-bootstrap\src;..\virtual-machine\src;..\simulator-protocol\src&& python tests\run_tests.py

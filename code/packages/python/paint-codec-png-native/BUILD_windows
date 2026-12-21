@@ -1,3 +1,4 @@
+REM # build-tool: deps=python/pixel_container
 cargo build --release
 copy target\release\paint_codec_png_native.dll src\paint_codec_png_native\paint_codec_png_native.pyd
 set PYTHONPATH=src;..\test-bootstrap\src;..\pixel_container\src&& python tests\test_paint_codec_png_native.py

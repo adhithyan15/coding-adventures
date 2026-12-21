@@ -1,1 +1,2 @@
+REM # build-tool: deps=python/arithmetic,python/clock,python/logic-gates
 set PYTHONPATH=src;..\test-bootstrap\src;..\logic-gates\src;..\arithmetic\src;..\clock\src&& python tests\run_tests.py
