@@ -103,7 +103,7 @@
     },
     "torch-embedding-warrant-model": {
       "scope": "job",
-      "description": "Bounded Torch embedding, normalization, scalar VM, NN59 lifecycle/release and TensorFlow embedding Warrant models.",
+      "description": "Bounded Torch embedding, normalization, scalar VM, NN59 lifecycle/release and TensorFlow and Keras embedding Warrant models.",
       "packages": [
         "typescript/warrant-compiler"
       ],
@@ -161,7 +161,16 @@
         "code/specs/NN55-tensorflow-embedding-autograd.md",
         "code/specs/NN63-tensorflow-warrant-model-ci.md",
         "code/scripts/tests/test_tf_warrant_ci_gate.py",
-        "code/programs/go/build-tool/internal/cigates/tf_warrant_ci_test.go"
+        "code/programs/go/build-tool/internal/cigates/tf_warrant_ci_test.go",
+        "code/packages/python/ml-framework-keras/ml_framework_keras.warrant",
+        "code/packages/python/ml-framework-keras/tools/embedding_model_contract.mjs",
+        "code/packages/python/ml-framework-keras/tools/validate_embedding_model.mjs",
+        "code/packages/python/ml-framework-keras/tests/test_embedding_warrant.mjs",
+        "code/specs/NN56-keras-embedding-autograd.md",
+        "code/specs/NN64-keras-warrant-model-ci.md",
+        "code/scripts/tests/test_keras_warrant_ci_gate.py",
+        "code/programs/go/build-tool/internal/cigates/keras_warrant_ci_test.go",
+        "code/scripts/portfolio_checks.d/keras-warrant-ci.json"
       ]
     },
     "phy00-phy01-fixture-consumers": {

@@ -13,6 +13,7 @@ if str(_TESTS_DIR) not in sys.path:
 
 import test_f12_alldiff  # noqa: E402
 import test_f12_incremental  # noqa: E402
+import test_f12_scan_cache  # noqa: E402
 import test_grammar_lexer  # noqa: E402
 import test_lexer  # noqa: E402
 from _harness import register_module  # noqa: E402
@@ -25,6 +26,7 @@ def build_suite() -> Suite:
         test_grammar_lexer,
         test_lexer,
         test_f12_incremental,
+        test_f12_scan_cache,
         test_f12_alldiff,
     ):
         register_module(suite, mod)

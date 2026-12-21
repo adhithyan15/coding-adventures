@@ -5,6 +5,38 @@ All notable changes to the lexer package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — F12 phase 2: the scan cache (#21952)
+
+### Added
+- The F12 scan cache on the one-token-at-a-time path (spec F12 §3 and §7),
+  ported from the Go port (#22263, `grammar_lexer_f12_scan.go`). Which
+  pattern matches at a position, and its text, is remembered by
+  **(position, pattern group)**; skip and error-pattern scans by position.
+  An unknown group scans the default patterns, so it is filed under
+  `default` and no name bypasses the cache. Keyword and reserved-word
+  resolution, quote stripping, flags, bracket depths, transitions and
+  line/column still run for every token, so a cached scan gives exactly the
+  token a fresh one would, errors included. The cache is a pure function of
+  the (hooked) source, so it survives `restore()`; it is built when the
+  incremental API starts and never by `tokenize()`.
+- `GrammarLexer.scan_count`: the scans the incremental API actually ran.
+  Deterministic, so tests assert "never rescans" by counting.
+- `tests/test_f12_scan_cache.py`, the Go suite case by case: 50 rounds of
+  rewinding to every token boundary over a 5,000-character failed-quote scan
+  run no new scan; one scan per position and mode; an undeclared pushed
+  mode shares the default's entries; `tokenize()` builds no cache; empty-match
+  errors replay from the cache; error patterns are cached too.
+
+### Why
+- The parser's token source charges a token only for the characters it
+  consumed. Without the cache, re-lexing after every re-read repeated each
+  scan, including scans that read to the end of the input and fail, so a
+  parse could go quadratic under every limit the parser keeps.
+
+### Not in scope
+- Charging a scan for the characters it examined beyond its token (F13,
+  issue #21944).
+
 ## [Unreleased] — F12 phase 1: resumable lexing (#21952)
 
 ### Added

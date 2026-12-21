@@ -2,7 +2,6 @@ package trace
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"os"
 	"reflect"
@@ -213,7 +212,7 @@ func parseCrossChecked(r io.Reader, initialCwd string, opts Options) (*Trace, er
 	if detail, line := compareParses(src.buf, opts, panicked, trOld, errOld, trNew, errNew); detail != "" {
 		m := &CrossCheckMismatch{Detail: detail, Window: sanitisedWindow(src.buf, line)}
 		if os.Getenv("KILN_TRACE_DIFF") == "1" {
-			fmt.Fprintln(os.Stderr, m.Error())
+			writeLine(os.Stderr, m.Error())
 		}
 		panic(m)
 	}
@@ -427,7 +426,7 @@ func windowOf(data []byte, n, radius int, keyTail bool) string {
 			}
 			q = strconv.QuoteToASCII(l)
 		}
-		fmt.Fprintf(&b, "  %s%d: %s\n", mark, i, q)
+		b.WriteString(windowLine(mark, i, q))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
