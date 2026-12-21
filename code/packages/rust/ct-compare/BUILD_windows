@@ -4,6 +4,8 @@ cargo run --locked -p coding_adventures_ca_capability_analyzer -- --dir . --veri
 cargo test --locked -p coding_adventures_ct_compare -- --nocapture
 python3 ../../../scripts/ct_compare_tfv.py
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check ct-compare
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/ct-compare
 set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --locked -q -p coding_adventures_ct_compare --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=invert&& set WARRANT_EVIDENCE_FILTER=/exhaustive/&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding_adventures_ct_compare --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=ignore-last-byte&& set WARRANT_EVIDENCE_FILTER=/exhaustive/&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding_adventures_ct_compare --test warrant_evidence
