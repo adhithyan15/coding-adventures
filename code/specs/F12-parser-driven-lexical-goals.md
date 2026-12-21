@@ -622,6 +622,24 @@ reads real modules. One PR each:
     are exactly the tokens the parse kept. (Without the stale-seed check,
     `yzzzz` on the seed regression grammar parses to such a tree.)
   - The Python CLI has no Twig command, so there is nothing to refuse.
+  - The relex tables are hashed: a `frozenset` of `from` kinds and
+    `alts[target][from] -> mode` (first mode wins), so checking whether a
+    token may be re-read, and finding the mode on a mismatch, is O(1) per
+    token, not O(kinds), and neither is charged to the budget. grammar-tools
+    also caps a section at 4096 (target, from) pairs in all
+    (`MAX_RELEX_PAIRS`; the rule and per-rule caps alone allow 262,144),
+    and the parser holds hand-built grammars to the same cap. The reference
+    ports do not have this cap yet. Go's `compileRelex` de-duplicates with
+    a map, but its `isRelexable` loops over every kind per token and
+    `tryRelex` scans the target's alternatives, as Python did before the
+    security review.
+  - `LexerTokenSource` requires a fresh lexer: `offset == 0`, and not
+    already claimed by another source (`LexerInUseError` at construction).
+    The claim is kept in a weak, identity-keyed table, not written onto
+    the lexer. Without it, a lexer left part-way by a failed parse let a
+    second parse succeed on a suffix of the input. Go's
+    `NewGrammarParserWithLexer` documents the same precondition but does
+    not check it yet.
 - Grammar-only changes do not trigger consumer package builds in CI
   (build-tool maps `code/grammars/**` to no package), so each T3 step runs
   the consumers' tests explicitly and lists them in its PR.
