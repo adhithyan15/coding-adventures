@@ -549,13 +549,16 @@ structural`, `rung checked`); `check-boundary` regenerates it, compares byte for
 equal the set `blocks.txt` and `cpu.txt` cite, in both directions. BUILD runs it after `check` and `check-cpu`.
 
 What it says: one `clk` input reaches every flop's CLK pin and nothing else reads it (no gated, derived, ripple or second clock); every
-asynchronous reset or set pin is a combinational function of `rst` alone, no flop and no data input in its cone. In the
-committed netlists every flop has such a pin (113 in `cpu-w8`, 129 in `cpu-w12`). The five state-free netlists (the ALU, decoder,
-JCN condition and the two cut CPUs) pass vacuously, and their rows say `vacuous yes`.
+asynchronous reset or set pin is `rst` itself, a constant, or a chain of single-input `BUF`/`NOT` cells ending at one of those
+(nothing with two inputs on the path, so `AND(rst, NOT rst)` is refused; no flop and no data input in its cone). In the committed
+netlists every flop is a `DFF_R` whose `R` pin is the `rst` input directly (113 flops in `cpu-w8`, 129 in `cpu-w12`; a test reads the cells). The five state-free netlists (the ALU, decoder,
+JCN condition and the two cut CPUs) pass vacuously, and their rows say `vacuous yes`. Vacuity is per claim: the clock row is vacuous iff
+there is no flop, the reset row iff there is no `R` or `S` pin (a plain `DFF` is vacuous on the reset row only). Every row carries
+`label assumes-the-boundary-checker`.
 
 Sabotage controls (`tests/boundary.rs`, on copies of the real netlists, ten sequential ones, each must be refused):
 a gated clock (an AND on `clk`), a second clock input, a flop clocked from another flop's Q, an async reset driven from a flop, an async reset
-driven from a data input; and the generic ones in `hw-proof/tests/boundary.rs` (constant clock, clock read as data, reset from the clock, a
+driven from a data input, a reconvergent function of the reset (`AND(rst, NOT rst)`); each is refused for its own reason (the test asserts the message); and the generic ones in `hw-proof/tests/boundary.rs` (constant clock, clock read as data, reset from the clock, a
 flop hidden in the reset cone, the set pin, malformed values).
 
 What it does not say: a statement about the netlist value, not the physical chip. The clock tree and its skew
@@ -565,7 +568,8 @@ tables are closed, so those rows still list both ids as open assumptions, and th
 
 ### The ROM latency condition (`gate.rom.latency-zero`)
 
-Still a declared floor, not discharged. The documented condition for the demo board: the board reads the address the core presents,
+Still a declared floor, not discharged. It also assumes that the hand-written Tiny Tapeout wrapper passes `rom_addr` and `rom_data`
+through unregistered, and that wrapper is not in this repository. The documented condition for the demo board: the board reads the address the core presents,
 presents the byte for it on the data pins, and only then drives `clk`; the byte is stable across the rising edge and the hold time, `clk` stays low
 until then, and every address is answered. No firmware enforces this yet.
 
@@ -579,12 +583,16 @@ final checkers report **no setup violation, no hold violation and no max-capacit
 residual max-slew violations in the ss_100C_1v60 and tt_025C_1v80 corners (min, nom and max variants), none in the ff corners. The Tiny Tapeout flow
 treats it as a warning, not an error. A max-slew violation means a net's transition time exceeds the library's `max_transition`:
 a slow edge on a clock or an asynchronous reset pin is the case that matters for the ideal-flip-flop model (`gate.sequential.ideal-dff`), a slow data
-edge only costs timing margin that STA already counted. **Unresolved:** the log does not name the nets or the size of the excess (the `max_slew` reports were not
-kept), so it is not known whether `clk`/`rst` (each fans out to 113 flops) or a data net is involved. If it is `clk` or `rst`, the fix is
+edge is not harmless either: a max-transition violation puts cells outside their characterised tables, so the STA delays in the ss and tt corners are
+extrapolated and the no-setup, no-hold result is weaker in exactly those corners. **Unresolved:** the log does not name the nets or the size of the excess (the `max_slew` reports were not
+kept), so it is not known whether `clk` (it drives the 113 flops of the core and the flops of the reset synchroniser) or `rst` (in the wrapper the core's `rst` is driven by the synchroniser, which fans out to the 113 flops) or a data net is involved. If it is `clk` or `rst`, the fix is
 in the layout flow (clock-tree or buffering configuration), not in the netlist; no design change is indicated by what is known. Keep the run's
 `55-openroad-stapostpnr/*/max_slew.rpt` with the STA evidence in the wrapper slice (A5b).
 
 ## Honest status words
+
+Boundary rows (`receipts/boundary.txt`) use the word `checked` in a **structural** sense: a total, deterministic decision by our own (uncertified) structural checker; no certificate and no independent checker; trust rests on `hw_proof::boundary` and its sabotage tests. They are not SAT rows. Every
+boundary row says so with `label assumes-the-boundary-checker`, the id `tcb.hw-proof.boundary-check-correct`.
 
 The strongest words a row can carry are `checked` (a SAT miter whose DRAT certificate our own
 `drat-check` accepted) and `exhaustive` (every input of the full domain). The labels say what

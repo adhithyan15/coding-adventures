@@ -1406,8 +1406,8 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 | `tcb.warrant.lowering-agrees` | The lowering of VER04y (aggregates, wiring, `DomainBackend`) computes what the Warrant evaluator computes. Added by VER04y (#21626). | a `refine` of a Warrant machine (VER04y) | the agreement argument of VER04w 8.3 extended to aggregates by the differential of VER04y 14 |
 | `gate.isa-model.matches-oracles` | The Rust ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` on the corpus (PF46 section 10.1) | `refine` | lock-step differential, exhaustive per instruction footprint, sampled elsewhere (#20805) |
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
-| `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check, `hw_proof::boundary::check_async_controls` (section 14.9; `hnl-aig` also rejects with `HW01`); discharged per netlist |
-| `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check, `hw_proof::boundary::check_single_clock` (section 14.9); discharged per netlist |
+| `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check, `hw_proof::boundary::check_async_controls` (section 14.9; `hnl-aig` also rejects with `HW01`); checked per netlist (the id stays assumed) |
+| `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check, `hw_proof::boundary::check_single_clock` (section 14.9); checked per netlist (the id stays assumed) |
 | `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline (section 7.2 rule 3) | every row | a test: the control path and the claim path share the builder |
 
@@ -2318,16 +2318,26 @@ chip inherits it without a new crate.
 * **Single clock.** Every flop's `CLK` pin is the one-bit input port named as the clock, and nothing else reads that net. A gated
   clock, a second clock input, a flop-driven (ripple) clock, a constant clock and the clock used as data are each refused with a
   typed reason. Rising edge only is a property of HNLF, which has no other flop.
-* **Asynchronous controls.** The cone of every `R` and `S` pin reaches only constants and the named reset input. A flop in the cone
-  (`AsyncFromFlop`) and any other input (`AsyncFromOtherInput`) are refused. This is *stricter* than HNLF validation and `hnl-aig`,
-  which accept a control that depends on any non-clock input: a data input that can pulse a reset is a glitch hazard the cut model
-  does not see.
+* **Asynchronous controls.** Every `R` and `S` pin is the named reset input itself, a constant, or a chain of single-input `BUF`/`NOT`
+  cells that ends at one of those (the polarity of the chain is tracked inside the walk and not reported). Any cell with two or more
+  inputs on the path is refused, even when every input is the reset: `AND(rst, NOT rst)` is a function of the reset alone and still a
+  glitch generator, so it is not a reset (`AsyncNotAChain`). A flop in the cone (`AsyncFromFlop`) and any other input
+  (`AsyncFromOtherInput`) are refused with their own reasons. This is *stricter* than HNLF validation and `hnl-aig`, which accept a
+  control that depends on any non-clock input: a data input that can pulse a reset is a glitch hazard the cut model does not see.
+  `check_boundary` also refuses one port named as both clock and reset (`ClockIsReset`), and refuses a flop whose `R`/`S` pins do not
+  match its kind, or a cell with the wrong number of inputs, as `Malformed`.
 * **Evidence.** `ingot4-proofs` runs the check on the fifteen netlists its two receipts cite (eleven blocks, two CPUs, two
   state-cut CPUs) and writes `receipts/boundary.txt` (`gen-boundary`; `check-boundary` regenerates it byte for byte and requires
   the checked set of `hnlf-sha256` ids to equal the cited set). Rows are `method structural`, rung `checked`, one per netlist and
-  claim; a netlist with no flop is marked `vacuous yes` (the two state-cut CPUs and the three combinational blocks). Measured:
-  every flop of every sequential netlist has an asynchronous pin driven by `rst` alone (flops = async pins, 113 in `cpu-w8`, 129 in
-  `cpu-w12`).
+  claim, each with `label assumes-the-boundary-checker`. Vacuity is per claim: the clock row is vacuous iff the netlist has no flop
+  (the two state-cut CPUs and the three combinational blocks), the async row iff it has no `R` or `S` pin (a netlist of plain `DFF`s
+  is vacuous there only). Measured by reading the netlist cells directly: every flop of every real netlist is a `DFF_R` whose `R` pin
+  is the `rst` input id itself (113 flops in `cpu-w8`, 129 in `cpu-w12`), so the real receipts do not exercise the `BUF`/`NOT` chain
+  case.
+* **What the rung word means here.** `checked` on a boundary row is used in a *structural* sense, not the sense of section 2.4:
+  a total, deterministic decision by our own (uncertified) structural checker; no certificate and no independent checker; trust rests on `hw_proof::boundary` and its sabotage tests. The residual trust is the new assumption `tcb.hw-proof.boundary-check-correct`
+  (`code/assumptions/ingot4-ids.proposed.json`), discharged later by an independent second implementation or a Yosys/ABC vote on
+  the same two structural claims. It is the same kind of statement as the proof rows' "assumes the encoder and the checker".
 * **What it is not.** It is not a row of `evidence/hw-claims.json`: the reader's kind and minimum-assumption tables are closed, so the
   manifest still lists both ids among each sequential row's open assumptions, and `ca-assurance-report` is unchanged. Teaching the
   reader a `structural` kind that discharges them is follow-up work. The rung is about the *netlist value*; the clock tree, skew,
