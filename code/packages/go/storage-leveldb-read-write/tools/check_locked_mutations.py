@@ -13,22 +13,22 @@ env.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS"
 mutations = [
     {
         "name": "lock-before-manifest-discovery",
-        "old": "func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {\n\tlease, err := storageleveldbdirectorylock.Acquire(root)",
-        "new": "func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {\n\tif _, _, err := OpenRoot(root, limits); err != nil { return DB{}, storageleveldbwaltailrestore.Receipt{}, err }\n\tlease, err := storageleveldbdirectorylock.Acquire(root)",
+        "old": "func openLockedRootWithDiscovery(root *os.Root, open func() (DB, storageleveldbwaltailrestore.Receipt, error)) (DB, storageleveldbwaltailrestore.Receipt, error) {\n\tlease, err := storageleveldbdirectorylock.Acquire(root)",
+        "new": "func openLockedRootWithDiscovery(root *os.Root, open func() (DB, storageleveldbwaltailrestore.Receipt, error)) (DB, storageleveldbwaltailrestore.Receipt, error) {\n\tif _, _, err := open(); err != nil { return DB{}, storageleveldbwaltailrestore.Receipt{}, err }\n\tlease, err := storageleveldbdirectorylock.Acquire(root)",
         "test": "^TestLockContentionPrecedesMalformedCurrent$",
         "witness": "contended malformed open error=",
     },
     {
         "name": "lease-attached-to-successful-owner",
-        "old": "db, receipt, err := OpenRoot(root, limits)\n\tif err != nil {\n\t\tif rotationDir != nil {\n\t\t\t_ = rotationDir.Close()\n\t\t}\n\t\t_ = lease.Close()\n\t\treturn DB{}, receipt, err\n\t}\n\tdb.state.directoryLease = lease\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr",
-        "new": "db, receipt, err := OpenRoot(root, limits)\n\tif err != nil {\n\t\tif rotationDir != nil {\n\t\t\t_ = rotationDir.Close()\n\t\t}\n\t\t_ = lease.Close()\n\t\treturn DB{}, receipt, err\n\t}\n\tdb.state.directoryLease = nil\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr",
+        "old": "db, receipt, err := open()\n\tif err != nil {\n\t\tif rotationDir != nil {\n\t\t\t_ = rotationDir.Close()\n\t\t}\n\t\t_ = lease.Close()\n\t\treturn DB{}, receipt, err\n\t}\n\tdb.state.directoryLease = lease\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr",
+        "new": "db, receipt, err := open()\n\tif err != nil {\n\t\tif rotationDir != nil {\n\t\t\t_ = rotationDir.Close()\n\t\t}\n\t\t_ = lease.Close()\n\t\treturn DB{}, receipt, err\n\t}\n\tdb.state.directoryLease = nil\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr",
         "test": "^TestOpenLockedRootOwnsLeaseAcrossRootCloseAndReopen$",
         "witness": "lease not released after DB close:",
     },
     {
         "name": "failed-open-releases-lease",
-        "old": "db, receipt, err := OpenRoot(root, limits)\n\tif err != nil {\n\t\tif rotationDir != nil {\n\t\t\t_ = rotationDir.Close()\n\t\t}\n\t\t_ = lease.Close()\n\t\treturn DB{}, receipt, err\n\t}",
-        "new": "db, receipt, err := OpenRoot(root, limits)\n\tif err != nil {\n\t\tif rotationDir != nil {\n\t\t\t_ = rotationDir.Close()\n\t\t}\n\t\treturn DB{}, receipt, err\n\t}",
+        "old": "db, receipt, err := open()\n\tif err != nil {\n\t\tif rotationDir != nil {\n\t\t\t_ = rotationDir.Close()\n\t\t}\n\t\t_ = lease.Close()\n\t\treturn DB{}, receipt, err\n\t}",
+        "new": "db, receipt, err := open()\n\tif err != nil {\n\t\tif rotationDir != nil {\n\t\t\t_ = rotationDir.Close()\n\t\t}\n\t\treturn DB{}, receipt, err\n\t}",
         "test": "^TestFailedLockedOpenReleasesLease$",
         "witness": "failed OpenLockedRoot leaked lock:",
     },

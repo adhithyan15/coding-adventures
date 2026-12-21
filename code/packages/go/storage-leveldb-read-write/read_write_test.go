@@ -16,6 +16,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	storageboundeddirectorylisting "github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing"
 	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
 	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
@@ -905,6 +906,87 @@ func TestSyncErrorAfterPhysicalSyncIsRecoveredOnColdOpen(t *testing.T) {
 	if err := root.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestOpenLockedRootWithRecoveryBudgetCountsLockAndRetainsLease(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := writeRootFixture(t)
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	_, zeroReceipt, zeroErr := OpenLockedRootWithRecoveryBudget(root, testLimits(), 0, exactEmptyWALBudget(1))
+	if !errors.Is(zeroErr, storageboundeddirectorylisting.ErrEntryLimit) || zeroReceipt != (storageleveldbwaltailrestore.Receipt{}) {
+		t.Fatalf("zero cap=(%+v,%v), want entry-limit refusal", zeroReceipt, zeroErr)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("zero-cap refusal leaked lease: %v", err)
+	}
+	_ = lease.Close()
+	// The fixture has CURRENT, one manifest, and one WAL. Acquire creates
+	// LOCK before discovery, so the exact cap is four entries.
+	_, receipt, err := OpenLockedRootWithRecoveryBudget(root, testLimits(), 3, exactEmptyWALBudget(1))
+	if !errors.Is(err, storageboundeddirectorylisting.ErrEntryLimit) || receipt != (storageleveldbwaltailrestore.Receipt{}) {
+		t.Fatalf("one-under cap=(%+v,%v), want entry-limit refusal", receipt, err)
+	}
+	lease, err = storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("entry-limit refusal leaked lease: %v", err)
+	}
+	_ = lease.Close()
+
+	db, receipt, err := OpenLockedRootWithRecoveryBudget(root, testLimits(), 4, exactEmptyWALBudget(1))
+	if err != nil || receipt.Stage != storageleveldbwaltailrestore.StageReady {
+		t.Fatalf("exact cap=(%+v,%v)", receipt, err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	contender, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = contender.Close() })
+	if unexpected, err := storageleveldbdirectorylock.Acquire(contender); !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		if err == nil {
+			_ = unexpected.Close()
+		}
+		t.Fatalf("successful bounded DB did not retain lease: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lease, err = storageleveldbdirectorylock.Acquire(contender)
+	if err != nil {
+		t.Fatalf("DB close did not release lease: %v", err)
+	}
+	_ = lease.Close()
+	_ = contender.Close()
+}
+
+func TestLockedDiscoveryCallbackPreservesErrorAndReleasesLease(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := writeRootFixture(t)
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	original := errors.New("raw listing failure")
+	_, receipt, err := openLockedRootWithDiscovery(root, func() (DB, storageleveldbwaltailrestore.Receipt, error) {
+		return DB{}, storageleveldbwaltailrestore.Receipt{Stage: storageleveldbwaltailrestore.StageNoEffects}, original
+	})
+	if err != original || receipt.Stage != storageleveldbwaltailrestore.StageNoEffects {
+		t.Fatalf("callback failure=(%+v,%v), want exact error and receipt", receipt, err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("callback refusal leaked lease: %v", err)
+	}
+	_ = lease.Close()
 }
 
 func TestOpenLockedRootOwnsLeaseAcrossRootCloseAndReopen(t *testing.T) {

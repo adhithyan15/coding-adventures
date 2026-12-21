@@ -51,8 +51,8 @@ mutations = [
     {
         "name": "locked-budget-entry-point-forwards-budget",
         "file": "read_write.go",
-        "old": "db, receipt, err := openRoot(root, limits, budget)",
-        "new": "db, receipt, err := openRoot(root, limits, nil)",
+        "old": "return openLockedRoot(root, limits, &budget)",
+        "new": "return openLockedRoot(root, limits, nil)",
         "count": 1,
         "test": "^TestOpenLockedRootWithWALBudgetReleasesOnRefusalAndRetainsOnSuccess$",
         "witness": "locked refusal=",
@@ -106,6 +106,15 @@ mutations = [
 ]
 
 mutations.extend([
+    {
+        "name": "locked-open-forwards-directory-entry-cap",
+        "file": "read_write.go",
+        "old": "}, maxDirectoryEntries)",
+        "new": "}, uint64(0))",
+        "count": 1,
+        "test": "^TestOpenLockedRootWithRecoveryBudgetCountsLockAndRetainsLease$",
+        "witness": "exact cap=",
+    },
     {
         "name": "rotation-cursor-includes-unbound-numeric-files",
         "file": "rotation.go",
