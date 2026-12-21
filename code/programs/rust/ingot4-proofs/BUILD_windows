@@ -18,10 +18,13 @@ cargo run --locked --release -q -- check
 cargo run --locked --release -q -- check-cpu
 # The flattener check (assumption tcb.hnl.from-netlist-correct; VER18 section 3.2, #22227).  The flat netlists the
 # receipts cite are built in memory by hnl_flat::from_netlist (no .hnlf file is committed).  check-flatten holds each
-# of the thirteen (eleven blocks, two CPU tops) against its hierarchical ingot4-netlist source with hnl-flat-check, a
+# of the thirteen (eleven blocks, two CPU tops; only the tops have any hierarchy) against its hierarchical ingot4-netlist source with hnl-flat-check, a
 # second elaboration that does not call the converter, and requires every `netlist` and `module-sha` identity in
-# receipts/blocks.txt and receipts/cpu.txt to be one of them (the two *_dbg_cut netlists are derived, reported, and
+# receipts/blocks.txt and receipts/cpu.txt to be one of them (the two *_dbg_cut netlists are recomputed as dbg_cut of the checked tops, reported, and
 # not covered).  Rung: tested.  It does not discharge the assumption.
+# (The two *_dbg_cut netlists are recomputed as dbg_cut of the checked tops, not excused by name.  tests/flatten.rs also
+# READS ../hnl-flat-votes/results/*.json to tie the Yosys vote's identities to these netlists; the build tool has no
+# way to declare that input, so the twin test in hnl-flat-votes reads receipts/*.txt from the other side.)
 cargo run --locked --release -q -- check-flatten
 # Release-gate evidence (VER18 8.8 and 14.6, #20808): every receipt row becomes one assurance claim row in
 # evidence/hw-claims.json (method, rung, cites, assumptions).  check-evidence regenerates the manifest from the

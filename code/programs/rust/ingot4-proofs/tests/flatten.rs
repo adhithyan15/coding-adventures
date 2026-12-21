@@ -5,9 +5,12 @@
 //! edit one cited netlist the way a faulty converter would, and require the command to refuse
 //! **and to name the netlist**; the binding tests edit a receipt line.
 
+use gate_netlist_format::Netlist;
 use ingot4_proofs::cli::{main_with, parse, run, run_flatten, Cmd};
 use ingot4_proofs::evidence::RECEIPTS;
-use ingot4_proofs::flatcheck::{bind, check_items, citations, items, report, Item, DERIVED_SUFFIX};
+use ingot4_proofs::flatcheck::{
+    bind, check_items, citations, items, report, Item, Origin, DERIVED_SUFFIX,
+};
 use std::fs;
 use std::path::PathBuf;
 
@@ -16,6 +19,13 @@ const CPU: &str = include_str!("../receipts/cpu.txt");
 
 fn receipts() -> Vec<PathBuf> {
     RECEIPTS.iter().map(PathBuf::from).collect()
+}
+
+fn source_of(it: &Item) -> &Netlist {
+    match &it.origin {
+        Origin::Flattened(n) => n,
+        Origin::DbgCutOf(p) => panic!("{} is derived from {p}, it has no source", it.label),
+    }
 }
 
 fn scratch(tag: &str) -> PathBuf {
@@ -28,12 +38,26 @@ fn scratch(tag: &str) -> PathBuf {
 #[test]
 fn every_cited_netlist_is_the_flattening_of_its_source() {
     let items = items().unwrap();
-    assert_eq!(items.len(), 13, "eleven blocks and two CPU tops");
+    assert_eq!(items.len(), 15, "eleven blocks, two CPU tops, two dbg cuts");
     let rows = check_items(&items).unwrap();
-    assert_eq!(rows.len(), 13);
+    assert_eq!(rows.len(), 15);
+    assert_eq!(rows.iter().filter(|r| r.matched.is_some()).count(), 13);
     // The cpu top is the big one: hundreds of cells, over a hundred flops.
     let top = rows.iter().find(|r| r.module == "ingot4_top_w8").unwrap();
-    assert!(top.verified.cells > 600 && top.verified.flops > 100);
+    let v = top.matched.unwrap();
+    assert!(v.cells > 600 && v.flops > 100);
+    // Only the two CPU tops have any hierarchy at all, and it is one level deep.
+    for r in &rows {
+        if let Some(v) = r.matched {
+            let nests = r.label.starts_with("cpu/");
+            assert_eq!(v.nested > 0, nests, "{}: {v:?}", r.label);
+            assert_eq!(v.depth, usize::from(nests), "{}: {v:?}", r.label);
+        }
+    }
+    // The dbg cuts are recomputed from the checked tops, under their own names.
+    let dbg = rows.iter().find(|r| r.label == "cpu/w8/dbg").unwrap();
+    assert_eq!(dbg.derived_from.as_deref(), Some("cpu/w8"));
+    assert!(dbg.module.ends_with(DERIVED_SUFFIX) && dbg.matched.is_none());
 }
 
 #[test]
@@ -62,8 +86,28 @@ fn the_committed_receipts_cite_only_checked_netlists() {
         );
     }
     let lines = report(&rows, &b);
-    assert_eq!(lines.len(), 14);
-    assert!(lines[13].starts_with("check-flatten: 13 netlists"));
+    assert_eq!(lines.len(), 16);
+    assert!(lines[15].starts_with("check-flatten: 13 netlists"));
+    assert!(
+        lines[15].contains("only 2 of them have any hierarchy"),
+        "{}",
+        lines[15]
+    );
+    assert!(
+        lines[11].contains("below a module instance (depth 1)"),
+        "{}",
+        lines[11]
+    );
+    assert!(
+        lines[0].contains("0 primitives below a module instance (depth 0)"),
+        "{}",
+        lines[0]
+    );
+    assert!(
+        lines[13].contains("recomputed as dbg_cut of the checked cpu/w8"),
+        "{}",
+        lines[13]
+    );
 }
 
 #[test]
@@ -163,13 +207,13 @@ fn a_netlist_held_against_the_wrong_source_is_refused() {
         .iter()
         .find(|i| i.label == "blocks/decoder")
         .unwrap()
-        .source
+        .origin
         .clone();
     items
         .iter_mut()
         .find(|i| i.label == "blocks/alu")
         .unwrap()
-        .source = decoder;
+        .origin = decoder;
     let (code, _, err) = run_flatten(Ok(items), &receipts());
     assert_eq!(code, 1);
     assert!(err[0].starts_with("blocks/alu: "), "{err:?}");
@@ -203,20 +247,70 @@ fn a_receipt_citing_a_checked_identity_under_another_module_is_refused() {
 }
 
 #[test]
-fn a_derived_netlist_is_reported_and_an_unknown_one_named_dbg_cut_is_not_a_loophole() {
+fn only_the_recomputed_dbg_cuts_are_derived_and_a_name_excuses_nothing() {
     let rows = check_items(&items().unwrap()).unwrap();
+    let dbg = rows.iter().find(|r| r.label == "cpu/w8/dbg").unwrap();
+    // The real identity under its real module name: derived.
+    let cited = vec![(dbg.identity.clone(), dbg.module.clone())];
+    let b = bind(&rows, &cited).unwrap();
+    assert_eq!((b.bound, b.derived), (0, 1));
+    // Another identity under the same `*_dbg_cut` name: refused, with the reason.
     let cited = vec![(
         format!("hnlf-sha256:{}", "1".repeat(64)),
         "ingot4_top_w8_dbg_cut".to_string(),
     )];
-    let b = bind(&rows, &cited).unwrap();
-    assert_eq!((b.bound, b.derived), (0, 1));
-    // A non-derived module name is never excused.
+    let e = bind(&rows, &cited).unwrap_err();
+    assert!(e.contains("which is the identity of no netlist"), "{e}");
+    assert!(e.contains("excuses nothing"), "{e}");
+    // The identity of the w8 cut under the w12 name: refused.
+    let cited = vec![(dbg.identity.clone(), "ingot4_top_w12_dbg_cut".to_string())];
+    assert!(bind(&rows, &cited).is_err());
+    // A non-derived module name is never excused either.
     let cited = vec![(
         format!("hnlf-sha256:{}", "1".repeat(64)),
         "ingot4_alu_dbg".to_string(),
     )];
-    assert!(bind(&rows, &cited).is_err());
+    let e = bind(&rows, &cited).unwrap_err();
+    assert!(!e.contains("excuses nothing"), "{e}");
+}
+
+#[test]
+fn a_derived_netlist_that_is_not_the_dbg_cut_of_its_top_is_refused() {
+    let mut items = items().unwrap();
+    let it = items.iter_mut().find(|i| i.label == "cpu/w8/dbg").unwrap();
+    it.flat.cells.pop();
+    let (code, _, err) = run_flatten(Ok(items), &receipts());
+    assert_eq!(code, 1);
+    assert!(
+        err[0].contains("cpu/w8/dbg: not the dbg_cut of the checked netlist cpu/w8"),
+        "{err:?}"
+    );
+
+    // A derived item that names a parent which is not a checked item.
+    let mut items = items_without_w8();
+    items.retain(|i| i.label != "cpu/w8");
+    let (code, _, err) = run_flatten(Ok(items), &receipts());
+    assert_eq!(code, 1);
+    assert!(err[0].contains("which is not a checked item"), "{err:?}");
+}
+
+fn items_without_w8() -> Vec<Item> {
+    items().unwrap()
+}
+
+#[test]
+fn a_key_that_appears_twice_on_a_claim_line_is_refused() {
+    for line in [
+        "claim x module m module n netlist hnlf-sha256:aa module-sha hnlf-sha256:bb\n",
+        "claim x module m netlist hnlf-sha256:aa netlist hnlf-sha256:cc module-sha hnlf-sha256:bb\n",
+        "claim x module m netlist hnlf-sha256:aa module-sha hnlf-sha256:bb module-sha hnlf-sha256:cc\n",
+    ] {
+        let e = citations(line).unwrap_err();
+        assert!(e.contains("appears more than once"), "{e}");
+    }
+    // A key with nothing after it.
+    let e = citations("claim x module m netlist hnlf-sha256:aa module-sha\n").unwrap_err();
+    assert!(e.contains("has no value"), "{e}");
 }
 
 #[test]
@@ -279,10 +373,61 @@ fn the_blocks_and_the_sources_pair_up_in_order() {
             "blocks/regs",
             "blocks/regs4x1",
             "cpu/w8",
-            "cpu/w12"
+            "cpu/w12",
+            "cpu/w8/dbg",
+            "cpu/w12/dbg"
         ]
     );
-    for it in &items {
-        assert_eq!(it.source.top, it.flat.top, "{}", it.label);
+    for it in items
+        .iter()
+        .filter(|i| matches!(i.origin, Origin::Flattened(_)))
+    {
+        assert_eq!(source_of(it).top, it.flat.top, "{}", it.label);
+    }
+}
+
+#[test]
+fn every_checked_netlist_has_a_yosys_vote_record_and_the_records_vote_on_nothing_else() {
+    // The Yosys vote (`../hnl-flat-votes`) builds its thirteen cited netlists with its own
+    // constructors.  This test reads its committed records and ties their identities to the ones
+    // this program checks and the receipts cite, so that neither side can drift alone (the twin
+    // test in `hnl-flat-votes/tests/votes.rs` reads this program's receipts).  The records of the
+    // two designs that are not cited (`reference`, `wide`) are the only ones allowed to differ.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../hnl-flat-votes/results");
+    let mut voted: Vec<(String, String)> = Vec::new();
+    for e in fs::read_dir(&dir).unwrap() {
+        let path = e.unwrap().path();
+        if path.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        let id = text
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("\"hnlf_sha256\": \""))
+            .and_then(|r| r.strip_suffix("\","))
+            .unwrap_or_else(|| panic!("{} has no hnlf_sha256", path.display()))
+            .to_string();
+        voted.push((path.file_stem().unwrap().to_string_lossy().to_string(), id));
+    }
+    assert_eq!(voted.len(), 15);
+    let rows = check_items(&items().unwrap()).unwrap();
+    for r in rows.iter().filter(|r| r.matched.is_some()) {
+        let hex = r.identity.trim_start_matches("hnlf-sha256:");
+        assert!(
+            voted.iter().any(|(_, id)| id == hex),
+            "{} ({}) is checked here but the Yosys vote has no record for it",
+            r.label,
+            r.identity
+        );
+    }
+    for (name, id) in &voted {
+        if name == "reference" || name == "wide" {
+            continue;
+        }
+        assert!(
+            rows.iter()
+                .any(|r| r.identity.trim_start_matches("hnlf-sha256:") == id),
+            "the Yosys vote record {name} ({id}) is on a netlist the proofs do not cite"
+        );
     }
 }

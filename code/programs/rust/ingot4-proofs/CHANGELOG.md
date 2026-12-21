@@ -14,6 +14,18 @@
   `hnl-flat-check`, `gate-netlist-format`.
 - Evidence rung: tested. It narrows `tcb.hnl.from-netlist-correct` and does not discharge it.
 
+A4 round 2 (review fixes):
+
+- The two `*_dbg_cut` netlists are no longer excused by their name. They are items of their own
+  (`cpu/w8/dbg`, `cpu/w12/dbg`) recomputed as `dbg_cut` of the flat top that was just checked, and a
+  receipt is bound to them only by their exact `(identity, module)`; any other identity under a
+  `*_dbg_cut` name is refused. `dbg_cut` itself is still not covered by this check.
+- The report prints, per netlist, how many primitives sit below a module instance and the depth
+  (eleven netlists have none; only the two CPU tops nest, one level), and the summary says so.
+- A claim line with a repeated `netlist`, `module` or `module-sha` key, or a key with no value, is refused.
+- `tests/flatten.rs` reads `../hnl-flat-votes/results/*.json` and ties the records' identities to the
+  checked netlists (its twin in `hnl-flat-votes` reads this program's receipts).
+
 ## 0.6.0 (review fixes, round 3)
 
 Second security review of the evidence path (#20808). No verb and no byte of `receipts/` or `evidence/` changes.
