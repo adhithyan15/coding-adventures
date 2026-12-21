@@ -20,20 +20,28 @@
 //! ## What this binary can and cannot show
 //!
 //! The generic Rust lexer also keeps a template-depth stack (gap-044b in
-//! `lexer/src/grammar_lexer.rs`). While a `}` arrives at the brace depth where
-//! the open `${` began, it forces the `template`/`template_div` pattern group
-//! whatever the current mode is. Brace depth saturates at zero, so in
-//! `` `${ }}}…`` every `}` arrives at depth 0 and still gets the forward scans:
-//! that input stays quadratic in this port even with the grammar rules. That
-//! is issue #22200 (F13's lexer budget bounds it; F10 regions remove the
-//! special case), and its test lands with that fix.
+//! `lexer/src/grammar_lexer.rs`). While a `}` arrives at a brace depth
+//! recorded on that stack, it forces the `template`/`template_div` pattern
+//! group whatever the current mode is, so the grammar's `set-mode div` cannot
+//! stop the forward scans there. The stack also keeps stale entries: a failed
+//! close does not pop, TEMPLATE_MIDDLE pushes without popping, and depth
+//! saturates at zero. So these inputs stay quadratic in this port even with
+//! the grammar rules:
 //!
-//! The grammar rules do decide every case where the depth no longer matches.
-//! `` {`${ }}}…`` opens the substitution at depth 1: the first `}` is tried as
-//! MIDDLE/TAIL, fails, lexes as `RBRACE` and drops the depth to 0, and from
-//! then on only the mode decides. Before the fix that input was quadratic too
-//! (16,000 braces took 470 ms, 100,000 several seconds in release); with it,
-//! linear.
+//! - `` `${ }}}…`` (substitution opened at depth 0);
+//! - `` {`${}{}{}…`` (the `{}` pairs keep returning to the entry depth);
+//! - `` `${a}${b}`;}}}…`` (a terminated template leaves a stale entry).
+//!
+//! All of these are issue #22200, a shared-lexer fix (F13's lexer budget
+//! bounds them; F10 regions remove the special case). Their tests land with
+//! that fix.
+//!
+//! What this binary shows is the case where the grammar rules decide:
+//! `` {`${ }}}…`` opens the substitution at depth 1. The first `}` is tried
+//! as MIDDLE/TAIL, fails, lexes as `RBRACE` and drops the depth to 0, and from
+//! then on the depth never returns to 1, so only the mode decides. Before the
+//! fix that input was quadratic too (16,000 braces took 470 ms, 100,000
+//! several seconds in release); with it, linear.
 //!
 //! The deterministic check is the mode after the bare `RBRACE`: in `div` (and
 //! in `template_div`, which the depth stack picks at depth 0) a `/` lexes as

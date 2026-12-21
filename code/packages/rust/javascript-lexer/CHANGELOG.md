@@ -19,13 +19,16 @@ All notable changes to the `coding-adventures-javascript-lexer` crate will be do
   rescanning to the end of the input. `` {`${ `` + 100,000 braces now lexes in
   about 2 s in a debug build; before, 40,000 alone took 33 s. Valid templates
   lex exactly as before (29-input corpus, all 11 editions).
-- **Still quadratic here:** `` `${ `` + n braces with the substitution opened
-  at brace depth 0. The generic lexer's template-depth stack forces the
-  `template`/`template_div` group whenever a `}` arrives at the depth where
-  the open `${` began, whatever the mode, and depth saturates at 0, so every
-  `}` still gets both forward scans (16,000 braces: 470 ms in release, before
-  and after). That needs a change to the shared lexer, not the grammar: issue
-  #22200, whose fix adds the depth-0 test.
+- **Still quadratic here (issue #22200):** the generic lexer's
+  template-depth stack forces the `template`/`template_div` group whenever a
+  `}` arrives at a recorded entry depth, whatever the mode, and it keeps stale
+  entries (a failed close does not pop, TEMPLATE_MIDDLE pushes without
+  popping, depth saturates at 0). So `` `${ `` + n braces at depth 0,
+  `` {`${} `` + n `{}` pairs, and a terminated `` `${a}${b}`; `` followed by
+  n braces all still get both forward scans per brace. Only a substitution
+  whose entry depth the input never returns to, such as `` {`${ `` + n braces,
+  is linear here. The fix belongs in the shared lexer, not the grammar, and
+  adds tests for each shape.
 
 ### Added
 
