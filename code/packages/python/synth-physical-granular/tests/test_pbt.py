@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from synth_physical_granular import (
     MAX_GRAINS,
     MAX_MODES,
@@ -257,3 +263,14 @@ def test_pbt_transactional_rollback_equivalence() -> None:
         ks.process_block(None, a)
         ks_expected.process_block(None, b)
         assert a == b
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "synth-physical-granular/test_pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

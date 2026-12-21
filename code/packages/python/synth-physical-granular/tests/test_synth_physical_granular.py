@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from synth_physical_granular import (
     F64_MAX,
@@ -394,6 +399,21 @@ def test_error_helpers_and_math_primitives() -> None:
     assert 0.0 <= rng.next_unit() < 1.0
     assert -1.0 <= rng.next_bipolar() < 1.0
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         convex_mix(math.nan, 1.0, 0.5)
     assert exc.value.kind == "NonFiniteOutput"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(
+        suite,
+        "synth-physical-granular/test_synth_physical_granular",
+        globals(),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
