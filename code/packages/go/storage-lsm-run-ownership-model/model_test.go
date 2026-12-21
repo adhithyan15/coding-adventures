@@ -200,6 +200,30 @@ func TestNamespaceTokensSeparateSameNumericIDAndRejectStaleAck(t *testing.T) {
 	}
 }
 
+func TestModelValueCopiesShareCursorAndTombstones(t *testing.T) {
+	model := newModel(t, 23, 2)
+	copied := *model
+	created, err := model.ObserveCreate(identity(23, 1), CreateCreated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.ObserveCleanup(created.Identity, CleanupAcknowledged); err != nil {
+		t.Fatal(err)
+	}
+	if copied.HighWatermark() != 1 {
+		t.Fatalf("value copy retained stale high-water mark %d", copied.HighWatermark())
+	}
+	if _, err := copied.ObserveCreate(identity(23, 1), CreateCreated); err != ErrDuplicateRunID {
+		t.Fatalf("copied model reused acknowledged ID: %v", err)
+	}
+	if record, ok := copied.Lookup(identity(23, 1)); !ok || record.CleanupOutcome != CleanupAcknowledged {
+		t.Fatalf("copied model lost cleanup tombstone: %+v, %v", record, ok)
+	}
+	if !reflect.DeepEqual(model.Snapshot(), copied.Snapshot()) {
+		t.Fatalf("value copies diverged: original=%+v copied=%+v", model.Snapshot(), copied.Snapshot())
+	}
+}
+
 func TestSnapshotIsSortedDetachedAndRetainsTombstones(t *testing.T) {
 	model := newModel(t, 13, 3)
 	for id, outcome := range []CreateOutcome{CreateUnknown, CreateNoEffect, CreateCreated} {
