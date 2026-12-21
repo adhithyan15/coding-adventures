@@ -62,8 +62,10 @@ whole tree and `**/*.log` ignores logs at any depth. `.git` is always skipped.
 It uses the Go standard library plus in-repo modules (wired with `replace`);
 it never depends on third-party modules. The in-repo modules are the shared
 grammar lexer and parser, which Kiln uses instead of hand-written scanners,
-and the pure action-key protocol brick
-(KILN04 section 4.9). Those modules may themselves depend only on the standard
+the pure action-key protocol brick
+(KILN04 section 4.9), and [`diagnostics`](../../../packages/go/diagnostics/README.md),
+the shared problem, catalog and recorder shape that packages moving off `fmt`
+adopt (KILN20). Those modules may themselves depend only on the standard
 library or other in-repo modules. A CI check (`TestNoThirdPartyDependencies`, in `deps_test.go`)
 enforces it: `go list -deps` filtered to non-standard, non-repo paths must be
 empty, every `require` names a repo module, and every `replace` target is a
