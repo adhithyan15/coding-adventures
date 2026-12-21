@@ -32,6 +32,7 @@ import { GrammarParser, isASTNode } from "@coding-adventures/parser";
 import { tokenizeTypescript } from "@coding-adventures/typescript-lexer";
 import type { ASTNode } from "@coding-adventures/parser";
 import { PARSER_GRAMMAR as TS5_8 } from "../src/_grammar_ts5_8.js";
+import { parseTypescript } from "../src/index.js";
 
 function parse(source: string): ASTNode {
   return new GrammarParser(tokenizeTypescript(source, "ts5.8"), TS5_8).parse();
@@ -154,4 +155,30 @@ describe("ts5.8 grammar gaps (#21879): kept forms", () => {
   it("still parses union types", () => {
     expect(allTokens(parse("let u: A | B | C;"), "union_type")).toContain("| |");
   });
+});
+
+/*
+ * End to end through the public entry point. Since #22215,
+ * `parseTypescript(source, "ts5.8")` selects the compiled ts5.8 grammar, so
+ * every form above must also parse there. If the selection ever falls back
+ * to the generic grammar again, these fail even though the direct tests
+ * above still pass.
+ */
+describe("parseTypescript(source, 'ts5.8') uses the fixed grammar", () => {
+  const forms = [
+    "type A = keyof T;",
+    "let r: readonly T[];",
+    "type C<T> = T extends string ? 1 : 2;",
+    "import { type X as Y } from 'm';",
+    "export { type X };",
+    "function f(a: number, b: string,) {}",
+    "class B extends A { constructor() { super(1); } }",
+    "let x = y as const;",
+    "let z = w as unknown as T;",
+  ];
+  for (const source of forms) {
+    it(`parses ${source}`, () => {
+      expect(parseTypescript(source, "ts5.8").ruleName).toBe("program");
+    });
+  }
 });
