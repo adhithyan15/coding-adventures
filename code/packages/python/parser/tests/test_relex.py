@@ -546,6 +546,19 @@ class TestLexErrors:
         # Control: a prefix that ends before the bad text parses.
         parse_lazily("a", "program = NAME ;")
 
+    def test_the_parse_stops_at_the_lex_error_itself(self) -> None:
+        # The refusal is the first line of defence: the parse fails AT the
+        # LEX_ERROR with the usual "Expected ..." error, naming the bad
+        # text, before the end-of-stream check (the second line) is reached.
+        # A literal or reference that took the LEX_ERROR would instead fail
+        # later, at that check.
+        for g in ['program = { NAME "@" } ;', "program = { NAME LEX_ERROR } ;"]:
+            with raises(GrammarParseError) as info:
+                parse_lazily("a @", g)
+            assert not isinstance(info.value, InputDoesNotLexError), g
+            assert "Expected" in str(info.value), (g, str(info.value))
+            assert info.value.token is not None and info.value.token.value == "@"
+
     def test_the_stopped_eof_is_never_a_successful_end(self) -> None:
         grammars = [
             "program = { NAME } ;",
