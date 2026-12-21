@@ -78,6 +78,7 @@ export {
   RELEX_CHAR_FACTOR,
   RELEX_WORK_BASE,
   DEFAULT_MAX_RULE_DEPTH,
+  FRAMES_PER_RULE,
   DEPTH_EXCEEDED_MESSAGE,
 } from "./grammar-parser.js";
 

@@ -154,7 +154,7 @@ export class GrammarParseError extends Error {
 }
 
 // =============================================================================
-// RULE-DEPTH LIMIT — a bound on recursion the input controls
+// DEPTH LIMITS — bounds on recursion the input controls
 // =============================================================================
 
 /**
@@ -162,13 +162,15 @@ export class GrammarParseError extends Error {
  *
  *     Parse error at L:C: input nests deeper than the supported limit (N)
  *
- * where N is the limit in force. The same words are used by the Rust port
+ * where N is the `maxRuleDepth` in force, whichever limit refused. The same words are used by the Rust port
  * (`DEPTH_EXCEEDED_MESSAGE`), so a cross-language test can match one string.
  */
 export const DEPTH_EXCEEDED_MESSAGE = "input nests deeper than the supported limit";
 
 /**
  * The most grammar rules that may be open at once, counting the entry rule.
+ * It is one of two depth limits; `FRAMES_PER_RULE` sets the other, and the
+ * parser refuses at whichever it reaches first.
  *
  * Why there has to be a limit
  * ---------------------------
@@ -186,53 +188,118 @@ export const DEPTH_EXCEEDED_MESSAGE = "input nests deeper than the supported lim
  * service, and an ugly one: a RangeError can surface from any frame, so a
  * caller cannot tell it from a real bug.
  *
- * With the limit, entering one rule past it throws an ordinary
+ * With the limits, going one step past either throws an ordinary
  * `GrammarParseError` (`depthExceeded: true`) instead, long before the stack
  * runs out.
  *
- * How the number was chosen
- * -------------------------
+ * What the rule count does and does not bound
+ * -------------------------------------------
  *
- * Node's default stack is 984 KB (`node --v8-options`, `--stack-size`).
- * With the limit removed, deeply nested input through each compiled grammar
- * of the repository's TypeScript parser packages overflowed it at these
- * rule depths (Node 22, x64, a fresh process, so the frames are the large
- * unoptimized ones; a warmed-up JIT reaches about 1.5 times as deep):
+ * Counting rules bounds the parse tree: no node is more than 256 levels
+ * deep, so code that walks a tree this parser built recursively has a known
+ * depth to plan for. It does not bound the stack on its own. Between one
+ * rule and the next, the parser holds a frame for every grammar element on
+ * the path (an alternation, a sequence, a group, a repetition, ...), and
+ * how many that is depends on how the grammar is written. With the frame
+ * limit removed, these overflowed Node's default 984 KB stack at very
+ * different rule depths (Node 22, x64, a fresh process, so the frames are
+ * the large unoptimized ones; a warmed-up JIT reaches about 1.5 times as
+ * deep):
  *
- *     grammar (nesting shape)                   rules open at overflow
- *     ---------------------------------------   ----------------------
- *     json            [[[[ ... ]]]]             1,110   (the worst case)
- *     json            {"a":{"a": ... }}         1,201
- *     javascript es2025, every shape tried      1,130 to 2,073
- *     javascript (all 15 grammars), ( ( (       1,206 or more
- *     typescript (all 7 grammars), ( ( (        1,270 or more
- *     haskell, csharp, java, lisp, starlark,    1,274 or more
- *     excel   ( ( (
+ *     grammar (nesting shape)                         rules open at overflow
+ *     ---------------------------------------------   ----------------------
+ *     synthetic: e = "(" <20 wrappers> e ")" | "x"       146 to 272
+ *     synthetic: e = "(" <40 wrappers> e ")" | "x"        79 to 157
+ *     q              if (a) if (a) ... x;                    774
+ *     apl            x = 1+(1+(1+( ...                       913
+ *     synthetic: expr = expr "+" term | term ;
+ *                term = "(" expr ")" | "1" ;   1+(1+(        943
+ *     json           [[[[ ... ]]]]                         1,110
+ *     csharp 7.0     class C { int x = ((( ... ; }         1,266
+ *     ruby           x = ((( ...                           1,313
  *
- * That is about 900 bytes of stack per open rule in the worst grammar:
- * every rule level also holds the frames of the elements between one rule
- * reference and the next (an alternation, a sequence, an optional, ...).
- * 256 leaves 1,110 / 256 = 4.3 times headroom, which also covers whatever
- * stack the caller was already using. A test in
- * `tests/depth-limit.test.ts` measures the overflow depth again on every
- * run and fails if the headroom ever drops below four times.
+ * So no rule count is safe for every grammar; the frame limit is what keeps
+ * the stack bounded. 256 is kept as the cap on tree height and as the knob
+ * callers turn: the frame limit scales with it.
  *
  * What it allows
  * --------------
  *
  * The limit counts rules, not source brackets. A grammar spends several
  * rules per nesting level of source: ts5.8 spends 21 per parenthesis and
- * 26 to reach the first expression, so 256 rules is 10 nested parentheses
- * there, and about 128 nested arrays in JSON. Real code needs far less
- * than the limit: across the 696 JavaScript files of the closurec
- * differential corpus that the es2025 grammar parses, the deepest needed
- * 54 open rules, and the deepest hand-written file measured needed 74.
+ * 26 to reach the first expression. Real code needs far less than either
+ * limit: across the 696 JavaScript files of the closurec differential
+ * corpus that the es2025 grammar parses, the deepest needed 54 open rules
+ * and 306 frames, and the deepest hand-written file measured needed 74
+ * rules.
  *
  * Callers may lower the limit (`GrammarParserOptions.maxRuleDepth`) but not
  * raise it: a higher value is only safe on a bigger stack, and the parser
  * cannot check what stack it runs on.
  */
 export const DEFAULT_MAX_RULE_DEPTH = 256;
+
+/**
+ * Frames the parser may hold per allowed rule: the frame limit is
+ * `maxRuleDepth * FRAMES_PER_RULE`, 1,536 frames by default.
+ *
+ * What a frame is here
+ * --------------------
+ *
+ * Every recursive path through the parser passes through `matchElement`:
+ * a rule is entered only from a rule-reference element, and every element
+ * kind that nests (sequence, alternation, group, optional, repetitions,
+ * lookahead) calls `matchElement` again for what it contains. So the
+ * parser counts, from above, the frames of its own on the stack:
+ *
+ *     matchElement             2   itself, plus the per-kind method it calls
+ *                                  (matchSequence, matchRuleReference, ...;
+ *                                  a group or optional calls none, so this
+ *                                  counts one frame too many, never too few)
+ *     parseRule                1   for as long as the rule is open
+ *     finishRule               1   while it grows a left-recursive match,
+ *                                  the one time it is on the descent path
+ *
+ * Everything else the parser calls (token matching, re-reads, tracing,
+ * building a node) returns before the next element is tried, so it adds a
+ * fixed amount on top, not an amount the input chooses. The count is
+ * checked as each element is entered; at most two frames (`parseRule`,
+ * `finishRule`) are added before the next check, so the parser never holds
+ * more than the limit plus two.
+ *
+ * How the number was chosen
+ * -------------------------
+ *
+ * With both limits removed, the frame count at the overflow of Node's
+ * default stack (Node 22, x64, fresh process) was:
+ *
+ *     synthetic wrappers, W = 0 to 200, each element kind   6,783 to 14,486
+ *       (the widest frame is a separated repetition: 6,783 to 7,021)
+ *     synthetic left recursion  1+(1+(1+( ...                  7,068
+ *     in-repo grammars, every nesting shape tried              7,143 to 10,198
+ *
+ * so a frame costs at most about 984 KB / 6,783 = 145 bytes. 1,536 frames
+ * is 6,783 / 1,536 = 4.4 times below the earliest overflow, which also
+ * covers whatever stack the caller was already using. A test in
+ * `tests/depth-limit.test.ts` measures the overflow again on every run, for
+ * the synthetic wrappers, the left-recursive grammar and the widest in-repo
+ * grammars, and fails if the headroom ever drops below four times.
+ *
+ * What it costs
+ * -------------
+ *
+ * A grammar written as `alternation -> sequence -> rule reference` spends 7
+ * frames per rule level, so on nesting deep enough to hit a limit the frame
+ * limit comes first: JSON arrays stop at 220 open rules (109 nested arrays
+ * parse, 110 do not) rather than 256, and q's `if` nesting, at 12.8 frames
+ * per rule the widest measured, at 123. Grammars spending 6 or fewer, such
+ * as csharp, ts5.8 and ruby (5 to 6), still reach 256. Nothing real comes
+ * near: the deepest corpus file above needed
+ * 306 frames, a fifth of the limit. A larger factor would let more grammars
+ * reach 256 rules, but only by giving up the four times headroom; at 8 it
+ * would be 3.3 times.
+ */
+export const FRAMES_PER_RULE = 6;
 
 /**
  * Validate `GrammarParserOptions.maxRuleDepth`: omitted means the default;
@@ -335,10 +402,11 @@ export interface GrammarParserOptions {
   readonly trace?: boolean;
   readonly preserveSourceInfo?: boolean;
   /**
-   * The most rules that may be open at once (see `DEFAULT_MAX_RULE_DEPTH`).
-   * A positive integer no larger than the default; omitted, the default.
-   * Lower it for a smaller stack or a tighter budget. It cannot be raised:
-   * the default is what Node's own stack holds with headroom.
+   * The most rules that may be open at once (see `DEFAULT_MAX_RULE_DEPTH`);
+   * the frame limit is this times `FRAMES_PER_RULE`. A positive integer no
+   * larger than the default; omitted, the default. Lower it for a smaller
+   * stack or a tighter budget. It cannot be raised: the default is what
+   * Node's own stack holds with headroom.
    */
   readonly maxRuleDepth?: number;
   /** Internal: set by `GrammarParser.withLexer`. */
@@ -411,6 +479,15 @@ export class GrammarParser {
   /** How many rules are open right now: the parser's own recursion depth. */
   private ruleDepth = 0;
 
+  /** The frame-depth limit in force (see `FRAMES_PER_RULE`). */
+  private readonly maxFrameDepth: number;
+
+  /**
+   * How many of the parser's own stack frames are open right now, counted
+   * from above (see `FRAMES_PER_RULE`).
+   */
+  private frameDepth = 0;
+
   /** Height in nodes of each node this parser built (see `buildNode`). */
   private readonly heights = new WeakMap<ASTNode, number>();
 
@@ -423,6 +500,7 @@ export class GrammarParser {
 
   constructor(tokens: readonly Token[], grammar: ParserGrammar, options?: GrammarParserOptions) {
     this.maxRuleDepth = checkMaxRuleDepth(options?.maxRuleDepth);
+    this.maxFrameDepth = this.maxRuleDepth * FRAMES_PER_RULE;
     this.tokens = tokens;
     this.source = options?._source ?? null;
     const relexModes = new Map<string, string>();
@@ -515,6 +593,9 @@ export class GrammarParser {
    */
   parse(): ASTNode {
     if (this.depthError !== null) throw this.depthError;
+    // Both depth counters start from zero, whatever an earlier call left.
+    this.ruleDepth = 0;
+    this.frameDepth = 0;
     if (this.source !== null) {
       if (this.parsed) {
         throw new GrammarParseError("This parser already ran; build a new one withLexer");
@@ -845,6 +926,7 @@ export class GrammarParser {
     // over. It fails closed.
     if (this.ruleDepth >= this.maxRuleDepth) this.refuseDepth();
     this.ruleDepth += 1;
+    this.frameDepth += 1;
 
     const startPos = this.pos;
     // F12: track how far this rule looks, apart from its caller.
@@ -896,8 +978,11 @@ export class GrammarParser {
   }
 
   /**
-   * Throw the fatal depth-limit error (see `DEFAULT_MAX_RULE_DEPTH`), and
-   * keep it so a later `parse()` on this parser throws it again.
+   * Throw the fatal depth-limit error (see `DEFAULT_MAX_RULE_DEPTH` and
+   * `FRAMES_PER_RULE`), and keep it so a later `parse()` on this parser
+   * throws it again. The rule, frame and tree-height limits all refuse
+   * with this one error; the number in it is `maxRuleDepth`, the one knob a
+   * caller sets, from which the other two follow.
    */
   private refuseDepth(): never {
     this.depthError = new GrammarParseError(
@@ -952,6 +1037,8 @@ export class GrammarParser {
       // result cached, allowing the left-recursive alternative to consume
       // more input.
       if (children !== null) {
+        // While the match grows, this frame sits on the descent path too.
+        this.frameDepth += 1;
         for (;;) {
           const prevEnd = this.pos;
           this.pos = startPos;
@@ -972,12 +1059,14 @@ export class GrammarParser {
           }
           children = newChildren;
         }
+        this.frameDepth -= 1;
       }
     }
 
     const ruleExamined = this.examined;
     this.examined = Math.max(outerExamined, ruleExamined);
     this.ruleDepth -= 1;
+    this.frameDepth -= 1;
 
     if (children === null) {
       this.pos = startPos;
@@ -994,7 +1083,7 @@ export class GrammarParser {
   //
   // Stack economy. Nested input recurses through these methods, and every
   // frame on that path costs stack whether or not its locals are in use, so
-  // the stack a rule level costs is what bounds `DEFAULT_MAX_RULE_DEPTH`.
+  // the stack a frame costs is what bounds `FRAMES_PER_RULE`.
   // `matchElement` is a small dispatcher, and each element kind with local
   // state has its own small method, so a frame only reserves the slots of
   // the kind it is matching. (One method with every case in a single
@@ -1009,6 +1098,11 @@ export class GrammarParser {
   private matchElement(
     element: GrammarElement,
   ): Array<ASTNode | Token> | null {
+    // Frame-depth limit (see `FRAMES_PER_RULE`): two frames, this one and
+    // the per-kind method it calls. Checked before any work, and given back
+    // at the single return below.
+    if (this.frameDepth + 2 > this.maxFrameDepth) this.refuseDepth();
+    this.frameDepth += 2;
     if (this.source !== null) this.charge(1);
     const mark = this.undoLog.length;
     let result: Array<ASTNode | Token> | null;
@@ -1058,6 +1152,7 @@ export class GrammarParser {
         result = null;
     }
     if (result === null && this.undoLog.length > mark) this.rollback(mark);
+    this.frameDepth -= 2;
     return result;
   }
 

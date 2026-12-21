@@ -124,11 +124,18 @@ Caveats for grammar authors and callers:
 
 The parser is recursive descent, so how deep its calls go is chosen by the
 input: `((((...))))` a few kilobytes long used to exhaust the JavaScript
-stack with `RangeError: Maximum call stack size exceeded`. Now at most
-`DEFAULT_MAX_RULE_DEPTH` (256) rules may be open at once, and no tree the
-parser builds may be taller than that many nodes (a left-recursive rule
-grows its tree in a loop, so the height is checked separately). Past
-either, `parse()` throws an ordinary `GrammarParseError`:
+stack with `RangeError: Maximum call stack size exceeded`. Now three
+bounds hold, and past any of them `parse()` throws an ordinary
+`GrammarParseError`:
+
+- at most `DEFAULT_MAX_RULE_DEPTH` (256) rules open at once;
+- at most `DEFAULT_MAX_RULE_DEPTH * FRAMES_PER_RULE` (256 x 6 = 1,536) of
+  the parser's own stack frames. This is the bound that keeps the stack
+  safe: between one rule and the next the parser holds a frame for every
+  grammar element on the path, so how much stack a rule level costs
+  depends on how the grammar is written;
+- no tree taller than 256 nodes (a left-recursive rule grows its tree in
+  a loop, so the height is checked separately).
 
 ```typescript
 import { DEPTH_EXCEEDED_MESSAGE, GrammarParseError } from "@coding-adventures/parser";
@@ -147,18 +154,29 @@ try {
   negative lookahead can turn input nested too deep for one reading into
   a success with a different tree. Calling `parse()` again throws the same
   error.
-- A packrat memo hit costs no depth: it replays a result without
+- A packrat memo hit opens no rule: it replays a result without
   descending, so it is answered exactly as without the limit.
-- 256 leaves more than four times headroom below the measured overflow
-  on Node's default 984 KB stack, for the grammar with the most stack per
-  rule level (JSON arrays overflow at about 1,110 open rules; see the
-  comment on `DEFAULT_MAX_RULE_DEPTH`). Real code needs far less: the
-  deepest of 696 ES2025 corpus files needs 54.
+- No rule count alone is safe: with the frame bound removed, Node's
+  default 984 KB stack overflowed at anything from 79 open rules (a
+  synthetic grammar with 40 wrapper elements per rule level) through 774
+  (q's `if` nesting) and 943 (a left-recursive grammar) to 1,313 (ruby).
+  Counted in frames, every grammar measured overflowed at 6,783 or more,
+  so 1,536 frames leaves 4.4 times headroom. A test re-measures this on
+  every run, for synthetic wrapper grammars, a left-recursive grammar and
+  the widest in-repo grammars, and fails below four times. See the
+  comments on `DEFAULT_MAX_RULE_DEPTH` and `FRAMES_PER_RULE`.
+- On deep enough nesting, the frame bound usually binds first: a grammar
+  written `alternation -> sequence -> rule reference` spends 7 frames per
+  rule, so JSON arrays stop at 109 nested arrays (220 rules), and q's `if`
+  nesting at 123 rules. Real code needs far less: the deepest of 696
+  ES2025 corpus files needs 54 rules and 306 frames.
 - `new GrammarParser(tokens, grammar, { maxRuleDepth: 64 })` (or the same
-  option to `withLexer`) lowers it. It cannot be raised: a higher value is
-  only safe on a bigger stack, which the parser cannot check.
-- The limit counts rules, not brackets. A grammar spends several rules per
-  level of source nesting (21 per parenthesis in TypeScript ts5.8).
+  option to `withLexer`) lowers both counts (to 64 rules and 384 frames).
+  It cannot be raised: a higher value is only safe on a bigger stack,
+  which the parser cannot check.
+- The limits count rules and frames, not brackets. A grammar spends
+  several rules per level of source nesting (21 per parenthesis in
+  TypeScript ts5.8).
 - Depth bounds the height of the tree, not its width: a flat repetition of
   a million items is one node with a million children. Bound breadth
   separately if a consumer folds it into a deep structure.

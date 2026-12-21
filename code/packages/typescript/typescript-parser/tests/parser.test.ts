@@ -331,10 +331,10 @@ describe("ts5.8 template literals", () => {
 // Hostile nesting
 // ---------------------------------------------------------------------------
 //
-// The shared GrammarParser refuses input nested deeper than its rule-depth
-// limit with a GrammarParseError instead of overflowing the JavaScript
-// stack. ts5.8 spends 21 rules per parenthesis, so the limit falls between
-// 5 and 20 nested parentheses here.
+// The shared GrammarParser refuses input nested deeper than its depth
+// limits (256 rules, 1,536 frames) with a GrammarParseError instead of
+// overflowing the JavaScript stack. ts5.8 spends 21 rules per parenthesis,
+// so the limit falls between 5 and 20 nested parentheses here.
 
 describe("deeply nested input", () => {
   const nested = (d: number) => `let x = ${"(".repeat(d)}1${")".repeat(d)};`;

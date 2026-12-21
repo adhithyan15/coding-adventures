@@ -12,11 +12,24 @@ All notable changes to the `@coding-adventures/parser` package will be documente
   substitutions in a synthetic token stream, threw
   `RangeError: Maximum call stack size exceeded`, a denial of service on
   hostile input.
-  - At most `DEFAULT_MAX_RULE_DEPTH` (256) rules may be open at once, and
-    no tree may be taller than 256 nodes. Past either, `parse()` throws a
-    `GrammarParseError` with `depthExceeded: true` and the message
+  - At most `DEFAULT_MAX_RULE_DEPTH` (256) rules may be open at once, at
+    most `DEFAULT_MAX_RULE_DEPTH * FRAMES_PER_RULE` (1,536) of the
+    parser's own stack frames, and no tree may be taller than 256 nodes.
+    Past any of them, `parse()` throws a `GrammarParseError` with
+    `depthExceeded: true` and the message
     `input nests deeper than the supported limit (256)`
     (`DEPTH_EXCEEDED_MESSAGE`, the same words as the Rust port).
+  - The frame bound is what keeps the stack safe. Counting rules alone
+    does not: between one rule and the next the parser holds a frame for
+    every grammar element on the path, so the stack a rule level costs
+    depends on how the grammar is written. With only the rule limit, a
+    synthetic grammar with 20 wrapper elements per rule level overflowed
+    at 146 to 157 open rules, a left-recursive grammar
+    (`expr = expr "+" term | term`, `term = "(" expr ")" | "1"`) at 943,
+    and q's `if` nesting at 774 (3.0 times the limit, not 4). The count
+    is kept in `matchElement`, which every recursive path passes through:
+    2 per element (itself and the per-kind method it calls), 1 per open
+    rule and 1 while a left-recursive match grows.
   - The refusal is thrown, not returned as a failed match, so it is never
     memoized and no alternative, optional, repetition or negative
     lookahead can backtrack past it into a different reading. It is sticky:
@@ -26,16 +39,22 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     match is a loop: `expr = expr PLUS NUMBER | NUMBER` on 20,000 terms
     built a 20,000-node spine with one rule open, and the parser's own
     walk to each node's first token overflowed the stack.
-  - `GrammarParserOptions.maxRuleDepth` lowers the limit (1 to 256); a
-    higher value is refused with a `RangeError` at construction.
-  - Measured: with the limit removed, nested JSON arrays overflow Node's
-    default 984 KB stack at about 1,110 open rules, the worst of every
-    compiled grammar in the TypeScript parser packages (JavaScript 1,206+,
-    TypeScript 1,270+). 256 leaves 4.3x headroom, and a test re-measures
-    it on every run and fails below 4x. Real code needs far less: the
-    deepest of 696 ES2025 corpus files needs 54 open rules.
+  - `GrammarParserOptions.maxRuleDepth` lowers the limit (1 to 256), and
+    the frame limit with it; a higher value is refused with a `RangeError`
+    at construction.
+  - Measured (Node 22, x64, cold process, default 984 KB stack): with
+    both limits removed, every grammar tried overflowed at 6,783 counted
+    frames or more (synthetic wrappers of every element kind, the
+    left-recursive grammar, and the in-repo grammars' nesting shapes), so
+    1,536 leaves 4.4x headroom; a test re-measures it on every run for
+    synthetic grammars with 20 and 40 wrappers, the left-recursive
+    grammar, q, JSON, csharp 7.0 and ruby, and fails below 4x. Grammars
+    spending more than 6 frames per rule stop short of 256 rules on deep
+    nesting (JSON arrays at 109 levels, 220 rules). Real code needs far
+    less: the deepest of 696 ES2025 corpus files needs 54 open rules and
+    306 frames.
   - Tests cover nested parentheses and templates under, at and one past
-    the limit, far past it, left-recursive chains, the option, fail-closed
+    each limit, far past it, left-recursive chains, the option, fail-closed
     behavior against four lenient fallbacks, memo hits at the limit and a
     re-read before the nesting, each with a negative control that removes
     the limit and gets the `RangeError` back.

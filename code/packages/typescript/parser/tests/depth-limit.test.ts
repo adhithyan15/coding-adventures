@@ -1,5 +1,5 @@
 /**
- * Tests for the GrammarParser rule-depth limit.
+ * Tests for the GrammarParser depth limits.
  *
  * Why this file exists
  * ====================
@@ -7,25 +7,36 @@
  * GrammarParser is recursive descent: every rule it enters is a JavaScript
  * call. How deep those calls go is chosen by the input, so a few kilobytes
  * of `((((((...` used to exhaust the JavaScript stack and surface as
- * `RangeError: Maximum call stack size exceeded`. The limit turns that into
+ * `RangeError: Maximum call stack size exceeded`. The limits turn that into
  * an ordinary `GrammarParseError` (`depthExceeded: true`) long before the
- * stack runs out, and makes it fatal for the whole parse.
+ * stack runs out, and make it fatal for the whole parse.
  *
- * The tests below use two toy grammars where each nesting level costs
- * exactly one rule, so "at the limit" and "one past it" are exact:
+ * There are two limits, and the parser refuses at whichever comes first:
+ *
+ *   - `maxRuleDepth` open rules (default `DEFAULT_MAX_RULE_DEPTH`, 256),
+ *     which also caps the height of the tree;
+ *   - `maxRuleDepth * FRAMES_PER_RULE` of the parser's own stack frames
+ *     (1,536), which is what actually bounds the stack, because the frames
+ *     a rule level costs depend on how the grammar is written.
+ *
+ * Most tests use two toy grammars where each nesting level costs exactly
+ * one rule and 7 frames, so "at the limit" and "one past it" are exact:
  *
  *     expr = LPAREN expr RPAREN | NUMBER ;           ( ( ( 1 ) ) )
  *     expr = TEMPLATE_HEAD expr TEMPLATE_TAIL | NAME ;  `${ `${ x }` }`
  *
  * With d levels of nesting, d + 1 rules are open at the innermost `expr`.
+ * At 7 frames per rule the frame limit binds first, so the rule-limit tests
+ * lift the frame limit to see the rule limit alone.
  *
  * Every property comes with its control:
  *
  *   - a positive control well under the limit;
  *   - a negative control that removes the limit and shows the same input
  *     really does overflow the stack (so the limit is what saves us);
- *   - a measurement that the default leaves at least four times headroom
- *     below the real overflow depth.
+ *   - a measurement, for the grammars that cost the most stack per frame
+ *     and per rule, that the default leaves at least four times headroom
+ *     below the real overflow.
  */
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
@@ -39,6 +50,7 @@ import { GrammarLexer, grammarTokenize, type Token } from "@coding-adventures/le
 import {
   DEFAULT_MAX_RULE_DEPTH,
   DEPTH_EXCEEDED_MESSAGE,
+  FRAMES_PER_RULE,
   GrammarParseError,
   GrammarParser,
   collectTokens,
@@ -89,20 +101,41 @@ function exprDepth(ast: ASTNode): number {
   return depth;
 }
 
+/** The parser's private depth state, which only a test reaches into. */
+interface DepthState {
+  maxRuleDepth: number;
+  maxFrameDepth: number;
+  ruleDepth: number;
+  frameDepth: number;
+}
+const depthState = (parser: GrammarParser): DepthState => parser as unknown as DepthState;
+
 /**
- * Remove the limit, for the negative controls and the measurement. The
- * field is private and the constructor refuses to raise it, so only a test
- * that reaches inside can do this; production code cannot ask for it.
+ * Remove both limits, for the negative controls and the measurement. The
+ * fields are private and the constructor refuses to raise them, so only a
+ * test that reaches inside can do this; production code cannot ask for it.
  */
 function withoutLimit(parser: GrammarParser): GrammarParser {
-  (parser as unknown as { maxRuleDepth: number }).maxRuleDepth = Infinity;
+  depthState(parser).maxRuleDepth = Infinity;
+  depthState(parser).maxFrameDepth = Infinity;
   return parser;
 }
 
-/** How many rules were open when the stack overflowed. */
-function openRules(parser: GrammarParser): number {
-  return (parser as unknown as { ruleDepth: number }).ruleDepth;
+/** Remove only the frame limit, to see the rule limit on its own. */
+function withoutFrameLimit(parser: GrammarParser): GrammarParser {
+  depthState(parser).maxFrameDepth = Infinity;
+  return parser;
 }
+
+/**
+ * Deepest PARENS / TEMPLATES nesting the frame limit admits for a given
+ * `maxRuleDepth`. Rule k of the nest is entered with 7(k - 1) + 1 frames
+ * open (7 per level: alternation, sequence and rule reference at 2 each,
+ * plus parseRule), and its sequence then tries the opening token at 7k.
+ * So the innermost rule needs 7k <= maxRuleDepth * FRAMES_PER_RULE, and
+ * d levels open d + 1 rules.
+ */
+const parensFit = (maxRuleDepth: number): number => Math.floor((maxRuleDepth * FRAMES_PER_RULE) / 7) - 1;
 
 /** Run `fn`, return what it threw (failing the test if it did not throw). */
 function thrown(fn: () => unknown): unknown {
@@ -126,52 +159,197 @@ function expectDepthError(e: unknown, limit: number): void {
 // =============================================================================
 // MEASUREMENT — first, while the JIT is cold and frames are largest
 // =============================================================================
+//
+// For each grammar: remove both limits, nest far deeper than any stack
+// holds, and read how many frames the parser held when V8 gave up. That
+// must be at least four times the default frame limit. Then, with the
+// limits on, the same input must be the depth error, not a RangeError.
+// These run first in the file so the parser's frames are the large
+// unoptimized ones, the worst case.
+
+const FRAME_LIMIT = DEFAULT_MAX_RULE_DEPTH * FRAMES_PER_RULE;
+
+/** Overflow with the limits removed; return the frames open at overflow. */
+function framesAtOverflow(parser: GrammarParser): number {
+  expect(thrown(() => withoutLimit(parser).parse())).toBeInstanceOf(RangeError);
+  return depthState(parser).frameDepth;
+}
+
+function expectHeadroom(make: () => GrammarParser): void {
+  const frames = framesAtOverflow(make());
+  expect(frames).toBeGreaterThanOrEqual(4 * FRAME_LIMIT);
+  expectDepthError(thrown(() => make().parse()), DEFAULT_MAX_RULE_DEPTH);
+}
+
+/** `e = LP <w wrappers of one kind> e RP | X`, compiled form. */
+function wrapperGrammar(kind: "sequence" | "separated", w: number): ParserGrammar {
+  type Element = ParserGrammar["rules"][number]["body"];
+  let middle: Element = { type: "rule_reference", name: "e" };
+  for (let i = 0; i < w; i++) {
+    middle = kind === "sequence"
+      ? { type: "sequence", elements: [middle] }
+      : {
+        type: "separated_repetition",
+        element: middle,
+        separator: { type: "token_reference", name: "COMMA" },
+        atLeastOne: true,
+      };
+  }
+  return {
+    version: 1,
+    rules: [{
+      name: "e",
+      lineNumber: 1,
+      body: {
+        type: "alternation",
+        choices: [
+          {
+            type: "sequence",
+            elements: [{ type: "token_reference", name: "LP" }, middle, { type: "token_reference", name: "RP" }],
+          },
+          { type: "token_reference", name: "X" },
+        ],
+      },
+    }],
+  };
+}
+
+/** `d` levels of LP ... RP around X. */
+function nestedLP(d: number): Token[] {
+  const tokens: Token[] = [];
+  for (let i = 0; i < d; i++) tokens.push(tok("LP", "(", i + 1));
+  tokens.push(tok("X", "x", d + 1));
+  for (let i = 0; i < d; i++) tokens.push(tok("RP", ")", d + 2 + i));
+  tokens.push(tok("EOF", "", 2 * d + 2));
+  return tokens;
+}
+
+/** Lex `source` with an in-repo grammar from code/grammars. */
+function inRepo(name: string, source: string): () => GrammarParser {
+  const grammar = parseParserGrammar(readFileSync(join(GRAMMARS, `${name}.grammar`), "utf-8"));
+  const tokens = grammarTokenize(
+    source,
+    parseTokenGrammar(readFileSync(join(GRAMMARS, `${name}.tokens`), "utf-8")),
+  );
+  return () => new GrammarParser(tokens, grammar);
+}
 
 describe("default limit headroom", () => {
-  it("leaves at least four times headroom below the real overflow (JSON arrays)", () => {
-    // JSON arrays are the grammar with the most stack per rule level of
-    // those measured (see DEFAULT_MAX_RULE_DEPTH). Remove the limit, nest
-    // far deeper than any stack holds, and read how many rules were open
-    // when V8 gave up. This runs first in the file so the parser's frames
-    // are the large unoptimized ones, the worst case.
-    const grammar = parseParserGrammar(readFileSync(join(GRAMMARS, "json", "json.grammar"), "utf-8"));
-    const tokens = grammarTokenize(
-      "[".repeat(50_000) + "1" + "]".repeat(50_000),
-      parseTokenGrammar(readFileSync(join(GRAMMARS, "json", "json.tokens"), "utf-8")),
-    );
-    const parser = withoutLimit(new GrammarParser(tokens, grammar));
+  // Separated repetition has the widest frame of the element kinds, so it
+  // runs first, coldest. 20 and 40 wrappers per rule level are what the
+  // rule limit alone could not survive: they overflow at 146 and 79 open
+  // rules, far under 256.
+  for (const kind of ["separated", "sequence"] as const) {
+    for (const w of [20, 40]) {
+      it(`synthetic grammar, ${w} ${kind} wrappers per rule level`, () => {
+        const grammar = wrapperGrammar(kind, w);
+        const tokens = nestedLP(100_000);
+        expectHeadroom(() => new GrammarParser(tokens, grammar));
+      });
+    }
+  }
+
+  it("negative control: the rule limit alone does not stop 20 wrappers", () => {
+    const parser = withoutFrameLimit(new GrammarParser(nestedLP(100_000), wrapperGrammar("sequence", 20)));
     expect(thrown(() => parser.parse())).toBeInstanceOf(RangeError);
-    expect(openRules(parser)).toBeGreaterThanOrEqual(4 * DEFAULT_MAX_RULE_DEPTH);
+    expect(depthState(parser).ruleDepth).toBeLessThan(DEFAULT_MAX_RULE_DEPTH);
   });
+
+  it("synthetic left recursion: 1+(1+(1+( ... keeps finishRule on the descent path", () => {
+    const grammar = parseParserGrammar(
+      ["expr = expr PLUS term | term ;", "term = LP expr RP | ONE ;"].join("\n"),
+    );
+    const tokens: Token[] = [];
+    const n = 100_000;
+    for (let i = 0; i < n; i++) {
+      tokens.push(tok("ONE", "1", 3 * i + 1), tok("PLUS", "+", 3 * i + 2), tok("LP", "(", 3 * i + 3));
+    }
+    tokens.push(tok("ONE", "1", 3 * n + 1));
+    for (let i = 0; i < n; i++) tokens.push(tok("RP", ")", 3 * n + 2 + i));
+    tokens.push(tok("EOF", "", 4 * n + 2));
+    expectHeadroom(() => new GrammarParser(tokens, grammar));
+  });
+
+  // The in-repo grammars that spend the most frames per rule level, and the
+  // simplest, measured at 256 open rules: q's `if` nesting (12.8 frames per
+  // rule, the widest found), JSON arrays (7.0), csharp 7.0 (5.7) and ruby
+  // (5.5) parentheses.
+  const n = 30_000;
+  const inRepoCases: Array<[string, string, string]> = [
+    ["q `if` nesting", "q/q", "if (a) ".repeat(n) + "x;"],
+    ["JSON arrays", "json/json", "[".repeat(n) + "1" + "]".repeat(n)],
+    ["csharp 7.0 parentheses", "csharp/csharp7.0", "class C { int x = " + "(".repeat(n) + "1" + ")".repeat(n) + "; }"],
+    ["ruby parentheses", "ruby/ruby", "x = " + "(".repeat(n) + "1" + ")".repeat(n) + "\n"],
+  ];
+  for (const [label, name, source] of inRepoCases) {
+    it(`in-repo grammar: ${label}`, () => {
+      expectHeadroom(inRepo(name, source));
+    });
+  }
 });
 
 // =============================================================================
 // NESTED PARENTHESES AND TEMPLATES
 // =============================================================================
 
-describe("nested parentheses", () => {
+describe("nested parentheses: the rule limit", () => {
+  // The frame limit is lifted here, so the rule limit is the one that binds.
+  const parser = (d: number) => withoutFrameLimit(new GrammarParser(nestedParens(d), PARENS));
+
   it("positive control: 10 levels, far under the limit, parse", () => {
-    const ast = new GrammarParser(nestedParens(10), PARENS).parse();
+    const ast = parser(10).parse();
     expect(exprDepth(ast)).toBe(11);
   });
 
   it("parse at the limit: DEFAULT_MAX_RULE_DEPTH rules open", () => {
     const d = DEFAULT_MAX_RULE_DEPTH - 1;
-    const ast = new GrammarParser(nestedParens(d), PARENS).parse();
+    const ast = parser(d).parse();
     expect(exprDepth(ast)).toBe(DEFAULT_MAX_RULE_DEPTH);
     expect(collectTokens(ast)).toHaveLength(2 * d + 1);
   });
 
   it("one level past the limit is a parse error, not a RangeError", () => {
-    const tokens = nestedParens(DEFAULT_MAX_RULE_DEPTH);
-    expectDepthError(thrown(() => new GrammarParser(tokens, PARENS).parse()), DEFAULT_MAX_RULE_DEPTH);
+    expectDepthError(thrown(() => parser(DEFAULT_MAX_RULE_DEPTH).parse()), DEFAULT_MAX_RULE_DEPTH);
   });
 
   it("the refusal names the token where the next rule would have opened", () => {
     // Rules 1..256 are open at tokens 0..255; the 257th would start at
     // token 256, the NUMBER.
-    const e = thrown(() => new GrammarParser(nestedParens(DEFAULT_MAX_RULE_DEPTH), PARENS).parse());
+    const e = thrown(() => parser(DEFAULT_MAX_RULE_DEPTH).parse());
     expect((e as GrammarParseError).token?.type).toBe("NUMBER");
+  });
+
+  it("100,000 levels is the same parse error", () => {
+    expectDepthError(thrown(() => parser(100_000).parse()), DEFAULT_MAX_RULE_DEPTH);
+  });
+});
+
+describe("nested parentheses: the frame limit", () => {
+  // At 7 frames per level, the default frame limit (1,536) admits 218
+  // levels: 219 rules open, 1,533 frames at the innermost token try.
+  const fit = parensFit(DEFAULT_MAX_RULE_DEPTH);
+
+  it("the arithmetic: 218 levels fit the default", () => {
+    expect(fit).toBe(218);
+  });
+
+  it("parse at the limit", () => {
+    const ast = new GrammarParser(nestedParens(fit), PARENS).parse();
+    expect(exprDepth(ast)).toBe(fit + 1);
+    expect(collectTokens(ast)).toHaveLength(2 * fit + 1);
+  });
+
+  it("one level past it is the same depth error, with fewer than 256 rules open", () => {
+    const parser = new GrammarParser(nestedParens(fit + 1), PARENS);
+    expectDepthError(thrown(() => parser.parse()), DEFAULT_MAX_RULE_DEPTH);
+    expect(depthState(parser).ruleDepth).toBeLessThan(DEFAULT_MAX_RULE_DEPTH);
+  });
+
+  it("the frame count is back to zero after a successful parse", () => {
+    const parser = new GrammarParser(nestedParens(fit), PARENS);
+    parser.parse();
+    expect(depthState(parser).frameDepth).toBe(0);
+    expect(depthState(parser).ruleDepth).toBe(0);
   });
 
   it("100,000 levels is the same parse error", () => {
@@ -192,12 +370,18 @@ describe("nested template substitutions", () => {
   });
 
   it("parse at the limit", () => {
-    const ast = new GrammarParser(nestedTemplates(DEFAULT_MAX_RULE_DEPTH - 1), TEMPLATES).parse();
-    expect(exprDepth(ast)).toBe(DEFAULT_MAX_RULE_DEPTH);
+    const fit = parensFit(DEFAULT_MAX_RULE_DEPTH);
+    const ast = new GrammarParser(nestedTemplates(fit), TEMPLATES).parse();
+    expect(exprDepth(ast)).toBe(fit + 1);
+  });
+
+  it("parse at the rule limit, with the frame limit lifted", () => {
+    const parser = withoutFrameLimit(new GrammarParser(nestedTemplates(DEFAULT_MAX_RULE_DEPTH - 1), TEMPLATES));
+    expect(exprDepth(parser.parse())).toBe(DEFAULT_MAX_RULE_DEPTH);
   });
 
   it("one level past the limit is a parse error, not a RangeError", () => {
-    const tokens = nestedTemplates(DEFAULT_MAX_RULE_DEPTH);
+    const tokens = nestedTemplates(parensFit(DEFAULT_MAX_RULE_DEPTH) + 1);
     expectDepthError(thrown(() => new GrammarParser(tokens, TEMPLATES).parse()), DEFAULT_MAX_RULE_DEPTH);
   });
 
@@ -212,17 +396,25 @@ describe("nested template substitutions", () => {
 // =============================================================================
 
 describe("maxRuleDepth option", () => {
-  it("lowers the limit", () => {
+  it("lowers the rule limit", () => {
     const options = { maxRuleDepth: 8 };
-    expect(exprDepth(new GrammarParser(nestedParens(7), PARENS, options).parse())).toBe(8);
-    expectDepthError(thrown(() => new GrammarParser(nestedParens(8), PARENS, options).parse()), 8);
+    const parser = (d: number) => withoutFrameLimit(new GrammarParser(nestedParens(d), PARENS, options));
+    expect(exprDepth(parser(7).parse())).toBe(8);
+    expectDepthError(thrown(() => parser(8).parse()), 8);
+  });
+
+  it("lowers the frame limit with it", () => {
+    // 8 rules allow 48 frames: 5 levels of PARENS (6 rules, 42 frames).
+    const options = { maxRuleDepth: 8 };
+    expect(parensFit(8)).toBe(5);
+    expect(exprDepth(new GrammarParser(nestedParens(5), PARENS, options).parse())).toBe(6);
+    expectDepthError(thrown(() => new GrammarParser(nestedParens(6), PARENS, options).parse()), 8);
   });
 
   it("accepts the default itself", () => {
-    const parser = new GrammarParser(nestedParens(DEFAULT_MAX_RULE_DEPTH - 1), PARENS, {
-      maxRuleDepth: DEFAULT_MAX_RULE_DEPTH,
-    });
-    expect(exprDepth(parser.parse())).toBe(DEFAULT_MAX_RULE_DEPTH);
+    const fit = parensFit(DEFAULT_MAX_RULE_DEPTH);
+    const parser = new GrammarParser(nestedParens(fit), PARENS, { maxRuleDepth: DEFAULT_MAX_RULE_DEPTH });
+    expect(exprDepth(parser.parse())).toBe(fit + 1);
   });
 
   it("refuses to raise the limit, or a value that is not a positive whole number", () => {
@@ -235,7 +427,9 @@ describe("maxRuleDepth option", () => {
 
   it("applies to a parser built withLexer", () => {
     const tokens = parseTokenGrammar(["LPAREN = /\\(/", "RPAREN = /\\)/", "NUMBER = /[0-9]+/"].join("\n"));
-    const source = "(".repeat(5) + "1" + ")".repeat(5);
+    // 4 levels: 5 rules, 35 frames. maxRuleDepth 6 allows 36 frames; 5
+    // allows 30.
+    const source = "(".repeat(4) + "1" + ")".repeat(4);
     expect(() => GrammarParser.withLexer(new GrammarLexer(source, tokens), PARENS, { maxRuleDepth: 6 }).parse())
       .not.toThrow();
     expectDepthError(
@@ -308,12 +502,18 @@ describe("interaction with the packrat memo", () => {
     const grammar = parseParserGrammar(
       ["start = probe X | middle ;", "middle = probe Z | W ;", "probe = A ;"].join("\n"),
     );
+    // (The frame limit is lifted: this is about the rule count. A memo hit
+    // still counts the two frames the rule reference itself costs, because
+    // those frames are really on the stack.)
     const tokens = [tok("W", "w", 1), tok("EOF", "", 2)];
-    const ast = new GrammarParser(tokens, grammar, { maxRuleDepth: 2 }).parse();
+    const ast = withoutFrameLimit(new GrammarParser(tokens, grammar, { maxRuleDepth: 2 })).parse();
     expect(collectTokens(ast).map((t) => t.type)).toEqual(["W"]);
     // Control: the same probe as a fresh descent at depth 3 is refused.
     const deeper = parseParserGrammar(["start = middle ;", "middle = probe Z | W ;", "probe = A ;"].join("\n"));
-    expectDepthError(thrown(() => new GrammarParser(tokens, deeper, { maxRuleDepth: 2 }).parse()), 2);
+    expectDepthError(
+      thrown(() => withoutFrameLimit(new GrammarParser(tokens, deeper, { maxRuleDepth: 2 })).parse()),
+      2,
+    );
   });
 });
 
