@@ -154,8 +154,12 @@ It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check`, `l
    `drat_check::Limits::default()`, which is never raised. The solver also hands over an
    LRAT certificate for the same refutation, and `lrat-check` (a separately written checker,
    VER11 section 8) must accept it too: UNSAT with **both** certificates accepted is the
-   only pass, and a disagreement either way round is HW04. The LRAT check changes no receipt
-   byte: the certificate id, `check_work` and every committed field come from the DRAT side. A SAT model is decoded and replayed on the concrete side; a model that does not
+   only pass, and a disagreement either way round is HW04. `max_check_work` is applied to
+   each checker's own work count: over it on either side is the same HW05 no verdict. The LRAT
+   check changes no receipt byte: the certificate id, `check_work` and every committed field
+   come from the DRAT side. Both checkers are handed the same formula text from
+   `cdcl_sat::write_dimacs` (an untrusted serializer): the readers are independent, the text is
+   common to both, and that is a remaining limit (VER11 section 8.3). A SAT model is decoded and replayed on the concrete side; a model that does not
    replay is an internal error, never a verdict.
 5. When the design has at most `enum_bits` AIG input bits, **every** input pattern is
    enumerated 64 at a time and enumeration must agree with SAT (calibration). A

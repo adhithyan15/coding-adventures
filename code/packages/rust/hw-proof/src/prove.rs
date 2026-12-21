@@ -113,16 +113,25 @@ fn hw(code: Code, m: impl Into<String>) -> Failure {
     Failure::finding(code, m)
 }
 
-/// Refuse a CNF the checker's default `max_vars` would reject: the obligation is too big for
+/// The variable cap of the *stricter* of the two checkers (`drat-check` and `lrat-check`
+/// each have their own default; today they are equal, and if one is ever lowered this follows
+/// it, so a CNF is refused up front whenever either checker would reject it).
+pub(crate) const CHECKER_MAX_VARS: usize =
+    if drat_check::DEFAULT_MAX_VARS < lrat_check::DEFAULT_MAX_VARS {
+        drat_check::DEFAULT_MAX_VARS
+    } else {
+        lrat_check::DEFAULT_MAX_VARS
+    };
+
+/// Refuse a CNF the checkers' default `max_vars` would reject: the obligation is too big for
 /// this encoding and there is no point solving it (`HW04`: a checker limit, VER18 6.5).
 pub(crate) fn check_checker_size(cnf: &Cnf) -> Result<(), Failure> {
-    if cnf.num_vars > drat_check::DEFAULT_MAX_VARS {
+    if cnf.num_vars > CHECKER_MAX_VARS {
         return Err(hw(
             Code::Hw04,
             format!(
                 "the CNF has {} variables, above the checker's default limit {}, so no proof of it can be checked; the remedy is a better encoding",
-                cnf.num_vars,
-                drat_check::DEFAULT_MAX_VARS
+                cnf.num_vars, CHECKER_MAX_VARS
             ),
         ));
     }
@@ -633,8 +642,12 @@ mod tests {
 
     #[test]
     fn a_cnf_above_the_checker_variable_limit_is_hw04() {
-        assert!(check_checker_size(&Cnf::new(drat_check::DEFAULT_MAX_VARS)).is_ok());
-        let e = check_checker_size(&Cnf::new(drat_check::DEFAULT_MAX_VARS + 1)).unwrap_err();
+        assert!(check_checker_size(&Cnf::new(CHECKER_MAX_VARS)).is_ok());
+        assert_eq!(
+            CHECKER_MAX_VARS,
+            drat_check::DEFAULT_MAX_VARS.min(lrat_check::DEFAULT_MAX_VARS)
+        );
+        let e = check_checker_size(&Cnf::new(CHECKER_MAX_VARS + 1)).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw04));
         assert!(e.to_string().contains("variables"));
     }

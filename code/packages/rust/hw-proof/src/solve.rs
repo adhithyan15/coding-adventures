@@ -14,8 +14,9 @@
 //!
 //! | solver said | checker said | result |
 //! |---|---|---|
-//! | UNSAT | both accepted, `work <= max_check_work` | `Holds` |
-//! | UNSAT | accepted, `work > max_check_work` | `HW05` no verdict |
+//! | UNSAT | both accepted, DRAT work and LRAT work each `<= max_check_work` | `Holds` |
+//! | UNSAT | both accepted, DRAT work `> max_check_work` | `HW05` no verdict |
+//! | UNSAT | both accepted, LRAT work `> max_check_work` | `HW05` no verdict (the same budget, the same class) |
 //! | UNSAT | the default work limit ran out | `HW04` (VER18 6.5: a checker limit is not a checked proof) |
 //! | UNSAT | rejected (not RUP/RAT, parse error, no empty clause, no proof at all) | `HW04` |
 //! | UNSAT | one checker accepts and the other does not | `HW04` (a disagreement is a failure, VER11 8.4) |
@@ -31,9 +32,15 @@
 //! **Two checkers (VER11 section 8).** An UNSAT answer carries two certificates for the same
 //! refutation: DRAT, checked by `drat-check`, and LRAT (the solver's own hints), checked by
 //! `lrat-check`, a separately written checker that shares no code with it. Both must accept.
-//! The `check_work` budget, the certificate id and everything committed to a receipt still
-//! come from the DRAT side alone, so the LRAT check adds a second opinion and changes no
-//! receipt byte.
+//! The `max_check_work` budget applies to **each** checker's own work count (literal visits
+//! of that checker; the two counts are not the same unit, but the budget is the same number),
+//! and going over it on either side is the same `HW05` no verdict. The certificate id and
+//! everything committed to a receipt still come from the DRAT side alone, so the LRAT check
+//! adds a second opinion and changes no receipt byte.
+//!
+//! Both checkers read the **same formula text**, `cdcl_sat::write_dimacs(cnf)`, an untrusted
+//! serializer: the readers are independent, the text is common to both. A wrong serializer
+//! would be a common-mode failure that this pair cannot see (VER11 section 8.3).
 
 use crate::error::{Code, Failure};
 use crate::limits::Limits;
@@ -240,7 +247,8 @@ pub fn judge(cnf: &Cnf, out: &SolveOut, limits: &Limits) -> Result<Judged, Failu
 }
 
 /// The checkers' answers mapped through the table of VER18 6.5: both accepted, with the DRAT
-/// work within `check_work`, is a pass; accepted but over the `check_work` budget is `HW05`;
+/// work (and the LRAT work) within `max_check_work`, is a pass; accepted but over that budget
+/// on either side is `HW05`;
 /// **rejected, or over a checker's own limit, is `HW04`** (the obligation is not checked and the
 /// limit is never raised), and so is **a disagreement**: one checker accepting what the other
 /// rejects is a failure whichever way round it is (VER11 8.4).
@@ -286,6 +294,17 @@ pub(crate) fn judge_checked(
         }
     };
     match result {
+        // The LRAT side has the same work budget as the DRAT side. DRAT is reported first
+        // when both are over, so the existing message is unchanged for existing rows.
+        CheckResult::Accepted { work } if work <= limits.max_check_work && lrat_work > limits.max_check_work => {
+            Err(Failure::finding(
+                Code::Hw05,
+                format!(
+                    "no verdict: the proof was accepted but lrat-check needed {lrat_work} units of checker work, above the budget {}",
+                    limits.max_check_work
+                ),
+            ))
+        }
         CheckResult::Accepted { work } if work <= limits.max_check_work => {
             Ok(Judged::Holds(Evidence {
                 conflicts: out.conflicts,
@@ -510,6 +529,10 @@ mod tests {
         );
     }
 
+    fn d_text(out: &SolveOut) -> String {
+        out.drat.clone().unwrap()
+    }
+
     #[test]
     fn the_two_checkers_must_agree() {
         let f = four();
@@ -549,6 +572,22 @@ mod tests {
         let e = judge(&f, &bad, &l).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw04));
         assert!(e.to_string().contains("drat-check did not"), "{e}");
+
+        // The LRAT side has the same work budget: over it is HW05, DRAT first.
+        let tight = Limits {
+            max_check_work: 10,
+            ..l
+        };
+        let acc = |work| CheckResult::Accepted { work };
+        let e = judge_checked(&f, &out, &d_text(&out), &tight, acc(10), acc(11)).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw05));
+        assert!(e.to_string().contains("lrat-check needed 11"), "{e}");
+        let e = judge_checked(&f, &out, &d_text(&out), &tight, acc(11), acc(11)).unwrap_err();
+        assert!(!e.to_string().contains("lrat-check needed"), "{e}");
+        assert!(matches!(
+            judge_checked(&f, &out, &d_text(&out), &tight, acc(10), acc(10)),
+            Ok(Judged::Holds(_))
+        ));
 
         // Both reject: the DRAT message, as before.
         bad.lrat = Some("1 0\n".to_string());
