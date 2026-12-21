@@ -1,7 +1,8 @@
 # Reviewing the medical reader and CPU audit trail
 
-Preparatory guide: the measured-result paths below are populated after the
-running full-corpus experiment completes. `RUN.json` preserves its launch stage.
+The [completed experiment](README.md) retains all measured results and failures.
+`RUN.json` preserves its historical launch stage; `RUN_COMPLETE.json` records
+actual completion and separate selected/final training exposure.
 
 This is a research demonstration with assistant-authored synthetic labels and
 unconfirmed draft medical rules. Review the interpretation and the medical
@@ -58,3 +59,10 @@ components, the 58-concept vocabulary and the 128-byte event limit constrain the
 claim. The combined update does not isolate the effects of full coverage and
 targeted augmentation. Neither synthetic F1 nor byte validity establishes medical
 accuracy or equivalence to a frontier model.
+
+Read `validation/development-audit.json` and the compressed complete development
+predictions too. Distinct target layout families score much worse on development
+than test: grounded targeted-development F1 regresses from 28.23% to 19.51%,
+despite 93.02% targeted-test F1. Inspect the retained first twenty development
+failures for metadata span and subject/time binding problems. The strong fresh
+test result does not resolve this substantial weakness.

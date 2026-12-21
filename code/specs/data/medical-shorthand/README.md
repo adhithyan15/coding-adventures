@@ -19,8 +19,9 @@ The [full-corpus curriculum](source_curriculum/README.md) adds 100,000 targeted
 notes and requires complete coverage of the original million and all targets
 before a checkpoint is eligible for selection. It preserves exact numeric
 optimizer continuation and separate fresh/exposed-test comparisons. The
-[launch evidence](evidence/full-million-curriculum-v1/RUN.json) records the
-authorized CPU run; its [review guide](evidence/full-million-curriculum-v1/REVIEW_GUIDE.md)
+[completed evidence](evidence/full-million-curriculum-v1/README.md) records all
+37,500 CPU updates, full coverage, fresh synthetic gains and substantial
+remaining layout regressions; its [review guide](evidence/full-million-curriculum-v1/REVIEW_GUIDE.md)
 explains the extraction, rulebook and replay boundaries.
 
 The first case preserves a complaint, explicit denial, possible condition,

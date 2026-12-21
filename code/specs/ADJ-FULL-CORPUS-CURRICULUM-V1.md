@@ -6,6 +6,13 @@ consume every one of the original 1,000,000 notes and all newly accepted targete
 training notes before a checkpoint is eligible for final deployment selection.
 Adding targeted data must not starve original examples through random sampling.
 
+The [completed evidence](data/medical-shorthand/evidence/full-million-curriculum-v1/README.md)
+records the specified full-coverage run. A post-selection development diagnostic
+was added to make the unexpectedly large format-dependent development/test gap
+explicit; it changes no model, threshold, selection or test method. Fresh
+synthetic gains coexist with targeted-development regressions. This diagnostic
+extends reporting, not the training/evaluation protocol.
+
 ## Data and evaluation boundary
 
 Add an adjacent `source_curriculum` experimental application rather than changing

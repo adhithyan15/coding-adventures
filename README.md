@@ -96,6 +96,9 @@ worked and what their builders had to work around. A few to try:
 - **Early computers in the browser:** [ENIAC](https://adhithyan15.github.io/coding-adventures/eniac/), the [Busicom 141-PF calculator on the Intel 4004](https://adhithyan15.github.io/coding-adventures/busicom/), and the [ARM1](https://adhithyan15.github.io/coding-adventures/arm1-web/).
 - **A gate-level CPU zoo:** simulators built from logic gates, from EDSAC and the IBM 704 through the CDC 6600, 6502 and 8086 to modern Arm cores (`code/packages/rust/*-gatelevel`).
 - **Historical software:** VisiCalc, the Macsyma computer-algebra system, a Unix history simulator, and MYCIN rebuilt on a modern rule engine.
+  The [local MYCIN CPU experiment](code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/README.md)
+  includes full-million synthetic training, byte-grounded extraction, auditable
+  replay and the remaining layout failures.
 - **Historical languages:** ALGOL 60, COBOL-60, FLOW-MATIC, Dartmouth BASIC and McCarthy's 1960 Lisp, each compiled onto the shared language platform.
 - **The early web:** CERN-era HTTP/0.9 and HTML 1992 profiles, and Venture, a browser engine climbing from the Mosaic era one conformant step at a time.
 

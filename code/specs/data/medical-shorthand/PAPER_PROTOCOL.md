@@ -20,6 +20,20 @@ real-text accuracy has yet been established. Clinical LR calibration and dose
 validation are not claimed. Review exact draft clauses and source populations
 before designing a medical accuracy study around them.
 
+## Completed full-coverage follow-up
+
+The [full-corpus experiment](evidence/full-million-curriculum-v1/README.md)
+completed 37,500 CPU updates covering every original million note and 100,000
+new targeted notes. Its selected reader improves fresh synthetic grounded joint
+F1 from 73.81% to 94.61%, but targeted development layouts regress from 28.23%
+to 19.51%. Different fixed layout families create a large development/test
+difficulty gap. Preserve this negative result alongside the gains; neither is
+an independently reviewed medical result. This single-seed combined update is
+an engineering follow-up, not a causal ablation or preregistered clinical study.
+Full reports, predictions, immutable native cases, cold offline checks and a
+review guide are available. Future studies must retain these now-exposed splits
+as regression data and prospectively fix fresh evaluation families.
+
 ## Source-informed million-note engineering experiment
 
 The [source-million evidence](evidence/source-million-v1/README.md) records

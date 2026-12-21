@@ -52,3 +52,8 @@ describe this Linux CPython-3.12 platform only. This is an unapproved review
 packet, not a security audit, full SBOM or claim that installed files were
 independently matched to the downloaded wheel contents. The stopped first
 capture and corrected second capture logs are retained.
+
+Owner adoption is tracked in
+[issue #22306](https://github.com/adhithyan15/coding-adventures/issues/22306).
+Completion of the local training run does not approve these dependencies or
+remove the hosted admission requirement.

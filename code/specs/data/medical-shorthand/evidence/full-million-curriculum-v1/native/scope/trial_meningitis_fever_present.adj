@@ -1,0 +1,3 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe fever(present)
+    quote "Counterfactual only: fever(present)" at 0 snapshot "d86d204631e25ca1eb50f6fa2fcad4d1f5bb7e46c7099bba1bed688ca7cd1d96" source "Hypothetical branch, not patient evidence" trust inferred

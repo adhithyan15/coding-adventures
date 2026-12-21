@@ -1,0 +1,46 @@
+{
+  "clinical_validation": false,
+  "final_exposure": {
+    "complete_original_passes": 1,
+    "complete_target_passes": 1,
+    "draws": 1200000,
+    "eligible": true,
+    "original_draws": 1050000,
+    "original_unique": 1000000,
+    "target_draws": 150000,
+    "target_unique": 100000
+  },
+  "final_step": 37500,
+  "implementation_commit": "069792b52f05f38368a4b84a37f178fb8dd61512",
+  "producer_sha256": "a660f6de068daf0966019ff77a995355c7c360adde5afb9d0aec83484c3f0296",
+  "replay_archive": {
+    "bytes": 11271485,
+    "sha256": "eed3079935f73476b84b02e536579bd65c751899e59edd7b6908fa2990605bb9"
+  },
+  "selected_exposure": {
+    "complete_original_passes": 1,
+    "complete_target_passes": 1,
+    "draws": 1100000,
+    "eligible": true,
+    "original_draws": 1000000,
+    "original_unique": 1000000,
+    "target_draws": 100000,
+    "target_unique": 100000
+  },
+  "selected_reader": {
+    "manifest_sha256": "c223e21983f67303025235fa15f3c3f3d47751769a6f2c2bb8fc7284a022491d",
+    "path": "selected-reader",
+    "weights_sha256": "41519f002c26c7878f4944d4090d7d753b6da8a01d2e1e9b0aa59b16a1601908"
+  },
+  "selected_step": 34375,
+  "stage": "complete",
+  "training_kit": {
+    "bytes": 159507939,
+    "clinical_validation": false,
+    "members": 1580,
+    "path": "/workspace/medical-extractor-design/full-million-cpu-training-kit-v1.zip",
+    "producer_sha256": "3f5f2807e6e8a8df49f383bcd5b77b96637bc73e39f4ddf3107f2ccd6f787cd4",
+    "sha256": "c7f325d5b8dc233d20fd7585ca691bb10b27a5b523cf54c193a32384a184d36a"
+  },
+  "training_report_sha256": "acf74502b9a6b939157316e9803336a88c7006de5de86cff67b6710d138c9f85"
+}
