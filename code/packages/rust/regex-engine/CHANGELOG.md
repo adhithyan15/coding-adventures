@@ -10,6 +10,8 @@
   does not classify the full SAFEX10 source domain or close issue #21175.
 - Named-backreference diagnostics now stop at the public `\k<` discriminator,
   without scanning the optional name or closing `>` in checked compilation.
+- Updated the existing checked diagnostic regression assertion to pin that
+  three-byte discriminator span directly.
 
 ### Bounded SafeX run receipts
 

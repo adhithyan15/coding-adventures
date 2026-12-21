@@ -169,7 +169,8 @@ EXPECTED_INPUT_IDENTITIES = {
         "git_blob": "c4e34c7977a53011dd6952a88c116988e45a5a31",
     },
     "code/packages/rust/regex-engine/src/checked.rs": {
-        "git_blob": "6b53cd6d9ef3528fd84858546ad4a6effdb797b3",
+        "git_blob": "0cdcccd6c11975aa5744250516a6b2217e5f54a6",
+        "sha256": "d98131e1d1eea70cf8570c71c161413cf845171cca5ba7c90b411201ac693a67",
     },
     "code/packages/rust/regex-engine/src/checked/runtime.rs": {
         "git_blob": "b37f8d4ed592248f7c9cae8d577d7f40134b0d97",
