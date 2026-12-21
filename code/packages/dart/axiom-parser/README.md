@@ -42,4 +42,6 @@ expression is a syntax error, not a second statement.
   one level below the reference's (13/14, 13/14, 130/131, 65/66), or
   two for the unary chain. The Dart engine's depth refusal is fatal
   (#22210), and it refuses a probe at the cap that the Rust engine
-  proves would fail and answers exactly. See `maxRuleDepth`.
+  proves would fail and answers exactly. See `maxRuleDepth`. The follow-up to #22210
+  that ports Rust's `provable_answer_at_cap` to the Dart engine is
+  expected to restore the reference's numbers.
