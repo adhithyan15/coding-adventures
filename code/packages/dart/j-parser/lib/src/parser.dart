@@ -10,14 +10,26 @@ import '_grammar.dart';
 
 /// Recursion-depth cap for the J [GrammarParser], mirroring the
 /// reference's measured `MAX_RULE_DEPTH` of 70: parenthesised nesting
-/// parses cleanly up to 32 levels (33 trips the cap), flat dyadic
-/// chains up to 63 terms (64 trips it), and trains up to 61 teeth (62
+/// parses cleanly up to 31 levels (32 trips the cap), flat dyadic
+/// chains up to 62 terms (63 trips it), and trains up to 60 teeth (61
 /// trips it) — the paren shape binding at ~30% below its measured
 /// native-stack floor.
 ///
-/// The cap counts rule frames identically in both engines (same
-/// grammar cascade, same counting), so all three measured boundaries
-/// hold here too.
+/// All three boundaries are one less than the reference's 32, 63 and
+/// 61 (#22210). The cap counts rule frames the same way in both
+/// engines, but they answer differently at the cap itself. At the
+/// boundary the parser makes a speculative probe one rule deeper than
+/// the reading that wins: it tries a verb rule (`simple_verb` at the
+/// closing `)`, `verb_primitive` at the final newline) where it can
+/// never start.
+///
+/// - The Rust engine proves that such a probe fails (its FIRST set
+///   excludes the current token) and answers "no match" without
+///   refusing, so the reference keeps its boundaries.
+/// - The Dart engine refuses the probe. Its refusal used to fail open
+///   (an enclosing rule backtracked past it), which is why the old
+///   measurement agreed with the reference. A refusal is now fatal,
+///   so the probe fails the whole parse one level earlier.
 const int maxRuleDepth = 70;
 
 /// Creates a [GrammarParser] wired to the J grammar and the tokens of

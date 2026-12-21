@@ -13,8 +13,24 @@ import '_grammar.dart';
 /// binding floor across the five measured nesting shapes).
 ///
 /// The cap counts rule frames identically in both engines (same
-/// grammar cascade, same counting), so every measured boundary holds
-/// here too.
+/// grammar cascade, same counting). Three of the five measured
+/// boundaries hold here: at-rule 39/40, `calc()` 79/80 and `:not()`
+/// 81/82. The other two trip one level earlier than the reference's
+/// numbers (#22210): qualified rules at 33 (32/33, reference 33/34)
+/// and `@supports` parens at 55 (54/55, reference 55/56).
+///
+/// The engines answer differently at the cap itself. At those two
+/// boundaries the parser makes a speculative probe one rule deeper
+/// than the reading that wins: `function_call` at a `;`, and
+/// `function_in_prelude` at a `:`, where neither can start.
+///
+/// - The Rust engine proves that such a probe fails (its FIRST set
+///   excludes the current token) and answers "no match" without
+///   refusing.
+/// - The Dart engine refuses the probe. Its refusal used to fail open
+///   (an enclosing rule backtracked past it), which is why the old
+///   measurement agreed with the reference. A refusal is now fatal,
+///   so the probe fails the whole parse one level earlier.
 const int maxRuleDepth = 170;
 
 /// Creates a [GrammarParser] wired to the CSS grammar and the tokens
