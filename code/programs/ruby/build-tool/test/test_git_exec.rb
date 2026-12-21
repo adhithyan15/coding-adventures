@@ -65,28 +65,66 @@ class TestGitExec < Minitest::Test
     assert_equal GLOBAL + %w[rev-parse HEAD], GitExec.git_args("rev-parse", "HEAD")
   end
 
-  def test_git_env_overrides
-    assert_equal(
-      {"GIT_NO_LAZY_FETCH" => "1", "GIT_ALLOW_PROTOCOL" => "", "GIT_TERMINAL_PROMPT" => "0",
-       "GIT_OPTIONAL_LOCKS" => "0", "GIT_NO_REPLACE_OBJECTS" => "1",
-       "GIT_GRAFT_FILE" => "/dev/null", "GIT_TEST_COMMIT_GRAPH" => "0"},
-      GitExec.git_env
-    )
+  def test_git_env_is_built_from_nothing
+    # Issue #22382: the whole environment, nothing inherited.
+    with_env("GIT_ALLOW_PROTOCOL" => "file:https:ext", "GIT_NO_LAZY_FETCH" => "0",
+      "GIT_DIR" => "/elsewhere", "GIT_INDEX_FILE" => "/elsewhere/index") do
+      Dir.mktmpdir do |dir|
+        repo = File.join(dir, "repo")
+        Dir.mkdir(repo)
+        expected = {
+          "GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_PAGER" => "cat",
+          "GIT_NO_LAZY_FETCH" => "1", "GIT_ALLOW_PROTOCOL" => "", "GIT_TERMINAL_PROMPT" => "0",
+          "GIT_OPTIONAL_LOCKS" => "0", "GIT_NO_REPLACE_OBJECTS" => "1",
+          "GIT_GRAFT_FILE" => "/dev/null", "GIT_TEST_COMMIT_GRAPH" => "0",
+          "GIT_CEILING_DIRECTORIES" => File.realpath(dir)
+        }
+        expected["SYSTEMROOT"] = ENV["SYSTEMROOT"] if Gem.win_platform? && ENV["SYSTEMROOT"]
+        assert_equal expected, GitExec.git_env(repo)
+      end
+    end
   end
 
-  def test_git_env_wins_over_inherited_values
-    saved = ENV.to_h.slice("GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH")
-    ENV["GIT_ALLOW_PROTOCOL"] = "file:https:ext"
-    ENV["GIT_NO_LAZY_FETCH"] = "0"
-    # Open3 merges the hash over the inherited environment: read it back
-    # through a child that prints its own environment.
-    out, status = Open3.capture2(GitExec.git_env, RbConfig.ruby, "-e",
-      'print ENV["GIT_ALLOW_PROTOCOL"].inspect, ENV["GIT_NO_LAZY_FETCH"]')
-    assert status.success?
-    assert_equal '""1', out
+  def test_git_env_refuses_what_has_no_ceiling
+    Dir.mktmpdir do |dir|
+      assert_nil GitExec.git_env(File.join(dir, "missing"))
+      assert_nil GitExec.git_env(File.expand_path("/"))
+      # Git splits GIT_CEILING_DIRECTORIES at ":" and ";", so such a parent
+      # would stop being a ceiling.
+      %w[a:b a;b].each do |name|
+        root = File.join(dir, name, "repo")
+        begin
+          FileUtils.mkdir_p(root)
+        rescue SystemCallError
+          next # not a legal file name here (Windows ":")
+        end
+        assert_nil GitExec.git_env(root), name
+      end
+      plain = File.join(dir, "plain", "repo")
+      FileUtils.mkdir_p(plain)
+      refute_nil GitExec.git_env(plain)
+    end
+  end
+
+  # stub_singleton -- replace obj.name for the block with a value, or with
+  # a callable's answer, then restore the original. (Minitest 6 dropped
+  # minitest/mock; this is the one piece of it these tests need.)
+  def stub_singleton(obj, name, value)
+    original = obj.method(name)
+    replacement = value.respond_to?(:call) ? value : ->(*_args, **_opts) { value }
+    obj.define_singleton_method(name) { |*args, **opts, &block| replacement.call(*args, **opts, &block) }
+    yield
   ensure
-    %w[GIT_ALLOW_PROTOCOL GIT_NO_LAZY_FETCH].each { |k| ENV.delete(k) }
-    saved&.each { |k, v| ENV[k] = v }
+    obj.define_singleton_method(name, original)
+  end
+
+  # with_env -- set variables for the block, then restore every one.
+  def with_env(vars)
+    saved = vars.keys.to_h { |k| [k, ENV[k]] }
+    vars.each { |k, v| ENV[k] = v }
+    yield
+  ensure
+    saved.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
   end
 
   def test_git_closes_standard_input
@@ -337,8 +375,9 @@ class TestGitExec < Minitest::Test
       assert h.tripped?, "negative control: core.fsmonitor did not fire"
       # run_git refuses a working-tree diff outright, so check the -c layer
       # by itself with the same arguments and environment.
-      _out, _err, status = Open3.capture3(GitExec.git_env, "git",
-        *GitExec.git_args("diff", "--name-only"), chdir: h.dir.to_s, stdin_data: "")
+      _out, _err, status = Open3.capture3(GitExec.git_env(h.dir), GitExec.resolve_git(h.dir),
+        *GitExec.git_args("diff", "--name-only"), chdir: h.dir.to_s, stdin_data: "",
+        unsetenv_others: true)
       assert status.success?
       refute h.tripped?, "the hardened arguments ran core.fsmonitor"
       assert_equal %w[code/packages/ruby/demo/BUILD code/packages/ruby/demo/ci.txt],
@@ -421,8 +460,9 @@ class TestGitExec < Minitest::Test
     hostile do |h|
       tree = partial_clone_with_trapped_upload_pack(h)
       diff = lambda do |overrides|
-        _out, err, status = Open3.capture3(GitExec.git_env.merge(overrides), "git",
-          *GitExec.git_args("diff", "--name-only", "base", "HEAD", "--"), chdir: h.dir.to_s)
+        _out, err, status = Open3.capture3(GitExec.git_env(h.dir).merge(overrides),
+          GitExec.resolve_git(h.dir), *GitExec.git_args("diff", "--name-only", "base", "HEAD", "--"),
+          chdir: h.dir.to_s, unsetenv_others: true)
         [err, status, h.tripped?]
       end
       # Control: with both layers off, the rest of the hardening does not stop
@@ -613,8 +653,8 @@ class TestGitExec < Minitest::Test
 
   # One hardening layer by itself: the hardened environment plus extra_env.
   def layer_output(h, args, extra_env = {})
-    out, err, status = Open3.capture3(GitExec.git_env.merge(extra_env), "git", *args,
-      chdir: h.dir.to_s, stdin_data: "")
+    out, err, status = Open3.capture3(GitExec.git_env(h.dir).merge(extra_env),
+      GitExec.resolve_git(h.dir), *args, chdir: h.dir.to_s, stdin_data: "", unsetenv_others: true)
     assert status.success?, err
     out
   end
@@ -678,8 +718,8 @@ class TestGitExec < Minitest::Test
       # Each of the two layers keeps the answer whole by itself.
       ["--work-tree=.", "--no-relative"].each do |dropped|
         args = GitExec.git_args("diff", "--name-only", "base", "HEAD", "--") - [dropped]
-        out, _err, status = Open3.capture3(GitExec.git_env, "git", *args,
-          chdir: h.dir.to_s, stdin_data: "")
+        out, _err, status = Open3.capture3(GitExec.git_env(h.dir), GitExec.resolve_git(h.dir),
+          *args, chdir: h.dir.to_s, stdin_data: "", unsetenv_others: true)
         assert status.success?, "without #{dropped}"
         assert_equal "#{CI}\n", out, "without #{dropped}"
       end
@@ -793,6 +833,291 @@ class TestGitExec < Minitest::Test
         "--emit-plan", plan.to_s, chdir: TOOL_DIR.to_s)
       assert status.success?, err
       assert_nil JSON.parse(plan.read)["affected_packages"]
+    end
+  end
+
+  # -- 7. Which git, and with what environment (issue #22382) -------------
+
+  def fake_git(dir)
+    FileUtils.mkdir_p(dir)
+    path = File.join(dir, Gem.win_platform? ? "git.exe" : "git")
+    File.write(path, "#!/bin/sh\nexit 0\n")
+    File.chmod(0o755, path)
+    path
+  end
+
+  # A repository root and a directory outside it, under a fresh temp dir.
+  def layout
+    Dir.mktmpdir do |dir|
+      repo = File.join(dir, "work", "repo")
+      outside = File.join(dir, "opt", "bin")
+      FileUtils.mkdir_p([repo, outside])
+      yield dir, repo, outside
+    end
+  end
+
+  def symlink_or_skip(target, link)
+    File.symlink(target, link)
+  rescue NotImplementedError, SystemCallError
+    skip "symlinks are not available here"
+  end
+
+  def test_resolve_git_finds_a_git_outside_the_repository
+    layout do |_dir, repo, outside|
+      program = fake_git(outside)
+      assert_equal File.realpath(program), GitExec.resolve_git(repo, outside)
+    end
+  end
+
+  def test_resolve_git_refuses_a_git_inside_the_repository
+    layout do |_dir, repo, outside|
+      fake_git(File.join(repo, "tools"))
+      fake_git(outside)
+      # Found first on PATH, inside the repository: refused, not skipped.
+      path = [File.join(repo, "tools"), outside].join(File::PATH_SEPARATOR)
+      assert_nil GitExec.resolve_git(repo, path)
+      fake_git(repo)
+      assert_nil GitExec.resolve_git(repo, repo)
+    end
+  end
+
+  def test_resolve_git_compares_whole_components
+    layout do |_dir, repo, _outside|
+      sibling = "#{repo}2"
+      program = fake_git(sibling)
+      assert_equal File.realpath(program), GitExec.resolve_git(repo, sibling)
+    end
+  end
+
+  def test_resolve_git_skips_relative_path_entries
+    layout do |_dir, repo, outside|
+      fake_git(repo)
+      program = fake_git(outside)
+      Dir.chdir(repo) do
+        path = ["", ".", "tools", outside].join(File::PATH_SEPARATOR)
+        assert_equal File.realpath(program), GitExec.resolve_git(repo, path)
+        assert_nil GitExec.resolve_git(repo, ["", "."].join(File::PATH_SEPARATOR))
+      end
+    end
+  end
+
+  def test_resolve_git_refuses_when_nothing_resolves
+    layout do |dir, repo, outside|
+      assert_nil GitExec.resolve_git(repo, outside)
+      fake_git(outside)
+      assert_nil GitExec.resolve_git(File.join(dir, "missing"), outside)
+    end
+  end
+
+  def test_resolve_git_refuses_a_symlink_into_the_repository
+    layout do |_dir, repo, outside|
+      planted = fake_git(File.join(repo, "tools"))
+      symlink_or_skip(planted, File.join(outside, File.basename(planted)))
+      assert_nil GitExec.resolve_git(repo, outside)
+    end
+  end
+
+  def test_resolve_git_refuses_through_a_symlinked_root
+    layout do |dir, repo, _outside|
+      alias_root = File.join(dir, "alias")
+      symlink_or_skip(repo, alias_root)
+      fake_git(File.join(repo, "tools"))
+      assert_nil GitExec.resolve_git(alias_root, File.join(repo, "tools"))
+    end
+  end
+
+  def test_resolve_git_runs_the_resolved_file
+    layout do |dir, repo, outside|
+      real = fake_git(File.join(dir, "real", "bin"))
+      symlink_or_skip(real, File.join(outside, File.basename(real)))
+      assert_equal File.realpath(real), GitExec.resolve_git(repo, outside)
+    end
+  end
+
+  def test_identity_layer_refuses_on_its_own
+    # With the spelling check switched off, the identity walk alone still
+    # sees the git inside the root; with both off, the git is accepted.
+    layout do |_dir, repo, _outside|
+      tools = File.join(repo, "tools")
+      fake_git(tools)
+      stub_singleton(GitExec, :inside?, false) do
+        assert_nil GitExec.resolve_git(repo, tools)
+        stub_singleton(GitExec, :shares_dir_with?, false) do
+          refute_nil GitExec.resolve_git(repo, tools)
+        end
+      end
+    end
+  end
+
+  def test_spelling_layer_ignores_case
+    assert GitExec.inside?("/work/Repo/git", "/work/repo")
+    assert GitExec.inside?("/work/repo", "/work/repo/")
+    assert GitExec.inside?("C:\\Work\\Repo\\git.exe", "c:/work/repo")
+    refute GitExec.inside?("/work/repo2/git", "/work/repo")
+  end
+
+  def test_identity_stat_error_refuses
+    layout do |_dir, repo, outside|
+      fake_git(outside)
+      stub_singleton(GitExec, :shares_dir_with?, ->(*) { raise Errno::EACCES, "stat refused" }) do
+        assert_nil GitExec.resolve_git(repo, outside)
+      end
+    end
+  end
+
+  def test_identity_walk_raises_rather_than_answering_false
+    # File.identical? answers false when it cannot stat, which would read as
+    # "not inside". The walk must stat first, so an unreadable step raises
+    # and resolve_git refuses.
+    layout do |dir, repo, _outside|
+      assert_raises(SystemCallError) do
+        GitExec.shares_dir_with?(File.join(dir, "gone", "bin", "git"), repo)
+      end
+      assert_raises(SystemCallError) do
+        GitExec.shares_dir_with?(File.join(dir, "opt"), File.join(dir, "missing-root"))
+      end
+    end
+  end
+
+  def test_windows_resolved_program_must_be_an_exe
+    layout do |dir, repo, outside|
+      target = File.join(dir, "real", "git.cmd")
+      FileUtils.mkdir_p(File.dirname(target))
+      File.write(target, "@echo off\n")
+      File.chmod(0o755, target)
+      link = File.join(outside, "git.exe")
+      symlink_or_skip(target, link)
+      stub_singleton(GitExec, :windows?, true) do
+        assert_nil GitExec.resolve_git(repo, outside)
+        exe = File.join(dir, "real", "git.exe")
+        File.write(exe, "")
+        File.chmod(0o755, exe)
+        File.delete(link)
+        File.symlink(exe, link)
+        assert_equal File.realpath(exe), GitExec.resolve_git(repo, outside)
+      end
+    end
+  end
+
+  def test_no_trustworthy_git_is_a_failed_result
+    layout do |_dir, repo, _outside|
+      stub_singleton(GitExec, :resolve_git, nil) do
+        [GitExec.run_git(repo, "rev-parse", "HEAD"),
+          GitExec.diff_commits(repo, "base", "HEAD", "--name-only")].each do |result|
+          refute result.ok
+          refute result.timed_out
+          assert_equal GitExec::NO_GIT, result.stderr
+        end
+      end
+    end
+  end
+
+  def test_runs_the_resolved_program_with_exactly_the_built_environment
+    # The checked file is the file that runs, through the [program, argv0]
+    # form (no shell, no PATH search), with unsetenv_others.
+    layout do |_dir, repo, outside|
+      program = fake_git(outside)
+      seen = []
+      fake = lambda do |*args, **opts, &_block|
+        seen << [args, opts]
+        GitExec::Result.new(stdout: "".b, stderr: "", ok: false, timed_out: false)
+      end
+      with_env("PATH" => outside) do
+        stub_singleton(Open3, :popen3, fake) do
+          GitExec.run_git(repo, "rev-parse", "HEAD")
+        end
+      end
+      refute_empty seen
+      args, opts = seen.first
+      assert_equal GitExec.git_env(repo), args[0]
+      assert_equal [File.realpath(program), File.realpath(program)], args[1]
+      assert_equal true, opts[:unsetenv_others]
+    end
+  end
+
+  def test_planted_git_in_the_repository_falls_back
+    hostile do |h|
+      planted_dir = h.dir / "tools"
+      planted_dir.mkpath
+      planted = planted_dir / "git"
+      planted.write("#!/bin/sh\ntouch '#{h.marker}'\nexit 0\n")
+      planted.chmod(0o755)
+      with_env("PATH" => [planted_dir.to_s, ENV.fetch("PATH")].join(File::PATH_SEPARATOR)) do
+        # Negative control: a plain lookup runs the planted git.
+        system("git", "status", chdir: h.dir.to_s, out: File::NULL, err: File::NULL)
+        assert h.tripped?, "negative control: PATH did not reach the planted git"
+        assert_nil BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+        refute h.tripped?, "the build tool ran a git from inside the repository"
+      end
+    end
+  end
+
+  # Two unrelated repositories; the block gets both Hostile values.
+  def two_repositories
+    hostile do |a|
+      Dir.mktmpdir do |other|
+        yield a, Hostile.new(other)
+      end
+    end
+  end
+
+  def plain_git(dir, *args)
+    out, _err, _status = Open3.capture3("git", *args, chdir: dir.to_s)
+    out.strip
+  end
+
+  def test_caller_git_dir_cannot_redirect_a_pass
+    two_repositories do |a, b|
+      b.write("code/packages/ruby/demo/ci.txt", "three\n")
+      b.git("commit", "-qam", "b only")
+      head_a = a.git("rev-parse", "HEAD")
+      head_b = b.git("rev-parse", "HEAD")
+      refute_equal head_a, head_b
+      with_env("GIT_DIR" => (b.dir / ".git").to_s) do
+        assert_equal head_b, plain_git(a.dir, "rev-parse", "HEAD"), "negative control"
+        assert_equal head_a, GitExec.run_git(a.dir, "rev-parse", "HEAD").stdout.strip
+      end
+    end
+  end
+
+  def test_caller_index_file_cannot_redirect_a_pass
+    two_repositories do |a, _b|
+      elsewhere = File.join(File.dirname(a.dir.to_s), "elsewhere-index")
+      with_env("GIT_INDEX_FILE" => elsewhere) do
+        assert_equal elsewhere, plain_git(a.dir, "rev-parse", "--git-path", "index"), "negative control"
+        assert_equal ".git/index",
+          GitExec.run_git(a.dir, "rev-parse", "--git-path", "index").stdout.strip
+      end
+    end
+  end
+
+  def test_caller_work_tree_cannot_redirect_a_pass
+    two_repositories do |a, b|
+      with_env("GIT_WORK_TREE" => b.dir.to_s) do
+        assert_equal File.realpath(b.dir), File.realpath(plain_git(a.dir, "rev-parse", "--show-toplevel")),
+          "negative control"
+        top = GitExec.run_git(a.dir, "rev-parse", "--show-toplevel").stdout.strip
+        assert_equal File.realpath(a.dir), File.realpath(top)
+      end
+    end
+  end
+
+  def test_ceiling_stops_at_the_repository_root
+    hostile do |h|
+      inner = h.dir / "code"
+      refute_empty plain_git(inner, "rev-parse", "--git-dir"), "negative control"
+      refute GitExec.run_git(inner, "rev-parse", "--git-dir").ok
+    end
+  end
+
+  def test_ceiling_holds_under_a_split_parent
+    hostile do |h|
+      inner = h.dir / "a:b" / "repo"
+      inner.mkpath
+      refute_empty plain_git(inner, "rev-parse", "--show-toplevel"), "negative control"
+      result = GitExec.run_git(inner, "rev-parse", "--show-toplevel")
+      refute result.ok
+      assert_equal GitExec::NO_GIT, result.stderr
     end
   end
 end

@@ -2,6 +2,63 @@
 
 All notable changes to the Ruby build tool are documented in this file.
 
+## Unreleased - which git, and with what environment (#22382)
+
+- `GitExec` now finds git itself, and only in absolute `PATH` entries. Before,
+  it started a bare `"git"`. A relative `PATH` entry, or Windows' implicit
+  current directory, would find a git checked into the repository. On
+  Windows only `git.exe` is accepted.
+- The git that runs is the resolved file (`File.realpath`). It runs through
+  the `[program, argv0]` form, so there is no shell and no second `PATH`
+  search. On Windows the resolved file must also be an `.exe`.
+- A git that is, or lies under, the repository root is refused. Any one of
+  three checks refuses:
+  - the spelling, case ignored, on whole path components;
+  - the resolved path;
+  - file identity, by `File.identical?` after a `File.stat` that must
+    succeed, because `File.identical?` answers false on an error.
+
+  A step that cannot answer also refuses. With no trustworthy git, every
+  command returns a failed `Result`, as if git were not installed, and
+  every caller already builds more.
+- The environment is built from nothing and passed with `unsetenv_others`.
+  Before, it was merged over the inherited one. It holds:
+  - the old hardening;
+  - `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and
+    `GIT_PAGER=cat`;
+  - `GIT_CEILING_DIRECTORIES` set to the resolved root's parent. A parent
+    holding `:` or `;` is refused, because git splits the list there.
+  - `SYSTEMROOT`, on Windows only.
+
+  A caller's `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+  `GIT_CONFIG_PARAMETERS` or `GIT_EXEC_PATH` no longer reaches git. The
+  operator's global `safe.directory` is not read either, as in the Go build
+  tool (#22197).
+- `git_env` now takes the repository root and returns the whole environment,
+  or `nil`.
+- New tests:
+  - each redirect variable is shown to move plain git's answer, and not
+    the build tool's;
+  - the ceiling stops at the root, also under an `a:b` parent;
+  - a planted git is refused whether reached through `PATH`, a symlink or a
+    symlinked root, and an end-to-end change list falls back without
+    running it;
+  - each inside check refuses on its own;
+  - the identity walk raises rather than answering false;
+  - the program, argv0, environment and `unsetenv_others` are exactly as
+    built.
+- Negative controls, each caught by at least one test:
+  - inheriting the environment;
+  - dropping the ceiling;
+  - running a bare `git`;
+  - disabling the inside checks;
+  - accepting relative entries;
+  - dropping the separator check;
+  - dropping the `.exe` check;
+  - skipping either `File.stat`.
+- Tests stub with a small local helper, because Minitest 6 dropped
+  `minitest/mock`.
+
 ## Unreleased - hardened git invocations (#21847)
 
 Ports the reviewed Go and Python design. Every git command the build tool

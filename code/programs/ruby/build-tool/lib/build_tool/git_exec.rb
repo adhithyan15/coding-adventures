@@ -67,8 +67,18 @@
 #                                   lines between them into context a hunk
 #                                   classifier reads as the hunk's toolchain
 #
-# The environment is the inherited one, overridden by:
+# The environment is built from nothing (issue #22382), not inherited: a
+# caller's GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CONFIG_PARAMETERS or
+# GIT_EXEC_PATH cannot redirect a pass or start a program. It holds exactly:
 #
+#   GIT_CONFIG_NOSYSTEM=1      skip /etc/gitconfig
+#   GIT_CONFIG_GLOBAL=/dev/null
+#                              skip ~/.gitconfig
+#   GIT_PAGER=cat              never start a pager
+#   GIT_CEILING_DIRECTORIES=<parent of the resolved repository root>
+#                              git never walks above the root looking for a
+#                              repository; a parent holding ":" or ";" is
+#                              refused, because git splits the list there
 #   GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
 #   GIT_ALLOW_PROTOCOL=        (empty) no transport at all, on every git
 #   GIT_TERMINAL_PROMPT=0      never wait for a password
@@ -77,8 +87,11 @@
 #   GIT_GRAFT_FILE=/dev/null   .git/info/grafts cannot rewrite ancestry,
 #                              which would move the merge base forward and
 #                              hide committed changes from the change list
-#   GIT_TEST_COMMIT_GRAPH=0    an inherited truthy value would turn the
-#                              commit-graph back on over core.commitGraph
+#   GIT_TEST_COMMIT_GRAPH=0    the commit-graph stays off over
+#                              core.commitGraph
+#   SYSTEMROOT                 on Windows only, copied from the build tool's
+#                              own environment (Windows sockets need it; Go's
+#                              os/exec adds it the same way)
 #
 # These cover what repository configuration and info files can do. They are
 # not a defence against someone who can rewrite .git outright: refs,
@@ -107,9 +120,37 @@
 #       the working tree or the index.
 #
 # Standard input is closed, so a configuration include of /dev/stdin cannot
-# read the build tool's input. The user's own system and global
-# configuration are still read: they belong to whoever runs the build tool
-# (for example safe.directory), not to the repository being built.
+# read the build tool's input. Neither the system nor the user's global
+# configuration is read, so the operator's safe.directory is not either: a
+# checkout owned by another user makes git refuse, and the caller builds
+# more. This matches the Go build tool (#22197).
+#
+# Which git
+# ---------
+#
+# resolve_git finds git on PATH itself, only in absolute PATH entries (a
+# relative entry, or Windows' implicit current directory, would find a git
+# in the directory the build tool runs in, usually the repository root), and
+# only as git.exe on Windows (a .bat or .cmd would run through cmd.exe). It
+# runs the file with every symlink resolved, and refuses a git inside the
+# repository being built: a checked-in or planted "git" would otherwise
+# answer questions about its own repository. Three checks, any one refuses:
+#
+#   1. spellings, case ignored, on whole path components: the program as
+#      found and as resolved, against the root as given and as resolved;
+#   2. resolved paths: File.realpath follows every symlink;
+#   3. identity: the resolved program and each directory above it are
+#      compared with the root by File.identical? (device and inode; volume
+#      serial and file index on Windows), after a File.stat that must
+#      succeed, which sees through case-insensitive file systems, Unicode
+#      normalisation and bind mounts.
+#
+# Every step that cannot answer refuses. With no trustworthy git, every
+# command returns a failed Result, exactly as when git is not installed, and
+# every caller already builds more. Out of scope, as for Go: a hard link to
+# a repository file placed outside it, and a directory on the resolved path
+# swapped for a symlink between the check and the start; both need write
+# access outside the checkout.
 
 require "open3"
 
@@ -142,6 +183,9 @@ module BuildTool
     ].freeze
 
     HARDENED_ENV = {
+      "GIT_CONFIG_NOSYSTEM" => "1",
+      "GIT_CONFIG_GLOBAL" => NULL_DEVICE,
+      "GIT_PAGER" => "cat",
       "GIT_NO_LAZY_FETCH" => "1",
       "GIT_ALLOW_PROTOCOL" => "",
       "GIT_TERMINAL_PROMPT" => "0",
@@ -178,12 +222,116 @@ module BuildTool
       out.concat(args)
     end
 
-    # git_env -- the environment overrides Open3 merges over the inherited
-    # environment. Open3 applies these after the parent's variables, so they
-    # win over anything inherited.
-    def git_env
-      HARDENED_ENV.dup
+    CEILING = "GIT_CEILING_DIRECTORIES"
+    CEILING_SEPARATORS = [":", ";"].freeze
+    WINDOWS_KEPT = "SYSTEMROOT"
+
+    # The git to run for one repository: its resolved path and environment.
+    HostGit = Data.define(:program, :env)
+
+    def windows?
+      Gem.win_platform?
     end
+
+    # git_env -- the whole environment git runs with in repo_root, or nil.
+    # Built from nothing: HARDENED_ENV, the ceiling above the resolved root,
+    # and on Windows SYSTEMROOT. capture starts git with unsetenv_others, so
+    # nothing else is inherited. nil when the root cannot be resolved, is a
+    # file-system root, or has a parent holding ":" or ";".
+    #
+    #   git_env("/work/repo")
+    #   # => {"GIT_CONFIG_NOSYSTEM" => "1", ..., "GIT_CEILING_DIRECTORIES" => "/work"}
+    def git_env(repo_root)
+      root = File.realpath(File.expand_path(repo_root.to_s))
+      parent = File.dirname(root)
+      return nil if parent == root
+      # Git splits GIT_CEILING_DIRECTORIES at ":" (";" on Windows) and drops
+      # relative pieces: /work/a:b would read as "/work/a" and "b", no
+      # ceiling at all. Refuse both everywhere, after a drive ("C:").
+      tail = windows? ? parent.sub(/\A[A-Za-z]:/, "") : parent
+      return nil if CEILING_SEPARATORS.any? { |c| tail.include?(c) }
+      env = HARDENED_ENV.merge(CEILING => parent)
+      kept = ENV[WINDOWS_KEPT]
+      env[WINDOWS_KEPT] = kept if windows? && kept && !kept.empty?
+      env
+    rescue SystemCallError, ArgumentError, IOError
+      nil
+    end
+
+    # look_path -- git in the absolute entries of path_value (default PATH),
+    # or nil. Never the current directory, never a relative entry.
+    def look_path(path_value = nil)
+      path_value = ENV.fetch("PATH", "") if path_value.nil?
+      name = windows? ? "git.exe" : "git"
+      path_value.split(File::PATH_SEPARATOR).each do |entry|
+        next if entry.empty? || !File.absolute_path?(entry)
+        candidate = File.join(entry, name)
+        return candidate if File.file?(candidate) && File.executable?(candidate)
+      end
+      nil
+    end
+
+    # inside? -- whether path is directory or under it, by spelling: whole
+    # components, case ignored everywhere (refusing a git that only looks
+    # inside is the safe mistake).
+    #
+    #   /work/repo/tools/git   /work/repo   true
+    #   /work/Repo/git         /work/repo   true   (case ignored)
+    #   /work/repo2/git        /work/repo   false  (a sibling)
+    def inside?(path, directory)
+      p = path.tr("\\", "/").downcase
+      d = directory.tr("\\", "/").downcase.chomp("/")
+      p == d || p.start_with?("#{d}/")
+    end
+
+    # shares_dir_with? -- whether program, or a directory above it, IS root.
+    # File.identical? answers false on an error, so each path is stat'ed
+    # first: a failed stat raises, and the caller refuses.
+    def shares_dir_with?(program, root)
+      File.stat(root)
+      current = program
+      loop do
+        File.stat(current)
+        return true if File.identical?(current, root)
+        parent = File.dirname(current)
+        return false if parent == current
+        current = parent
+      end
+    end
+
+    # resolve_git -- the git to run for repo_root, symlinks resolved, or nil.
+    #
+    #   PATH has /usr/bin/git, repo is /work/repo        => "/usr/bin/git"
+    #   PATH has /work/repo/tools (holds git)            => nil
+    #   /opt/bin/git is a symlink to /work/repo/git      => nil
+    def resolve_git(repo_root, path_value = nil)
+      found = look_path(path_value)
+      return nil if found.nil?
+      spelled = File.expand_path(found)
+      program = File.realpath(spelled)
+      given_root = File.expand_path(repo_root.to_s)
+      root = File.realpath(given_root)
+      [spelled, program].each do |p|
+        [given_root, root].each { |d| return nil if inside?(p, d) }
+      end
+      return nil if shares_dir_with?(program, root)
+      # A git.exe symlink can resolve to a file of another name; Windows
+      # would run a .cmd through cmd.exe.
+      return nil if windows? && !program.downcase.end_with?(".exe")
+      program
+    rescue SystemCallError, ArgumentError, IOError
+      nil
+    end
+
+    # host_git -- the resolved git and its environment, or nil when there is
+    # no trustworthy git for repo_root.
+    def host_git(repo_root)
+      program = resolve_git(repo_root)
+      env = git_env(repo_root)
+      (program && env) ? HostGit.new(program: program, env: env) : nil
+    end
+
+    NO_GIT = "no trustworthy git for this repository"
 
     # run_git -- run rev-parse or merge-base, hardened. Any other subcommand
     # raises ArgumentError (diffs use diff_commits).
@@ -191,7 +339,9 @@ module BuildTool
       unless OBJECT_ONLY_SUBCOMMANDS.include?(subcommand)
         raise ArgumentError, "run_git: #{subcommand.inspect} is not allowed; diffs use diff_commits"
       end
-      capture(cwd, subcommand, *args, timeout: timeout)
+      git = host_git(cwd)
+      return failure(NO_GIT) if git.nil?
+      capture(git, cwd, subcommand, *args, timeout: timeout)
     end
 
     # diff_commits -- diff two commits, from base (or its merge base with
@@ -211,17 +361,19 @@ module BuildTool
         next if DIFF_OPTIONS.include?(option) || UNIFIED.match?(option)
         raise ArgumentError, "diff_commits: option #{option.inspect} is not allowed"
       end
-      base_id = resolve_commit(cwd, base, timeout)
+      git = host_git(cwd)
+      return failure(NO_GIT) if git.nil?
+      base_id = resolve_commit(git, cwd, base, timeout)
       return base_id if base_id.is_a?(Result)
-      head_id = resolve_commit(cwd, head, timeout)
+      head_id = resolve_commit(git, cwd, head, timeout)
       return head_id if head_id.is_a?(Result)
       if merge_base
-        found = run_git(cwd, "merge-base", base_id, head_id, timeout: timeout)
+        found = capture(git, cwd, "merge-base", base_id, head_id, timeout: timeout)
         return found if found.timed_out
         base_id = found.stdout.strip
         return failure("no merge base") unless found.ok && OBJECT_ID.match?(base_id)
       end
-      capture(cwd, "diff", *options, base_id, head_id, "--", *paths, timeout: timeout)
+      capture(git, cwd, "diff", *options, base_id, head_id, "--", *paths, timeout: timeout)
     end
 
     # resolve_commit -- the commit id a revision names, or a failed Result
@@ -231,8 +383,8 @@ module BuildTool
     # every revision, already keeps one spelled like an option ("-G",
     # "--default=HEAD") from matching an option on git 2.43.
     # --end-of-options is a second layer for gits that parse differently.
-    def resolve_commit(cwd, revision, timeout)
-      result = run_git(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options",
+    def resolve_commit(git, cwd, revision, timeout)
+      result = capture(git, cwd, "rev-parse", "--verify", "--quiet", "--end-of-options",
         "#{revision}^{commit}", timeout: timeout)
       return result if result.timed_out
       oid = result.stdout.strip
@@ -246,8 +398,13 @@ module BuildTool
     # capture -- start git with the hardening, close its standard input,
     # read both pipes, and kill it if timeout (seconds) passes. Output is
     # raw bytes (binary encoding): no newline translation, no locale.
-    def capture(cwd, subcommand, *args, timeout:)
-      Open3.popen3(git_env, "git", *git_args(subcommand, *args), chdir: cwd.to_s) do |stdin, stdout, stderr, wait|
+    #
+    # git is a HostGit: its resolved program runs (the [program, argv0] form
+    # never goes through a shell or a PATH search) with exactly its
+    # environment (unsetenv_others drops everything inherited).
+    def capture(git, cwd, subcommand, *args, timeout:)
+      Open3.popen3(git.env, [git.program, git.program], *git_args(subcommand, *args),
+        chdir: cwd.to_s, unsetenv_others: true) do |stdin, stdout, stderr, wait|
         stdin.close
         stdout.binmode
         stderr.binmode
