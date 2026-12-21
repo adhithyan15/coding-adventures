@@ -67,11 +67,11 @@
       "bucket": "a",
       "floor": true,
       "title": "Program memory returns its byte in the same clock as the address and answers every address",
-      "statement": "Program memory returns its byte in the same clock as the address, and answers every address. Split out of `gate.memory.abstraction` for the ROM case.",
+      "statement": "Program memory returns its byte in the same clock as the address, and answers every address. Split out of `gate.memory.abstraction` for the ROM case. Documented condition for the demo board (not yet enforced by firmware, so not discharged): the board reads the address the core presents, presents ROM[address] on the data pins, and only then drives `clk`; it holds the byte stable across the rising edge and the hold time, holds `clk` low until it has done so, and answers every address the core can present (256 at the Tiny Tapeout width, 4096 at the architectural width).",
       "depends_on": [
         "gate.memory.abstraction"
       ],
-      "discharge_plan": null,
+      "discharge_plan": "Closed for the demo board by the protocol above once the board firmware enforces it and a test shows the firmware never raises `clk` before the byte for the current address is on the pins (#22228). Until then the id stays a declared floor. A chip with a real asynchronous or multi-cycle ROM needs a latency-tolerant fetch brick instead (later work).",
       "used_by": "`refine` rows (the fetch port)"
     },
     {
@@ -82,11 +82,11 @@
       "bucket": "a",
       "floor": false,
       "title": "The asynchronous controls of every flip-flop are functions of primary inputs only",
-      "statement": "The asynchronous controls of every flip-flop are functions of primary inputs only (VER18 section 3.5).",
+      "statement": "The asynchronous controls of every flip-flop are functions of primary inputs only (VER18 section 3.5). As checked per netlist (A5, #22228): every R and S pin is a combinational function of the reset input `rst` and constants only, with no flip-flop and no other input (the clock and the data inputs included) in its cone. What stays assumed: that the board holds `rst` for a whole clock and releases it synchronously (`gate.reset.single-clock`); the Tiny Tapeout wrapper's 2-flop reset synchroniser is outside this netlist and is tested only.",
       "depends_on": [
         "gate.sequential.ideal-dff"
       ],
-      "discharge_plan": "A structural check in `hnl-aig` (finding HW01 on violation), discharged per netlist.",
+      "discharge_plan": "Checked per netlist by `hw_proof::check_async_controls`; `ingot4-proofs check-boundary` runs it on every netlist the proof receipts cite and writes `receipts/boundary.txt` (rung `checked`, method `structural`). The id stays `assumed` here because this file can say nothing else.",
       "used_by": "`reset` rows and every sequential row"
     },
     {
@@ -97,11 +97,11 @@
       "bucket": "a",
       "floor": false,
       "title": "One clock, rising edge only",
-      "statement": "The netlist has one clock and uses its rising edge only.",
+      "statement": "The netlist has one clock and uses its rising edge only. As checked per netlist (A5, #22228): exactly one one-bit input port (`clk`) reaches the CLK pin of every flip-flop, and nothing else reads that net (no gated, derived, ripple or second clock). HNLF flip-flops are rising-edge only. What stays assumed: that the silicon distributes that one net as one clock tree with skew small enough for the ideal-flip-flop model, which is `gate.sequential.ideal-dff`.",
       "depends_on": [
         "gate.sequential.ideal-dff"
       ],
-      "discharge_plan": "A structural check in `hnl-aig`, discharged per netlist.",
+      "discharge_plan": "Checked per netlist by `hw_proof::check_single_clock`; `ingot4-proofs check-boundary` runs it on every netlist the proof receipts cite and writes `receipts/boundary.txt` (rung `checked`, method `structural`). The id stays `assumed` here because this file can say nothing else: the check is about the netlist value, not the silicon.",
       "used_by": "every sequential row"
     },
     {

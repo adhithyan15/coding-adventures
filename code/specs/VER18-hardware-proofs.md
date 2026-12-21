@@ -1406,8 +1406,8 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 | `tcb.warrant.lowering-agrees` | The lowering of VER04y (aggregates, wiring, `DomainBackend`) computes what the Warrant evaluator computes. Added by VER04y (#21626). | a `refine` of a Warrant machine (VER04y) | the agreement argument of VER04w 8.3 extended to aggregates by the differential of VER04y 14 |
 | `gate.isa-model.matches-oracles` | The Rust ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` on the corpus (PF46 section 10.1) | `refine` | lock-step differential, exhaustive per instruction footprint, sampled elsewhere (#20805) |
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
-| `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check in `hnl-aig` (rejection `HW01`); discharged per netlist |
-| `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check in `hnl-aig`; discharged per netlist |
+| `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check, `hw_proof::boundary::check_async_controls` (section 14.8; `hnl-aig` also rejects with `HW01`); discharged per netlist |
+| `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check, `hw_proof::boundary::check_single_clock` (section 14.8); discharged per netlist |
 | `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline (section 7.2 rule 3) | every row | a test: the control path and the claim path share the builder |
 
@@ -2305,6 +2305,39 @@ Readings taken where VER04y 7 is silent, all the conservative choice:
   receipt with an `init` row is not yet readable by them.
 * The VER04y 7.1 `iface` line and the Warrant labels of 7.5 belong to slice 6b; this slice adds only
   the labels `LABEL_REFINE_SYSTEM` and `LABEL_INIT_SYSTEM`, and `warrant:<hex64>` system ids.
+
+### 14.8 The physical boundary: structural clock and reset claims (A5, #22228)
+
+`gate.single-clock-domain` and `gate.reset.async-controls-state-independent` (section 9.2) were *declared*. They are now
+**checked per netlist**: `hw_proof::boundary` (`check_single_clock`, `check_async_controls`, `check_boundary`) decides them on
+the flat netlist, with no chip names in it (the chip supplies the port names of its clock and reset). The 9.2 plan said
+"a structural check in `hnl-aig`"; it lives in `hw-proof` instead, so that it is an independent second check of the HNLF
+validator and `hnl-aig`'s import (which already refuse a second clock, the clock as data and a state-dependent control) and so that a
+chip inherits it without a new crate.
+
+* **Single clock.** Every flop's `CLK` pin is the one-bit input port named as the clock, and nothing else reads that net. A gated
+  clock, a second clock input, a flop-driven (ripple) clock, a constant clock and the clock used as data are each refused with a
+  typed reason. Rising edge only is a property of HNLF, which has no other flop.
+* **Asynchronous controls.** The cone of every `R` and `S` pin reaches only constants and the named reset input. A flop in the cone
+  (`AsyncFromFlop`) and any other input (`AsyncFromOtherInput`) are refused. This is *stricter* than HNLF validation and `hnl-aig`,
+  which accept a control that depends on any non-clock input: a data input that can pulse a reset is a glitch hazard the cut model
+  does not see.
+* **Evidence.** `ingot4-proofs` runs the check on the fifteen netlists its two receipts cite (eleven blocks, two CPUs, two
+  state-cut CPUs) and writes `receipts/boundary.txt` (`gen-boundary`; `check-boundary` regenerates it byte for byte and requires
+  the checked set of `hnlf-sha256` ids to equal the cited set). Rows are `method structural`, rung `checked`, one per netlist and
+  claim; a netlist with no flop is marked `vacuous yes` (the two state-cut CPUs and the three combinational blocks). Measured:
+  every flop of every sequential netlist has an asynchronous pin driven by `rst` alone (flops = async pins, 113 in `cpu-w8`, 129 in
+  `cpu-w12`).
+* **What it is not.** It is not a row of `evidence/hw-claims.json`: the reader's kind and minimum-assumption tables are closed, so the
+  manifest still lists both ids among each sequential row's open assumptions, and `ca-assurance-report` is unchanged. Teaching the
+  reader a `structural` kind that discharges them is follow-up work. The rung is about the *netlist value*; the clock tree, skew,
+  reset timing and the wrapper's reset synchroniser (hand-written Verilog, tested only) are the physical boundary and stay declared.
+* **`gate.rom.latency-zero`** stays a declared floor. The demo-board condition is written into its record
+  (`code/assumptions/ingot4-ids.proposed.json`): the board presents the byte for the address, then drives `clk`, holds the byte over the
+  edge and answers every address. It is documented, not enforced; it closes when board firmware enforces it.
+* **Timing.** No static-timing or slew evidence is committed. A Tiny Tapeout GDS run of `tt_um_ingot4` (sky130A, OpenLane 2, OpenROAD) reported
+  no setup and no hold violation, but a `Max Slew violations` warning in the ss and tt corners (see `ingot4-proofs/README.md`);
+  that belongs to the wrapper slice, not to this section.
 
 ## 15. Amendments to other specifications
 
