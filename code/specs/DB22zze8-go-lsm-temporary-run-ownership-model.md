@@ -4,9 +4,12 @@
    transition model for temporary-run evidence. It has no filesystem, retained
    directory, Store, engine, MANIFEST, WAL, namespace discovery, or ambient
    dependency. It neither writes durable evidence nor calls a cleanup adapter.
-   Replaying supplied evidence into a fresh model establishes deterministic
-   model state only. It does not prove the evidence reached media or that a
-   physical file has the named identity.
+   A transcript consists of caller-supplied, already-classified Store attempt
+   and cleanup observations; it is not raw journal replay, a write-ahead intent
+   protocol, or a creation-acknowledgment protocol. Replaying such a transcript
+   into a fresh model establishes deterministic model state only. It does not
+   prove the evidence reached media or that a physical file has the named
+   identity.
 
 2. **Identity and Store lifetime.** A `RunIdentity` is exactly a nonzero
    `NamespaceToken` plus a nonzero Store-local `RunID`. A model binds to one
@@ -23,8 +26,11 @@
    order, beginning at 1, with an admitted `Created`, `NoEffect`, or `Unknown`
    outcome. All three consume the Store ID. `Created` records a known-created
    identity. `NoEffect` records a consumed ID with no created run. `Unknown`
-   records an unresolved effect. Unknown is not later refined to Created by a
-   second create observation. Reusing an ID, supplying an ID gap, or exceeding
+   records an unresolved effect and is terminal in this model. Unknown is not
+   later refined to Created by a second create observation. Missing/lost
+   creation acknowledgment is not invented as Unknown unless the caller has
+   separately classified it as such; an absent observation leaves a gap.
+   Reusing an ID, supplying an ID gap, or exceeding
    `MaxRecords` is an atomic model-admission refusal; the model never fills a
    missing attempt with an invented `NoEffect`. Out-of-range create outcome
    values conservatively normalize to `Unknown`. To replay after restart, the
