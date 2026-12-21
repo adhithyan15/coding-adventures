@@ -120,3 +120,12 @@ or instruction universe, arithmetic/counter/profile/expansion/MCDC semantics,
 source/tool/artifact/origin/effects/SDK or capability/release qualification.
 No native Rust/SDK/candidate execution, registry/key/signing/enrollment/F13,
 policy/allowance/BUILD/CI activation or executor/store adoption.
+
+Main delivery observations: actual missing-module failure preceded original
+implementation import. Thirteen focused controls pass with99/99statements and
+48/48branch edges covered (100%);314related pure controls32modules pass0skips.
+Seventeen registry contracts pass;44entries are structurally admitted and only
+the new graph command executed. New source/test pair policy0; Ruff, docs/3014
+lessons and whitespace pass. Seven original nonspec blobs, complete normative
+spec prefix and16recursive prerequisite blobs/modes remain exact. Independent
+exact-head review and actual protected PR/gates/merge are still required.
