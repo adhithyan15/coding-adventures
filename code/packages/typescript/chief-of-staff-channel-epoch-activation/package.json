@@ -15,7 +15,7 @@
   "files": [
     "src",
     "README.md",
-    "CHANGELOG.md",
+    "CHANGELOG.d",
     "BUILD",
     "BUILD_windows"
   ],

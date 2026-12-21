@@ -60,15 +60,20 @@ import { TOKEN_GRAMMAR as TS5_8 } from "./_grammar_ts5_8.js";
  *
  * Each version corresponds to a precompiled grammar module. Omitting the
  * version uses the generic grammar.
+ *
+ * A `Map`, not a plain object: the key comes from the caller, and a plain
+ * object answers `"constructor"`, `"__proto__"` or `"toString"` with a
+ * function from `Object.prototype`, which then failed deep in the lexer
+ * with "grammar.definitions is not iterable" instead of "unknown version".
  */
-const VERSIONED_GRAMMARS: Record<string, TokenGrammar> = {
-  "ts1.0": TS1_0,
-  "ts2.0": TS2_0,
-  "ts3.0": TS3_0,
-  "ts4.0": TS4_0,
-  "ts5.0": TS5_0,
-  "ts5.8": TS5_8,
-};
+const VERSIONED_GRAMMARS: ReadonlyMap<string, TokenGrammar> = new Map([
+  ["ts1.0", TS1_0],
+  ["ts2.0", TS2_0],
+  ["ts3.0", TS3_0],
+  ["ts4.0", TS4_0],
+  ["ts5.0", TS5_0],
+  ["ts5.8", TS5_8],
+]);
 
 /**
  * Resolve the compiled `TokenGrammar` for the given version.
@@ -91,11 +96,11 @@ function resolveTokenGrammar(version?: string): TokenGrammar {
     return GENERIC;
   }
 
-  const grammar = VERSIONED_GRAMMARS[version];
-  if (!grammar) {
+  const grammar = VERSIONED_GRAMMARS.get(version);
+  if (grammar === undefined) {
     throw new Error(
       `Unknown TypeScript version "${version}". ` +
-        `Valid values: ${Object.keys(VERSIONED_GRAMMARS).join(", ")}`
+        `Valid values: ${[...VERSIONED_GRAMMARS.keys()].join(", ")}`
     );
   }
 

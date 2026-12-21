@@ -6,6 +6,15 @@ All notable changes to `coding_adventures_typescript_parser` will be documented 
 
 ### Fixed
 
+- Assignments now parse under every versioned grammar (#22207). The
+  compiled `_grammar_ts*.rb` files are regenerated from `.grammar` files
+  whose `assignment_expression` lists the assignment form first and
+  `conditional_expression` last. The parser is an ordered-choice PEG, so
+  with the conditional first `x = 5;` matched `x` and failed at `=` under
+  ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8. Arrows, `as` and `satisfies` were
+  unreachable in ts3.0-ts5.8 the same way. `test/test_assignment_order.rb`
+  covers each form per version, plus a negative control that moves the
+  conditional back to the front and expects `x = 5;` to fail.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (compiled `_grammar_ts*.rb` regenerated; #21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with

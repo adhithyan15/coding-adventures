@@ -1,5 +1,14 @@
 # Changelog — cas-fourier
 
+## Unreleased
+
+### Changed
+
+- Ported the test suite (61 tests, unchanged) off `pytest` / `pytest-cov` onto the
+  zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_fourier.py`;
+  shared `raises` / `register_namespace` helpers come from `coding_adventures_test_bootstrap`). Dropped the
+  pytest dev dependencies and `[tool.pytest.ini_options]`.
+
 ## 0.1.0 — 2026-04-27
 
 Initial release.

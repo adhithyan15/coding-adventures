@@ -1,0 +1,1 @@
+- Add a bounded, versioned JSON request/response protocol for Chief host lifecycle operations.

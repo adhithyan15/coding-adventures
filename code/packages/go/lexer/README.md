@@ -115,6 +115,14 @@ offset := l.Offset()                // byte offset of the cursor
   post-tokenize hooks are refused with `ErrIncrementalUnsupported`. One lexer
   either uses this API or `Tokenize`, not both. The `Compiled.Tokenize` fast
   path is unchanged.
+- **Rewinding never rescans.** A pattern can read far past the text it
+  matches (`/"[a-z]*"/` over a long run with no closing quote). The F12 parser
+  rewinds and re-lexes after every re-read, and it can only charge what a
+  token consumed, so this API remembers what each scan found, keyed by byte
+  position and the dispatch table tried (`grammar_lexer_f12_scan.go`). Each
+  position is scanned at most once per pattern list however often `Restore`
+  rewinds over it. `ScanCount()` reports the scans actually run, for
+  deterministic tests. `Tokenize` never uses the cache.
 
 ## Testing
 
@@ -126,8 +134,8 @@ deterministic matchers and first-byte sets against `regexp`
 (`go test -fuzz FuzzMatcherMatchesRegexp`).
 
 The F12 suites (`f12_incremental_test.go`, `f12_alldiff_test.go`,
-`mode_stack_test.go`) check that pulling tokens one at a time equals
+`f12_scan_cache_test.go`, `mode_stack_test.go`) check that pulling tokens one at a time equals
 `Tokenize` on every standard-mode grammar under `code/grammars` (with random
 restore points), and cover the stopped stream, rollback, refusals, snapshot
-sharing and concurrency. `go test -bench F12` compares `Tokenize` throughput
+sharing, the scan cache and concurrency. `go test -bench F12` compares `Tokenize` throughput
 on the F10 grammars.
