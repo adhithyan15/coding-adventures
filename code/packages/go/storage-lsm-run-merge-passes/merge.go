@@ -184,7 +184,7 @@ func executeWithBatch(store *runstore.Store, originalIDs []runstore.ID, limits L
 				return fail(batchErr)
 			}
 			outputID, outputBytes, sealed := sealedOutput(receipt)
-			if !sealed {
+			if !sealed || uint64(outputID) <= issued {
 				if cleanupID, confirmed := confirmedCreatedID(receipt, issued, ids); confirmed {
 					owned[cleanupID] = ownedRun{}
 				} else if isUnresolvedAttempt(receipt.OutputAttempt) {

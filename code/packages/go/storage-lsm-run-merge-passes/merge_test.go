@@ -716,3 +716,24 @@ func TestExecuteMalformedBatchReceiptsCannotWidenCleanupAuthority(t *testing.T) 
 		t.Fatalf("nil batch executor: %v", err)
 	}
 }
+
+func TestExecuteMatchingOriginalReceiptCannotRetireOriginal(t *testing.T) {
+	backend := newMemoryBackend()
+	store := makeStore(t, backend)
+	ids := []runstore.ID{makeRun(t, store, nil), makeRun(t, store, nil)}
+	original := ids[0]
+	fake := func(_ *runstore.Store, _ []runstore.ID, _ batch.Limits) (batch.Receipt, error) {
+		return batch.Receipt{Phase: batch.PhaseOutputSealed,
+			OutputAttempt: runstore.Attempt{ID: original, Outcome: runstore.CreateCreated},
+			OutputRun:     runstore.RunReceipt{ID: original, Sealed: true}}, nil
+	}
+	result, err := executeWithBatch(store, ids, mergeLimits(2), fake)
+	if !errors.Is(err, runstore.ErrRunUnsealed) || len(result.RetryIDs) != 0 || len(backend.removeCalls) != 0 {
+		t.Fatalf("original receipt widened custody: result=%+v err=%v removes=%v", result, err, backend.removeCalls)
+	}
+	for _, id := range ids {
+		if backend.files[id] == nil {
+			t.Fatalf("original %d removed", id)
+		}
+	}
+}
