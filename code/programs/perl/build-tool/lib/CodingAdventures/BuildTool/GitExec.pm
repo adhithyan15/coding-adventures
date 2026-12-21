@@ -395,6 +395,10 @@ sub _walks_outside {
             $resolved = File::Basename::dirname($resolved);
             next;
         }
+        # Cygwin and MSYS are POSIX layers whose path layer still treats a
+        # backslash as a separator: such a name would cross directories the
+        # walk never checks, so it refuses.
+        return 0 if index($name, "\\") >= 0 && $^O =~ /\A(?:cygwin|msys)\z/;
         return 0 if $inside->($resolved);
         my $candidate = $resolved =~ m{[\\/]\z} ? "$resolved$name" : "$resolved/$name";
         lstat($candidate) or die "lstat $candidate: $!\n";
