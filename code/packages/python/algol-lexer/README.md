@@ -150,6 +150,6 @@ sequences.
 
 ```bash
 pip install -e ".[dev]"
-pytest
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src" python3 tests/test_algol_lexer.py
 ruff check src/
 ```
