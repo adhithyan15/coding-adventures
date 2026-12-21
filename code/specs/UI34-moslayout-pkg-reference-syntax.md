@@ -415,6 +415,20 @@ spends a single `ResolveBudget`:
   Its export list is turned into a set once per resolver too (#22353):
   checking whether a tag is an export is a lookup, not a copy and a scan
   of up to ~20,000 names at every mount and every node.
+- **What looking a package up may cost (#22355).** The search path is
+  read once per resolver, on the first lookup, into a name → directory
+  index: each root is listed, each manifest parsed once, and the first
+  directory to declare a name in search-path order owns it. Every lookup
+  after that, a miss included, is a hash lookup. Before, each miss
+  rescanned the path, so a manifest declaring 15,000 missing dependencies
+  cost 15,000 scans (34 s with 1,000 packages on the path). One
+  resolver therefore sees one consistent set of packages; a package added
+  during its lifetime is seen by the next resolver.
+  - Not closed (INFO, CWE-367): `read_bounded` checks a file's metadata
+    and then opens it, and `verify_inside_package` canonicalises and then
+    opens. A file swapped between the two in a writable package directory
+    could still be read (bounded by the byte cap) or, if swapped to a FIFO,
+    block the open. Static package files are not affected.
 
 Exceeding a limit stops resolution with `BudgetExceeded`, which names the
 limit, its value and the mount chain that reached it. The error is fatal
