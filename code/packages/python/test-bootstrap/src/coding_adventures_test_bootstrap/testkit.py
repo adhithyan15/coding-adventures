@@ -1,4 +1,4 @@
-"""Ergonomic helpers for porting pytest-style suites onto the L0 harness.
+r"""Ergonomic helpers for porting pytest-style suites onto the L0 harness.
 
 The Level 0 harness (``harness.py``) only knows about named test bodies that
 return a verdict.  Real-world suites are written in terms of a handful of
@@ -10,6 +10,7 @@ This module supplies exactly those idioms -- and nothing that needs a host
 service.  Everything here is pure in-memory computation, so the package keeps
 its empty ``required_capabilities.json``.  Deliberately **not** provided:
 
+* regular expressions (callers pass a compiled pattern if they need one);
 * temporary directories, ``chdir`` and environment-variable patching
   (filesystem / process authority -- tests that need them import ``tempfile``
   or ``os`` themselves, where the authority is visible and reviewable);
@@ -21,13 +22,19 @@ The helpers
 
 ``raises(exc, match=None)``
     Context manager.  Passes only when the body raises ``exc`` (a class or a
-    tuple of classes) and, when ``match`` is given, ``re.search(match, str(e))``
-    succeeds.  Yields an ``ExceptionInfo`` whose ``.value`` / ``.type`` can be
+    tuple of classes) and, when ``match`` is given, the message matches: a
+    ``str`` is a *substring* test, and anything with a ``search`` method (a
+    compiled ``re.Pattern`` the caller built) is a regex test.  The bootstrap
+    itself never imports ``re`` -- regex is a declared capability elsewhere in
+    this repository -- so a test that wants a regex imports ``re`` visibly in its
+    own file.  Yields an ``ExceptionInfo`` whose ``.value`` / ``.type`` can be
     inspected after the block::
 
         with raises(ValueError, match="negative") as info:
             sqrt(-1)
         assert info.value.args == ("negative input",)
+        with raises(ValueError, match=re.compile(r"bad \d+")):
+            parse("bad 42")
 
 ``approx(expected, rel=1e-6, abs=1e-12)``
     A comparison wrapper: ``0.1 + 0.2 == approx(0.3)`` is true.  Works on
@@ -72,12 +79,12 @@ A tiny worked example::
 
 from __future__ import annotations
 
+import builtins
 import inspect
 import math
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import TracebackType
-from typing import Any
+from typing import Any, Protocol
 
 from coding_adventures_test_bootstrap.harness import Ctx, Suite, is_valid_test_id
 from coding_adventures_test_bootstrap.verdict import PASS, HarnessVerdict
@@ -86,6 +93,7 @@ __all__ = [
     "Approx",
     "ExceptionInfo",
     "MonkeyPatch",
+    "Searchable",
     "approx",
     "parametrize",
     "raises",
@@ -95,6 +103,10 @@ __all__ = [
 
 _MISSING = object()
 
+#: Deepest list/dict nesting ``approx`` will compare, so a self-referencing
+#: structure fails loudly instead of exhausting the interpreter stack.
+_MAX_DEPTH = 32
+
 #: Failure id used when a ported assertion (``assert`` / ``raises``) fails.  It is
 #: one of the registered L0 ids, so the TAP boundary accepts it.
 _ASSERT_FAILURE_ID = "not-deep-equal"
@@ -103,6 +115,13 @@ _ASSERT_FAILURE_ID = "not-deep-equal"
 # ---------------------------------------------------------------------------
 # raises
 # ---------------------------------------------------------------------------
+
+
+class Searchable(Protocol):
+    """Anything with ``search(text)`` returning a truthy match -- ``re.Pattern``."""
+
+    def search(self, text: str) -> object:
+        """Return a truthy value when ``text`` matches."""
 
 
 class ExceptionInfo:
@@ -127,16 +146,29 @@ class _Raises:
     def __init__(
         self,
         expected: type[BaseException] | tuple[type[BaseException], ...],
-        match: str | re.Pattern[str] | None,
+        match: str | Searchable | None,
     ) -> None:
         classes = expected if isinstance(expected, tuple) else (expected,)
         if not classes or not all(
             isinstance(c, type) and issubclass(c, BaseException) for c in classes
         ):
             raise TypeError("raises() expects an exception class or a tuple of them")
+        if (
+            match is not None
+            and not isinstance(match, str)
+            and not callable(getattr(match, "search", None))
+        ):
+            raise TypeError(
+                "raises(match=...) takes a substring or a compiled pattern"
+            )
         self._expected = expected
         self._match = match
         self.info = ExceptionInfo()
+
+    def _matches(self, text: str) -> bool:
+        if isinstance(self._match, str):
+            return self._match in text
+        return self._match.search(text) is not None  # type: ignore[union-attr]
 
     def __enter__(self) -> ExceptionInfo:
         return self.info
@@ -151,9 +183,9 @@ class _Raises:
             raise AssertionError(f"DID NOT RAISE {self._expected!r}")
         if not issubclass(exc_type, self._expected):
             return False  # a different exception: let it propagate unchanged
-        if self._match is not None and re.search(self._match, str(exc)) is None:
+        if self._match is not None and not self._matches(str(exc)):
             raise AssertionError(
-                f"Regex pattern {self._match!r} did not match {str(exc)!r}"
+                f"Pattern {self._match!r} did not match {str(exc)!r}"
             )
         self.info.type = exc_type
         self.info.value = exc
@@ -162,9 +194,12 @@ class _Raises:
 
 def raises(
     expected: type[BaseException] | tuple[type[BaseException], ...],
-    match: str | re.Pattern[str] | None = None,
+    match: str | Searchable | None = None,
 ) -> _Raises:
-    """Return a context manager asserting its body raises ``expected``."""
+    """Return a context manager asserting its body raises ``expected``.
+
+    ``match`` is a substring (``str``) or a compiled pattern (``.search``).
+    """
     return _Raises(expected, match)
 
 
@@ -204,12 +239,16 @@ class Approx:
         tolerance = max(self.rel * scale, self.abs)
         return builtins_abs(actual - expected) <= tolerance
 
-    def _close(self, actual: Any, expected: Any) -> bool:
+    def _close(self, actual: Any, expected: Any, depth: int = 0) -> bool:
+        if depth > _MAX_DEPTH:
+            raise ValueError(f"approx() structure nests deeper than {_MAX_DEPTH}")
         if isinstance(expected, Mapping):
             return (
                 isinstance(actual, Mapping)
                 and actual.keys() == expected.keys()
-                and all(self._close(actual[k], expected[k]) for k in expected)
+                and all(
+                    self._close(actual[k], expected[k], depth + 1) for k in expected
+                )
             )
         if isinstance(expected, Sequence) and not isinstance(expected, (str, bytes)):
             return (
@@ -217,7 +256,8 @@ class Approx:
                 and not isinstance(actual, (str, bytes))
                 and len(actual) == len(expected)
                 and all(
-                    self._close(a, e) for a, e in zip(actual, expected, strict=True)
+                    self._close(a, e, depth + 1)
+                    for a, e in zip(actual, expected, strict=True)
                 )
             )
         return self._scalar_close(actual, expected)
@@ -261,24 +301,24 @@ class MonkeyPatch:
         self, target: object, name: str, value: Any, raising: bool = True
     ) -> None:
         """Set ``target.name = value``; ``raising=False`` allows a new attribute."""
-        old = getattr(target, name, _MISSING)
+        old = builtins.getattr(target, name, _MISSING)
         if old is _MISSING and raising:
             raise AttributeError(f"{target!r} has no attribute {name!r}")
         if old is _MISSING:
-            self._undo.append(lambda: delattr(target, name))
+            self._undo.append(lambda: builtins.delattr(target, name))
         else:
-            self._undo.append(lambda: setattr(target, name, old))
-        setattr(target, name, value)
+            self._undo.append(lambda: builtins.setattr(target, name, old))
+        builtins.setattr(target, name, value)
 
     def delattr(self, target: object, name: str, raising: bool = True) -> None:
         """Delete ``target.name``; ``raising=False`` tolerates it being absent."""
-        old = getattr(target, name, _MISSING)
+        old = builtins.getattr(target, name, _MISSING)
         if old is _MISSING:
             if raising:
                 raise AttributeError(f"{target!r} has no attribute {name!r}")
             return
-        self._undo.append(lambda: setattr(target, name, old))
-        delattr(target, name)
+        self._undo.append(lambda: builtins.setattr(target, name, old))
+        builtins.delattr(target, name)
 
     def setitem(self, mapping: Any, key: Any, value: Any) -> None:
         """Set ``mapping[key] = value`` and restore the old state on undo."""

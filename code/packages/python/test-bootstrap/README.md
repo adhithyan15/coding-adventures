@@ -33,7 +33,7 @@ class TestParse:
         self.text = "42"
 
     def test_bad(self) -> None:
-        with raises(ValueError, match=r"invalid literal") as info:
+        with raises(ValueError, match="invalid literal") as info:
             int("x")
         assert info.type is ValueError
 
@@ -44,7 +44,9 @@ if __name__ == "__main__":
     raise SystemExit(run_main(suite))
 ```
 
-`MonkeyPatch` reverses `setattr`/`delattr`/`setitem`/`delitem` patches. Temp
+`raises(match=...)` takes a substring (`str`) or a compiled pattern you built
+yourself (`re.compile(...)`): the bootstrap never imports `re`, so its capability
+audit stays at zero. `MonkeyPatch` reverses `setattr`/`delattr`/`setitem`/`delitem` patches. Temp
 directories, `chdir`, env patching and skip/xfail are intentionally absent: they
 need host authority or widen the closed TAP vocabulary, so tests import `tempfile`
 / `os` themselves and return early with a comment when a precondition is missing.

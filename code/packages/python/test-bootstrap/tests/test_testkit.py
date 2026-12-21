@@ -63,11 +63,18 @@ def test_raises_lets_a_different_exception_propagate() -> None:
         raise KeyError("other")
 
 
-def test_raises_match_uses_regex_search() -> None:
-    with raises(ValueError, match=r"bad \d+"):
+def test_raises_str_match_is_a_substring_and_compiled_match_is_a_regex() -> None:
+    with raises(ValueError, match="bad 42"):
+        raise ValueError("this is bad 42 indeed")
+    with raises(ValueError, match=re.compile(r"bad \d+")):
         raise ValueError("this is bad 42 indeed")
     with raises(ValueError, match=re.compile("BAD", re.IGNORECASE)):
         raise ValueError("bad")
+    # a str is NOT a regex: metacharacters are literal text
+    with pytest.raises(AssertionError, match="did not match"), raises(
+        ValueError, match=r"bad \d+"
+    ):
+        raise ValueError("bad 42")
 
 
 def test_raises_match_failure_is_an_assertion() -> None:
@@ -76,6 +83,22 @@ def test_raises_match_failure_is_an_assertion() -> None:
         raises(ValueError, match="needle"),
     ):
         raise ValueError("haystack")
+
+
+def test_raises_rejects_unsearchable_match() -> None:
+    with pytest.raises(TypeError, match="substring or a compiled pattern"):
+        raises(ValueError, match=42)  # type: ignore[arg-type]
+
+
+def test_approx_rejects_runaway_nesting() -> None:
+    deep: list[object] = []
+    node = deep
+    for _ in range(40):
+        inner: list[object] = []
+        node.append(inner)
+        node = inner
+    with pytest.raises(ValueError, match="nests deeper"):
+        assert deep == approx(deep)
 
 
 def test_raises_rejects_non_exception_arguments() -> None:
