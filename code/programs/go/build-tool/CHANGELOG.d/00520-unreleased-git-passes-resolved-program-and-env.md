@@ -67,6 +67,9 @@ inside the repository compared path spellings.
   plain-git negative control that proves the redirect is live.
 - Each pass runs an injected wrapper program and never a git planted on
   `PATH`; the zero `Git` fails each pass closed.
+- End to end through `run()`: an inherited `GIT_INDEX_FILE` does not hide
+  a tracked `node_modules` file from `-validate-build-files`, and an
+  inherited `GIT_DIR` does not hide a shared ci.yml edit.
 - `resolveGit` refuses a symlinked git, a symlinked parent and a git
   inside a symlinked root, fails closed on unresolvable paths, and keeps a
   `repo2` sibling outside `repo`.
