@@ -1,7 +1,7 @@
 //! HNL data model: Port, Net, NetSlice, Instance, Module, Netlist.
 //!
 //! Includes hand-written JSON reading and writing (stable schema) and structural validation rules R1-R11, R13
-//! (plus R8-R10 via [`crate::analysis`]) and `Netlist::flatten`.
+//! (plus R8-R10 via `crate::analysis`) and `Netlist::flatten`.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -193,6 +193,14 @@ pub const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
 /// 8 levels deep and parameters are scalars, so 12 leaves slack. It is checked
 /// by an iterative pre-scan before the (recursive) parser runs.
 pub const MAX_JSON_DEPTH: usize = 12;
+/// Most arrays and objects (together) `from_json` accepts, counted by the
+/// pre-scan *before* the value tree is built. Each non-empty container is one
+/// heap allocation in the tree (about 128 bytes for an array, 224 for an
+/// object, before allocator rounding), so without this a 4 MiB document of
+/// `[[[[...]]]]` junk costs about 281 MB while a real netlist costs a few
+/// MB. The densest real 4 MiB document measured (3-pin instances written by
+/// `to_json`) has about 262,000 containers; 500,000 leaves about 1.9x room.
+pub const MAX_JSON_CONTAINERS: usize = 500_000;
 /// Most parameters one instance may carry.
 pub const MAX_PARAMS_PER_INSTANCE: usize = 64;
 /// Most parameters in a whole document, so cloning them in `flatten` (each
@@ -670,11 +678,16 @@ impl Netlist {
                 s.len()
             )));
         }
-        match prescan(s, MAX_JSON_DEPTH) {
+        match prescan(s, MAX_JSON_DEPTH, MAX_JSON_CONTAINERS) {
             ScanVerdict::Fine => {}
             ScanVerdict::TooDeep => {
                 return Err(NetlistError::LimitExceeded(format!(
                     "JSON nesting deeper than {MAX_JSON_DEPTH} levels"
+                )));
+            }
+            ScanVerdict::TooManyContainers => {
+                return Err(NetlistError::LimitExceeded(format!(
+                    "JSON document with more than {MAX_JSON_CONTAINERS} arrays and objects"
                 )));
             }
             ScanVerdict::NegativeZero => {
@@ -725,7 +738,7 @@ impl Netlist {
     /// Inline every instance of a user module into the top module.
     ///
     /// Returns a new netlist whose only module is `top`, containing only
-    /// built-in cells. See [`crate::flatten`] for the algorithm and the
+    /// built-in cells. See `crate::flatten` for the algorithm and the
     /// naming scheme (`inst_subinst_net`). Flattening a flat netlist returns
     /// an identical copy.
     ///
@@ -980,8 +993,12 @@ pub(crate) fn check_limits(nl: &Netlist, cap: usize) -> Vec<String> {
                 }
             }
             for (k, v) in i.parameters.iter().take(MAX_PARAMS_PER_INSTANCE + 1) {
+                // A non-canonical `UInteger` that fits `i64` is an integer
+                // too (the old reader's `is_i64()`), so the same value is
+                // accepted however the parser happened to classify it.
                 let ok = match v {
                     JsonValue::Number(JsonNumber::Integer(_)) => true,
+                    JsonValue::Number(JsonNumber::UInteger(n)) => i64::try_from(*n).is_ok(),
                     JsonValue::String(t) => t.len() <= MAX_NAME_LEN,
                     _ => false,
                 };

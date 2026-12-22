@@ -15,7 +15,8 @@
 use coding_adventures_bounded_json::json;
 use gate_netlist_format::{
     Direction, Instance, JsonValue, Level, Module, Net, NetSlice, Netlist, NetlistError, Port,
-    MAX_JSON_BYTES, MAX_JSON_DEPTH, MAX_MODULES, MAX_NAME_LEN, MAX_PARAMS_PER_INSTANCE,
+    MAX_JSON_BYTES, MAX_JSON_CONTAINERS, MAX_JSON_DEPTH, MAX_MODULES, MAX_NAME_LEN,
+    MAX_PARAMS_PER_INSTANCE,
 };
 
 const SCALAR_COMPACT: &str = include_str!("golden/scalar_params.compact.json");
@@ -42,7 +43,7 @@ fn golden_netlist(with_object: bool) -> Netlist {
     if with_object {
         g.parameters.insert(
             "o".into(),
-            json!({"y": [1, 2.5, 1.0, null, true, {"b": 1, "a": []}], "x": {}}),
+            json!({"y": [1, 2, 7, null, true, {"b": 1, "a": []}], "x": {}}),
         );
     }
     m.instances.push(g);
@@ -399,12 +400,144 @@ fn a_hand_built_value_nested_beyond_the_writer_limit_is_a_write_error() {
 }
 
 #[test]
-fn floats_keep_a_decimal_point_and_big_unsigned_integers_print_whole() {
-    let out = with_param(json!([1.0, -2.5, 1e300, 18446744073709551615u64]))
+fn a_float_parameter_is_a_write_error_wherever_it_sits() {
+    // `serde_json` wrote `1e+22` where Rust writes `10000000000000000000000`,
+    // so there is no byte-identical spelling; the writer refuses instead.
+    // (Floats never reach a netlist through the reader or `validate`.)
+    for v in [
+        json!(1.0),
+        json!(2.5),
+        json!(1e22),
+        json!([1, [2, 2.5]]),
+        json!({"a": {"b": [1.0]}}),
+    ] {
+        let nl = with_param(v);
+        assert!(matches!(nl.to_json().unwrap_err(), NetlistError::Json(_)));
+        assert!(nl.to_json_pretty().is_err());
+    }
+    // integers, big unsigned integers, strings, bools, null still write
+    let out = with_param(json!([1, -2, 18446744073709551615u64, "s", true, null]))
         .to_json()
         .unwrap();
-    assert!(out.contains("[1.0,-2.5,1"), "{out}");
-    assert!(out.contains("18446744073709551615]"), "{out}");
+    assert!(
+        out.contains("[1,-2,18446744073709551615,\"s\",true,null]"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_hand_built_object_with_a_duplicate_key_is_a_write_error() {
+    let dup = JsonValue::Object(vec![
+        ("a".to_string(), JsonValue::from(1)),
+        ("b".to_string(), JsonValue::from(2)),
+        ("a".to_string(), JsonValue::from(3)),
+    ]);
+    let nl = with_param(JsonValue::Array(vec![dup.clone()]));
+    assert!(matches!(nl.to_json().unwrap_err(), NetlistError::Json(_)));
+    assert!(nl.to_json_pretty().is_err());
+    // distinct keys are fine, and come out sorted
+    let ok = JsonValue::Object(vec![
+        ("b".to_string(), JsonValue::from(2)),
+        ("a".to_string(), JsonValue::from(1)),
+    ]);
+    let out = with_param(ok).to_json().unwrap();
+    assert!(out.contains(r#"{"a":1,"b":2}"#), "{out}");
+}
+
+#[test]
+fn a_non_canonical_unsigned_integer_that_fits_i64_is_an_integer_parameter() {
+    use gate_netlist_format::JsonNumber;
+    let small = JsonValue::Number(JsonNumber::UInteger(5));
+    let nl = with_param(small);
+    assert!(nl.validate().errors.iter().all(|e| !e.starts_with("LIMIT")));
+    assert!(nl.to_json().unwrap().contains(r#""p":5"#));
+    // above i64::MAX it is not an i64 parameter
+    let big = JsonValue::Number(JsonNumber::UInteger(i64::MAX as u64 + 1));
+    assert!(with_param(big)
+        .validate()
+        .errors
+        .iter()
+        .any(|e| e.starts_with("LIMIT")));
+}
+
+#[test]
+fn a_document_of_too_many_containers_is_refused_before_the_tree_is_built() {
+    let cap = MAX_JSON_CONTAINERS;
+    // `cap` containers in total: the top-level object, `modules`, then arrays
+    let junk = |n: usize| {
+        format!(
+            r#"{{"top":"t","x":[{}],"modules":{{}}}}"#,
+            vec!["[]"; n].join(",")
+        )
+    };
+    // top object + x + modules = 3 containers, plus n inner arrays
+    assert!(Netlist::from_json(&junk(cap - 3)).is_ok());
+    match Netlist::from_json(&junk(cap - 2)).unwrap_err() {
+        NetlistError::LimitExceeded(m) => assert!(m.contains("arrays and objects"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    // brackets inside strings do not count
+    let s = format!(r#"{{"top":"{}","modules":{{}}}}"#, "[{".repeat(cap));
+    assert!(s.len() < MAX_JSON_BYTES);
+    assert!(Netlist::from_json(&s).is_ok());
+}
+
+#[test]
+fn number_signs_after_an_exponent_are_not_a_negative_zero() {
+    // only a bare `-0` is the refused spelling; every other message must
+    // not mention it
+    for (lit, bare) in [
+        ("-0", true),
+        ("1e-0", false),
+        ("1E-0", false),
+        ("1e-00", false),
+        ("-0.5", false),
+        ("0", false),
+        ("-0e-0", false),
+    ] {
+        let text = doc(&format!(
+            r#"{{"t":{{"nets":[{{"name":"n","width":{lit}}}]}}}}"#
+        ));
+        match Netlist::from_json(&text) {
+            Err(NetlistError::Json(e)) => {
+                assert_eq!(e.message().contains("`-0`"), bare, "{lit}: {e}");
+            }
+            other => {
+                // `0` is a valid integer but width 0 is a limit/validation
+                // matter; it must at least not be the `-0` refusal
+                assert!(!bare, "{lit}: {other:?}");
+            }
+        }
+    }
+    // ... and in an ignored field `1e-0` is read as a float and ignored, `-0` is refused
+    assert!(Netlist::from_json(r#"{"top":"t","x":1e-0,"modules":{}}"#).is_ok());
+    assert!(Netlist::from_json(r#"{"top":"t","x":1E-0,"modules":{}}"#).is_ok());
+    assert!(Netlist::from_json(r#"{"top":"t","x":-0.5,"modules":{}}"#).is_ok());
+    assert!(Netlist::from_json(r#"{"top":"t","x":0,"modules":{}}"#).is_ok());
+    assert!(Netlist::from_json(r#"{"top":"t","x":-0,"modules":{}}"#).is_err());
+}
+
+#[test]
+fn deliberate_strictness_over_the_serde_reader() {
+    // (a) an enum spelled as a single-key object, which serde accepted
+    for text in [
+        r#"{"top":"t","level":{"mixed":null},"modules":{}}"#,
+        &doc(r#"{"t":{"ports":[{"name":"p","dir":{"input":null},"width":1}]}}"#),
+    ] {
+        json_err(text);
+    }
+    // (b) a float outside the f64 range in an ignored field
+    json_err(r#"{"top":"t","x":1e400,"modules":{}}"#);
+    json_err(r#"{"top":"t","x":-1e400,"modules":{}}"#);
+    // (c) an integer below i64::MIN in an ignored field (-2^63 itself is fine)
+    json_err(r#"{"top":"t","x":-9223372036854775809,"modules":{}}"#);
+    assert!(Netlist::from_json(r#"{"top":"t","x":-9223372036854775808,"modules":{}}"#).is_ok());
+    // and the in-range neighbours of (b) and (c) still load
+    assert!(Netlist::from_json(r#"{"top":"t","x":1e308,"modules":{}}"#).is_ok());
+}
+
+#[test]
+fn nested_values_write_pretty_with_sorted_members() {
     let out = with_param(json!([false, true, null, {"b": {}, "a": []}]))
         .to_json_pretty()
         .unwrap();

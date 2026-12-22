@@ -7,7 +7,7 @@
 //! and back.
 //!
 //! ```text
-//!   text --(pre-scan: depth, "-0")--> text --(bounded_json::parse)--> JsonValue
+//!   text --(pre-scan: depth, container count, "-0")--> text --(bounded_json::parse)--> JsonValue
 //!        --(Fields: strict object reader, in netlist.rs)--> Netlist
 //!
 //!   Netlist --(Emitter, streaming, in netlist.rs)--> text
@@ -23,7 +23,9 @@
 //! ## What "the format does not change" means
 //!
 //! Receipts and proofs bind to a hash of the text `to_json` produces, so the
-//! writer below reproduces, byte for byte, what `serde_json` wrote:
+//! writer below reproduces, byte for byte, what `serde_json` wrote for every
+//! document the reader accepts, and for every hand-built netlist without float
+//! parameters (a float parameter is refused on write; see `Emitter::value`):
 //!
 //! * compact form has no spaces at all: `{"a":1,"b":[2,3]}`;
 //! * pretty form indents by two spaces, writes `"key": value`, puts every
@@ -77,6 +79,10 @@ pub(crate) enum ScanVerdict {
     Fine,
     /// Arrays/objects nest deeper than the limit.
     TooDeep,
+    /// More arrays and objects than the container limit. Each non-empty
+    /// container costs one heap allocation in the value tree, so the count,
+    /// not the byte length, is what bounds the tree's memory.
+    TooManyContainers,
     /// A bare `-0` number. `serde_json` read `-0` as the float `-0.0`, which
     /// the format refuses as an integer, while `bounded_json` reads it as the
     /// integer 0. Refusing it here keeps the two readers' answers identical.
@@ -87,11 +93,13 @@ pub(crate) enum ScanVerdict {
 /// strings do not count), and stop at the first problem.
 ///
 /// This is iterative on purpose: it runs *before* the recursive parser, so
-/// hostile nesting is refused without ever consuming stack.
-pub(crate) fn prescan(s: &str, depth_limit: usize) -> ScanVerdict {
+/// hostile nesting is refused without ever consuming stack, and a document
+/// made of millions of tiny containers is refused without building a tree.
+pub(crate) fn prescan(s: &str, depth_limit: usize, container_limit: usize) -> ScanVerdict {
     let bytes = s.as_bytes();
     let (mut depth, mut in_str, mut esc) = (0usize, false, false);
     let mut negative_zero = false;
+    let mut containers = 0usize;
     let mut i = 0;
     while i < bytes.len() {
         let b = bytes[i];
@@ -113,12 +121,21 @@ pub(crate) fn prescan(s: &str, depth_limit: usize) -> ScanVerdict {
                 if depth > depth_limit {
                     return ScanVerdict::TooDeep;
                 }
+                containers += 1;
+                if containers > container_limit {
+                    return ScanVerdict::TooManyContainers;
+                }
             }
             b']' | b'}' => depth = depth.saturating_sub(1),
             // `-0` followed by anything that continues a number is a float
             // (`-0.5`, `-0e1`) or invalid JSON (`-01`); only a *bare* `-0`
-            // is the case this scan exists for.
+            // is the case this scan exists for. A `-` right after `e`/`E`
+            // is an exponent sign (`1e-0` is the float 1.0), not a number
+            // start. (Outside strings, `e` or `E` can only be a number's
+            // exponent marker or part of a literal such as `true`, and
+            // neither can be followed by a valid number start.)
             b'-' if bytes.get(i) == Some(&b'0')
+                && !matches!(i.checked_sub(2).map(|k| bytes[k]), Some(b'e' | b'E'))
                 && !matches!(bytes.get(i + 1), Some(b'0'..=b'9' | b'.' | b'e' | b'E')) =>
             {
                 // Remember it, but keep scanning: nesting too deep is the
@@ -274,16 +291,15 @@ impl Emitter {
             JsonValue::Bool(b) => self.out.push_str(if *b { "true" } else { "false" }),
             JsonValue::Number(JsonNumber::Integer(n)) => self.out.push_str(&n.to_string()),
             JsonValue::Number(JsonNumber::UInteger(n)) => self.out.push_str(&n.to_string()),
-            JsonValue::Number(JsonNumber::Float(f)) => {
-                if !f.is_finite() {
-                    return Err(JsonError::new("a non-finite number has no JSON form"));
-                }
-                let text = f.to_string();
-                self.out.push_str(&text);
-                // `1` would read back as an integer; keep it a float.
-                if !text.bytes().any(|b| matches!(b, b'.' | b'e' | b'E')) {
-                    self.out.push_str(".0");
-                }
+            // A float has no byte-identical spelling: `serde_json` wrote
+            // `1e+22` where Rust's `f64::to_string` writes
+            // `10000000000000000000000`. Parameters are integers or strings
+            // (the reader and `validate` refuse floats), so refusing here
+            // costs no loadable document anything.
+            JsonValue::Number(JsonNumber::Float(_)) => {
+                return Err(JsonError::new(
+                    "a floating point parameter cannot be written (parameters are integers or strings)",
+                ));
             }
             JsonValue::String(s) => self.string(s),
             JsonValue::Array(items) => {
@@ -297,6 +313,15 @@ impl Emitter {
             JsonValue::Object(members) => {
                 let mut sorted: Vec<&(String, JsonValue)> = members.iter().collect();
                 sorted.sort_by(|a, b| a.0.cmp(&b.0));
+                // A hand-built object may repeat a name; the reader refuses
+                // duplicates, so writing one would produce a document this
+                // crate cannot read back (and one two readers could disagree
+                // about, CWE-436).
+                if sorted.windows(2).any(|w| w[0].0 == w[1].0) {
+                    return Err(JsonError::new(
+                        "an object with a duplicate key cannot be written",
+                    ));
+                }
                 self.begin_object();
                 for (k, member) in sorted {
                     self.key(k);
