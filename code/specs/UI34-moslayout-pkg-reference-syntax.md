@@ -488,6 +488,31 @@ spends a single `ResolveBudget`:
     and a component name of at most 255, so they are bounded by
     `max_nodes` × 469 bytes plus twice `max_bytes`.
 
+- **What a mount may cost besides its text (#22374).** Each mount is
+  charged its callee's layout, but it also did work in proportion to the
+  callee's *interface*, which the layout need not mention at all:
+  - it copied every default binding;
+  - it matched each call-site prop against the whole slot list;
+  - it walked every slot looking for `one-of` values.
+
+  The scope check and the hygiene rename did the same: they copied a
+  mounted component's slot list out of the interface cache, and scanned
+  it for every bare word at a call site. A component with 38,000
+  defaulted slots and a one-node layout, mounted 99,000 times, took 505 s.
+
+  Now each component's interface is read once into a shared record: its
+  slots, plus each `one-of` slot's values as a set. A loaded component
+  also keeps:
+  - the set of names a call site may bind (its slots and emits);
+  - its defaults, kept only for the names its layout mentions. Binding
+    looks up nothing else, so the bindings are the same.
+
+  A mount then costs O(its call-site props + the defaults its layout
+  reads), and the latter is bounded by the layout, which bytes already
+  charge. `one-of` literals come from the call-site props alone; a
+  `one-of` slot cannot have a default. Checking whether a bare word is a
+  `one-of` value is a lookup.
+
 Exceeding a limit stops resolution with `BudgetExceeded`, which names the
 limit, its value and the mount chain that reached it. The error is fatal
 and is not collected into `Multiple`: work past the limit is exactly what
