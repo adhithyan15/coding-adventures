@@ -15,7 +15,6 @@ package exechead
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"os"
 	"strconv"
 	"syscall"
@@ -289,7 +288,7 @@ func readTgid(tid int) (int, error) {
 		if rest, ok := bytes.CutPrefix(line, []byte("Tgid:")); ok {
 			n, err := strconv.Atoi(string(bytes.TrimSpace(rest)))
 			if err != nil || n <= 0 {
-				return 0, fmt.Errorf("Tgid %q", rest)
+				return 0, errTgid(rest)
 			}
 			return n, nil
 		}
@@ -388,6 +387,9 @@ func dupCloexec(fd int) int {
 // notifSizes is struct seccomp_notif_sizes.
 type notifSizes struct{ notif, resp, data uint16 }
 
+// text is %+v of the sizes, for the mismatch error.
+func (z notifSizes) text() string { return sizesText(z.notif, z.resp, z.data) }
+
 // checkNotifSizes asks the kernel how big its seccomp notification structures
 // are (seccomp(SECCOMP_GET_NOTIF_SIZES)) and refuses to run if they are not the
 // ones this package hard-codes: the ioctl numbers embed the sizes, and a buffer of
@@ -396,11 +398,11 @@ func checkNotifSizes() error {
 	var z notifSizes
 	_, _, e := syscall.Syscall(317 /* seccomp */, 3 /* SECCOMP_GET_NOTIF_SIZES */, 0, uintptr(unsafe.Pointer(&z)))
 	if e != 0 {
-		return fmt.Errorf("exechead: seccomp(GET_NOTIF_SIZES): %v", e)
+		return errNotifSizesCall(e)
 	}
 	want := notifSizes{notif: uint16(unsafe.Sizeof(seccompNotif{})), resp: uint16(unsafe.Sizeof(seccompNotifResp{})), data: uint16(unsafe.Sizeof(seccompData{}))}
 	if z != want {
-		return fmt.Errorf("exechead: the kernel's seccomp notification sizes are %+v, this build hard-codes %+v", z, want)
+		return errNotifSizesDiffer(z.text(), want.text())
 	}
 	return nil
 }

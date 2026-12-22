@@ -324,8 +324,8 @@ labelled_statement = NAME COLON statement ;
 
 expression = assignment_expression { COMMA assignment_expression } ;
 
-assignment_expression = conditional_expression
-                      | left_hand_side_expression assignment_operator assignment_expression ;
+assignment_expression = left_hand_side_expression assignment_operator assignment_expression
+                      | conditional_expression ;
 
 assignment_operator = EQUALS | PLUS_EQUALS | MINUS_EQUALS | STAR_EQUALS
                     | SLASH_EQUALS | PERCENT_EQUALS | AMPERSAND_EQUALS
@@ -1322,6 +1322,28 @@ More sophisticated approaches use cover grammars or backtracking.
 
 `#!` is only valid at byte offset 0. Implement as a pre-tokenize hook that checks the
 first two bytes. If `#!`, consume until newline and emit `HASHBANG`.
+
+### Ordered Choice in `assignment_expression`
+
+The parsers that run these grammars are ordered-choice packrat PEGs. An
+alternation commits to the first alternative that matches and never revisits
+the choice when a later token fails. So an alternative that matches a *prefix*
+of another must come after it. `conditional_expression` matches a prefix of
+almost every other `assignment_expression` form:
+
+| Source        | What the conditional matches | Where the statement then fails |
+|---------------|------------------------------|--------------------------------|
+| `x = 5;`      | `x`                          | `=`                            |
+| `(a) => a;`   | `(a)`                        | `=>`                           |
+| `x as T;`     | `x`                          | `as`                           |
+
+Every grammar therefore lists the conditional **last**. The ES grammars use
+arrow, async arrow, yield, assignment, conditional (es1/es3/es5: assignment,
+conditional). The TypeScript grammars put the assignment form first, then
+arrow, async arrow, yield, `as`, `satisfies` (or the angle-bracket assertion in
+ts1.0/ts2.0), then the conditional. ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8 once
+listed the conditional first, so no assignment parsed under them, and ts3.0-ts5.8
+could not parse arrows, `as` or `satisfies` (#22207).
 
 ### Automatic Semicolon Insertion (ASI)
 

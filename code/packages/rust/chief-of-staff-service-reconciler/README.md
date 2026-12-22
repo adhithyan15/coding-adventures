@@ -81,10 +81,18 @@ below is part of this rule rather than a separate concern.
 host per tick, so any per-host failure raised *out* of that walk takes every
 other host down with it. `reconcile_all` therefore reports failures:
 `ReconcileAction::Failed`, carrying the reason and the status the record holds
-after the tick, with the walk continuing. A registry *listing* failure still
-ends the tick. That is not because a listing failure is unattributable -- one
-undecodable record fails the whole listing, so it is very much attributable --
-but because nothing in this crate can currently read past it. Tracked in #12137.
+after the tick, with the walk continuing. Only a store-wide registry failure
+(a backend error, or more than the host bound) still ends the tick, because it
+has no host to attribute it to.
+
+An undecodable registry record is one host's failure too (D18R R2a, #12137).
+The reconciler walks `ServiceRegistry::list_entries`: a record whose key names a
+valid host becomes a `Failed` outcome with no `status` (the stored status is
+what could not be read), and a record whose key is itself unusable appears in
+`ReconcileReport::unreadable_records()`. Its desired state is *unknown*, and
+unknown means hands off: the reconciler neither starts nor stops on a record it
+could not decode, and does not ask the supervisor about it, so a process already
+running is left running. Diagnostics are bounded and never echo the record.
 
 This is load-bearing for the bound above, not a nicety. The daemon's scheduler
 treats a reconcile error as terminal: it stops the server and returns. So while
@@ -100,9 +108,7 @@ force a daemon restart, and until this changed, it could. The claim and the code
 now agree, for that actor: no per-host condition returns an error, no reachable
 panic exists on the path, and the outcomes vector is bounded by `MAX_HOSTS`.
 
-Two honest caveats. An undecodable registry record still stops the daemon
-(#12137) -- not host-triggerable, but bit rot or a restored backup would do it.
-And a `Failed` outcome is currently produced and not consumed: nothing logs it,
+One honest caveat. A `Failed` outcome is currently produced and not consumed: nothing logs it,
 counts it, or backs off. A host whose `inspect` fails every tick is now retried
 forever in silence, where it used to stop the daemon loudly. That trade is
 correct on the security axis and worse on the operability one, and closing it is

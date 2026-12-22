@@ -43,8 +43,10 @@
         "code/specs/SAFEX15-rust-bounded-vm-model-checks.md",
         "code/specs/SAFEX18-rust-emitted-program-validation.md",
         "code/specs/SAFEX16-rust-qualification-ci-profiles.md",
+        "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
         "code/packages/rust/regex-engine/tests/support/safex_source.rs",
         "code/packages/rust/regex-engine/tests/support/safex_model.rs",
+        "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
         "code/packages/rust/regex-engine/tests/safex_source_language.rs",
         "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
         "code/packages/rust/regex-engine/tests/safex_unicode_qualification.rs"
@@ -100,7 +102,7 @@
     },
     "torch-embedding-warrant-model": {
       "scope": "job",
-      "description": "Bounded Torch embedding, normalization, scalar VM and separate NN59 lifecycle/release Warrant models.",
+      "description": "Bounded Torch embedding, normalization, scalar VM, NN59 lifecycle/release and TensorFlow and Keras embedding Warrant models.",
       "packages": [
         "typescript/warrant-compiler"
       ],
@@ -150,7 +152,24 @@
         "code/specs/NN59-scalar-affine-vm-experiment.md",
         "code/scripts/tests/test_nn59_warrant_ci_gate.py",
         "code/scripts/portfolio_checks.d/nn59-warrant-ci-guard.json",
-        "code/programs/go/build-tool/internal/cigates/nn59_warrant_test.go"
+        "code/programs/go/build-tool/internal/cigates/nn59_warrant_test.go",
+        "code/packages/python/ml-framework-tf/ml_framework_tf.warrant",
+        "code/packages/python/ml-framework-tf/tools/validate_warrant.mjs",
+        "code/packages/python/ml-framework-tf/tools/tf_model_contract.mjs",
+        "code/packages/python/ml-framework-tf/tests/test_warrant_model.mjs",
+        "code/specs/NN55-tensorflow-embedding-autograd.md",
+        "code/specs/NN63-tensorflow-warrant-model-ci.md",
+        "code/scripts/tests/test_tf_warrant_ci_gate.py",
+        "code/programs/go/build-tool/internal/cigates/tf_warrant_ci_test.go",
+        "code/packages/python/ml-framework-keras/ml_framework_keras.warrant",
+        "code/packages/python/ml-framework-keras/tools/embedding_model_contract.mjs",
+        "code/packages/python/ml-framework-keras/tools/validate_embedding_model.mjs",
+        "code/packages/python/ml-framework-keras/tests/test_embedding_warrant.mjs",
+        "code/specs/NN56-keras-embedding-autograd.md",
+        "code/specs/NN64-keras-warrant-model-ci.md",
+        "code/scripts/tests/test_keras_warrant_ci_gate.py",
+        "code/programs/go/build-tool/internal/cigates/keras_warrant_ci_test.go",
+        "code/scripts/portfolio_checks.d/keras-warrant-ci.json"
       ]
     },
     "phy00-phy01-fixture-consumers": {

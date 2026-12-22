@@ -1,0 +1,1 @@
+- Add owned child reaping with hard-kill fallback and drop cleanup.
