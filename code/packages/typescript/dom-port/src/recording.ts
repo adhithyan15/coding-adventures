@@ -160,6 +160,23 @@ const SCRIPT_SCHEMES = Object.freeze(["javascript:", "vbscript:", "data:"]);
  */
 const foldName = (name: string): string => name.replace(/[A-Z]+/g, (upper) => upper.toLowerCase());
 
+/*
+ * ## Numbers (CWE-20)
+ *
+ * Each numeric position has one rule; nothing non-finite is stored, and `-0`
+ * is stored as `+0`, which is what `value + 0` gives.
+ *
+ * | position | accepts |
+ * |---|---|
+ * | scrollTop, selectionStart, selectionEnd | safe integer >= 0 |
+ * | pointerId, button | safe integer |
+ * | clientX, clientY, rect x, y | finite number |
+ * | rect width, height | finite number >= 0 |
+ * | elementAt x, y | any number; a non-finite point finds nothing |
+ */
+const isInteger = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value);
+const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
 /**
  * Is `value` a URL with a script scheme? Browsers ignore ASCII whitespace and
  * control characters inside a scheme (`java\tscript:` runs), so they are
@@ -695,8 +712,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       case "selectionStart":
       case "selectionEnd":
       case "scrollTop":
-        if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw bad();
-        record.form[field] = value;
+        if (!isInteger(value) || value < 0) throw bad();
+        record.form[field] = value + 0;
         return;
       default:
         throw new DomInputError("form-field", operation);
@@ -727,10 +744,10 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       if (typeof value !== "string") throw bad();
       return value;
     };
-    const number = (value: unknown): number => {
+    const number = (value: unknown, legal: (v: unknown) => v is number): number => {
       if (value === undefined) return 0;
-      if (typeof value !== "number") throw bad();
-      return value;
+      if (!legal(value)) throw bad();
+      return value + 0;
     };
     const type = string(init.type, operation);
     return {
@@ -743,10 +760,10 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       shiftKey: flag(init.shiftKey),
       altKey: flag(init.altKey),
       isComposing: flag(init.isComposing),
-      button: number(init.button),
-      pointerId: number(init.pointerId),
-      clientX: number(init.clientX),
-      clientY: number(init.clientY),
+      button: number(init.button, isInteger),
+      pointerId: number(init.pointerId, isInteger),
+      clientX: number(init.clientX, isFiniteNumber),
+      clientY: number(init.clientY, isFiniteNumber),
       detail: init.detail ?? null,
     };
   };
@@ -1010,8 +1027,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       ),
       capturePointer: withLog("geometry.capturePointer", (node: NodeHandle, pointerId: number) => {
         const record = element(node, "geometry.capturePointer");
-        if (!Number.isSafeInteger(pointerId)) throw new DomInputError("pointer-id", "geometry.capturePointer");
-        if (captures.length < maxLog) captures.push(Object.freeze({ node: record.handle, pointerId }));
+        if (!isInteger(pointerId)) throw new DomInputError("pointer-id", "geometry.capturePointer");
+        if (captures.length < maxLog) captures.push(Object.freeze({ node: record.handle, pointerId: pointerId + 0 }));
         else droppedCaptures += 1;
       }),
     }),
@@ -1090,7 +1107,19 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     liveNodes: () => live,
     listenerTypes: (target: EventTarget) => listenersFor(target, "control.listenerTypes").size,
     setRect: (node: NodeHandle, rect: Rect) => {
-      rects.set(element(node, "control.setRect"), Object.freeze({ ...rect }));
+      const record = element(node, "control.setRect");
+      const bad = () => new DomInputError("rect", "control.setRect");
+      if (typeof rect !== "object" || rect === null || Array.isArray(rect)) throw bad();
+      const side = (value: unknown): number => {
+        if (!isFiniteNumber(value)) throw bad();
+        return value + 0;
+      };
+      const size = (value: unknown): number => {
+        if (!isFiniteNumber(value) || value < 0) throw bad();
+        return value + 0;
+      };
+      const { x, y, width, height } = rect;
+      rects.set(record, Object.freeze({ x: side(x), y: side(y), width: size(width), height: size(height) }));
     },
     click: (node: NodeHandle) => operate(() => {
       const record = element(node, "control.click");
