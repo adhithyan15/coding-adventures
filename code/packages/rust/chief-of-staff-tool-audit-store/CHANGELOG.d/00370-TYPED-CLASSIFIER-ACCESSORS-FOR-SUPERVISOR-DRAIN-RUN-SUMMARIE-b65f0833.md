@@ -1,0 +1,1 @@
+- Typed classifier accessors for supervisor drain run summaries.

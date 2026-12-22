@@ -21,6 +21,11 @@ Test organization
    victim.
 5. **Submodules** -- diff.submodule=diff would start an unhardened child.
 6. **Fail closed** -- an unreadable ci.yml patch selects every toolchain.
+7. **Which git, and with what environment** -- git is found only in
+   absolute PATH entries, refused inside the repository (by spelling, by
+   resolved path and by identity), and run with an environment built from
+   nothing: a caller's GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE cannot
+   redirect a pass (issue #22382).
 """
 
 from __future__ import annotations
@@ -97,20 +102,46 @@ def test_git_args_other_subcommands_get_global_hardening_only():
     assert gitexec.git_args("ls-files", "-z") == [*GLOBAL, "ls-files", "-z"]
 
 
-def test_git_env_overrides_inherited_values(monkeypatch):
-    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file:https:ext")
-    monkeypatch.setenv("GIT_NO_LAZY_FETCH", "0")
-    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "1")
-    env = gitexec.git_env()
-    assert env["GIT_NO_LAZY_FETCH"] == "1"
-    assert env["GIT_ALLOW_PROTOCOL"] == ""
-    assert env["GIT_TERMINAL_PROMPT"] == "0"
-    assert env["GIT_OPTIONAL_LOCKS"] == "0"
-    assert env["GIT_NO_REPLACE_OBJECTS"] == "1"
-    assert env["GIT_GRAFT_FILE"] == "/dev/null"
-    assert env["GIT_TEST_COMMIT_GRAPH"] == "0"
-    # The rest of the environment is inherited.
-    assert env["PATH"] == os.environ["PATH"]
+def test_git_env_is_built_from_nothing(monkeypatch, tmp_path):
+    # Issue #22382: nothing is inherited, so a caller's variables can neither
+    # weaken the hardening nor redirect a pass.
+    for key, value in {
+        "GIT_ALLOW_PROTOCOL": "file:https:ext",
+        "GIT_NO_LAZY_FETCH": "0",
+        "GIT_TERMINAL_PROMPT": "1",
+        "GIT_DIR": str(tmp_path / "elsewhere"),
+        "GIT_WORK_TREE": str(tmp_path),
+        "GIT_INDEX_FILE": str(tmp_path / "index"),
+        "GIT_CONFIG_PARAMETERS": "'core.fsmonitor'='/tmp/x'",
+        "GIT_EXEC_PATH": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(key, value)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = gitexec.git_env(repo)
+    expected = {
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_PAGER": "cat",
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_OPTIONAL_LOCKS": "0",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_GRAFT_FILE": "/dev/null",
+        "GIT_TEST_COMMIT_GRAPH": "0",
+        "GIT_CEILING_DIRECTORIES": os.path.realpath(tmp_path),
+    }
+    if sys.platform == "win32" and os.environ.get("SYSTEMROOT"):
+        expected["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    assert env == expected
+
+
+def test_git_env_refuses_what_has_no_ceiling(tmp_path):
+    # A missing root cannot be resolved; a file-system root has nothing
+    # above it to stop at. Either way: no environment, so no git.
+    assert gitexec.git_env(tmp_path / "missing") is None
+    assert gitexec.git_env(Path(os.path.abspath(os.sep))) is None
 
 
 # =========================================================================
@@ -401,9 +432,9 @@ def test_commands_run_no_fsmonitor(tmp_path):
     # run_git refuses a working-tree diff outright (see the next test), so
     # check the -c layer by itself with the same arguments and environment.
     result = subprocess.run(
-        ["git", *gitexec.git_args("diff", "--name-only")],
+        [gitexec.resolve_git(h.dir), *gitexec.git_args("diff", "--name-only")],
         cwd=h.dir,
-        env=gitexec.git_env(),
+        env=gitexec.git_env(h.dir),
         capture_output=True,
         check=False,
     )
@@ -846,7 +877,7 @@ def _layer_output(
     result = subprocess.run(
         ["git", *args],
         cwd=h.dir,
-        env={**gitexec.git_env(), **(extra_env or {})},
+        env={**gitexec.git_env(h.dir), **(extra_env or {})},
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -996,7 +1027,7 @@ def test_relocated_work_tree_cannot_empty_answers(tmp_path):
         layer = subprocess.run(
             ["git", *args],
             cwd=h.dir,
-            env=gitexec.git_env(),
+            env=gitexec.git_env(h.dir),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -1043,3 +1074,489 @@ def test_shared_ci_workflow_edit_alone_plans_every_package(tmp_path):
         == 0
     )
     assert json.loads(plan.read_text())["affected_packages"] is None
+
+
+# =========================================================================
+# 7. Which git, and with what environment (issue #22382)
+# =========================================================================
+
+
+def _fake_git(directory: Path) -> Path:
+    """An executable named like git (the content never runs)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    name = "git.exe" if sys.platform == "win32" else "git"
+    program = directory / name
+    program.write_text("#!/bin/sh\nexit 0\n")
+    program.chmod(0o755)
+    return program
+
+
+def _layout(tmp_path: Path) -> tuple[Path, Path]:
+    """A repository root and a directory outside it."""
+    repo = tmp_path / "work" / "repo"
+    repo.mkdir(parents=True)
+    outside = tmp_path / "opt" / "bin"
+    outside.mkdir(parents=True)
+    return repo, outside
+
+
+def test_resolve_git_finds_a_git_outside_the_repository(tmp_path):
+    repo, outside = _layout(tmp_path)
+    program = _fake_git(outside)
+    assert gitexec.resolve_git(repo, str(outside)) == os.path.realpath(program)
+
+
+def test_resolve_git_refuses_a_git_inside_the_repository(tmp_path):
+    repo, outside = _layout(tmp_path)
+    _fake_git(repo / "tools")
+    _fake_git(outside)
+    # Found first on PATH, inside the repository: refused, not skipped.
+    path = os.pathsep.join([str(repo / "tools"), str(outside)])
+    assert gitexec.resolve_git(repo, path) is None
+    # The root itself counts as inside.
+    _fake_git(repo)
+    assert gitexec.resolve_git(repo, str(repo)) is None
+
+
+def test_resolve_git_compares_whole_components(tmp_path):
+    repo, _ = _layout(tmp_path)
+    sibling = repo.parent / (repo.name + "2")
+    program = _fake_git(sibling)
+    assert gitexec.resolve_git(repo, str(sibling)) == os.path.realpath(program)
+
+
+def test_resolve_git_skips_relative_path_entries(tmp_path, monkeypatch):
+    repo, outside = _layout(tmp_path)
+    _fake_git(repo)
+    program = _fake_git(outside)
+    monkeypatch.chdir(repo)
+    # "", "." and a relative directory would all find the repository's git.
+    path = os.pathsep.join(["", ".", "tools", str(outside)])
+    assert gitexec.resolve_git(repo, path) == os.path.realpath(program)
+    assert gitexec.resolve_git(repo, os.pathsep.join(["", "."])) is None
+
+
+def test_resolve_git_refuses_when_nothing_resolves(tmp_path):
+    repo, outside = _layout(tmp_path)
+    assert gitexec.resolve_git(repo, str(outside)) is None  # no git at all
+    _fake_git(outside)
+    assert gitexec.resolve_git(tmp_path / "missing", str(outside)) is None
+
+
+def _symlink_or_skip(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except (OSError, NotImplementedError):
+        skip("symlinks are not available here")
+
+
+def test_resolve_git_refuses_a_symlink_into_the_repository(tmp_path):
+    repo, outside = _layout(tmp_path)
+    planted = _fake_git(repo / "tools")
+    name = planted.name
+    _symlink_or_skip(outside / name, planted)
+    # The spelling is outside; the file it reaches is inside.
+    assert gitexec.resolve_git(repo, str(outside)) is None
+
+
+def test_resolve_git_refuses_through_a_symlinked_root(tmp_path):
+    repo, outside = _layout(tmp_path)
+    alias = tmp_path / "alias"
+    _symlink_or_skip(alias, repo)
+    _fake_git(repo / "tools")
+    # The root as given (alias) and the git as found (repo/tools) differ by
+    # spelling; the resolved root catches it.
+    assert gitexec.resolve_git(alias, str(repo / "tools")) is None
+
+
+def test_resolve_git_sees_an_outside_alias_into_the_repository(tmp_path, monkeypatch):
+    # /x/link -> repo, PATH /x/link/bin, and repo/bin/git a symlink to a
+    # program outside: neither the found spelling nor the resolved file is
+    # inside, but the found file's directory is.
+    repo, outside = _layout(tmp_path)
+    real = _fake_git(outside)
+    (repo / "bin").mkdir()
+    _symlink_or_skip(repo / "bin" / real.name, real)
+    _symlink_or_skip(tmp_path / "link", repo)
+    entry = str(tmp_path / "link" / "bin")
+    assert gitexec.resolve_git(repo, entry) is None
+    # Each layer refuses on its own.
+    inside = gitexec._inside
+    monkeypatch.setattr(gitexec, "_inside", lambda path, directory: False)
+    assert gitexec.resolve_git(repo, entry) is None
+    monkeypatch.setattr(gitexec, "_inside", inside)
+    monkeypatch.setattr(gitexec, "_shares_dir_with", lambda program, root: False)
+    assert gitexec.resolve_git(repo, entry) is None
+    # Control: the outside git on its own is accepted.
+    assert gitexec.resolve_git(repo, str(outside)) == os.path.realpath(real)
+
+
+def test_resolve_git_relative_root_sees_a_planted_symlink_out(tmp_path, monkeypatch):
+    repo, outside = _layout(tmp_path)
+    real = _fake_git(outside)
+    (repo / "bin").mkdir()
+    _symlink_or_skip(repo / "bin" / real.name, real)
+    monkeypatch.chdir(repo)
+    path = os.pathsep.join([str(repo / "bin"), str(outside)])
+    assert gitexec.resolve_git(".", path) is None
+    assert gitexec.resolve_git(".", str(outside)) == os.path.realpath(real)
+
+
+def test_resolve_git_refuses_a_symlinked_directory_under_an_alias(tmp_path):
+    # /x/link -> repo, PATH /x/link/out, repo/out -> an outside directory
+    # holding git: the name "out" is read from the repository.
+    repo, outside = _layout(tmp_path)
+    real = _fake_git(outside)
+    _symlink_or_skip(repo / "out", outside)
+    _symlink_or_skip(tmp_path / "link", repo)
+    _symlink_or_skip(tmp_path / "link2", tmp_path / "link")
+    assert gitexec.resolve_git(repo, str(tmp_path / "link" / "out")) is None
+    assert gitexec.resolve_git(repo, str(tmp_path / "link2" / "out")) is None
+    assert gitexec.resolve_git(repo, str(outside)) == os.path.realpath(real)
+
+
+def test_resolve_git_refuses_a_chain_through_the_repository(tmp_path):
+    # /opt/bin/git -> repo/tools/git -> an outside program: the middle hop
+    # is the repository's.
+    repo, outside = _layout(tmp_path)
+    real = _fake_git(tmp_path / "elsewhere")
+    (repo / "tools").mkdir()
+    _symlink_or_skip(repo / "tools" / real.name, real)
+    _symlink_or_skip(outside / real.name, repo / "tools" / real.name)
+    assert gitexec.resolve_git(repo, str(outside)) is None
+
+
+def test_walks_outside(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    real = _fake_git(tmp_path / "opt")
+
+    def inside(directory):
+        return gitexec._inside(directory, str(repo))
+
+    assert gitexec._walks_outside(str(real), inside)
+    # ".." after a hop climbs from the link's target: /tmp/up -> repo/sub.
+    _symlink_or_skip(tmp_path / "up", repo / "sub")
+    climbed = os.path.join(str(tmp_path / "up"), "..", "..", "opt", real.name)
+    assert not gitexec._walks_outside(climbed, inside)
+    # A loop is refused at the hop limit.
+    _symlink_or_skip(tmp_path / "a", tmp_path / "b")
+    _symlink_or_skip(tmp_path / "b", tmp_path / "a")
+    assert not gitexec._walks_outside(str(tmp_path / "a" / "git"), inside)
+    # A missing name raises, and the caller refuses.
+    try:
+        gitexec._walks_outside(str(tmp_path / "missing" / "git"), inside)
+    except OSError:
+        pass
+    else:
+        raise AssertionError("a missing path did not raise")
+    # On POSIX a backslash is part of a name, not a separator; on Cygwin
+    # and MSYS such a name refuses.
+    with_backslash = os.path.join(str(tmp_path), "x\\y")
+    if sys.platform in ("cygwin", "msys"):
+        assert not gitexec._walks_outside(with_backslash, inside)
+
+    if os.sep == "/" and sys.platform not in ("cygwin", "msys"):
+        odd = tmp_path / "a\\b"
+        program = _fake_git(odd)
+        assert gitexec._walks_outside(str(program), inside)
+
+
+def test_plain_target_drops_the_verbatim_prefix():
+    # Windows readlink spells an absolute target \\?\C:\...; the walk
+    # compares spellings with C:\..., so the prefix must go (#22382).
+    plain = gitexec._plain_target
+    assert plain("\\\\?\\C:\\work\\repo", windows=True) == "C:\\work\\repo"
+    assert plain("\\??\\C:\\work\\repo", windows=True) == "C:\\work\\repo"
+    assert plain("\\\\?\\UNC\\srv\\share\\x", windows=True) == "\\\\srv\\share\\x"
+    assert plain("\\\\?\\unc\\srv\\share", windows=True) == "\\\\srv\\share"
+    assert plain("\\\\?\\C:\\", windows=True) == "C:\\"
+    assert plain("\\\\?\\UNC\\my.server.example\\share\\git.exe", windows=True) == (
+        "\\\\my.server.example\\share\\git.exe"
+    )
+    assert plain("\\\\?\\C:\\d\\console.txt", windows=True) == "C:\\d\\console.txt"
+    assert plain("C:\\work\\repo", windows=True) == "C:\\work\\repo"
+    assert plain("..\\sub", windows=True) == "..\\sub"
+    # A form with no plain spelling, or a component Win32 would rewrite,
+    # refuses (None): the kernel and the walk would read different files.
+    for refused in (
+        "\\\\?\\Volume{0b1c2d3e-0000-0000-0000-000000000000}\\x",
+        "\\\\?\\GLOBALROOT\\Device\\HarddiskVolume2\\x",
+        "\\\\?\\UNC",
+        "\\\\?\\UNC\\srv",
+        "\\\\.\\C:\\x",
+        "\\\\?\\C:\\a\\..\\b",
+        "\\\\?\\C:\\a\\.\\b",
+        "\\\\?\\C:\\x.\\git.exe",
+        "\\\\?\\C:\\x \\git.exe",
+        "\\\\?\\C:\\a\\\\b",
+        "\\\\?\\C:\\a/b\\git.exe",
+        "\\\\?\\C:\\d\\NUL\\git.exe",
+        "\\\\?\\C:\\d\\com1.txt",
+        "\\\\?\\UNC\\srv\\share\\..\\x",
+        # The UNC server and share are components too.
+        "\\\\?\\UNC\\.\\C:\\x",
+        "\\\\?\\UNC\\?\\C:\\x",
+        "\\\\?\\UNC\\..\\share\\x",
+        "\\\\?\\UNC\\srv/x\\share\\y",
+        "\\\\?\\UNC\\srv\\NUL\\x",
+        "\\\\?\\UNC\\srv.\\share\\x",
+        # Device spellings Win32 still reads as devices, and streams.
+        "\\\\?\\C:\\d\\NUL:",
+        "\\\\?\\C:\\d\\nul .txt",
+        "\\\\?\\C:\\d\\COM\u00b9",
+        "\\\\?\\C:\\d\\lpt\u00b3.log",
+        "\\\\?\\C:\\d\\git.exe::$DATA",
+        "\\\\?\\C:\\d\\g*t.exe",
+    ):
+        assert plain(refused, windows=True) is None, refused
+    # Elsewhere a backslash is part of a name.
+    assert plain("\\\\?\\C:\\x", windows=False) == "\\\\?\\C:\\x"
+
+
+def test_walk_refuses_a_target_with_no_plain_spelling(tmp_path, monkeypatch):
+    # The walk refuses when _plain_target does: \\?\GLOBALROOT is not a path
+    # the spelling and identity checks can follow.
+    real = _fake_git(tmp_path / "opt")
+    _symlink_or_skip(tmp_path / "link", real)
+    monkeypatch.setattr(gitexec, "_plain_target", lambda target: None)
+    assert not gitexec._walks_outside(str(tmp_path / "link"), lambda d: False)
+    monkeypatch.setattr(gitexec, "_plain_target", lambda target: target)
+    assert gitexec._walks_outside(str(tmp_path / "link"), lambda d: False)
+
+
+def test_walk_sees_the_root_through_a_verbatim_target(tmp_path, monkeypatch):
+    # The walk must read the prefixed target as the plain path: with the
+    # prefix kept, a spelling-only check would miss the repository.
+    if os.sep != "\\":
+        return  # the verbatim form exists only on Windows
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    real = _fake_git(tmp_path / "opt")
+    _symlink_or_skip(tmp_path / "up", repo / "sub")
+    real_readlink = os.readlink
+
+    def verbatim(path):
+        target = real_readlink(path)
+        return target if target.startswith("\\\\?\\") else "\\\\?\\" + target
+
+    monkeypatch.setattr(gitexec.os, "readlink", verbatim)
+    climbed = os.path.join(str(tmp_path / "up"), "..", "..", "opt", real.name)
+    assert not gitexec._walks_outside(climbed, lambda d: gitexec._inside(d, str(repo)))
+
+
+def test_resolve_git_runs_the_resolved_file(tmp_path):
+    repo, outside = _layout(tmp_path)
+    real = _fake_git(tmp_path / "real" / "bin")
+    _symlink_or_skip(outside / real.name, real)
+    assert gitexec.resolve_git(repo, str(outside)) == os.path.realpath(real)
+
+
+def test_identity_layer_refuses_on_its_own(tmp_path, monkeypatch):
+    # With the spelling layer switched off, the stat comparison alone still
+    # sees the git is inside the root. Negative control: it is what refuses.
+    repo, outside = _layout(tmp_path)
+    _fake_git(repo / "tools")
+    monkeypatch.setattr(gitexec, "_inside", lambda path, directory: False)
+    assert gitexec.resolve_git(repo, str(repo / "tools")) is None
+    monkeypatch.setattr(gitexec, "_shares_dir_with", lambda program, root: False)
+    assert gitexec.resolve_git(repo, str(repo / "tools")) is not None
+
+
+def test_spelling_layer_ignores_case(tmp_path):
+    root = str(tmp_path / "work" / "repo")
+    assert gitexec._inside(str(tmp_path / "work" / "Repo" / "git"), root)
+    assert gitexec._inside(root, root)
+    assert not gitexec._inside(str(tmp_path / "work" / "repo2" / "git"), root)
+
+
+def test_identity_stat_error_refuses(tmp_path, monkeypatch):
+    repo, outside = _layout(tmp_path)
+    _fake_git(outside)
+
+    def broken(program: str, root: str) -> bool:
+        raise PermissionError("stat refused")
+
+    monkeypatch.setattr(gitexec, "_shares_dir_with", broken)
+    assert gitexec.resolve_git(repo, str(outside)) is None
+
+
+def test_no_trustworthy_git_raises_file_not_found(tmp_path, monkeypatch):
+    # The callers' existing fallback (build more) handles FileNotFoundError.
+    repo, _ = _layout(tmp_path)
+    monkeypatch.setattr(gitexec, "resolve_git", lambda root, path_value=None: None)
+    for call in (
+        lambda: gitexec.run_git(repo, "rev-parse", "HEAD"),
+        lambda: gitexec.diff_commits(repo, "base", "HEAD", "--name-only"),
+    ):
+        try:
+            call()
+        except FileNotFoundError:
+            continue
+        raise AssertionError("ran without a trustworthy git")
+
+
+def test_planted_git_in_the_repository_falls_back(tmp_path, monkeypatch):
+    # End to end: PATH leads to a git inside the checkout. The change list
+    # is None (build everything) and the planted program never runs.
+    h = Hostile(tmp_path)
+    planted_dir = h.dir / "tools"
+    planted_dir.mkdir()
+    planted = planted_dir / "git"
+    planted.write_text(f"#!/bin/sh\ntouch '{h.marker}'\nexit 0\n")
+    planted.chmod(0o755)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(planted_dir), os.environ["PATH"]]))
+    # Negative control: a plain lookup runs the planted git.
+    subprocess.run(["git", "status"], cwd=h.dir, check=False)
+    assert h.tripped(), "negative control: PATH did not reach the planted git"
+    assert get_changed_files(h.dir, "base") is None
+    assert not h.tripped(), "the build tool ran a git from inside the repository"
+
+
+def _two_repositories(tmp_path: Path) -> tuple[Hostile, Hostile]:
+    """Two unrelated repositories, ``a/repo`` and ``b/repo``."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    return Hostile(tmp_path / "a"), Hostile(tmp_path / "b")
+
+
+def _plain_git(cwd: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
+    )
+    return result.stdout.strip()
+
+
+def test_caller_git_dir_cannot_redirect_a_pass(tmp_path, monkeypatch):
+    a, b = _two_repositories(tmp_path)
+    b.write("code/packages/python/demo/ci.txt", "three\n")
+    b.git("commit", "-qam", "b only")
+    head_a = a.git("rev-parse", "HEAD")
+    head_b = b.git("rev-parse", "HEAD")
+    assert head_a != head_b
+    monkeypatch.setenv("GIT_DIR", str(b.dir / ".git"))
+    # Negative control: the variable does redirect plain git.
+    assert _plain_git(a.dir, "rev-parse", "HEAD") == head_b
+    result = gitexec.run_git(a.dir, "rev-parse", "HEAD", text=True)
+    assert result.stdout.strip() == head_a
+
+
+def test_caller_index_file_cannot_redirect_a_pass(tmp_path, monkeypatch):
+    a, _ = _two_repositories(tmp_path)
+    elsewhere = str(tmp_path / "elsewhere-index")
+    monkeypatch.setenv("GIT_INDEX_FILE", elsewhere)
+    # Negative control: plain git reads (and would write) the other index.
+    assert _plain_git(a.dir, "rev-parse", "--git-path", "index") == elsewhere
+    result = gitexec.run_git(a.dir, "rev-parse", "--git-path", "index", text=True)
+    assert result.stdout.strip() == ".git/index"
+
+
+def test_caller_work_tree_cannot_redirect_a_pass(tmp_path, monkeypatch):
+    a, b = _two_repositories(tmp_path)
+    monkeypatch.setenv("GIT_WORK_TREE", str(b.dir))
+    # Negative control: plain git takes the other directory as its work tree.
+    assert (
+        Path(_plain_git(a.dir, "rev-parse", "--show-toplevel")).resolve()
+        == b.dir.resolve()
+    )
+    result = gitexec.run_git(a.dir, "rev-parse", "--show-toplevel", text=True)
+    assert Path(result.stdout.strip()).resolve() == a.dir.resolve()
+
+
+def test_ceiling_stops_at_the_repository_root(tmp_path):
+    # A directory that is not a repository must not borrow an enclosing one.
+    a, _ = _two_repositories(tmp_path)
+    inner = a.dir / "code"
+    # Negative control: plain git walks up and finds the enclosing repository.
+    assert _plain_git(inner, "rev-parse", "--git-dir") != ""
+    result = gitexec.run_git(inner, "rev-parse", "--git-dir", text=True)
+    assert result.returncode != 0
+
+
+def test_runs_the_resolved_program_with_the_built_environment(tmp_path, monkeypatch):
+    # The checked file is the file that runs: argv[0] is the resolved path,
+    # never a bare "git" that subprocess would look up again (on Windows,
+    # starting with the current directory), and env is exactly git_env.
+    repo, outside = _layout(tmp_path)
+    program = _fake_git(outside)
+    monkeypatch.setenv("PATH", str(outside))
+    seen: list[tuple[list[str], dict]] = []
+
+    def fake_run(argv, **kwargs):
+        seen.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(gitexec.subprocess, "run", fake_run)
+    gitexec.run_git(repo, "rev-parse", "HEAD", text=True)
+    gitexec.diff_commits(repo, "a", "b", "--name-only", text=True)
+    assert seen, "nothing ran"
+    for argv, kwargs in seen:
+        assert argv[0] == os.path.realpath(program)
+        assert kwargs["env"] == gitexec.git_env(repo)
+
+
+def test_git_env_refuses_a_parent_git_would_split(tmp_path):
+    # GIT_CEILING_DIRECTORIES is a ":"- (";"- on Windows) separated list, so
+    # a parent spelled with either would stop being a ceiling.
+    for name in ("a:b", "a;b"):
+        try:
+            root = tmp_path / name / "repo"
+            root.mkdir(parents=True)
+        except OSError:
+            continue  # not a legal file name here (Windows ":")
+        assert gitexec.git_env(root) is None, name
+    plain = tmp_path / "plain" / "repo"
+    plain.mkdir(parents=True)
+    assert gitexec.git_env(plain) is not None
+
+
+def test_ceiling_holds_under_a_split_parent(tmp_path):
+    # End to end: a root under "a:b" that is not a repository must not borrow
+    # the enclosing one. Negative control: plain git walks up and does.
+    if sys.platform == "win32":
+        skip("':' is not a legal file name on Windows")
+    h = Hostile(tmp_path)
+    inner = h.dir / "a:b" / "repo"
+    inner.mkdir(parents=True)
+    assert _plain_git(inner, "rev-parse", "--show-toplevel") != ""
+    try:
+        result = gitexec.run_git(inner, "rev-parse", "--show-toplevel", text=True)
+    except FileNotFoundError:
+        return
+    raise AssertionError(f"git ran and answered {result.stdout!r}")
+
+
+def test_windows_resolved_program_must_be_an_exe(tmp_path, monkeypatch):
+    # A git.exe on PATH that resolves to a file of another name is refused on
+    # Windows, where a .cmd would run through cmd.exe.
+    repo, outside = _layout(tmp_path)
+    target = tmp_path / "real" / "git.cmd"
+    target.parent.mkdir()
+    target.write_text("@echo off\n")
+    target.chmod(0o755)
+    _symlink_or_skip(outside / "git.exe", target)
+    monkeypatch.setattr(gitexec.sys, "platform", "win32")
+    assert gitexec.resolve_git(repo, str(outside)) is None
+    exe = tmp_path / "real" / "git.exe"
+    exe.write_text("")
+    exe.chmod(0o755)
+    (outside / "git.exe").unlink()
+    _symlink_or_skip(outside / "git.exe", exe)
+    assert gitexec.resolve_git(repo, str(outside)) == os.path.realpath(exe)
+
+
+def test_the_image_is_named_outright(tmp_path, monkeypatch):
+    # executable= sets CreateProcess's application name on Windows, so the
+    # command line is never parsed again to choose the program.
+    repo, outside = _layout(tmp_path)
+    program = _fake_git(outside)
+    monkeypatch.setenv("PATH", str(outside))
+    seen: list[dict] = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(gitexec.subprocess, "run", fake_run)
+    gitexec.run_git(repo, "rev-parse", "HEAD", text=True)
+    assert seen and seen[0]["executable"] == os.path.realpath(program)

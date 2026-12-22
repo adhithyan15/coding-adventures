@@ -12,7 +12,8 @@ run the same program on both and compare instruction-by-instruction.
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
+from intel8008_simulator import Intel8008Simulator
 
 from intel8008_gatelevel import Intel8008GateLevel
 from intel8008_gatelevel.alu import GateALU8, Intel8008FlagBits
@@ -20,8 +21,6 @@ from intel8008_gatelevel.bits import bits_to_int, compute_parity, int_to_bits
 from intel8008_gatelevel.decoder import decode
 from intel8008_gatelevel.registers import REG_A, REG_B, REG_H, REG_L, RegisterFile
 from intel8008_gatelevel.stack import PushDownStack
-from intel8008_simulator import Intel8008Simulator
-
 
 # ---------------------------------------------------------------------------
 # bits.py tests
@@ -88,7 +87,7 @@ class TestBits:
 class TestGateALU8:
     """Tests for the 8-bit gate-level ALU."""
 
-    def setup_method(self) -> None:
+    def setup_method(self, method: object = None) -> None:
         self.alu = GateALU8()
 
     def test_add_basic(self) -> None:
@@ -224,7 +223,7 @@ class TestGateALU8:
 class TestRegisterFile:
     """Tests for the 7-register file."""
 
-    def setup_method(self) -> None:
+    def setup_method(self, method: object = None) -> None:
         self.rf = RegisterFile()
 
     def test_initial_all_zero(self) -> None:
@@ -246,11 +245,11 @@ class TestRegisterFile:
         assert self.rf.read(REG_A) == 0xFF
 
     def test_read_m_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             self.rf.read(6)
 
     def test_write_m_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             self.rf.write(6, 0)
 
     def test_hl_address(self) -> None:
@@ -417,7 +416,7 @@ class TestDecoder:
 class TestPushDownStack:
     """Tests for the 8-level push-down stack."""
 
-    def setup_method(self) -> None:
+    def setup_method(self, method: object = None) -> None:
         self.stack = PushDownStack()
 
     def test_initial_pc_zero(self) -> None:
@@ -591,7 +590,7 @@ class TestCPU:
     def test_halted_raises(self) -> None:
         cpu = Intel8008GateLevel()
         cpu.run(bytes([0x76]))
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             cpu.step()
 
     def test_gate_count(self) -> None:

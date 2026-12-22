@@ -1,0 +1,1 @@
+- Persistent backend (storage-core + VLT01).

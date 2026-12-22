@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -117,6 +118,93 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(len(failures), 1)
         self.assertIn("a-bad", failures[0])
         self.assertIn("exit 3", failures[0])
+
+
+class ChildBytecodeTests(unittest.TestCase):
+    """The real dispatcher owns each direct child's interpreter flags.
+
+    The outer driver is itself isolated and no-bytecode. Its explicit child
+    environment omits the bytecode variable, so neither a caller's -B nor a
+    helpful environment can accidentally satisfy the regression. Only fixed
+    harmless files under this owned fixture are imported by check children.
+    """
+
+    def _check_mode(self, mode: str) -> None:
+        with tempfile.TemporaryDirectory(
+            prefix=".portfolio-child-bytecode-", dir=pc.REPO_ROOT
+        ) as temporary:
+            root = Path(temporary)
+            scripts = root / "code/scripts"
+            tests = scripts / "tests"
+            tests.mkdir(parents=True)
+            registry = root / pc.REGISTRY_DIR
+            registry.mkdir()
+            peer_directory = scripts if mode == "script" else tests
+            (peer_directory / "owned_peer.py").write_text(
+                "VALUE = 7\n", encoding="utf-8"
+            )
+            if mode == "script":
+                (scripts / "owned_check.py").write_text(
+                    "import sys\nfrom pathlib import Path\n"
+                    "sys.path.insert(0, str(Path(__file__).resolve().parent))\n"
+                    "import owned_peer\n"
+                    "assert owned_peer.VALUE == 7\n"
+                    "assert sys.flags.isolated == 1\n"
+                    "assert sys.dont_write_bytecode, 'child bytecode must be disabled'\n"
+                    "assert not Path(__file__).with_name('__pycache__').exists()\n",
+                    encoding="utf-8",
+                )
+                command = ["code/scripts/owned_check.py"]
+            else:
+                (tests / "test_owned_check.py").write_text(
+                    "import sys\nimport unittest\nfrom pathlib import Path\n"
+                    "import owned_peer\n"
+                    "class OwnedCheck(unittest.TestCase):\n"
+                    "    def test_child_flags_and_owned_import(self):\n"
+                    "        self.assertEqual(owned_peer.VALUE, 7)\n"
+                    "        self.assertEqual(sys.flags.isolated, 0)\n"
+                    "        self.assertTrue(sys.dont_write_bytecode, "
+                    "'child bytecode must be disabled')\n"
+                    "        self.assertFalse("
+                    "Path(__file__).with_name('__pycache__').exists())\n",
+                    encoding="utf-8",
+                )
+                command = [*UNITTEST, "test_owned_check.py"]
+            (registry / "owned-check.json").write_text(
+                json.dumps({"description": "Owned bytecode control", "commands": [command]}),
+                encoding="utf-8",
+            )
+            driver = root / "driver.py"
+            driver.write_text(
+                "import sys\nfrom pathlib import Path\n"
+                f"sys.path.insert(0, {str(Path(pc.__file__).resolve().parent)!r})\n"
+                "import portfolio_checks as pc\n"
+                "root = Path(sys.argv[1])\n"
+                "raise SystemExit(bool(pc.run(pc.load_registry(root), root)))\n",
+                encoding="utf-8",
+            )
+            environment = {
+                key: value
+                for key, value in os.environ.items()
+                if key != "PYTHONDONTWRITEBYTECODE"
+            }
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", str(driver), str(root)],
+                cwd=root,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((peer_directory / "__pycache__").exists())
+
+    def test_isolated_script_child_disables_automatic_bytecode(self) -> None:
+        self._check_mode("script")
+
+    def test_unittest_child_disables_automatic_bytecode(self) -> None:
+        self._check_mode("unittest")
 
 
 class RealRegistryTests(unittest.TestCase):
