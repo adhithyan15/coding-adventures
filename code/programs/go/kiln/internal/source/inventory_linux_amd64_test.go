@@ -3,12 +3,14 @@
 package source
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -501,4 +503,74 @@ func containsString(items []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// TestInventoryErrorsQuoteHostileNames is #22446. A file name on disk may
+// hold any byte but '/' and NUL, and key.ValidatePath lets control
+// characters through. Every inventory and FreezeRegular error that names a
+// path must therefore print it as one quoted, printable string, never the raw
+// bytes:
+//
+//	name on disk:  d<LF><ESC>[2J/f<ESC>]0;x<BEL>
+//	error text:    ... "d[2J/f]0;x" ...
+//
+// Each case reaches its builder through the real walk on a real directory
+// whose names hold a newline and an ESC.
+func TestInventoryErrorsQuoteHostileNames(t *testing.T) {
+	root := t.TempDir()
+	dir := "d\n\x1b[2J"
+	file := dir + "/f\x1b]0;x\a"
+	if err := os.Mkdir(filepath.Join(root, dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, file), []byte("four"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i, err := OpenInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.Close()
+	e, ok := i.Entry(file)
+	if !ok {
+		t.Fatalf("the walk did not record %q", file)
+	}
+	wrong := e
+	wrong.Ino++
+	_, changed := i.FreezeRegular(file, wrong, 10)
+	_, tooBig := i.FreezeRegular(file, e, 2)
+	_, missingLeaf := i.FreezeRegular(dir+"/gone\x1b[1m", e, 10)
+	_, missingAncestor := i.FreezeRegular("gone\n\x1b[1m/f", e, 10)
+	_, notInventory := i.Open("gone\r\x1b[K")
+	for _, c := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"errInputChanged", changed, `input "d[2J/f]0;x" changed since inventory or is not regular`},
+		{"errInputExceeds", tooBig, `input "d[2J/f]0;x" exceeds 2 bytes`},
+		{"wrapOpenInput", missingLeaf, `open input "d[2J/gone[1m": `},
+		{"wrapOpenInputAncestor", missingAncestor, `open input ancestor "gone[1m/f": `},
+		{"errNotInventoryFile", notInventory, `"gone[K": not a regular inventory file`},
+	} {
+		if c.err == nil {
+			t.Errorf("%s: no error", c.name)
+			continue
+		}
+		text := c.err.Error()
+		for _, r := range text {
+			if r < 0x20 || r == 0x7f {
+				t.Errorf("%s: control character %U in %q", c.name, r, text)
+				break
+			}
+		}
+		if !strings.HasPrefix(text, c.want) {
+			t.Errorf("%s: text %q, want prefix %q", c.name, text, c.want)
+		}
+	}
+	// Quoting the name keeps the cause reachable: a caller can still ask
+	// errors.Is of the Errno underneath.
+	if !errors.Is(missingLeaf, syscall.ENOENT) || !errors.Is(missingAncestor, syscall.ENOENT) {
+		t.Errorf("the open errors no longer wrap ENOENT: %v / %v", missingLeaf, missingAncestor)
+	}
 }

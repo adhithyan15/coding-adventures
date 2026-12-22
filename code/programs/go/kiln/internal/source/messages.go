@@ -288,42 +288,64 @@ func errInventoryPathBytes(limit uint64) error {
 	return errors.New(msgInventoryPathsOver + u64s(limit) + msgBytes)
 }
 
+// The builders below name a file the walk met on disk, or a path a caller
+// asked for. Neither is trusted text: Readdirnames hands back any byte a
+// file name may hold except '/' and NUL, and key.ValidatePath accepts
+// control characters. So each name is written as pathText(name), never
+// pasted raw (#22446):
+//
+//	file name on disk          message text
+//	a<LF>b<ESC>[31m            "ab[31m"           controls dropped by short
+//	(81 runes of x)            "xxx...x..."       40 runes, then "..."
+//	"quoted"                   "\"quoted\""      strconv.Quote escapes
+//
+// A name can then neither break a log line nor drive a terminal, and the
+// quotes show where it starts and ends, the same as errNotPortable and
+// errReservedName, whose callers pass short(p).
+func pathText(name string) string { return quote(short(name)) }
+
 // wrapOpenRootComponent keeps the syscall.Errno reachable, so a caller can
 // still ask errors.Is(err, syscall.ELOOP) of a symlinked component.
 func wrapOpenRootComponent(part string, err error) error {
-	return wrap(msgOpenRootComponent+part, err)
+	return wrap(msgOpenRootComponent+pathText(part), err)
 }
 
 func wrapOpenIgnore(err error) error { return wrap(msgOpenIgnore, err) }
 
-func wrapInventory(rel string, err error) error { return wrap(msgInventory+rel, err) }
+func wrapInventory(rel string, err error) error { return wrap(msgInventory+pathText(rel), err) }
 
-func wrapOpenDirectory(rel string, err error) error { return wrap(msgOpenDirectory+rel, err) }
+func wrapOpenDirectory(rel string, err error) error {
+	return wrap(msgOpenDirectory+pathText(rel), err)
+}
 
 func errDirectoryChanged(rel string) error {
-	return errors.New(msgDirectory + rel + msgChangedInventory)
+	return errors.New(msgDirectory + pathText(rel) + msgChangedInventory)
 }
 
 func wrapReopenIgnore(err error) error { return wrap(msgReopenIgnore, err) }
 
-func errNotInventoryFile(name string) error { return errors.New(name + msgNotInventoryFile) }
-
-func wrapOpenInputAncestor(path string, err error) error {
-	return wrap(msgOpenInputAncestor+path, err)
+func errNotInventoryFile(name string) error {
+	return errors.New(pathText(name) + msgNotInventoryFile)
 }
 
-func wrapOpenInput(path string, err error) error { return wrap(msgOpenInput+path, err) }
+func wrapOpenInputAncestor(path string, err error) error {
+	return wrap(msgOpenInputAncestor+pathText(path), err)
+}
 
-func errInputChanged(path string) error { return errors.New(msgInput + path + msgChangedSinceInv) }
+func wrapOpenInput(path string, err error) error { return wrap(msgOpenInput+pathText(path), err) }
 
-// errInputExceeds is "input %s exceeds %d bytes" of FreezeRegular's int64
-// read limit.
+func errInputChanged(path string) error {
+	return errors.New(msgInput + pathText(path) + msgChangedSinceInv)
+}
+
+// errInputExceeds is "input %q exceeds %d bytes" of FreezeRegular's int64
+// read limit, with the path shortened first.
 func errInputExceeds(path string, limit int64) error {
-	return errors.New(msgInput + path + msgExceedsSpace + i64s(limit) + msgBytes)
+	return errors.New(msgInput + pathText(path) + msgExceedsSpace + i64s(limit) + msgBytes)
 }
 
 func errInputChangedReading(path string) error {
-	return errors.New(msgInput + path + msgChangedReading)
+	return errors.New(msgInput + pathText(path) + msgChangedReading)
 }
 
 // --- nativefile_linux_amd64.go ---------------------------------------------
