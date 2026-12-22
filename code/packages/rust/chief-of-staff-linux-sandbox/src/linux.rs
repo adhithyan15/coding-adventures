@@ -70,6 +70,10 @@ impl Prepared {
         for directory in LIBRARY_DIRECTORIES {
             ruleset.allow(Path::new(directory), landlock::READ_TREE, Optional)?;
         }
+        // Every fixed base path belongs in `BASE_FILES` (or
+        // `LIBRARY_DIRECTORIES`), never inline here: the test that pins
+        // entropy to the `ambient` label reads those tables, so a path added
+        // anywhere else would escape it (D18S S-P1a).
         for (path, rights, target) in BASE_FILES {
             ruleset.allow(Path::new(path), rights, target)?;
         }

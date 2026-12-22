@@ -1069,10 +1069,14 @@ The same caution applies to scheduling: the Linux base allows
 manifest that *declares* a thread role cannot launch, but an agent that
 declares none is not thereby single-threaded.
 
-**The rule that keeps this honest.** A capability class may be labelled
-`brokered` only if the base filter gives every agent no syscall and no file
-path that performs it. Each applier's base grants of entropy and clock are
-pinned by a test to the classes labelled `ambient`.
+**The rule that keeps this honest.** A capability class other than `fs` may be
+labelled `brokered` only if the base filter gives every agent no syscall and no
+file path that performs it. `fs` is the exception: the base already lets every
+agent read the runtime library trees and a few fixed device files
+(`LIBRARY_DIRECTORIES` and `BASE_FILES` on Linux), so an `fs:read` grant inside
+those paths adds nothing beyond the base. On Linux and macOS a test pins the
+base grants of entropy and clock to the classes labelled `ambient`. The
+Windows applier has no such test yet.
 
 ### S-P2 — advisory coverage is not a grant
 
