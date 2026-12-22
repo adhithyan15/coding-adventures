@@ -1,0 +1,124 @@
+// CWE-1321 / CWE-665: a lifecycle's hooks are the ones its object, or the class
+// it was made from, declares. A spread copy got this wrong both ways: it
+// dropped a class's methods, and it left the copy inheriting whatever had been
+// written to Object.prototype.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+
+import { DomInputError, createRecordingDom, createDomBudget } from "../dist/index.js";
+
+/** Define `tag`, mount one element, change its class, and return the port parts. */
+function mount(lifecycle) {
+  const { port, control } = createRecordingDom({ budget: createDomBudget() });
+  port.components.define("x-a", lifecycle);
+  const host = port.tree.create("x-a");
+  port.tree.append(port.tree.documentRoot(), host);
+  port.attributes.set(host, "class", "z");
+  return { port, control, host };
+}
+
+/** Run `work` with `properties` on Object.prototype, then take them off again. */
+function polluted(properties, work) {
+  for (const [name, value] of Object.entries(properties)) {
+    Object.defineProperty(Object.prototype, name, { value, writable: true, configurable: true });
+  }
+  try {
+    work();
+  } finally {
+    for (const name of Object.keys(properties)) delete Object.prototype[name];
+  }
+}
+
+describe("CWE-1321: hooks are never taken from Object.prototype", () => {
+  for (const [label, make] of [
+    ["an empty record", () => ({})],
+    ["a class with no hooks", () => new (class {})()],
+    ["a record made from a null-prototype object", () => Object.create(null)],
+  ]) {
+    it(`polluted connected, attributeChanged and observedAttributes are ignored: ${label}`, () => {
+      const calls = [];
+      polluted(
+        {
+          connected: () => calls.push("connected"),
+          attributeChanged: () => calls.push("attributeChanged"),
+          observedAttributes: ["class"],
+        },
+        () => mount(make()),
+      );
+      assert.deepEqual(calls, []);
+    });
+  }
+
+  it("a polluted observedAttributes does not widen an own attributeChanged", () => {
+    const calls = [];
+    polluted({ observedAttributes: ["class"] }, () => mount({ attributeChanged: () => calls.push(1) }));
+    assert.deepEqual(calls, []);
+  });
+});
+
+describe("CWE-665: hooks declared by a class are kept", () => {
+  class Base {
+    seen = [];
+    get observedAttributes() {
+      return ["class"];
+    }
+    connected() {
+      this.seen.push("connected");
+    }
+  }
+  class Panel extends Base {
+    attributeChanged(_host, name) {
+      this.seen.push(name);
+    }
+  }
+
+  it("own and inherited methods and getters run, with the instance as `this`", () => {
+    const panel = new Panel();
+    const { control } = mount(panel);
+    assert.deepEqual(panel.seen, ["connected", "class"]);
+    assert.deepEqual(control.errors, []);
+  });
+
+  it("an upgrade calls them too", () => {
+    const panel = new Panel();
+    const { port } = createRecordingDom({ budget: createDomBudget() });
+    port.tree.append(port.tree.documentRoot(), port.tree.create("x-a"));
+    port.components.define("x-a", panel);
+    assert.deepEqual(panel.seen, ["connected"]);
+  });
+
+  it("each hook is read once, at define, and later changes are ignored", () => {
+    const reads = { connected: 0, attributeChanged: 0, observedAttributes: 0 };
+    const calls = [];
+    const lifecycle = {};
+    for (const [name, value] of [
+      ["connected", () => calls.push("first")],
+      ["attributeChanged", () => calls.push("changed")],
+      ["observedAttributes", ["class"]],
+    ]) {
+      Object.defineProperty(lifecycle, name, { get: () => (reads[name]++, value), configurable: true });
+    }
+    const { port } = mount(lifecycle);
+    Object.defineProperty(lifecycle, "connected", { value: () => calls.push("swapped") });
+    port.tree.append(port.tree.documentRoot(), port.tree.create("x-a"));
+    assert.deepEqual(calls, ["first", "changed", "first"]);
+    assert.deepEqual(reads, { connected: 1, attributeChanged: 1, observedAttributes: 1 });
+  });
+
+  it("CWE-835: a prototype chain that never ends is refused", () => {
+    const endless = new Proxy({}, { getPrototypeOf: () => endless });
+    assert.throws(() => mount(endless), (error) => error instanceof DomInputError && error.code === "lifecycle");
+  });
+
+  it("negative control: a plain record still works, and a non-function hook is refused", () => {
+    const calls = [];
+    mount({ connected: () => calls.push(1) });
+    mount(Object.assign(Object.create(null), { connected: () => calls.push(2) }));
+    assert.deepEqual(calls, [1, 2]);
+    assert.throws(() => mount({ connected: 1 }), DomInputError);
+    class Bad {
+      connected = "no";
+    }
+    assert.throws(() => mount(new Bad()), DomInputError);
+  });
+});
