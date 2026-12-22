@@ -1,6 +1,6 @@
 ingotg1-structure 1
 chip ingotg1
-claim gate/ingotg1/structural/noninterference kind structural netlist hnlf-sha256:ddde94c585d387bd9fcba8d2d8f776937fc4b4234691d2cdbf4b3bbd5329e4e5 spec sha256:057116ab148f1e3ba41f8018cd033aef706b65e3918e69bf8e8829aa5a1f0786 result pass flops 229 lanes 4
+claim gate/ingotg1/structural/noninterference kind structural netlist hnlf-sha256:ddde94c585d387bd9fcba8d2d8f776937fc4b4234691d2cdbf4b3bbd5329e4e5 spec sha256:8cb14787ae2097df5916478c982705ea521cca6531975913c417ec3865f3b566 result pass flops 229 lanes 4
 fact lane 0 reads 45 own flops and 37 shared flops and the pins rst_n[0]
 fact lane 1 reads 45 own flops and 37 shared flops and the pins rst_n[0]
 fact lane 2 reads 45 own flops and 37 shared flops and the pins rst_n[0]
@@ -8,14 +8,14 @@ fact lane 3 reads 45 own flops and 37 shared flops and the pins rst_n[0]
 fact the closure of the 43 shared and sync flops and of every pin but the colour pins holds 43 flops, none of a lane or a display
 fact each of the 6 colour flops is AND(shown, active); shown reads exactly the 4 lanes' d bit of its colour bit, h[2] and h[3]; active reads no lane
 fact 3604 read edges from a flop to a lane flop, each from the same lane or from a display flop to a d flop
-fact the four miters are the rows gate/ingotg1/top/lane0-noninterference gate/ingotg1/top/lane1-noninterference gate/ingotg1/top/lane2-noninterference gate/ingotg1/top/lane3-noninterference of receipts/top.txt (checked); the display select is the rows gate/ingotg1/top/display-b0..gate/ingotg1/top/display-b5 (exhaustive)
-claim gate/ingotg1/structural/budget kind structural netlist hnlf-sha256:cc35c1b7a88047b142de09c07cf6a7fc78ff12520e9996095be6497a2541fc63 spec sha256:5fe8b9bba6ee3a19fb83a3a7e94726b8cef80054c17a38d843b2b4ea87951b07 result pass legal-h 800 slots 16
-fact uio_out[3:0] are the flops h[3:0] (through one buffer each), start is the one NOT of the one OR4 over h[3:0], dload is the D pin of the grp flop
+fact the four miters, as read from receipts/top.txt: lane0-noninterference/miter sat-drat 2 clauses, lane1-noninterference/miter sat-drat 2 clauses, lane2-noninterference/miter sat-drat 2 clauses, lane3-noninterference/miter sat-drat 2 clauses; the display select, as read from the same file: display-b0/miter sat-drat 70 clauses, display-b0/exhaustive enumerated, display-b1/miter sat-drat 70 clauses, display-b1/exhaustive enumerated, display-b2/miter sat-drat 70 clauses, display-b2/exhaustive enumerated, display-b3/miter sat-drat 70 clauses, display-b3/exhaustive enumerated, display-b4/miter sat-drat 70 clauses, display-b4/exhaustive enumerated, display-b5/miter sat-drat 70 clauses, display-b5/exhaustive enumerated
+claim gate/ingotg1/structural/budget kind structural netlist hnlf-sha256:cc35c1b7a88047b142de09c07cf6a7fc78ff12520e9996095be6497a2541fc63 spec sha256:cebe84580a2402af0c0ada11b35bd4cb806c2aa7888d9593e89a6cecd6e768fd result pass legal-h 800 slots 16
+fact uio_out[3:0] are the flops h[3:0] (through one buffer each), start (found by pattern) is the one NOT of the one OR4 over h[3:0], dload is the D pin of the grp flop
 fact B1: on all 800 legal h the specification's next low nibble is the low nibble plus one, modulo 16 (800 = 50 x 16)
-fact B2: the chip has 16 slots, a 16-byte image is accepted and a 17-byte image is refused
+fact B2: a compile-time assertion that the chip's SLOTS, the ISA's SLOTS and 16 agree; at run time a 16-byte image is accepted and a 17-byte image is refused
 fact the chip's h, rom_addr, start and dload are the specification on all 1024 values of h: the row gate/ingotg1/top/budget of receipts/top.txt (exhaustive)
-claim gate/ingotg1/top/pin-timing kind tested netlist hnlf-sha256:ddde94c585d387bd9fcba8d2d8f776937fc4b4234691d2cdbf4b3bbd5329e4e5 spec sha256:335bf44d957686cd5ec1b2348723ccaff1b820c58488d9a20a07a004ada85d00 result pass clocks 841600 shaders 8 width 8 trace sha256:1b0b768e98106b5f704c4a88aeed8baba56a0954839e7e84950fb8635e9bf630
+claim gate/ingotg1/top/pin-timing kind tested netlist hnlf-sha256:ddde94c585d387bd9fcba8d2d8f776937fc4b4234691d2cdbf4b3bbd5329e4e5 spec sha256:b4e87bba36fd6d77c9ad1a015b38827344a9e57d850c164d2a129497c5511dd3 result pass clocks 841600 shaders 8 width 8 trace sha256:1b0b768e98106b5f704c4a88aeed8baba56a0954839e7e84950fb8635e9bf630
 fact from reset, every pin every clock for 841600 clocks (two frames and two lines), orbit closure of (h, v) at clocks 420000 and 840000
 fact hsync_n low 100992 clocks, vsync_n low 3200 clocks, frm high 2 clocks; 6732544 colour comparisons against the closed forms of the 8 golden shaders
-fact hold low through frame 0 and high from frame 1: f is 0, 1, 1 in the three frames
+fact hold low through frame 0 and high from frame 1: f, read off the eight flops of the frame counter, is 0, 1, 1 and 1 at clocks 0, 420000, 840000 and 841600
 end

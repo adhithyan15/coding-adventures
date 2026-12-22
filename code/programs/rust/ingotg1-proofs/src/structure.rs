@@ -54,6 +54,34 @@ fn source_hash(text: &str) -> String {
     format!("sha256:{}", sha256_hex(text.as_bytes()))
 }
 
+/// The committed `receipts/top.txt`: the record this one points into. It is read at compile time, so
+/// a regenerated `top.txt` means regenerating this record too (`check-structure` says so).
+const TOP_RECEIPT_TEXT: &str = include_str!("../receipts/top.txt");
+
+/// One row of `receipts/top.txt` as a measurement: `<lane/id> <method>`, with the clause count
+/// of a miter row (2 clauses is the collapsed miter). `Err` if the row is not there.
+fn top_row(id: &str) -> Result<String, String> {
+    let prefix = format!("claim {id} ");
+    let line = TOP_RECEIPT_TEXT
+        .lines()
+        .find(|l| l.starts_with(&prefix))
+        .ok_or_else(|| format!("receipts/top.txt has no row {id}"))?;
+    let words: Vec<&str> = line.split(' ').collect();
+    let after = |key: &str| {
+        words
+            .iter()
+            .position(|w| *w == key)
+            .and_then(|p| words.get(p + 1))
+            .copied()
+    };
+    let method = after("method").ok_or_else(|| format!("row {id} has no method"))?;
+    let short = id.strip_prefix("gate/ingotg1/top/").unwrap_or(id);
+    Ok(match after("clauses") {
+        Some(c) if c != "-" => format!("{short} {method} {c} clauses"),
+        _ => format!("{short} {method}"),
+    })
+}
+
 /// The three claims, as the text of the record, run on `blocks` and on the simulated chip `nl`.
 ///
 /// `Err` is a finding: a structural violation (the message lists them), a refused shape, or the
@@ -87,10 +115,16 @@ pub fn generate(blocks: &Blocks, nl: &Netlist) -> Result<String, String> {
         out.push_str(&format!("fact {f}\n"));
     }
     out.push_str(&format!(
-        "fact the four miters are the rows {} of receipts/top.txt (checked); the display select is the rows {}..{} (exhaustive)\n",
-        (0..LANES).map(noninterference::ni_id).collect::<Vec<_>>().join(" "),
-        crate::display::display_id(0),
-        crate::display::display_id(5),
+        "fact the four miters, as read from receipts/top.txt: {}; the display select, as read from the same file: {}\n",
+        (0..LANES)
+            .map(|k| top_row(&format!("{}/miter", noninterference::ni_id(k))))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", "),
+        (0..6)
+            .flat_map(|b| ["miter", "exhaustive"].map(|m| format!("{}/{m}", crate::display::display_id(b))))
+            .map(|id| top_row(&id))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", "),
     ));
 
     // ---- P7, the structural part
@@ -102,9 +136,9 @@ pub fn generate(blocks: &Blocks, nl: &Netlist) -> Result<String, String> {
         netlist_hash(&blocks.budget.net)?,
         source_hash(include_str!("budget.rs")),
     ));
-    out.push_str("fact uio_out[3:0] are the flops h[3:0] (through one buffer each), start is the one NOT of the one OR4 over h[3:0], dload is the D pin of the grp flop\n");
+    out.push_str("fact uio_out[3:0] are the flops h[3:0] (through one buffer each), start (found by pattern) is the one NOT of the one OR4 over h[3:0], dload is the D pin of the grp flop\n");
     out.push_str("fact B1: on all 800 legal h the specification's next low nibble is the low nibble plus one, modulo 16 (800 = 50 x 16)\n");
-    out.push_str("fact B2: the chip has 16 slots, a 16-byte image is accepted and a 17-byte image is refused\n");
+    out.push_str("fact B2: a compile-time assertion that the chip's SLOTS, the ISA's SLOTS and 16 agree; at run time a 16-byte image is accepted and a 17-byte image is refused\n");
     out.push_str(&format!(
         "fact the chip's h, rom_addr, start and dload are the specification on all 1024 values of h: the row {} of receipts/top.txt (exhaustive)\n",
         budget::BUDGET_ID
@@ -129,9 +163,16 @@ pub fn generate(blocks: &Blocks, nl: &Netlist) -> Result<String, String> {
         "fact hsync_n low {} clocks, vsync_n low {} clocks, frm high {} clocks; {} colour comparisons against the closed forms of the 8 golden shaders\n",
         r.hsync_low, r.vsync_low, r.frm_high, r.colours
     ));
-    out.push_str(
-        "fact hold low through frame 0 and high from frame 1: f is 0, 1, 1 in the three frames\n",
-    );
+    out.push_str(&format!(
+        "fact hold low through frame 0 and high from frame 1: f, read off the eight flops of the frame counter, is {}, {}, {} and {} at clocks 0, {}, {} and {}\n",
+        r.f_read[0],
+        r.f_read[1],
+        r.f_read[2],
+        r.f_read[3],
+        timing_spec::FRAME,
+        2 * timing_spec::FRAME,
+        r.clocks
+    ));
     out.push_str("end\n");
     Ok(out)
 }

@@ -980,7 +980,7 @@ receipts directory (`receipts/blocks.txt`, `receipts/cpu.txt`) and an
 | P2 | **Decoder** is total and correct: every byte 0..255 yields the table row of section 2.3 (reserved bytes are `NOP`, `go = NOT done_eff` gates every state-changing line) | `enumerated`, `domain: full` + miter | 2^8 x 2 (`done`) = 512 | drop one reserved code to a real op; ignore `done_eff` | `exhaustive` and `checked` |
 | P3 | **Lane step** (registers, `c`, `moff`) equals the scalar spec `lane_step` for all state and inputs | `sat-drat` miter on **a cut of the real chip, once per lane** (`tt_um_ingot_g1_lane{k}`, rows `top/lane{k}-step`): the 9 front flops and the 45 flops of `u_lane{k}` kept, the 28 flops of the timing brick and the frame counter free; the specification reads `t = h[3:0]`, `x`, `y` from the P6b decode function, `f`, `lane_id = k` and `rst = NOT rst_n` | 91 AIG bits (37 input, 54 state), 420 to 435 cells each: SAT, not enumeration | wire `OUT` to the wrong register field; and, planted in `build_top`'s instance wiring: cross `mset` and `mnot`, give lane `k` the `x` of lane `3 - k`, make `lane_id` `k + 1` (`tests/wiring.rs`) | `checked` |
 | P4 | **Mask semantics**: for every lane, state and byte: (M1) a predicated op with `m_eff = 0` leaves `r0..r3` and `c` unchanged; (M2) with `m_eff = 1` the result equals the unpredicated scalar result; (M3) the mask update table of section 2.4 (forcing at `t = 0`, `CMP` as AND, `MNOT` as exact complement, `MSET`); (M4) `END` sets `done`, `done` freezes every lane write, **and `done_eff = done AND NOT start` clears it at slot 0 (a slot-0 byte that is not `END` runs)** | `sat-drat` miter of the same four chip cuts (the lane and the shared `done` logic, rows `top/lane{k}-mask`) against the mask rules stated separately in the shape of 2.4 (the vector machine of 7.4 at one lane) | as P3 | write `c` ignoring the mask; make `CMP` replace rather than AND; let `MNOT` read the raw `m`; make `END` not freeze `OUT`; **never clear `done` (stuck after the first `END`)**; **clear `done` one slot late** | `checked` |
-| P5 | **Lane non-interference, one step** (7.3) | **4** two-copy SAT miters: lane `i` fixed (state equal, copies share all shared state and inputs), all other lanes free to differ; the compared next-state bits are lane `i`'s 45 flops **and** the 43 shared flops other than the six display flops (whose next value reads every lane's `d` by design, P5s (c)) | the two-copy product of the flat top's next-state logic (`noninterference::miter`): about 1,550 cells, 382 input bits, 88 compared bits | cross-wire lane 0's `r1` read port to lane 1's `rs` mux; feed lane 2's `moff` into lane 3's write enable; (the shared side, by the other lanes' miters) feed a lane's `moff` into `done`, feed a lane's `d` into `grp` | `checked`; on the real chip the XOR of the two copies hashes to the constant 0, so the receipt row is a **collapsed miter** (a trivially unsatisfiable CNF), which is the expected result for a sound chip |
+| P5 | **Lane non-interference, one step** (7.3) | **4** two-copy SAT miters: lane `i` fixed (state equal; the copies share the 43 non-display shared flops, lane `i`'s flops and all inputs), all other lanes free to differ; the six colour flops are free per copy and **not compared** (their next value reads every lane's `d` by design, P5s (c)); the compared next-state bits are lane `i`'s 45 flops **and** the 43 shared flops other than the six colour flops | the two-copy product of the flat top's next-state logic (`noninterference::miter`): about 1,550 cells, 388 input bits, 88 compared bits | cross-wire lane 0's `r1` read port to lane 1's `rs` mux; feed lane 2's `moff` into lane 3's write enable; (the shared side, by the other lanes' miters) feed a lane's `moff` into `done`, feed a lane's `d` into `grp` | `checked`; on the real chip the XOR of the two copies hashes to the constant 0, so the receipt row is a **collapsed miter** (a trivially unsatisfiable CNF), which is the expected result for a sound chip |
 | P5s | **Lane non-interference, structural** (7.3): the cones of `h, v, f, done, ir, rom_addr, grp, frm`, the sync flops contain **no lane flop**; the colour output flops depend on lanes only through `d[h[3:2]]` (structure: `shown` reads exactly the four `d[b]` and `h[2]`, `h[3]`; function: six enumerated rows `top/display-b{b}`); each lane reads only shared nets and its own | graph traversal of the flat netlist (cone of influence); the display function by `enumerated`, `domain: full`, on a cut of the real chip per colour bit | the whole netlist; 2^6 per colour bit | feed a lane's `moff` into `done`; feed lane 1's `d` into the `grp` strobe; the display select on `h[1:0]` (structure) or on `{h[2], h[3]}` (function) | reported under the **`structural`** kind, not `exhaustive`; the display rows are `exhaustive` and `checked` |
 | P6a | **Timing brick next-state**: `(h, v) -> (h', v')`, `line_end`, `frame_end` (canonical) | `enumerated`, `domain: full`, on the brick's sub-module | 2^20 | `h` wraps at 798 or 800; `v` wraps at 524 | `exhaustive`; **a brick proof: `gate/brick/vga-timing/...` in `brick-proofs`, cited by G1 through `bricks.lock`** |
 | P6b | **Glue counters**: `(f, hold_s, wrap-decode) -> f'` and the lead decode (`g`, `y_comp`, `f` increment point) | `enumerated`, `domain: full`, on `ig1_lead` sub-modules | 2^10 (`f`), 2^20 (`g`, `y_comp` from `(h', v')`) | `f` increments every line; `g` without the +1; `y_comp` without the next-line step | `exhaustive` (chip proof, `ingotg1-proofs`) |
@@ -1030,9 +1030,9 @@ machine-checked):*
    multi-step consequence). It is reported under the **`structural`** evidence
    kind, with its own sabotage controls (a lane's `moff` fed into `done`).
 3. **The miters back the structural check (P5).** **Four** miters, one per
-   lane: two copies of the top share every shared input and **all shared state**
-   and lane `i`'s state, while all *other* lanes' states are free and may differ;
-   the question is whether any lane-`i` flop's next value, or any shared flop's (the 43 that are not display flops), can differ. UNSAT,
+   lane: two copies of the top share every shared input, **the 43 non-display shared flops**
+   and lane `i`'s state, while all *other* lanes' states **and the six colour flops** are free per copy and may differ (the colour flops are not compared);
+   the question is whether any lane-`i` flop's next value, or any shared flop's (the 43 that are not colour flops), can differ. UNSAT,
    certified by DRAT and re-checked by `drat-check`, is the machine-checked
    statement; it assumes no symmetry. (A pair `(i, j)` miter is the special case
    where only lane `j` differs; fixing `i` and freeing all the others covers all
@@ -1153,6 +1153,16 @@ because `800 = 50 x 16`. Sabotage: a counter that wraps at 799 *and* resets
 the low nibble (slot 15 appears early on the next line) fails B1. B2 is a
 constant assertion and a unit test on `ShaderImage::new`.
 
+**As implemented (G1-10), a divergence from the B2 text above.** The constants `GROUP_CLOCKS` and
+`ROM_BYTES` do not exist as shared names: this program edits no other crate. `ingotg1-proofs`
+`budget.rs` asserts at compile time (`const _: () = assert!(..)`) that `ingotg1_netlist::SLOTS`
+(the chip's clocks per group), `ingotg1_isa::opcodes::SLOTS` (the size of a `ShaderImage`) and 16
+agree, and checks at run time that `ShaderImage::new` accepts 16 bytes and refuses 17. The brick
+crate and the assembler do not share one assertion; a shared constant is a change to those crates.
+`start` of B1 is found in the flat netlist by pattern (the one NOT of the one OR4 over `h[3:0]`),
+and the cut does not check that the front end reads that net; P5s (a) and the lane cuts (P3, P4)
+cover the consumers.
+
 ### 7.7 Reset
 
 P8 as in the table: first form of the VER18 reset claim, listing every flop.
@@ -1175,7 +1185,7 @@ claims that are not engine rows are in **`receipts/structure.txt`**, regenerated
 `gen-structure` and `check-structure`, and are **not** rows of `evidence/hw-claims.json` (the manifest reader has
 no kind for them): P5s is `gate/ingotg1/structural/noninterference` (kind `structural`), the structural part of P7
 is `gate/ingotg1/structural/budget` (kind `structural`), and P6d is `gate/ingotg1/top/pin-timing` (kind `tested`,
-with the hash of the pin trace). P3
+with the hash of the pin trace). The multi-step reading of P5 uses the miters **and** P5s (a) and (b), so the manifest's P5 rows lean on P5s in `receipts/structure.txt`, which is not in the manifest. P6d reads `uio_out` and `uio_oe` on simulator lane 0 only, `uio_oe` is not in the trace hash, and the `uio_in` bits other than `hold` stay 0; the colour `shown AND active` gate has only the `tested` P6d row. P3
 and P4 are the rows `gate/ingotg1/top/lane{k}-step` and
 `gate/ingotg1/top/lane{k}-mask`, k = 0..3, in `receipts/top.txt`: each is made
 on a **cut of the real chip** (`tt_um_ingot_g1_lane{k}`, the front end and lane

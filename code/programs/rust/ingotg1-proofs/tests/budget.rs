@@ -86,3 +86,14 @@ fn a_chip_whose_rom_address_pins_are_not_the_counter_is_refused() {
     let e = budget_cut(&bad).unwrap_err();
     assert!(e.contains("uio_out[3:0]"), "{e}");
 }
+
+/// The budget cut indexes `uio_out[4:0]`: a chip with a narrower `uio_out` is an error, not a panic.
+#[test]
+fn a_chip_with_a_narrow_uio_out_is_an_error_not_a_panic() {
+    let mut bad = blocks().top.clone();
+    for p in bad.outputs.iter_mut().filter(|p| p.name == "uio_out") {
+        p.bits.truncate(4);
+    }
+    let e = budget_cut(&bad).unwrap_err();
+    assert!(e.contains("uio_out has 4 bits"), "{e}");
+}

@@ -68,8 +68,16 @@ P6a/P6c are the timing brick's own rows.
   expected result for a sound chip, not a weak miter: the controls (a lane's `r1` into another
   lane's `rs` mux, one lane's `moff` into another's write enable, a lane's `moff` into `done`, a
   lane's `d` into `grp`) come back SAT with a counterexample that replays on two runs of the
-  concrete faulty chip. The six display flops are held equal and not compared (their next value
-  reads every lane's `d` by design); P5s (c) and the rows `top/display-b{b}` say what they read.
+  concrete faulty chip, and so are a `done` that reads a colour flop (SAT on all four miters) and a
+  lane-0 flop that reads one (SAT on lane 0's miter only). The six colour flops are **free per copy
+  and not compared** (their next value reads every lane's `d` by design, so holding them equal would
+  not be inductive); the compared flops must not read them at all, and P5s (b) says the same of the
+  shared side's closure. P5s (c) and the rows `top/display-b{b}` say what the colour flops read.
+  The multi-step reading of P5 (the copies stay equal on the 43 shared flops and lane i's 45 flops
+  forever) uses the miter **and** P5s clauses (a) (each lane reads only shared nets and its own) and
+  (b) (no lane or colour flop in the closure of the shared side); the manifest's P5 rows
+  (`evidence/hw-claims.json`) therefore lean on the P5s record in `receipts/structure.txt`, which is
+  not in the manifest.
 * **P5s is a graph traversal** (kind `structural`, not `exhaustive`): each lane reads only shared
   nets and its own flops; the closure of the shared and sync flops holds no lane or display flop;
   each colour flop is `AND(shown, active)` with `shown` reading exactly the four `d` bits and
@@ -77,13 +85,24 @@ P6a/P6c are the timing brick's own rows.
   function rows `top/display-b{b}` do, and so does P6d.
 * **P7** enumerates all 1024 values of `h` on a cut of the real chip. B1 (a group of 16 slots
   restarts on `h mod 16`, 800 = 50 x 16) and B2 (16 slots, 17 bytes refused) are in the structure
-  record. An unreachable `h` goes to 0 in the specification, as in the chip.
+  record. B2 is a `const _: () = assert!(..)` over `ingotg1_netlist::SLOTS`, `ingotg1_isa::opcodes::SLOTS`
+  and 16 (this program edits no other crate, so it is not one constant shared by brick, assembler
+  and validator: a divergence from GPU00 7.6), plus the runtime 16-accepted / 17-refused check.
+  `rom_addr` and `dload` are read off the pins; `start` is **found by pattern** (the one NOT of the
+  one OR4 over `h[3:0]`) and the cut does not check that `u_front` reads it: P5s (a) and the lane cuts
+  of P3/P4 cover the consumers. An unreachable `h` goes to 0 in the specification, as in the chip.
 * **P6d is a simulation** (rung `tested`): 841,600 clocks from reset, every pin every clock, the
   colour against the closed forms of the eight golden shaders (from clock 32: the colour flops
   are not defined by the spec until the pipeline fills). `hold` is low in frame 0 and high from
   frame 1, so one run checks the increment of `f`, the freeze, and the `hold` pin number: a `hold`
   read from another `uio_in` bit fails at the third frame. The trace of the pins is hashed into
-  the record.
+  the record. The colour pins come from a pin order written out in `timing_spec.rs` from GPU00
+  section 5 (a test compares it with the generator's `UO_COLOUR_BIT`). What the simulation reads and
+  does not: `uio_out` and `uio_oe` are read on simulator lane 0 only; `uio_oe` is checked every clock
+  but is **not** in the trace hash; the `uio_in` bits other than `hold` (and `ui_in` aside from the
+  ROM byte) are always 0. The `shown AND active` gate of the colour flops has only the `tested`
+  P6d row (the display rows cut it away); `f` is read off the flops at clocks 0, 420,000, 840,000
+  and the end and printed as a measurement.
 * **Equivalent mutants (not misses).** Lane `go` tied to constant 1 (the pipeline is gated by
   `done` and the mask, so it has no effect) and swapping `h[0]` and `h[1]` inside the lead's
   nibble decode (the NOR4 start decode is symmetric in those bits) change no checked behaviour
@@ -123,6 +142,17 @@ ingotg1-netlist --from_netlist--> FlatNetlist --cutnet--> pieces --+
 Section 4.6 states `g` and `y` on the reachable counters (`h < 800`, `v < 525`). The netlist is
 total, and an enumeration over all inputs needs a total specification, so P6b states the total
 function (equal to section 4.6 on every reachable pair: `tests/specs.rs` checks all 800 x 525).
+
+## Coverage
+
+The two 841,600-clock simulations make the release test run long; measure coverage with
+
+```text
+cargo tarpaulin --manifest-path code/programs/rust/ingotg1-proofs/Cargo.toml --release --locked --timeout 1800 --out Stdout
+```
+
+Tests that write scratch files use a unique `ingotg1-<tag>-<pid>-<n>-<nanos>` directory under the
+system temp directory, made with `create_dir` and removed by a drop guard.
 
 ## Usage
 

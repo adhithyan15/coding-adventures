@@ -77,3 +77,38 @@ pub fn aig_input_index(net: &FlatNetlist, name: &str, bit: u32) -> usize {
     }
     panic!("no input {name}");
 }
+
+/// A scratch directory that is this call's alone: its name has the pid, a counter and the clock,
+/// it is made with `create_dir` (which fails if the name exists, so two runs cannot share it), and
+/// it is removed when the guard drops, also when the test fails by panicking.
+pub struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    pub fn new(tag: &str) -> Scratch {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let d = std::env::temp_dir().join(format!(
+            "ingotg1-{tag}-{}-{}-{nanos}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&d).expect("a fresh scratch directory");
+        Scratch(d)
+    }
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::PathBuf;
+    fn deref(&self) -> &std::path::PathBuf {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

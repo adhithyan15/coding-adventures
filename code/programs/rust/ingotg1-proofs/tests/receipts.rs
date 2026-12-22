@@ -26,11 +26,8 @@ fn generated(which: Receipt) -> &'static String {
     cell.get_or_init(|| generate(which, blocks(), specs()).expect("generates").text)
 }
 
-fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ingotg1-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
+fn scratch(tag: &str) -> common::Scratch {
+    common::Scratch::new(tag)
 }
 
 fn args(a: &[&str]) -> Vec<String> {
@@ -332,7 +329,6 @@ fn evidence_gen_check_round_trip_and_every_refusal() {
     fs::write(&junk, "junk\n").unwrap();
     assert_eq!(run_evidence(&Cmd::GenEvidence(path.clone()), &[junk]).0, 1);
     assert_eq!(run_evidence(&Cmd::Check(path), &receipts).0, 2);
-    let _ = fs::remove_dir_all(&d);
 }
 
 // ------------------------------------------------------------------------ CLI --
@@ -430,7 +426,10 @@ fn gen_check_and_every_file_refusal() {
         run_with(&Cmd::GenTop(PathBuf::from("../x")), blocks(), specs()).0,
         2
     );
-    assert_eq!(run_with(&Cmd::CheckTop(d.clone()), blocks(), specs()).0, 2);
+    assert_eq!(
+        run_with(&Cmd::CheckTop(d.to_path_buf()), blocks(), specs()).0,
+        2
+    );
     #[cfg(unix)]
     {
         let link = d.join("link");
@@ -439,7 +438,6 @@ fn gen_check_and_every_file_refusal() {
     }
     // An evidence verb handed to the proof runner is a usage error.
     assert_eq!(run_with(&Cmd::GenEvidence(path), blocks(), specs()).0, 2);
-    let _ = fs::remove_dir_all(&d);
 }
 
 #[test]

@@ -115,6 +115,9 @@ pub struct Run {
     pub frm_high: u64,
     /// Colour comparisons made (shader lanes times clocks from the end of the start-up).
     pub colours: u64,
+    /// The frame counter `f`, read off the flops at clocks 0, `FRAME`, `2 * FRAME` and `CLOCKS`
+    /// (the spec says [`f_of_frame`] of the frame that clock begins).
+    pub f_read: [u64; 4],
     /// The SHA-256 of the pin trace: per clock, `uio_out` before the edge and `uo_out` of every
     /// lane after it.
     pub trace: String,
@@ -153,29 +156,38 @@ fn colour_of(uo: u64) -> u8 {
     c
 }
 
-/// `(h, v)` of the counters of simulator lane 0, read off the flops.
-fn counters(gpu: &TopGpu) -> Result<(u64, u64), String> {
+/// The value of the flops named `<prefix><bit>` of simulator lane 0, and how many there are.
+fn read_flops(gpu: &TopGpu, prefix: &str) -> (u64, usize) {
     let names = gpu.sim().flop_names();
     let state = gpu.sim().state();
-    let read = |net: &str| -> u64 {
-        let prefix = format!("u_vga_u_{net}_");
-        names
-            .iter()
-            .zip(&state)
-            .filter_map(|(n, w)| {
-                let bit: u32 = n.strip_prefix(&prefix)?.parse().ok()?;
-                Some((u64::from(bit), w & 1))
-            })
-            .fold(0u64, |a, (bit, v)| a | (v << bit))
-    };
-    let widths = |net: &str| {
-        let prefix = format!("u_vga_u_{net}_");
-        names.iter().filter(|n| n.starts_with(&prefix)).count()
-    };
-    if widths("h") != 10 || widths("v") != 10 {
+    let mut count = 0;
+    let mut value = 0u64;
+    for (n, w) in names.iter().zip(&state) {
+        if let Some(bit) = n.strip_prefix(prefix).and_then(|b| b.parse::<u32>().ok()) {
+            count += 1;
+            value |= (w & 1) << bit;
+        }
+    }
+    (value, count)
+}
+
+/// `(h, v)` of the counters of simulator lane 0, read off the flops.
+fn counters(gpu: &TopGpu) -> Result<(u64, u64), String> {
+    let (h, nh) = read_flops(gpu, "u_vga_u_h_");
+    let (v, nv) = read_flops(gpu, "u_vga_u_v_");
+    if nh != 10 || nv != 10 {
         return Err("the counters h and v are not found in the simulator".into());
     }
-    Ok((read("h"), read("v")))
+    Ok((h, v))
+}
+
+/// The frame counter `f` of simulator lane 0, read off the eight flops `u_lead_u_f_<n>`.
+fn frame_counter(gpu: &TopGpu) -> Result<u64, String> {
+    let (f, n) = read_flops(gpu, "u_lead_u_f_");
+    if n != 8 {
+        return Err("the frame counter f is not found in the simulator".into());
+    }
+    Ok(f)
 }
 
 /// Run the chip `nl` from reset against the spec. `Err` is the first mismatch (or a simulator
@@ -199,6 +211,7 @@ pub fn run(nl: &Netlist) -> Result<Run, Mismatch> {
         vsync_low: 0,
         frm_high: 0,
         colours: 0,
+        f_read: [0; 4],
         trace: String::new(),
     };
     // The reset image, before the first edge.
@@ -218,7 +231,18 @@ pub fn run(nl: &Netlist) -> Result<Run, Mismatch> {
             // hold = 1 from the first clock of frame 1.
             gpu.set_hold(true).map_err(|e| sim(c, e))?;
         }
-        if c == FRAME || c == 2 * FRAME {
+        if c == 0 || c == FRAME || c == 2 * FRAME {
+            let f = frame_counter(&gpu).map_err(|e| fail(c, e))?;
+            if f != u64::from(f_of_frame(frame)) {
+                return Err(fail(
+                    c,
+                    format!(
+                        "f is {f} at the start of frame {frame}, the spec says {}",
+                        f_of_frame(frame)
+                    ),
+                ));
+            }
+            run.f_read[(c / FRAME) as usize] = f;
             let hv = counters(&gpu).map_err(|e| fail(c, e))?;
             if hv != (0, 0) {
                 return Err(fail(
@@ -293,6 +317,11 @@ pub fn run(nl: &Netlist) -> Result<Run, Mismatch> {
             }
         }
     }
+    let f_end = frame_counter(&gpu).map_err(|e| fail(CLOCKS, e))?;
+    if f_end != u64::from(f_of_frame(CLOCKS / FRAME)) {
+        return Err(fail(CLOCKS, format!("f is {f_end} at the end of the run")));
+    }
+    run.f_read[3] = f_end;
     // Counts by brute force over the clock numbers: what the spec says the pins did in total.
     let count = |f: &dyn Fn(u64) -> bool| (0..CLOCKS).filter(|&c| f(c)).count() as u64;
     let want = (

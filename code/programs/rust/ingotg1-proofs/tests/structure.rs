@@ -23,11 +23,8 @@ fn generated() -> &'static String {
     })
 }
 
-fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ingotg1-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
+fn scratch(tag: &str) -> common::Scratch {
+    common::Scratch::new(tag)
 }
 
 #[test]
@@ -148,7 +145,6 @@ fn check_structure_on_a_missing_or_bad_file_is_a_usage_error_without_simulating(
         2
     );
     assert!(t.elapsed().as_secs() < 5, "no simulation was run");
-    let _ = fs::remove_dir_all(&d);
 }
 
 #[test]
@@ -175,6 +171,26 @@ fn gen_and_check_structure_round_trip_and_a_stale_record_is_a_finding() {
     fs::write(&path, RECORD.replacen("pass", "fail", 1)).unwrap();
     let (code, _, err) = run_with(&Cmd::CheckStructure(path), blocks(), common::specs());
     assert_eq!((code, err[0].contains("stale")), (1, true), "{err:?}");
-    let _ = fs::remove_dir_all(&d);
     assert_eq!(STRUCTURE_RECEIPT, "receipts/structure.txt");
+}
+
+/// The spec side of P6d and P5 writes the colour pin order out from GPU00 section 5; this is the
+/// only place it is compared with the netlist generator's table, so drift in either is caught.
+#[test]
+fn the_spec_pin_order_equals_the_generators_and_the_section_5_text() {
+    use ingotg1_proofs::timing_spec::SPEC_UO_COLOUR_BIT;
+    assert_eq!(SPEC_UO_COLOUR_BIT, ingotg1_netlist::UO_COLOUR_BIT);
+    // uo_out[0..8] = R1 G1 B1 vsync_n R0 G0 B0 hsync_n, with R1 = c[5], R0 = c[4], G1 = c[3],
+    // G0 = c[2], B1 = c[1], B0 = c[0].
+    let by_name = [
+        Some(5),
+        Some(3),
+        Some(1),
+        None,
+        Some(4),
+        Some(2),
+        Some(0),
+        None,
+    ];
+    assert_eq!(SPEC_UO_COLOUR_BIT, by_name);
 }

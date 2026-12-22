@@ -3,7 +3,7 @@
   "chip": "ingotg1",
   "receipts": [
     {"file": "receipts/blocks.txt", "sha256": "90b0e02352043537a18d4c673c7d2a301d4a7598e0ed682f8136ece2025924c2"},
-    {"file": "receipts/top.txt", "sha256": "37c42d1113268e74beeb6fcbdad7d190a225672b9e22976eb91e36a2632665cf"}
+    {"file": "receipts/top.txt", "sha256": "cbfd024d102cefee03058b21913b3d8634fd17a5b24d063d74de3e16fe54f23a"}
   ],
   "claims": [
     {

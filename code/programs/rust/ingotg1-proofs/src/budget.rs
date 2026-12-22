@@ -32,9 +32,22 @@
 //!
 //! B1's last clause is then a fact about the specification alone, on the 800 legal `h`
 //! ([`b1_holds`], run by the structure report and by `tests/specs.rs`), and the claim transfers
-//! it to the chip's `h_next` pins. B2 (the ROM has 16 bytes, `GROUP_CLOCKS == 16 == ROM_BYTES`)
-//! is [`b2_holds`]: the chip's `SLOTS` is 16 and an image longer than 16 bytes is refused by
-//! `ShaderImage::new`.
+//! it to the chip's `h_next` pins. B2 (the ROM has 16 bytes, a group is 16 clocks) is a
+//! compile-time assertion in this file, `const _: () = assert!(..)`, over the constants that
+//! exist: the netlist generator's `SLOTS`, the ISA crate's `SLOTS` (the size of a `ShaderImage`,
+//! and so of the assembler's and validator's image) and the literal 16. It is not a single
+//! constant shared by the brick, assembler and validator, because those crates are not edited by
+//! this program (a divergence from GPU00 7.6, recorded there). [`b2_holds`] is the runtime half:
+//! a 16-byte image is accepted and a 17-byte one refused by `ShaderImage::new`.
+//!
+//! ## How `start` and `dload` are found
+//!
+//! `rom_addr` is read off the `uio_out[3:0]` pins and `dload` off the D pin of the flop on
+//! `uio_out[4]`, so both are the nets the pins read. `start` is **found by pattern**: the single
+//! NOT of the single OR4 over `h[3:0]`. The cut does not check that `u_front` reads that NOT, so
+//! this claim does not say that the front end's `start` input *is* the net it checks; that the
+//! consumers read the right nets is covered by the structure of P5s (a) and the cut claims P3
+//! and P4, which are run on cuts of the same chip with the same strobes.
 
 use crate::blocks::{free_port, symbol_flop};
 use crate::cutnet::{cut, output_bits, port_index, Cut, CutSpec};
@@ -43,6 +56,14 @@ use hw_proof::{BvDomain, NativeIo, NativeOut, Spec, SpecIo, SpecOut};
 
 /// The claim id of the budget row.
 pub const BUDGET_ID: &str = "gate/ingotg1/top/budget";
+
+// B2 at compile time (GPU00 7.6, as far as the constants exist): a group of the chip is 16 clocks,
+// the ISA's shader image is 16 slots, and both are the number the brick's low nibble counts.
+const _: () = assert!(
+    ingotg1_netlist::SLOTS == 16
+        && ingotg1_isa::opcodes::SLOTS == ingotg1_netlist::SLOTS
+        && ingotg1_netlist::SLOTS == 1 << 4
+);
 
 /// The width of the line counter.
 pub const H_BITS: usize = 10;
@@ -59,6 +80,12 @@ pub fn budget_cut(top: &FlatNetlist) -> Result<Cut, String> {
     // rom_addr: the four low pins of uio_out must be the h[3:0] flops themselves (through the
     // buffer cell a module boundary leaves).
     let uio = output_bits(top, "uio_out")?;
+    if uio.len() < 5 {
+        return Err(format!(
+            "uio_out has {} bits, the budget cut reads uio_out[4:0]",
+            uio.len()
+        ));
+    }
     let through_buffer = |id: u32| {
         u64::from(id)
             .checked_sub(u64::from(c0))
