@@ -1,4 +1,4 @@
-## Added
+### Added
 
 - Complete the 37,500-update local CPU medical-reader experiment over all one
   million original and 100,000 targeted synthetic notes. Publish the selected

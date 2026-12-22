@@ -1,4 +1,4 @@
-## Added
+### Added
 
 - Add development-driven medical metadata layout repair with independently
   checked synthetic labels, exact prior target TRAIN retention, old holdout
