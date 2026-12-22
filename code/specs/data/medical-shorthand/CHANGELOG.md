@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a development-driven v2 metadata-layout repair curriculum, independent
+  finished-text checks, exact target TRAIN rehearsal and fresh stratified
+  holdouts. Reuse the existing CPU trainer through an explicit dataset adapter.
+
 - Complete the full-million plus 100,000-target CPU run: all unique training
   notes covered, selected step 34,375, final step 37,500, exact reader assets,
   complete predictions, native/offline replay and reproducible training kit.

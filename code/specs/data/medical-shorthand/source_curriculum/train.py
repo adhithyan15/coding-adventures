@@ -90,7 +90,7 @@ def original_cache(base_run, base_raw, base_manifest, config, vocabulary):
     return arrays, {"report_sha256": core.digest(report_raw), "files": report["cache"]}
 
 
-def targeted_cache(base, targets, output, base_manifest, manifest, catalog, cues, config, vocabulary):
+def targeted_cache(base, targets, output, base_manifest, manifest, catalog, cues, config, vocabulary, *, dataset_adapter=app):
     count = manifest["counts"]["train"]
     output.mkdir(mode=0o700)
     arrays = {k: mapped_array(output / (k + ".npy"), (count, config.context)) for k in KEYS}
@@ -105,8 +105,13 @@ def targeted_cache(base, targets, output, base_manifest, manifest, catalog, cues
                     scanned += 1
                     if scanned % 100000 == 0:
                         print(json.dumps({"audited_original_notes": scanned}), flush=True)
+            exclusions = getattr(dataset_adapter, "exclusions", None)
+            if exclusions is not None:
+                for row in exclusions(targets, manifest, catalog, cues):
+                    if not index.accept(row):
+                        raise core.Invalid("retained heldout exclusions overlap original data")
             for split in ("train", "dev", "test"):
-                for row in app.rows(targets, manifest, catalog, cues, split):
+                for row in dataset_adapter.rows(targets, manifest, catalog, cues, split):
                     if not index.accept(row):
                         raise core.Invalid("target overlaps original/heldout text or conflicts")
                     if split == "train":
@@ -177,16 +182,21 @@ def better(best_entry, candidate):
 
 
 def train(base, targets, base_run, parent, output, *, batch_size=32, tail_count=100000, seed=7259,
-          checkpoint_every=5000, allow_assistant_synthetic=False, resume=None, stop_after=None):
+          checkpoint_every=5000, allow_assistant_synthetic=False, resume=None, stop_after=None,
+          dataset_adapter=app):
     if not allow_assistant_synthetic:
         raise core.Invalid("targeted synthetic supervision requires explicit opt-in")
     if (type(checkpoint_every) is not int or checkpoint_every < 1
             or (stop_after is not None and (type(stop_after) is not int or stop_after < 1))):
         raise core.Invalid("invalid checkpoint/stop interval")
-    code = check_code()
+    def current_code():
+        # A caller-owned adapter supplies a different audited corpus without
+        # changing an imported module's globals or silently changing defaults.
+        return {**check_code(), **dataset_adapter.check_code()}
+    code = current_code()
     base_raw, target_raw = read(base / "manifest.json"), read(targets / "manifest.json")
     base_manifest, _, _ = original.load(base, manifest_raw=base_raw)
-    manifest, catalog, cues = app.load(targets, base, manifest_raw=target_raw, base_raw=base_raw)
+    manifest, catalog, cues = dataset_adapter.load(targets, base, manifest_raw=target_raw, base_raw=base_raw)
     parent_raw, weights_raw = read(parent / "manifest.json"), read(parent / "weights.npz")
     p, config, vocabulary, parent_manifest = load_student_bytes(parent_raw, weights_raw)
     base_count, target_count = base_manifest["counts"]["train"], manifest["counts"]["train"]
@@ -194,8 +204,9 @@ def train(base, targets, base_run, parent, output, *, batch_size=32, tail_count=
     versions = runtime_identity()
     base_arrays, base_cache = original_cache(base_run, base_raw, base_manifest, config, vocabulary)
     output.mkdir(parents=True, mode=0o700)
-    target_arrays, target_hashes = targeted_cache(base, targets, output / "cache", base_manifest, manifest, catalog, cues, config, vocabulary)
-    dev = list(app.rows(targets, manifest, catalog, cues, "dev"))
+    target_arrays, target_hashes = targeted_cache(base, targets, output / "cache", base_manifest, manifest, catalog, cues, config, vocabulary,
+                                                dataset_adapter=dataset_adapter)
+    dev = list(dataset_adapter.rows(targets, manifest, catalog, cues, "dev"))
     run_config = {"format": "full_corpus_curriculum_v1", "plan": plan, "code": code, "runtime": versions,
                   "base_manifest_sha256": core.digest(base_raw), "target_manifest_sha256": core.digest(target_raw),
                   "parent_manifest_sha256": core.digest(parent_raw), "parent_weights_sha256": core.digest(weights_raw),
@@ -285,7 +296,8 @@ def train(base, targets, base_run, parent, output, *, batch_size=32, tail_count=
                               "seconds": time.perf_counter() - started,
                               "exposure": schedule.exposure(np, order, step * batch_size, base_count, target_count)}), flush=True)
         if step % checkpoint_every == 0 or step in {plan["coverage_step"], last_step}:
-            check_code()
+            if current_code() != code:
+                raise core.Invalid("dataset adapter implementation changed")
             numeric = {k: np.asarray(v) for k, v in p.items()}
             scores = [evaluate(numeric, config, vocabulary, dev, t)[0] for t in (0.0, .5, .7)]
             chosen = max(scores, key=lambda s: (s["f1"], s["exact_record_accuracy"], s["precision"], -s["threshold"]))
@@ -317,7 +329,8 @@ def train(base, targets, base_run, parent, output, *, batch_size=32, tail_count=
             write_files(output, {f"dev-{step:09d}.json": core.canonical({"checkpoint": entry, "thresholds": scores})})
             print(json.dumps({"checkpoint": entry}), flush=True)
     def verify_inputs():
-        check_code()
+        if current_code() != code:
+            raise core.Invalid("dataset adapter implementation changed")
         if read(base / "manifest.json") != base_raw or read(targets / "manifest.json") != target_raw:
             raise core.Invalid("corpus manifests changed during training")
         for root, hashes in ((base_run / "cache", base_cache["files"]), (output / "cache", target_hashes)):
@@ -349,8 +362,14 @@ def train(base, targets, base_run, parent, output, *, batch_size=32, tail_count=
     threshold = selected_manifest["training"]["selected_threshold"]
     parent_params, _, _, _ = load_student_bytes(parent_raw, weights_raw)
     comparisons = {}
-    for label, examples in (("fresh_test", list(app.rows(targets, manifest, catalog, cues, "test"))),
-                            ("exposed_old_test", list(original.rows(base, base_manifest, catalog, cues, "test")))):
+    endpoints = [("fresh_test", list(dataset_adapter.rows(targets, manifest, catalog, cues, "test"))),
+                 ("exposed_old_test", list(original.rows(base, base_manifest, catalog, cues, "test")))]
+    regressions = getattr(dataset_adapter, "regressions", None)
+    if regressions is not None:
+        endpoints.extend(regressions(targets, manifest, catalog, cues))
+    if len({name for name, _ in endpoints}) != len(endpoints):
+        raise core.Invalid("duplicate evaluation endpoint labels")
+    for label, examples in endpoints:
         for name, parameters, t in (("new", params, threshold), ("parent", parent_params, parent_manifest["training"]["selected_threshold"])):
             raw_score, raw_predictions = evaluate(parameters, config, vocabulary, examples, t)
             grounded, predictions = grounded_score(parameters, config, vocabulary, examples, t, catalog)

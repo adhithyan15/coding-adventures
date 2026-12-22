@@ -83,3 +83,4 @@ jobs:
           python -m unittest mycin_session.test_domain mycin_session.test_engine mycin_session.test_native -v
           python -m unittest source_synth.test_source source_synth.test_training source_synth.test_refine -v
           python -m unittest source_curriculum.test_data source_curriculum.test_training -v
+          python -m unittest layout_repair.test_data layout_repair.test_training -v

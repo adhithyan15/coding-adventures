@@ -24,6 +24,11 @@ optimizer continuation and separate fresh/exposed-test comparisons. The
 remaining layout regressions; its [review guide](evidence/full-million-curriculum-v1/REVIEW_GUIDE.md)
 explains the extraction, rulebook and replay boundaries.
 
+The [layout-repair follow-up](layout_repair/README.md) targets the measured
+metadata segmentation and scope/time weaknesses while preserving v1 evidence.
+It adds independently checked synthetic clauses, exact target TRAIN rehearsal,
+fresh stratified holdouts and explicitly exposed old regression endpoints.
+
 The first case preserves a complaint, explicit denial, possible condition,
 question and family history. CPU rules derive clarification needs and leave a
 diagnosis query unresolved when only uncertain evidence exists. These are
