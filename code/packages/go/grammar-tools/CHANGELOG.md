@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added (#22360 — relex pair cap)
+- `MaxRelexPairs = 4096`: a `relex:` section may declare at most 4096
+  (target, from) pairs in all. The rule cap and the per-rule source cap alone
+  allowed 4096 × 64 = 262,144, and the parser's tables grow with the pairs. A
+  rule that would pass the cap is refused with
+  `Line N: Too many relex (target, from) pairs (max 4096)`
+  (`RelexTooManyPairsMessage`), the same text as the Python port. Tested at
+  the cap and one pair over.
+
 ### Added (F12 phase 2 — the `relex:` section, Go port)
 - `.grammar` files may carry an F12 `relex:` section
   (`TARGET from A | B in mode MODE` per line; spec F12 §1, issue #21952),
