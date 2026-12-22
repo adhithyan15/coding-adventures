@@ -1,1 +1,1 @@
-cargo test --locked -p semantic-ir-to-c -- --nocapture
+set "SIR_CC=gcc" && cargo test --locked -p semantic-ir-to-c -- --nocapture
