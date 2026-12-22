@@ -6,6 +6,9 @@
 //! ingotg1-proofs gen-top   [--receipt <path>] the same for the whole-chip claims (P8, and the P3/P4 lane cuts,
 //!                                             `receipts/top.txt`)
 //! ingotg1-proofs check-top [--receipt <path>]
+//! ingotg1-proofs gen-structure   [--receipt <path>]  P5s, the structure of P7 and P6d (structure.rs):
+//!                                                    `receipts/structure.txt`, kinds structural and tested
+//! ingotg1-proofs check-structure [--receipt <path>]
 //! ingotg1-proofs gen-evidence   [--manifest <path>]  receipts -> evidence/hw-claims.json (evidence.rs)
 //! ingotg1-proofs check-evidence [--manifest <path>]  regenerate from the receipts, compare byte for byte
 //! ```
@@ -58,6 +61,10 @@ pub enum Cmd {
     GenEvidence(PathBuf),
     /// Translate the committed receipts and compare with the committed manifest.
     CheckEvidence(PathBuf),
+    /// Run P5s, the structure of P7 and P6d and write their record.
+    GenStructure(PathBuf),
+    /// Run them again and compare with the committed record.
+    CheckStructure(PathBuf),
 }
 
 /// Parse the arguments after the program name; `None` is a usage error.
@@ -67,6 +74,7 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         "gen" | "check" => (DEFAULT_RECEIPT, "--receipt"),
         "gen-top" | "check-top" => (TOP_RECEIPT, "--receipt"),
         "gen-evidence" | "check-evidence" => (evidence::DEFAULT_MANIFEST, "--manifest"),
+        "gen-structure" | "check-structure" => (crate::structure::STRUCTURE_RECEIPT, "--receipt"),
         _ => return None,
     };
     let path = match rest {
@@ -80,6 +88,8 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         "gen-top" => Some(Cmd::GenTop(path)),
         "check-top" => Some(Cmd::CheckTop(path)),
         "gen-evidence" => Some(Cmd::GenEvidence(path)),
+        "gen-structure" => Some(Cmd::GenStructure(path)),
+        "check-structure" => Some(Cmd::CheckStructure(path)),
         _ => Some(Cmd::CheckEvidence(path)),
     }
 }
@@ -278,13 +288,76 @@ fn proof_target(cmd: &Cmd) -> Option<(Receipt, &Path, bool)> {
         Cmd::Check(p) => Some((Receipt::Blocks, p, false)),
         Cmd::GenTop(p) => Some((Receipt::Top, p, true)),
         Cmd::CheckTop(p) => Some((Receipt::Top, p, false)),
-        Cmd::GenEvidence(_) | Cmd::CheckEvidence(_) => None,
+        Cmd::GenEvidence(_)
+        | Cmd::CheckEvidence(_)
+        | Cmd::GenStructure(_)
+        | Cmd::CheckStructure(_) => None,
+    }
+}
+
+/// `gen-structure` and `check-structure`: the record of the claims that are not engine rows
+/// (see [`crate::structure`]), on the real chip simulated as built by `build_top`.
+pub fn run_structure(cmd: &Cmd, blocks: &Blocks) -> (u8, Vec<String>, Vec<String>) {
+    let (Cmd::GenStructure(path) | Cmd::CheckStructure(path)) = cmd else {
+        return (2, vec![], vec!["not a structure command".to_string()]);
+    };
+    if let Err(e) = validate_path(path) {
+        return (2, vec![], vec![e]);
+    }
+    // A check reads the committed record first: a missing or unreadable file is a usage error
+    // (exit 2) and must not cost a 840,000-clock simulation to find out.
+    let committed = match cmd {
+        Cmd::CheckStructure(_) => {
+            match read_receipt(path).and_then(|b| {
+                String::from_utf8(b).map_err(|_| "the structure record is not UTF-8".to_string())
+            }) {
+                Ok(t) => Some(t),
+                Err(e) => return (2, vec![], vec![e]),
+            }
+        }
+        _ => None,
+    };
+    let text = match ingotg1_netlist::build_top(crate::blocks::LANES, crate::blocks::WIDTH)
+        .map_err(|e| format!("{e:?}"))
+        .and_then(|nl| crate::structure::generate(blocks, &nl))
+    {
+        Ok(t) => t,
+        Err(e) => {
+            return finding_of(Failure::finding(
+                hw_proof::Code::Hw10,
+                format!("a structural or simulation check refused the chip: {e}"),
+            ))
+        }
+    };
+    let claims: Vec<String> = text
+        .lines()
+        .filter(|l| l.starts_with("claim "))
+        .map(|l| l.split(" netlist ").next().unwrap_or(l).to_string())
+        .collect();
+    let Some(committed) = committed else {
+        if let Err(e) = write_receipt(path, &text) {
+            return (2, vec![], vec![e]);
+        }
+        let mut out = claims;
+        out.push(format!("wrote {}", show(path)));
+        return (0, out, vec![]);
+    };
+    match hw_proof::compare(&committed, &text) {
+        Ok(()) => {
+            let mut out = claims;
+            out.push(format!("{} is current", show(path)));
+            (0, out, vec![])
+        }
+        Err(f) => finding_of(f),
     }
 }
 
 /// [`run`] on given netlists and specifications (a test hands it a sabotaged netlist).
 pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, Vec<String>) {
     let finding = finding_of;
+    if let Cmd::GenStructure(_) | Cmd::CheckStructure(_) = cmd {
+        return run_structure(cmd, blocks);
+    }
     let Some((which, path, writing)) = proof_target(cmd) else {
         return (
             2,
@@ -413,7 +486,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: ingotg1-proofs <gen|check|gen-top|check-top> [--receipt <path>] | <gen-evidence|check-evidence> [--manifest <path>]"
+            "usage: ingotg1-proofs <gen|check|gen-top|check-top|gen-structure|check-structure> [--receipt <path>] | <gen-evidence|check-evidence> [--manifest <path>]"
         );
         return 2;
     };

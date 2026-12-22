@@ -1,18 +1,25 @@
-# Ingot-G1 proofs (GPU00 slice G1-09, #21672; VER18): the SAT miter with a DRAT certificate, the enumeration and
+# Ingot-G1 proofs (GPU00 slices G1-09, #21672, and G1-10, #21673; VER18): the SAT miter with a DRAT certificate, the enumeration and
 # the sabotage controls of the lane ALU (P1), the shader decoder (P2), the three pieces of the ig1_lead glue (P6b),
 # reset of the whole 229-flop chip plus the pins of its reset image (P8), and, on four cuts of the REAL chip (one per
-# lane), one clock of the decoded lane against the ISA model (P3) and against the mask rules M1-M4 (P4).
+# lane), one clock of the decoded lane against the ISA model (P3) and against the mask rules M1-M4 (P4).  G1-10 adds,
+# on the whole chip: four two-copy miters (P5, lane non-interference), the shader budget B1 (P7) and the display
+# select, as engine rows of receipts/top.txt; and, in receipts/structure.txt, the structural traversal of the flat
+# netlist (P5s, kind structural), the structure of P7 and the 841,600-clock simulation of the pins (P6d, kind tested).
 # `check` and `check-top` regenerate every row (re-solve, re-check the DRAT, re-run the controls) and fail on any
 # byte of difference from receipts/blocks.txt and receipts/top.txt.  Regenerate with `cargo run --release -- gen`
-# and `cargo run --release -- gen-top`.
+# and `cargo run --release -- gen-top`, `gen-structure`.
 cargo fmt -- --check
 cargo clippy --locked --all-targets -- -D warnings
 # The hostile-ROM and sweep tests simulate the whole chip in software: release profile.
 cargo test --locked --release -q
-# The specification, cut, top, sabotage and wiring-fault tests also run in DEBUG, where arithmetic overflow panics.
-cargo test --locked -q --test specs --test cuts --test top --test sabotage --test wiring --test hostile
+# The specification, cut, top, sabotage, wiring-fault, non-interference and budget tests also run in DEBUG, where
+# arithmetic overflow panics.  The pin-timing tests (tests/pins.rs, tests/structure.rs) simulate up to 841,600 clocks
+# and are `#[ignore]`d in debug: they run in the release line above.
+cargo test --locked -q --test specs --test cuts --test top --test sabotage --test wiring --test hostile --test noninterference --test budget
 cargo run --locked --release -q -- check
 cargo run --locked --release -q -- check-top
+# P5s, the structure of P7 and P6d (about 20 s in release): not engine rows, so not in the manifest below.
+cargo run --locked --release -q -- check-structure
 # Release-gate evidence (VER18 8.8 and 14.6): every receipt row becomes one assurance claim row in
 # evidence/hw-claims.json.  check-evidence regenerates the manifest from the committed receipts and fails on any
 # byte of difference.  Then ca-assurance-report reads the manifest back with its own, independent receipt reader;

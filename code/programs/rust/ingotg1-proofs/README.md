@@ -1,7 +1,7 @@
 # ingotg1-proofs
 
-The Ingot-G1 chip client of the hardware-proof engine (`hw-proof`, VER18): GPU00 slice **G1-09**
-(issue #21672). It supplies the netlists of the Ingot-G1 shader GPU (`ingotg1-netlist`, built at
+The Ingot-G1 chip client of the hardware-proof engine (`hw-proof`, VER18): GPU00 slices **G1-09**
+(issue #21672) and **G1-10** (issue #21673). It supplies the netlists of the Ingot-G1 shader GPU (`ingotg1-netlist`, built at
 the O1 configuration: **four lanes of eight bits**, `tt_um_ingot_g1`), their specifications, and
 the claim ids, and asks the engine for evidence. Nothing here is a proof system: the engine
 (`hw-proof`: AIG import, miter, CDCL SAT, DRAT, enumeration, sabotage controls) does the work, and
@@ -20,6 +20,12 @@ this program says what is to be checked.
 | P8 | `gate/ingotg1/top/reset-pins` | the chip, every flop tied to 0 | miter + all 2^19 inputs | checked, exhaustive |
 | P3 | `gate/ingotg1/top/lane{k}-step`, k = 0..3 | `tt_um_ingot_g1_lane{k}`: **a cut of the real chip** (front end + lane k) | miter (one clock, all states) | checked |
 | P4 | `gate/ingotg1/top/lane{k}-mask`, k = 0..3 | the same four cuts | miter, mask rules M1 to M4 stated separately | checked |
+| P5 | `gate/ingotg1/top/lane{i}-noninterference`, i = 0..3 | the two-copy product of the chip's next-state logic | miter (lane i fixed, the others free) | checked |
+| P7 | `gate/ingotg1/top/budget` | a cut of the chip: `h` to `rom_addr`, `start`, `dload`, next `h` | miter + all 2^10 `h` | checked, exhaustive |
+| P5s | `gate/ingotg1/top/display-b{b}`, b = 0..5 | a cut of the chip: the select of colour bit b | miter + all 2^6 inputs | checked, exhaustive |
+| P5s | `gate/ingotg1/structural/noninterference` | the flat chip | cone-of-influence traversal (`receipts/structure.txt`) | structural |
+| P7 | `gate/ingotg1/structural/budget` | the budget cut | structure, B1, B2 (`receipts/structure.txt`) | structural |
+| P6d | `gate/ingotg1/top/pin-timing` | the whole chip | every pin every clock, 841,600 clocks (`receipts/structure.txt`) | tested |
 
 Which object each row is about, in one line: P1, P2 are the modules `ig1_lane_alu_w8`, `ig1_decoder`;
 P6b are three cuts of the module `ig1_lead` (decode, f counter, strobes); P8 is the whole chip, and
@@ -48,8 +54,42 @@ two-flop hold chain, the structural checks of `LeadCuts::of` (`dload` is the `D`
 `tick_raw`, the `D` pin of `frm`, is in the decode logic alone, so `frm` ignores `hold`) and the
 decode claim on those same two nets. See `src/lead_spec.rs`.
 
-P10 (hostile ROM) is `tests/hostile.rs`, rung `tested`, and is not a receipt row. P5, P5s, P6d and P7
-are slice G1-10, P9 is G1-12, and P6a/P6c are the timing brick's own rows. The rung words are
+P10 (hostile ROM) is `tests/hostile.rs`, rung `tested`, and is not a receipt row. P9 is G1-12, and
+P6a/P6c are the timing brick's own rows.
+
+**What the G1-10 rows do and do not say.**
+
+* **P5 is a collapsed miter on the real chip.** The product holds lane i's state and all shared
+  state equal across the two copies and frees the other three lanes; it compares lane i's 45 flops
+  and the 43 shared flops that are not display flops. On a chip with no lane-to-lane wire the next
+  state of those flops does not read the free state at all, so after structural hashing the two
+  copies are the same net and the XOR is the constant 0: the row is UNSAT with no conflicts, and
+  its four CNF certificates are identical (the rows differ by the netlist hash). That is the
+  expected result for a sound chip, not a weak miter: the controls (a lane's `r1` into another
+  lane's `rs` mux, one lane's `moff` into another's write enable, a lane's `moff` into `done`, a
+  lane's `d` into `grp`) come back SAT with a counterexample that replays on two runs of the
+  concrete faulty chip. The six display flops are held equal and not compared (their next value
+  reads every lane's `d` by design); P5s (c) and the rows `top/display-b{b}` say what they read.
+* **P5s is a graph traversal** (kind `structural`, not `exhaustive`): each lane reads only shared
+  nets and its own flops; the closure of the shared and sync flops holds no lane or display flop;
+  each colour flop is `AND(shown, active)` with `shown` reading exactly the four `d` bits and
+  `h[2]`, `h[3]`. It cannot tell `h[3:2]` from `{h[2], h[3]}` (the same read set): the display
+  function rows `top/display-b{b}` do, and so does P6d.
+* **P7** enumerates all 1024 values of `h` on a cut of the real chip. B1 (a group of 16 slots
+  restarts on `h mod 16`, 800 = 50 x 16) and B2 (16 slots, 17 bytes refused) are in the structure
+  record. An unreachable `h` goes to 0 in the specification, as in the chip.
+* **P6d is a simulation** (rung `tested`): 841,600 clocks from reset, every pin every clock, the
+  colour against the closed forms of the eight golden shaders (from clock 32: the colour flops
+  are not defined by the spec until the pipeline fills). `hold` is low in frame 0 and high from
+  frame 1, so one run checks the increment of `f`, the freeze, and the `hold` pin number: a `hold`
+  read from another `uio_in` bit fails at the third frame. The trace of the pins is hashed into
+  the record.
+* **Equivalent mutants (not misses).** Lane `go` tied to constant 1 (the pipeline is gated by
+  `done` and the mask, so it has no effect) and swapping `h[0]` and `h[1]` inside the lead's
+  nibble decode (the NOR4 start decode is symmetric in those bits) change no checked behaviour
+  except that the second is visible in `rom_addr`, which the pin simulation compares.
+* The structure record is not in `evidence/hw-claims.json`: the manifest reader has no kind for
+  structural or tested claims, and this program does not invent one. The rung words are
 `tested < bounded < exhaustive < checked`: nothing here says more than `checked` or `exhaustive`.
 
 Every row carries the engine's own sabotage control (a one-edit mutant that must come back SAT with
@@ -88,10 +128,12 @@ function (equal to section 4.6 on every reachable pair: `tests/specs.rs` checks 
 
 ```text
 cargo run --release -- gen            # run P1, P2, P6b, write receipts/blocks.txt
-cargo run --release -- gen-top        # run P8, P3, P4 (real chip), write receipts/top.txt
+cargo run --release -- gen-top        # run P8, P3, P4, P5, P7, display (real chip), write receipts/top.txt
+cargo run --release -- gen-structure  # P5s, P7 structure, P6d (about 20 s), write receipts/structure.txt
 cargo run --release -- gen-evidence   # receipts -> evidence/hw-claims.json
 cargo run --release -- check          # regenerate in memory, compare byte for byte
 cargo run --release -- check-top
+cargo run --release -- check-structure
 cargo run --release -- check-evidence
 ```
 

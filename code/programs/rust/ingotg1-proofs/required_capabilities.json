@@ -37,7 +37,7 @@
       "category": "env",
       "action": "read",
       "target": "*",
-      "justification": "Reads the command-line arguments (gen, check, gen-top, check-top, gen-evidence or check-evidence, and --receipt or --manifest); no environment variable is read."
+      "justification": "Reads the command-line arguments (gen, check, gen-top, check-top, gen-structure, check-structure, gen-evidence or check-evidence, and --receipt or --manifest); no environment variable is read."
     },
     {
       "category": "stdout",
