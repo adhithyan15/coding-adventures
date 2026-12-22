@@ -708,9 +708,52 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   const listenersFor = (target: EventTarget, operation: string): Map<string, DomListener[]> =>
     target === "host" ? hostListeners : resolve(target, operation).listeners;
 
-  const dispatch = (target: EventTarget, init: DomEventInit, operation: string) => {
+  /**
+   * The caller's init as plain data: each field read once, checked, and
+   * defaulted (CWE-367, CWE-20). Nothing below looks at `init` again, so a
+   * getter runs at most once however long the path is, and cannot give two
+   * listeners different answers.
+   */
+  const snapshotInit = (init: DomEventInit, operation: string) => {
     if (typeof init !== "object" || init === null) throw new DomInputError("event", operation);
+    const bad = () => new DomInputError("event-init", operation);
+    const flag = (value: unknown): boolean => {
+      if (value === undefined) return false;
+      if (typeof value !== "boolean") throw bad();
+      return value;
+    };
+    const text = (value: unknown): string => {
+      if (value === undefined) return "";
+      if (typeof value !== "string") throw bad();
+      return value;
+    };
+    const number = (value: unknown): number => {
+      if (value === undefined) return 0;
+      if (typeof value !== "number") throw bad();
+      return value;
+    };
     const type = string(init.type, operation);
+    return {
+      type,
+      bubbles: flag(init.bubbles),
+      composed: flag(init.composed),
+      key: text(init.key),
+      ctrlKey: flag(init.ctrlKey),
+      metaKey: flag(init.metaKey),
+      shiftKey: flag(init.shiftKey),
+      altKey: flag(init.altKey),
+      isComposing: flag(init.isComposing),
+      button: number(init.button),
+      pointerId: number(init.pointerId),
+      clientX: number(init.clientX),
+      clientY: number(init.clientY),
+      detail: init.detail ?? null,
+    };
+  };
+
+  const dispatch = (target: EventTarget, init: DomEventInit, operation: string) => {
+    const fields = snapshotInit(init, operation);
+    const { type } = fields;
     checkBytes(type, "maxNameBytes");
     if (!EVENT_TYPE.test(type)) throw new DomInputError("event-type", operation);
     const targetRecord = target === "host" ? null : resolve(target, operation);
@@ -723,8 +766,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     else {
       for (let cursor: NodeRecord | null = targetRecord; cursor !== null; ) {
         path.push(cursor);
-        if (init.bubbles !== true) break;
-        if (cursor.kind === "shadow") cursor = init.composed === true ? cursor.host : null;
+        if (!fields.bubbles) break;
+        if (cursor.kind === "shadow") cursor = fields.composed ? cursor.host : null;
         else cursor = cursor.parent;
       }
     }
@@ -736,21 +779,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         const table = current === null ? hostListeners : current.listeners;
         const listeners = [...(table.get(type) ?? [])];
         const event: DomEvent = Object.freeze(
-          Object.assign(Object.create(null), {
-            type,
-            bubbles: init.bubbles === true,
-            composed: init.composed === true,
-            key: init.key ?? "",
-            ctrlKey: init.ctrlKey === true,
-            metaKey: init.metaKey === true,
-            shiftKey: init.shiftKey === true,
-            altKey: init.altKey === true,
-            isComposing: init.isComposing === true,
-            button: init.button ?? 0,
-            pointerId: init.pointerId ?? 0,
-            clientX: init.clientX ?? 0,
-            clientY: init.clientY ?? 0,
-            detail: init.detail ?? null,
+          Object.assign(Object.create(null), fields, {
             target: targetRecord?.handle ?? null,
             currentTarget: current?.handle ?? null,
             preventDefault: () => {
