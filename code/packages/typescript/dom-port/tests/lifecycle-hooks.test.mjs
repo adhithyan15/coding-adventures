@@ -122,3 +122,33 @@ describe("CWE-665: hooks declared by a class are kept", () => {
     assert.throws(() => mount(new Bad()), DomInputError);
   });
 });
+
+// CWE-20 / CWE-94: a hook is a caller's function, and its properties are the
+// caller's too. Asking it for `bind` lets it answer with anything.
+describe("CWE-20: no method of a hook is ever called", () => {
+  for (const [label, forged] of [
+    ["returns something that is not a function", () => "not a function"],
+    ["returns another function", (calls) => () => () => calls.push("substituted")],
+  ]) {
+    for (const hookName of ["connected", "attributeChanged"]) {
+      it(`${hookName} whose own bind, call and apply ${label}`, () => {
+        const calls = [];
+        const lifecycle = {
+          observedAttributes: ["class"],
+          [hookName]: function () {
+            calls.push(this === lifecycle ? "hook" : "wrong this");
+          },
+        };
+        for (const method of ["bind", "call", "apply"]) {
+          lifecycle[hookName][method] = (...args) => {
+            calls.push(method);
+            return forged(calls)(...args);
+          };
+        }
+        const { control } = mount(lifecycle);
+        assert.deepEqual(calls, ["hook"]);
+        assert.deepEqual(control.errors, []);
+      });
+    }
+  }
+});

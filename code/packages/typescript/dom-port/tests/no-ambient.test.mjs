@@ -113,6 +113,10 @@ describe("CWE-693: negative controls, every bypass shape is flagged", () => {
     "Object.assign(Error, { x: 1 });",
     "namespace document { export declare const cookie: string; }\nconst c = document.cookie;",
     "namespace empty {}",
+    "Reflect.get(a, b);",
+    "const r = Reflect;",
+    "Reflect.construct(a, []);",
+    'Reflect["apply"](a, b, []);',
     "class Box {}\nfunction f(a: object) {}\nf(Box.prototype);",
     "class Box {}\nlet p: object;\np = Box.prototype;",
     "function window(): any;\nconst w = window;",
@@ -147,12 +151,13 @@ describe("CWE-693: negative controls, every bypass shape is flagged", () => {
       "class Problem extends Error implements Handle { constructor(readonly window: string) { super(window); } }",
       "function walk(document: number, ...rest: number[]) { label: for (const self of rest) continue label; return document; }",
       "class Box {}",
+      "const run = Reflect.apply;",
       "Object.freeze(Box.prototype);",
       "const plain = Object.getPrototypeOf(shape) === Object.prototype || Array.prototype !== shape;",
       "const made = [new Set<number>(), String(1), Array.isArray(shape), shape instanceof Map, plain];",
       "function over(a: number): void; function over(a: number) {}",
       'const text = "a constructor of prototypes";',
-      "export const all = [Object.freeze(shape), renamed, walk, Problem, undefined, Infinity, new DomInputError(), Box, made, over, text];",
+      "export const all = [Object.freeze(shape), renamed, walk, Problem, undefined, Infinity, new DomInputError(), Box, made, over, text, run];",
     ].join("\n");
     assert.deepEqual(ambientViolations(clean, "nested/sample.ts"), []);
   });

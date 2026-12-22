@@ -49,6 +49,7 @@
  */
 
 import { DomBudgetError, DomHandleError, DomInputError } from "./errors.js";
+import { apply } from "./intrinsics.js";
 import { type DomBudget, checkDomBudget, utf8LengthUpTo } from "./budget.js";
 import {
   type Charge,
@@ -134,7 +135,9 @@ function readHooks(lifecycle: object, bad: () => Error): ComponentLifecycle {
     const hook = read(name);
     if (hook === undefined) return undefined;
     if (typeof hook !== "function") throw bad();
-    return hook.bind(lifecycle);
+    return (...args: unknown[]): void => {
+      apply(hook, lifecycle, args);
+    };
   };
   return {
     connected: method("connected"),

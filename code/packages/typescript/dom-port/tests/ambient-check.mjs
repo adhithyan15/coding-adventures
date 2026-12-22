@@ -48,6 +48,12 @@ const REFLECTIVE_TEXT = new Set(
 const ENGINE_HOOKS = new Set(["prepareStackTrace", "captureStackTrace", "stackTraceLimit"]);
 /** The only members of `Object` the source may use. */
 const OBJECT_MEMBERS = new Set(["assign", "create", "freeze", "getPrototypeOf", "hasOwn", "keys"]);
+/*
+ * The one member of `Reflect` allowed: it calls a function without reading any
+ * property of it, which `.bind`, `.call` and `.apply` cannot do. It reaches
+ * nothing the caller of it did not already hold.
+ */
+const REFLECT_MEMBERS = new Set(["apply"]);
 /** Built-ins that are plain values; the rest may only be called, built or read from. */
 const CONSTANTS = new Set(["undefined", "NaN", "Infinity"]);
 const ROOT = "/src";
@@ -113,6 +119,11 @@ export function ambientViolations(text, name = "sample.ts") {
   const reference = (node, symbol) => {
     const word = node.text;
     if (local(symbol)) return;
+    if (word === "Reflect") {
+      const use = node.parent;
+      const held = ts.isPropertyAccessExpression(use) && use.expression === node && REFLECT_MEMBERS.has(use.name.text);
+      return held ? undefined : report(node, "Reflect, other than Reflect.apply");
+    }
     if (!ALLOWED.has(word)) return report(node, `ambient name ${word}`);
     if (CONSTANTS.has(word)) return;
     const parent = node.parent;
