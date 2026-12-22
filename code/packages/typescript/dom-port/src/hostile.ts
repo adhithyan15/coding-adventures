@@ -11,7 +11,7 @@
  * |---|---|---|
  * | `throwOn` | the n-th call of one operation throws {@link DomFaultError} | 703, 754 |
  * | `rewriteText` | every string read (`tree.text`, `attributes.get`, `attributes.data`, `forms.read("value")`) is replaced | 79, 116, 20, 176 |
- * | `lieAboutGeometry` | `geometry.rect` returns this rectangle (NaN, ∞, negative…) and `elementAt` returns `null` | 20, 369 |
+ * | `lieAboutGeometry` | `geometry.rect` returns this rectangle (NaN, ∞, negative…) and `elementAt` returns `null`, after the wrapped port has checked the arguments | 20, 369 |
  *
  * Every other behaviour (budgets, handle checks, event dispatch) is the
  * wrapped port's. The wrapper adds no authority: it can only call the port
@@ -105,12 +105,14 @@ export function createHostileDom(inner: DomPort, faultPlan: FaultPlan): DomPort 
         if (plan.throwOn?.operation === operation && plan.throwOn.call === call) {
           throw new DomFaultError(operation, call);
         }
+        // Not `real.apply`: a holder of the inner port can give it one (CWE-471).
+        const result = apply(real, sub, args);
+        // The lie replaces the answer, not the call: the wrapped port has
+        // checked the handle or the point by now (CWE-20).
         if (plan.lieAboutGeometry !== undefined) {
           if (operation === "geometry.rect") return plan.lieAboutGeometry;
           if (operation === "geometry.elementAt") return null;
         }
-        // Not `real.apply`: a holder of the inner port can give it one (CWE-471).
-        const result = apply(real, sub, args);
         if (plan.rewriteText !== undefined && typeof result === "string" && STRING_READS.includes(operation)) {
           const rewritten: unknown = plan.rewriteText(operation, result);
           if (typeof rewritten !== "string") throw new DomInputError("not-a-string", operation);

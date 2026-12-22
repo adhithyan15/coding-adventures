@@ -177,3 +177,36 @@ describe("CWE-labelled hostile corpus", () => {
     for (const cwe of [20, 79, 116, 176, 400, 674, 770, 835, 1321, 1333]) assert.ok(covered.has(cwe), `CWE-${cwe}`);
   });
 });
+
+// CWE-20: the lie replaces the answer, not the checks. A test that passes a
+// forged handle must fail under the hostile DOM as it would under any other.
+describe("lying about geometry still checks the arguments", () => {
+  const lie = { x: 1, y: 2, width: 3, height: 4 };
+  const world = () => {
+    const { port } = createRecordingDom({ budget: createDomBudget() });
+    return { port, hostile: createHostileDom(port, { lieAboutGeometry: lie }) };
+  };
+
+  it("rect refuses a forged, foreign or retired handle, and a text node", () => {
+    const { port, hostile } = world();
+    const gone = port.tree.create("p");
+    port.tree.remove(gone);
+    for (const node of [{}, 42, undefined, world().port.tree.documentRoot(), gone]) {
+      assert.throws(() => hostile.geometry.rect(node), DomHandleError);
+    }
+  });
+
+  it("elementAt refuses what is not a point", () => {
+    const { hostile } = world();
+    assert.throws(() => hostile.geometry.elementAt("a", {}), DomInputError);
+  });
+
+  it("negative control: good arguments get the lie, over what the port would say", () => {
+    const { port, control } = createRecordingDom({ budget: createDomBudget() });
+    control.setRect(port.tree.documentRoot(), { x: 0, y: 0, width: 10, height: 10 });
+    const hostile = createHostileDom(port, { lieAboutGeometry: lie });
+    assert.ok(port.geometry.elementAt(1, 1) === port.tree.documentRoot());
+    assert.equal(hostile.geometry.elementAt(1, 1), null);
+    assert.deepEqual(hostile.geometry.rect(port.tree.documentRoot()), lie);
+  });
+});
