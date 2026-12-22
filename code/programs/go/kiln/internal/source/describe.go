@@ -1,7 +1,6 @@
 package source
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -69,7 +68,7 @@ func (g *Git) modes() (map[string][2]string, error) {
 			tab := strings.IndexByte(rec, '\t')
 			fields := strings.Fields(rec[:max(tab, 0)])
 			if tab < 0 || len(fields) != 3 {
-				tm.err = fmt.Errorf("git ls-files --stage: malformed record %q", short(rec))
+				tm.err = errLsFilesMalformed(short(rec))
 				return
 			}
 			tm.m[rec[tab+1:]] = [2]string{fields[0], fields[2]}
@@ -90,10 +89,10 @@ func (g *Git) Describe(path string) (Info, error) {
 	}
 	e, ok := m[path]
 	if !ok {
-		return Info{}, fmt.Errorf("%s: not tracked", short(path))
+		return Info{}, errNotTracked(short(path))
 	}
 	if e[1] != "0" {
-		return Info{}, fmt.Errorf("%s: unmerged index entry", short(path))
+		return Info{}, errUnmerged(short(path))
 	}
 	switch e[0] {
 	case modeRegular:
@@ -103,7 +102,7 @@ func (g *Git) Describe(path string) (Info, error) {
 	case modeSymlink:
 		return readLinkInfo(g.dir, path)
 	}
-	return Info{}, fmt.Errorf("%s: unsupported git mode %s", short(path), e[0])
+	return Info{}, errUnsupportedMode(short(path), e[0])
 }
 
 // readLinkInfo reads a symlink's target text through os.Root.
@@ -134,7 +133,7 @@ func (g *Git) Untracked() ([]string, error) {
 	for i := 0; i < len(recs); i++ {
 		r := recs[i]
 		if len(r) < 4 {
-			return nil, fmt.Errorf("git status: malformed record %q", short(r))
+			return nil, errStatusMalformed(short(r))
 		}
 		switch {
 		case r[:2] == "??":
@@ -173,7 +172,7 @@ func (f *Folder) Describe(path string) (Info, error) {
 		return Info{Link: true, Target: filepath.ToSlash(t)}, nil
 	}
 	if !fi.Mode().IsRegular() {
-		return Info{}, fmt.Errorf("%s: not a regular file", short(path))
+		return Info{}, errNotRegularFile(short(path))
 	}
 	return Info{Exec: runtime.GOOS != "windows" && fi.Mode()&0o111 != 0}, nil
 }
