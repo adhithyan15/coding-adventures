@@ -18,9 +18,9 @@
 //! | `deep_debug_is_bounded_and_says_what_it_elided` | 674, 400 | `{:?}` stops at `MAX_DEBUG_DEPTH` |
 //! | `wide_and_deep_mixtures` | 674, 770 | mixed shapes, every node visited exactly once |
 //! | `large_strings_and_many_attributes` | 400, 770 | big payloads are carried, not copied quadratically |
-//! | `work_grows_linearly_with_size` | 400, 1050 | clone, compare and drop scale linearly |
-
-use std::time::{Duration, Instant};
+//! | `debug_empty_element_at_the_limit_has_no_marker` | 674 | the marker appears only when something was elided |
+//!
+//! Scaling with size is checked in `scaling_test.rs`.
 
 use dom_core::{Attribute, Document, Element, Node, MAX_DEBUG_DEPTH};
 
@@ -165,6 +165,27 @@ fn deep_debug_is_bounded_and_says_what_it_elided() {
 }
 
 #[test]
+fn debug_empty_element_at_the_limit_has_no_marker() {
+    // The elision marker says children were left out. An element at the limit
+    // with no children left none out, so it prints `[]`.
+    on_small_stack(|| {
+        let mut node = Node::element("div", vec![]);
+        for _ in 1..MAX_DEBUG_DEPTH {
+            let mut parent = Node::element("div", vec![]);
+            parent.children_mut().unwrap().push(node);
+            node = parent;
+        }
+        assert_eq!(measure(&node), (MAX_DEBUG_DEPTH, MAX_DEBUG_DEPTH));
+        let printed = format!("{node:?}");
+        assert!(!printed.contains("elided"), "{printed}");
+        assert!(printed.contains("children: [] }"), "{printed}");
+        // Negative control: give that same innermost position a child.
+        let at_limit = chain(MAX_DEBUG_DEPTH, Node::text("bottom"));
+        assert!(format!("{at_limit:?}").contains("elided"));
+    });
+}
+
+#[test]
 fn wide_and_deep_mixtures() {
     on_small_stack(|| {
         // A comb: a deep spine where every level also has two leaf siblings
@@ -222,39 +243,6 @@ fn large_strings_and_many_attributes() {
         assert_eq!(element.attributes.len(), 100_000);
         assert_eq!(element.attribute("data-99999"), Some(""));
         assert_eq!(element.children[0], Node::text(big));
-    });
-}
-
-/// The fastest of three runs, to damp scheduler noise.
-fn best_of_three(mut work: impl FnMut()) -> Duration {
-    (0..3)
-        .map(|_| {
-            let start = Instant::now();
-            work();
-            start.elapsed()
-        })
-        .min()
-        .unwrap()
-}
-
-#[test]
-fn work_grows_linearly_with_size() {
-    // A growth ratio, not a wall-clock limit (the #21869 convention): 4× the
-    // nodes may cost about 4× the time. The bound is 16× so a loaded CI host
-    // does not flake, which still rejects quadratic work (16× for 4× input).
-    on_small_stack(|| {
-        let cost = |depth: usize| {
-            best_of_three(|| {
-                let tree = chain(depth, Node::text("x"));
-                let copy = tree.clone();
-                assert!(copy == tree);
-                drop((tree, copy));
-            })
-        };
-        let small = cost(25_000);
-        let large = cost(100_000);
-        let ratio = large.as_secs_f64() / small.as_secs_f64().max(1e-9);
-        assert!(ratio < 16.0, "4x input took {ratio:.1}x the time");
     });
 }
 
