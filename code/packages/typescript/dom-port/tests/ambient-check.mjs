@@ -16,7 +16,13 @@
 // | import or export from anywhere but inside `src/` | host and third-party modules |
 // | `import()`, `import.meta`, `/// <reference>` | the same, by another road |
 // | `.constructor`, `.__proto__` | `(() => 0).constructor` is `Function` |
-// | `declare global`, `declare module`, a used `declare` value | naming a global as if it were local |
+// | a string or template saying `constructor`, `prototype`, … | the same name handed to a lookup |
+// | `Object.<other than the few listed>`, `Reflect` | descriptors and definitions reach and rewrite anything |
+// | a built-in used as a value (`const o = Object`) | it can then be used under another name |
+// | `.prototype`, except compared or `Object.freeze(Own.prototype)` | patching shared behaviour |
+// | writing to a built-in; `prepareStackTrace` | the same, and an engine hook |
+// | `namespace`, `declare global`, `declare module` | naming a global as if it were local |
+// | a value that is only declared (`declare`, `import type`, a bodiless function) | the same |
 //
 // What it cannot see: a property reached through a computed key
 // (`x[key]`, with `key` built at run time). It is a check on our own source,
@@ -31,6 +37,19 @@ const ALLOWED = new Set(
   ).split(" "),
 );
 const REFLECTIVE = new Set(["constructor", "__proto__"]);
+/** Refused as the whole text of a string or template: each can name a way out. */
+const REFLECTIVE_TEXT = new Set(
+  (
+    "constructor __proto__ prototype __defineGetter__ __defineSetter__ " +
+    "__lookupGetter__ __lookupSetter__ caller callee prepareStackTrace"
+  ).split(" "),
+);
+/** Engine hooks on `Error`, refused on any object. */
+const ENGINE_HOOKS = new Set(["prepareStackTrace", "captureStackTrace", "stackTraceLimit"]);
+/** The only members of `Object` the source may use. */
+const OBJECT_MEMBERS = new Set(["assign", "create", "freeze", "getPrototypeOf", "hasOwn", "keys"]);
+/** Built-ins that are plain values; the rest may only be called, built or read from. */
+const CONSTANTS = new Set(["undefined", "NaN", "Infinity"]);
 const ROOT = "/src";
 
 /** Parse one file on its own: no libraries, so no global has a declaration. */
@@ -79,9 +98,12 @@ export function ambientViolations(text, name = "sample.ts") {
     if (!inside) report(node ?? source, `module specifier ${text}`);
   };
 
+  // A declaration that emits nothing leaves the name meaning the global.
   const ambient = (declaration) => {
+    if (ts.isFunctionDeclaration(declaration) && declaration.body === undefined) return true;
     for (let node = declaration; node !== undefined && !ts.isSourceFile(node); node = node.parent) {
       if (node.modifiers?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) return true;
+      if ((ts.isImportSpecifier(node) || ts.isImportClause(node)) && node.isTypeOnly) return true;
     }
     return false;
   };
@@ -92,11 +114,63 @@ export function ambientViolations(text, name = "sample.ts") {
     const word = node.text;
     if (local(symbol)) return;
     if (!ALLOWED.has(word)) return report(node, `ambient name ${word}`);
-    if (word === "Math") {
-      const use = node.parent;
-      const member = ts.isPropertyAccessExpression(use) && use.expression === node ? use.name.text : null;
-      if (member === null || member === "random") report(node, "Math.random, or Math used as a value");
+    if (CONSTANTS.has(word)) return;
+    const parent = node.parent;
+    const member = ts.isPropertyAccessExpression(parent) && parent.expression === node ? parent.name.text : null;
+    const called = (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === node;
+    const extended = ts.isExpressionWithTypeArguments(parent) && parent.expression === node;
+    const tested =
+      ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword &&
+      parent.right === node;
+    if (member === null && !called && !extended && !tested) return report(node, `${word} used as a value`);
+    // `.prototype` has its own rule, below.
+    if (word === "Object" && member !== null && member !== "prototype" && !OBJECT_MEMBERS.has(member)) {
+      report(node, `Object.${member}`);
     }
+    if (word === "Math" && (member === null || member === "random")) report(node, "Math.random, or Math as a function");
+  };
+
+  /** The name a property or element chain starts from: `a` in `(a.b)![c]`. */
+  const chainRoot = (node) => {
+    while (
+      ts.isPropertyAccessExpression(node) ||
+      ts.isElementAccessExpression(node) ||
+      ts.isParenthesizedExpression(node) ||
+      ts.isNonNullExpression(node) ||
+      ts.isAsExpression(node)
+    ) {
+      node = node.expression;
+    }
+    return node;
+  };
+  const writesToBuiltin = (target) => {
+    const base = chainRoot(target);
+    return ts.isIdentifier(base) && !local(checker.getSymbolAtLocation(base));
+  };
+  const isWrite = (node) => {
+    if (ts.isBinaryExpression(node)) {
+      const kind = node.operatorToken.kind;
+      return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment ? node.left : null;
+    }
+    if (ts.isDeleteExpression(node)) return node.expression;
+    const stepping = [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken];
+    const unary = ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node);
+    return unary && stepping.includes(node.operator) ? node.operand : null;
+  };
+
+  /** `.prototype` may only be compared, or frozen on a class of our own. */
+  const prototypeUse = (node) => {
+    const parent = node.parent;
+    const equality = [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken];
+    if (ts.isBinaryExpression(parent) && equality.includes(parent.operatorToken.kind)) return true;
+    const base = chainRoot(node);
+    return (
+      ts.isCallExpression(parent) &&
+      parent.expression.getText(source) === "Object.freeze" &&
+      ts.isIdentifier(base) &&
+      local(checker.getSymbolAtLocation(base))
+    );
   };
 
   const visit = (node) => {
@@ -109,9 +183,7 @@ export function ambientViolations(text, name = "sample.ts") {
       return node.types.forEach((type) => (evaluated ? visit(type.expression) : visitTypes(type)));
     }
     if (ts.isTypeNode(node)) return visitTypes(node);
-    if (ts.isModuleDeclaration(node) && (ambient(node) || ts.isStringLiteral(node.name))) {
-      return report(node, "ambient module or global declaration");
-    }
+    if (ts.isModuleDeclaration(node)) return report(node, "namespace, or ambient module or global declaration");
 
     if (ts.isImportDeclaration(node)) return specifier(node.moduleSpecifier);
     if (ts.isImportEqualsDeclaration(node)) return report(node, "import = declaration");
@@ -130,6 +202,15 @@ export function ambientViolations(text, name = "sample.ts") {
     if (ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.ImportKeyword) report(node, "import.meta");
 
     if (ts.isPropertyAccessExpression(node) && REFLECTIVE.has(node.name.text)) report(node, `.${node.name.text}`);
+    if (ts.isPropertyAccessExpression(node) && ENGINE_HOOKS.has(node.name.text)) report(node, `.${node.name.text}`);
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "prototype" && !prototypeUse(node)) {
+      report(node, ".prototype, other than compared or frozen");
+    }
+    if ((ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) && REFLECTIVE_TEXT.has(node.text)) {
+      report(node, `the text "${node.text}"`);
+    }
+    const written = isWrite(node);
+    if (written !== null && writesToBuiltin(written)) report(node, "writes to a built-in");
     if (ts.isElementAccessExpression(node)) {
       const key = node.argumentExpression;
       if (ts.isStringLiteralLike(key) && REFLECTIVE.has(key.text)) report(node, `["${key.text}"]`);

@@ -118,7 +118,10 @@ The library has no runtime dependencies and needs no capabilities
 (`required_capabilities.json` is empty). `tests/no-ambient.test.mjs` parses
 every file under `src/` with the TypeScript compiler and allows only local
 names and a short list of pure built-ins: no host globals, no `Math.random`, no
-import from outside `src/`, no `import()`, no `.constructor`.
+import from outside `src/`, no `import()`, no `.constructor`. It also refuses the
+text of reflective names, every `Object` member but six, `.prototype` (except
+compared, or frozen on a local class), writes to built-ins, built-ins passed
+around as values, and namespaces.
 
 ## Known limits
 
@@ -128,8 +131,11 @@ These are not covered, and no test claims they are.
   stored as written (only their size is bounded). A real-browser adapter must
   decide what CSS it accepts.
 - **The no-ambient-globals check cannot follow a computed key.** `x[key]`, with
-  `key` built at run time, could reach a reflective property it does not see.
-  It is a check on this package's own source, not a sandbox.
+  `key` built at run time (`"constr" + "uctor"`), could reach a reflective
+  property it does not see. Nor does it follow values: a write through a local
+  that holds a prototype (`Object.assign(Object.getPrototypeOf(x), …)`) passes.
+  It is a check on this package's own source against mistakes, not a sandbox
+  against an author who means to get round it.
 
 ## Not yet
 
