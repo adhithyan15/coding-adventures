@@ -213,6 +213,79 @@ class UnknownLexerModeError(IncrementalLexingError, ValueError):
         )
 
 
+# ---------------------------------------------------------------------------
+# F12 — The Scan Cache
+# ---------------------------------------------------------------------------
+#
+# A pattern can read far past the text it finally matches. With
+#
+#     QS = /"[a-z]*"/
+#     Q  = /"/
+#
+# the input ``"aaaa…a!`` makes QS read the whole run of ``a``s looking for a
+# closing quote, fail, and then Q matches one character. ``tokenize()`` does
+# that once per position, so it costs what the source costs. The F12 parser
+# does not: each time it re-reads a token in another mode, or undoes a
+# re-read, it rewinds the lexer (``restore``) and lexes the tokens after it
+# again, and its token source can only charge what it can see, the
+# characters a token consumed (one, here), not what the regular expression
+# read. Re-lexing that ``"`` once per re-read attempt would make a parse
+# quadratic while every limit the parser keeps saw almost nothing.
+#
+# So the one-token-at-a-time path remembers what each scan found. Which
+# pattern matches at a position, and how long the match is, depends only on
+#
+# - the working source from that position on, which is fixed once the
+#   pre-tokenize hooks have run (they run when the incremental API starts,
+#   before the first scan, and a later hook is refused), and
+# - the pattern list tried: the active group after the F12 mode override.
+#   A known group's list is fixed when the lexer is built; every unknown
+#   name falls back to the default patterns (``_patterns_for_group``), so it
+#   is filed under ``"default"`` and no name can bypass the cache.
+#
+# So (position, group) is a complete key, and the value is "pattern P
+# matched this text" or "nothing matched". Skip patterns and error patterns
+# get their own maps keyed by position alone (an unterminated ``/* …`` skip
+# pattern scans to the end of the input too). Everything that is cheap and
+# stateful (keyword and reserved-word resolution, quote stripping, flags,
+# bracket depths, transitions, line and column) still runs for every token,
+# so a cached scan gives exactly the token a fresh one would::
+#
+#     position:  0   2   4             5006
+#     text:      x   x   "aaaa…aaaa!   x
+#     cache:     (0,default) -> X "x"  (4,default) -> Q '"'  <- scanned once
+#
+# Each (position, group) is scanned at most once however often the parser
+# rewinds. That is not a bound of one ``tokenize()``'s work: the parser peeks
+# a mode at positions ``tokenize()`` would never scan in that mode, and a
+# scan that reads far and fails is charged only for what its token consumed
+# (spec F13, issue #21944, tracks charging what a scan examined).
+#
+# The cache is not part of a snapshot: it is a pure function of the source,
+# so it stays valid across ``restore``. ``tokenize()`` never builds or
+# consults it. Memory is one small entry per position and group lexed.
+
+
+class _ScanCache:
+    """What every scan of the one-token-at-a-time path found (see above).
+
+    Attributes:
+        tokens: ``(position, group) -> (definition name, text)`` or None.
+        skips: ``position -> length skipped`` or None (no skip pattern).
+        errors: ``position -> (error name, text)`` or None.
+        runs: The scans actually run (cache misses), for
+            ``GrammarLexer.scan_count``.
+    """
+
+    __slots__ = ("errors", "runs", "skips", "tokens")
+
+    def __init__(self) -> None:
+        self.tokens: dict[tuple[int, str], tuple[str, str] | None] = {}
+        self.skips: dict[int, int | None] = {}
+        self.errors: dict[int, tuple[str, str] | None] = {}
+        self.runs = 0
+
+
 class _ModeNode:
     """One frame of the persistent (structure-sharing) group stack.
 
@@ -803,6 +876,9 @@ class GrammarLexer:
         self._incremental = False
         self._tokenized = False
         self._stopped = False
+        # The scan cache (see "The Scan Cache" above); built when the
+        # incremental API starts, never by tokenize().
+        self._scans: _ScanCache | None = None
 
     def set_on_token(
         self,
@@ -1184,6 +1260,7 @@ class GrammarLexer:
         for hook in self._pre_tokenize_hooks:
             source = hook(source)
         self._source = source
+        self._scans = _ScanCache()
         self._incremental = True
 
     # -- Main tokenization entry point ----------------------------------------
@@ -1355,7 +1432,10 @@ class GrammarLexer:
         # take over whitespace handling. The callback can disable skip
         # processing for groups where whitespace is significant (CDATA).
         if self._has_skip_patterns:
-            if self._skip_enabled and self._try_skip():
+            if self._skip_enabled and (
+                self._try_skip() if self._scans is None
+                else self._try_skip_cached(self._scans)
+            ):
                 return _STEP_CONTINUE, ""
         else:
             # --- Default whitespace skip ---
@@ -1384,7 +1464,10 @@ class GrammarLexer:
         # ``override`` replaces the active group for this one step only;
         # the stack itself is untouched.
         active_group = override if override is not None else self._modes.group
-        hit = self._first_match(self._patterns_for_group(active_group))
+        if self._scans is None:
+            hit = self._first_match(self._patterns_for_group(active_group))
+        else:
+            hit = self._first_match_cached(self._scans, active_group)
         if hit is not None:
             token_name, value = hit
             # A reserved word is reported, not raised, so the caller picks
@@ -1468,7 +1551,10 @@ class GrammarLexer:
         # Error patterns allow graceful degradation: instead of crashing,
         # the lexer emits an error token (e.g., BAD_STRING for unclosed
         # strings). The parser can then handle or report these tokens.
-        error_token = self._try_match_error_token()
+        error_token = (
+            self._try_match_error_token() if self._scans is None
+            else self._try_match_error_token_cached(self._scans)
+        )
         if error_token is not None:
             tokens.append(error_token)
             return _STEP_CONTINUE, ""
@@ -2011,6 +2097,92 @@ class GrammarLexer:
                 return token
 
         return None
+
+    # -- F12: the scan cache ----------------------------------------------------
+    #
+    # The cached twins of ``_try_skip``, ``_first_match`` and
+    # ``_try_match_error_token``. Each looks the scan up first and runs it
+    # only on a miss; what happens after the scan (advancing the cursor,
+    # building the token) is the same as in the uncached method.
+
+    def _try_skip_cached(self, scans: _ScanCache) -> bool:
+        """``_try_skip`` through the scan cache."""
+        pos = self._pos
+        if pos in scans.skips:
+            length = scans.skips[pos]
+        else:
+            scans.runs += 1
+            length = None
+            remaining = self._source[pos:]
+            for pattern in self._skip_patterns:
+                match = pattern.match(remaining)
+                if match:
+                    length = len(match.group(0))
+                    break
+            scans.skips[pos] = length
+        if length is None:
+            return False
+        for _ in range(length):
+            self._advance()
+        return True
+
+    def _first_match_cached(
+        self, scans: _ScanCache, group: str,
+    ) -> tuple[str, str] | None:
+        """``_first_match(_patterns_for_group(group))`` through the cache.
+
+        An unknown group scans the default patterns (see
+        ``_patterns_for_group``), so it is filed under ``"default"``.
+        """
+        key = (
+            self._pos,
+            group if group in self._group_patterns else "default",
+        )
+        if key in scans.tokens:
+            return scans.tokens[key]
+        scans.runs += 1
+        hit = self._first_match(self._patterns_for_group(group))
+        scans.tokens[key] = hit
+        return hit
+
+    def _try_match_error_token_cached(self, scans: _ScanCache) -> Token | None:
+        """``_try_match_error_token`` through the scan cache."""
+        if not self._error_patterns:
+            return None  # nothing to scan, so nothing to count
+        pos = self._pos
+        if pos in scans.errors:
+            hit = scans.errors[pos]
+        else:
+            scans.runs += 1
+            hit = None
+            remaining = self._source[pos:]
+            for error_name, pattern in self._error_patterns:
+                match = pattern.match(remaining)
+                if match:
+                    hit = (error_name, match.group(0))
+                    break
+            scans.errors[pos] = hit
+        if hit is None:
+            return None
+        error_name, value = hit
+        token = Token(
+            type=error_name, value=value, line=self._line, column=self._column,
+        )
+        for _ in range(len(value)):
+            self._advance()
+        return token
+
+    @property
+    def scan_count(self) -> int:
+        """The pattern scans the one-token-at-a-time API has actually run.
+
+        One per position and pattern list it lexed at (skip and error scans
+        included), however often ``restore`` rewound over them; see "The
+        Scan Cache" above. 0 for a lexer that only ran ``tokenize()``, which
+        never uses the cache. It is deterministic, so tests can assert that
+        re-reading never rescans where a timing assertion would be flaky.
+        """
+        return 0 if self._scans is None else self._scans.runs
 
     # -- F10: declarative mode transitions ------------------------------------
 

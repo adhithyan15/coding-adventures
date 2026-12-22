@@ -39,9 +39,9 @@ tokens = tokenize("x = 42 + y")
 
 `GrammarLexer` can also lex **one token at a time**, so a parser can rewind
 and re-read a token in another mode when its first guess was wrong (is `/`
-a regex or a division?). This is phase 1 of
-[F12](../../../specs/F12-parser-driven-lexical-goals.md); the parser-side
-token source is phase 2.
+a regex or a division?). This is the lexer half of
+[F12](../../../specs/F12-parser-driven-lexical-goals.md); the parser package's
+`GrammarParser.with_lexer` drives it.
 
 ```python
 from grammar_tools import parse_token_grammar
@@ -62,6 +62,7 @@ lx.next_token("div")                  # SLASH "/"      (re-read in mode div)
 | `snapshot()` | An immutable `LexerSnapshot` of everything the next token depends on: cursor, group stack, skip flag, last emitted token, bracket depths, and whether a `LEX_ERROR` ended the stream. O(1) in time and memory. |
 | `restore(snapshot)` | Goes back to a snapshot this lexer issued. Anything else raises `ForeignSnapshotError`. |
 | `offset` | The cursor, as a character index into the working source. |
+| `scan_count` | The pattern scans this API has actually run (see the scan cache below). |
 
 Rules worth knowing:
 
@@ -79,6 +80,13 @@ Rules worth knowing:
   Pre-tokenize hooks run once, on the first call. On one lexer,
   `tokenize()` and this API exclude each other
   (`TokenizeAfterIncrementalError`, `IncrementalAfterTokenizeError`).
+- **Rewinding never rescans.** Which pattern matches at a position, and how
+  far, is remembered by (position, pattern group); skip and error scans by
+  position. A parser that rewinds and re-lexes the tokens after a re-read
+  replays those scans instead of running them again, so a pattern that
+  reads far and fails costs its scan once. Everything stateful (keywords,
+  flags, brackets, transitions, positions) still runs per token.
+  `tokenize()` never uses the cache.
 - **`tokenize()` is unchanged.** Both paths run the same step function, and
   `tests/test_f12_alldiff.py` checks `tokenize()` and `next_token()`
   against a frozen copy of the pre-F12 lexer on every grammar under
