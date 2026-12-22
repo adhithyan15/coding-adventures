@@ -21,8 +21,8 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 	}
 	texts := []string{"", "plain", `quo"te`, `back\slash`, "two\nlines", "\x00\x7f", "ünï", "\xff\xfe", "\u2028", "50%d %w", "pkg:x"}
 	ints := []int{0, 1, -1, 4095, math.MaxInt, math.MinInt}
-	i64s := []int64{0, 1, -1, 16 << 20, math.MaxInt64, math.MinInt64}
-	u64s := []uint64{0, 1, 9_999_999_999, 10_000_000_000, math.MaxUint64}
+	int64s := []int64{0, 1, -1, 16 << 20, math.MaxInt64, math.MinInt64}
+	uint64s := []uint64{0, 1, 9_999_999_999, 10_000_000_000, math.MaxUint64}
 	times := []time.Time{{}, time.Date(2026, 12, 22, 2, 3, 4, 5, time.UTC), time.Date(1999, 1, 2, 3, 4, 5, 0, time.FixedZone("x", -7*3600-1800))}
 	skews := []time.Duration{0, MaxRecordSkew, MaxClockSkew, 90 * time.Second, -time.Millisecond}
 	cause := errors.New(`cause "with" quotes`)
@@ -83,13 +83,13 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 				check(errRecordFuture(n, at, sk).Error(), fmt.Errorf("ledger: record %d is dated %s, more than %s after now", n, at.Format(time.RFC3339), sk).Error())
 			}
 		}
-		for _, v := range i64s {
+		for _, v := range int64s {
 			check(errManifestLineExceeds(n, v).Error(), fmt.Errorf("ledger: a manifest line of %d bytes exceeds the segment limit %d", n, v).Error())
 		}
 	}
 
-	for _, v := range i64s {
-		for _, w := range i64s {
+	for _, v := range int64s {
+		for _, w := range int64s {
 			check(dropSegmentTooLarge(v, w), fmt.Sprintf("segment is %d bytes, limit %d", v, w))
 		}
 		check(errStoreExceeds(v).Error(), fmt.Errorf("ledger: manifest store exceeds %d bytes", v).Error())
@@ -97,8 +97,8 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 		check(errSegmentLarger(v).Error(), fmt.Errorf("segment larger than %d bytes", v).Error())
 		check(errOverBudget("f", v).Error(), fmt.Errorf("ledger: %s exceeds the %d byte read budget", "f", v).Error())
 	}
-	for _, v := range u64s {
-		for _, w := range u64s {
+	for _, v := range uint64s {
+		for _, w := range uint64s {
 			check(errOlderThanMark(v, w).Error(), fmt.Errorf("ledger: snapshot is older than the high-water mark: newest sequence %d, mark %d", v, w).Error())
 		}
 		check(segmentNameText(v, "0123456789abcdef"), fmt.Sprintf("%0*d-%s%s", seqDigits, v, "0123456789abcdef", segSuffix))
