@@ -15,6 +15,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+// The README's example is compiled and run as a doctest.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 mod checked;
 mod cost;
 mod error;
