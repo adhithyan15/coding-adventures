@@ -170,7 +170,7 @@ describe("CWE-20: the other entry points check theirs", () => {
   it("the table covers every method of the control", () => {
     const { control } = world();
     const methods = Object.keys(control).filter((key) => typeof Object.getOwnPropertyDescriptor(control, key).value === "function");
-    const noArguments = ["liveNodes", "childListWork", "measuredChars", "ancestorSteps"];
+    const noArguments = ["liveNodes", "childListWork", "measuredChars", "ancestorSteps", "subtreeVisits"];
     const withArguments = methods.filter((m) => !noArguments.includes(m)).map((m) => `control.${m}`);
     assert.deepEqual(Object.keys(CONTROL).sort(), withArguments.sort());
   });

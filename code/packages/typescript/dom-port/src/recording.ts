@@ -179,6 +179,8 @@ export interface RecordingControl {
   ancestorSteps(): number;
   /** Nodes taken out of child lists, one each, so tests can count work. */
   childListWork(): number;
+  /** Nodes visited by the walks a tree change makes, so tests can count work. */
+  subtreeVisits(): number;
   /** How many event types on `target` have a live listener. */
   listenerTypes(target: EventTarget): number;
   /** Script the rectangle `geometry.rect` and `elementAt` report for a node. */
@@ -298,6 +300,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   /** Callbacks and listeners called since the outermost operation began. */
   let spent = 0;
   let childListWork = 0;
+  let subtreeVisits = 0;
   let ancestorSteps = 0;
   let measuredChars = 0;
 
@@ -448,14 +451,20 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
 
   // ── walks, all iterative ─────────────────────────────────────────────────
 
-  /** Every record in `start`'s subtree, `start` first, in document order. */
+  /**
+   * Every record in `start`'s subtree, `start` first, in document order.
+   * A record in `skip` below `start` is left out with all below it: it is
+   * going somewhere of its own. `start` is visited even if it is in `skip`,
+   * so walking each of a set of nested nodes visits every node once.
+   */
   const subtree = (start: NodeRecord, includeShadow: boolean, skip?: ReadonlySet<NodeRecord>): NodeRecord[] => {
     const out: NodeRecord[] = [];
     const stack = [start];
     while (stack.length > 0) {
       const record = stack.pop() as NodeRecord;
-      if (skip?.has(record)) continue; // it is leaving, with all below it
+      if (record !== start && skip?.has(record)) continue;
       out.push(record);
+      subtreeVisits += 1;
       for (let child = record.last; child !== null; child = child.prev) stack.push(child);
       if (includeShadow && record.shadow !== null) stack.push(record.shadow);
     }
@@ -485,13 +494,15 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     return out;
   };
 
-  /** The height of `start`'s subtree: 1 for a leaf. */
-  const heightOf = (start: NodeRecord): number => {
+  /** The height of `start`'s subtree without what is in `skip`: 1 for a leaf. */
+  const heightOf = (start: NodeRecord, skip?: ReadonlySet<NodeRecord>): number => {
     let height = 0;
     const stack: [NodeRecord, number][] = [[start, 1]];
     while (stack.length > 0) {
       const [record, level] = stack.pop() as [NodeRecord, number];
+      if (record !== start && skip?.has(record)) continue;
       height = Math.max(height, level);
+      subtreeVisits += 1;
       for (let child = record.first; child !== null; child = child.next) stack.push([child, level + 1]);
       if (record.shadow !== null) stack.push([record.shadow, level + 1]);
     }
@@ -625,6 +636,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     const leaving = new Set(incoming);
     const released: NodeRecord[] = [];
     for (let old = target.first; old !== null; old = old.next) {
+      if (leaving.has(old)) continue; // it stays alive, with what it takes along
       for (const record of subtree(old, true, leaving)) released.push(record);
     }
     const emptied = emptiedFor(released);
@@ -748,14 +760,25 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
    * the operation that adds it announces it.
    */
 
-  /** The `connected` calls moving `starts` under `parent` will make, in order. */
-  const planConnect = (parent: NodeRecord, starts: readonly NodeRecord[]): Planned[] => {
+  /**
+   * The `connected` calls moving `starts` under `parent` will make, in order:
+   * the order of the tree the move makes. Each of `moving` (all the starts)
+   * takes its subtree less the others, so an element is listed once. The list
+   * is refused as soon as it outgrows the budget, not after it is built.
+   */
+  const planConnect = (
+    parent: NodeRecord,
+    starts: readonly NodeRecord[],
+    moving?: ReadonlySet<NodeRecord>,
+  ): Planned[] => {
     const plan: Planned[] = [];
     if (components.size === 0 || !isConnected(parent)) return plan;
     for (const start of starts) {
-      for (const record of subtree(start, false)) {
+      for (const record of subtree(start, false, moving)) {
         const lifecycle = record.kind === "element" ? components.get(record.name) : undefined;
-        if (lifecycle?.connected) plan.push({ record, lifecycle });
+        if (!lifecycle?.connected) continue;
+        plan.push({ record, lifecycle });
+        requireCalls(plan.length);
       }
     }
     return plan;
@@ -1116,7 +1139,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         const parentRecord = container(parent, "tree.replaceChildren");
         const incoming: NodeRecord[] = [];
         for (let i = 0; i < handles.length; i++) incoming.push(resolve(handles[i], "tree.replaceChildren"));
-        if (new Set(incoming).size !== incoming.length) throw new DomInputError("hierarchy", "tree.replaceChildren");
+        const moving = new Set(incoming);
+        if (moving.size !== incoming.length) throw new DomInputError("hierarchy", "tree.replaceChildren");
         // The target's ancestors and depth, found once for all children.
         const above = new Set<NodeRecord>();
         for (let cursor: NodeRecord | null = parentRecord; cursor !== null; cursor = cursor.parent ?? cursor.host) {
@@ -1127,9 +1151,12 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         for (const child of incoming) {
           movable(child, "tree.replaceChildren");
           if (above.has(child)) throw new DomInputError("hierarchy", "tree.replaceChildren");
-          if (depth + heightOf(child) > budget.maxDepth) throw new DomBudgetError("maxDepth", budget.maxDepth);
+          // Other incoming nodes leave it, to be children of the target.
+          if (depth + heightOf(child, moving) > budget.maxDepth) {
+            throw new DomBudgetError("maxDepth", budget.maxDepth);
+          }
         }
-        const plan = planConnect(parentRecord, incoming);
+        const plan = planConnect(parentRecord, incoming, moving);
         reserve(plan.length);
         // Every check passed, so nothing below can fail half way.
         replaceList(parentRecord, incoming);
@@ -1374,6 +1401,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     droppedCaptures: getter(() => droppedCaptures),
     liveNodes: method(() => live),
     childListWork: method(() => childListWork),
+    subtreeVisits: method(() => subtreeVisits),
     ancestorSteps: method(() => ancestorSteps),
     measuredChars: method(() => measuredChars),
     listenerTypes: method((target: EventTarget) => listenersFor(target, "control.listenerTypes").size),

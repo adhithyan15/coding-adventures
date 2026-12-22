@@ -237,6 +237,9 @@ DOM port. It is its own injected port, which closes #22286's
   is passed on.
 - A tree change happens whole or not at all, also when the caller's stack is
   nearly exhausted, and its `connected` calls are reserved before it is made.
+  `replaceChildren` may be given nodes nested in each other: each becomes a
+  direct child, so depth is measured on, and `connected` sent once for, the
+  tree the move makes.
 - Exceeding a budget throws `DomBudgetError` with the limit's name. The fake
   never truncates silently.
 
