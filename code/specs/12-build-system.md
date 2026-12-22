@@ -411,6 +411,23 @@ answer.
 
 Every implementation MUST read paths as raw, NUL-delimited records (`-z`). Without it Git C-quotes any path holding non-ASCII bytes, `"`, `\` or a control character, the quoted text matches no package prefix, and the owning package is silently not selected. Paths are never trimmed or split on newlines. Rename detection MUST be off (`--no-renames`), so a rename lists both its old and its new path. A tool that needs each path's status uses `--name-status` in place of `--name-only`. The revisions MUST be closed with `--`, so that a committed file named like a revision cannot make Git refuse to answer.
 
+The Perl tool's `GitExec` finds and starts git itself on both of its capture paths, the forked one and the Windows `IPC::Open3` one (#22382).
+
+- **Lookup.** It searches only absolute `PATH` entries, for `git.exe` on Windows. The first entry holding a git decides.
+- **Exec.** It execs the symlink-free file (`Cwd::abs_path`), which on Windows must be an `.exe`, by absolute path. No shell runs and no second `PATH` search happens.
+- **Refusal.** It refuses a git that is, or lies under, the repository root. Each check looks at the file as found, the file resolved, and the found file's directory resolved. Each compares against the root both as given (made absolute) and resolved. Any one of three checks is enough:
+  - the folded spelling as found (slashes unified, case ignored, whole components);
+  - the same comparison on the resolved paths;
+  - `stat` device and inode, compared at every directory above the program. A failed `stat` refuses. Where `stat` reports no inode numbers, this check abstains.
+
+  It also walks the found path as the kernel resolves it, one name and one symlink hop at a time, and refuses if any directory a name is read from is inside the root.
+- **Environment.** It replaces the whole environment with:
+  - the hardening, except `GIT_ALLOW_PROTOCOL=none` (on Windows, Perl passes an empty value as no variable at all);
+  - `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_PAGER=cat`;
+  - `GIT_CEILING_DIRECTORIES` set to the resolved root's parent. A parent that holds `:` or `;` is refused.
+  - `SYSTEMROOT`, on Windows.
+- **Fallback.** Without a trustworthy git, every call is a failed result, and callers build more.
+
 Git MUST NOT be able to run a program that the repository's own `.git/config` names. An earlier build step with write access to the checkout could plant one. Every git command an implementation runs therefore:
 
 - prepends:
