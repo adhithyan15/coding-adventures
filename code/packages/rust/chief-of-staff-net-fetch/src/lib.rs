@@ -63,7 +63,7 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chief_of_staff_agent_manifest::Capability;
 use chief_of_staff_tool_api::{
@@ -782,32 +782,13 @@ fn encode_request(
 /// A clock that only moves forward, as time elapsed since some fixed origin.
 ///
 /// The pipeline never reads the time itself (CLAUDE.md rules 16 and 17): it is
-/// handed one of these. Production hands it [`SystemClock`]; a test hands it a
-/// clock it can move by hand, and "45 seconds later" costs nothing.
+/// handed one of these. This crate ships no implementation: reading the time
+/// is an authority the application holds and passes in. The daemon adapts its
+/// monotonic process clock; a test hands in a clock it can move by hand, and
+/// "45 seconds later" costs nothing.
 pub trait MonotonicClock: Send + Sync {
     /// Time elapsed since this clock's origin.
     fn now(&self) -> Duration;
-}
-
-/// The operating system's monotonic clock, for the application boundary.
-pub struct SystemClock {
-    origin: Instant,
-}
-
-impl SystemClock {
-    /// A clock whose origin is now.
-    #[allow(clippy::new_without_default)] // Reading the time should be visible.
-    pub fn new() -> Self {
-        Self {
-            origin: Instant::now(),
-        }
-    }
-}
-
-impl MonotonicClock for SystemClock {
-    fn now(&self) -> Duration {
-        self.origin.elapsed()
-    }
 }
 
 /// The moment by which one fetch must be over.
@@ -1429,11 +1410,10 @@ pub struct NetFetch<R: Resolver, T: Transport> {
 }
 
 impl NetFetch<SystemResolver, TlsTransport> {
-    /// The production composition: system DNS and `tls-platform`.
-    pub fn production() -> Self {
-        // The one place the library reads real time: the adapter composition
-        // the application asks for by name.
-        Self::new(SystemResolver, TlsTransport, Arc::new(SystemClock::new()))
+    /// The production composition: system DNS and `tls-platform`, timed by
+    /// the application's `clock`.
+    pub fn production(clock: Arc<dyn MonotonicClock>) -> Self {
+        Self::new(SystemResolver, TlsTransport, clock)
     }
 }
 
@@ -1632,6 +1612,16 @@ pub fn tool_definition() -> ToolDefinition {
 mod unit {
     use super::*;
     use std::net::TcpListener;
+    use std::time::Instant;
+
+    /// Real elapsed time, for tests that wait on real sockets.
+    struct TestClock(Instant);
+
+    impl MonotonicClock for TestClock {
+        fn now(&self) -> Duration {
+            self.0.elapsed()
+        }
+    }
 
     /// A plain-TCP stream to a loopback server, bounded by `total`. TLS sits
     /// above this wrapper, so what holds for it holds for the TLS reads.
@@ -1649,7 +1639,7 @@ mod unit {
         DeadlineStream {
             tcp: TcpStream::connect(address).unwrap(),
             per_operation: Duration::from_secs(15),
-            deadline: Deadline::after(Arc::new(SystemClock::new()), total),
+            deadline: Deadline::after(Arc::new(TestClock(Instant::now())), total),
         }
     }
 

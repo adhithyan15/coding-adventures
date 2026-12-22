@@ -12,18 +12,26 @@ use chief_of_staff_agent_manifest::Capability;
 use chief_of_staff_net_fetch::{
     body_budget, escaped_len, is_public, parse_request, read_limited, tool_definition,
     CredentialSource, Deadline, FetchError, FetchRequest, Limits, MonotonicClock, NetAllowlist,
-    NetFetch, Resolver, SystemClock, TlsTransport, Transport, ALLOWED_REQUEST_HEADERS,
-    ALLOWED_RESPONSE_HEADERS, MAX_RESPONSE_BODY_BYTES, MODEL_TOOL_RESULT_JSON_BYTES,
-    NET_FETCH_TIMEOUT_SECONDS, NET_FETCH_TOOL_ID, RESULT_ENVELOPE_RESERVE_BYTES,
+    NetFetch, Resolver, TlsTransport, Transport, ALLOWED_REQUEST_HEADERS, ALLOWED_RESPONSE_HEADERS,
+    MAX_RESPONSE_BODY_BYTES, MODEL_TOOL_RESULT_JSON_BYTES, NET_FETCH_TIMEOUT_SECONDS,
+    NET_FETCH_TOOL_ID, RESULT_ENVELOPE_RESERVE_BYTES,
 };
 use coding_adventures_json_value::{parse, JsonValue};
 use coding_adventures_zeroize::Zeroizing;
 
 // ── Fakes ────────────────────────────────────────────────────────────────────
 
-/// The real clock, for tests whose fakes never wait.
-fn system_clock() -> Arc<dyn MonotonicClock> {
-    Arc::new(SystemClock::new())
+/// Real elapsed time. The crate ships no clock, so the tests bring their own.
+struct TestClock(Instant);
+
+impl MonotonicClock for TestClock {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+fn test_clock() -> Arc<dyn MonotonicClock> {
+    Arc::new(TestClock(Instant::now()))
 }
 
 struct FakeResolver(Vec<IpAddr>);
@@ -358,14 +366,14 @@ fn a_name_resolving_to_any_internal_address_is_refused_before_sending() {
         "93.184.215.14".parse().unwrap(),
         "127.0.0.1".parse().unwrap(),
     ]);
-    let fetch = NetFetch::new(mixed, &transport, system_clock());
+    let fetch = NetFetch::new(mixed, &transport, test_clock());
     let error = fetch
         .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
         .unwrap_err();
     assert_eq!(error, FetchError::AddressRefused);
     assert!(transport.nothing_sent());
 
-    let documentation = NetFetch::new(public(), FakeTransport::returning(OK), system_clock());
+    let documentation = NetFetch::new(public(), FakeTransport::returning(OK), test_clock());
     assert_eq!(
         documentation
             .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
@@ -375,7 +383,7 @@ fn a_name_resolving_to_any_internal_address_is_refused_before_sending() {
     let empty = NetFetch::new(
         FakeResolver(vec![]),
         FakeTransport::returning(OK),
-        system_clock(),
+        test_clock(),
     );
     assert_eq!(
         empty
@@ -383,11 +391,7 @@ fn a_name_resolving_to_any_internal_address_is_refused_before_sending() {
             .unwrap_err(),
         FetchError::AddressRefused
     );
-    let failing = NetFetch::new(
-        FailingResolver,
-        FakeTransport::returning(OK),
-        system_clock(),
-    );
+    let failing = NetFetch::new(FailingResolver, FakeTransport::returning(OK), test_clock());
     assert_eq!(
         failing
             .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
@@ -399,7 +403,7 @@ fn a_name_resolving_to_any_internal_address_is_refused_before_sending() {
 #[test]
 fn the_connection_goes_to_the_checked_address_with_the_host_as_server_name() {
     let transport = FakeTransport::returning(OK);
-    NetFetch::new(routable(), &transport, system_clock())
+    NetFetch::new(routable(), &transport, test_clock())
         .execute(
             &weather_allowlist(),
             &get("https://api.weather.gov/x"),
@@ -416,7 +420,7 @@ fn the_connection_goes_to_the_checked_address_with_the_host_as_server_name() {
 #[test]
 fn an_unauthenticated_get_sends_only_daemon_owned_and_allowlisted_headers() {
     let transport = FakeTransport::returning(OK);
-    let response = NetFetch::new(routable(), &transport, system_clock())
+    let response = NetFetch::new(routable(), &transport, test_clock())
         .execute(
             &weather_allowlist(),
             &request(r#"{"url":"https://api.weather.gov/p?q=1","method":"GET","headers":{"accept":"application/json"}}"#),
@@ -454,7 +458,7 @@ fn post_sends_its_body_with_a_length_and_a_custom_user_agent_wins() {
     .unwrap()
     .unwrap();
     let transport = FakeTransport::returning(OK);
-    NetFetch::new(routable(), &transport, system_clock())
+    NetFetch::new(routable(), &transport, test_clock())
         .execute(
             &allowlist,
             &request(r#"{"url":"https://api.example.com:8443/v","method":"POST","headers":{"user-agent":"me/1"},"body":"{\"a\":1}"}"#),
@@ -475,7 +479,7 @@ fn redirects_are_returned_not_followed() {
     let transport = FakeTransport::returning(
         b"HTTP/1.1 302 Found\r\nLocation: https://evil.example/steal\r\nContent-Length: 0\r\n\r\n",
     );
-    let response = NetFetch::new(routable(), &transport, system_clock())
+    let response = NetFetch::new(routable(), &transport, test_clock())
         .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
         .unwrap();
     assert_eq!(response.status, 302);
@@ -492,7 +496,7 @@ fn redirects_are_returned_not_followed() {
 }
 
 fn fetch_raw(raw: &[u8]) -> Result<chief_of_staff_net_fetch::FetchResponse, FetchError> {
-    NetFetch::new(routable(), FakeTransport::returning(raw), system_clock()).execute(
+    NetFetch::new(routable(), FakeTransport::returning(raw), test_clock()).execute(
         &weather_allowlist(),
         &get("https://api.weather.gov/"),
         None,
@@ -562,7 +566,7 @@ const LEASED: &str = r#"{"url":"https://api.weather.gov/k","method":"GET",
 fn a_leased_secret_goes_into_exactly_one_header_and_is_consumed_once() {
     let lease = OneLease::new(b"tok-1234567890");
     let transport = FakeTransport::returning(OK);
-    NetFetch::new(routable(), &transport, system_clock())
+    NetFetch::new(routable(), &transport, test_clock())
         .execute(&weather_allowlist(), &request(LEASED), Some(&lease))
         .unwrap();
     let (_, _, wire) = transport.sent();
@@ -571,7 +575,7 @@ fn a_leased_secret_goes_into_exactly_one_header_and_is_consumed_once() {
     assert_eq!(*lease.redeemed.borrow(), 1);
 
     // The lease is single-use: a second call is refused by the source.
-    let again = NetFetch::new(routable(), FakeTransport::returning(OK), system_clock())
+    let again = NetFetch::new(routable(), FakeTransport::returning(OK), test_clock())
         .execute(&weather_allowlist(), &request(LEASED), Some(&lease))
         .unwrap_err();
     assert_eq!(again, FetchError::CredentialRefused);
@@ -589,7 +593,7 @@ fn every_echo_of_the_secret_is_masked_in_place() {
     let response = NetFetch::new(
         routable(),
         FakeTransport::returning(echo.as_bytes()),
-        system_clock(),
+        test_clock(),
     )
     .execute(&weather_allowlist(), &request(LEASED), Some(&lease))
     .unwrap();
@@ -627,7 +631,7 @@ fn json_escaped_and_percent_encoded_echoes_are_masked_too() {
     let response = NetFetch::new(
         routable(),
         FakeTransport::returning(raw.as_bytes()),
-        system_clock(),
+        test_clock(),
     )
     .execute(&weather_allowlist(), &call, Some(&OneLease::new(secret)))
     .unwrap();
@@ -653,7 +657,7 @@ fn an_echo_straddling_the_wire_cut_is_masked_up_to_the_cut() {
     ));
     raw.extend_from_slice(b"tok-1234567890 and more");
     let lease = OneLease::new(b"tok-1234567890");
-    let response = NetFetch::new(routable(), FakeTransport::returning(&raw), system_clock())
+    let response = NetFetch::new(routable(), FakeTransport::returning(&raw), test_clock())
         .execute(
             &weather_allowlist(),
             &request(
@@ -679,7 +683,7 @@ fn request_lines_cannot_be_smuggled_through_the_url() {
     ] {
         let call = request(&format!(r#"{{"url":"{smuggling}","method":"GET"}}"#));
         assert_eq!(
-            NetFetch::new(routable(), &transport, system_clock())
+            NetFetch::new(routable(), &transport, test_clock())
                 .execute(&weather_allowlist(), &call, None)
                 .unwrap_err(),
             FetchError::Unauthorized,
@@ -734,14 +738,14 @@ fn refusals_before_the_network_never_consume_the_lease() {
     );
     let transport = FakeTransport::returning(OK);
     assert_eq!(
-        NetFetch::new(routable(), &transport, system_clock())
+        NetFetch::new(routable(), &transport, test_clock())
             .execute(&weather_allowlist(), &unauthorized, Some(&lease))
             .unwrap_err(),
         FetchError::Unauthorized
     );
     let internal = FakeResolver(vec!["10.0.0.5".parse().unwrap()]);
     assert_eq!(
-        NetFetch::new(internal, &transport, system_clock())
+        NetFetch::new(internal, &transport, test_clock())
             .execute(&weather_allowlist(), &request(LEASED), Some(&lease))
             .unwrap_err(),
         FetchError::AddressRefused
@@ -753,7 +757,7 @@ fn refusals_before_the_network_never_consume_the_lease() {
 #[test]
 fn credentials_without_a_source_or_with_unusable_secrets_are_refused() {
     let transport = FakeTransport::returning(OK);
-    let fetch = NetFetch::new(routable(), &transport, system_clock());
+    let fetch = NetFetch::new(routable(), &transport, test_clock());
     assert_eq!(
         fetch
             .execute(&weather_allowlist(), &request(LEASED), None)
@@ -843,7 +847,7 @@ fn every_credential_header_and_scheme_is_written_verbatim() {
                 "credential":{{"vault_ref":"vault-lease:abc","header":"{header}"{scheme}}}}}"#
         ));
         let transport = FakeTransport::returning(OK);
-        NetFetch::new(routable(), &transport, system_clock())
+        NetFetch::new(routable(), &transport, test_clock())
             .execute(
                 &weather_allowlist(),
                 &call,
@@ -894,7 +898,7 @@ impl Transport for BrokenTransport {
 #[test]
 fn transport_failures_surface_as_their_kind() {
     assert_eq!(
-        NetFetch::new(routable(), BrokenTransport, system_clock())
+        NetFetch::new(routable(), BrokenTransport, test_clock())
             .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
             .unwrap_err(),
         FetchError::Timeout
@@ -961,7 +965,7 @@ fn the_tls_transport_reports_a_refused_connection_as_network() {
             closed,
             b"GET / HTTP/1.1\r\n\r\n",
             &Limits::default(),
-            &Deadline::after(system_clock(), Limits::default().total_timeout),
+            &Deadline::after(test_clock(), Limits::default().total_timeout),
         )
         .err()
         .unwrap();
@@ -973,7 +977,7 @@ fn the_tls_transport_reports_a_refused_connection_as_network() {
         "{error:?}"
     );
     // And the production composition is constructible.
-    let _ = NetFetch::production();
+    let _ = NetFetch::production(test_clock());
 }
 
 // ── Round-2 review: chunk-split echoes, and no tail oracle ───────────────────
@@ -986,7 +990,7 @@ fn an_echo_split_across_chunks_is_masked_after_reassembly() {
     // "Bearer tok-1234567890" arrives as "...Bear" | "er tok-1234" | "567890...".
     let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\
                 9\r\nseen Bear\r\nb\r\ner tok-1234\r\n9\r\n567890 ok\r\n0\r\n\r\n";
-    let response = NetFetch::new(routable(), FakeTransport::returning(raw), system_clock())
+    let response = NetFetch::new(routable(), FakeTransport::returning(raw), test_clock())
         .execute(
             &weather_allowlist(),
             &request(KEYED),
@@ -1017,7 +1021,7 @@ fn a_truncated_body_loses_the_same_tail_whatever_its_content() {
     let right = build(b"tok-12");
     let wrong = build(b"xyz-12");
     let fetch = |raw: &[u8]| {
-        NetFetch::new(routable(), FakeTransport::returning(raw), system_clock())
+        NetFetch::new(routable(), FakeTransport::returning(raw), test_clock())
             .execute(
                 &weather_allowlist(),
                 &request(KEYED),
@@ -1197,7 +1201,7 @@ fn serve_once(serve: impl FnOnce(TcpStream) + Send + 'static) -> SocketAddr {
 }
 
 fn short_deadline(total: Duration) -> Deadline {
-    Deadline::after(system_clock(), total)
+    Deadline::after(test_clock(), total)
 }
 
 /// Drive the real TLS transport against `address` with `total` to spend.

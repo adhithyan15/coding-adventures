@@ -40,12 +40,13 @@ use chief_of_staff_net_fetch::{parse_request, NetAllowlist, NetFetch};
 let allowlist = NetAllowlist::from_capabilities(&manifest.capabilities)?
     .expect("this host declares network access");
 let request = parse_request(&model_arguments)?;
-let response = NetFetch::production().execute(&allowlist, &request, Some(&leases))?;
+let response = NetFetch::production(clock).execute(&allowlist, &request, Some(&leases))?;
 let tool_output = response.to_json();
 ```
 
-`NetFetch::new` takes a `Resolver`, a `Transport` and a `MonotonicClock`;
-`production` supplies the system ones.
+`NetFetch::new` takes a `Resolver`, a `Transport` and a `MonotonicClock`.
+`production` supplies system DNS and TLS, but takes the clock from the caller:
+this crate ships none, so it holds no ambient time authority.
 
 A long-lived composition that should not carry the resolver and transport
 type parameters can hold an `Arc<dyn Fetcher>` instead. Every `NetFetch` is a

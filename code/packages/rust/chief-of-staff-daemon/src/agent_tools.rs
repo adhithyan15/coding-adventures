@@ -495,10 +495,9 @@ mod tests {
         RequestId,
     };
     use chief_of_staff_host_runtime::{sign_agent_package, PackageKeyType, TrustedPackageKey};
-    use chief_of_staff_net_fetch::{
-        read_limited, Deadline, Limits, NetFetch, Resolver, SystemClock, Transport,
-    };
+    use chief_of_staff_net_fetch::{read_limited, Deadline, Limits, NetFetch, Resolver, Transport};
     use chief_of_staff_pipeline_bindings::PipelineId;
+    use chief_of_staff_process_supervisor::SystemMonotonicClock;
     use chief_of_staff_service_registry::{HostName, HostRegistration, PackagePath, RestartPolicy};
     use chief_of_staff_tool_api::PrivilegeTier;
     use chief_of_staff_vault_runtime::{AllowedAgents, SecretPolicy, VaultDeliveryMode};
@@ -747,7 +746,7 @@ mod tests {
             Arc::new(NetFetch::new(
                 PublicResolver,
                 recorder.clone(),
-                Arc::new(SystemClock::new()),
+                crate::fetch_clock(Arc::new(SystemMonotonicClock::new())),
             )),
             Arc::new(SystemUnixTimeClock),
         )
@@ -1110,7 +1109,7 @@ mod tests {
             Arc::new(NetFetch::new(
                 PublicResolver,
                 TooSlow,
-                Arc::new(SystemClock::new()),
+                crate::fetch_clock(Arc::new(SystemMonotonicClock::new())),
             )),
             Arc::new(SystemUnixTimeClock),
         );
