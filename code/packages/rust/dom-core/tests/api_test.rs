@@ -16,6 +16,7 @@
 //! | clone is deep and independent | `Clone` impl doc | `clone_is_deep_and_independent` |
 //! | equality compares everything, including child order | `PartialEq` impl doc | `equality_*` |
 //! | `{:?}` matches the derived format for shallow trees | `MAX_DEBUG_DEPTH` doc | `debug_matches_the_derived_format` |
+//! | `{:?}` escapes every stored string | `Debug` impl doc | `debug_escapes_control_and_bidi_characters` |
 //!
 //! The claims about depth (no recursion, bounded stack) are checked in
 //! `deep_tree_test.rs`.
@@ -349,4 +350,44 @@ fn debug_matches_the_derived_format() {
     let pretty = format!("{node:#?}");
     assert!(pretty.contains("children: [\n"), "{pretty}");
     assert!(pretty.contains("Text {\n"), "{pretty}");
+}
+
+#[test]
+fn debug_escapes_control_and_bidi_characters() {
+    // `{:?}` of a hostile tree ends up in logs and terminals (CWE-117). Each
+    // stored string must come out escaped: no raw line break to forge a log
+    // line, no raw ESC to drive a terminal, no raw bidi override to reorder
+    // what a reader sees.
+    const DANGEROUS: [char; 6] = ['\n', '\r', '\u{1B}', '\u{202E}', '\u{2028}', '\u{0}'];
+    let hostile: String = DANGEROUS.iter().collect();
+    // Negative control: the input really holds what the output must not.
+    assert!(DANGEROUS.iter().all(|c| hostile.contains(*c)));
+
+    let h = hostile.as_str();
+    let mut element = Node::namespaced_element(h, h, vec![attr(h, h)]);
+    element.children_mut().unwrap().extend([
+        Node::text(h),
+        Node::comment(h),
+        Node::processing_instruction(h, h),
+        Node::DocumentType(DocumentType {
+            name: Some(h.into()),
+            public_identifier: Some(h.into()),
+            system_identifier: Some(h.into()),
+            force_quirks: false,
+        }),
+    ]);
+    let compact = format!("{element:?}");
+    for c in DANGEROUS {
+        assert!(!compact.contains(c), "raw {c:?} in {compact:?}");
+    }
+    // Pretty printing adds its own line breaks, so compare those apart.
+    let pretty = format!("{element:#?}");
+    for c in DANGEROUS.into_iter().filter(|c| *c != '\n') {
+        assert!(!pretty.contains(c), "raw {c:?} in {pretty:?}");
+    }
+    // A raw newline inside a string would leave a line that is only part of a
+    // value; escaped, all eleven strings stay on their own lines.
+    let escaped = format!("{h:?}");
+    assert_eq!(compact.matches(&escaped).count(), 11);
+    assert_eq!(pretty.matches(&escaped).count(), 11);
 }
