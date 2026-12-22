@@ -34,8 +34,8 @@ const crossCheckAssignOK = "internal/record/census_report.go"
 // fields in kiln, so any keyed literal or assignment of them counts.
 // CrossCheck is not unique, so it counts in a trace.Options literal (under
 // whatever name the file imports the package, Options inside package trace,
-// and an element of a slice, array or map literal of trace.Options whose type
-// is left out), and in ANY assignment to a .CrossCheck field outside
+// and an element or map key whose type is left out, through pointers and
+// nested slices, arrays and maps of trace.Options), and in ANY assignment to a .CrossCheck field outside
 // crossCheckAssignOK.  A positional trace.Options literal counts too: it could
 // set CrossCheck without naming it.  It does not follow a value through a
 // function or a variable of another type; KILN04 "Injected switches" lists
@@ -64,15 +64,6 @@ func traceDebugSetters(path string, f *ast.File) []string {
 		}
 		return false
 	}
-	elemIsTraceOptions := func(e ast.Expr) bool {
-		switch t := e.(type) {
-		case *ast.ArrayType:
-			return isTraceOptions(t.Elt)
-		case *ast.MapType:
-			return isTraceOptions(t.Value)
-		}
-		return false
-	}
 	checkLit := func(n *ast.CompositeLit, traceOpts bool) {
 		for _, el := range n.Elts {
 			kv, ok := el.(*ast.KeyValueExpr)
@@ -94,20 +85,49 @@ func traceDebugSetters(path string, f *ast.File) []string {
 			}
 		}
 	}
+	// elems checks the elements of n, a literal of type typ, whose own type is
+	// left out: their type is typ's element (or key) type.  Through pointers
+	// and nested slices, arrays and maps, a trace.Options element is a
+	// trace.Options literal.
+	var elems func(n *ast.CompositeLit, typ ast.Expr)
+	elems = func(n *ast.CompositeLit, typ ast.Expr) {
+		var keyType, valueType ast.Expr
+		switch t := typ.(type) {
+		case *ast.ArrayType:
+			valueType = t.Elt
+		case *ast.MapType:
+			keyType, valueType = t.Key, t.Value
+		default:
+			return
+		}
+		visit := func(e, et ast.Expr) {
+			inner, ok := e.(*ast.CompositeLit)
+			if !ok || inner.Type != nil || et == nil {
+				return
+			}
+			if star, ok := et.(*ast.StarExpr); ok {
+				et = star.X
+			}
+			if isTraceOptions(et) {
+				checkLit(inner, true)
+				return
+			}
+			elems(inner, et)
+		}
+		for _, el := range n.Elts {
+			if kv, ok := el.(*ast.KeyValueExpr); ok {
+				visit(kv.Key, keyType)
+				visit(kv.Value, valueType)
+				continue
+			}
+			visit(el, valueType)
+		}
+	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CompositeLit:
 			checkLit(n, isTraceOptions(n.Type))
-			if elemIsTraceOptions(n.Type) {
-				for _, el := range n.Elts {
-					if kv, ok := el.(*ast.KeyValueExpr); ok {
-						el = kv.Value
-					}
-					if inner, ok := el.(*ast.CompositeLit); ok && inner.Type == nil {
-						checkLit(inner, true)
-					}
-				}
-			}
+			elems(n, n.Type)
 		case *ast.AssignStmt:
 			for _, lhs := range n.Lhs {
 				sel, ok := lhs.(*ast.SelectorExpr)
@@ -168,6 +188,11 @@ func TestTheTraceSwitchGuardCatchesEachRoute(t *testing.T) {
 		"type left out":       `package record; import "` + traceImport + `"; var b = []trace.Options{{CrossCheck: true}}`,
 		"aliased import":      `package record; import tr "` + traceImport + `"; var c = tr.Options{CrossCheck: true}`,
 		"positional":          `package record; import "` + traceImport + `"; var d = trace.Options{trace.Limits{}, false, "", true, nil}`,
+		"pointer element":     `package record; import "` + traceImport + `"; var p = []*trace.Options{{CrossCheck: true}}`,
+		"nested element":      `package record; import "` + traceImport + `"; var n = [][]trace.Options{{{CrossCheck: true}}}`,
+		"map value":           `package record; import "` + traceImport + `"; var m = map[string]trace.Options{"a": {CrossCheck: true}}`,
+		"map key":             `package record; import "` + traceImport + `"; var k = map[trace.Options]bool{{CrossCheck: true}: true}`,
+		"nested map":          `package record; import "` + traceImport + `"; var q = map[string][]*trace.Options{"a": {{CrossCheck: true}}}`,
 		"DiffLog assigned":    `package record; func f(o trace.Options) { o.DiffLog = w }`,
 		"seam assigned":       `package record; func f(in *ProbeInput) { in.TraceOptions = g }`,
 	}

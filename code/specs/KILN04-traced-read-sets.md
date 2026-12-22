@@ -3301,8 +3301,10 @@ and writes to no standard stream; a guard test (`go/parser`) fails on any
 - `syscall`'s environment, standard-stream, `Read` and `Write` names;
 - a dot import of `os`, `syscall` or `fmt`;
 - `log`, `fmt.Print*`, `print` and `println`;
-- a literal path to a standard stream, `/dev/fd/`, `/dev/tty`, or
-  `/proc/self`'s `environ`, `cmdline`, `fd` or `fdinfo`. The two debugging switches
+- `os.Getpid`;
+- a literal path to a standard stream, `/dev/fd`, `/dev/tty`,
+  `/proc/thread-self`, or `/proc/self`'s `environ`, `cmdline`, `fd` or
+  `fdinfo`, with or without a trailing slash. The two debugging switches
 are inputs:
 
 - `trace.Options.CrossCheck` runs both readers in `ParseOptions` (panicking on a
@@ -3336,9 +3338,14 @@ Both guards are syntactic. Known gaps:
   environment or writes to a stream. (The shared grammar parser can trace to
   standard error, but `strace-parser` does not expose that option.)
 - The ambient guard does not see `//go:linkname`.
+- The ambient guard matches whole string literals only. A path built at run
+  time, by concatenation or `fmt.Sprintf`, is not seen. `os.Getpid` is banned,
+  so `/proc/<pid>/` cannot be built from it here (#22407).
 - The switch guard does not follow a value through a function or a variable
   of another type, for example `trace.Options` built by a helper that returns
-  it with `CrossCheck` already set. It flags every assignment to a
+  it with `CrossCheck` already set. It does follow an element or map key
+  whose type is left out, through pointers and nested slices, arrays and maps
+  (#22407), but not through a named type such as `type opts []trace.Options`. It flags every assignment to a
   `.CrossCheck` field except in the census file, which has its own
   `CrossCheck` summary and function.
 
