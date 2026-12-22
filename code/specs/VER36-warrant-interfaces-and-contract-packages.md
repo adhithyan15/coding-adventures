@@ -720,7 +720,7 @@ needs owner review.
 | I13c | Rust views (generic bounds, UFCS) and doubles | I13a, I9a | |
 | I13d | Rust use check (rustc driver) with §3.3's trait obligations; measure feasibility first | I13c | |
 | I13e | VOS class K profile (`no_std`, no-alloc, no-`dyn`) | I13a | yes |
-| I14 | **The cutoff pilot's contract generated** (KILN21 §12.1, S3): top three **pending owner decision** (`typescript/logic-gates` recommended). It needs every KILN21 §4.5 row, so it depends on the output classifier and the mutation gate (round 5, M-12) | the pilot lane's emitter, views and use check (I16 for TypeScript; I13c and I13d for Rust), I7, I15, C3, C6 | yes |
+| I14 | **The cutoff pilot's contract generated** (KILN21 §12.1, S3): the owner chose `typescript/logic-gates` (KILN21 decision 12). It needs every KILN21 §4.5 row, so it depends on the output classifier and the mutation gate (round 5, M-12) | the pilot lane's emitter, views and use check (I16 for TypeScript; I13c and I13d for Rust), I7, I15, C3, C6 | yes |
 | I15 | Mutation gate for the pilot's lane, with §5.7.3's CWE tags | I11, C3 | |
 | I16, I17 | TypeScript and Python emitters, doubles, projections; the TypeScript use check over the tsc API. A TypeScript pilot moves I16 ahead of I13. | I7 | |
 | I18 | Bridge generator (TypeScript over wasm), artefact edge, CWE boundary cases | I13c, I16, C4 | |

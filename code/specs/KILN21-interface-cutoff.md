@@ -70,6 +70,7 @@ a reviewer's count I did not repeat.
 | After round 3 (decision 8) | **Make `main` green first** (#22497). The promise is "**cannot break any test above it**". The catch-up base is the last successful `main` run (amended by decisions 9 and 11). |
 | After round 4 (decision 9) | **Choose the pilot by measured criteria**: at least 3 real API callers, at least 5 changes in 5 weeks, a small closure; the pick returns to the owner **before any work starts**. **Q7 approved** (#22504): what was planned but did not pass carries forward until it passes, in durable state with a single writer. |
 | After round 5 (decision 11) | **Carry-forward is a per-package last-pass watermark** with no run-level base chain (§8.3). **Pass records reuse KILN00 §10's ledger**; the merge is a job in the same run, never `workflow_run`; KILN00's rollback high-water mark is kept (§8.4). **The pilot is re-measured** across Rust, Go, Python and TypeScript, counting only cut-eligible changes and weighing each lane's use checker; the top three return to the owner (§12.1, Q10). This supersedes decision 10 (`nib-iir-compiler`). |
+| After r6 (decision 12) | **The cutoff pilot is `typescript/logic-gates`** (§12.1, Q10): 10 callers, 5 of 5 changes cut-eligible, closure 26, no foreign types. I16 (the TypeScript emitter and use check over the tsc API) moves ahead of the Rust I13 work. |
 
 The coordinator's technical calls, which the owner may revise: "green" is per package and per OS;
 bridges get an artefact edge; test infrastructure is a role; Mosaic smoke crates are test assemblies
@@ -110,7 +111,7 @@ check **shipped behaviour**; §8.6 counts each kind of failure. Success is coupl
 | D9 | Base-revision tools compute the cutoff decision from committed bytes. Roles and views are read from base. Cutoff decisions are recorded in the plan but **never relied on after the run**: classification recomputes them. | 7.1, 8.6 |
 | D10 | **Pass records** live in KILN00 §10's ledger, merged by a job in the same run. They defend against accidents, not malice. | 8.4, 8.5 |
 | D11 | Escapes split into **digest escapes** (cutoff's error) and **semantic escapes** (the contract's weakness). | 1.3, 8.6 |
-| D12 | **Pilots.** SourceControl for the language, in three steps. The cutoff pilot is chosen by §12.1's procedure; the top three are **pending owner decision** (Q10). Both S-green and a green pilot closure are entry criteria. | 12 |
+| D12 | **Pilots.** SourceControl for the language, in three steps. The cutoff pilot is chosen by §12.1's procedure; the owner chose **`typescript/logic-gates`** (decision 12, Q10). Both S-green and a green pilot closure are entry criteria. | 12 |
 | D13 | r1's extracted-surface fallback is not planned. | 10 |
 | D14 | **One eligibility predicate** decides whether a caller may be skipped; every other section refers to it. | 4.5 |
 
@@ -696,7 +697,7 @@ Python).
 - **TypeScript** (the tsc compiler API plus runtime projections; needs I16). `logic-gates` and
   `grammar-tools`, with no outside coupling; BUILD chain-installs are the lane's install metadata.
 
-**The top three, pending the owner's decision (Q10).**
+**The top three. The owner chose `typescript/logic-gates` (decision 12, Q10).**
 
 | Rank | Candidate | Lane; use checker | API callers (normal / test) | Cut-eligible / total changes (free of global inputs) | Closure, normal (with dev) | Public surface | Coupling outside metadata |
 |---|---|---|---|---|---|---|---|
@@ -746,7 +747,7 @@ Windows pull-request sharding proceeds in parallel.
 | Q7 | Carry-forward. | **Answered** (decisions 9 and 11): the watermark of §8.3. |
 | Q8 | Mosaic smoke crates as test assemblies (§2.1). | Accept. |
 | Q9 | The artefact edge for bridges, and tool edges for non-roots, keyed on built output (§2.2 rule 2, §4.3)? | Accept. |
-| Q10 | **Choose the cutoff pilot** from §12.1's top three: `typescript/logic-gates`, `typescript/grammar-tools` or `rust/hw-proof`. | `typescript/logic-gates`. |
+| Q10 | **Choose the cutoff pilot** from §12.1's top three: `typescript/logic-gates`, `typescript/grammar-tools` or `rust/hw-proof`. | **Decided (decision 12): `typescript/logic-gates`.** I16 moves ahead of I13. |
 | Q11 | The `ci-ledger` branch and ruleset. | **Withdrawn**: decision 11 uses KILN00's ledger (§8.4). |
 
 ## 14. Review response
