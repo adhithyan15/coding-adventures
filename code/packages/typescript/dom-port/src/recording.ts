@@ -226,6 +226,36 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   root.parent = documentRecord;
   documentRecord.children.push(root);
 
+  /**
+   * Copy a caller's array into one of our own (CWE-20, CWE-843).
+   *
+   * A caller's collection is data, never code: its `map`, `includes` and
+   * iterator may be replaced, and what they return never passed a handle
+   * check. So the value must be an array with the ordinary prototype, its
+   * `length` is read once and bounded, and each index is read once. Reading
+   * can still run caller code (an index getter, a Proxy trap), which is why
+   * this is done **before** anything is checked or changed: the checks that
+   * follow run over our copy and the tree as it is then.
+   */
+  const copyArray = (
+    value: unknown,
+    limit: "maxNodes" | "maxAttributesPerElement",
+    code: "children" | "observed-attributes",
+    operation: string,
+  ): unknown[] => {
+    if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) {
+      throw new DomInputError(code, operation);
+    }
+    const length: unknown = value.length;
+    if (typeof length !== "number" || !Number.isSafeInteger(length) || length < 0) {
+      throw new DomInputError(code, operation);
+    }
+    if (length > budget[limit]) throw new DomBudgetError(limit, budget[limit]);
+    const copy: unknown[] = [];
+    for (let i = 0; i < length; i++) copy.push(value[i]);
+    return copy;
+  };
+
   // ── walks, all iterative ─────────────────────────────────────────────────
 
   /** Every record in `start`'s subtree, `start` first, in document order. */
@@ -539,9 +569,11 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         retire(record);
       }),
       replaceChildren: withLog("tree.replaceChildren", (parent: NodeHandle, children: readonly NodeHandle[]) => {
+        // Read the caller's array first; resolving afterwards runs no caller code.
+        const handles = copyArray(children, "maxNodes", "children", "tree.replaceChildren");
         const parentRecord = container(parent, "tree.replaceChildren");
-        if (!Array.isArray(children)) throw new DomInputError("children", "tree.replaceChildren");
-        const incoming = children.map((child) => resolve(child, "tree.replaceChildren"));
+        const incoming: NodeRecord[] = [];
+        for (let i = 0; i < handles.length; i++) incoming.push(resolve(handles[i], "tree.replaceChildren"));
         if (new Set(incoming).size !== incoming.length) throw new DomInputError("hierarchy", "tree.replaceChildren");
         for (const child of incoming) {
           if (child.kind === "document" || child.kind === "shadow") throw new DomInputError("hierarchy", "tree.replaceChildren");
@@ -729,9 +761,17 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       define: withLog("components.define", (tag: string, lifecycle: ComponentLifecycle) => {
         string(tag, "components.define");
         if (!ELEMENT_NAME.test(tag) || !tag.includes("-")) throw new DomInputError("custom-element-name", "components.define");
-        if (components.has(tag)) throw new DomInputError("already-defined", "components.define");
         if (typeof lifecycle !== "object" || lifecycle === null) throw new DomInputError("lifecycle", "components.define");
-        const frozen: ComponentLifecycle = Object.freeze({ ...lifecycle });
+        // One read of each property: a getter cannot answer twice.
+        const snapshot: { -readonly [K in keyof ComponentLifecycle]: ComponentLifecycle[K] } = { ...lifecycle };
+        if (snapshot.observedAttributes !== undefined) {
+          const names = copyArray(snapshot.observedAttributes, "maxAttributesPerElement", "observed-attributes", "components.define");
+          for (let i = 0; i < names.length; i++) string(names[i], "components.define");
+          snapshot.observedAttributes = Object.freeze(names as string[]);
+        }
+        const frozen: ComponentLifecycle = Object.freeze(snapshot);
+        // Checked after the reads above, which may have run caller code.
+        if (components.has(tag)) throw new DomInputError("already-defined", "components.define");
         components.set(tag, frozen);
         // Upgrade elements already in the document: each matching element
         // once, not once per matching ancestor.
