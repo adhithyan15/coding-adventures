@@ -297,11 +297,26 @@ func TestLuaRocksLockWordSweepCatchesUnknownForms(t *testing.T) {
 		"some-runner --script=tools/x.sh",
 		`pwsh -EncodedCommand ZQBjAGgAbwA= ; echo tools\x.ps1`,
 		"cd tools && run-it x.sh",
-		"exec-helper tools/runner",
 	} {
 		if !luaRocksLocked(t, root, "lua", "linux", command) {
 			t.Errorf("%q names a package script; a Lua package must take the lock", command)
 		}
+	}
+	// An extension-less file is script-like through its executable bit.
+	// The sweep stats the HOST file system, and only a host that stores
+	// permission bits can hold one: Go reports Windows files as 0666/0444
+	// whatever chmod asked for, and Windows itself runs nothing without a
+	// PATHEXT extension. So the claim checked depends on what the host kept.
+	info, err := os.Stat(filepath.Join(root, "pkg", "tools", "runner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o111 != 0 {
+		if !luaRocksLocked(t, root, "lua", "linux", "exec-helper tools/runner") {
+			t.Error("an executable package file is script-like; a Lua package must take the lock")
+		}
+	} else if luaRocksLocked(t, root, "lua", "linux", "exec-helper tools/runner") {
+		t.Error("a host with no executable bit kept none, so tools/runner is not script-like")
 	}
 	for _, command := range []string{
 		"lua tests/run.lua",
