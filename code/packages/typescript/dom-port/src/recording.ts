@@ -154,6 +154,13 @@ const ANIMATION_VALUES = new Set(ANIMATION_VALUE_ATTRIBUTES);
 const SCRIPT_SCHEMES = Object.freeze(["javascript:", "vbscript:", "data:"]);
 
 /**
+ * The stored form of an attribute name: ASCII upper case folded to lower, as
+ * a browser does for HTML elements (CWE-178). Only ASCII: `toLowerCase` would
+ * also turn the Kelvin sign into `k`.
+ */
+const foldName = (name: string): string => name.replace(/[A-Z]+/g, (upper) => upper.toLowerCase());
+
+/**
  * Is `value` a URL with a script scheme? Browsers ignore ASCII whitespace and
  * control characters inside a scheme (`java\tscript:` runs), so they are
  * removed before comparing, case-insensitively.
@@ -566,8 +573,9 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
   };
 
-  const setAttribute = (record: NodeRecord, name: string, value: string, operation: string) => {
-    checkAttribute(record.name, name, value, operation);
+  const setAttribute = (record: NodeRecord, written: string, value: string, operation: string) => {
+    checkAttribute(record.name, written, value, operation);
+    const name = foldName(written); // folded only once it is known to be ASCII
     if (!record.attributes.has(name) && record.attributes.size + 1 > budget.maxAttributesPerElement) {
       throw new DomBudgetError("maxAttributesPerElement", budget.maxAttributesPerElement);
     }
@@ -834,7 +842,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
 
     attributes: Object.freeze({
       get: withLog("attributes.get", (node: NodeHandle, name: string) =>
-        element(node, "attributes.get").attributes.get(string(name, "attributes.get")) ?? null,
+        element(node, "attributes.get").attributes.get(foldName(string(name, "attributes.get"))) ?? null,
       ),
       set: withLog("attributes.set", (node: NodeHandle, name: string, value: string) => {
         const record = element(node, "attributes.set");
@@ -843,10 +851,10 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       remove: withLog("attributes.remove", (node: NodeHandle, name: string) => {
         const record = element(node, "attributes.remove");
         const key = string(name, "attributes.remove");
-        removeAttribute(record, key);
+        removeAttribute(record, foldName(key));
       }),
       has: withLog("attributes.has", (node: NodeHandle, name: string) =>
-        element(node, "attributes.has").attributes.has(string(name, "attributes.has")),
+        element(node, "attributes.has").attributes.has(foldName(string(name, "attributes.has"))),
       ),
       data: withLog("attributes.data", (node: NodeHandle, key: string) => {
         const record = element(node, "attributes.data");
