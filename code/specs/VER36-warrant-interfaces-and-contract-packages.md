@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | r3. Revised after adversarial review rounds 2 and 3 and the owner's decisions 1 to 8 of 2026-12-22. Specification only; nothing here is implemented. Earlier revisions: r1 `b3d2b24ccfb`, r2 `e6231b6f457`. |
+| **Status** | r4. Revised after adversarial review rounds 2 to 4 and the owner's decisions 1 to 9 of 2026-12-22. Specification only; nothing here is implemented. Earlier revisions: r1 `b3d2b24ccfb`, r2 `e6231b6f457`, r3 `bca774a22aa`. |
 | **Layer** | The specification language and its generators: the interface face of Warrant, beside VER33's algorithm face. |
 | **Builds on** | [VER04](VER04-warrant-language.md) and its family: VER04j (v1, WX-G, WX-H), VER04l (`v2`, `Text`), VER04m (stateful objects), VER04n (opaque types), VER04o (collections), VER04z (G4 `port`, G5 Go emitter, G6 SourceControl). Also [VER33](VER33-warrant-algorithm-definition-language.md), [VER29](VER29-layer-contract-linking.md), [VER13](VER13-assumption-catalogue.md) (non-claims), [VER26](VER26-ct-compare-pilot.md), [VOS01](VOS01-component-contract-model.md), [VOS02](VOS02-interface-contracts-and-profile-linking.md), [Spec 13](13-capability-security.md), [VER00](VER00-verified-shipping-program.md) §8.6, [KILN18](KILN18-hermetic-verified-roadmap.md) §3.4 and §3.5.1, and [KILN19](KILN19-source-control-port.md). |
-| **Companion** | [KILN21](KILN21-interface-cutoff.md) r4 covers what the build does with contract digests. |
+| **Companion** | [KILN21](KILN21-interface-cutoff.md) r5 covers what the build does with contract digests. |
 | **Amends** | Nothing by rewriting. §10 lists short dated notes. |
 
 Every rule is marked **today** (it exists and is cited) or **planned**. Warrant fragments are
@@ -55,12 +55,15 @@ Every rule is marked **today** (it exists and is cited) or **planned**. Warrant 
 
 **Owner answers.** After round 2: adopt per-caller views; commit generated code with a regeneration
 check. After round 3 (decision 8): the promise is "**cannot break any test above it**"; the cutoff
-pilot is `vos-sched-contract`; SourceControl remains the language pilot.
+pilot is `vos-sched-contract`; SourceControl remains the language pilot. After round 4 (decision 9):
+the cutoff pilot is chosen by measured criteria and approved by the owner (KILN21 §12.1 recommends
+`nib-iir-compiler`, pending approval).
 
 ### 0.2 The goals
 
-1. **A package's edit that keeps its contract green cannot break any test above it** (O10). Callers'
-   tests see only views and doubles (KILN21 §0.2). Shipped behaviour is checked separately, by the
+1. **A package's edit that keeps its contract green cannot break any test above it** (O10), within the
+   scope KILN21 §0.2 defines (no forbidden, build-time or tool edge onto it, and no untraced reader).
+   Callers' tests see only views and doubles. Shipped behaviour is checked separately, by the
    armory (with the CWE suite), consumer vectors, output-space coverage and roots' integration tests.
 2. **A new implementation arrives with its full test suite already generated** (G). One contract
    yields each lane's interface, every caller's doubles, every implementation's armory, and bridges
@@ -76,13 +79,13 @@ pilot is `vos-sched-contract`; SourceControl remains the language pilot.
 | V2 | There is one lane-neutral source per contract. Per lane, **three packages** hold only committed generated code: `-contract`, `-contract-doubles` and `-contract-armory`. | 2.1 |
 | V3 | Effects are **declared, not modelled**. Authority is a typed capability handle parameter; scopes live only in roots. | 2.2 |
 | V4 | Every observable dimension is **decided**: either promised and checked, or open and varied. | 2.5 |
-| V5 | Callers depend on an **enforced per-caller view**. Its digest covers exactly what they observe. | 3.3 |
+| V5 | Callers depend on an **enforced per-caller view**. Its digest is a behaviour descriptor of what they observe; a whole-value operation observes every field. | 3.3 |
 | V6 | Callers test against **per-operation generated doubles** that vary open dimensions from an injected seed. | 4 |
 | V7 | Cross-language use goes through a generated **bridge**. The bridge receives the foreign module as a capability, and passes the vectors and the CWE suite. | 3.6 |
 | V8 | `required_capabilities.json` is retired by ratchet, **if the owner confirms** (Q1). | 9 |
 | V9 | Adoption stays partial (VER33 D2). | 5.5 |
 | V10 | Rust callers are **generic over views**. VOS class K contracts use a `no_std`, no-alloc, no-`dyn` profile. | 3.5 |
-| V11 | The **CWE suite is a conformance gate**. Applicability is derived from the contract. Every test has a known-vulnerable negative control. "Not applicable" requires a VER13 non-claim. | 5.7 |
+| V11 | The **CWE suite is a conformance gate**. Applicability is derived from the contract. Observers sit outside the subject. Every test has a negative and a positive control, and every obligation a reachability witness. "Not applicable" requires a VER13 non-claim; anything unwitnessed is unproven. | 5.7 |
 
 ## 1. What Warrant has and lacks
 
@@ -113,8 +116,8 @@ regeneration check, so lanes cannot diverge (round 3, L-9).
 | Package | Holds | Digest (KILN21 §3.1) | Who may depend on it |
 |---|---|---|---|
 | `<name>-contract` | the interface | `I` | anyone |
-| `<name>-contract-doubles` | the per-operation doubles, schedules and conformance shim | `D`, plus the per-operation parts of each caller's `V` | test targets and roots only |
-| `<name>-contract-armory` | the suite, the vectors, the CWE suite and its negative-control fixtures | `S` | test targets of implementations and bridges only |
+| `<name>-contract-doubles` | per-(type, field) value generators, per-operation behaviour descriptors and schedules, the conformance shim | `D`; the descriptors feed each caller's `V` | test targets only (roots' and test assemblies' test targets included); never a shipped target |
+| `<name>-contract-armory` | the suite, the vectors, copies of registered consumer vectors, the CWE suite and its fixtures | `S` | test targets of implementations and bridges only; it may itself depend on test infrastructure (simulated hosts, observers) |
 
 **No `cfg` and no features** in any of the three: Rust cannot exclude a dependency's modules without
 a feature, Go `_test.go` files cannot be imported, and TypeScript needs separate entry points, so the
@@ -159,7 +162,8 @@ error SourceControlProblem
 ```
 
 The numbers mirror today's: `go/source-control`'s `Problem` is a `uint8` `iota` with 24 cases after
-`ProblemNone` (`diagnostics.go`). Each case has an explicit, unique code; removing, renumbering or
+`ProblemNone` (`diagnostics.go`). The generated stub's reserved `Unimplemented` code is the maximum
+of the code type (255 for a `u8`-backed type), never reused (round 4, L-14). Each case has an explicit, unique code; removing, renumbering or
 reusing one is a weakening (§8); each operation lists the codes it may return. An error value is a
 code plus declared fields, with **no message field**: text comes from a catalog the composer supplies
 (KILN18 §3.5.1, KILN19). Generated as a `#[non_exhaustive]` enum (Rust), a named integer type (Go), a
@@ -246,9 +250,10 @@ A lane without an emitter gives its callers no cutoff.
 
 ### 3.3 Per-caller views (planned; owner decision)
 
-**Where a view lives** (round 3, M-2): in the caller's own package, per lane,
-`code/packages/<lane>/<caller>/uses.warrant`; not VER29's `code/specs/<caller>.warrant`, which every
-lane shares.
+**Where a view lives** (round 3, M-2; round 4, L-13): in the caller's own package or program, per
+lane, `code/<packages|programs>/<lane>/<caller>/uses.warrant`; not VER29's
+`code/specs/<caller>.warrant`, which every lane shares. A viewed operation's signature types are
+**implicitly viewed** as opaque names (round 4, L-5); their fields are viewed only when listed.
 
 ```text
 uses contract.source-control-contract.item.ChangeProvider.changes,
@@ -260,47 +265,66 @@ The generated view module is committed in the caller's package: a Rust view trai
 impl over the full trait, forwarding by UFCS; a Go interface; a TypeScript projection type; a Python
 Protocol.
 
-**`V(C, K)`** (round 3, H-2) covers exactly what `C` can observe:
+**`V(C, K)`** (KILN21 §3.1) covers:
 
 - the generated view code;
-- the **per-operation** double code and schedules for the operations and types it views;
-- the promises, codes, claims and vectors that **constrain** viewed items, projected onto them. A
-  vector for an operation returning `Change` contributes only its `path` part to a view that names
-  only `Change.path`.
-- the full trait header (generics, supertraits, object safety).
+- a canonical **behaviour descriptor** of the doubles projected onto viewed paths: each viewed
+  operation's signature, its codes, open dimensions and schedules, and a generator id per viewed
+  field path. It never includes the doubles' code bytes (round 4, M-5). Doubles are assembled by the
+  shared runtime from per-(type, field) generators, so a new field changes no viewed descriptor.
+- the promises, codes and claims that constrain viewed items, projected onto them. Vectors are
+  excluded, because they do not change what doubles do.
+- the full trait header;
+- for each record `T` used **whole**, `T`'s full field list and declared derives.
 
-The hostile double draws per **field path**, so a new field does not perturb existing draws. View
-bytes are a **pure function of these inputs** (no contract-wide header, digest or generator
-version), or every contract change would edit every caller's committed view.
+The hostile double draws per **field path**. View bytes are a **pure function** of these inputs.
 
-**Enforcement** (round 3, H-3). A shared record exposes every accessor, so naming types is not
-enough.
+**Whole-value operations use every field** (round 4, H-3). They count as using `T.*`:
+
+| Lane | Whole-value operations |
+|---|---|
+| Rust | `==`, `assert_eq!`, `{:?}`, hashing, serde |
+| Go | `reflect.DeepEqual`, `==`, `%v`/`%+v`, `encoding/json` |
+| TypeScript | `toEqual`, `JSON.stringify`, `Object.keys`, spread |
+| Python | `__eq__`, `asdict`, `repr`, `vars` |
+
+Generated records get `PartialEq`, `Hash`, `Debug` or `Serialize` (and lane equivalents) **only when
+the contract declares them** (§3.2). Using a declared one views `T.*`.
+
+**Enforcement** (round 3, H-3; round 4, H-3, L-4). A shared record exposes every accessor, so naming
+types is not enough.
 
 | Lane | Check |
 |---|---|
-| Rust | a type-aware **use check**: a rustc driver that lists every contract item `C` resolves (methods, fields, constants, trait items) and fails if one is outside the view. Planned; its feasibility and cost are unmeasured. |
-| Go | the same check over `go/types` |
-| TypeScript | the view exposes **projection types** with only the viewed members, checked by `tsc`; a lint refuses `any` casts on contract values |
-| Python | the doubles return **runtime projections**, slotted objects with only the viewed attributes, so an unviewed access fails in `C`'s own tests; a lint refuses `getattr` with a non-literal name |
+| Rust | a type-aware **use check**: a rustc driver that lists every contract item `C` resolves (methods, fields, constants, trait items, and derived-trait uses as `T.*`) and fails if one is outside the view. Planned; feasibility and cost unmeasured. |
+| Go | the same over `go/types`; it also flags `reflect.DeepEqual` and `%v` on contract values |
+| TypeScript | doubles **and view factories** return **runtime projections** (frozen objects carrying only viewed keys), so `toEqual` and key enumeration see only the view; `tsc` checks the projection types; a lint refuses `any` casts |
+| Python | doubles **and view factories** return runtime projections (slotted objects with only viewed attributes); a lint refuses `getattr` with a non-literal name |
 
-A check that did not run makes `V` **unknown** (KILN21 §3.3); each lane's negative control is a
-caller using an undeclared accessor, which must fail. No view means `V = I`, the migration default.
+A check that did not run makes `V` **unknown** (KILN21 §3.3). The negative controls:
+
+- a caller using an undeclared accessor;
+- a caller asserting equality on a record, followed by a field addition, which must be re-verified.
+
+No view means `V = I`, the migration default.
 
 ### 3.4 What each addition reaches
 
 | Change to contract `K` | Implementations, bridges, roots | Callers |
 |---|---|---|
-| A new operation, type or field | yes | **none**: no `V` changes, because doubles are per operation and view bytes are pure |
+| A new operation or type | yes | **none**: no descriptor or view changes |
+| A new field of record `T` | yes | only callers that use `T` whole (`T.*`) |
+| A new case of a viewed variant or enum (round 4, L-6) | yes | callers viewing it: doubles can now return it |
 | A new error code for an operation | yes | callers whose view names that operation |
 | A new derive, impl or attribute on a viewed item | yes | callers viewing the item |
 | A signature or capability change of a viewed operation | yes | callers viewing it |
-| A promise, claim or vector constraining viewed items | yes | callers viewing those items |
-| Anything about unviewed items | yes | none |
+| A promise or claim constraining viewed items | yes | callers viewing those items |
+| A vector, or anything about unviewed items | yes | none |
 
 The "none" rows rely on private fields with builders, non-exhaustive codes, UFCS forwarding, no glob
-re-exports, the forbidden names and view enforcement, each with a negative control (I4b). What
-remains: Rust layout (`size_of`) is observable, not promised and unchecked; `unsafe` and reflection
-go through VER29 §8; Python `mock.patch` strings can name modules (a lint is planned).
+re-exports, the forbidden names, declared derives and view enforcement, each with a negative control
+(I4b). What remains: Rust layout (`size_of`) is observable, not promised and unchecked; `unsafe` and
+reflection go through VER29 §8; Python `mock.patch` strings can name modules (a lint is planned).
 
 ### 3.5 Rust dispatch, cheap contracts and VOS class K (round 3, M-1)
 
@@ -313,7 +337,8 @@ corrects r2's "`&dyn Sha256` default", which contradicted KILN21 §2.5. A pure f
 **The VOS class K profile** (planned) generates `#![no_std]`, no-`alloc`, no-`dyn` interface and view
 code (VOS01 SH1, SH4); `List` results become caller-supplied fixed-capacity buffers; doubles and
 armory are dev-dependencies in their own packages, which SH12's closed allowlist must admit (§10).
-`vos-sched-contract` is class K (`vos.toml`), so the cutoff pilot needs this profile.
+`vos-sched-contract` and the other VOS contracts are class K (`vos.toml`) and need this profile; the
+recommended cutoff pilot (I14) is not class K.
 
 ### 3.6 Bridges (planned; O9)
 
@@ -358,8 +383,9 @@ schedules**: 3 in pull requests, 32 in full builds. Time is virtual.
 and 20 CPU-minutes per pull request. Over budget, `K` falls automatically to a floor of 1, stated in
 the plan and the focus report; over budget at `K = 1`, the build **reports, not fails**, and the
 package becomes a ratchet site. **The cost is unmeasured**: under O7 a test with open results runs
-about 7 times in pull requests and 38 in full builds, so the multiplier is estimated on today's full
-builds before S3 (KILN21 O12 is about runner starvation).
+about 7 times in pull requests and 38 in full builds. Measuring the multiplier on today's full builds
+is an **S3 entry criterion** (KILN21 §12.2; round 4, L-12), because KILN21 O12 is about runner
+starvation. Catch-up `main` runs use `K = 3`; scheduled full builds use `K = 32` (round 4, L-10).
 
 ### 4.3 Seeds (planned; round 3, M-4, L-10)
 
@@ -371,7 +397,7 @@ commit directly to main". Every failure prints the seed, dimension, value and a 
 
 ### 4.4 The conformance shim (planned)
 
-Roots and test assemblies wire `Conforming<Impl>`. It checks each real result against the contract,
+Roots' and test assemblies' **test targets** wire `Conforming<Impl>` (round 4, L-1). It checks each real result against the contract,
 re-scrambles open dimensions and, in full builds, records the call (§6). It never ships, which a
 lint in the style of **VOS01 SH16** enforces (round 3, L-8).
 
@@ -464,7 +490,7 @@ report.
 
 | Precedent | Where | What it shows |
 |---|---|---|
-| WX-H, CWE-789 | `warrant-grammar/tests/wxh_vulnerable.rs`; the fix in `tests/wxh_evidence.rs` (VER04j §6.7) | An allocation observer. A decompressor that sizes `Vec::with_capacity` from a header field "*observably fails* the generated evidence, and the capped fix passes", and the process survives a 4 GB request. This is the template for every negative control below. |
+| WX-H, CWE-789 | `warrant-grammar/tests/wxh_vulnerable.rs`; the fix in `tests/wxh_evidence.rs`; the observer in `tests/generated/wxh_evidence.rs` (about lines 920 to 988) (VER04j §6.7) | A **process-global `#[global_allocator]`** observer, with a supervisor and an observer timeout, installed by the generated evidence binary, not passed to the subject (round 4, H-4). A decompressor that sizes `Vec::with_capacity` from a header field "*observably fails* the generated evidence, and the capped fix passes" (a negative **and** a positive control), and the process survives a 4 GB request. This is the template for every observer and control below. |
 | WX-G, CWE-193 | `warrant-grammar/src/evidence/inout.rs` (line 556) | A generated skip-last-write off-by-one subject |
 | VER26, CWE-208 | `VER26-ct-compare-pilot.md` | A constant-time comparison pilot. CWE-208 is a computed, unapproved exemption. |
 | CWE-674 | `parser/src/grammar_parser.rs` (lines 1945 and 2728) | Recursion hardening, by hand |
@@ -477,51 +503,59 @@ report.
 The checker walks every operation's parameter and result types and emits one obligation per row
 that matches. A hand-written list adds nothing; only a non-claim removes an obligation.
 
-| Contract feature | CWE classes | Generated hostile inputs | What the test observes (through injected observers) |
+| Contract feature | CWE classes | Generated hostile inputs | What the test observes (through external observers, §5.7.3) |
 |---|---|---|---|
-| Any input of unbounded size (`Text`, `Bytes`, `List`) | 20, 400, 770, 789 | empty, maximum, maximum + 1, size bombs, a declared size larger than the data | `Limits` codes; an allocation observer (WX-H) under a declared `bound`; no abort |
-| Recursive types and nesting | 674 | depth bombs at the limit and at limit + 1 | a depth code; a depth observer; no stack overflow |
-| Loops over input; parsers | 835, 1333, 407 | adversarial repetition, regex-backtracking shapes | a work (fuel) meter: the call finishes within its declared `bound` |
+| Any input of unbounded size (`Text`, `Bytes`, `List`) | 20, 400, 770, 789 | empty, maximum, maximum + 1, size bombs, a declared size larger than the data | `Limits` codes; the global-allocator observer under the declared `bound`; no abort. The checker **refuses** such an input with no declared `bound` or `Limits` unless a non-claim covers it (round 4, M-12). |
+| Recursive types and nesting | 674 | depth bombs at the limit and at limit + 1 | a depth code; the subject runs on a supervised worker with a fixed small stack, and an overflow is a failure |
+| Loops over input; parsers | 835, 1333, 407 | adversarial repetition, regex-backtracking shapes | a CPU deadline in a supervised child process, derived from the declared `bound`; wasm or instruction fuel for bridges |
 | Integer parameters and results | 190, 191, 369 | 0, 1, −1, min, max, overflow pairs | the declared code or a checked result; never a wrapped value |
 | Index, offset and length parameters | 125, 787, 193 | −1, `len`, `len + 1`, `start > end`, a last-element-only case | the code; no read or write outside the range (bridges: sanitizer builds) |
-| Capability handles | 22 | `..`, absolute paths, symlinks into and out of scope, NUL, mixed separators | access stays inside the handle's scope (a simulated-host backend) |
+| Capability handles | 22 | `..`, absolute paths, symlinks into and out of scope, NUL, mixed separators | access stays inside the handle's scope: libraries against a simulated host; **host-service implementations** (the real `fs.read_file`) against a real filesystem sandbox (a temporary directory with real symlinks) in a test assembly (round 4, M-13) |
 | Argv and command builders | 78, 88 | shell metacharacters, leading `-`, spaces, NUL | the argv vector is exact; no shell is spawned |
-| Text sent to logs or terminals | 117, 150 | control, bidi and escape characters (as in #22446) | the output is quoted and shortened |
+| Text sent to logs or terminals, marked by a `cap log.write` or `cap term.write` parameter | 117, 150 | control, bidi and escape characters (as in #22446) | the output is quoted and shortened |
 | Format-like parameters | 134 | format verbs (`%n`, `{}`, `${}`) | the verbs appear literally |
-| Errors | 209 | inputs that carry secrets or internal paths | error values carry codes and fields only (§2.4); the catalog text holds no input |
-| Values labelled `secret` (VER04 labels, **today**) | 208, 226, 316 | equal-length inputs differing early versus late | a timing observer or the VER26 obligation; zeroisation where modelled |
+| Errors | 209 | inputs that carry secrets or internal paths | error values carry codes and declared fields only (§2.4); no declared error field may be labelled `secret` or carry input text unless the contract says so; the catalog text holds no input |
+| Values labelled `secret` (VER04 labels, **today**) | 208, 226, 316 | equal-length inputs differing early versus late | count- or trace-based evidence (equal instruction or branch traces, as VER26 uses), never wall-clock timing, which is a flake source; otherwise **unproven**; zeroisation where modelled |
 | Decoders and deserialisers | 502 | typed garbage, type-confusion shapes | only declared shapes decode; no code path is selected by the data |
 | Protocols and concurrency (VER04m mode P) | 362, 367 | interleaved check-then-use traces in virtual time | protocol order is refused (TOCTOU) |
-| Dynamic keys (TypeScript and JavaScript bridges) | 1321 | `__proto__`, `constructor`, `prototype` | no prototype mutation |
+| Dynamic keys (every TypeScript and JavaScript lane) | 1321 | `__proto__`, `constructor`, `prototype` | no prototype mutation |
 | `Option` or nullable values | 476 | absent at every position | no null dereference; the declared code |
 
 #### 5.7.3 Rules
 
-- **It is a gate.** An implementation or bridge is conforming only when every applicable CWE test
-  passes. A failure blocks the implementation's pull request, like any armory failure.
-- **Every test has a negative control,** in the WX-H style. For each obligation the generator emits a
-  **negative-control fixture**: a known-vulnerable subject derived from the stub. Examples:
-  unbounded `with_capacity`, a missing depth check, `<=` for `<`, wrapping arithmetic, an unquoted
-  log write, `..` passed through. The fixture **must fail** its test; if it passes, the test is
-  broken and the armory fails. Fixtures live in `-contract-armory`, used only by armory test
-  targets; **no root may wire one** (a lint in the style of VOS01 SH16; round 3, H-1; KILN21 §2.1).
+- **It is a gate.** An implementation or bridge is conforming only when every applicable obligation
+  **passes**; failed and unproven obligations both block, until fixed or covered by a non-claim.
+- **Observers are external to the subject** (round 4, H-4). The test harness root installs them: a
+  global allocator (heap), a supervised worker with a small fixed stack (depth), a CPU deadline in a
+  supervised child process or wasm or instruction fuel (work), and count- or trace-based evidence
+  (timing). An observer the subject must call or could bypass, such as a fuel meter it ticks itself,
+  makes the obligation **unproven**. CLAUDE.md rule 17 governs library code, not the test root that
+  installs an observer. Observers and simulated hosts are test infrastructure (KILN21 §2.1).
+- **Controls.** Each obligation has a **negative-control fixture**, a known-vulnerable subject that
+  must fail (unbounded `with_capacity`, a missing depth check, `<=` for `<`, wrapping arithmetic, an
+  unquoted log write, `..` passed through), and a **positive control**, a capped subject that must
+  pass, so an over-strict oracle cannot push authors into non-claims (round 4, L-7). If either control
+  misbehaves, the test is broken and the armory fails. Fixtures live in `-contract-armory`, used only
+  by armory test targets; **no root may wire one** (a VOS01 SH16-style lint).
+- **Reachability** (round 4, M-11). Controls prove the oracle, not that the hostile inputs reach the
+  real implementation's size, depth or index logic. Each obligation therefore also needs a
+  **witness**: at least one CWE-tagged mutant site in the implementation that its hostile inputs
+  kill, or a coverage record showing that those inputs executed a comparison, allocation size,
+  recursive call or index computation whose operands depend on the obligation's parameter. With
+  neither, the obligation is **unproven**, never passed.
 - **"Not applicable" must be justified.** A class that applies by construction can be dropped only
   by a VER13 non-claim row (`package`, `cwe`, `claim`, `source`, `statement`), committed beside the
-  contract. AC-12 then refuses any report that shows the class as proved.
-- **Observers are injected capabilities** (rule 17): an allocator observer, a fuel meter, a depth
-  counter, a virtual clock. An observer the lane cannot provide leaves the obligation **unproven**,
-  never passed; an unproven obligation blocks conformance until it passes or a non-claim is
-  recorded.
-- **CWE mutants count in the mutation gate** (§7), each tagged with its CWE: bound or depth check
-  removed, off-by-one, checked to wrapping arithmetic, quoting removed. **Bridges** pass the same
-  suite plus boundary-copy cases (§3.6). **The focus report** groups CWE failures by id (§5.4).
+  contract. AC-12 then refuses any report that shows the class as proved. A new non-claim is a
+  weakening (§8).
+- **Bridges** pass the same suite plus boundary-copy cases (§3.6). **The focus report** groups CWE
+  results by id (§5.4).
 
 #### 5.7.4 What a pass does and does not establish
 
 | A pass establishes | It does not establish |
 |---|---|
-| The generated hostile inputs for the class were handled as the contract says, under the injected observer | That the class is absent. Inputs are a finite sample; a different trigger may exist. |
-| The test can catch the bug: its negative control failed | That the observer sees everything. For example, the allocation observer sees only the injected allocator. |
+| The generated hostile inputs were handled as the contract says, under an external observer, and reached parameter-dependent code (the witness) | That the class is absent. Inputs are a finite sample; a different trigger may exist. |
+| The test can catch the bug and does not over-reject: its negative control failed and its positive control passed | That the observer sees everything. For example, the global allocator does not see `mmap` or foreign heaps. |
 | The class was considered: either tested or recorded as a non-claim | Anything about the implementation's code that the contract does not reach: `unsafe` (VER29 §8), FFI (Miri and sanitizers), CWE-416 and CWE-843 |
 
 **Out of scope** are logic and authorisation flaws the contract does not model (CWE-284, 285, 862
@@ -530,8 +564,10 @@ in scope only when a contract declares an interpreter input.
 
 ## 6. Consumer-recorded vectors (planned)
 
-Vectors live **in the consumer's package**. They are registered with the target, count in `S(K)`,
-and replay against head implementations.
+Vectors live **in the consumer's package**. They are registered with the target and **copied** into
+the target's `-contract-armory` by the generator (committed, under the regeneration check), so the
+armory never reads the consumer's directory (round 4, L-2; KILN21 §2.2 rule 4). The copies count in
+`S(K)` and replay against head implementations.
 
 | Source | Replayed as |
 |---|---|
@@ -550,7 +586,9 @@ follow per slice. Only the contract suite counts: vectors, consumer vectors, pro
 and fuzzing at a fixed budget.
 
 Eligibility for cutoff: at least **95%** of viable, non-equivalent mutants killed, **80%** per
-operation, **100% of CWE-tagged mutants** (§5.7.3), and reviewed equivalents capped at 5%. There are
+operation, **100% of CWE-tagged mutants** (§5.7.3), and reviewed equivalents capped at 5%. **Zero
+viable CWE-tagged mutants for an applicable obligation is unproven, not 100%** (round 4, M-11): the
+obligation then needs a coverage witness (§5.7.3) or a non-claim. There are
 precedents: VER04n §11's sabotage controls, and `vos-sched-contract/warrant/mutants/*.part`.
 
 ## 8. Contract-change governance (planned)
@@ -558,7 +596,7 @@ precedents: VER04n §11's sabotage controls, and `vos-sched-contract/warrant/mut
 | Change | Requirement |
 |---|---|
 | Adding a vector, claim, promise or CWE obligation | ordinary review |
-| **Any edit or deletion of an existing vector**, a weakened promise, a widened `rejects`, a removed or renumbered code, a **new CWE non-claim** | a weakening: VER29 §5.3.1's `contract_regression_gate` fails without `Contract-Change-Accepted: <contract id>: <reason>`; KILN21 §8.5's clock applies |
+| **Any edit or deletion of an existing vector**, a weakened promise, a widened `rejects`, a removed or renumbered code, a **new CWE non-claim** | a weakening: VER29 §5.3.1's `contract_regression_gate` fails without `Contract-Change-Accepted: <contract id>: <reason>`; KILN21 §8.7's clock applies |
 | A consumer's recorded vectors | only the consumer changes them (but see below) |
 | Widening a root's grant | Spec 13 Layer 5 |
 
@@ -624,7 +662,7 @@ needs owner review.
 | I1a | Grammar: `v2` with `profile interface`; `port` | — | yes |
 | I1b | Grammar: `view`, numbered errors, `ordered`/`unordered` | I1a | yes |
 | I1c | Grammar: `cap` parameters, `uses` with `item.` references | I1a | yes |
-| I2a | Checker: the dimension rule, forbidden names | I1b | |
+| I2a | Checker: the dimension rule, forbidden names, declared derives; refuses unbounded inputs without `bound` or `Limits` | I1b | |
 | I2b | Checker: append-only codes; no path literals | I1b, I1c | |
 | I3 | Go front end accepts the fixtures (G4) | I1c | |
 | I4a | Go emitter into three packages (G5) | I2a | |
@@ -634,7 +672,7 @@ needs owner review.
 | I7 | Vectors against doubles; sabotage controls; output classifier | I6 | |
 | I8a/b/c | **SourceControl** (KILN21 S2a to S2c): mirror; move the logic; replace `simulated/` | I4a, I7, C3 | yes |
 | I9a | Views: Go generation, pure bytes, `V` | I1c, I4a | |
-| I9b | View enforcement: `go/types` use check, with negative control | I9a | |
+| I9b | View enforcement: `go/types` use check including whole-value operations, with both negative controls | I9a | |
 | I10 | Shim and recording | I6 | |
 | I11 | `new-impl` stub; focus report with CWE grouping | I7 | |
 | I12 | Consumer vectors; the three-step path | I5, I10 | |
@@ -643,14 +681,14 @@ needs owner review.
 | I13c | Rust views (generic bounds, UFCS) and doubles | I13a, I9a | |
 | I13d | Rust use check (rustc driver); measure feasibility first | I13c | |
 | I13e | VOS class K profile (`no_std`, no-alloc, no-`dyn`) | I13a | yes |
-| I14 | **`vos-sched-contract` generated** (cutoff pilot, KILN21 S3) | I13c to I13e, C5 | yes |
+| I14 | **The cutoff pilot's contract generated** (KILN21 §12.1, S3): `nib-iir-compiler` recommended, **pending owner approval** | I13c, I13d, C5 | yes |
 | I15 | Mutation gate for Rust, with CWE tags | I11 | |
 | I16, I17 | TypeScript and Python emitters, doubles, projections | I7 | |
 | I18 | Bridge generator (TypeScript over wasm), artefact edge, CWE boundary cases | I13c, I16, C4 | |
 | I19 | Governance: trailer gate; the consumer-vector paths; new non-claims as weakenings | I2b | yes |
-| **C1** | CWE applicability derivation (§5.7.2) and non-claim check | I2a | yes |
-| **C2** | Observers as injected capabilities: allocation (WX-H), fuel, depth, virtual clock | I6 | |
-| **C3** | CWE generators for size, depth, work, integer and index; negative-control fixtures; the SH16-style lint | C1, C2 | |
+| **C1** | CWE applicability derivation (§5.7.2), non-claim check, unbounded-input refusal | I2a | yes |
+| **C2** | External observers as test infrastructure: global allocator (WX-H), small-stack supervised worker, CPU deadline and fuel, trace-count evidence; a real filesystem sandbox for host adapters | I6 | |
+| **C3** | CWE generators for size, depth, work, integer and index; negative and positive controls; reachability witnesses; the SH16-style lint | C1, C2 | |
 | **C4** | CWE generators for paths (22), argv (78, 88), logs (117, 150), format (134), errors (209) | C3 | |
 | **C5** | CWE generators for secrets (208, 226, 316), decoders (502), protocols (362, 367), keys (1321), `Option` (476) | C3 | |
 | **C6** | CWE mutants in the gate; focus report grouping | C3, I15 | |
@@ -662,7 +700,7 @@ needs owner review.
 | # | Question | Recommendation |
 |---|---|---|
 | Q1 | **Retire `required_capabilities.json`?** It reverses VER04z §1, needs rules 17 and 19 amended, and deletes 3,714 files that grant nothing. | Yes, by ratchet. Delete only after the analyzer treats an absent file as empty. |
-| Q2 | **Exemptions.** Does test infrastructure exist under O7? May `sha256` hold a dual role (108 dev and 75 normal dependents)? Is a view parameter on every call chain to a pure function acceptable? | Yes to all three; measure at I14 (KILN21 Q1). |
+| Q2 | **Exemptions.** Does test infrastructure exist under O7? May `sha256` hold a dual role (182: 108 dev and 74 normal dependents; round 4)? Is a view parameter on every call chain to a pure function acceptable? | Yes to all three; measure at I14 (KILN21 Q1). |
 | Q3 | **CODEOWNERS** for `ci.yml`, the build tool, vectors and roles? | Yes for `ci.yml`, the build tool and roles. Vectors and non-claims go through the trailer gate. |
 | Q4 | **Claim wording.** | **Answered:** "cannot break any test above it". |
 | Q5 | **Parameters.** `K` = 3 / 32; a budget on the random part only; 95 / 80 / 100% mutation kill; 1,000 consumer vectors; 14-day quarantine entries; CWE size and depth limits taken from each contract's `Limits`. | Accept, and revisit with the measured multiplier (§4.2). |
@@ -673,7 +711,8 @@ needs owner review.
 
 Variation makes reliance visible; it does not make Hyrum's law impossible. Doubles and bridges are
 only as honest as the contract. A passing CWE suite shows the generated cases were handled and each
-test can catch its bug, not that the class is absent (§5.7.4). A green armory is `tested` (VER31
+test can catch its bug, not that the class is absent (§5.7.4). An obligation without an external
+observer or a reachability witness is unproven, never passed. A green armory is `tested` (VER31
 rung 1) unless a lifter raises it.
 
 ## 14. Review response
@@ -682,35 +721,32 @@ rung 1) unless a lifter raises it.
 |---|---|---|
 | 1 | C1; C2; H6; M2; M3 | §4.5, §6, §7; §3.2 to §3.4; §8; §4; §3.4 |
 | 2 | H-1, H-2, H-3, H-6, H-9, H-11; M-2, M-5, M-8, M-9, M-10; L-2 to L-7 | §4.5, §6; §4.1; §5.6; §2.1; §2.2; §8; §6; §10, Q1; §4.2 to §4.7; §3.5, Q2; §11; §5.6, §2.4, §9.1, §2.7, §4.6, §2.5 |
-| 3 | H-1 decision 6 (CWE suite, negative controls, the root rule, the fixture role) | O11, §0.2 goal 3, V11, §5.7, §5.4, §7, §3.6, §13, C1 to C6 |
-| 3 | H-2 `V` and doubles | §3.3 (`V`, per-operation doubles, field-path streams, pure bytes), §3.4, §4.1 |
-| 3 | H-3 enforcement | §3.3 enforcement table, I9b, I13d |
-| 3 | H-4 three packages | §2.1, V2, I4a, I13a |
-| 3 | H-5 bridges | §3.6 |
-| 3 | H-6 pilot | §0.1, I14 on `vos-sched-contract` |
-| 3 | H-7 wording | §0.2, Q4 |
-| 3 | M-1 dispatch and class K | §3.5, §10 (VOS01), I13e |
-| 3 | M-2 view location and ids | §2.1, §3.3, §10 (VER29) |
-| 3 | M-3 test infrastructure and `sha256` | Q2; KILN21 §2.1 |
-| 3 | M-4 epoch and quarantine | §4.3, §4.7 |
-| 3 | M-5 budget | §4.2 |
-| 3 | M-6 deadlock | §8 |
-| 3 | M-8 Mosaic | §3.6 |
-| 3 | M-11 SourceControl | §2.4, §2.7, I8a to I8c, §10 (KILN19) |
-| 3 | L-2 grammar counts | §5.6 |
-| 3 | L-4 BUILD files; 680 against 681 | §2.1; §9.1 |
-| 3 | L-7, L-8, L-9, L-10 | §4.1; §4.4; §2.1; §4.3 |
+| 3 | H-1 CWE suite; H-2 `V` and doubles; H-3 enforcement; H-4 three packages; H-5 bridges; H-6 pilot; H-7 wording | §5.7, V11, C1 to C6; §3.3, §3.4, §4.1; §3.3, I9b, I13d; §2.1, I4a, I13a; §3.6; §0.1, I14; §0.2, Q4 |
+| 3 | M-1, M-2, M-3, M-4, M-5, M-6, M-8, M-11 | §3.5, I13e; §3.3, §10; Q2; §4.3, §4.7; §4.2; §8; §3.6; §2.7, I8a to I8c |
+| 3 | L-2, L-4, L-7, L-8, L-9, L-10 | §5.6; §2.1, §9.1; §4.1; §4.4; §2.1; §4.3 |
+| 4 | H-3 whole-value operations; M-5 doubles' bytes in `V` | §3.3 (whole-value table, declared derives, runtime projections incl. factories, behaviour descriptor), §3.4, I9b |
+| 4 | H-4 observers outside the subject | §5.7.1 (WX-H is a global allocator), §5.7.2, §5.7.3, C2 |
+| 4 | M-11 reachability; M-12 unbounded inputs; M-13 host adapters | §5.7.3, §7; §5.7.2, I2a, C1; §5.7.2 row 22, C2 |
+| 4 | L-1 shim in test targets; L-2 consumer vectors copied; L-4 factories | §4.4, §2.1; §6; §3.3 |
+| 4 | L-5 signature types; L-6 variant cases; L-10 catch-up `K` | §3.3; §3.4; §4.2 |
+| 4 | L-7 positive controls; L-8 CWE-1321, 209, log marker, 208 | §5.7.3; §5.7.2 |
+| 4 | L-12 multiplier as an S3 entry criterion; L-14 reserved `Unimplemented` code | §4.2; §2.4 |
+| 4 | H-5 pilot; INFO-1 `sha256` | §0.1, I14; Q2 |
 
 KILN21 §14 maps the other findings.
 
 ## 15. Change record
 
-- **r1** (`b3d2b24ccfb`): contract packages, doubles, the armory and the retirement plan.
-- **r2** (`e6231b6f457`): views, bridges, capability handles, committed code, `assume` and
-  `expect_real`, output-space coverage, the epoch.
-- **r3** (this revision): the CWE suite as a gate (derived applicability, WX-H-style negative-control
-  fixtures, non-claims, CWE mutants, bridges); three packages per contract; `V` over what callers
-  observe, per-operation doubles, pure view bytes; per-lane view enforcement; generic Rust views and
-  the class K profile; per-lane view files and `item.` references; a base-week epoch, an honest
-  quarantine, a random-only budget; the three-step consumer path; the SourceControl sketch with
-  `ChangeSet`, `Limits` and today's codes; the Mosaic correction; corrected grammar counts.
+- **r1** (`b3d2b24ccfb`): contract packages, doubles, the armory, the retirement plan. **r2**
+  (`e6231b6f457`): views, bridges, capability handles, committed code, `assume` and `expect_real`,
+  output-space coverage, the epoch. **r3** (`bca774a22aa`): the CWE suite as a gate; three packages
+  per contract; `V` over what callers observe; view enforcement; generic Rust views and class K;
+  the base-week epoch; the three-step consumer path; the SourceControl sketch.
+- **r4** (this revision): whole-value operations count as viewing `T.*`, with declared derives and
+  runtime projections from doubles and factories; `V` built from a behaviour descriptor and
+  per-(type, field) generators, so a new field reaches only whole-value users; new variant cases
+  reach their viewers; CWE observers outside the subject (global allocator, small-stack worker, CPU
+  deadline or fuel, trace evidence), WX-H described correctly; reachability witnesses and "zero
+  mutants is unproven"; unbounded inputs refused; real filesystem sandboxes for host adapters;
+  positive controls; consumer vectors copied into the armory; the cutoff pilot pending owner approval;
+  corrected `sha256` counts.
