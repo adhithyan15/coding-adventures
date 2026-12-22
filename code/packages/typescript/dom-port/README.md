@@ -138,6 +138,15 @@ prototype, is refused with `DomInputError("port")`; wrap an object literal.
 
 These are not covered, and no test claims they are.
 
+- **The port assumes JavaScript's built-ins are unmodified.** Its handle check
+  is a `WeakMap.prototype.get` and its cycle and duplicate checks use `Set`,
+  read when they are used. Code in the same realm that replaces them can obtain
+  the private node records and get past those checks: the port is a boundary
+  against holders of the port, not against code that can rewrite the engine
+  under it. In this repository, CLAUDE.md rule 20 forbids that. To run
+  untrusted code in the same realm, freeze the intrinsics first (SES
+  `lockdown()`, or Node's experimental `--frozen-intrinsics`, under which the
+  package runs unchanged).
 - **A stack that runs out between a tree change and its callbacks** leaves the
   change made (whole, never half) and the `connected` or `attributeChanged`
   call not delivered; the `RangeError` reaches the caller.
