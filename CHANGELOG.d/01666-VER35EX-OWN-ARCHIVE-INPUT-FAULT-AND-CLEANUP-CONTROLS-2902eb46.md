@@ -8,3 +8,5 @@
   harmless fixture observations; remove only their now-zero policy row.
 - Keep generated-interface migration, native/source/effect/origin/F8/F13 and
   release qualification gaps explicit; no source/native or registry activation.
+
+- Preserve newer main policy shrinks in the pending delivery, including the reduced global cap; renew source-identity, policy and documentation verification before pushing.
