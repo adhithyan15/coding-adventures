@@ -161,6 +161,7 @@ import hashlib
 import json
 import math
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -919,6 +920,261 @@ class _CaptureReadAccounting:
 
 class CaptureDenied(Exception):
     """The injected role-bound capability denied a request before launch."""
+
+
+@dataclass(frozen=True)
+class _CaptureGrant:
+    """Consumer-owned authority for the section-7 pure preflight boundary.
+
+    This is not a provider, serialized grant, or permission to launch. Digest
+    fields bind opaque authority values; validation does not read those files.
+    No practical quota is inferred beyond the section-7 value contract.
+    """
+
+    request: CaptureRequest
+    executable_sha256: str
+    source_sha256: str
+    tool_sha256: str
+    input_sha256: str
+    profile_sha256: str
+    delegated_root_sha256: str
+    ownership_policy: str
+    reap_policy: str
+    output_directory: str
+    output_count: int
+    max_output_file_bytes: int
+    max_output_total_bytes: int
+    cleanup_grace_seconds: int | float
+
+
+class _GrantDenied(CaptureDenied):
+    """A malformed value or authority drift at one stable field label."""
+
+    def __init__(self, field: str) -> None:
+        self.field = field
+        super().__init__(field)
+
+
+_CAPTURE_GRANT_REQUEST_FIELDS = (
+    "role",
+    "argv",
+    "cwd",
+    "env",
+    "stdout_resource_id",
+    "stderr_resource_id",
+    "max_stdout_bytes",
+    "max_stderr_bytes",
+    "max_total_bytes",
+    "timeout_seconds",
+)
+_CAPTURE_GRANT_FIELDS = (
+    "request",
+    "executable_sha256",
+    "source_sha256",
+    "tool_sha256",
+    "input_sha256",
+    "profile_sha256",
+    "delegated_root_sha256",
+    "ownership_policy",
+    "reap_policy",
+    "output_directory",
+    "output_count",
+    "max_output_file_bytes",
+    "max_output_total_bytes",
+    "cleanup_grace_seconds",
+)
+
+
+def _grant_attribute(owner: object, name: str, field: str) -> Any:
+    # Missing attrs are possible only in defensive malformed own-instance
+    # states. They are not normal constructor behavior.
+    try:
+        return getattr(owner, name)
+    except AttributeError:
+        raise _GrantDenied(field) from None
+
+
+def _grant_text(value: object, field: str, *, empty: bool = False) -> str:
+    if type(value) is not str or (not empty and not value) or "\0" in value:
+        raise _GrantDenied(field)
+    try:
+        value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        raise _GrantDenied(field) from None
+    return value
+
+
+def _grant_path(value: object, field: str) -> str:
+    text = _grant_text(value, field)
+    # POSIX lexical normalization only: no resolution, existence, or
+    # filesystem containment assertion, and no host-dependent cwd lookup.
+    if (
+        not text.startswith("/")
+        or text.startswith("//")
+        or posixpath.normpath(text) != text
+    ):
+        raise _GrantDenied(field)
+    return text
+
+
+def _grant_request(request: object, label: str) -> dict[str, Any]:
+    if type(request) is not CaptureRequest:
+        raise _GrantDenied(label)
+    values: dict[str, Any] = {}
+
+    # The order is normative. Read and validate one request field completely
+    # before checking whether the next one exists; do not sweep attrs first.
+    role = _grant_attribute(request, "role", f"{label}.role")
+    if role is not CaptureRole.ORACLE_VERIFY_V2:
+        raise _GrantDenied(f"{label}.role")
+    values["role"] = role
+
+    argv = _grant_attribute(request, "argv", f"{label}.argv")
+    if type(argv) is not tuple or not argv:
+        raise _GrantDenied(f"{label}.argv")
+    for index, arg in enumerate(argv):
+        _grant_text(arg, f"{label}.argv[{index}]")
+        if index == 0:
+            _grant_path(arg, f"{label}.argv[0]")
+    values["argv"] = argv
+
+    cwd = _grant_attribute(request, "cwd", f"{label}.cwd")
+    values["cwd"] = _grant_path(cwd, f"{label}.cwd")
+
+    env = _grant_attribute(request, "env", f"{label}.env")
+    if type(env) is not tuple:
+        raise _GrantDenied(f"{label}.env")
+    previous: str | None = None
+    for index, pair in enumerate(env):
+        item = f"{label}.env[{index}]"
+        if type(pair) is not tuple or len(pair) != 2:
+            raise _GrantDenied(item)
+        key = _grant_text(pair[0], f"{item}.key")
+        if "=" in key:
+            raise _GrantDenied(f"{item}.key")
+        _grant_text(pair[1], f"{item}.value", empty=True)
+        folded = key.casefold()
+        if previous is not None and folded <= previous:
+            raise _GrantDenied(f"{item}.key")
+        previous = folded
+    values["env"] = env
+
+    for name in ("stdout_resource_id", "stderr_resource_id"):
+        field = f"{label}.{name}"
+        identifier = _grant_text(_grant_attribute(request, name, field), field)
+        if _RESOURCE_ID.fullmatch(identifier) is None:
+            raise _GrantDenied(field)
+        if name == "stderr_resource_id" and identifier == values["stdout_resource_id"]:
+            raise _GrantDenied(f"{label}.resource_ids")
+        values[name] = identifier
+
+    for name in ("max_stdout_bytes", "max_stderr_bytes", "max_total_bytes"):
+        field = f"{label}.{name}"
+        cap = _grant_attribute(request, name, field)
+        if type(cap) is not int or not 1 <= cap <= _MAX_CAPTURE_BYTES:
+            raise _GrantDenied(field)
+        if name == "max_total_bytes" and cap > (
+            values["max_stdout_bytes"] + values["max_stderr_bytes"]
+        ):
+            raise _GrantDenied(field)
+        values[name] = cap
+
+    field = f"{label}.timeout_seconds"
+    timeout = _grant_attribute(request, "timeout_seconds", field)
+    # Bounds on an exact numeric value exclude NaN and both infinities.
+    # Do not coerce a huge integer to float even on a denial path.
+    if type(timeout) not in (int, float) or not 0 < timeout <= 86_400:
+        raise _GrantDenied(field)
+    values["timeout_seconds"] = timeout
+    return values
+
+
+def _grant_value(
+    grant: object, label: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if type(grant) is not _CaptureGrant:
+        raise _GrantDenied(label)
+
+    # All outer presence checks precede request type and every value check.
+    values = {
+        name: _grant_attribute(grant, name, f"{label}.{name}")
+        for name in _CAPTURE_GRANT_FIELDS
+    }
+    request_values = _grant_request(values["request"], f"{label}.request")
+
+    for name in _CAPTURE_GRANT_FIELDS[1:7]:
+        field = f"{label}.{name}"
+        digest = _grant_text(values[name], field)
+        if len(digest) != 64 or any(
+            char not in "0123456789abcdef" for char in digest
+        ):
+            raise _GrantDenied(field)
+
+    for name, wanted in (
+        ("ownership_policy", "guardian-owned-child"),
+        ("reap_policy", "root-and-adopted-reap"),
+    ):
+        field = f"{label}.{name}"
+        if _grant_text(values[name], field) != wanted:
+            raise _GrantDenied(field)
+
+    _grant_path(values["output_directory"], f"{label}.output_directory")
+    for name in ("output_count", "max_output_file_bytes", "max_output_total_bytes"):
+        if type(values[name]) is not int or values[name] <= 0:
+            raise _GrantDenied(f"{label}.{name}")
+        if name == "max_output_total_bytes" and values[name] > (
+            values["output_count"] * values["max_output_file_bytes"]
+        ):
+            raise _GrantDenied(f"{label}.{name}")
+
+    grace = values["cleanup_grace_seconds"]
+    # Unlike timeout, cleanup and output quotas have no global section-7
+    # maximum. Exact positive integers of arbitrary size remain integers.
+    if type(grace) is int:
+        valid_grace = grace > 0
+    elif type(grace) is float:
+        valid_grace = math.isfinite(grace) and grace > 0
+    else:
+        valid_grace = False
+    if not valid_grace:
+        raise _GrantDenied(f"{label}.cleanup_grace_seconds")
+    return values, request_values
+
+
+def _grant_compare(expected: object, candidate: object, field: str) -> None:
+    # This exact-type disjunct is the planned source-sensitive numeric
+    # discriminator: equal-valued int 5 and float 5.0 are different authority.
+    if type(expected) is not type(candidate) or expected != candidate:
+        raise _GrantDenied(field)
+
+
+def _preflight_capture_grant(
+    expected: _CaptureGrant, candidate: _CaptureGrant
+) -> _CaptureGrant:
+    """Validate both stable grants, compare, and copy trusted authority.
+
+    Validation of the whole expected input precedes candidate validation.
+    Neither valid drift nor an identity fast path may bypass that boundary.
+    Pure preflight proves no digest freshness, host containment, or provider
+    safety. It changes no public constructor or launch behavior.
+    """
+    expected_values, expected_request = _grant_value(expected, "expected")
+    candidate_values, candidate_request = _grant_value(candidate, "candidate")
+
+    for name in _CAPTURE_GRANT_REQUEST_FIELDS:
+        _grant_compare(
+            expected_request[name], candidate_request[name], f"request.{name}"
+        )
+    for name in _CAPTURE_GRANT_FIELDS[1:]:
+        _grant_compare(expected_values[name], candidate_values[name], name)
+
+    # Build both layers from validated expected data. Sharing immutable
+    # strings/tuples is allowed; reusing either input object is not.
+    request = CaptureRequest(**expected_request)
+    return _CaptureGrant(
+        request=request,
+        **{name: expected_values[name] for name in _CAPTURE_GRANT_FIELDS[1:]},
+    )
 
 
 class ByteCaptureCapability(Protocol):
