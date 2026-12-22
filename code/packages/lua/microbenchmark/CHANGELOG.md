@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Build into package-private LuaRocks trees: the BUILD sets `CA_LUAROCKS_TREE` and `CA_LUAROCKS_COVERAGE_TREE` to a `mktemp -d` directory removed on exit (Windows: `CA_LUAROCKS_TREE` under `%TEMP%`, emptied first), so the build no longer writes the shared `~/.luarocks` tree. Writing it unserialized through `tools/build.sh` made LuaRocks refuse concurrent `luarocks make` runs in other Lua packages (#22497).
+
 ## 0.1.0
 
 - Define blank workload IDs by the six ASCII whitespace characters, accept other Unicode IDs, and reject NULs or malformed surrogate escapes.

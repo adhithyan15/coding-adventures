@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Install coverage tools into a package-private LuaRocks tree: the BUILD sets `CA_LUAROCKS_COVERAGE_TREE` to a `mktemp -d` directory removed on exit, and the Windows installed-consumer smoke uses `CA_LUAROCKS_TREE` under `%TEMP%`, emptied first. The build no longer writes the shared per-user tree, which it previously did unserialized through `tools/coverage.sh` (#22497).
+
 ## 0.1.0
 
 - Add non-mutating finite-sample median and exact median interval operations.

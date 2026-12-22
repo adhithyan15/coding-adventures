@@ -1,1 +1,5 @@
-cmd /d /c tools\build.cmd
+# The LuaRocks tree is package-private, under %TEMP%, so this build never
+# writes the shared per-user tree that other Lua BUILDs lock (issue #22497).
+# tools\build.cmd reads CA_LUAROCKS_TREE; the `if exist` line empties it first.
+if exist "%TEMP%\ca-lua-microbenchmark-rocks" rmdir /s /q "%TEMP%\ca-lua-microbenchmark-rocks"
+set "CA_LUAROCKS_TREE=%TEMP%\ca-lua-microbenchmark-rocks"&& cmd /d /c tools\build.cmd
