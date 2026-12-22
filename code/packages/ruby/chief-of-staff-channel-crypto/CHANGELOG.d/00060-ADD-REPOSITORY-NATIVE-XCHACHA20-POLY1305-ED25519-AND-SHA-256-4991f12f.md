@@ -1,0 +1,1 @@
+- Add repository-native XChaCha20-Poly1305, Ed25519, and SHA-256 integration.

@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ts5.8 parses six forms it used to reject (#21879). The compiled
+  `_grammar_ts5_8.dart` is regenerated from the fixed `ts5.8.grammar`, and
+  the ts5.8 grammar hash pin in the conformance test is updated: type
+  operators (`keyof T`, `readonly T[]`, `infer U`) are tried before
+  `type_reference`, the `extends` form of `conditional_type` comes first,
+  type-only import/export specifiers (`{ type X }`, `{ type X as Y }`),
+  a trailing comma after the last typed parameter, `super(...)` calls,
+  and `x as const` / `x as unknown as T`. `test/ts58_grammar_gaps_test.dart`
+  covers each form, and that `{ type }` and `{ type as t }` still import a
+  binding named `type`, `f(a, ...r)`, `Foo<Bar>[]` and unions still parse.
+- Assignments now parse under every versioned grammar (#22207). The
+  compiled `_grammar_ts*.dart` files are regenerated from `.grammar` files
+  whose `assignment_expression` lists the assignment form first and
+  `conditional_expression` last, and the six grammar hash pins in the
+  conformance test are updated. The parser is an ordered-choice PEG, so
+  with the conditional first `x = 5;` matched `x` and failed at `=` under
+  ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8, and arrows, `as` and `satisfies`
+  were unreachable in ts3.0-ts5.8. `test/assignment_order_test.dart` covers
+  each form per version, plus a negative control that moves the conditional
+  back to the front and expects `x = 5;` to fail.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (compiled `_grammar_ts*.dart` regenerated, grammar hash pins updated; #21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with

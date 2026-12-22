@@ -353,13 +353,23 @@ debugger_statement = "debugger" SEMICOLON ;
 
 expression = assignment_expression { COMMA assignment_expression } ;
 
-assignment_expression = conditional_expression
+# PEG ordering (#22207). The parser is an ordered-choice packrat PEG: it
+# commits to the first alternative that matches and never revisits the
+# choice when a later token fails. So an alternative must come before any
+# alternative that matches a prefix of it:
+#   - the assignment form first: a conditional_expression matches the `x` of
+#     `x = 5` and the statement then fails at `=`;
+#   - arrow functions before the conditional, which matches `a` or `(a)` of
+#     `(a) => a` and then fails at `=>`;
+#   - `x as T` / `x satisfies T` before the conditional, which matches `x`.
+# The conditional_expression, the prefix of most of the others, comes last.
+assignment_expression = left_hand_side_expression assignment_operator assignment_expression
                       | arrow_function
                       | async_arrow_function
                       | yield_expression
                       | ts_as_expression
                       | ts_satisfies_expression
-                      | left_hand_side_expression assignment_operator assignment_expression ;
+                      | conditional_expression ;
 
 # ES2021 logical assignment operators: ||=, &&=, ??=
 assignment_operator = EQUALS | PLUS_EQUALS | MINUS_EQUALS | STAR_STAR_EQUALS

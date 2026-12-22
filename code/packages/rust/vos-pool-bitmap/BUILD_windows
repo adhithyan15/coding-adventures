@@ -40,3 +40,5 @@ set WARRANT_EVIDENCE_FAULT=field-zero&& set WARRANT_EVIDENCE_FILTER=/exhaustive/
 # The component kit's check, last: it reads the manifest the run above rewrote.
 cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-component .
 # --- crate-specific (run, but never counted as evidence) ---
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/vos-pool-bitmap

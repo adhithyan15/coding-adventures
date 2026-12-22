@@ -7,6 +7,7 @@ on:
       - '.github/workflows/kiln-declared-package.yml'
       - 'code/programs/go/kiln/**'
       - 'code/packages/go/action-key/**'
+      - 'code/packages/go/diagnostics/**'
       - 'code/packages/go/bitset/**'
       - 'code/packages/go/grammar-tools/**'
       - 'code/packages/go/lexer/**'

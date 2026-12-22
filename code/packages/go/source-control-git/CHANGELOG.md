@@ -4,6 +4,57 @@
 
 ### Security
 
+- "No merge base" is no longer trusted on its own (security review of
+  #21781). Before git 2.45, `merge-base` that cannot read a commit it walks
+  (a deleted loose object, a damaged pack) prints `error: Could not read`
+  and exits 1, exactly as for unrelated histories; the direct diff then
+  silently dropped the changes To shares with From's later commits.
+  - A new step, `StepReadableHistory`, runs
+    `rev-list --count --end-of-options FROM TO --` (room 21 bytes) before
+    the direct diff. Only exit 0, a bare count and a quiet standard error
+    count as proof; a missing commit makes it exit 128.
+  - `Result` gains `Quiet`: the Runner watched standard error and git wrote
+    nothing. Both checks require it, so a Runner that does not watch makes
+    unrelated histories fall back instead of being answered.
+  - The Runner contract now says output is returned whatever the exit
+    status, so "printed nothing" cannot pass because a Runner dropped it.
+  - `HistoryCheck` returns the exact command. `gittest.Runner` answers the
+    step (`History`, `HistoryExitCode`, `HistoryReadable`) and scripts
+    standard error per step (`Noisy`).
+  - `TestRealGitUnreadableCommitIsNotUnrelated` reproduces the case on a
+    real repository, with a Runner that sees git's complaint and one that
+    claims git was quiet; it fails without the walk. The scripted tests
+    fail with either check removed.
+
+### Added
+
+- Revisions with no common ancestor are answered, not refused (issue
+  #21781, KILN19 §3 and §6.1).
+  - Git refuses `FROM...TO` when the two share no history, such as an
+    orphan base. The port's answer for that case is "compare with From
+    itself", the same as for a store without ancestry.
+  - Only after the diff exits non-zero, the adapter runs
+    `merge-base --end-of-options FROM TO` (new `StepSharedPoint`). Only
+    git's exact "no merge base" answer (exit 1, no output) leads to the
+    direct comparison `diff … --end-of-options FROM TO --` (new
+    `StepDirectDiff`). Every other answer keeps the original failure, so an
+    unknown revision or a missing object still falls back to "everything
+    changed".
+  - Both commands carry the same global options and environment as the
+    diff; the direct diff differs from it only in the range argument.
+  - The shallow check still runs first, so a shallow repository is refused
+    before git is asked about a merge base.
+  - This replaces the Go build tool's own retry of any failed three-dot
+    diff as a two-dot diff, which `gitdiff` dropped when it moved onto the
+    port.
+- `SharedPointCheck` and `DirectCommand` return the exact commands, like
+  `Command` and `ShallowCheck`.
+- `gittest.Runner` answers the two new steps (`SharedPoint`,
+  `SharedPointExitCode`, `Direct`, `DirectExitCode`), with
+  `SharedPointFound` and `NoSharedPoint`.
+
+### Security
+
 - `.git/info/grafts` can no longer rewrite the parents git sees.
   - Grafts could make a branch commit look like an ancestor of the base.
     The merge base then moved past it, its changes dropped out of

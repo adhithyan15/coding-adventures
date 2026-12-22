@@ -235,7 +235,17 @@ default_import = NAME ;
 
 named_imports = LBRACE [ import_specifier { COMMA import_specifier } [ COMMA ] ] RBRACE ;
 
-import_specifier = NAME [ "as" NAME ] ;
+# TS 4.5 type-only specifiers: `import { type X, y as z } from "m";`.
+# `type` and `as` are also ordinary names, so the order is chosen for an
+# ordered-choice parser, longest form first:
+#   { type X as Y }  -> alternative 1
+#   { type as t }    -> alternative 2 (imports the binding named `type`)
+#   { type X }       -> alternative 3
+#   { type }, { X }  -> alternative 4
+import_specifier = "type" NAME "as" NAME
+                 | NAME "as" NAME
+                 | "type" NAME
+                 | NAME ;
 
 namespace_import = STAR "as" NAME ;
 
@@ -286,7 +296,11 @@ export_declaration = "export" "default" ( function_declaration | generator_decla
 
 named_exports = LBRACE [ export_specifier { COMMA export_specifier } [ COMMA ] ] RBRACE ;
 
-export_specifier = NAME [ "as" NAME ] ;
+# Same shape and order as import_specifier: `export { type X, y as z };`.
+export_specifier = "type" NAME "as" NAME
+                 | NAME "as" NAME
+                 | "type" NAME
+                 | NAME ;
 
 # ============================================================================
 # Destructuring (ES2018)
@@ -426,13 +440,23 @@ debugger_statement = "debugger" SEMICOLON ;
 
 expression = assignment_expression { COMMA assignment_expression } ;
 
-assignment_expression = conditional_expression
+# PEG ordering (#22207). The parser is an ordered-choice packrat PEG: it
+# commits to the first alternative that matches and never revisits the
+# choice when a later token fails. So an alternative must come before any
+# alternative that matches a prefix of it:
+#   - the assignment form first: a conditional_expression matches the `x` of
+#     `x = 5` and the statement then fails at `=`;
+#   - arrow functions before the conditional, which matches `a` or `(a)` of
+#     `(a) => a` and then fails at `=>`;
+#   - `x as T` / `x satisfies T` before the conditional, which matches `x`.
+# The conditional_expression, the prefix of most of the others, comes last.
+assignment_expression = left_hand_side_expression assignment_operator assignment_expression
                       | arrow_function
                       | async_arrow_function
                       | yield_expression
                       | ts_as_expression
                       | ts_satisfies_expression
-                      | left_hand_side_expression assignment_operator assignment_expression ;
+                      | conditional_expression ;
 
 assignment_operator = EQUALS | PLUS_EQUALS | MINUS_EQUALS | STAR_STAR_EQUALS
                     | STAR_EQUALS | SLASH_EQUALS | PERCENT_EQUALS
@@ -497,7 +521,10 @@ left_hand_side_expression = call_expression
                           | optional_chain_expression
                           | new_expression ;
 
-call_expression = member_expression arguments
+# `super(...)` calls the parent constructor. `super` alone is not a
+# member_expression (only `super.x` and `super[x]` are), so the call form
+# is its own alternative.
+call_expression = ( member_expression arguments | "super" arguments )
                   { arguments | DOT NAME | DOT PRIVATE_NAME
                   | LBRACKET expression RBRACKET | template_literal } ;
 
@@ -615,8 +642,11 @@ type_expression = conditional_type ;
 # still distributed over unions, but TypeScript 5.8 is better at deferring
 # evaluation when needed to avoid infinite loops or incorrect eagerness.
 
-conditional_type = union_type
-                 | union_type "extends" type_expression QUESTION type_expression COLON type_expression ;
+# Ordered choice: the `extends` form is tried first. union_type matches a
+# prefix of it, so listing union_type first would leave `T extends U ? X : Y`
+# unparsed.
+conditional_type = union_type "extends" type_expression QUESTION type_expression COLON type_expression
+                 | union_type ;
 
 union_type = intersection_type { PIPE intersection_type } ;
 
@@ -628,7 +658,15 @@ array_type = primary_type { LBRACKET RBRACKET } ;
 # Primary Types
 # ============================================================================
 
+# Ordered choice: `keyof`, `unique`, `infer` and `readonly` lex as NAME,
+# so type_reference would take them as a type name and never come back.
+# The type-operator forms are tried before type_reference.
 primary_type = predefined_type
+             | "typeof" left_hand_side_expression
+             | "keyof" type_expression
+             | "unique" "symbol"
+             | "infer" NAME [ "extends" type_expression ]
+             | "readonly" array_type
              | type_reference
              | literal_type
              | object_type
@@ -636,11 +674,6 @@ primary_type = predefined_type
              | function_type
              | constructor_type
              | mapped_type
-             | "typeof" left_hand_side_expression
-             | "keyof" type_expression
-             | "unique" "symbol"
-             | "infer" NAME [ "extends" type_expression ]
-             | "readonly" array_type
              | template_literal_type
              | LPAREN type_expression RPAREN ;
 
@@ -728,7 +761,10 @@ template_literal_type = TEMPLATE_NO_SUB
 # Typed Parameters
 # ============================================================================
 
-typed_parameter_list = typed_parameter { COMMA typed_parameter } [ COMMA rest_typed_parameter ]
+# A trailing comma after the last ordinary parameter is allowed
+# (`f(a, b,)`, ES2017). PEG ordered choice: the rest-parameter form is
+# tried before the bare comma, or `, ...rest` would stop after the comma.
+typed_parameter_list = typed_parameter { COMMA typed_parameter } [ COMMA rest_typed_parameter | COMMA ]
                      | rest_typed_parameter ;
 
 typed_parameter = [ "public" | "private" | "protected" ] [ "override" ] [ "readonly" ]
@@ -881,7 +917,10 @@ ts_accessor_declaration = { decorator } { ts_member_modifier } "accessor" proper
 # TypeScript Expression Extensions
 # ============================================================================
 
-ts_as_expression = conditional_expression "as" type_expression ;
+# `x as const` (TS 3.4) and chains such as `x as unknown as T`. "const"
+# is tried before type_expression: no type is named `const`.
+ts_as_expression = conditional_expression "as" ( "const" | type_expression )
+                   { "as" ( "const" | type_expression ) } ;
 
 ts_satisfies_expression = conditional_expression "satisfies" type_expression ;
 

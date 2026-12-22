@@ -1,5 +1,11 @@
 """Tests for static CWE detectors (CWE-1333, CWE-674, CWE-78, CWE-94, CWE-22)."""
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from coding_adventures_ca_capability_analyzer.scanner import scan_source
 
 
@@ -100,3 +106,14 @@ def dynamic_open(user_path):
     # Dynamic open should be warning
     dynamic_warnings = [f for f in cwe_22 if f.severity == "warning"]
     assert len(dynamic_warnings) >= 1
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "ca-capability-analyzer/test_cwe_detectors", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
