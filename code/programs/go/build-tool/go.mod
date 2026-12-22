@@ -3,6 +3,7 @@ module github.com/adhithyan15/coding-adventures/code/programs/go/build-tool
 go 1.26.1
 
 require (
+	github.com/adhithyan15/coding-adventures/code/packages/go/diagnostics v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/progress-bar v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/source-control v0.0.0
@@ -24,6 +25,7 @@ require (
 )
 
 replace (
+	github.com/adhithyan15/coding-adventures/code/packages/go/diagnostics => ../../../packages/go/diagnostics
 	github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph => ../../../packages/go/directed-graph
 	github.com/adhithyan15/coding-adventures/code/packages/go/grammar-tools => ../../../packages/go/grammar-tools
 	github.com/adhithyan15/coding-adventures/code/packages/go/lexer => ../../../packages/go/lexer
