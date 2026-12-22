@@ -411,6 +411,23 @@ answer.
 
 Every implementation MUST read paths as raw, NUL-delimited records (`-z`). Without it Git C-quotes any path holding non-ASCII bytes, `"`, `\` or a control character, the quoted text matches no package prefix, and the owning package is silently not selected. Paths are never trimmed or split on newlines. Rename detection MUST be off (`--no-renames`), so a rename lists both its old and its new path. A tool that needs each path's status uses `--name-status` in place of `--name-only`. The revisions MUST be closed with `--`, so that a committed file named like a revision cannot make Git refuse to answer.
 
+The Perl tool's `GitExec` finds and starts git itself on both of its capture paths, the forked one and the Windows `IPC::Open3` one (#22382).
+
+- **Lookup.** It searches only absolute `PATH` entries, for `git.exe` on Windows. The first entry holding a git decides.
+- **Exec.** It execs the symlink-free file (`Cwd::abs_path`), which on Windows must be an `.exe`, by absolute path. No shell runs and no second `PATH` search happens.
+- **Refusal.** It refuses a git that is, or lies under, the repository root. Each check looks at the file as found, the file resolved, and the found file's directory resolved. Each compares against the root both as given (made absolute) and resolved. Any one of three checks is enough:
+  - the folded spelling as found (slashes unified, case ignored, whole components);
+  - the same comparison on the resolved paths;
+  - `stat` device and inode, compared at every directory above the program. A failed `stat` refuses. Where `stat` reports no inode numbers, this check abstains.
+
+  It also walks the found path as the kernel resolves it, one name and one symlink hop at a time, and refuses if any directory a name is read from is inside the root.
+- **Environment.** It replaces the whole environment with:
+  - the hardening, except `GIT_ALLOW_PROTOCOL=none` (on Windows, Perl passes an empty value as no variable at all);
+  - `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_PAGER=cat`;
+  - `GIT_CEILING_DIRECTORIES` set to the resolved root's parent. A parent that holds `:` or `;` is refused.
+  - `SYSTEMROOT`, on Windows.
+- **Fallback.** Without a trustworthy git, every call is a failed result, and callers build more.
+
 Git MUST NOT be able to run a program that the repository's own `.git/config` names. An earlier build step with write access to the checkout could plant one. Every git command an implementation runs therefore:
 
 - prepends:
@@ -435,7 +452,17 @@ The user's own system and global configuration still apply, except to the Go too
 
 An implementation MUST keep two outcomes apart: Git **answered with no paths** (an empty diff: the branch's tree equals its base) and Git **gave no usable answer** (it exited non-zero, or its output could not be decoded completely). An empty diff is a real answer and selects nothing ("nothing to build"). Only a failure may take the conservative fallback (the hash-based cache, or a `null` affected set in a plan), and a failure MUST be reported loudly, because on a fresh CI runner that fallback rebuilds every package. A change source that returns the same empty list for both, leaving the caller to test its length, turns every empty pull request into a full rebuild; the Go tool's `gitdiff.GetChangedFilesWithStatus` returns an `error` for this reason.
 
+The Python tool's `gitexec` does the same (#22382): it looks git up only in absolute `PATH` entries (never the current directory, which `shutil.which` and Windows process start would search), only as `git.exe` on Windows, and runs the file with every symlink resolved (on Windows it too must be an `.exe`, named outright as the image to start). It refuses a git that is, or lies under, the repository root, by spelling (case ignored, whole components), by resolved path and by file identity (`os.stat`), and refuses when any of these cannot be answered. Each check looks at the file as found, the file resolved, and the found file's directory resolved, so a `PATH` alias outside the checkout that leads into it is caught too. It also walks the found path as the kernel resolves it, one name and one symlink hop at a time, and refuses if any directory a name is read from is inside the root, so a chain that passes through the repository part-way is refused even when it ends outside. Its environment is built from nothing: the hardening above, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_PAGER=cat`, `GIT_CEILING_DIRECTORIES` set to the parent of the resolved root (refused when that parent holds `:` or `;`, where git would split it), and on Windows `SYSTEMROOT`, so a caller's `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` cannot redirect a pass. Without a trustworthy git, every pass raises `FileNotFoundError`, and its callers build more.
+
 This produces the list of files that changed relative to the base branch (typically `origin/main`). Changed files are mapped to packages by path prefix matching. The dependency graph is then used to find all affected packages — both directly changed packages and their transitive dependents. A package whose only changes are additions or edits of package-local metadata (its root changelog, capability manifest or assurance evidence; see below) is rebuilt without its dependents.
+
+The Ruby tool's `GitExec` resolves and runs git the same way (#22382). It looks git up only in absolute `PATH` entries, and only as `git.exe` on Windows. It runs the resolved file through the `[program, argv0]` form, so there is no shell and no second `PATH` search. It refuses a git that is, or lies under, the repository root. Any of three checks refuses: the spelling (case ignored, whole components), the resolved path, or file identity (`File.identical?`, after a `File.stat` that must succeed). Each check looks at the file as found, the file resolved, and the found file's directory resolved, so a `PATH` alias outside the checkout that leads into it is caught too. It also walks the found path as the kernel resolves it, one name and one symlink hop at a time, and refuses if any directory a name is read from is inside the root. It also refuses when a step cannot be answered. It runs git with exactly the environment it builds (`unsetenv_others`):
+- the hardening above;
+- `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_PAGER=cat`;
+- `GIT_CEILING_DIRECTORIES` set to the resolved root's parent, refused when that parent holds `:` or `;`;
+- `SYSTEMROOT`, on Windows only.
+
+Without a trustworthy git, every command returns a failed result, and its callers build more.
 
 #### Repository input consumers
 

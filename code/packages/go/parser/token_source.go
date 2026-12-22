@@ -59,9 +59,37 @@ package parser
 // that grows with the input is counted in workCount, for the parser's work
 // budget: each token lexed costs one plus the bytes it consumed, each reading
 // reused one, each override entry moved one.
+//
+// The relex tables (relex_tables.go) and the reading cache are hashed, so
+// the work the source does per token does not grow with the size of the
+// `relex:` section or with the number of modes already tried at a token:
+// that work is never charged, so it must stay constant (#22360).
+//
+// # One lexer, one parser
+//
+// The source is the only thing that may move its lexer. Two ways around
+// that once let a parse succeed on a suffix of the input (the Python port's
+// security review, #22360):
+//
+//   - a lexer already partway through its input, for instance left there by
+//     an earlier parse that failed; and
+//   - a lexer moved by someone else between tokens.
+//
+// NewGrammarParserWithLexer refuses the first (ErrLexerInUse): the lexer's
+// offset must be 0, and the parser claims it (ResumableLexer.Claim), so no
+// second parser can take it. The claim does not stop the caller, who still
+// holds the lexer, so the source also tracks where the lexer should be: an
+// EXPECTED OFFSET, 0 at the start, the token's end after each token lexed,
+// and the saved offset whenever it restores a state (every saved state is
+// kept with its offset). Before it lexes or saves a state it checks the
+// lexer is there, and fails the parse (ErrLexerFailed, wrapping
+// ErrLexerMoved) when it is not. The check is by offset: a state moved and
+// put back to the same offset is not detected, and needs no detecting,
+// since every token is re-lexed from a state the source restored itself.
 
 import (
 	"errors"
+	"fmt"
 	"sort"
 
 	"github.com/adhithyan15/coding-adventures/code/packages/go/lexer"
@@ -90,11 +118,20 @@ type ResumableLexer[S any] interface {
 	// such scans on a rewind: GrammarLexer caches each scan's outcome by
 	// position and pattern list (its ScanCount reports the scans run).
 	Offset() int
+	// Claim marks the lexer as owned by one parser, for good: it reports
+	// true the first time it is called and false ever after. A parser
+	// refuses a lexer it cannot claim, so two parsers never share one lexer
+	// (see "One lexer, one parser" below).
+	Claim() bool
 }
 
 // ErrOffsetBackwards is the lexer failure reported when a ResumableLexer's
 // Offset moves backwards while lexing, which would break the work accounting.
 var ErrOffsetBackwards = errors.New("ResumableLexer.Offset moved backwards while lexing")
+
+// ErrLexerMoved is the lexer failure reported when the lexer is not at the
+// offset where the token source left it: something else moved it.
+var ErrLexerMoved = errors.New("the lexer is not where the parser left it; something else moved it")
 
 // errNoSnapshot is a broken internal invariant (a rewind with no recorded
 // state); it fails the parse closed rather than guessing.
@@ -146,35 +183,42 @@ type relexKind struct {
 	typ  lexer.TokenType
 }
 
-// reading is one cached reading of a token: the mode it was lexed in ("" for
-// none), the token, and the lexer state after it.
+// reading is one cached reading of a token: the token, and the lexer state
+// after it with its offset. The cache keys it by the mode it was lexed in
+// ("" for none).
 type reading[S any] struct {
-	mode  string
 	tok   lexer.Token
 	after S
+	at    int
 }
 
-// snapSlot is the lexer state before a token, when one was kept.
+// snapSlot is the lexer state before a token, with its offset, when one was
+// kept.
 type snapSlot[S any] struct {
 	ok    bool
 	state S
+	at    int
 }
 
 // lexerTokenSource is the tokenSource that lexes lazily with a
 // ResumableLexer.
 type lexerTokenSource[S any] struct {
 	lx        ResumableLexer[S]
-	relexable []relexKind
+	relexable kindSet
 	// snapshots[i] is the state before token i, for tokens that may be
 	// re-read (or were).
 	snapshots []snapSlot[S]
 	// overrides is the override map sorted by index, so "the overrides from
 	// i on" is a binary search and a truncation, not a scan.
 	overrides []override
-	// readings[i] are the readings already lexed at index i, by mode. A
-	// reading depends only on the state before i, which changes only when an
-	// override before i does, so they survive a truncation at i.
-	readings [][]reading[S]
+	// readings[i] are the readings already lexed at index i, keyed by mode
+	// (one lookup however many modes were tried). A reading depends only on
+	// the state before i, which changes only when an override before i
+	// does, so they survive a truncation at i.
+	readings []map[string]reading[S]
+	// expected is the offset the lexer must be at: where this source left
+	// it (see "One lexer, one parser").
+	expected int
 	// terminal is the index of the token that ends the stream (EOF or
 	// LEX_ERROR), or -1 while it has not been lexed.
 	terminal      int
@@ -185,19 +229,56 @@ type lexerTokenSource[S any] struct {
 	failed        error
 }
 
-// newLexerTokenSource wraps lx, which must be at the start of its input.
-// relexable is the union of every relex rule's `from` list.
-func newLexerTokenSource[S any](lx ResumableLexer[S], relexable []relexKind) *lexerTokenSource[S] {
+// newLexerTokenSource wraps lx, which must be at the start of its input
+// (claimFreshLexer checks that, and claims it). relexable is the set of
+// every relex rule's `from` kinds.
+func newLexerTokenSource[S any](lx ResumableLexer[S], relexable kindSet) *lexerTokenSource[S] {
 	return &lexerTokenSource[S]{lx: lx, relexable: relexable, terminal: -1}
 }
 
-func (s *lexerTokenSource[S]) isRelexable(t *lexer.Token) bool {
-	for _, k := range s.relexable {
-		if tokenHasType(t, k.name, k.typ) {
-			return true
+// ErrLexerInUse is NewGrammarParserWithLexer's refusal of a lexer that is not
+// at the start of its input, or that another parser has already claimed.
+var ErrLexerInUse = errors.New("the lexer is in use: a parser needs a fresh lexer of its own, at the start of its input")
+
+// claimFreshLexer checks that lx is at offset 0, then claims it. The offset
+// is checked first, so a refused lexer is left unclaimed. A lexer that
+// panics is refused too (the parser's API reports errors, never panics).
+func claimFreshLexer[S any](lx ResumableLexer[S]) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%w (the lexer panicked: %v)", ErrLexerInUse, r)
 		}
+	}()
+	if lx == nil {
+		return fmt.Errorf("%w (no lexer)", ErrLexerInUse)
 	}
-	return false
+	if at := lx.Offset(); at != 0 {
+		return fmt.Errorf("%w (offset %d)", ErrLexerInUse, at)
+	}
+	if !lx.Claim() {
+		return fmt.Errorf("%w (another parser claimed it)", ErrLexerInUse)
+	}
+	return nil
+}
+
+func (s *lexerTokenSource[S]) isRelexable(t *lexer.Token) bool { return s.relexable.has(t) }
+
+// place is the lexer's offset, which must be where this source left it.
+func (s *lexerTokenSource[S]) place() (int, error) {
+	at := s.lx.Offset()
+	if at != s.expected {
+		return at, fmt.Errorf("%w (offset %d, expected %d)", ErrLexerMoved, at, s.expected)
+	}
+	return at, nil
+}
+
+// restore puts the lexer in a saved state whose offset is at.
+func (s *lexerTokenSource[S]) restore(state S, at int) error {
+	if err := s.lx.Restore(state); err != nil {
+		return err
+	}
+	s.expected = at
+	return nil
 }
 
 // lex lexes token at in mode from the lexer's current state, which must be
@@ -205,17 +286,18 @@ func (s *lexerTokenSource[S]) isRelexable(t *lexer.Token) bool {
 // one unit plus the bytes consumed.
 func (s *lexerTokenSource[S]) lex(at int, mode string, cache bool) (lexer.Token, error) {
 	if at < len(s.readings) {
-		for _, r := range s.readings[at] {
-			if r.mode == mode {
-				if err := s.lx.Restore(r.after); err != nil {
-					return lexer.Token{}, err
-				}
-				s.work++
-				return r.tok, nil
+		if r, ok := s.readings[at][mode]; ok { // (a nil map reads as empty)
+			if err := s.restore(r.after, r.at); err != nil {
+				return lexer.Token{}, err
 			}
+			s.work++
+			return r.tok, nil
 		}
 	}
-	start := s.lx.Offset()
+	start, err := s.place()
+	if err != nil {
+		return lexer.Token{}, err
+	}
 	tok, err := s.lx.NextTokenInMode(mode)
 	if err != nil {
 		return lexer.Token{}, err
@@ -224,6 +306,7 @@ func (s *lexerTokenSource[S]) lex(at int, mode string, cache bool) (lexer.Token,
 	if end < start {
 		return lexer.Token{}, &lexer.LexError{Line: tok.Line, Column: tok.Column, Message: ErrOffsetBackwards.Error()}
 	}
+	s.expected = end
 	// Charged by bytes consumed. A scan that read further and failed is not
 	// visible here; GrammarLexer's scan cache makes it a one-off per
 	// position and pattern list, so re-lexing stays this cheap. (Charging
@@ -240,7 +323,10 @@ func (s *lexerTokenSource[S]) lex(at int, mode string, cache bool) (lexer.Token,
 		for len(s.readings) <= at {
 			s.readings = append(s.readings, nil)
 		}
-		s.readings[at] = append(s.readings[at], reading[S]{mode, tok, after})
+		if s.readings[at] == nil {
+			s.readings[at] = map[string]reading[S]{}
+		}
+		s.readings[at][mode] = reading[S]{tok, after, end}
 	}
 	return tok, nil
 }
@@ -270,7 +356,13 @@ func (s *lexerTokenSource[S]) fillOne(buf *[]lexer.Token) error {
 	// The state before the token, kept only if it may be re-read: with no
 	// relex rules nothing ever is, and the lexer is never asked for one.
 	var before S
-	if len(s.relexable) > 0 || mode != "" {
+	beforeAt := s.expected
+	if !s.relexable.empty() || mode != "" {
+		// The state saved must be the one this source left (checked before
+		// saving it, not only before lexing).
+		if _, err := s.place(); err != nil {
+			return err
+		}
 		var err error
 		if before, err = s.lx.Snapshot(); err != nil {
 			return err
@@ -285,7 +377,7 @@ func (s *lexerTokenSource[S]) fillOne(buf *[]lexer.Token) error {
 		for len(s.snapshots) <= at {
 			s.snapshots = append(s.snapshots, snapSlot[S]{})
 		}
-		s.snapshots[at] = snapSlot[S]{true, before}
+		s.snapshots[at] = snapSlot[S]{true, before, beforeAt}
 	}
 	if at >= s.highWater {
 		s.highWater = at + 1
@@ -311,12 +403,11 @@ func (s *lexerTokenSource[S]) fill(buf *[]lexer.Token, index int) {
 }
 
 // snapshotBefore is the state before a token that may be re-read.
-func (s *lexerTokenSource[S]) snapshotBefore(buf []lexer.Token, index int) (S, bool) {
+func (s *lexerTokenSource[S]) snapshotBefore(buf []lexer.Token, index int) (snapSlot[S], bool) {
 	if index < len(buf) && index < len(s.snapshots) && s.snapshots[index].ok {
-		return s.snapshots[index].state, true
+		return s.snapshots[index], true
 	}
-	var zero S
-	return zero, false
+	return snapSlot[S]{}, false
 }
 
 // truncate rewinds to the state before token index and drops the tokens from
@@ -328,7 +419,7 @@ func (s *lexerTokenSource[S]) truncate(buf *[]lexer.Token, index int) {
 		s.fail(buf, errNoSnapshot) // only through a broken invariant
 		return
 	}
-	if err := s.lx.Restore(before); err != nil {
+	if err := s.restore(before.state, before.at); err != nil {
 		s.fail(buf, err)
 		return
 	}
@@ -377,16 +468,20 @@ func (s *lexerTokenSource[S]) peekAt(buf *[]lexer.Token, index int, mode string)
 	}
 	// Lex the one token from the state before it, then put the lexer back
 	// where filling left it.
-	resume, err := s.lx.Snapshot()
+	resumeAt, err := s.place()
+	var resume S
 	if err == nil {
-		err = s.lx.Restore(before)
+		resume, err = s.lx.Snapshot()
+	}
+	if err == nil {
+		err = s.restore(before.state, before.at)
 	}
 	var tok lexer.Token
 	if err == nil {
 		tok, err = s.lex(index, mode, true)
 	}
 	if err == nil {
-		err = s.lx.Restore(resume)
+		err = s.restore(resume, resumeAt)
 	}
 	if err != nil {
 		s.fail(buf, err)

@@ -17,18 +17,8 @@ package main
 //
 // It lives in a _test.go file so that it never ships in the kiln binary.
 var fmtBaseline = map[string]int{
-	".":                     268,
-	"internal/exechead":     42,
-	"internal/host":         10,
-	"internal/key":          31,
-	"internal/ledger":       65,
-	"internal/legacy":       167,
-	"internal/nativeaction": 45,
-	"internal/recfmt":       89,
-	"internal/recmerge":     6,
-	"internal/record":       529,
-	"internal/sandbox":      143,
-	"internal/source":       72,
-	"internal/trace":        10,
-	"internal/traced":       11,
+	".":                268,
+	"internal/legacy":  167,
+	"internal/record":  529,
+	"internal/sandbox": 143,
 }
