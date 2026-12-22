@@ -391,6 +391,15 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // 111 top-level bullets under `## [Unreleased]` and two released
+    // versions whose `###` groups ride along with the bullet above them.
+    // Sharded before the jsdom 31 upgrade adds its entry (#22437).
+    path: "code/programs/mosaic/venture-browser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 31 bullet entries under 1 `##` heading.
     path: "code/packages/rust/oauth-broker/CHANGELOG.md",
     headingLevel: 2,
