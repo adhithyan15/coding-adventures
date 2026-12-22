@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -76,7 +75,7 @@ func loadIgnoreIn(root *os.Root) ([]string, error) {
 		return nil, err
 	}
 	if len(data) > MaxIgnoreBytes {
-		return nil, fmt.Errorf("%s exceeds the %d byte limit", IgnoreFile, MaxIgnoreBytes)
+		return nil, errIgnoreTooLarge()
 	}
 	var pats []string
 	for n, raw := range strings.Split(string(data), "\n") {
@@ -85,10 +84,10 @@ func loadIgnoreIn(root *os.Root) ([]string, error) {
 			continue
 		}
 		if err := ValidatePattern(line); err != nil {
-			return nil, fmt.Errorf("%s line %d: %w", IgnoreFile, n+1, err)
+			return nil, wrapIgnoreLine(n+1, err)
 		}
 		if len(pats) == MaxIgnorePatterns {
-			return nil, fmt.Errorf("%s has more than %d patterns", IgnoreFile, MaxIgnorePatterns)
+			return nil, errTooManyIgnorePatterns()
 		}
 		pats = append(pats, line)
 	}

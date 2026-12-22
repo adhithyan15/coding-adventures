@@ -7,6 +7,50 @@ All notable changes to the TypeScript Parser (TypeScript) package will be docume
 
 ### Fixed
 
+- ts5.8 parses six forms it used to reject (#21879). The compiled
+  `_grammar_ts5_8.ts` is regenerated from the fixed `ts5.8.grammar`:
+  type operators (`keyof T`, `readonly T[]`, `infer U`) are tried before
+  `type_reference`, the `extends` form of `conditional_type` comes first,
+  type-only import/export specifiers (`{ type X }`, `{ type X as Y }`),
+  a trailing comma after the last typed parameter, `super(...)` calls,
+  and `x as const` / `x as unknown as T`. `tests/ts58-grammar-gaps.test.ts`
+  drives the compiled ts5.8 `PARSER_GRAMMAR` directly with `GrammarParser`
+  (independent of how `parseTypescript` selects a grammar) and covers each
+  form, and that `{ type }` and `{ type as t }` still import a binding
+  named `type`, `f(a, ...r)`, `Foo<Bar>[]` and unions still parse.
+  A further block parses the same forms end to end through
+  `parseTypescript(source, "ts5.8")`, which selects the compiled ts5.8
+  grammar since #21928.
+- `parseTypescript(source, version)` now parses with the parser grammar of
+  that version (#21928). It lexed with the requested version but always
+  parsed with the generic `_grammar.ts`; nothing imported the versioned
+  `_grammar_ts*.ts` modules. So ts5.8 template tokens met a grammar that
+  had never heard of them, and
+  `` parseTypescript("let x = `a${b}c`;", "ts5.8") `` failed with
+  "Expected NUMBER or STRING". The version now selects a statically
+  imported compiled grammar from a `Map`, exactly as the lexer selects its
+  token grammar. All six versioned modules were regenerated with
+  `grammar-tools compile-grammar --force` and matched their `.grammar`
+  sources byte for byte, so none changed.
+- **Correction to 0.2.1.** That entry says `parseTypeScript` imports "a
+  pre-compiled `_grammar[_ts<version>].ts` per TypeScript edition". Only the
+  lexer did; the parser used the generic grammar for every version until
+  this release. The 0.2.1 entry is left as written.
+- An unknown version is refused by the parser itself, before lexing, with
+  `Unknown TypeScript version "..."`, including names such as
+  `"constructor"` and `"__proto__"` that a plain-object table would have
+  found on `Object.prototype`.
+
+- Assignments now parse under every versioned grammar (#22207). The
+  compiled `_grammar_ts*.ts` files are regenerated from `.grammar` files
+  whose `assignment_expression` lists the assignment form first and
+  `conditional_expression` last. The parser is an ordered-choice PEG, so
+  with the conditional first `x = 5;` matched `x` and failed at `=` under
+  ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8, and arrows, `as` and `satisfies`
+  were unreachable in ts3.0-ts5.8. `tests/assignment-order.test.ts` drives
+  each compiled `PARSER_GRAMMAR` directly with `GrammarParser` (independent
+  of how `parseTypescript` selects a grammar), plus a negative control that
+  moves the conditional back to the front and expects `x = 5;` to fail.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (compiled `_grammar_ts*.ts` regenerated; #21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with
@@ -18,6 +62,26 @@ All notable changes to the TypeScript Parser (TypeScript) package will be docume
 
 ### Changed
 
+- **The AST shape depends on the version.** A versioned parse returns the
+  versioned grammar's tree, whose rules follow the ECMAScript
+  specification (`lexical_declaration`, `variable_statement`,
+  `assignment_expression`, ...), not the generic grammar's
+  `var_declaration`/`expression`/`term`/`factor`. Each versioned grammar
+  also knows only its release: `"ts1.0"` rejects `let`. Calls without a
+  version are unchanged.
+- Known gap carried in from the versioned `.grammar` sources: a bare
+  assignment statement (`x = 5;`) fails in every versioned grammar except
+  ts4.0, whose `assignment_expression` tries the assignment alternative
+  first. The generic grammar, used when no version is given, still parses
+  it.
+- Tests: every version parses a representative program (declarations,
+  functions, interfaces, classes, type aliases; `let`/`const` from ts2.0,
+  template literals in ts5.8); the four #21919 template shapes, which drove
+  `GrammarParser` with `_grammar_ts5_8.ts` by hand, now go through
+  `parseTypescript`; a negative control shows the generic grammar failing
+  on the ts5.8 tokens; and 100,000 nested parentheses are a
+  `GrammarParseError` with `depthExceeded`, not a stack overflow, for the
+  generic, ts1.0 and ts5.8 grammars.
 - Parses token streams from the updated ts5.8 lexer (F12 T3a, #21879): `/`
   after a value is now `SLASH`, and template literals arrive as
   `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`. No source change;

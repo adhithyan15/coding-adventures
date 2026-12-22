@@ -10,7 +10,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from fpga.io_block import IOBlock, IOMode
 
@@ -27,11 +27,11 @@ class TestIOBlockCreation:
         assert io.mode == IOMode.OUTPUT
 
     def test_rejects_empty_name(self) -> None:
-        with pytest.raises(ValueError, match="non-empty string"):
+        with raises(ValueError, match="non-empty string"):
             IOBlock("")
 
     def test_rejects_non_string_name(self) -> None:
-        with pytest.raises(ValueError, match="non-empty string"):
+        with raises(ValueError, match="non-empty string"):
             IOBlock(123)  # type: ignore[arg-type]
 
 
@@ -118,17 +118,17 @@ class TestModeSwitching:
 class TestIOBlockValidation:
     def test_drive_pad_rejects_invalid(self) -> None:
         io = IOBlock("pin")
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             io.drive_pad(2)
 
     def test_drive_internal_rejects_invalid(self) -> None:
         io = IOBlock("pin")
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             io.drive_internal(-1)
 
     def test_configure_rejects_non_enum(self) -> None:
         io = IOBlock("pin")
-        with pytest.raises(TypeError, match="must be an IOMode"):
+        with raises(TypeError, match="must be an IOMode"):
             io.configure("input")  # type: ignore[arg-type]
 
 

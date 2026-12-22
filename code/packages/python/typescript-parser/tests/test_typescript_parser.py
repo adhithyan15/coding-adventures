@@ -6,16 +6,25 @@ These tests verify that the grammar-driven parser, when loaded with the
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
-from lang_parser import ASTNode
+from grammar_tools import (
+    Alternation,
+    ParserGrammar,
+    RuleReference,
+    parse_parser_grammar,
+)
+from lang_parser import ASTNode, GrammarParseError, GrammarParser
 from lexer import Token, TokenType
+from typescript_lexer import tokenize_typescript
 
 from typescript_parser import create_typescript_parser, parse_typescript
+from typescript_parser.parser import _resolve_grammar_path
 
 # ============================================================================
 # Helpers
@@ -311,6 +320,246 @@ class TestTs58TemplateLiterals:
             "NAME",
             "TEMPLATE_TAIL",
         ]
+
+
+class TestAssignmentOrder:
+    """``assignment_expression`` alternatives in PEG order, per version (#22207).
+
+    The parser is an ordered-choice packrat PEG: an alternation commits to
+    the first alternative that matches and never revisits that choice when
+    a later token fails. ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8 listed
+    ``conditional_expression`` first, so ``x = 5;`` matched ``x`` and then
+    failed at ``=``. The conditional also matches a prefix of ``(a) => a``
+    and ``x as T``, so those were dead in ts3.0-ts5.8 (ts4.0 included).
+
+    The grammars now list the assignment form first and the conditional
+    last. Which form each version has::
+
+        form                      versions
+        ------------------------  ----------------
+        x = 5;  a.b = c;  ...     all six
+        x ??= y;                  ts5.0, ts5.8
+        (a) => a                  ts2.0 and later
+        async arrow, as,          ts3.0 and later
+        satisfies
+
+    The negative control moves the conditional back to the front and
+    checks that ``x = 5;`` fails again.
+    """
+
+    VERSIONS = ("ts1.0", "ts2.0", "ts3.0", "ts4.0", "ts5.0", "ts5.8")
+    ASSIGNMENTS = ("x = 5;", "a.b = c;", "a[i] += 1;", "x = y = z;")
+    TS3_PLUS = ("ts3.0", "ts4.0", "ts5.0", "ts5.8")
+
+    @staticmethod
+    def _assignments(ast: ASTNode) -> list[ASTNode]:
+        """Every ``assignment_expression`` built by the assignment form."""
+        return [
+            node
+            for node in find_nodes(ast, "assignment_expression")
+            if isinstance(node.children[0], ASTNode)
+            and node.children[0].rule_name == "left_hand_side_expression"
+        ]
+
+    def _assert_assignment(self, source: str, version: str) -> None:
+        nodes = self._assignments(parse_typescript(source, version))
+        assert nodes, f"{version}: {source!r} should parse as an assignment"
+        operator = nodes[0].children[1]
+        assert isinstance(operator, ASTNode)
+        assert operator.rule_name == "assignment_operator"
+
+    def test_assignments_parse_under_every_version(self) -> None:
+        for version in self.VERSIONS:
+            for source in self.ASSIGNMENTS:
+                self._assert_assignment(source, version)
+
+    def test_logical_assignment_where_supported(self) -> None:
+        for version in ("ts5.0", "ts5.8"):
+            self._assert_assignment("x ??= y;", version)
+
+    def test_chained_assignment_nests_right(self) -> None:
+        for version in self.VERSIONS:
+            nodes = self._assignments(parse_typescript("x = y = z;", version))
+            assert len(nodes) == 2, version
+            assert nodes[1] is nodes[0].children[2], version
+
+    def test_conditional_still_parses(self) -> None:
+        for version in self.VERSIONS:
+            ast = parse_typescript("a ? b : c;", version)
+            assert find_nodes(ast, "conditional_expression"), version
+            assert not self._assignments(ast), version
+
+    def test_arrow_functions_parse(self) -> None:
+        for version in self.VERSIONS[1:]:
+            for source in ("(a) => a;", "a => a;", "x = (a) => a;"):
+                ast = parse_typescript(source, version)
+                assert find_nodes(ast, "arrow_function"), f"{version}: {source!r}"
+
+    def test_async_arrow_yield_as_satisfies_parse(self) -> None:
+        cases = (
+            ("async (a) => a;", "async_arrow_function"),
+            ("function* g() { yield x; }", "yield_expression"),
+            ("x as T;", "ts_as_expression"),
+            ("x satisfies T;", "ts_satisfies_expression"),
+            ("x = y as T;", "ts_as_expression"),
+        )
+        for version in self.TS3_PLUS:
+            for source, rule in cases:
+                ast = parse_typescript(source, version)
+                assert find_nodes(ast, rule), f"{version}: {source!r}"
+
+    @staticmethod
+    def _conditional_first(grammar: ParserGrammar) -> ParserGrammar:
+        """Move ``conditional_expression`` back to the front, as before #22207."""
+        rules = []
+        for rule in grammar.rules:
+            if rule.name == "assignment_expression":
+                assert isinstance(rule.body, Alternation)
+                choices = list(rule.body.choices)
+                conditional = next(
+                    c
+                    for c in choices
+                    if isinstance(c, RuleReference)
+                    and c.name == "conditional_expression"
+                )
+                choices.remove(conditional)
+                rule = dataclasses.replace(
+                    rule, body=Alternation(choices=[conditional, *choices])
+                )
+            rules.append(rule)
+        return ParserGrammar(version=grammar.version, rules=rules)
+
+    def test_negative_control_conditional_first_fails(self) -> None:
+        for version in self.VERSIONS:
+            grammar = parse_parser_grammar(
+                _resolve_grammar_path(version).read_text(encoding="utf-8")
+            )
+            legacy = self._conditional_first(grammar)
+            with _raises(GrammarParseError):
+                GrammarParser(tokenize_typescript("x = 5;", version), legacy).parse()
+            # The rebuilt grammar is otherwise intact.
+            tokens = tokenize_typescript("a ? b : c;", version)
+            ast = GrammarParser(tokens, legacy).parse()
+            assert ast.rule_name == "program"
+
+
+class TestTs58GrammarGaps:
+    """ts5.8 forms the grammar used to reject (#21879).
+
+    The parser is an ordered-choice packrat PEG: an alternation commits to
+    the first alternative that matches and never comes back when a later
+    token fails. Contextual words such as ``keyof``, ``readonly``,
+    ``infer``, ``type`` and ``as`` lex as NAME, so a rule that accepts a
+    bare NAME matches a prefix of the form that starts with the word.
+    ts5.8.grammar, which this package reads at run time, had six gaps of
+    that kind or of plain omission::
+
+        rule                  source that did not parse
+        --------------------  ----------------------------------
+        primary_type          keyof T, readonly T[], infer U
+        conditional_type      T extends U ? X : Y
+        import/export spec.   { type X }, { type X as Y }
+        typed_parameter_list  f(a, b,)
+        call_expression       super(1)
+        ts_as_expression      x as const, x as unknown as T
+
+    The ``kept`` tests check the forms the new ordering must keep:
+    ``{ type }`` and ``{ type as t }`` still import a binding NAMED
+    ``type``, a rest parameter still follows a comma, and generic array
+    types and unions still parse.
+    """
+
+    @staticmethod
+    def _parse(source: str) -> ASTNode:
+        return parse_typescript(source, "ts5.8")
+
+    @staticmethod
+    def _tokens(node: ASTNode) -> str:
+        """The values of ``node``'s direct token children, space-joined."""
+        return " ".join(c.value for c in node.children if isinstance(c, Token))
+
+    def _all_tokens(self, ast: ASTNode, rule_name: str) -> list[str]:
+        return [self._tokens(node) for node in find_nodes(ast, rule_name)]
+
+    @staticmethod
+    def _starts_with(ast: ASTNode, rule_name: str, first: str) -> bool:
+        """True if some ``rule_name`` node's first child is token ``first``."""
+        return any(
+            isinstance(node.children[0], Token) and node.children[0].value == first
+            for node in find_nodes(ast, rule_name)
+        )
+
+    # -- new forms ---------------------------------------------------------
+
+    def test_type_operators(self) -> None:
+        ast = self._parse("let k: keyof T;")
+        assert self._starts_with(ast, "primary_type", "keyof")
+        ast = self._parse("let m: readonly number[];")
+        assert self._starts_with(ast, "primary_type", "readonly")
+
+    def test_conditional_type_with_infer(self) -> None:
+        ast = self._parse("type A<T> = T extends Array<infer U> ? U : never;")
+        assert "extends ? :" in self._all_tokens(ast, "conditional_type")
+        assert "infer U" in self._all_tokens(ast, "primary_type")
+
+    def test_type_only_specifiers(self) -> None:
+        ast = self._parse('import { type X, y } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type X", "y"]
+        ast = self._parse('import { type X as Y } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type X as Y"]
+        ast = self._parse("export { type X, y };")
+        assert self._all_tokens(ast, "export_specifier") == ["type X", "y"]
+
+    def test_trailing_comma_in_typed_parameters(self) -> None:
+        ast = self._parse("function f(a: number, b: string,) {}")
+        lists = find_nodes(ast, "typed_parameter_list")
+        assert len(lists) == 1
+        assert len(find_nodes(lists[0], "typed_parameter")) == 2
+        last = lists[0].children[-1]
+        assert isinstance(last, Token)
+        assert last.value == ","
+
+    def test_super_call(self) -> None:
+        ast = self._parse("class A extends B { constructor() { super(1); } }")
+        assert self._starts_with(ast, "call_expression", "super")
+
+    def test_as_const_and_chain(self) -> None:
+        ast = self._parse("const a = [1, 2] as const;")
+        assert self._all_tokens(ast, "ts_as_expression") == ["as const"]
+        ast = self._parse("const a = b as unknown as C;")
+        nodes = find_nodes(ast, "ts_as_expression")
+        assert len(nodes) == 1
+        assert self._tokens(nodes[0]) == "as as"
+        types = [
+            c
+            for c in nodes[0].children
+            if isinstance(c, ASTNode) and c.rule_name == "type_expression"
+        ]
+        assert len(types) == 2
+
+    # -- kept forms --------------------------------------------------------
+
+    def test_kept_binding_named_type(self) -> None:
+        ast = self._parse('import { type } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type"]
+        ast = self._parse('import { type as t } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type as t"]
+
+    def test_kept_rest_parameter_after_comma(self) -> None:
+        ast = self._parse("function f(a, ...r) {}")
+        assert len(find_nodes(ast, "rest_typed_parameter")) == 1
+
+    def test_kept_generic_array_and_union_types(self) -> None:
+        ast = self._parse("let z: Foo<Bar>[];")
+        names = []
+        for ref in find_nodes(ast, "type_reference"):
+            first = ref.children[0]
+            assert isinstance(first, Token)
+            names.append(first.value)
+        assert names == ["Foo", "Bar"]
+        assert len(find_nodes(ast, "type_arguments")) == 1
+        ast = self._parse("let u: A | B | C;")
+        assert "| |" in self._all_tokens(ast, "union_type")
 
 
 def _type_name(token: Token) -> str:

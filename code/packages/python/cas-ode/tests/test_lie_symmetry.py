@@ -16,6 +16,7 @@ can't actually solve.
 
 from __future__ import annotations
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 from symbolic_ir import (
     ADD,
     DIV,
@@ -391,3 +392,14 @@ class TestRegression:
         assert result.args[0] == Y
         from symbolic_ir import EXP
         assert _contains(result, EXP)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all lie_symmetry tests into ``suite``."""
+    register_namespace(suite, "lie_symmetry", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

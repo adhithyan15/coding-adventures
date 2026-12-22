@@ -1,0 +1,1 @@
+- JSON-schema-like input validation for model-facing tool arguments.

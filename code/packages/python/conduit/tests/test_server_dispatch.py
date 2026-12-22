@@ -13,6 +13,12 @@ from __future__ import annotations
 import types
 from unittest.mock import MagicMock
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from coding_adventures.conduit.application import Conduit
 from coding_adventures.conduit.handler_context import HandlerContext
 from coding_adventures.conduit.server import NativeServer
@@ -311,3 +317,14 @@ class TestNativeRunErrorHandler:
         server = _make_server(app)
         server.native_run_error_handler(_env(), "test error")
         assert errors == ["test error"]
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test of this module into ``suite``."""
+    register_namespace(suite, "conduit/test_server_dispatch", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
