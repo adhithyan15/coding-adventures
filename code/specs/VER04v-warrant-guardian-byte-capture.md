@@ -81,7 +81,39 @@ This contract authorizes source review and implementation planning only. Provide
 
 On Linux/POSIX, `_preflight_capture_grant(expected, candidate) -> _CaptureGrant` is the pure validation boundary for a proposed capture grant. `expected` is trusted, consumer-owned authority and `candidate` is independently supplied. Both inputs must remain stable during the call. Each must be an exact instance of the frozen private `_CaptureGrant` type containing an exact frozen `CaptureRequest`.
 
-Validation completes the whole expected grant before starting the candidate grant. For each grant, it checks outer type, grant-field presence in §7.2 order, request type, request-field presence and values in §7.2 order, then remaining grant values in order. Both complete values must be valid before comparison. Comparison checks exact type before value, so integer `5` and float `5.0` differ. The first valid unequal field raises `_GrantDenied`, a private `CaptureDenied` subclass whose `.field` is the unprefixed field name, such as `request.argv`. An invalid or missing field reports a label-prefixed dotted or indexed name, such as `candidate.request.env[0].key`. A wrong outer type reports exactly `expected` or `candidate`. All malformed and drift denials raise `_GrantDenied`. Comparison visits the request members in §7.2 order before the remaining grant members in §7.2 order. Equal stream identifiers use `expected.request.resource_ids` or `candidate.request.resource_ids`.
+Validation completes the whole expected grant before starting the candidate grant. For each grant, it checks the outer type, then the presence of all grant fields in §7.2 order before examining the request type or any field value. It next checks the exact request type. It then walks request fields in §7.2 order, checking each field's presence and validating that field's value completely before advancing to the next request field. There is no separate all-request-fields presence pass. After the request is complete, it checks the remaining grant values in §7.2 order. Both complete values must be valid before comparison. Comparison checks exact type before value, so integer `5` and float `5.0` differ. The first valid unequal field raises `_GrantDenied`, a private `CaptureDenied` subclass whose `.field` is the unprefixed field name, such as `request.argv`. An invalid or missing field reports a label-prefixed dotted or indexed name, such as `candidate.request.env[0].key`. A wrong outer type reports exactly `expected` or `candidate`. All malformed and drift denials raise `_GrantDenied`. Comparison visits the request members in §7.2 order before the remaining grant members in §7.2 order. Equal stream identifiers use `expected.request.resource_ids` or `candidate.request.resource_ids`.
+
+#### Presence-order examples: defensive exact-instance states
+
+Start with two complete, valid, matching grants and fresh requests. Modify
+only the selected, self-owned exact fixture instance to model the row below;
+the other grant remains complete and valid. Keep both inputs stable during
+the call. These are normative expected outcomes, not recorded test results
+or calls to public constructors.
+
+`CaptureRequest` declares all ten fields in §7.2 without defaults. In these
+examples, an absent `timeout_seconds` means the instance attribute is absent,
+not set to `None` and not supplied by a class-level fallback. Such malformed
+frozen states are defensive test inputs, not ordinary constructor behavior.
+Future tests may prepare only their own fixture instance; they must not
+change a class, module, imported object, or shared global state.
+
+| Selected grant's defensive state; all unmentioned fields valid | Selected `expected`: exact `.field` | Selected `candidate`: exact `.field` |
+|---|---|---|
+| `request.role = CaptureRole.RUST_MANIFEST_BUILD`; `request.timeout_seconds` absent | `expected.request.role` | `candidate.request.role` |
+| `request.role = CaptureRole.ORACLE_VERIFY_V2`; `request.timeout_seconds` absent | `expected.request.timeout_seconds` | `candidate.request.timeout_seconds` |
+| Outer `cleanup_grace_seconds` absent; `request.role = CaptureRole.RUST_MANIFEST_BUILD` | `expected.cleanup_grace_seconds` | `candidate.cleanup_grace_seconds` |
+
+The first row distinguishes paired request presence/value validation from an
+upfront request-presence sweep. The second reaches the missing final request
+field after every earlier request value succeeds. The third establishes
+that all outer grant presence checks precede request validation.
+
+This direct preflight rule does not change public constructor checks,
+section 7.2 field order, or section 8's section-7-then-profile passes. The
+wire parser still has its earlier structural key/type walk: it can refuse
+SCHEMA before typed-grant validation. A missing JSON key is not an absent
+attribute on a malformed exact frozen request.
 
 ### 7.2 Validation contract
 
