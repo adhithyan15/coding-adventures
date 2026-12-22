@@ -1,0 +1,102 @@
+# @coding-adventures/dom-port
+
+A narrow DOM capability, passed in as a parameter, plus two in-memory
+implementations for tests: a bounded **recording DOM** and a **hostile DOM**
+that fails on purpose. It is brick B1 (#22461) of
+[BR04 — a repo-owned DOM](../../../specs/BR04-repo-owned-dom.md), the first
+step in moving Mosaic's generated runtimes and the Venture web tests off
+`jsdom`.
+
+## Why it exists
+
+Code that reaches for `document`, `window` or `customElements` cannot be
+tested without a fake browser, and a fake browser such as `jsdom` is a large
+third-party dependency with its own parser and its own advisories. Code that
+takes a `DomPort` can be tested against a small model whose every limit is
+known, and handed a real browser adapter only at the application boundary
+(CLAUDE.md rules 16–18).
+
+## Where it fits
+
+```
+application boundary ── links ──▶ browser adapter (B6)    real DOM
+                       └─ links ──▶ createRecordingDom     tests
+                                     createHostileDom      fault tests
+generated runtime (B3/B4) ── takes ──▶ DomPort  (this package: contract only)
+```
+
+Later bricks put the same contract in front of a bounded Rust DOM compiled to
+WebAssembly (C6).
+
+## The contract
+
+`DomPort` is seven sub-ports. Each method takes and returns opaque
+`NodeHandle`s that only the port that made them accepts.
+
+| sub-port | what it does |
+|---|---|
+| `tree` | create, append, remove, replace children, text, parent/children, a bounded selector subset |
+| `attributes` | get/set/remove/has, `data-*` reads by camelCase key, inline style text |
+| `forms` | value, checked, disabled, readOnly, indeterminate, selection, scroll |
+| `focus` | focus and the active element |
+| `events` | listen (returns a disposer) and dispatch, with bubbling and shadow boundaries |
+| `geometry` | element under a point, rectangles, pointer capture |
+| `components` | define custom elements by lifecycle record (no `HTMLElement`), attach open shadow roots |
+
+Every limit lives in a `DomBudget`. `attenuateBudget` makes a lower budget
+for a less trusted caller and refuses to raise any limit.
+
+## Usage
+
+```js
+import { createDomBudget, createRecordingDom, createHostileDom } from "@coding-adventures/dom-port";
+
+const { port, control } = createRecordingDom({ budget: createDomBudget({ maxDepth: 64 }) });
+const button = port.tree.create("button");
+port.attributes.set(button, "data-on-click", "save");
+port.tree.append(port.tree.documentRoot(), button);
+
+let saved = 0;
+port.events.listen(button, "click", () => saved++);
+control.click(button);            // dispatches a bubbling click
+console.log(saved);               // 1
+
+// The same code under a port that fails on the second append:
+const hostile = createHostileDom(port, { throwOn: { operation: "tree.append", call: 2 } });
+```
+
+## What the recording DOM refuses
+
+| input | result | CWE |
+|---|---|---|
+| `script`, `iframe`, `object`, `embed`, … | `DomInputError("refused-element")` | 79 |
+| `on*` attributes in any case | `DomInputError("event-handler-attribute")` | 79 |
+| `javascript:`, `vbscript:`, `data:` in URL attributes, even split by tabs or control characters | `DomInputError("script-url")` | 79 |
+| handles from another port, forged objects, retired nodes | `DomHandleError` | 20 |
+| cycles, removing the root | `DomInputError("hierarchy")` | 835 |
+| trees deeper than `maxDepth`, more than `maxNodes`, oversize text/values | `DomBudgetError` | 674, 770, 400 |
+| re-entrant dispatch past `maxDispatchDepth` | recorded in `control.errors` | 674 |
+| selectors longer or with more parts than the budget | `DomBudgetError` | 400, 1333 |
+| `__proto__` and other non-camelCase `data` keys | `DomInputError("data-key")` | 1321 |
+
+Text is stored verbatim and never parsed as markup.
+
+## Development
+
+```sh
+npm ci
+npm run build
+npm test     # node:test with coverage gates (lines and functions 95%, branches 90%)
+```
+
+The library has no runtime dependencies and needs no capabilities
+(`required_capabilities.json` is empty). `tests/no-ambient.test.mjs` checks
+that `src/` names no ambient DOM or host global.
+
+## Not yet
+
+- No real-browser adapter (B6) and no Rust/WebAssembly back end (C6).
+- No `setMarkup`: parsing markup into the port waits for the bounded fragment
+  parser (B2), which waits for the html-tree-builder audit (A3).
+- The selector subset has no pseudo-classes, no `>`/`+`/`~` combinators and no
+  escapes. They are refused, not ignored.

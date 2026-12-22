@@ -1,0 +1,813 @@
+/**
+ * # The recording DOM: an in-memory `DomPort` for tests
+ *
+ * `createRecordingDom` returns two things:
+ *
+ * - `port`, the {@link DomPort} handed to the code under test, and
+ * - `control`, the test's side: it drives the user (`click`, `type`), scripts
+ *   geometry, and inspects what happened (`outline`, `calls`, `errors`).
+ *
+ * The code under test never sees `control`.
+ *
+ * ## The model
+ *
+ * ```text
+ *   handle (frozen, empty object) ──WeakMap──▶ NodeRecord
+ *                                               kind: document | element | text | shadow
+ *                                               parent ─▶ NodeRecord | null
+ *                                               children: NodeRecord[]
+ *                                               attributes: Map<string, string>
+ *                                               form: FormState fields
+ *                                               listeners: Map<type, listener[]>
+ * ```
+ *
+ * The `WeakMap` is the brand check: a value is a handle of this port exactly
+ * when this port's map has it. A forged object, a primitive or another port's
+ * handle is not in the map (CWE-639, CWE-20).
+ *
+ * ## Departures from the web DOM, on purpose
+ *
+ * | here | web DOM | why |
+ * |---|---|---|
+ * | a removed node is retired; its handle is refused afterwards | it can be re-inserted | `maxNodes` stays exact, and use of a stale handle is caught (CWE-416 in spirit) |
+ * | a throwing listener is recorded in `control.errors` and the rest still run | reported to the console | tests can assert on it |
+ * | `elementAt` and `rect` return only what the test scripted | layout | there is no layout engine |
+ *
+ * ## Depth, precisely
+ *
+ * The root element (`documentRoot`, what `document.body` was) is at depth 1,
+ * its children at 2, and so on; a text node or shadow root counts as a level
+ * like an element. The top of a detached subtree is also at depth 1. A tree
+ * may hold a node at depth `maxDepth` and no deeper.
+ * Inserting a subtree of height `h` under a node at depth `p` is refused when
+ * `p + h > maxDepth`, before anything moves.
+ *
+ * ## No recursion on input
+ *
+ * Every walk over the tree (subtree size, height, text, query, retirement)
+ * uses an explicit stack. Native stack use does not depend on tree shape.
+ */
+
+import { DomBudgetError, DomHandleError, DomInputError } from "./errors.js";
+import { type DomBudget, utf8LengthUpTo } from "./budget.js";
+import { type Matchable, matches, parseSelector } from "./selector.js";
+import {
+  type ComponentLifecycle,
+  type DomEvent,
+  type DomEventInit,
+  type DomListener,
+  type DomPort,
+  type EventTarget,
+  type FormState,
+  type NodeHandle,
+  type Rect,
+  REFUSED_ELEMENTS,
+  URL_ATTRIBUTES,
+} from "./port.js";
+
+type Kind = "document" | "element" | "text" | "shadow";
+
+interface NodeRecord {
+  readonly handle: NodeHandle;
+  readonly kind: Kind;
+  readonly name: string;
+  parent: NodeRecord | null;
+  children: NodeRecord[];
+  readonly attributes: Map<string, string>;
+  text: string;
+  readonly form: Partial<FormState>;
+  readonly listeners: Map<string, DomListener[]>;
+  shadow: NodeRecord | null;
+  /** For a shadow root: its host. */
+  host: NodeRecord | null;
+  retired: boolean;
+}
+
+/** One recorded port call: the operation's name only, never its arguments. */
+export interface RecordedCall {
+  readonly operation: string;
+}
+
+/** The test's side of a recording DOM. */
+export interface RecordingControl {
+  /** Every port operation called, in order (capped at `maxLog`). */
+  readonly calls: readonly RecordedCall[];
+  /** How many calls were not logged because the log was full. */
+  readonly droppedCalls: number;
+  /** Errors thrown by listeners and lifecycle callbacks. */
+  readonly errors: readonly unknown[];
+  /** Pointer captures requested through `geometry.capturePointer`. */
+  readonly captures: readonly { node: NodeHandle; pointerId: number }[];
+  /** Live (not retired) nodes, including the document root. */
+  liveNodes(): number;
+  /** Script the rectangle `geometry.rect` and `elementAt` report for a node. */
+  setRect(node: NodeHandle, rect: Rect): void;
+  /** A user click: no event at all on a disabled control, as in a browser. */
+  click(node: NodeHandle): { readonly dispatched: boolean };
+  /** A user typing: set the value, then dispatch a bubbling `input`. */
+  type(node: NodeHandle, value: string): void;
+  /** A deterministic outline of a subtree, for assertions. */
+  outline(node?: NodeHandle): string;
+}
+
+export interface RecordingDom {
+  readonly port: DomPort;
+  readonly control: RecordingControl;
+}
+
+export interface RecordingOptions {
+  readonly budget: DomBudget;
+  /** How many calls `control.calls` keeps. Default 10,000. */
+  readonly maxLog?: number;
+}
+
+const ELEMENT_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const ATTRIBUTE_NAME = /^[a-zA-Z_][a-zA-Z0-9_.:-]*$/;
+const EVENT_TYPE = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
+const DATA_KEY = /^[a-z][a-zA-Z0-9]*$/;
+const FORM_CONTROLS = Object.freeze(["button", "input", "select", "textarea", "fieldset", "option", "optgroup"]);
+const REFUSED = new Set(REFUSED_ELEMENTS);
+const URL_ATTRS = new Set(URL_ATTRIBUTES);
+const SCRIPT_SCHEMES = Object.freeze(["javascript:", "vbscript:", "data:"]);
+
+/**
+ * Is `value` a URL with a script scheme? Browsers ignore ASCII whitespace and
+ * control characters inside a scheme (`java\tscript:` runs), so they are
+ * removed before comparing, case-insensitively.
+ */
+export function isScriptUrl(value: string): boolean {
+  let compact = "";
+  for (const c of value) {
+    const code = c.codePointAt(0) ?? 0;
+    if (code <= 0x20 || code === 0x7f) continue;
+    compact += c.toLowerCase();
+    if (compact.length > 16) break;
+  }
+  return SCRIPT_SCHEMES.some((scheme) => compact.startsWith(scheme));
+}
+
+export function createRecordingDom(options: RecordingOptions): RecordingDom {
+  const budget = options.budget;
+  const maxLog = options.maxLog ?? 10_000;
+  const records = new WeakMap<object, NodeRecord>();
+  const calls: RecordedCall[] = [];
+  let droppedCalls = 0;
+  const errors: unknown[] = [];
+  const captures: { node: NodeHandle; pointerId: number }[] = [];
+  const rects = new WeakMap<NodeRecord, Rect>();
+  const components = new Map<string, ComponentLifecycle>();
+  const hostListeners = new Map<string, DomListener[]>();
+  let live = 0;
+  let focused: NodeRecord | null = null;
+  let dispatchDepth = 0;
+
+  const log = (operation: string) => {
+    if (calls.length < maxLog) calls.push(Object.freeze({ operation }));
+    else droppedCalls += 1;
+  };
+
+  // ── records and handles ──────────────────────────────────────────────────
+
+  const make = (kind: Kind, name: string): NodeRecord => {
+    if (live + 1 > budget.maxNodes) throw new DomBudgetError("maxNodes", budget.maxNodes);
+    const handle = Object.freeze(Object.create(null)) as NodeHandle;
+    const record: NodeRecord = {
+      handle,
+      kind,
+      name,
+      parent: null,
+      children: [],
+      attributes: new Map(),
+      text: "",
+      form: Object.create(null),
+      listeners: new Map(),
+      shadow: null,
+      host: null,
+      retired: false,
+    };
+    records.set(handle, record);
+    live += 1;
+    return record;
+  };
+
+  const resolve = (value: unknown, operation: string): NodeRecord => {
+    const record = typeof value === "object" && value !== null ? records.get(value) : undefined;
+    if (record === undefined) throw new DomHandleError("foreign", operation);
+    if (record.retired) throw new DomHandleError("retired", operation);
+    return record;
+  };
+
+  const element = (value: unknown, operation: string): NodeRecord => {
+    const record = resolve(value, operation);
+    if (record.kind !== "element") throw new DomHandleError("kind", operation);
+    return record;
+  };
+
+  /** A node that can have children: the document, an element, a shadow root. */
+  const container = (value: unknown, operation: string): NodeRecord => {
+    const record = resolve(value, operation);
+    if (record.kind === "text") throw new DomHandleError("kind", operation);
+    return record;
+  };
+
+  const string = (value: unknown, operation: string): string => {
+    if (typeof value !== "string") throw new DomInputError("not-a-string", operation);
+    return value;
+  };
+
+  const checkBytes = (value: string, limit: "maxNameBytes" | "maxValueBytes" | "maxTextBytes") => {
+    if (utf8LengthUpTo(value, budget[limit]) > budget[limit]) {
+      throw new DomBudgetError(limit, budget[limit]);
+    }
+  };
+
+  const documentRecord = make("document", "#document");
+  const root = make("element", "body");
+  root.parent = documentRecord;
+  documentRecord.children.push(root);
+
+  // ── walks, all iterative ─────────────────────────────────────────────────
+
+  /** Every record in `start`'s subtree, `start` first, in document order. */
+  const subtree = (start: NodeRecord, includeShadow: boolean): NodeRecord[] => {
+    const out: NodeRecord[] = [];
+    const stack = [start];
+    while (stack.length > 0) {
+      const record = stack.pop() as NodeRecord;
+      out.push(record);
+      for (let i = record.children.length - 1; i >= 0; i--) stack.push(record.children[i]);
+      if (includeShadow && record.shadow !== null) stack.push(record.shadow);
+    }
+    return out;
+  };
+
+  /**
+   * The depth of `record`: nodes from it up to the top of its tree, crossing
+   * shadow roots, not counting the document. The root element is at depth 1,
+   * and so is the top of a detached subtree.
+   */
+  const depthOf = (record: NodeRecord): number => {
+    let depth = 0;
+    for (let cursor: NodeRecord | null = record; cursor !== null; cursor = cursor.parent ?? cursor.host) {
+      if (cursor.kind === "document") break;
+      depth += 1;
+      if (depth > budget.maxDepth + 2) break; // the tree is already bounded; this is belt and braces
+    }
+    return depth;
+  };
+
+  /** The height of `start`'s subtree: 1 for a leaf. */
+  const heightOf = (start: NodeRecord): number => {
+    let height = 0;
+    const stack: [NodeRecord, number][] = [[start, 1]];
+    while (stack.length > 0) {
+      const [record, level] = stack.pop() as [NodeRecord, number];
+      height = Math.max(height, level);
+      for (const child of record.children) stack.push([child, level + 1]);
+      if (record.shadow !== null) stack.push([record.shadow, level + 1]);
+    }
+    return height;
+  };
+
+  const isConnected = (record: NodeRecord): boolean => {
+    let cursor: NodeRecord | null = record;
+    while (cursor !== null) {
+      if (cursor === documentRecord) return true;
+      cursor = cursor.parent ?? cursor.host;
+    }
+    return false;
+  };
+
+  /** Retire `start` and its subtree: detach, forget, release the budget. */
+  const retire = (start: NodeRecord) => {
+    detach(start);
+    for (const record of subtree(start, true)) {
+      // The handle stays in `records` so later use is reported as `retired`
+      // rather than `foreign`. Its contents are dropped, so a retained handle
+      // keeps only an empty record alive (the WeakMap frees it with the handle).
+      record.retired = true;
+      record.parent = null;
+      record.children = [];
+      record.shadow = null;
+      record.host = null;
+      record.attributes.clear();
+      record.listeners.clear();
+      if (focused === record) focused = null;
+      live -= 1;
+    }
+  };
+
+  const detach = (record: NodeRecord) => {
+    const parent = record.parent;
+    if (parent !== null) {
+      parent.children.splice(parent.children.indexOf(record), 1);
+      record.parent = null;
+    }
+  };
+
+  /** Check that `child` may go under `parent`, then move it there. */
+  const insert = (parent: NodeRecord, child: NodeRecord, operation: string) => {
+    if (child.kind === "document" || child.kind === "shadow") throw new DomInputError("hierarchy", operation);
+    for (let cursor: NodeRecord | null = parent; cursor !== null; cursor = cursor.parent ?? cursor.host) {
+      if (cursor === child) throw new DomInputError("hierarchy", operation);
+    }
+    if (depthOf(parent) + heightOf(child) > budget.maxDepth) {
+      throw new DomBudgetError("maxDepth", budget.maxDepth);
+    }
+    detach(child);
+    child.parent = parent;
+    parent.children.push(child);
+  };
+
+  /** Run `connected` for every defined custom element now in the document. */
+  const connect = (start: NodeRecord) => {
+    if (components.size === 0 || !isConnected(start)) return;
+    for (const record of subtree(start, false)) {
+      const lifecycle = record.kind === "element" ? components.get(record.name) : undefined;
+      if (lifecycle?.connected) guard(() => lifecycle.connected?.(record.handle));
+    }
+  };
+
+  const guard = (work: () => void) => {
+    try {
+      work();
+    } catch (error) {
+      errors.push(error);
+    }
+  };
+
+  const matchable = (record: NodeRecord): Matchable => {
+    const parentElement = (): Matchable | null => {
+      const parent = record.parent;
+      return parent !== null && parent.kind === "element" ? matchable(parent) : null;
+    };
+    return {
+      name: record.name,
+      attribute: (name: string) => record.attributes.get(name) ?? null,
+      get parentElement() {
+        return parentElement();
+      },
+    };
+  };
+
+  const descendants = (scope: NodeRecord): NodeRecord[] =>
+    subtree(scope, false).filter((record) => record !== scope && record.kind === "element");
+
+  // ── attributes ───────────────────────────────────────────────────────────
+
+  const checkAttribute = (name: string, value: string, operation: string) => {
+    checkBytes(name, "maxNameBytes");
+    if (!ATTRIBUTE_NAME.test(name)) throw new DomInputError("attribute-name", operation);
+    if (name.length >= 2 && name.slice(0, 2).toLowerCase() === "on") {
+      throw new DomInputError("event-handler-attribute", operation);
+    }
+    checkBytes(value, "maxValueBytes");
+    if (URL_ATTRS.has(name.toLowerCase()) && isScriptUrl(value)) {
+      throw new DomInputError("script-url", operation);
+    }
+  };
+
+  const setAttribute = (record: NodeRecord, name: string, value: string, operation: string) => {
+    checkAttribute(name, value, operation);
+    if (!record.attributes.has(name) && record.attributes.size + 1 > budget.maxAttributesPerElement) {
+      throw new DomBudgetError("maxAttributesPerElement", budget.maxAttributesPerElement);
+    }
+    const old = record.attributes.get(name) ?? null;
+    record.attributes.set(name, value);
+    attributeChanged(record, name, old, value);
+  };
+
+  const attributeChanged = (record: NodeRecord, name: string, old: string | null, value: string | null) => {
+    const lifecycle = components.get(record.name);
+    if (lifecycle?.attributeChanged && lifecycle.observedAttributes?.includes(name) && isConnected(record)) {
+      guard(() => lifecycle.attributeChanged?.(record.handle, name, old, value));
+    }
+  };
+
+  // ── forms ────────────────────────────────────────────────────────────────
+
+  const formRead = <K extends keyof FormState>(record: NodeRecord, field: K): FormState[K] => {
+    switch (field) {
+      case "disabled":
+        return record.attributes.has("disabled") as FormState[K];
+      case "readOnly":
+        return record.attributes.has("readonly") as FormState[K];
+      case "value":
+        return (record.form.value ?? record.attributes.get("value") ?? "") as FormState[K];
+      case "checked":
+        return (record.form.checked ?? record.attributes.has("checked")) as FormState[K];
+      case "selectionDirection":
+        return (record.form.selectionDirection ?? "none") as FormState[K];
+      case "indeterminate":
+        return (record.form.indeterminate ?? false) as FormState[K];
+      default:
+        return (record.form[field] ?? 0) as FormState[K];
+    }
+  };
+
+  const formWrite = (record: NodeRecord, field: keyof FormState, value: unknown, operation: string) => {
+    const bad = () => new DomInputError("form-value", operation);
+    switch (field) {
+      case "disabled":
+      case "readOnly": {
+        if (typeof value !== "boolean") throw bad();
+        const name = field === "disabled" ? "disabled" : "readonly";
+        if (value) setAttribute(record, name, "", operation);
+        else if (record.attributes.delete(name)) attributeChanged(record, name, "", null);
+        return;
+      }
+      case "checked":
+      case "indeterminate":
+        if (typeof value !== "boolean") throw bad();
+        record.form[field] = value;
+        return;
+      case "value":
+        if (typeof value !== "string") throw bad();
+        checkBytes(value, "maxValueBytes");
+        record.form.value = value;
+        return;
+      case "selectionDirection":
+        if (value !== "forward" && value !== "backward" && value !== "none") throw bad();
+        record.form.selectionDirection = value;
+        return;
+      case "selectionStart":
+      case "selectionEnd":
+      case "scrollTop":
+        if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw bad();
+        record.form[field] = value;
+        return;
+      default:
+        throw new DomInputError("form-field", operation);
+    }
+  };
+
+  // ── events ───────────────────────────────────────────────────────────────
+
+  const listenersFor = (target: EventTarget, operation: string): Map<string, DomListener[]> =>
+    target === "host" ? hostListeners : resolve(target, operation).listeners;
+
+  const dispatch = (target: EventTarget, init: DomEventInit, operation: string) => {
+    if (typeof init !== "object" || init === null) throw new DomInputError("event", operation);
+    const type = string(init.type, operation);
+    checkBytes(type, "maxNameBytes");
+    if (!EVENT_TYPE.test(type)) throw new DomInputError("event-type", operation);
+    const targetRecord = target === "host" ? null : resolve(target, operation);
+    if (dispatchDepth + 1 > budget.maxDispatchDepth) {
+      throw new DomBudgetError("maxDispatchDepth", budget.maxDispatchDepth);
+    }
+
+    // The path is fixed before any listener runs, as in the DOM: a listener
+    // that moves or removes nodes does not change who hears this event.
+    const path: (NodeRecord | null)[] = [];
+    if (targetRecord === null) path.push(null);
+    else {
+      for (let cursor: NodeRecord | null = targetRecord; cursor !== null; ) {
+        path.push(cursor);
+        if (init.bubbles !== true) break;
+        if (cursor.kind === "shadow") cursor = init.composed === true ? cursor.host : null;
+        else cursor = cursor.parent;
+      }
+    }
+
+    let prevented = false;
+    dispatchDepth += 1;
+    try {
+      for (const current of path) {
+        const table = current === null ? hostListeners : current.listeners;
+        const listeners = [...(table.get(type) ?? [])];
+        const event: DomEvent = Object.freeze(
+          Object.assign(Object.create(null), {
+            type,
+            bubbles: init.bubbles === true,
+            composed: init.composed === true,
+            key: init.key ?? "",
+            ctrlKey: init.ctrlKey === true,
+            metaKey: init.metaKey === true,
+            shiftKey: init.shiftKey === true,
+            altKey: init.altKey === true,
+            isComposing: init.isComposing === true,
+            button: init.button ?? 0,
+            pointerId: init.pointerId ?? 0,
+            clientX: init.clientX ?? 0,
+            clientY: init.clientY ?? 0,
+            detail: init.detail ?? null,
+            target: targetRecord?.handle ?? null,
+            currentTarget: current?.handle ?? null,
+            preventDefault: () => {
+              prevented = true;
+            },
+          }),
+        );
+        for (const listener of listeners) guard(() => listener(event));
+      }
+    } finally {
+      dispatchDepth -= 1;
+    }
+    return Object.freeze({ defaultPrevented: prevented });
+  };
+
+  // ── the port ─────────────────────────────────────────────────────────────
+
+  const withLog =
+    <A extends unknown[], R>(operation: string, body: (...args: A) => R) =>
+    (...args: A): R => {
+      log(operation);
+      return body(...args);
+    };
+
+  const port: DomPort = Object.freeze({
+    tree: Object.freeze({
+      documentRoot: withLog("tree.documentRoot", () => root.handle),
+      create: withLog("tree.create", (name: string) => {
+        string(name, "tree.create");
+        checkBytes(name, "maxNameBytes");
+        if (!ELEMENT_NAME.test(name)) throw new DomInputError("element-name", "tree.create");
+        if (REFUSED.has(name)) throw new DomInputError("refused-element", "tree.create");
+        return make("element", name).handle;
+      }),
+      append: withLog("tree.append", (parent: NodeHandle, child: NodeHandle) => {
+        const parentRecord = container(parent, "tree.append");
+        const childRecord = resolve(child, "tree.append");
+        insert(parentRecord, childRecord, "tree.append");
+        connect(childRecord);
+      }),
+      remove: withLog("tree.remove", (node: NodeHandle) => {
+        const record = resolve(node, "tree.remove");
+        if (record === root || (record.kind !== "element" && record.kind !== "text")) {
+          throw new DomInputError("hierarchy", "tree.remove");
+        }
+        retire(record);
+      }),
+      replaceChildren: withLog("tree.replaceChildren", (parent: NodeHandle, children: readonly NodeHandle[]) => {
+        const parentRecord = container(parent, "tree.replaceChildren");
+        if (!Array.isArray(children)) throw new DomInputError("children", "tree.replaceChildren");
+        const incoming = children.map((child) => resolve(child, "tree.replaceChildren"));
+        if (new Set(incoming).size !== incoming.length) throw new DomInputError("hierarchy", "tree.replaceChildren");
+        for (const child of incoming) {
+          if (child.kind === "document" || child.kind === "shadow") throw new DomInputError("hierarchy", "tree.replaceChildren");
+          for (let cursor: NodeRecord | null = parentRecord; cursor !== null; cursor = cursor.parent ?? cursor.host) {
+            if (cursor === child) throw new DomInputError("hierarchy", "tree.replaceChildren");
+          }
+          if (depthOf(parentRecord) + heightOf(child) > budget.maxDepth) {
+            throw new DomBudgetError("maxDepth", budget.maxDepth);
+          }
+        }
+        // Every check passed, so nothing below can fail half way.
+        for (const child of incoming) detach(child);
+        for (const old of [...parentRecord.children]) retire(old);
+        for (const child of incoming) {
+          child.parent = parentRecord;
+          parentRecord.children.push(child);
+        }
+        for (const child of incoming) connect(child);
+      }),
+      setText: withLog("tree.setText", (node: NodeHandle, text: string) => {
+        const record = container(node, "tree.setText");
+        string(text, "tree.setText");
+        checkBytes(text, "maxTextBytes");
+        // The text node sits one level below `record`.
+        if (text !== "" && depthOf(record) + 1 > budget.maxDepth) {
+          throw new DomBudgetError("maxDepth", budget.maxDepth);
+        }
+        const replacement = text === "" ? null : make("text", "#text");
+        for (const old of [...record.children]) retire(old);
+        if (replacement !== null) {
+          replacement.text = text;
+          replacement.parent = record;
+          record.children.push(replacement);
+        }
+      }),
+      text: withLog("tree.text", (node: NodeHandle) => {
+        const record = resolve(node, "tree.text");
+        let out = "";
+        for (const each of subtree(record, false)) if (each.kind === "text") out += each.text;
+        return out;
+      }),
+      localName: withLog("tree.localName", (node: NodeHandle) => {
+        const record = resolve(node, "tree.localName");
+        return record.kind === "element" ? record.name : null;
+      }),
+      parent: withLog("tree.parent", (node: NodeHandle) => {
+        const parent = resolve(node, "tree.parent").parent;
+        return parent === null || parent === documentRecord ? null : parent.handle;
+      }),
+      children: withLog("tree.children", (node: NodeHandle) =>
+        Object.freeze(resolve(node, "tree.children").children.map((child) => child.handle)),
+      ),
+      contains: withLog("tree.contains", (ancestor: NodeHandle, node: NodeHandle) => {
+        const top = resolve(ancestor, "tree.contains");
+        for (let cursor: NodeRecord | null = resolve(node, "tree.contains"); cursor !== null; cursor = cursor.parent) {
+          if (cursor === top) return true;
+        }
+        return false;
+      }),
+      query: withLog("tree.query", (scope: NodeHandle, selector: string) => {
+        const list = parseSelector(selector, budget, "tree.query");
+        const found = descendants(container(scope, "tree.query")).find((record) => matches(list, matchable(record)));
+        return found?.handle ?? null;
+      }),
+      queryAll: withLog("tree.queryAll", (scope: NodeHandle, selector: string) => {
+        const list = parseSelector(selector, budget, "tree.queryAll");
+        return Object.freeze(
+          descendants(container(scope, "tree.queryAll"))
+            .filter((record) => matches(list, matchable(record)))
+            .map((record) => record.handle),
+        );
+      }),
+      closest: withLog("tree.closest", (node: NodeHandle, selector: string) => {
+        const list = parseSelector(selector, budget, "tree.closest");
+        for (let cursor: NodeRecord | null = resolve(node, "tree.closest"); cursor !== null; cursor = cursor.parent) {
+          if (cursor.kind === "element" && matches(list, matchable(cursor))) return cursor.handle;
+        }
+        return null;
+      }),
+      byTagName: withLog("tree.byTagName", (scope: NodeHandle, name: string) => {
+        const wanted = string(name, "tree.byTagName").toLowerCase();
+        return Object.freeze(
+          descendants(container(scope, "tree.byTagName"))
+            .filter((record) => record.name === wanted)
+            .map((record) => record.handle),
+        );
+      }),
+    }),
+
+    attributes: Object.freeze({
+      get: withLog("attributes.get", (node: NodeHandle, name: string) =>
+        element(node, "attributes.get").attributes.get(string(name, "attributes.get")) ?? null,
+      ),
+      set: withLog("attributes.set", (node: NodeHandle, name: string, value: string) => {
+        const record = element(node, "attributes.set");
+        setAttribute(record, string(name, "attributes.set"), string(value, "attributes.set"), "attributes.set");
+      }),
+      remove: withLog("attributes.remove", (node: NodeHandle, name: string) => {
+        const record = element(node, "attributes.remove");
+        const key = string(name, "attributes.remove");
+        const old = record.attributes.get(key) ?? null;
+        if (record.attributes.delete(key)) attributeChanged(record, key, old, null);
+      }),
+      has: withLog("attributes.has", (node: NodeHandle, name: string) =>
+        element(node, "attributes.has").attributes.has(string(name, "attributes.has")),
+      ),
+      data: withLog("attributes.data", (node: NodeHandle, key: string) => {
+        const record = element(node, "attributes.data");
+        if (!DATA_KEY.test(string(key, "attributes.data"))) throw new DomInputError("data-key", "attributes.data");
+        const name = "data-" + key.replace(/[A-Z]/g, (upper) => "-" + upper.toLowerCase());
+        return record.attributes.get(name) ?? null;
+      }),
+      setStyleText: withLog("attributes.setStyleText", (node: NodeHandle, css: string) => {
+        setAttribute(element(node, "attributes.setStyleText"), "style", string(css, "attributes.setStyleText"), "attributes.setStyleText");
+      }),
+    }),
+
+    forms: Object.freeze({
+      read: withLog("forms.read", <K extends keyof FormState>(node: NodeHandle, field: K) =>
+        formRead(element(node, "forms.read"), field),
+      ),
+      write: withLog("forms.write", <K extends keyof FormState>(node: NodeHandle, field: K, value: FormState[K]) =>
+        formWrite(element(node, "forms.write"), field, value, "forms.write"),
+      ),
+    }),
+
+    focus: Object.freeze({
+      focus: withLog("focus.focus", (node: NodeHandle) => {
+        const record = element(node, "focus.focus");
+        if (isConnected(record)) focused = record;
+      }),
+      active: withLog("focus.active", () => focused?.handle ?? null),
+    }),
+
+    events: Object.freeze({
+      listen: withLog("events.listen", (target: EventTarget, type: string, listener: DomListener) => {
+        const table = listenersFor(target, "events.listen");
+        string(type, "events.listen");
+        if (!EVENT_TYPE.test(type)) throw new DomInputError("event-type", "events.listen");
+        if (typeof listener !== "function") throw new DomInputError("listener", "events.listen");
+        let total = 0;
+        for (const list of table.values()) total += list.length;
+        if (total + 1 > budget.maxListenersPerTarget) {
+          throw new DomBudgetError("maxListenersPerTarget", budget.maxListenersPerTarget);
+        }
+        const list = table.get(type) ?? [];
+        list.push(listener);
+        table.set(type, list);
+        let removed = false;
+        return () => {
+          if (removed) return;
+          removed = true;
+          const current = table.get(type) ?? [];
+          current.splice(current.indexOf(listener), 1);
+        };
+      }),
+      dispatch: withLog("events.dispatch", (target: EventTarget, init: DomEventInit) =>
+        dispatch(target, init, "events.dispatch"),
+      ),
+    }),
+
+    geometry: Object.freeze({
+      elementAt: withLog("geometry.elementAt", (x: number, y: number) => {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        let hit: NodeRecord | null = null;
+        for (const record of subtree(documentRecord, true)) {
+          const rect = rects.get(record);
+          if (record.kind === "element" && rect && x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height) {
+            hit = record; // later in document order is on top
+          }
+        }
+        return hit?.handle ?? null;
+      }),
+      rect: withLog("geometry.rect", (node: NodeHandle) =>
+        rects.get(element(node, "geometry.rect")) ?? Object.freeze({ x: 0, y: 0, width: 0, height: 0 }),
+      ),
+      capturePointer: withLog("geometry.capturePointer", (node: NodeHandle, pointerId: number) => {
+        const record = element(node, "geometry.capturePointer");
+        if (!Number.isSafeInteger(pointerId)) throw new DomInputError("pointer-id", "geometry.capturePointer");
+        captures.push(Object.freeze({ node: record.handle, pointerId }));
+      }),
+    }),
+
+    components: Object.freeze({
+      define: withLog("components.define", (tag: string, lifecycle: ComponentLifecycle) => {
+        string(tag, "components.define");
+        if (!ELEMENT_NAME.test(tag) || !tag.includes("-")) throw new DomInputError("custom-element-name", "components.define");
+        if (components.has(tag)) throw new DomInputError("already-defined", "components.define");
+        if (typeof lifecycle !== "object" || lifecycle === null) throw new DomInputError("lifecycle", "components.define");
+        const frozen: ComponentLifecycle = Object.freeze({ ...lifecycle });
+        components.set(tag, frozen);
+        // Upgrade elements already in the document: each matching element
+        // once, not once per matching ancestor.
+        for (const record of subtree(documentRecord, true)) {
+          if (record.kind === "element" && record.name === tag && frozen.connected) {
+            guard(() => frozen.connected?.(record.handle));
+          }
+        }
+      }),
+      attachShadow: withLog("components.attachShadow", (host: NodeHandle) => {
+        const record = element(host, "components.attachShadow");
+        if (record.shadow !== null) throw new DomInputError("shadow-exists", "components.attachShadow");
+        // The shadow root sits one level below its host.
+        if (depthOf(record) + 1 > budget.maxDepth) throw new DomBudgetError("maxDepth", budget.maxDepth);
+        const shadow = make("shadow", "#shadow-root");
+        shadow.host = record;
+        record.shadow = shadow;
+        return shadow.handle;
+      }),
+      shadowRoot: withLog("components.shadowRoot", (host: NodeHandle) =>
+        element(host, "components.shadowRoot").shadow?.handle ?? null,
+      ),
+    }),
+  });
+
+  // ── the test's side ──────────────────────────────────────────────────────
+
+  const isDisabledControl = (record: NodeRecord): boolean =>
+    FORM_CONTROLS.includes(record.name) && record.attributes.has("disabled");
+
+  const control: RecordingControl = Object.freeze({
+    get calls() {
+      return Object.freeze([...calls]);
+    },
+    get droppedCalls() {
+      return droppedCalls;
+    },
+    get errors() {
+      return Object.freeze([...errors]);
+    },
+    get captures() {
+      return Object.freeze([...captures]);
+    },
+    liveNodes: () => live,
+    setRect: (node: NodeHandle, rect: Rect) => {
+      rects.set(element(node, "control.setRect"), Object.freeze({ ...rect }));
+    },
+    click: (node: NodeHandle) => {
+      const record = element(node, "control.click");
+      if (isDisabledControl(record)) return Object.freeze({ dispatched: false });
+      dispatch(record.handle, { type: "click", bubbles: true, composed: true }, "control.click");
+      return Object.freeze({ dispatched: true });
+    },
+    type: (node: NodeHandle, value: string) => {
+      const record = element(node, "control.type");
+      formWrite(record, "value", value, "control.type");
+      dispatch(record.handle, { type: "input", bubbles: true, composed: true }, "control.type");
+    },
+    outline: (node?: NodeHandle) => {
+      const start = node === undefined ? root : resolve(node, "control.outline");
+      const lines: string[] = [];
+      const stack: [NodeRecord, number][] = [[start, 0]];
+      while (stack.length > 0) {
+        const [record, level] = stack.pop() as [NodeRecord, number];
+        const pad = "  ".repeat(level);
+        if (record.kind === "text") lines.push(`${pad}${JSON.stringify(record.text)}`);
+        else {
+          const attributes = [...record.attributes].map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join("");
+          lines.push(`${pad}<${record.name}${attributes}>`);
+        }
+        for (let i = record.children.length - 1; i >= 0; i--) stack.push([record.children[i], level + 1]);
+        if (record.shadow !== null) stack.push([record.shadow, level + 1]);
+      }
+      return lines.join("\n");
+    },
+  });
+
+  return Object.freeze({ port, control });
+}
