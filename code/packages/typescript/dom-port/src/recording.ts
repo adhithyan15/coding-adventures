@@ -482,6 +482,18 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     readonly appendTo?: NodeRecord;
   }
 
+  /*
+   * A copy of `parent`'s list without one node. A native copy and splice:
+   * `filter` calls a function per sibling, which made removing 20,000 children
+   * one at a time take seconds.
+   */
+  const withoutOne = (parent: NodeRecord, leaving: NodeRecord): NodeRecord[] => {
+    childListWork += parent.children.length;
+    const list = parent.children.slice();
+    list.splice(list.indexOf(leaving), 1);
+    return list;
+  };
+
   /** The parent's list without `leaving`. */
   const without = (parent: NodeRecord, leaving: ReadonlySet<NodeRecord>): NodeRecord[] => {
     childListWork += parent.children.length;
@@ -517,7 +529,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     const parent = start.parent;
     const released = subtree(start, true);
     commit({
-      lists: parent === null ? [] : [[parent, without(parent, new Set([start]))]],
+      lists: parent === null ? [] : [[parent, withoutOne(parent, start)]],
       adopted: [],
       to: null,
       released,
@@ -571,13 +583,12 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
     const plan = planConnect(parent, [child]);
     reserve(plan.length);
-    const moving = new Set([child]);
     const from = child.parent;
     const lists: [NodeRecord, NodeRecord[]][] = [];
-    if (from !== null && from !== parent) lists.push([from, without(from, moving)]);
+    if (from !== null && from !== parent) lists.push([from, withoutOne(from, child)]);
     if (from === parent) {
       // Moving to the end of its own list.
-      const list = without(parent, moving);
+      const list = withoutOne(parent, child);
       list.push(child);
       lists.push([parent, list]);
     }
