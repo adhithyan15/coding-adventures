@@ -25,11 +25,15 @@
 //! | CWE-407 | 8,000 reads of an 8,000-name consumer value in one loop        | `many_reads_of_a_long_value_*` |
 //! | CWE-407 | the same value written by the package, not the consumer        | `a_package_s_own_long_value_*` |
 //! | CWE-407 | 2,000 reads of a 2,000-name value under 59 nested loops         | `reads_under_a_deep_nest_*` |
-//! | CWE-407 | 30,000 spliced child names under 59 nested loops               | `spliced_children_under_a_deep_nest_*` |
+//! | CWE-407 | 90,000 spliced child names under 59 loops, against one loop    | `spliced_children_under_a_deep_nest_*` |
+//! | CWE-407 | 2,000 reads of a value capturing all 20 loops, so all renamed  | `a_value_that_captures_every_loop_*` |
 //! | CWE-400 | the K × V output is refused by the byte budget, not built      | every test that resolves past it |
 //!
-//! Each timing is against the same layout bound to a literal (`"x"`), which
-//! brings no names, so it measures the reads alone. The bound is 2× the
+//! Each timing but the child-name one is against the same layout bound to
+//! a literal (`"x"`), which brings no names, so it measures the reads
+//! alone. The child-name timing is against the same child under one loop.
+//! Renaming in deep nests still costs O(body × depth) and is tracked by
+//! #22491; it is why the capturing test stops at 20 loops. The bound is 2× the
 //! literal run plus 1.5 s, as in `hygiene_cost.rs`. The capture tests at the
 //! end pin that the names found once are the names that were found per read.
 
@@ -229,30 +233,85 @@ fn reads_under_a_deep_nest_cost_one_scan_of_the_value() {
     assert_refused_by_the_byte_budget(result);
 }
 
-/// 30,000 spliced child names under 59 nested loops: every enclosing loop
-/// copied all of them into its own set (2.71 s in release for 120,000
-/// names under 60 loops). The literal run splices the same children.
+/// 90,000 caller child names under 59 nested loops: every enclosing loop
+/// copied all of them into its own set (3.96 s in release, against 1.82 s
+/// under one loop). The names sit in one spliced child's expression, so
+/// resolving the child itself stays cheap and the copy dominates. The
+/// control splices the same child under one loop: depth must cost nothing.
+/// Both bind `title` to a literal, so only the depth differs.
 #[test]
 fn spliced_children_under_a_deep_nest_are_not_copied_per_loop() {
-    let card = card(59, 1, true);
-    let components = [("Card", CARD_CHILDREN_MIL, card.as_str())];
-    let children: String = (0..30_000)
-        .map(|k| format!("Box ( axis: n{k} )\n"))
+    let names = (0..90_000)
+        .map(|k| format!("n{k}"))
+        .collect::<Vec<_>>()
+        .join(" || ");
+    let children = format!("Text ( content: ( {names} ) )\n");
+    let at_depth = |depth: usize| {
+        let card = card(depth, 1, true);
+        let components = [("Card", CARD_CHILDREN_MIL, card.as_str())];
+        resolve(
+            &components,
+            format!(
+                "layout Demo {{ pkg::{PKG}::Card ( title: \"x\" , rows: slot: items ) {{\n\
+                 {children}}} }}"
+            ),
+        )
+    };
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let started = Instant::now();
+    at_depth(1).expect("90,000 child names splice under one loop");
+    let shallow = started.elapsed();
+    let started = Instant::now();
+    at_depth(59).expect("90,000 child names splice under 59 loops");
+    let deep = started.elapsed();
+    // The fix makes depth free: the two runs differ by noise. Before it,
+    // 59 loops cost 1.57× one loop in debug and 2.17× in release.
+    let bound = shallow * 5 / 4 + Duration::from_millis(250);
+    assert!(
+        deep <= bound,
+        "90,000 child names: 59 loops took {deep:?}, one loop took {shallow:?} \
+         (bound {bound:?})"
+    );
+}
+
+/// A long value that captures at every level: `title` names every binder
+/// of the Card's 20 loops, so each loop is renamed. Renaming must not
+/// re-scan the value per read either (#22434 review): 2,000 reads of a
+/// 2,000-name capturing value under 20 loops costs what the literal does,
+/// plus the renames.
+#[test]
+fn a_value_that_captures_every_loop_is_renamed_in_one_scan() {
+    let depth = 20;
+    let card = card(depth, 2_000, false);
+    let components = [("Card", CARD_MIL, card.as_str())];
+    let open: String = (0..depth)
+        .map(|level| format!("For ( each: slot: items , as: r{level} ) {{ "))
         .collect();
-    let out = assert_reads_are_cheap(
-        "30,000 child names under 59 loops",
+    let close = "} ".repeat(depth);
+    let every_binder = (0..depth)
+        .map(|level| format!("r{level}"))
+        .collect::<Vec<_>>()
+        .join(" || ");
+    let value = format!(
+        "( {} )",
+        vec![every_binder.as_str(); 2_000 / depth].join(" || ")
+    );
+    let result = assert_reads_are_cheap(
+        "2,000 reads of a 2,000-name value capturing all 20 loops",
         |title: &str| {
             resolve(
                 &components,
                 format!(
-                    "layout Demo {{ pkg::{PKG}::Card ( title: {title} , rows: slot: items ) {{\n\
-                     {children}}} }}"
+                    "layout Demo {{ {open}pkg::{PKG}::Card ( title: {title} , \
+                     rows: slot: items ) {close}}}"
                 ),
             )
         },
-        "slot: items",
+        &value,
     );
-    out.expect("30,000 children splice within the budget");
+    assert_refused_by_the_byte_budget(result);
 }
 
 // ---------------------------------------------------------------------------

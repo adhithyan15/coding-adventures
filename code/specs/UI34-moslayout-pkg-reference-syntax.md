@@ -866,9 +866,13 @@ How it behaves:
     enclosing loop.
 
   So the capture check costs O(N + B) per enclosing loop for a body of N
-  nodes reading B bindings, plus one scan of every bound value per mount.
-  The names a loop is judged against are unchanged, so every rename is
-  the same as before.
+  nodes and expression bytes reading B bindings, plus one scan of every
+  bound value per mount. N counts the body's expression text, which is
+  re-tokenised at every enclosing loop, so the check over a nest of depth
+  D costs O(D × body bytes). Each loop that is renamed walks and rewrites
+  its body once more, so renaming adds O(body bytes) per renamed loop.
+  Neither is charged before it runs (#22491). The names a loop is judged
+  against are unchanged, so every rename is the same as before.
 - **The message.** It names the package and component, and gives the fix.
   The "give it a default" half is offered only for `text`, `number` and
   `bool`, the types that can have one today.

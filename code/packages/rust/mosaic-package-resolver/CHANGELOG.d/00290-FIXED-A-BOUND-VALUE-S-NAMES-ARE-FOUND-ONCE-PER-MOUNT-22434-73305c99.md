@@ -29,11 +29,27 @@ The names a loop is judged against are unchanged, so every rename is the
 same: 200,000 random callee/consumer pairs (46,970 of them renaming a
 binder) resolve to identical layouts on the old and new code.
 
-Tests: `tests/read_cost.rs`. Four cost shapes (8,000 reads of an
-8,000-name value, the same from the package itself, 2,000 × 2,000 under
-59 loops, 30,000 child names under 59 loops), each against the same
-layout bound to a literal; the old code took minutes on them in debug.
+Tests: `tests/read_cost.rs`. Five cost shapes, each failing on the old
+code:
+
+- 8,000 reads of an 8,000-name value, against the layout bound to a literal;
+- the same from the package itself;
+- 2,000 × 2,000 under 59 loops;
+- a 2,000-name value capturing all 20 of a Card's loops, so every loop is
+  renamed (9.6 s against a 1.7 s bound in release on the old code);
+- 90,000 caller child names spliced under 59 loops against one loop (the
+  old code took 1.57× in debug against a 1.25× bound).
+
+The security review found that the first version of the child-name test
+could not fail: both of its runs paid the per-loop copy. The control is
+now the same child under one loop, and the names sit in one child's
+expression, so resolving 90,000 nodes no longer hides the copy.
 Six capture pins, with a literal as the negative control, recorded on the
 old code. 12 mutants of the new lookups, all killed: two survived the
 first run and gained pins (a loop's own binder shadowing a binding in its
 body, and a `slot:` read inside an expression).
+
+Not fixed here, and filed by the same review: renaming in a deep loop
+nest still costs O(body bytes × depth) before any budget charges it
+(#22491), and substituting a large bound expression costs about 1.2 s per
+mount (#22492). Neither got worse.
