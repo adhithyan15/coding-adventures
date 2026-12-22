@@ -102,8 +102,8 @@ Numbers: nothing non-finite is stored and `-0` is stored as `0`.
 rect `width`, `height` finite numbers of 0 or more. `elementAt` finds nothing
 at a non-finite point. A budget limit of `-0` is refused.
 
-Text is stored verbatim and never parsed as markup. CSS text (`style`) is
-not inspected: a real-browser adapter must decide what it allows.
+Text is stored verbatim and never parsed as markup. CSS text is not inspected
+(see Known limits).
 
 ## Development
 
@@ -117,8 +117,18 @@ The library has no runtime dependencies and needs no capabilities
 (`required_capabilities.json` is empty). `tests/no-ambient.test.mjs` parses
 every file under `src/` with the TypeScript compiler and allows only local
 names and a short list of pure built-ins: no host globals, no `Math.random`, no
-import from outside `src/`, no `import()`, no `.constructor`. It cannot follow
-a key computed at run time.
+import from outside `src/`, no `import()`, no `.constructor`.
+
+## Known limits
+
+These are not covered, and no test claims they are.
+
+- **CSS text is not inspected.** `style` attributes and `setStyleText` are
+  stored as written (only their size is bounded). A real-browser adapter must
+  decide what CSS it accepts.
+- **The no-ambient-globals check cannot follow a computed key.** `x[key]`, with
+  `key` built at run time, could reach a reflective property it does not see.
+  It is a check on this package's own source, not a sandbox.
 
 ## Not yet
 

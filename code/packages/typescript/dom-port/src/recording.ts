@@ -116,6 +116,8 @@ export interface RecordingControl {
   readonly droppedCaptures: number;
   /** Live (not retired) nodes, including the document root. */
   liveNodes(): number;
+  /** How many class attributes selectors have split, so tests can count work. */
+  classListBuilds(): number;
   /** How many event types on `target` have a live listener. */
   listenerTypes(target: EventTarget): number;
   /** Script the rectangle `geometry.rect` and `elementAt` report for a node. */
@@ -233,6 +235,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   let running = 0;
   /** Callbacks and listeners called since the outermost operation began. */
   let spent = 0;
+  let classListBuilds = 0;
 
   const log = (operation: string) => {
     if (calls.length < maxLog) calls.push(Object.freeze({ operation }));
@@ -560,8 +563,13 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   const matchable = (record: NodeRecord): Matchable => ({
     name: record.name,
     attribute: (name: string) => record.attributes.get(name) ?? null,
-    hasClass: (name: string) =>
-      (record.classes ??= splitClasses(record.attributes.get("class") ?? "")).has(name),
+    hasClass: (name: string) => {
+      if (record.classes === null) {
+        record.classes = splitClasses(record.attributes.get("class") ?? "");
+        classListBuilds += 1;
+      }
+      return record.classes.has(name);
+    },
   });
 
   /** A fresh step counter: each operation gets `maxSelectorSteps`. */
@@ -1124,6 +1132,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       return droppedCaptures;
     },
     liveNodes: () => live,
+    classListBuilds: () => classListBuilds,
     listenerTypes: (target: EventTarget) => listenersFor(target, "control.listenerTypes").size,
     setRect: (node: NodeHandle, rect: Rect) => {
       const record = element(node, "control.setRect");
