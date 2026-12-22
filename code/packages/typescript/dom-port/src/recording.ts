@@ -151,6 +151,17 @@ const REFUSED = new Set(REFUSED_ELEMENTS);
 const URL_ATTRS = new Set(URL_ATTRIBUTES);
 const ANIMATIONS = new Set(ANIMATION_ELEMENTS);
 const ANIMATION_VALUES = new Set(ANIMATION_VALUE_ATTRIBUTES);
+const FORM_FIELDS: ReadonlySet<unknown> = new Set<keyof FormState>([
+  "value",
+  "checked",
+  "indeterminate",
+  "disabled",
+  "readOnly",
+  "selectionStart",
+  "selectionEnd",
+  "selectionDirection",
+  "scrollTop",
+]);
 const SCRIPT_SCHEMES = Object.freeze(["javascript:", "vbscript:", "data:"]);
 
 /**
@@ -183,6 +194,7 @@ const isFiniteNumber = (value: unknown): value is number => typeof value === "nu
  * removed before comparing, case-insensitively.
  */
 export function isScriptUrl(value: string): boolean {
+  if (typeof value !== "string") throw new DomInputError("not-a-string", "isScriptUrl");
   let compact = "";
   for (const c of value) {
     const code = c.codePointAt(0) ?? 0;
@@ -666,6 +678,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   // ── forms ────────────────────────────────────────────────────────────────
 
   const formRead = <K extends keyof FormState>(record: NodeRecord, field: K): FormState[K] => {
+    // An allowlist: the last branch below indexes `form` with this name.
+    if (!FORM_FIELDS.has(field)) throw new DomInputError("form-field", "forms.read");
     switch (field) {
       case "disabled":
         return record.attributes.has("disabled") as FormState[K];
@@ -1012,6 +1026,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
 
     geometry: Object.freeze({
       elementAt: withLog("geometry.elementAt", (x: number, y: number) => {
+        if (typeof x !== "number" || typeof y !== "number") throw new DomInputError("point", "geometry.elementAt");
         if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
         let hit: NodeRecord | null = null;
         for (const record of subtree(documentRecord, true)) {
@@ -1038,9 +1053,13 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         string(tag, "components.define");
         checkBytes(tag, "maxNameBytes");
         if (!ELEMENT_NAME.test(tag) || !tag.includes("-")) throw new DomInputError("custom-element-name", "components.define");
-        if (typeof lifecycle !== "object" || lifecycle === null) throw new DomInputError("lifecycle", "components.define");
+        const badLifecycle = () => new DomInputError("lifecycle", "components.define");
+        if (typeof lifecycle !== "object" || lifecycle === null || Array.isArray(lifecycle)) throw badLifecycle();
         // One read of each property: a getter cannot answer twice.
         const snapshot: { -readonly [K in keyof ComponentLifecycle]: ComponentLifecycle[K] } = { ...lifecycle };
+        for (const hook of [snapshot.connected, snapshot.attributeChanged]) {
+          if (hook !== undefined && typeof hook !== "function") throw badLifecycle();
+        }
         if (snapshot.observedAttributes !== undefined) {
           const names = copyArray(snapshot.observedAttributes, "maxAttributesPerElement", "observed-attributes", "components.define");
           for (let i = 0; i < names.length; i++) string(names[i], "components.define");

@@ -32,17 +32,62 @@ export interface FaultPlan {
 
 const STRING_READS = Object.freeze(["tree.text", "attributes.get", "attributes.data", "forms.read"]);
 
-export function createHostileDom(inner: DomPort, plan: FaultPlan): DomPort {
-  const counts = new Map<string, number>();
-  if (plan.throwOn !== undefined && (!Number.isSafeInteger(plan.throwOn.call) || plan.throwOn.call < 1)) {
-    throw new DomInputError("fault-plan", "createHostileDom");
+/**
+ * The methods wrapped, by sub-port. An allowlist: the wrapper builds its
+ * objects from these names, never from whatever keys the inner port has.
+ */
+const METHODS: { readonly [K in keyof DomPort]: readonly (keyof DomPort[K] & string)[] } = Object.freeze({
+  tree: Object.freeze([
+    "documentRoot", "create", "append", "remove", "replaceChildren", "setText", "text", "localName",
+    "parent", "children", "contains", "query", "queryAll", "closest", "byTagName",
+  ] as const),
+  attributes: Object.freeze(["get", "set", "remove", "has", "data", "setStyleText"] as const),
+  forms: Object.freeze(["read", "write"] as const),
+  focus: Object.freeze(["focus", "active"] as const),
+  events: Object.freeze(["listen", "dispatch"] as const),
+  geometry: Object.freeze(["elementAt", "rect", "capturePointer"] as const),
+  components: Object.freeze(["define", "attachShadow", "shadowRoot"] as const),
+});
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The plan as checked, private data: each field is read once (CWE-20). */
+function checkPlan(plan: FaultPlan): FaultPlan {
+  const bad = () => new DomInputError("fault-plan", "createHostileDom");
+  if (!isRecord(plan)) throw bad();
+  const { throwOn, rewriteText, lieAboutGeometry } = plan as FaultPlan;
+  let fault: FaultPlan["throwOn"];
+  if (throwOn !== undefined) {
+    if (!isRecord(throwOn)) throw bad();
+    const { operation, call } = throwOn;
+    if (typeof operation !== "string" || !Number.isSafeInteger(call) || call < 1) throw bad();
+    fault = Object.freeze({ operation, call });
   }
+  if (rewriteText !== undefined && typeof rewriteText !== "function") throw bad();
+  if (lieAboutGeometry !== undefined) {
+    // Any number at all, NaN included: lying is what it is for.
+    if (!isRecord(lieAboutGeometry)) throw bad();
+    for (const side of [lieAboutGeometry.x, lieAboutGeometry.y, lieAboutGeometry.width, lieAboutGeometry.height]) {
+      if (typeof side !== "number") throw bad();
+    }
+  }
+  return Object.freeze({ throwOn: fault, rewriteText, lieAboutGeometry });
+}
+
+export function createHostileDom(inner: DomPort, faultPlan: FaultPlan): DomPort {
+  const badPort = () => new DomInputError("port", "createHostileDom");
+  if (!isRecord(inner)) throw badPort();
+  const plan = checkPlan(faultPlan);
+  const counts = new Map<string, number>();
 
   const wrapped: Record<string, unknown> = Object.create(null);
   for (const portName of SUB_PORTS) {
     const sub = inner[portName] as unknown as Record<string, (...args: unknown[]) => unknown>;
+    if (!isRecord(sub)) throw badPort();
     const out: Record<string, unknown> = Object.create(null);
-    for (const method of Object.keys(sub)) {
+    for (const method of METHODS[portName]) {
+      if (typeof sub[method] !== "function") throw badPort();
       const operation = `${portName}.${method}`;
       out[method] = (...args: unknown[]): unknown => {
         const call = (counts.get(operation) ?? 0) + 1;
@@ -56,7 +101,9 @@ export function createHostileDom(inner: DomPort, plan: FaultPlan): DomPort {
         }
         const result = sub[method](...args);
         if (plan.rewriteText !== undefined && typeof result === "string" && STRING_READS.includes(operation)) {
-          return plan.rewriteText(operation, result);
+          const rewritten: unknown = plan.rewriteText(operation, result);
+          if (typeof rewritten !== "string") throw new DomInputError("not-a-string", operation);
+          return rewritten;
         }
         return result;
       };
