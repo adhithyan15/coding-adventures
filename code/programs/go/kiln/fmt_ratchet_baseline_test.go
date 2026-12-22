@@ -27,5 +27,4 @@ var fmtBaseline = map[string]int{
 	"internal/record":       529,
 	"internal/sandbox":      143,
 	"internal/source":       72,
-	"internal/traced":       11,
 }
