@@ -64,7 +64,9 @@ type parameters can hold an `Arc<dyn Fetcher>` instead. Every `NetFetch` is a
   The credential goes into `authorization`, `x-api-key` or `x-auth-token`.
 - **Bounded.** Timeouts are 10 s to connect, 10 s for the handshake and 15 s
   per read or write. The response head is capped at 32 KiB and the body at
-  256 KiB (`truncated: true` beyond that).
+  256 KiB read; the body returned to the model is further cut so the whole
+  output fits the 64 KiB tool-result codec after JSON escaping (D18V V-R5a),
+  with `truncated: true` whenever it is cut.
 - **Tier.** The definition declares Tier 1, but the daemon's model-tool path
   does not enforce tiers yet. D18V says so in writing.
 
