@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | r6. Revised after adversarial review rounds 1 to 5 and the owner's decisions 1 to 11 of 2026-12-22. This is a specification only; nothing in it is implemented except where a rule is marked **today**. Earlier revisions: r1 `f1c2c53d253`, r2 `c71afe327e5`, r3 `123d8c052b2`, r4 `f100ed4f70f`, r5 `655a199dbf9`. |
+| **Status** | r7. Revised after adversarial review rounds 1 to 6 and the owner's decisions 1 to 13 of 2026-12-22. This is a specification only; nothing in it is implemented except where a rule is marked **today**. Earlier revisions: r1 `f1c2c53d253`, r2 `c71afe327e5`, r3 `123d8c052b2`, r4 `f100ed4f70f`, r5 `655a199dbf9`, r6 `8d7c6258ca0`. |
 | **Owner** | The build-tool / Kiln lane. |
 | **Applies to** | The Go build tool's change detection (`code/programs/go/build-tool`), the CI workflows that read its plan, and later a successor to KILN08 (§9). |
-| **Companion** | [VER36](VER36-warrant-interfaces-and-contract-packages.md) r5 says what a contract *is*: Warrant source, generated interfaces, views, doubles, bridges, the test armory and the CWE suite. This spec owns what the *build* does with contracts. |
-| **Related** | [KILN00](KILN00-kiln-build-system.md) §10 (the ledger this spec reuses), [VOS01](VOS01-component-contract-model.md), [VOS02](VOS02-interface-contracts-and-profile-linking.md), [VER29](VER29-layer-contract-linking.md) §5.3.1 and §11.2, [KILN18](KILN18-hermetic-verified-roadmap.md) §3.4, [KILN19](KILN19-source-control-port.md), [KILN04](KILN04-traced-read-sets.md), KILN08, KILN10, `build-plan-sharding.md`, `ci-gate-registry.md`, CLAUDE.md rules 16 to 19; pull requests #22499 and #22507; issues #22497 and #22504. |
+| **Companion** | [VER36](VER36-warrant-interfaces-and-contract-packages.md) r6 says what a contract *is*: Warrant source, generated interfaces, views, doubles, bridges, the test armory and the CWE suite. This spec owns what the *build* does with contracts. |
+| **Related** | [KILN00](KILN00-kiln-build-system.md) §10 (the ledger library this spec reuses; §10.2 amended 2026-12-22 for §8.4), [VOS01](VOS01-component-contract-model.md), [VOS02](VOS02-interface-contracts-and-profile-linking.md), [VER29](VER29-layer-contract-linking.md) §5.3.1 and §11.2, [KILN18](KILN18-hermetic-verified-roadmap.md) §3.4, [KILN19](KILN19-source-control-port.md), [KILN04](KILN04-traced-read-sets.md), KILN08, KILN10, `build-plan-sharding.md`, `ci-gate-registry.md`, CLAUDE.md rules 16 to 19; pull requests #22499 and #22507; issues #22497 and #22504. |
 
 Every rule is marked **today** (it exists, and the citation says where), **proposed** (in an open
 pull request) or **planned**. A planned check is never reported as a pass. Counts are from
@@ -70,7 +70,8 @@ a reviewer's count I did not repeat.
 | After round 3 (decision 8) | **Make `main` green first** (#22497). The promise is "**cannot break any test above it**". The catch-up base is the last successful `main` run (amended by decisions 9 and 11). |
 | After round 4 (decision 9) | **Choose the pilot by measured criteria**: at least 3 real API callers, at least 5 changes in 5 weeks, a small closure; the pick returns to the owner **before any work starts**. **Q7 approved** (#22504): what was planned but did not pass carries forward until it passes, in durable state with a single writer. |
 | After round 5 (decision 11) | **Carry-forward is a per-package last-pass watermark** with no run-level base chain (§8.3). **Pass records reuse KILN00 §10's ledger**; the merge is a job in the same run, never `workflow_run`; KILN00's rollback high-water mark is kept (§8.4). **The pilot is re-measured** across Rust, Go, Python and TypeScript, counting only cut-eligible changes and weighing each lane's use checker; the top three return to the owner (§12.1, Q10). This supersedes decision 10 (`nib-iir-compiler`). |
-| After r6 (decision 12) | **The cutoff pilot is `typescript/logic-gates`** (§12.1, Q10): 10 callers, 5 of 5 changes cut-eligible, closure 26, no foreign types. I16 (the TypeScript emitter and use check over the tsc API) moves ahead of the Rust I13 work. |
+| After r6 (decision 12) | **The cutoff pilot is `typescript/logic-gates`** (§12.1, Q10): 10 callers, closure 26, no foreign types. I16 (the TypeScript emitter and use check over the tsc API) moves ahead of the Rust I13 work. |
+| After round 6 (decision 13) | **(a)** Keep `logic-gates`; an own-`BUILD` edit disables cutoff only when `I` changes (§7.2); yield re-verified in §12.1. **(b)** KILN00 §10.2 amended: other runs' artefacts are read only from `ci.yml` `push` or `schedule` runs at a head on `main`'s first-parent chain (§8.4). **(c)** Packages the watermark cannot confirm (red at genesis, no Linux work, SKIPPED-optional) are named in every run, not rebuilt every run; non-Linux packages take their own OS's watermark (§8.3). **(d)** During the pilot, a deploy triggered by a `logic-gates` change waits for its site's full closure test run (§8.9, Q6). |
 
 The coordinator's technical calls, which the owner may revise: "green" is per package and per OS;
 bridges get an artefact edge; test infrastructure is a role; Mosaic smoke crates are test assemblies
@@ -95,7 +96,6 @@ never link the real implementation (D2); they see only their view and the double
 fail. With the contract suite (VER36 §5.7), output-space coverage (VER36 §4.5) and production, they
 check **shipped behaviour**; §8.6 counts each kind of failure. Success is coupling (§1.3).
 
-
 ### 0.3 Decisions
 
 | # | Decision | Section |
@@ -107,9 +107,9 @@ check **shipped behaviour**; §8.6 counts each kind of failure. Success is coupl
 | D5 | The digests `I`, `D`, `S` and `V` map onto the three packages and the caller's view. | 3.1 |
 | D6 | Generated code is committed. The regeneration check is **required**: cut build jobs wait for it. | 3.2 |
 | D7 | Swapping is one line at a root. A cross-language implementation is a generated bridge that passes the vectors and the CWE suite (O9). | 2.6 |
-| D8 | `main` runs an **incremental catch-up build** on Linux (O12). **Proposed** (#22499): its base is the last successful run. **Planned** (decision 11, #22504): a per-package **last-pass watermark** replaces any run-level base; nothing past the cap is dropped silently. | 8.2, 8.3 |
-| D9 | Base-revision tools compute the cutoff decision from committed bytes. Roles and views are read from base. Cutoff decisions are recorded in the plan but **never relied on after the run**: classification recomputes them. | 7.1, 8.6 |
-| D10 | **Pass records** live in KILN00 §10's ledger, merged by a job in the same run. They defend against accidents, not malice. | 8.4, 8.5 |
+| D8 | `main` runs an **incremental catch-up build** on Linux (O12). **Proposed** (#22499): its base is the last successful run. **Planned** (decisions 11 and 13, #22504): a per-package **watermark** over pass and attempt records replaces any run-level base; nothing is dropped silently. | 8.2, 8.3 |
+| D9 | Base-revision tools compute the cutoff decision from committed bytes. Roles and views are read from base. Recorded decisions can only **add** escape candidates; classification recomputes them, assuming every per-run row true. | 7.1, 8.6 |
+| D10 | **Pass and attempt records** use KILN00 §10's format and library in a **separate** store, merged by a job in the same run. They defend against accidents, not malice. | 8.4, 8.5 |
 | D11 | Escapes split into **digest escapes** (cutoff's error) and **semantic escapes** (the contract's weakness). | 1.3, 8.6 |
 | D12 | **Pilots.** SourceControl for the language, in three steps. The cutoff pilot is chosen by §12.1's procedure; the owner chose **`typescript/logic-gates`** (decision 12, Q10). Both S-green and a green pilot closure are entry criteria. | 12 |
 | D13 | r1's extracted-surface fallback is not planned. | 10 |
@@ -195,7 +195,10 @@ and parser. They become **test assemblies**: nothing depends on them (Q8). **`sh
    assembly's *built output*, keyed on that output's digest. A **tool edge** is the build-time
    counterpart, a BUILD that runs a program; any package may have one, listed in metadata and keyed
    on the **built program's digest**, which covers every implementation it links (§4.3; round 5,
-   M-9). Today `vos-model-sat` depends on the program `vos-link` as a library: a ratchet site.
+   M-9). Today `vos-model-sat` depends on the program `vos-link` as a library: a ratchet site. A
+   lane's declared install of a package the installer may itself depend on (TypeScript `file:`
+   chain-installs, `npm ci --prefix <dependency>`) is install metadata, not a tool edge (round 6,
+   M-15); chain-installing an implementation from a non-root is a rule-1 edge.
 3. **A `reference` implementation is an implementation.** VOS02 §3.1 calls it "an executable
    oracle"; that use is confined to roots.
 4. **No cross-package reads.** No package reads a file in another package's directory by any route
@@ -219,7 +222,8 @@ forbid, and may only fall. It starts with `lexer`'s 179 Cargo edges; rule 4's cr
 (including §12.1's `include_str!` proof tests); `test-bootstrap`'s 4 normal edges; the Mosaic dev
 edges; `vos-model-sat → vos-link`; and the VOS edges outside Cargo (round 4, H-5), including
 `vos-link`'s test reading `vos-sched-rr`, which no input row selects today. `rust/lexer`'s unused
-`directed-graph` dependency is removed in S1.
+`directed-graph` dependency, and the unused `file:` edges of `blas-library` and
+`vendor-api-simulators` onto `typescript/logic-gates`, are removed in S1 (round 6, M-10).
 
 ### 2.4 What callers' tests get
 
@@ -293,13 +297,16 @@ M-6), read from the type checker's own records. **Rust** (rustc driver): every t
 `T: Tr` selected for a contract record `T`, including those inside standard-library and other
 generics (`assert_eq!` on `Vec<T>`, `HashSet<T>`, `.sort()`, `Result::unwrap` needing `E: Debug`),
 where `Tr` observes fields, views `T.*`. **Go** (`go/types`): converting a value whose type contains
-a contract record to `any` or to a non-view interface views `T.*`, which covers `assert.Equal`,
-`cmp.Equal`, `fmt` and `encoding/json` without naming them. **TypeScript and Python**: projections
-show only viewed keys, so `T.*` applies only to values that are not projections (round 5, L-11).
+a contract record to `any` or to a non-view interface, instantiating a type parameter with such a
+type under a constraint that is not a view interface (`slices.Contains`, `maps.Equal`), using it as a
+map key, or `==` on any composite containing it, views `T.*`. **TypeScript**: a projection is a
+distinct generated type (`View<T, K>`); callers import only view factories, and every value of the
+full type is non-projected, so `toEqual` on it views `T.*` (round 6, M-14). **Python** applies the
+same rule by origin: a value not provably from a view factory is non-projected.
 **Fallback:** what the analysis cannot resolve views `T.*`; an analysis that failed or did not run
 makes `V` unknown. Negative controls: an undeclared accessor; `assert_eq!(vec, …)` and
-`assert.Equal(t, rec, …)` followed by a field addition; a nested record gaining a field under a
-whole-value user of the outer record.
+`assert.Equal(t, rec, …)`, `slices.Contains` and a map key, each followed by a field addition; a
+full-factory value under `toEqual`; a nested record gaining a field under a whole-value user.
 
 ### 3.5 Traced reads (planned; round 5, M-10)
 
@@ -364,14 +371,16 @@ contract is digested as that package's full source, so its every change re-verif
 
 This is the **only** definition of cutoff eligibility; "nothing else can depend on `P`" is computed
 by its rows E3 and E4, never assumed. Caller `C` may be skipped for contract `K` only if every row
-holds. The build tool records each row's result per package in the plan.
+holds. The build tool records each row's result per package in the plan, with the inputs of the
+per-run rows E9 to E12: the revocation-list commit, the labels and the snapshot sequence (round 6,
+M-7).
 
 | # | Condition | Source | Until built |
 |---|---|---|---|
 | E1 | `K` has a generated contract in `C`'s lane; `I`, `D`, `S` and `V(C, K)` are all known at base and head | §3.1, §3.3, §7.3 | false |
 | E2 | The view check ran for `C` in this run, including the type-obligation analysis | §3.4; VER36 §3.3 | false |
 | E3 | Every reader of `K`'s packages is traced (S-trace), or, for the pilot, the proxy of §3.5 holds | §3.5 | false |
-| E4 | The ratchet holds no forbidden, build-time or tool edge onto `K`'s packages, and no repository-input row names them | §2.3 | per package |
+| E4 | The ratchet holds no forbidden, build-time or tool edge onto `K`'s packages (declared chain-installs excepted, §2.2 rule 2), and no repository-input row names them | §2.3 | per package |
 | E5 | Every implementation of `K` passes the mutation gate: 95% overall, 80% per operation, 100% of CWE-tagged mutants | VER36 §7 (I15) | false |
 | E6 | Output-space coverage: the hostile double can produce every recorded output class | VER36 §4.5 (I7) | false |
 | E7 | Every implementation and bridge of `K` is conforming on that OS: armory and CWE suite green, nothing unproven without a non-claim | VER36 §5.7.3 | false |
@@ -379,7 +388,8 @@ holds. The build tool records each row's result per package in the plan.
 | E9 | No global input changed; no role changed; roles and views were read from base | §7.2, §3.6 | per run |
 | E10 | `K` is not revoked, and the revocation list is readable | §7.3, §8.8 | per run |
 | E11 | The run is a pull-request run, without `-force`, `ci-full-build` or `ci-no-cutoff` | §6 | per run |
-| E12 | `K`'s closure is green on every OS (§8.6), and S-green holds | §12.2 (S3 entry) | false |
+| E12 | `K`'s closure is green on every OS (§8.6), and S-green holds; an unreadable ledger makes this false | §8.6, §12.2 | false |
+| E13 | The base-revision tools built and computed the decision (§7.1) | §7.1 | false |
 
 ## 5. What cutoff claims
 
@@ -417,8 +427,9 @@ The plan records, per skipped package, the reason, the digests compared and §4.
 `origin/main...HEAD`. **Planned:** a pull-request run's **base** is `merge-base(origin/main, head)`,
 the newest `main` commit in the head's ancestry, so it does not depend on when the run happened. The
 head build tool computes the **uncut plan**; a build tool built from that base computes **only the
-cutoff decision**, over committed bytes, and the plan records the base SHA. The decision is a pure
-function of (base tools, base bytes, head bytes), so classification recomputes it **exactly** (§8.6).
+cutoff decision**, over committed bytes, and the plan records the base SHA. Rows E1 to E8 and E13
+are a pure function of (base tools, base bytes, head bytes); the per-run rows E9 to E12 are not, so
+the plan records their inputs and classification over-approximates them (§8.6; round 6, M-7).
 
 ### 7.2 Global inputs disable cutoff
 
@@ -426,10 +437,14 @@ function of (base tools, base bytes, head bytes), so classification recomputes i
 the scripts it invokes, named explicitly; `mise.toml` and `toolchain-pins.json`; `ci-gates.json` and
 the **non-package** paths its gates list (round 4, L-11); `.cargo/`, `code/.cargo/`,
 `code/packages/rust/.cargo/`; the workspace `Cargo.toml`; the build tool **and its build closure**,
-the canonicaliser, the Warrant generator, the doubles runtime and the bridge generator; the
-revocation list. The 105 package and program globs gates list (round 4) are **not** global; they
-select gates as package changes. A package's own `BUILD` or `BUILD_<os>` disables cutoff for its
-closure.
+and the files it reads while planning (`code/BUILD-EXEMPTIONS`); the canonicaliser, the Warrant
+generator, the doubles runtime and the bridge generator; the revocation list. The 105 package and
+program globs gates list (round 4) are **not** global; they select gates as package changes.
+
+**A package's own `BUILD` or `BUILD_<os>`** (decision 13a) is an implementation edit of that package,
+cut like a code edit (test-runner and command-only edits included), unless `I` of a contract it
+implements changes in the same pull request; then it disables cutoff for its closure. This fits
+generated, uncommitted BUILD files.
 
 **How often.** 34% of first-parent commits touching Rust packages touched `Cargo.lock` (round 5); the
 share under this list is measured in S1, per-package `Cargo.lock` treatment is part of S3, and §12.1
@@ -438,8 +453,8 @@ counts it per pilot candidate.
 ### 7.3 Missing evidence
 
 A missing base digest, or a contract or view that is new at head, is unknown. An unreadable
-revocation list means **every contract revoked**. An unreadable pass ledger changes only the `main`
-catch-up plan (§8.5), never a cutoff decision.
+revocation list means **every contract revoked**. An unreadable pass ledger makes E12 false, so no
+cutoff, and puts the `main` catch-up on §8.2's rule (§8.5; round 6, M-6).
 
 ### 7.4 What this does not defend against
 
@@ -458,7 +473,7 @@ newest **pending** run per group, as `vos-capacity-full.yml` (line 77) and VOS30
 record (round 5, INFO-4). Read on 2026-12-22, the last 100 `push` runs were 85 cancelled, 12
 successful, 1 failed and 2 waiting. **Full builds** run on Linux every 6 hours and on macOS and
 Windows daily, in one `schedule` group, so a long run makes the others pend and drop; one started
-2026-12-21 03:46 was still running a day later. The last successful scheduled run is from
+2026-12-21 03:46 was still queued a day later. The last successful scheduled run is from
 **2026-11-28** (`2e447a8ef95`, 1,149 first-parent commits ago); #22497 tracks it, and the owner made
 it top priority. `build-plan` is kept 1 day (line 912). `main` receives about 50 commits a day.
 
@@ -476,124 +491,149 @@ lowercase hex characters, present after a bounded fetch, an ancestor of `HEAD` a
 never forces a full build. It does not shard. **The hazard** (round 4, H-1; #22504): past 50 commits
 a red streak falls back to `event.before`, whose narrow closure passes and becomes the next base, so
 the merges in between are **silently dropped**. **Under decision 11** the watermark (§8.3) supersedes
-this base; #22499's guards are applied to every pass record's revision (§8.4), and its range rule is
-the fallback when the ledger cannot be read (§8.5).
+this base; §8.4 names the guards that apply to record revisions, and this rule, with its range
+guards, is the fallback when the ledger cannot be read (§8.5).
 
-### 8.3 The last-pass watermark (planned; #22504; decisions 9 and 11)
+### 8.3 The watermark (planned; #22504; decisions 9, 11 and 13)
 
 `idx(r)` is the first-parent index of `r` on `HEAD`'s first-parent chain, defined only when `r` is on
-it. Only **uncut** trusted runs write pass records (§8.4): catch-up runs and scheduled or dispatched
-full builds. `lastpass(X, os)` is the greatest `idx(r)` over `X`'s records on `os` whose revision
-passes #22499's guards and is on the chain. **Floor:** if `X` existed at the genesis revision `G`
-(§8.5), `lastpass(X, os) ≥ idx(G)`. If `X` is newer than `G` and has no record, `lastpass` is
-undefined. A catch-up run at `HEAD` plans, on Linux:
+it. Only **uncut** runs that are **trusted** (§8.4) write records: catch-up runs and scheduled
+full builds. Per target `X` (a package or a gate; round 6, L-5) and OS, such a run writes a **pass**
+record when `X` passed, and an **attempt** record when it planned `X` and `X` did not pass (failed,
+skipped behind a failed dependency, or SKIPPED-optional); a cancelled or timed-out job writes
+neither. `lastpass(X, os)` and `lastattempt(X, os)` are the greatest `idx` over those records whose
+revision passes §8.4's checks; `seen = max(lastpass, lastattempt)`, undefined if both are. A
+catch-up run at `HEAD` plans, on Linux, over the targets with Linux work:
 
 ```text
-selected = { X in graph(HEAD) : X in rclosure_HEAD(packages(diff(lastpass(X), HEAD))) }
-         ∪ { X in graph(HEAD) : lastpass(X) undefined }
-gates    = { g in ci-gates.json@HEAD : g is selected by diff(lastpass(g), HEAD) }
+selected = { X : seen(X) undefined }
+         ∪ { X : X in rclosure_HEAD(map(diff(max(seen(X), HEAD~50), HEAD))) }
 ```
 
-- **Grouping.** Packages are grouped by `lastpass` value `L`; each group costs one `git diff` and
-  one reverse closure, and selection is **membership** in it, never a reverse closure of `X` (round
-  5, L-6).
-- **The cap** (decision 7, Q5). A group with `idx(HEAD) − L > 50` is not built: its selected members
-  are **awaiting the full build**, named in a `::warning::` and the step summary, and the next Linux
-  full build's passes raise their watermark. Undefined `lastpass` is never deferred: **a new package
-  builds until it passes**. A run's work is bounded by windows of at most 50 commits (round 5, M-3).
-  Each Linux full build refreshes every passing package's record about 12 merges apart, so normally
-  only packages red for a day pass the cap; if no Linux full build completes for 24 hours, the run
-  raises an alert, because most groups then pass it.
-
-- **A persistently red `P`** costs `P`: its dependents, skipped behind it, stay selected. **Lag
-  only adds work**: a late or lost record leaves `lastpass` too low; only a false pass record can
-  raise it (§8.4, trust).
-- **The invariant.** For every merge `m` after `G` and every `X` whose uncut closure `m` touches,
-  either an uncut run passed `X` at or after `m`, or `X` is in the current plan, or `X` is named as
-  awaiting the full build. Nothing is dropped silently.
+- **`map`** is detect's full file-to-target mapping, repository-input rows and non-package
+  triggers included (round 6, L-9).
+- **Grouping.** Targets are grouped by `seen` value `L`; each group costs one `git diff` and one
+  reverse closure, and selection is **membership** in it (round 5, L-6).
+- **The cap** (decision 7, Q5). A group's window is `(max(L, HEAD~50), HEAD]`, so a run's work is
+  bounded by 50 commits. A member touched only in `(L, HEAD~50]` is **awaiting the full build**,
+  named in a `::warning::` and the step summary, until a Linux full build raises its watermark (round
+  6, L-7); if none completes for 24 hours, the run raises an alert.
+- **Unconfirmed targets** (decision 13c; round 6, H-1, M-8). A target with `lastattempt > lastpass`
+  (red, blocked behind a red dependency, or SKIPPED-optional) is named, with the reason, in every
+  run's `::warning::` and step summary until it passes. It is rebuilt only when a later merge
+  touches its closure or a full build attempts it, never every run. A new target is built until it
+  passes or is attempted.
+- **No Linux work** (`platform_overrides`, or only another OS's `BUILD_<os>`). The target takes its
+  watermark from its own OS's full build, and is named as awaiting that build while its closure has
+  changed since.
+- **Lag is fail-safe**: a late or lost record leaves `seen` too low, which adds work, or past the cap
+  a name. Only a false record can raise it (§8.4, trust).
+- **The invariant.** For every merge `m` after `G` and every `X` whose uncut closure `m` touches, on
+  each OS where `X` has work: an uncut run passed `X` at or after `m`; or `X` is in the current plan;
+  or `X` is named (unconfirmed by an attempt at or after `m`, or awaiting a full build). Nothing is
+  dropped silently, at genesis and re-genesis included (§8.5).
 
 There is no run-level base, chain or hole (round 5, H-1, H-2). Catch-up runs use `K = 3` and the
 epoch of `HEAD`'s committer date, `HEAD` being VER36 §4.3's base for a `main` run (round 5, L-4); an
 epoch-only failure is a `reliance-bug` and stays selected until it passes or is quarantined.
 
-### 8.4 Pass records in KILN00's ledger (planned; decision 11; round 5, H-3, H-4)
+### 8.4 Pass and attempt records (planned; decisions 11 and 13; round 6, M-1 to M-5)
 
-**The store** is a `lastpass/` directory of KILN00 §10's ledger, beside its action-key passes and
-`manifests/`: the same record format, strict canonical decoding and caps (§10.1), trust rule
-(§10.2), `ledger.Merge` with `MergeOptions.HighWater` (§10.5), and storage in the Actions cache with
-snapshots named by sequence. There is no ledger branch and no `contents: write`. **A record** is a
-KILN00 `pass` record whose `key` is SHA-256 of `kiln21-lastpass/1`, target and OS (one key per
-target and OS, so compaction keeps one record each); `target` is a package (`rust/parser`), a gate
-(`gate:<id>`), `genesis`, or a merge marker (`run:<id>/<attempt>`); `revision` is the run's head;
-`run` is `<run id>/<run attempt>`; `at` is the revision's committer date, so the newest record is
-normally the greatest index, and when it is not (skew, or a later run at an older head) the
-watermark drops, which costs a rebuild. No tombstones are written: a pass at `r` stays true of `r`.
+**The store is separate** from KILN00's action-key ledger: its own cache keys
+`kiln-lastpass-<os>-<seq>`, mark and merge job. It uses KILN00 §10's record format, strict canonical
+decoding and caps (§10.1), the trust rule as amended (§10.2), and `ledger.Merge` with
+`MergeOptions.HighWater` (§10.5); no ledger branch, no `contents: write`. **A record** is a KILN00
+`pass` record whose `key` is SHA-256 of a tag, the target and the OS. The tag is `kiln21-lastpass/1`
+for a pass; `kiln21-attempt/1` for an attempt, which claims only that an uncut run planned the
+target at `revision`; `kiln21-marker/1` for `genesis` and the merge markers (`run:<id>/<attempt>`,
+suffixed `:rejected` for a quarantined delta). `revision` is the run's head; `run` is
+`<run id>/<run attempt>`; `arch` is the runner's architecture and `kiln` is `kiln21/1` (round 6,
+L-4); `at` is the revision's committer date. Compaction keeps the newest record per key by `at`, so a
+later run at an older head does not lower a watermark; only committer-date skew can, costing a
+rebuild (round 6, L-6). No tombstones are written: a pass at `r` stays true of `r`.
 
-**Writing.** Each build shard of a trusted run uploads `lastpass-delta-<os>-<shard>-<attempt>`: the
-targets that **passed** in that attempt (never skipped, failed, SKIPPED-optional or cancelled ones).
-A `lastpass-merge` job in the **same run** `needs` every shard, runs `if: always()` on trusted runs
-only (default ref; `push`, `schedule` or `workflow_dispatch`), with `contents: read` and
-`actions: read`. It:
+**Trusted runs** (decision 13b; KILN00 §10.2 as amended; round 6, M-5). A run is trusted if the
+Actions API reports: `path` `.github/workflows/ci.yml`; `repository` and `head_repository` both this
+repository; `event` `push` or `schedule`; `head_branch` the default branch; and `head_sha` on the
+default branch's first-parent chain as the reader fetched it. Another run's artefacts are read only
+once it has completed and is trusted. Anything else is ignored, including `workflow_dispatch`, which
+therefore writes no records (round 6, L-15). A record's revision must be 40 lowercase hex characters, fetchable within
+the bounded fetch, on `HEAD`'s first-parent chain and diffable with `GIT_NO_LAZY_FETCH=1`; #22499's
+range and `event.before` guards apply only to §8.2's rule (round 6, M-1).
 
-1. reads the **high-water mark**, the largest `lastpass-mark-<os>-<attempt>` artefact of completed
-   trusted runs in retention, through the Actions API, so the mark is outside the snapshot;
-2. restores the newest `kiln-lastpass-<os>-<seq>` cache entry, refusing one below the mark or one it
-   cannot decode (§8.5);
-3. merges its own deltas plus those of up to 20 completed trusted runs in retention with no merge
-   marker (the **sweep**: merging is commutative and idempotent), adds its own marker, and prunes
-   markers past retention and targets deleted at `HEAD`;
-4. saves `kiln-lastpass-<os>-<seq+1>`: keys are immutable, so only one concurrent merge creates it
-   (`actions/cache` only warns on a conflict, so the job restores the key and compares digests); a
-   loser retries up to 5 times, then leaves its delta to the sweep;
-5. uploads `lastpass-mark-<os>-<attempt>`.
+**Writing.** Each build shard of a trusted run uploads `lastpass-delta-<os>-<shard>-<attempt>`.
+One `lastpass-merge` job in the **same run** `needs` every shard and runs `if: always()` on `push`
+and `schedule` runs of the default branch, with `contents: read` and `actions: read`. It merges every
+OS on one pinned Linux image, with one literal cache `path` and `enableCrossOsArchive: false`, so all
+mergers share one cache version (round 6, M-4). Per OS it:
 
-**No concurrency group** (H-3): a group keeps one pending job and would drop merges; the immutable
-key is the compare-and-swap (§9 notes the same for KILN00 §10.2). **Reading** (H-2): detect reads
-the newest snapshot that passes the mark plus unmarked deltas of completed trusted runs (at most 20),
-and ignores runs in progress. In the `head` group run `n` starts only after run `n − 1`, merge job
-included, has completed.
+1. reads the **mark** `M`, the largest `<seq>` in the names of `lastpass-mark-<os>-<seq>` artefacts
+   of the 20 newest trusted runs;
+2. restores exactly `kiln-lastpass-<os>-<M>`, refusing a miss or an undecodable entry (§8.5);
+3. takes its own deltas and the **sweep**, the deltas of up to 20 trusted runs that have no
+   marker in the snapshot, oldest first. It validates each run's delta **separately**: an invalid one
+   gets a `:rejected` marker and an `::error::`, and the rest continue (round 6, M-3). It merges them
+   in **one** call (`MergeOptions` extended to take several deltas), so `seq =
+   ledger.NewestSequence(out) = M + 1`; writes a marker for **every** run merged; and prunes markers
+   older than retention plus 2 days, and targets deleted at the newest first-parent head (round 6,
+   M-2, L-8);
+4. saves `kiln-lastpass-<os>-<seq>`, then restores that exact key and compares digests. Its own
+   digest: it **won**. Another digest: it lost, and restarts at step 3 from that entry. A miss
+   (reserved but uncommitted, or a failed save) means **busy**: it backs off and retries. After 5
+   tries it gives up and leaves its deltas to the sweep;
+5. uploads `lastpass-mark-<os>-<seq>` **only after winning**, so a failed save publishes no mark.
+
+There is no concurrency group: one keeps a single pending job and would drop merges (§9). **Reading**
+(round 5, H-2): detect reads the mark, the snapshot at exactly that key, and the unmarked deltas of up
+to 20 completed trusted runs, ignoring runs in progress. In the `head` group run `n` starts only
+after run `n − 1`, merge job included, has completed. **API budget:** two run lists, about 20
+artefact lists and the sweep's downloads per merge, about 125 calls a run with detect: a quarter of
+`GITHUB_TOKEN`'s 1,000 an hour per repository at two runs an hour. A failed call is lag.
 
 **Trust**, as KILN00 §10.2: **accidents, not malice**. Pull-request runs cannot write `main`'s cache
-scope, and the merge accepts only artefacts of runs the Actions API reports as trusted. Any workflow
-on `main` can write that scope, including the 24 `deploy-*.yml`, so single writer is **by
-convention, not enforcement** (round 5, M-1); merged test code has already run in the job producing a
-delta, so a malicious merge could forge a pass. **No `workflow_run` writer remains**, so round 5's
-M-1 (fork filters, `env:`-only interpolation, the writer's permissions, rulesets), M-2's ruleset half,
-r5's `ci-ledger` branch and Q11 are moot.
+scope. Any workflow on `main` can, including the 24 `deploy-*.yml`, so single writer is **by
+convention** (round 5, M-1), and a malicious merge could forge a pass. No `workflow_run` writer
+remains, so r5's `ci-ledger` branch and Q11 are moot.
 
-### 8.5 Genesis, recovery and growth (round 5, M-2, L-5)
+### 8.5 Genesis, recovery and growth (round 5, M-2, L-5; round 6, H-1)
 
-**Genesis.** `G` is the head of the last **successful** scheduled Linux full build if it lies within
-the cap. Otherwise (today `2e447a8ef95` is 1,149 commits back) **everything builds once**: the next
-Linux full build to complete after rollout writes the first records and its head is `G`; packages
-that failed there are under the floor all the same, as #22497's red set. Until then, §8.2's rule.
+**Genesis.** A **genesis candidate** is a `schedule` trusted run whose Linux plan was `-force`
+and whose every Linux shard concluded `success` or `failure`; a cancelled, skipped or timed-out shard
+disqualifies it, so a pending run dropped by its group is never `G`. `G` is the newest candidate
+within the cap, or else (today the last success, `2e447a8ef95`, is 1,149 commits back) the first
+after rollout. Its own records form the first snapshot, with a `genesis` marker: every target with
+Linux work at `G` has a pass or an attempt record there, so there is **no floor**, and #22497's red
+set is named, as unconfirmed, in every run. Until `G` exists, §8.2's rule applies, and each run's
+summary names the uncut closure of the merges that rule leaves unbuilt, or says it cannot compute it.
 
-**Corruption, rollback and force-push.** A snapshot that cannot be decoded or lies below the mark
+**Corruption, rollback and force-push.** A snapshot missing at the mark, undecodable or below it
 makes the merge refuse to write, raise `::error::` and update one issue; detect uses §8.2's rule with
-a warning. **Recovery is automatic re-genesis** at the next completed Linux full build: a fresh
-snapshot at mark + 1 with the new `G`, plus the sweep of retained deltas. A rollback can only
-**lower** watermarks, costing builds, not coverage; the mark is kept because KILN00 requires it and
-the store is shared with action-key passes, where a rollback resurrects revoked passes. A record whose
-revision is not on `HEAD`'s first-parent chain is ignored; if `G` is not on it, the run re-genesises.
+the same naming. **Recovery is automatic re-genesis** at the next genesis candidate: a fresh snapshot
+at mark + 1 from its records, plus the sweep of retained deltas. A target red there is unconfirmed,
+never covered. For this store a rollback only lowers watermarks, costing builds; the mark is kept
+(decision 11) to detect eviction and rollback. A record whose revision is not on `HEAD`'s
+first-parent chain is ignored; if the `genesis` marker's is not, the merge re-genesises.
 
-**Growth.** A snapshot holds one record per (package or gate, OS) plus markers: about 5,600 packages
-(KILN04 counts 5,555) × 3 OSes × about 250 bytes, about 4 MB, within KILN00's caps. Each merge saves
-a cache entry; Actions evicts entries unused for 7 days and the least recently used past the quota.
-**Pruning** drops markers and deleted packages from the newest snapshot; old snapshots age out of
-the cache; nothing enters git history. The risk is that build caches under quota pressure evict the
-newest snapshot, which reads as a rollback and triggers re-genesis; S-main-2 measures it.
-**Retention:** deltas and marks 14 days (`build-plan` stays at 1); every artefact name and `run` field
-carries `run_attempt`, because "Re-run failed jobs" keeps the run id.
+**Growth.** A snapshot holds one record per (target, OS, kind) plus markers: about 5,600 packages
+(KILN04 counts 5,555) × 250 bytes, about 1.4 MB per OS, within KILN00's caps. Each merge saves a Linux
+entry, the cross-OS build two more: about 100 MB a day, 0.7 GB under Actions' 7-day eviction of unused
+entries, 7% of the 10 GB quota (round 6, L-16); deleting superseded entries would need `actions:
+write`. Nothing enters git history. Quota pressure from build caches can evict the newest snapshot,
+forcing re-genesis; S-main-2 measures it. **Retention:** deltas and marks 14 days (`build-plan`
+stays at 1); every artefact name and `run` field carries `run_attempt`, because "Re-run failed jobs"
+keeps the run id.
 
 ### 8.6 Green, candidates and escapes (per package, per OS)
 
-A package is **green** on an OS at its `lastpass` revision. **Candidates** (round 5, M-4):
-classification never reads a stored decision (D9). It finds merge `m`'s pull request through
-`GET /repos/{owner}/{repo}/commits/{sha}/pulls`, falling back to the squash title's `(#n)`, and
-recomputes the decision with base tools from `merge-base(m^1, head)` over that base and
-`refs/pull/<n>/head`; by §7.1 this is exactly the last pull-request run's decision. If it skipped `X`
-on that OS, or any step cannot be done, `m` is a **candidate**. A **digest escape** is a package that
-fails, **confirmed** (§8.7), in an uncut run after a candidate merge that skipped it; it revokes
+A package is **green** on an OS if it has a pass record there and the watermark at the newest `main`
+head on that OS neither selects nor names it (round 6, M-6); E12, S3's entry and §8.8 use only this
+definition. **Candidates** (round 5, M-4; round 6, M-7): classification finds merge `m`'s pull
+request through `GET /repos/{owner}/{repo}/commits/{sha}/pulls`, falling back to the squash title's
+`(#n)`, and recomputes the decision with base tools from `merge-base(m^1, head)` over that base and
+`refs/pull/<n>/head`, with **every per-run row assumed true** (E2, E5 to E7, E9 to E12), an
+over-approximation. The candidates are the union of that and any decision recorded in the plan,
+which can only add. If either skipped `X` on that OS, or any step cannot be done, `m` is a
+**candidate**. A **digest escape** is a package that fails, **confirmed** (§8.7), in an uncut run after a candidate merge that skipped it; it revokes
 cutoff. A **semantic escape** is a root or test-assembly failure, or a production report, after a
 change whose contract and callers' tests passed; it adds vectors and revokes nothing. Lag: on Linux,
 a catch-up run's queue time, or the next Linux full build past the cap; on macOS and Windows, a day
@@ -616,15 +656,22 @@ is revoked, and a human is asked.
 `code/specs/data/cutoff-revocations.json`; once bisection names a culprit, only its contract stays
 revoked. **Closed** by a pinning vector or a revert, **and** the package passing in an uncut run on
 that OS; never by disabling a test. A lesson is recorded. **Re-enabled** after the later of 14 days
-and (10 implementation merges, or 60 days), **and** once the contract's closure is green on every OS.
+and (10 implementation merges, or 60 days), **and** once the contract's closure is green (§8.6) on
+every OS.
 
 ### 8.9 Exposure and deploys
 
 Cutoff continues for a contract until its revocation pull request merges (round 5, L-12), so Linux
 escapes surface within a catch-up run plus that merge; macOS and Windows escapes wait for a cross-OS
 build. The 24 `deploy-*.yml` workflows trigger on `push`, wait for no CI and build without testing,
-so the escape procedure redeploys each affected site from its `lastpass` revision. Gating deploys is
-Q6.
+so the escape procedure redeploys each affected site from its `lastpass` revision.
+
+**During the pilot** (decision 13d; round 6, M-11), five of them deploy sites in `logic-gates`'
+closure: `deploy-logic-gates`, `deploy-arithmetic`, `deploy-eniac`, `deploy-unix-history` (path
+literals) and `deploy-busicom` (through `code/packages/typescript/**`). When a push touches
+`logic-gates` or its contract packages, each first tests its site root's whole dependency closure,
+uncut, at that head, and deploys only if it passes; S3 adds the contract packages to their path
+triggers. Cutoff never shortens a deploy. Beyond the pilot, Q6.
 
 ### 8.10 Contract laundering
 
@@ -636,12 +683,14 @@ three steps; and §8.8's clock applies.
 ## 9. Where this lives
 
 `build-plan v2` gains, per package, the role, the four digests, the cutoff decision with its reason
-and §4.5's result; per OS, `verify_set`; per merge, the §1.3 metrics. Pass records live in KILN00
-§10's ledger (§8.4). **A note for the KILN lane:** KILN00 §10.2's per-OS group for `ledger-merge` keeps
-one pending job and can drop merges; §8.4's compare-and-swap avoids that. A **successor to KILN08**
+and §4.5's result with the per-run inputs; per OS, `verify_set`; per merge, the §1.3 metrics. Pass
+and attempt records use KILN00 §10's format and library in a separate store (§8.4). KILN00 §10.2
+carries a dated amendment (2026-12-22) admitting other runs' artefacts from trusted runs only. **A note
+for the KILN lane:** KILN00 §10.2's per-OS group for `ledger-merge` keeps one pending job and can
+drop merges; §8.4's compare-and-swap avoids that. A **successor to KILN08**
 is needed (KILN08 "authorizes no … consumer cutoff"; KILN10 defers it): only verification
-**verdicts** may be keyed on `I`, `D`, `S` or `V`, never output bytes. KILN00, KILN07, KILN08, KILN09
-and KILN12 are not edited.
+**verdicts** may be keyed on `I`, `D`, `S` or `V`, never output bytes. KILN07, KILN08, KILN09 and
+KILN12 are not edited; KILN00 only by the §10.2 note.
 
 ## 10. The extracted-surface fallback: not planned
 
@@ -656,8 +705,8 @@ transmutes read past any surface (VER29 §8's reach pass is planned). O8: popula
 have many roots, and blast radius grows honestly. The base-tool and pass-record defences are weak
 against malice (§7.4, §8.4). Until #22499 merges, merges dropped from the pending queue are built by
 no push run; until §8.3 lands, #22499's silent jump is live; until `main` is sharded, a large window
-runs in one job. The Rust use check is unbuilt and its cost unmeasured, so Rust callers get no cutoff
-until it exists. Runtime reads are bounded by a crude census until S-trace (§3.5).
+runs in one job. Rust callers get no cutoff until the rustc use check exists. Runtime reads are
+bounded by a crude census until S-trace (§3.5).
 
 ## 12. Rollout
 
@@ -671,66 +720,77 @@ source names the package, split into normal and test-only, excluding its own imp
 (`vos.toml`) and test infrastructure. A **change** is a first-parent commit touching the package; it
 is **cut-eligible** if it touches no direct dependency whose types appear in the package's public
 signatures (a name imported from it occurs in `pub` or exported signature text; in Python every
-imported dependency counts, since signatures are mostly unannotated). Also counted: cut-eligible
-changes that touch a global input (workflows, root `Cargo.lock` or `Cargo.toml`, the build tool, the
-Warrant generator). **Closure** is the reverse transitive dependents (normal and build; with dev).
-**Coupling outside the metadata** is found with `git grep` for path and name: path literals,
-`include*!`, `repository_inputs.go` rows, BUILD steps that run it, and shared formats or copied
-fixtures (round 5, L-7). Thresholds: at least 3 callers and 5 cut-eligible changes; preferences: no
-outside coupling, the smallest closure, a feasible use checker (§3.4). The scripts reproduce round
-5's `nib-iir-compiler` and `hw-proof` numbers exactly.
+imported dependency counts, since signatures are mostly unannotated), and does not edit the
+package's own `BUILD` while changing its public surface (§7.2, decision 13a). In brackets: those
+that also touch no global input (§7.2), the real trials. **Closure** is the reverse transitive
+dependents (normal and build; with dev). **Coupling outside the metadata** is found with `git grep`
+for path and name: path literals in code and in workflows, `include*!`, `repository_inputs.go`
+rows, BUILD steps that run it, and shared formats or copied fixtures (round 5, L-7; round 6, M-11).
+Thresholds: at least 3 callers and 5 cut-eligible changes; preferences: no outside coupling, the
+smallest closure, a feasible use checker (§3.4). The counting scripts are not committed yet (round
+6, L-14: deferred to S1).
 
 **By lane.** 33 packages have at least 3 callers and 5 changes (23 Rust, 6 TypeScript, 3 Go, 1
 Python).
-- **Rust** (use check: a rustc driver, unbuilt, I13d). Every candidate meeting both thresholds is
-  coupled outside Cargo: `warrant-ir` and `warrant-grammar` proof tests `include_str!` the sources of
-  `hash-functions`, `gf256`, `wasm-leb128`, `arithmetic`, `logic-gates` and `ct-compare`;
-  `repository_inputs.go` has rows for `board-vm-*`, `wasm-leb128`, `ct-compare`, `x25519` and
-  `warrant-grammar`; build-tool tests read `game-clock` and `warrant-ir`. Most of their cut-eligible
-  changes also touch the Warrant generator or `Cargo.lock`. `nib-iir-compiler` (decision 10): 6
-  callers (3 / 3), but only **3 of 7** changes cut-eligible.
+- **Rust** (a rustc driver, unbuilt, I13d). Every candidate meeting both thresholds is coupled
+  outside Cargo (`warrant-*` proof tests `include_str!` their sources; `repository_inputs.go` rows;
+  build-tool tests), and most cut-eligible changes also touch the Warrant generator or `Cargo.lock`.
+  `nib-iir-compiler` (decision 10) has **3 of 7**.
 - **Go** (`go/types`, I9b: the most feasible). `parser` (42 callers, 7 of 10 cut-eligible) and
   `lexer` (3 of 5) are in the build closure of the build tool and `kiln`, so their every change is a
   global input (§7.2) and no trial; `riscv-simulator` has 1 of 5. **None.**
 - **Python** (runtime projections; a static check is hard because of dynamic access). Only
   `test-bootstrap`, which is test infrastructure. **None.**
-- **TypeScript** (the tsc compiler API plus runtime projections; needs I16). `logic-gates` and
-  `grammar-tools`, with no outside coupling; BUILD chain-installs are the lane's install metadata.
+- **TypeScript** (the tsc compiler API plus generated view types; VER36 I16a to I16d).
+  `logic-gates` and `grammar-tools`, coupled outside metadata only through deploy workflows;
+  chain-installs are install metadata (§2.2 rule 2).
 
-**The top three. The owner chose `typescript/logic-gates` (decision 12, Q10).**
+**The top three, re-verified with `git` under decision 13a. The owner chose `typescript/logic-gates`
+(decisions 12 and 13a, Q10).**
 
 | Rank | Candidate | Lane; use checker | API callers (normal / test) | Cut-eligible / total changes (free of global inputs) | Closure, normal (with dev) | Public surface | Coupling outside metadata |
 |---|---|---|---|---|---|---|---|
-| 1 | **`typescript/logic-gates`** (recommended) | TypeScript; tsc API and projections | 10 (10 / 0) | 5 / 5 (4) | 26 (26), 5 of them programs | 54 exports; no foreign types | none |
-| 2 | `typescript/grammar-tools` | TypeScript; tsc API and projections | 51 (51 / 0) | 5 / 6 (5) | 111 (117), 14 of them programs | 55 exports; `cli-builder` types | none |
-| 3 | `rust/hw-proof` | Rust; rustc driver, unbuilt | 7 (6 / 1) | 9 / 9 (4) | 7 (7) | 336 public items | receipt format and fixture shared with `ca-assurance-report`; fix first |
+| 1 | **`typescript/logic-gates`** (chosen) | TypeScript; tsc API and view types | 10 (10 / 0), 4 of them programs | 4 / 5 (3) | 26 (26), 5 of them programs | 41 names through `index.ts`; no foreign types | five deploy workflows (§8.9) |
+| 2 | `typescript/grammar-tools` | TypeScript; tsc API and view types | 51 (51 / 0) | 5 / 6 (5) | 111 (117), 13 of them programs | 55 exports; `cli-builder` types | deploy workflows, not censused |
+| 3 | `rust/hw-proof` | Rust; rustc driver, unbuilt | 7 (6 / 1) | 8 / 9 (4) | 7 (7) | 336 public items | receipt format and fixture shared with `ca-assurance-report`; fix first |
 
-**Why `logic-gates`.** No foreign types in its signatures, so every change is cut-eligible; the
-smallest closure without outside coupling; no test-only callers, so no new test-assembly packages
-(round 5, L-10; `hw-proof`'s one, `ingotg1-netlist`, has no dependents and can become one); and no
-unbuilt driver. **Costs:** about one cut-eligible change a week, so 60 trials need pooling or the
-historical analysis (Q5); two of its five changes were repository-wide test-runner migrations; the
-TypeScript emitter (VER36 I16) moves ahead of the Rust work. `grammar-tools` gives more callers per
-trial but a far larger closure; `hw-proof` the most trials, after the rustc driver and a coupling fix.
+**`logic-gates`' five changes** (round 6, M-9). `81ab9b2a1e5` (#20651) edits only `BUILD`, and
+`02f582bee2f` (#20738) `BUILD` and tests; neither changes `I`, so both are cut like code edits, but
+#20738 also edits `code/BUILD-EXEMPTIONS` and the build tool's tests, global inputs. `e369dc36f73`
+edits `BUILD` and exports `MAX_NAME_LENGTH` and `InternalGateError`, so it disables cutoff.
+`3f9dc938ae7` (three exports, new width and select rejections) and `a0f8cdd97bf` (rejects `-0`)
+change `V` only for callers viewing the affected operations, if recorded as `rejects`. Of
+`grammar-tools`' six, `3b788ac732a` also edits `cli-builder`; of `hw-proof`'s nine, `3f140f3902b`
+edits `BUILD` and its surface.
+
+**Why `logic-gates`.** No foreign types in its signatures; a small closure; no test-only callers, so
+no new test-assembly packages (round 5, L-10); no unbuilt driver. **Costs:** 3 trials in 5 weeks,
+about 0.6 a week, so 60 trials need pooling or the historical analysis (Q5); its closure must first
+move onto the contract (S3a); its contract is fully determined truth tables, so it exercises views and
+cutoff but little variation (round 6, INFO-5); the TypeScript lane (VER36 I16a to I16d) moves ahead of the
+Rust work. `grammar-tools` gives more trials (5) but a far larger closure; `hw-proof` 4, after the
+rustc driver and a coupling fix.
 
 ### 12.2 Slices
 
 | Slice | What | Done when |
 |---|---|---|
 | **S-main** | #22499: the catch-up base (§8.2). | Merged; the extra coverage is shown on live runs. |
-| **S-main-2** | Decision 11 (#22504): the watermark plan (§8.3), the `lastpass` ledger directory and merge job (§8.4), genesis and recovery (§8.5), and sharding `main`. **Entry:** #22507 merged. | The negative controls pass: a red streak over the cap names its packages and never drops them; a failed gate stays selected; run `n` starts before run `n − 1`'s merge would have finished and loses nothing; five concurrent merges all land; a duplicated delta changes nothing; a rolled-back snapshot is refused and re-genesis follows; the first run after rollout has a defined plan; a pull-request artefact is ignored. Per-run window cost and cache size are recorded. |
+| **S-main-2** | Decisions 11 and 13 (#22504): the watermark plan (§8.3), the separate store, `MergeOptions` over several deltas and the merge job (§8.4), genesis and recovery (§8.5), and sharding `main`. **Entry:** #22507 merged. | The negative controls pass: a red streak over the cap names its packages and never drops them; a failed gate is named until it passes; a red, SKIPPED-optional or non-Linux package is named and not rebuilt every run; run `n` starts before run `n − 1`'s merge would have finished and loses nothing; five concurrent merges all land; 25 unmerged runs land within two merges; a duplicated delta changes nothing; a corrupt delta is quarantined and the others land; a failed save publishes no mark; a rolled-back snapshot is refused and re-genesis follows; re-genesis while a package is red keeps it named; a cancelled scheduled run is never `G`; the first run after rollout has a defined plan; artefacts of pull-request, `workflow_dispatch` and other workflows' runs are ignored. Per-run window cost, API calls and cache size are recorded. |
 | **S-green** | `main` green (#22497). | A green Linux full build **and** a green cross-OS full build. |
-| **S0** | KILN21 r6 and VER36 r5 approved; the pilot chosen (Q10). | Approved. |
-| **S1** | Roles in metadata; rule checks in report-only mode; the ratchet baseline (§2.3); the runtime-read census; the share of global-input changes; `lexer`'s unused edge removed. | Every forbidden edge kind fails its negative control. |
+| **S0** | KILN21 r7 and VER36 r6 approved; the pilot chosen (Q10); S3a estimated. | Approved. |
+| **S1** | Roles in metadata; rule checks in report-only mode; the ratchet baseline (§2.3); the runtime-read census; the share of global-input changes; the unused edges of §2.3 removed; §12.1's counting scripts committed. | Every forbidden edge kind fails its negative control. |
 | **S2a–c** | **Language pilot, SourceControl.** (a) A contract that mirrors today's shape: `ChangeSet`, `EverythingChanged`, `Limits`, 24 `Problem` codes, with a KILN19 amendment note; (b) the roughly 1,000 lines of port logic moved into an implementation, or into promises and vectors; (c) `simulated/` replaced by doubles. | (a) The generated interface compiles against `go/source-control-git`; (b) vectors and the CWE suite pass; (c) the build tool's tests use doubles. |
-| **S3** | **The cutoff pilot, shadow mode.** Digests, views, the use check for the pilot's lane, the regeneration precondition, the §3.5 proxy, the mutation gate (VER36 I15) and the output classifier (I7), and the schedule-multiplier estimate (VER36 §4.2). **Entry:** S-green; the pilot approved; its closure green in 3 consecutive full builds on every OS. | Every §4.5 row is evaluated and reported for the pilot; the shadow criteria below hold. |
-| **S4** | Cutoff on for the pilot. **Entry:** S3's, and every §4.5 row true for the pilot. | A contract addition leaves the callers' `V` unchanged and skips them. An implementation-only change verifies only `P`, its suites and its roots. A deliberate view-hole digest escape is caught by one catch-up run and exercises §8.6 to §8.8. |
+| **S3** | **The cutoff pilot, shadow mode.** Digests, views, the use check for the pilot's lane, the regeneration precondition, the §3.5 proxy, the mutation gate (VER36 I15) and the output classifier (I7), the schedule-multiplier measurement (VER36 §4.2), and the contract packages in the five deploy triggers with §8.9's deploy gate. **Entry:** S-green; the pilot approved; its closure green (§8.6) on every OS at the heads of 3 consecutive full builds. | Every §4.5 row is evaluated and reported for the pilot; the shadow criteria below hold. |
+| **S3a** | **Move the pilot's closure onto the contract** (round 6, M-10), by ratchet: a codemod of the 6 non-root callers and the 15 further non-root closure packages onto `logic-gates-contract`; gate implementations injected from the 5 programs down through `arithmetic` (rule 16), a public-API change; chain-installs of `-contract`; message-text assertions moved to codes (VER36 §2.4). | E4 holds for `logic-gates`. |
+| **S4** | Cutoff on for the pilot. **Entry:** S3's and S3a's, the multiplier measured, and every §4.5 row true for the pilot. | A contract addition leaves the callers' `V` unchanged and skips them. An implementation-only change verifies only `P`, its suites and its roots. A deliberate view-hole digest escape is caught by one catch-up run and exercises §8.6 to §8.8. |
 | **S-trace** | Repository-wide traced reads (§3.5). | Traced read sets equal declared inputs for every package; the cost is measured. |
 | **S5** | The lexer, in stages: mirror; codemods; the front-end move; the breaking changes. **Entry:** S-trace. | Per stage. |
 | **S6** | Generated bridges replace the wasm wrappers, by ratchet. | Each bridge passes its vectors and the CWE suite. |
 
 **Shadow criteria.** A trial is one pull request (mutants are not trials), supplemented by a
 **historical analysis** of past pull requests touching the pilot; the bar is 60 trials, pooled (Q5).
+At `logic-gates`' 0.6 trials a week the historical analysis carries most of the bar.
 
 Windows pull-request sharding proceeds in parallel.
 
@@ -742,41 +802,43 @@ Windows pull-request sharding proceeds in parallel.
 | Q2 | Retire `required_capabilities.json`? | VER36 Q1. |
 | Q3 | CODEOWNERS for `ci.yml`, the build tool, vectors and roles? | Yes for `ci.yml`, the build tool and roles; vectors go through VER29's trailer gate. |
 | Q4 | Claim wording. | **Answered** (decision 8). The scope is in §0.2. |
-| Q5 | Parameters: 60 pooled trials; 3 green full builds; the 50-commit cap; 14-day delta retention; a 20-delta sweep; the 14-day / 10-merge / 60-day clock; an 8-build bisection cap on macOS and Windows. | Accept; revisit after S3. |
-| Q6 | Deploy gating. | Accept the exposure for the pilot; gate once cutoff covers a deployed site's closure. |
+| Q5 | Parameters: 60 pooled trials; 3 green full builds; the 50-commit cap; 14-day delta retention, markers kept 2 days longer; a 20-run sweep and mark window; 5 save retries; the 14-day / 10-merge / 60-day clock; an 8-build bisection cap on macOS and Windows. | Accept; revisit after S3. |
+| Q6 | Deploy gating. | **Decided for the pilot** (decision 13d, §8.9). After it: gate every deploy whose site's closure cutoff covers. |
 | Q7 | Carry-forward. | **Answered** (decisions 9 and 11): the watermark of §8.3. |
 | Q8 | Mosaic smoke crates as test assemblies (§2.1). | Accept. |
 | Q9 | The artefact edge for bridges, and tool edges for non-roots, keyed on built output (§2.2 rule 2, §4.3)? | Accept. |
-| Q10 | **Choose the cutoff pilot** from §12.1's top three: `typescript/logic-gates`, `typescript/grammar-tools` or `rust/hw-proof`. | **Decided (decision 12): `typescript/logic-gates`.** I16 moves ahead of I13. |
-| Q11 | The `ci-ledger` branch and ruleset. | **Withdrawn**: decision 11 uses KILN00's ledger (§8.4). |
+| Q10 | **Choose the cutoff pilot.** | **Decided** (decisions 12 and 13a): `typescript/logic-gates`, with §7.2's narrowed `BUILD` rule. |
+| Q11 | The `ci-ledger` branch and ruleset. | **Withdrawn**: decision 11 uses KILN00's ledger library (§8.4). |
+| Q12 | Floor, red packages, deploys, KILN00's trust rule (round 6, Part E). | **Decided** (decision 13): §8.3, §8.5, §8.9, KILN00 §10.2. |
+| Q13 | **New.** Decision 13a disables cutoff when an own-`BUILD` edit comes with any change to `I`, additions included, so `e369dc36f73` (a `tsc` command added to `BUILD`, plus two new exports) is not cut and `logic-gates` has 3 trials in 5 weeks, not 4. Should a command-only `BUILD` edit whose `I` change only adds items follow §3.1 instead (additions verify nobody)? | Keep the rule as written until S3's shadow data; it is the conservative reading. |
 
 ## 14. Review response
 
-**Rounds 1 to 4** are mapped in r5's §14 (`655a199dbf9`). Their answers stand, except where round 5
-superseded them: §8.3 and §8.4 are replaced, and the pilot is re-measured.
+**Rounds 1 to 5** are mapped in r5's and r6's §14 (`655a199dbf9`, `8d7c6258ca0`). Their answers stand,
+except that §8.3 to §8.5 now use attempt records and no floor, and §12.1 is re-verified.
 
-**Round 5** (on r5).
+**Round 6** (on r6; VER36 §14 maps its own findings).
 
 | Finding | Where answered |
 |---|---|
-| H-1 base chain; H-2 race with the writer | §8.3: no base, chain or hole; lag only adds work; §8.4: the merge is the run's last job, and detect reads unmerged deltas; §8.5 genesis; S-main-2 controls |
-| H-3 no never-cancelled group; H-4 contradicts KILN00 §10.2 | §8.4: KILN00's ledger, format, trust and in-run merge; no group, compare-and-swap on cache keys, retry, sweep; mark outside the snapshot; §8.5; §9 note |
-| M-1 `workflow_run` hardening; M-2 corruption, force-push, growth | §8.4: moot, no `workflow_run` writer and no `contents: write`; §8.5: refuse, alert, re-genesis, first-parent check, growth, pruning, eviction |
-| M-3 hole as a near-full build; M-4 inexact recomputation | §8.3 cap per group, overflow named; §7.1 `merge-base` base, §8.6 commits→pulls mapping, "cannot recompute" is a candidate |
-| M-5 generator id, transitive (e); M-6 idioms | §3.1; §3.4 type-obligation analysis and controls; VER36 §3.3 |
-| M-7, M-8 | VER36 §5.7.2, §5.7.3, §7 |
-| M-9 tool edges; M-10 tracing; M-12 eligibility | §4.3 and §2.2 rule 2; §3.5, S-trace, S5 entry; §4.5 (E1 to E12), referenced from §0.2, §3.3, §3.5, §4.1, §6, S3, S4 and VER36 I14 |
-| M-11 pilot yield, Rust only | §12.1 re-measured in four lanes; Q10 |
-| L-1, L-2; L-3; L-4; L-5; L-6 | §8.2 "proposed"; §8.1, S-main-2; VER36 §3.6; §8.3, §8.7, VER36 §4.3; §8.5; §8.3 |
-| L-7; L-8; L-9; L-10; L-11; L-12 | §12.1; VER36 §5.7.3; D9; §12.1; §3.4, VER36 §3.3; §8.9 |
-| INFO-1 to INFO-4 | superseded by the re-measurement; citations re-checked at `c6ac4484d17`; §8.1 |
+| H-1 genesis floor covers red packages | §8.3 attempt records and unconfirmed targets; §8.5 genesis candidates, no floor, naming under §8.2's rule; S-main-2 controls |
+| M-1 guards; M-2 sweep markers; M-3 one bad delta; M-4 compare-and-swap | §8.4: the revision checks and §8.2; a marker per merged run, oldest first, retention + 2 days; per-run validation and quarantine in one `Merge` call; exact-key restore, busy, mark only after winning, one image and path, `seq` defined; S-main-2 controls |
+| M-5 KILN00 §10.2, predicate, mark discovery, budget, store | KILN00 §10.2 amendment (decision 13b); §8.4: separate store, the trusted-run predicate, the mark in the artefact name, API budget; §9 |
+| M-6 vacuous green; M-7 inexact recomputation | §8.6 definition, used by E12, §7.3, S3 and §8.8; §4.5 records per-run inputs, §7.1, §8.6 over-approximation and union, D9 |
+| M-8 no Linux work, SKIPPED-optional, new red packages | §8.3 attempt records and the own-OS watermark (decision 13c) |
+| M-9 pilot yield; M-10 closure migration; M-11 deploys | §7.2 narrowed `BUILD` rule (13a), §12.1 re-verified, Q13; S3a, S4 entry, §2.3; §8.9 (13d), §12.1 census, S3, Q6 |
+| M-12 to M-14; M-15 TypeScript lane | VER36 §5.7.3, §5.7.4 and §3.3, and §3.4 here; §2.2 rule 2 and E4 here, VER36 §2.4, §3.3 and §11 |
+| L-1, L-4 to L-10, L-13, L-15, L-16 | status lines; §8.4; §8.3; §8.3 and §8.4; §8.3; §8.4; §8.3; E13; §12.1; §8.4; §8.5 |
+| L-2, L-3, L-11, L-12 | VER36 §8; VER36 §4.2 and S3, S4 here; VER36 §3.3; VER36 §5.7.3 |
+| INFO-2, INFO-4, INFO-5 | §8.1; §12.1 |
+
+**Deferred.** L-14: the counting scripts, and why 4 of the 6 TypeScript candidates were dropped, come
+with S1; the round-5 scripts were not kept. INFO-1: #22504's body is updated when S-main-2 starts.
 
 ## 15. Change record
 
-- **r1** `f1c2c53d253` to **r5** `655a199dbf9`: see r5's §15.
-- **r6** (this revision): §8.3 and §8.4 replaced by the per-package last-pass watermark in KILN00
-  §10's ledger, merged in the same run (no base chain, holes, `workflow_run` writer or ledger
-  branch); genesis, recovery and growth (§8.5); the eligibility predicate (§4.5); the generator id
-  as a content digest, transitive whole-value projection and type-obligation view checks; tool edges
-  on built output; S-trace and the pilot proxy; exact recomputation from `merge-base`; the bisection
-  seed; #22499 marked proposed, #22507 added; the pilot re-measured in four lanes (Q10).
+- **r1** `f1c2c53d253` to **r6** `8d7c6258ca0`: see r6's §15.
+- **r7** (this revision): attempt records replace the genesis floor; genesis candidates; the own-OS
+  watermark; a separate store, a trusted-run predicate (KILN00 §10.2 amended), per-delta validation,
+  sweep markers, exact compare-and-swap; one green; over-approximated recomputation; the narrowed `BUILD` rule and a
+  re-verified pilot; S3a; pilot deploy gating; chain-installs exempt; Go generics, TS view types.
