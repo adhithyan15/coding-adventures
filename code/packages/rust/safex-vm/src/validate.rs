@@ -90,7 +90,7 @@ pub(crate) fn canonical_ranges(ranges: &[(u32, u32)]) -> bool {
         && ranges.iter().all(|&(low, high)| {
             let scalar = low <= high && high <= 0x10_FFFF && !(low <= 0xDFFF && high >= 0xD800);
             // `previous <= 0x10FFFF`, so `+ 1` cannot overflow.
-            let apart = previous.map_or(true, |p| low > p + 1);
+            let apart = previous.is_none_or(|p| low > p + 1);
             previous = Some(high);
             scalar && apart
         })
@@ -146,7 +146,11 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     if root >= count || parent[root].is_some() {
         return Err(malformed("the root is missing or has a parent"));
     }
-    if parent.iter().enumerate().any(|(i, p)| i != root && p.is_none()) {
+    if parent
+        .iter()
+        .enumerate()
+        .any(|(i, p)| i != root && p.is_none())
+    {
         return Err(malformed("a node is not reachable from the root"));
     }
 
@@ -230,7 +234,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 if (*min).max(max.unwrap_or(0)) > limits.max_repeat {
                     return fail(Id::RepeatLimit, "repetition bound is too large");
                 }
-                if has_capture[index] && max.map_or(true, |max| max > 1) {
+                if has_capture[index] && max.is_none_or(|max| max > 1) {
                     return fail(
                         Id::CaptureInRepetition,
                         "a capture cannot sit inside a repetition that matches more than once",
@@ -265,7 +269,10 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     return fail(Id::ParseLimit, "capture names are too long");
                 }
                 if name.is_empty() || !name.iter().all(|s| valid_segment(s)) {
-                    return fail(Id::MalformedIr, "capture names are [a-z][a-z0-9_]* segments");
+                    return fail(
+                        Id::MalformedIr,
+                        "capture names are [a-z][a-z0-9_]* segments",
+                    );
                 }
                 if !seen_names.insert(name.as_slice()) {
                     return fail(Id::MalformedIr, "duplicate capture name");

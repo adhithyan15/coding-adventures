@@ -372,8 +372,8 @@ impl CheckedPattern {
                 TemplatePart::Literal(s) => Resolved::Text(s),
                 TemplatePart::Capture(name) => Resolved::Group(
                     self.capture_names
-                    .iter()
-                    .position(|n| n == name)
+                        .iter()
+                        .position(|n| n == name)
                         .ok_or(MatchError::UnknownCapture { part })?,
                 ),
             });
@@ -388,9 +388,7 @@ impl CheckedPattern {
             for part in &parts {
                 let s = match *part {
                     Resolved::Text(literal) => literal,
-                    Resolved::Group(index) => {
-                        found.capture(index).map_or("", |(a, b)| &text[a..b])
-                    }
+                    Resolved::Group(index) => found.capture(index).map_or("", |(a, b)| &text[a..b]),
                 };
                 self.output(&mut total, s.len())?;
                 out.push_str(s);

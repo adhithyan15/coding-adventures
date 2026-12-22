@@ -293,9 +293,10 @@ impl<'a> Vm<'a> {
                     self.stack.push((pc + 1, slots));
                 }
                 Inst::Match => {
-                    let better = self.best.as_ref().map_or(true, |b| {
-                        start < b.start || (start == b.start && at > b.end)
-                    });
+                    let better = self
+                        .best
+                        .as_ref()
+                        .is_none_or(|b| start < b.start || (start == b.start && at > b.end));
                     if better {
                         self.best = Some(Found {
                             start,
@@ -378,8 +379,7 @@ impl<'a> Vm<'a> {
 
         // The modelled bound, checked against this run's real positions.
         debug_assert!(
-            meters.usage.steps - before
-                <= self.program.weighted_size().saturating_mul(positions),
+            meters.usage.steps - before <= self.program.weighted_size().saturating_mul(positions),
             "metered steps exceeded the modelled P x (N + 1) bound"
         );
         Ok(self.best.take())

@@ -110,12 +110,7 @@ impl Program {
                 "unknown instruction-set version",
             ));
         }
-        let bad = |why| {
-            Err(CompileError::global(
-                DiagnosticId::CompilerInvariant,
-                why,
-            ))
-        };
+        let bad = |why| Err(CompileError::global(DiagnosticId::CompilerInvariant, why));
         let limit = |why| Err(CompileError::global(DiagnosticId::CompileLimit, why));
         let len = self.insts.len();
         if len as u64 > limits.max_instructions {
@@ -129,7 +124,7 @@ impl Program {
         if self.bytes() > limits.max_program_bytes {
             return limit("the program is too large in bytes");
         }
-        if self.slot_count % 2 != 0 || self.slot_count > limits.max_capture_slots {
+        if !self.slot_count.is_multiple_of(2) || self.slot_count > limits.max_capture_slots {
             return bad("capture slot count is invalid");
         }
         if !self.classes.iter().all(|c| canonical_ranges(c)) {
@@ -208,7 +203,10 @@ mod tests {
 
     #[test]
     fn accepts_a_minimal_program() {
-        assert_eq!(program(vec![Inst::Match]).validate(&Limits::default()), Ok(()));
+        assert_eq!(
+            program(vec![Inst::Match]).validate(&Limits::default()),
+            Ok(())
+        );
     }
 
     #[test]

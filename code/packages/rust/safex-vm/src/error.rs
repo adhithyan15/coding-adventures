@@ -155,7 +155,10 @@ impl fmt::Display for MatchError {
                 write!(f, "{resource:?} limit exceeded ({limit})")
             }
             Self::OperationNotAllowed { operation } => {
-                write!(f, "SFX-OP-001: {operation:?} is not allowed for this pattern")
+                write!(
+                    f,
+                    "SFX-OP-001: {operation:?} is not allowed for this pattern"
+                )
             }
             Self::UnknownCapture { part } => {
                 write!(f, "template part {part} names an unknown capture")
