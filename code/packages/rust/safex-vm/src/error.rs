@@ -1,0 +1,168 @@
+//! # Typed failures
+//!
+//! Two families, matching the two moments something can go wrong:
+//!
+//! - [`CompileError`]: the pattern is refused; no program exists.
+//! - [`MatchError`]: a call on a checked pattern stopped. It is **never**
+//!   turned into "no match" or a partial result.
+//!
+//! Diagnostics carry a stable ID, the path of child indices from the root to
+//! the offending node, the front end's span, and a fixed sentence. They never
+//! echo pattern or input text, so there is nothing to escape.
+
+use crate::ir::Span;
+use std::fmt;
+
+/// Stable diagnostic identifiers (SAFEX21 §9, SAFEX00).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiagnosticId {
+    /// `SFX-IR-001`: malformed or non-canonical IR.
+    MalformedIr,
+    /// `SFX-IR-002`: unknown IR or instruction-set version.
+    UnknownVersion,
+    /// `SFX-IR-004`: a capture inside a repetition.
+    CaptureInRepetition,
+    /// `SFX-IR-007`: an inconsistent policy combination.
+    InconsistentPolicies,
+    /// `SFX-M1-001`: a construct this milestone does not implement. SAFEX21
+    /// defines no ID for this; it disappears as the constructs land.
+    NotSupportedInM1,
+    /// `SFX-LIM-002`: the IR exceeds a size or depth budget.
+    ParseLimit,
+    /// `SFX-LIM-003`: a repetition bound is too large.
+    RepeatLimit,
+    /// `SFX-LIM-004`: lowering would exceed a compile budget.
+    CompileLimit,
+    /// `SFX-INT-001`: the compiler produced an invalid program. A bug here,
+    /// never a user's mistake.
+    CompilerInvariant,
+}
+
+impl DiagnosticId {
+    /// The stable string form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MalformedIr => "SFX-IR-001",
+            Self::UnknownVersion => "SFX-IR-002",
+            Self::CaptureInRepetition => "SFX-IR-004",
+            Self::InconsistentPolicies => "SFX-IR-007",
+            Self::NotSupportedInM1 => "SFX-M1-001",
+            Self::ParseLimit => "SFX-LIM-002",
+            Self::RepeatLimit => "SFX-LIM-003",
+            Self::CompileLimit => "SFX-LIM-004",
+            Self::CompilerInvariant => "SFX-INT-001",
+        }
+    }
+}
+
+/// Why a pattern was refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompileError {
+    /// Stable identifier.
+    pub id: DiagnosticId,
+    /// Child indices from the root to the node; empty for the root or for a
+    /// whole-pattern problem.
+    pub path: Vec<usize>,
+    /// The front end's span for that node, if the problem has a node.
+    pub span: Option<Span>,
+    /// One sentence.
+    pub explanation: &'static str,
+}
+
+impl CompileError {
+    pub(crate) fn global(id: DiagnosticId, explanation: &'static str) -> Self {
+        Self {
+            id,
+            path: Vec::new(),
+            span: None,
+            explanation,
+        }
+    }
+}
+
+impl fmt::Display for CompileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.id.as_str(), self.explanation)
+    }
+}
+
+impl std::error::Error for CompileError {}
+
+/// The runtime resource that ran out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatchResource {
+    /// `max_input_bytes`.
+    InputBytes,
+    /// `max_decode_steps`.
+    DecodeSteps,
+    /// `max_match_steps`.
+    MatchSteps,
+    /// `max_live_threads`.
+    LiveThreads,
+    /// `max_vm_workspace_bytes`.
+    WorkspaceBytes,
+    /// `max_iteration_steps`.
+    IterationSteps,
+    /// `max_matches`.
+    Matches,
+    /// `max_output_bytes`.
+    OutputBytes,
+}
+
+/// An operation on a checked pattern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    /// [`crate::CheckedPattern::is_match`].
+    Matches,
+    /// [`crate::CheckedPattern::find`].
+    Find,
+    /// [`crate::CheckedPattern::find_all`].
+    FindAll,
+    /// [`crate::CheckedPattern::split`].
+    Split,
+    /// [`crate::CheckedPattern::replace`].
+    Replace,
+}
+
+/// Why an operation stopped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MatchError {
+    /// A budget ran out.
+    LimitExceeded {
+        /// Which one.
+        resource: MatchResource,
+        /// Its configured value.
+        limit: u64,
+    },
+    /// `SFX-OP-001`: the pattern's allowed-operations set excludes this call.
+    OperationNotAllowed {
+        /// What was called.
+        operation: Operation,
+    },
+    /// A replacement template names a capture the pattern does not have.
+    UnknownCapture {
+        /// Index of the template part.
+        part: usize,
+    },
+    /// The allocator refused a workspace reservation.
+    AllocationFailed,
+}
+
+impl fmt::Display for MatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LimitExceeded { resource, limit } => {
+                write!(f, "{resource:?} limit exceeded ({limit})")
+            }
+            Self::OperationNotAllowed { operation } => {
+                write!(f, "SFX-OP-001: {operation:?} is not allowed for this pattern")
+            }
+            Self::UnknownCapture { part } => {
+                write!(f, "template part {part} names an unknown capture")
+            }
+            Self::AllocationFailed => f.write_str("could not reserve VM workspace"),
+        }
+    }
+}
+
+impl std::error::Error for MatchError {}

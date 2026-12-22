@@ -1,0 +1,328 @@
+//! # The IR validator (SAFEX21 §3.4, §4)
+//!
+//! The IR may come from any front end, so nothing about it is assumed. The
+//! checks run in an order where each may rely on the ones before:
+//!
+//! 1. version and policies;
+//! 2. node count, so later tables have a bounded size;
+//! 3. **tree shape**: every child index is smaller than its parent's, every
+//!    node but the root has exactly one parent, the root has none. Together
+//!    these mean the arena is one tree, with no cycles and no shared
+//!    subtrees (sharing would let a small IR expand exponentially);
+//! 4. each node, left to right. Because children come first, facts about a
+//!    subtree (its depth, its lowered size, whether it holds a capture) are
+//!    already known when its parent is reached. No recursion, no stack.
+//!
+//! ## Sizing before building
+//!
+//! `x{1000}{1000}` is tiny to write and enormous to lower. For each node we
+//! compute, with saturating arithmetic, exactly how many instructions it
+//! lowers to (`size`) and how many lowering actions that takes (`work`):
+//!
+//! | Node | size |
+//! |---|---|
+//! | Literal of k scalars | k |
+//! | Set, Position | 1 |
+//! | Seq | sum of children |
+//! | Choice of n | sum of children + 2(n-1) |
+//! | Capture | child + 2 |
+//! | Repeat {m, unbounded} | m·child + child + 2 |
+//! | Repeat {m, n} | m·child + (n-m)(child + 1) |
+//!
+//! `work` is needed as well as `size`: repeating an empty sequence 10^5 times
+//! emits nothing but still loops 10^5 times.
+
+use crate::error::{CompileError, DiagnosticId};
+use crate::ir::{
+    AmbiguityPolicy, CapturePath, CapturesInRepetition, CaseMode, Extent, LazyRepetition,
+    LineFamily, MatchPolicy, NodeId, NodeKind, Pattern, PositionKind, ValueModifier, IR_VERSION,
+};
+use crate::limits::Limits;
+use crate::program::Inst;
+use std::collections::BTreeSet;
+
+/// What validation learned, for lowering.
+#[derive(Debug)]
+pub(crate) struct Validated {
+    /// Instructions each node lowers to.
+    pub size: Vec<u64>,
+    /// For a capture node, its index in `capture_names`.
+    pub capture_index: Vec<usize>,
+    /// Capture names, in arena order.
+    pub capture_names: Vec<CapturePath>,
+}
+
+/// Children of a node, in order.
+pub(crate) fn children(kind: &NodeKind) -> &[NodeId] {
+    match kind {
+        NodeKind::Seq(c) | NodeKind::Choice(c) => c,
+        NodeKind::Repeat { child, .. } | NodeKind::Capture { child, .. } => {
+            std::slice::from_ref(child)
+        }
+        NodeKind::Literal { .. }
+        | NodeKind::Set { .. }
+        | NodeKind::Position(_)
+        | NodeKind::NotInM1(_) => &[],
+    }
+}
+
+/// Child indices from the root down to `node`, by walking parent links up.
+fn path_to(parent: &[Option<(usize, usize)>], mut node: usize) -> Vec<usize> {
+    let mut path = Vec::new();
+    while let Some(&Some((up, index))) = parent.get(node) {
+        path.push(index);
+        node = up;
+    }
+    path.reverse();
+    path
+}
+
+fn valid_segment(s: &str) -> bool {
+    let mut bytes = s.bytes();
+    matches!(bytes.next(), Some(b'a'..=b'z'))
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Ranges must be scalar values, ordered, disjoint and not touching.
+pub(crate) fn canonical_ranges(ranges: &[(u32, u32)]) -> bool {
+    let mut previous: Option<u32> = None;
+    !ranges.is_empty()
+        && ranges.iter().all(|&(low, high)| {
+            let scalar = low <= high && high <= 0x10_FFFF && !(low <= 0xDFFF && high >= 0xD800);
+            // `previous <= 0x10FFFF`, so `+ 1` cannot overflow.
+            let apart = previous.map_or(true, |p| low > p + 1);
+            previous = Some(high);
+            scalar && apart
+        })
+}
+
+fn check_header(pattern: &Pattern) -> Result<(), CompileError> {
+    use DiagnosticId::{NotSupportedInM1, UnknownVersion};
+    let fail = |id, explanation| Err(CompileError::global(id, explanation));
+    if pattern.ir_version != IR_VERSION {
+        return fail(UnknownVersion, "unknown IR version");
+    }
+    let p = pattern.policies;
+    if p.match_policy != MatchPolicy::LeftmostLongest {
+        return fail(NotSupportedInM1, "only leftmost-longest is supported");
+    }
+    if p.lazy_repetition != LazyRepetition::Forbid {
+        return fail(NotSupportedInM1, "lazy repetition is not supported");
+    }
+    if p.captures_in_repetition != CapturesInRepetition::Forbid {
+        return fail(NotSupportedInM1, "captures in repetition must be forbidden");
+    }
+    if matches!(pattern.extent, Extent::EachLine(f) if f != LineFamily::Safex) {
+        return fail(NotSupportedInM1, "only the safex line family is supported");
+    }
+    Ok(())
+}
+
+/// Check the whole pattern. On success the facts lowering needs are returned.
+pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, CompileError> {
+    check_header(pattern)?;
+    let count = pattern.nodes.len();
+    if count > limits.max_ast_nodes {
+        return Err(CompileError::global(
+            DiagnosticId::ParseLimit,
+            "too many IR nodes",
+        ));
+    }
+    let malformed = |why| CompileError::global(DiagnosticId::MalformedIr, why);
+
+    // Tree shape. `parent[i]` is (parent index, position among its children).
+    let mut parent: Vec<Option<(usize, usize)>> = vec![None; count];
+    for (index, node) in pattern.nodes.iter().enumerate() {
+        for (position, child) in children(&node.kind).iter().enumerate() {
+            if child.0 >= index {
+                return Err(malformed("a child must come before its parent"));
+            }
+            if parent[child.0].replace((index, position)).is_some() {
+                return Err(malformed("a node is used twice"));
+            }
+        }
+    }
+    let root = pattern.root.0;
+    if root >= count || parent[root].is_some() {
+        return Err(malformed("the root is missing or has a parent"));
+    }
+    if parent.iter().enumerate().any(|(i, p)| i != root && p.is_none()) {
+        return Err(malformed("a node is not reachable from the root"));
+    }
+
+    let mut size = vec![0_u64; count];
+    let mut work = vec![0_u64; count];
+    let mut depth = vec![0_usize; count];
+    let mut has_capture = vec![false; count];
+    let mut capture_index = vec![0_usize; count];
+    let mut capture_names: Vec<CapturePath> = Vec::new();
+    // A BTreeSet, not a HashSet: no ambient randomness in the core.
+    let mut seen_names: BTreeSet<&[String]> = BTreeSet::new();
+    let mut name_bytes = 0_usize;
+    let mut class_ranges = 0_usize;
+
+    for (index, node) in pattern.nodes.iter().enumerate() {
+        let fail = |id, explanation| {
+            Err(CompileError {
+                id,
+                path: path_to(&parent, index),
+                span: Some(node.span),
+                explanation,
+            })
+        };
+        use DiagnosticId as Id;
+        let kids = children(&node.kind);
+        depth[index] = 1 + kids.iter().map(|c| depth[c.0]).max().unwrap_or(0);
+        if depth[index] > limits.max_nesting_depth {
+            return fail(Id::ParseLimit, "nesting is too deep");
+        }
+        has_capture[index] = kids.iter().any(|c| has_capture[c.0]);
+        let sum = |table: &[u64]| {
+            kids.iter()
+                .fold(0_u64, |total, c| total.saturating_add(table[c.0]))
+        };
+        let (node_size, node_work) = match &node.kind {
+            NodeKind::Literal { text, case } => {
+                if *case != CaseMode::Exact {
+                    return fail(Id::NotSupportedInM1, "only exact case is supported");
+                }
+                if text.is_empty() {
+                    return fail(Id::MalformedIr, "a literal must not be empty");
+                }
+                let scalars = text.chars().count() as u64;
+                (scalars, scalars)
+            }
+            NodeKind::Set { ranges } => {
+                class_ranges = class_ranges.saturating_add(ranges.len());
+                if class_ranges > limits.max_class_ranges {
+                    return fail(Id::ParseLimit, "too many set ranges");
+                }
+                if !canonical_ranges(ranges) {
+                    return fail(
+                        Id::MalformedIr,
+                        "set ranges must be sorted, apart, non-empty scalar ranges",
+                    );
+                }
+                (1, 0)
+            }
+            NodeKind::Seq(_) => (sum(&size), sum(&work)),
+            NodeKind::Choice(c) => {
+                if c.is_empty() {
+                    return fail(Id::MalformedIr, "a choice needs a branch");
+                }
+                let jumps = 2 * (c.len() as u64 - 1);
+                (sum(&size).saturating_add(jumps), sum(&work))
+            }
+            NodeKind::Repeat {
+                child,
+                min,
+                max,
+                lazy,
+            } => {
+                // M1 has only leftmost-longest, under which lazy is
+                // contradictory.
+                if *lazy {
+                    return fail(Id::InconsistentPolicies, "lazy needs leftmost-first");
+                }
+                if max.is_some_and(|max| max < *min) {
+                    return fail(Id::MalformedIr, "repetition minimum exceeds maximum");
+                }
+                if (*min).max(max.unwrap_or(0)) > limits.max_repeat {
+                    return fail(Id::RepeatLimit, "repetition bound is too large");
+                }
+                if has_capture[index] && max.map_or(true, |max| max > 1) {
+                    return fail(
+                        Id::CaptureInRepetition,
+                        "a capture cannot sit inside a repetition that matches more than once",
+                    );
+                }
+                let (min, child) = (u64::from(*min), child.0);
+                let mandatory = size[child].saturating_mul(min);
+                let (extra, copies) = match max {
+                    None => (size[child].saturating_add(2), min + 1),
+                    Some(max) => {
+                        let optional = u64::from(*max) - min;
+                        let each = size[child].saturating_add(1);
+                        (each.saturating_mul(optional), u64::from(*max))
+                    }
+                };
+                (
+                    mandatory.saturating_add(extra),
+                    work[child].saturating_add(1).saturating_mul(copies),
+                )
+            }
+            NodeKind::Capture {
+                name,
+                child,
+                modifier,
+            } => {
+                if *modifier != ValueModifier::Raw {
+                    return fail(Id::NotSupportedInM1, "capture modifiers are not supported");
+                }
+                let bytes = name.iter().map(String::len).sum::<usize>();
+                name_bytes = name_bytes.saturating_add(bytes);
+                if name_bytes > limits.max_name_bytes {
+                    return fail(Id::ParseLimit, "capture names are too long");
+                }
+                if name.is_empty() || !name.iter().all(|s| valid_segment(s)) {
+                    return fail(Id::MalformedIr, "capture names are [a-z][a-z0-9_]* segments");
+                }
+                if !seen_names.insert(name.as_slice()) {
+                    return fail(Id::MalformedIr, "duplicate capture name");
+                }
+                if pattern.policies.ambiguity != AmbiguityPolicy::Reject {
+                    return fail(
+                        Id::InconsistentPolicies,
+                        "leftmost-longest with captures needs ambiguity: reject",
+                    );
+                }
+                if (capture_names.len() + 1).saturating_mul(2) > limits.max_capture_slots {
+                    return fail(Id::CompileLimit, "too many captures");
+                }
+                has_capture[index] = true;
+                capture_index[index] = capture_names.len();
+                capture_names.push(name.clone());
+                (size[child.0].saturating_add(2), work[child.0])
+            }
+            NodeKind::Position(kind) => match kind {
+                PositionKind::StartOfText
+                | PositionKind::EndOfText
+                | PositionKind::StartOfLine(LineFamily::Safex)
+                | PositionKind::EndOfLine(LineFamily::Safex) => (1, 0),
+                _ => return fail(Id::NotSupportedInM1, "this position is not supported"),
+            },
+            NodeKind::NotInM1(_) => {
+                return fail(Id::NotSupportedInM1, "this node kind is not supported")
+            }
+        };
+        size[index] = node_size;
+        work[index] = node_work.saturating_add(1);
+        if work[index] > limits.max_compile_steps {
+            return fail(Id::CompileLimit, "lowering would take too many steps");
+        }
+        // Three instructions are left for the extent anchors and `Match`.
+        if node_size.saturating_add(3) > limits.max_instructions {
+            return fail(Id::CompileLimit, "the program would be too large");
+        }
+    }
+
+    // Price the program's memory before any of it exists: the instructions
+    // (body, two anchors, `Match`), the ranges, and one table header per set.
+    let instruction = std::mem::size_of::<Inst>() as u64;
+    let bytes = size[root]
+        .saturating_add(3)
+        .saturating_mul(instruction)
+        .saturating_add((class_ranges as u64).saturating_mul(8 + 16));
+    if bytes > limits.max_program_bytes {
+        return Err(CompileError::global(
+            DiagnosticId::CompileLimit,
+            "the program would be too large in bytes",
+        ));
+    }
+
+    Ok(Validated {
+        size,
+        capture_index,
+        capture_names,
+    })
+}

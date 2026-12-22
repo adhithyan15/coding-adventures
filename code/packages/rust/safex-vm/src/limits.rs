@@ -1,0 +1,78 @@
+//! # Budgets (SAFEX00, SAFEX20 §9)
+//!
+//! Every limit is finite, and each one is separate: raising one never
+//! disables another. A [`crate::CheckedPattern`] carries the limits it was
+//! compiled with, and every operation on it is bounded by them.
+//!
+//! | Field | Stops | When |
+//! |---|---|---|
+//! | `max_ast_nodes`, `max_nesting_depth`, `max_class_ranges`, `max_name_bytes` | an oversized IR | validation |
+//! | `max_repeat`, `max_capture_slots` | wide counts | validation |
+//! | `max_compile_steps`, `max_instructions`, `max_program_bytes` | expansion blow-up | before lowering emits anything |
+//! | `max_input_bytes` | oversized input | before the input is read |
+//! | `max_decode_steps`, `max_match_steps`, `max_live_threads`, `max_vm_workspace_bytes` | runtime work and memory | while matching |
+//! | `max_iteration_steps`, `max_matches` | `find_all`, `split`, `replace` | across the whole call |
+//! | `max_output_bytes` | large `split` and `replace` results | before appending |
+
+/// Finite ceilings for compiling and running one pattern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// IR nodes.
+    pub max_ast_nodes: usize,
+    /// Tree depth.
+    pub max_nesting_depth: usize,
+    /// Set ranges, summed over all `Set` nodes.
+    pub max_class_ranges: usize,
+    /// Capture-name bytes, summed over all captures.
+    pub max_name_bytes: usize,
+    /// Largest repetition bound.
+    pub max_repeat: u32,
+    /// Two per capture.
+    pub max_capture_slots: usize,
+    /// Lowering actions plus program-validation actions (each separately).
+    pub max_compile_steps: u64,
+    /// Instructions in the program.
+    pub max_instructions: u64,
+    /// Conservative bytes for the program and its tables.
+    pub max_program_bytes: u64,
+    /// UTF-8 bytes of input.
+    pub max_input_bytes: usize,
+    /// Scalars read, cumulative over one call (re-reads count).
+    pub max_decode_steps: u64,
+    /// Weighted VM work for `is_match` and `find`.
+    pub max_match_steps: u64,
+    /// Threads in one VM thread list.
+    pub max_live_threads: usize,
+    /// Conservative logical bytes of VM workspace.
+    pub max_vm_workspace_bytes: u64,
+    /// Weighted VM work for a whole `find_all`, `split` or `replace`.
+    pub max_iteration_steps: u64,
+    /// Matches returned or replaced by one call.
+    pub max_matches: usize,
+    /// Bytes of `split` pieces or `replace` output.
+    pub max_output_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_ast_nodes: 16_384,
+            max_nesting_depth: 256,
+            max_class_ranges: 65_536,
+            max_name_bytes: 8_192,
+            max_repeat: 100_000,
+            max_capture_slots: 512,
+            max_compile_steps: 262_144,
+            max_instructions: 8_192,
+            max_program_bytes: 4_194_304,
+            max_input_bytes: 1_048_576,
+            max_decode_steps: 8_388_608,
+            max_match_steps: 100_000_000,
+            max_live_threads: 100_000,
+            max_vm_workspace_bytes: 67_108_864,
+            max_iteration_steps: 200_000_000,
+            max_matches: 100_000,
+            max_output_bytes: 4_194_304,
+        }
+    }
+}
