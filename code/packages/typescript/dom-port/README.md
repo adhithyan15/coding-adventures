@@ -83,15 +83,16 @@ const hostile = createHostileDom(port, { throwOn: { operation: "tree.append", ca
 | listeners and lifecycle callbacks nested past `maxDispatchDepth` (one shared count); the refused operation changes nothing | `DomBudgetError`, thrown inside the callback and recorded in `control.errors` | 674 |
 | more than `maxComponents` definitions; a tag or event type past `maxNameBytes` | `DomBudgetError` | 770 |
 | selectors longer or with more parts than the budget | `DomBudgetError` | 400, 1333 |
-| one query needing more than `maxSelectorSteps` compound tests | `DomBudgetError` | 400, 407 |
+| one query needing more than `maxSelectorSteps` steps: a compound test is 1, and each 64 characters of `class` scanned is 1 | `DomBudgetError` | 400, 407 |
 | `__proto__` and other non-camelCase `data` keys | `DomInputError("data-key")` | 1321 |
 
 The logs behind `control.calls`, `control.errors` and `control.captures` each
 keep `maxLog` entries and count the rest (`droppedCalls`, `droppedErrors`,
 `droppedCaptures`).
 
-A query over `n` elements with `p` selector parts costs O(n × p): the tree is
-walked once, top down, and each class list is split once.
+A query over `n` elements with `p` selector parts makes O(n × p) compound
+tests: the tree is walked once, top down. A `class` value is scanned in place
+and charged by its length; nothing is split or cached.
 
 Every argument that takes a caller's value is type-checked at run time, and a
 wrong one is refused with a `Dom*Error`.

@@ -20,7 +20,7 @@
  * | `maxDispatchDepth` | 16 | listeners and lifecycle callbacks that re-enter, forever | 674, 835 |
  * | `maxSelectorLength` | 1,024 | huge selectors | 400 |
  * | `maxSelectorParts` | 32 | selectors whose matching cost multiplies | 400, 407 |
- * | `maxSelectorSteps` | 10,000,000 | one query doing too much matching work | 400, 407 |
+ * | `maxSelectorSteps` | 10,000,000 | one query doing too much matching work (a compound test is 1; each 64 characters of class scanned, 1) | 400, 407 |
  *
  * 512 is the depth Blink allows and `html-tree-builder` enforces (BR03 §3).
  *
