@@ -501,6 +501,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // 15 `###` entries under `## [Unreleased]` above the released
+    // `## [0.1.1]` and `## [0.1.0]`, newest first. Phase 0 of UI92 adds one
+    // per security brick that touches the layout analyzer (#22424).
+    path: "code/packages/rust/moslayout-compiler/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
+  {
     // 196 top-level bullets; the last 8 commits each insert one at line 8,
     // under `## Unreleased` and above the frozen `### Added` / `### Fixed`
     // groups. 15 touches.
