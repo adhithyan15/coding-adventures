@@ -5,4 +5,6 @@
   frame. A panic in a `host-pump` thread, or a poisoned link or pump-state
   lock, now ends the host instead of leaving it running (the pump's failure
   also stays latched until the host is ended). An exit stops the pump before
-  clearing the pending request, so the pump cannot set it again.
+  clearing the pending request, so the pump cannot set it again. A broker relay whose lock
+  a pump panic poisoned is still stopped and read, so it no longer blocks
+  every relaunch of that pipeline with `BrokerBusy`.

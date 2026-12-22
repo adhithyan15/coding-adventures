@@ -572,15 +572,26 @@ impl OwnedBroker {
         if let Some(child) = self.child.take() {
             child.end();
         }
-        if let Ok(mut relay) = self.relay.lock() {
-            let _ = relay.stop();
-        }
+        // A relay poisoned by a pump panic must still be stopped: teardown
+        // only stops it, so recovering the lock cannot act on half-done work.
+        let _ = self
+            .relay
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .stop();
     }
 
     /// Whether anything of it may still act: the process, or a relay thread
     /// that has not finished (it commits on the broker's behalf).
     fn is_live(&self) -> bool {
-        self.child.is_some() || self.relay.lock().map_or(true, |relay| !relay.is_finished())
+        // Read through a poisoned lock too, or a relay poisoned by a pump panic
+        // would read as live forever and block every relaunch with BrokerBusy.
+        self.child.is_some()
+            || !self
+                .relay
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_finished()
     }
 
     /// Whether it has ended on its own: its relay reported an end, or its
