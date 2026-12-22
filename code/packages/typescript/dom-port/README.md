@@ -36,7 +36,7 @@ WebAssembly (C6).
 | sub-port | what it does |
 |---|---|
 | `tree` | create, append, remove, replace children, text, parent/children, a bounded selector subset |
-| `attributes` | get/set/remove/has, `data-*` reads by camelCase key, inline style text |
+| `attributes` | get/set/remove/has (names ignore ASCII case and are stored lower-cased), `data-*` reads by camelCase key, inline style text |
 | `forms` | value, checked, disabled, readOnly, indeterminate, selection, scroll |
 | `focus` | focus and the active element |
 | `events` | listen (returns a disposer) and dispatch, with bubbling and shadow boundaries |
