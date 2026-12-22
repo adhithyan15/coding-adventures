@@ -9,7 +9,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { DomBudgetError, createDomBudget, createRecordingDom, matches, parseSelector } from "../dist/index.js";
+import { DomBudgetError, createDomBudget, createRecordingDom } from "../dist/index.js";
+import { parseSelector } from "../dist/selector.js";
 
 const budget = createDomBudget();
 
@@ -236,26 +237,5 @@ describe("CWE-407: the fast matcher agrees with a naive reference", () => {
     assert.deepEqual([found(".old"), found(".new")], [0, 1], "set invalidates");
     port.attributes.remove(div, "class");
     assert.equal(found(".new"), 0, "remove invalidates");
-  });
-});
-
-describe("matches: one element against a parsed list", () => {
-  /** A caller's own element view, without the optional class cache. */
-  const element = (name, attributes, parentElement = null) => ({
-    name,
-    parentElement,
-    attribute: (key) => attributes[key] ?? null,
-  });
-  const main = element("main", { class: "a\n b" });
-  const button = element("button", {}, element("div", {}, main));
-  const match = (selector, el) => matches(parseSelector(selector, budget, "test"), el);
-
-  it("walks ancestors and splits the class attribute itself", () => {
-    assert.ok(match("main.a.b button", button));
-    assert.ok(match("span, main button", button));
-    assert.ok(match("main.b", main));
-    assert.ok(!match("main.c button", button));
-    assert.ok(!match("button main", main));
-    assert.ok(!match(".a", element("p", {})), "no class attribute");
   });
 });

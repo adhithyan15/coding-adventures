@@ -2,7 +2,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { DomBudgetError, DomInputError, createDomBudget, createRecordingDom, parseSelector } from "../dist/index.js";
+import { DomBudgetError, DomInputError, createDomBudget, createRecordingDom } from "../dist/index.js";
+// Internal, not exported by the package: tested here as a unit.
+import { parseSelector } from "../dist/selector.js";
 
 const budget = createDomBudget();
 

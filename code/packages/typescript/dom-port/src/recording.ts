@@ -479,11 +479,10 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
 
   /**
    * One element as the matcher sees it. The path matcher carries what the
-   * ancestors matched, so the view never needs to look up: no parent here.
+   * ancestors matched, so the view never needs to look up.
    */
   const matchable = (record: NodeRecord): Matchable => ({
     name: record.name,
-    parentElement: null,
     attribute: (name: string) => record.attributes.get(name) ?? null,
     hasClass: (name: string) =>
       (record.classes ??= splitClasses(record.attributes.get("class") ?? "")).has(name),
