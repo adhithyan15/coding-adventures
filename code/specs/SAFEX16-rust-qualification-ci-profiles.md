@@ -996,11 +996,12 @@ only the lockfile entry:
 
 The vault anchor ownership fix (#22131) adds one workspace dependency line,
 `vault-sealed-store` on `chief-of-staff-daemon-secret-file`, and again leaves
-every other profile input unchanged. Refresh only the lockfile entry:
+every other profile input unchanged. Refresh only the lockfile entry (the
+identity below is of the lockfile after merging the #21647 change):
 
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
-| `code/packages/rust/Cargo.lock` | `bf410d8ed9bcf9d01d3eee9beeed70d8c7991c36` | `c9a09bbc126b3c43a11030773ceae9b86aac2fdf20c4205278e2070d3e61a65e` |
+| `code/packages/rust/Cargo.lock` | `6c59281666cbad82229d15d2048fdaf9b9b55524` | `8128f9149a8b5bd71716510a1f2e2bd08f455378d84bfd79d13867ef9cde0d6e` |
 
 Any change to the workspace `Cargo.lock` must refresh this pin, both the helper
 constant and a record here, in the same change; otherwise the SafeX profile
