@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Pin the generated HTML and Web Component interaction projects to jsdom 28.1.0
+  and its supported parse5 8.1.1 release. The high-severity audit finding was a
+  real dependency issue; retrying an audit service does not resolve it. Align
+  the acceptance package's Node engine range with jsdom's supported versions.
 - `scripts/build-all.sh` and `scripts/build-all.ps1` ask `mosaic-compile backends` for their build matrix instead of keeping a copy, and the package test checks they do (it used to check each hand-copied name).
 - The web interaction test types with `input` events on both web backends. The
   Web Component's text fields used to dispatch `onChange` on `change` (blur);
