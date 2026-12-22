@@ -43,7 +43,9 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use chief_of_staff_broker_callbacks::{BindingResolver, CallbackServer, InFlight, Violation};
+use chief_of_staff_broker_callbacks::{
+    BindingResolver, CallbackServer, InFlight, LeftOpen, Violation,
+};
 use chief_of_staff_broker_protocol::{
     encode_to_broker, write_frame, FromBroker, KeyKind, KeySlot, ProtocolError, PublicKey, ToBroker,
 };
@@ -1107,7 +1109,15 @@ fn relay_loop(
     sink: &mut dyn ResponseSink,
     config: RelayConfig,
 ) -> Option<RelayEnd> {
+    // Reservations that finished requests left open and storage has not yet
+    // let go of. If the relay ends first, the abandon at the next launch
+    // covers them.
+    let mut left_open = LeftOpen::default();
     while let Ok(request) = requests.recv() {
+        // Try again for anything still stuck, so this request is not
+        // refused behind a fault that has passed. Daemon time: the broker's
+        // deadline has not started.
+        server.give_back(&mut left_open);
         let Some(mut in_flight) = InFlight::for_request(&request) else {
             // Not a channel operation: the supervisor never sends one here.
             return Some(RelayEnd::Protocol);
@@ -1153,6 +1163,11 @@ fn relay_loop(
                 FromBroker::Ready { .. } => return Some(RelayEnd::Protocol),
             }
         };
+        // The request is over. Give back any reservation it left open,
+        // whatever the broker says happened, and do it before the host
+        // hears the answer and publishes again.
+        left_open.note(&in_flight);
+        server.give_back(&mut left_open);
         let answers = response.id() == request.id()
             && response
                 .operation()
