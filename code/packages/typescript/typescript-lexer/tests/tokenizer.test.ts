@@ -248,6 +248,19 @@ describe("version-aware tokenization", () => {
       /Unknown TypeScript version "latest"/
     );
   });
+
+  it("refuses names inherited from Object.prototype", () => {
+    // A plain-object version table found these on the prototype and handed
+    // a function to the lexer as if it were a grammar.
+    for (const version of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      expect(() => tokenizeTypescript("let x = 1;", version)).toThrow(
+        new RegExp(`Unknown TypeScript version "${version}"`)
+      );
+      expect(() => createTypescriptLexer("let x = 1;", version)).toThrow(
+        new RegExp(`Unknown TypeScript version "${version}"`)
+      );
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

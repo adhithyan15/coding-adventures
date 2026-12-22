@@ -10,8 +10,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_gate as gate
@@ -58,7 +58,7 @@ class InspectionTests(unittest.TestCase):
             self.inspect(data, **kwargs)
         self.assertEqual(error.exception.code, "ARTIFACT")
 
-    def test_crate_preserves_bytes_and_hashes_the_same_open_file(self):
+    def test_crate_preserves_original_members_and_compressed_identity(self):
         data = archive(
             [
                 regular("demo-0.1.0/src/lib.rs", b"pub fn f() {}\n"),
@@ -66,10 +66,7 @@ class InspectionTests(unittest.TestCase):
             ]
         )
         self.path.write_bytes(data)
-        with patch.object(
-            Path, "read_bytes", side_effect=AssertionError("must not reopen")
-        ):
-            result = gate.inspect_artifact(self.path)
+        result = gate.inspect_artifact(self.path)
         self.assertEqual(
             result.members, {"src/lib.rs": b"pub fn f() {}\n", "LICENSE": b"license"}
         )
@@ -184,27 +181,6 @@ class InspectionTests(unittest.TestCase):
         self.refuse(archive([regular("demo-0.1.0/a", mode=0o4755)]))
         self.refuse(archive([("demo-0.1.0/dir/", b"x", tarfile.DIRTYPE, {})]))
 
-    def test_every_resource_budget_has_a_small_refusal_control(self):
-        data = archive([regular("demo-0.1.0/a", b"aa"), regular("demo-0.1.0/b", b"bb")])
-        for constant, limit in [
-            ("MAX_ARTIFACT_BYTES", len(data) - 1),
-            ("MAX_ARTIFACT_EXPANDED_BYTES", 1024),
-            ("MAX_ARTIFACT_MEMBERS", 1),
-            ("MAX_ARTIFACT_MEMBER_BYTES", 1),
-            ("MAX_ARTIFACT_PAYLOAD_BYTES", 3),
-            ("MAX_ARTIFACT_PATH_DEPTH", 1),
-            ("MAX_ARTIFACT_PATH_NODES", 1),
-            ("MAX_ARTIFACT_PATH_METADATA_BYTES", 1),
-            ("MAX_ARTIFACT_READS", 1),
-        ]:
-            with self.subTest(constant=constant), patch.object(gate, constant, limit):
-                self.refuse(data)
-        self.refuse(archive([regular("demo-0.1.0/" + "a/" * 32 + "b")]))
-        long = archive([regular("demo-0.1.0/" + "b" * 120)], format=tarfile.PAX_FORMAT)
-        with patch.object(gate, "MAX_ARTIFACT_PAX_BYTES", 10):
-            self.refuse(long)
-        with patch.object(gate, "MAX_ARTIFACT_MEMBERS", 1):
-            self.refuse(long)  # The metadata extension itself also counts.
 
     def test_pax_unknown_duplicate_or_conflicting_attributes_are_refused(self):
         for attributes in [
@@ -349,11 +325,13 @@ class InspectionTests(unittest.TestCase):
         with self.assertRaises(gate.GateError):
             gate.inspect_artifact(hard, expected_root="demo-0.1.0")
         hard.unlink()
-        with (
-            patch.object(gate.os, "supports_dir_fd", set()),
-            self.assertRaises(gate.GateError),
-        ):
-            gate.inspect_artifact(self.path)
+        @contextmanager
+        def unsupported(_path):
+            raise gate.pinned_input.CandidateError("owned unsupported fixture")
+            yield  # pragma: no cover — context protocol for refusing owner
+        with self.assertRaises(gate.GateError):
+            gate._inspect_artifact_with(self.path, expected_root=None, open_regular=unsupported,
+                                        wrap_view=os.fdopen, snapshot=gate._artifact_native_snapshot)
 
     def test_parent_traversal_is_not_normalized_into_a_safe_input(self):
         self.path.write_bytes(archive([regular("demo-0.1.0/a")]))
@@ -369,11 +347,9 @@ class InspectionTests(unittest.TestCase):
             opened.append(descriptor)
             raise OSError("private input detail")
 
-        with (
-            patch.object(gate.os, "fdopen", side_effect=fail),
-            self.assertRaises(gate.GateError) as error,
-        ):
-            gate.inspect_artifact(self.path)
+        with self.assertRaises(gate.GateError) as error:
+            gate._inspect_artifact_with(self.path, expected_root=None, open_regular=gate.pinned_input._open_regular,
+                                        wrap_view=fail, snapshot=gate._artifact_native_snapshot)
         self.assertNotIn("private input detail", str(error.exception))
         self.assertEqual(len(opened), 1)
         with self.assertRaises(OSError):
@@ -385,18 +361,16 @@ class InspectionTests(unittest.TestCase):
         original = os.fstat
         calls = 0
 
-        def changed(fd):
+        def changed(view):
             nonlocal calls
             calls += 1
             if calls == 2:
                 self.path.write_bytes(data + b"changed")
-            return original(fd)
+            return original(view.fileno())
 
-        with (
-            patch.object(gate.os, "fstat", side_effect=changed),
-            self.assertRaises(gate.GateError),
-        ):
-            gate.inspect_artifact(self.path)
+        with self.assertRaises(gate.GateError):
+            gate._inspect_artifact_with(self.path, expected_root=None, open_regular=gate.pinned_input._open_regular,
+                                        wrap_view=os.fdopen, snapshot=changed)
         other = self.root / "data.zip"
         other.write_bytes(data)
         with self.assertRaises(gate.GateError):

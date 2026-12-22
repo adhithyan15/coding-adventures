@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hash"
 	"io"
 	"unicode/utf8"
@@ -80,7 +79,7 @@ func (w *Writer) put(line []byte) error {
 		err = io.ErrShortWrite
 	}
 	if err != nil {
-		w.err = fmt.Errorf("exechead: writing the sidecar: %w", err)
+		w.err = wrap(msgWritingSidecar, err)
 		return w.err
 	}
 	return nil
@@ -142,7 +141,7 @@ func EncodeLine(l Line) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) > MaxLineBytes {
-		return nil, fmt.Errorf("exechead: a line of %d bytes is over the cap of %d", len(data), MaxLineBytes)
+		return nil, errLineOverCap(len(data))
 	}
 	return data, nil
 }
@@ -151,26 +150,26 @@ func EncodeLine(l Line) ([]byte, error) {
 func checkLine(l Line) error {
 	switch {
 	case l.Seq < 0:
-		return fmt.Errorf("seq %d", l.Seq)
+		return errSeq(l.Seq)
 	case l.Tid <= 0 || l.Tgid <= 0:
-		return fmt.Errorf("tid %d, tgid %d", l.Tid, l.Tgid)
+		return errTidTgid(l.Tid, l.Tgid)
 	case l.Syscall != SyscallExecve && l.Syscall != SyscallExecveat:
-		return fmt.Errorf("syscall %q", clip(l.Syscall))
+		return errSyscall(clip(l.Syscall))
 	case !l.Status.Valid():
-		return fmt.Errorf("status %q is not one of the eleven", clip(string(l.Status)))
+		return errStatusNotEleven(clip(string(l.Status)))
 	case len(l.Path) >= PathMax:
-		return fmt.Errorf("a path of %d bytes (the most is %d)", len(l.Path), PathMax-1)
+		return errPathTooLong(len(l.Path))
 	case !utf8.ValidString(l.Path):
 		return errors.New("a path that is not UTF-8 (the supervisor records \"\" and status unpinned)")
 	}
 	if l.Status != StatusConfirmed {
 		if l.Dev != 0 || l.Ino != 0 || l.Head != nil || l.SHA256 != "" {
-			return fmt.Errorf("a %s line carries dev, ino, head or sha256", l.Status)
+			return errCarries(l.Status)
 		}
 		return nil
 	}
 	if len(l.Head) > HeadLimit {
-		return fmt.Errorf("a head of %d bytes (the most is %d)", len(l.Head), HeadLimit)
+		return errHeadTooLarge(len(l.Head))
 	}
 	sum := sha256.Sum256(l.Head)
 	if l.SHA256 != hex.EncodeToString(sum[:]) {
@@ -182,7 +181,7 @@ func checkLine(l Line) error {
 func checkHeader(h Header) error {
 	switch {
 	case h.V != Version:
-		return fmt.Errorf("version %d, want %d", h.V, Version)
+		return errVersion(h.V)
 	case len(h.Kernel) > MaxKernelBytes || !printableASCII(h.Kernel):
 		return errors.New("kernel is not short printable ASCII")
 	case !hexN(h.Nonce, 32):
@@ -190,7 +189,7 @@ func checkHeader(h Header) error {
 	case !hexN(h.ActionSHA256, 64):
 		return errors.New("action_sha256 is not a SHA-256 in lowercase hex")
 	case h.Step < 0:
-		return fmt.Errorf("step %d", h.Step)
+		return errStep(h.Step)
 	}
 	return nil
 }

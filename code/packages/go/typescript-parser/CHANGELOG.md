@@ -4,6 +4,27 @@
 
 ### Fixed
 
+- ts5.8 parses six forms it used to reject (#21879). The `parserGrammarTs58`
+  block of `grammar_data.go` is regenerated from the fixed `ts5.8.grammar`:
+  type operators (`keyof T`, `readonly T[]`, `infer U`) are tried before
+  `type_reference`, the `extends` form of `conditional_type` comes first,
+  type-only import/export specifiers (`{ type X }`, `{ type X as Y }`),
+  a trailing comma after the last typed parameter, `super(...)` calls,
+  and `x as const` / `x as unknown as T`. `ts58_grammar_gaps_test.go`
+  covers each form, and that `{ type }` and `{ type as t }` still import a
+  binding named `type`, `f(a, ...r)`, `Foo<Bar>[]` and unions still parse.
+- Assignments now parse under every versioned grammar (#22207). The six
+  `parserGrammarTs*` blocks of `grammar_data.go` are regenerated from
+  `.grammar` files whose `assignment_expression` lists the assignment form
+  first and `conditional_expression` last. The parser is an ordered-choice
+  PEG, so with the conditional first `x = 5;` matched `x` and failed at `=`
+  under ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8, and arrows, `as` and
+  `satisfies` were unreachable in ts3.0-ts5.8. Each block was spliced from
+  `grammar-tools compile-grammar -f` output (gofmt'd); splicing the output for
+  the unchanged sources first reproduced the committed file byte for byte.
+  `assignment_order_test.go` covers each form per version, plus a negative
+  control that moves the conditional back to the front and expects
+  `x = 5;` to fail.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (compiled `grammar_data.go` blocks regenerated; #21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with

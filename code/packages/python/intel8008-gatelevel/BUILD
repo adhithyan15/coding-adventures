@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../logic-gates -e ../arithmetic -e ../clock -e ../intel8008-simulator -e ../simulator-protocol -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/logic-gates,python/arithmetic,python/clock,python/intel8008-simulator,python/simulator-protocol
+PYTHONPATH="src:../test-bootstrap/src:../logic-gates/src:../arithmetic/src:../clock/src:../intel8008-simulator/src:../simulator-protocol/src" python3 tests/run_tests.py

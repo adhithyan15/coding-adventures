@@ -1,0 +1,1 @@
+- Reject monotonic clock regression without advancing failed reconciliation state.

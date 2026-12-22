@@ -58,7 +58,7 @@ for mutation in mutations:
         mutant.write_text(original.replace(mutation["old"], mutation["new"], 1))
         overlay.write_text(json.dumps({"Replace": {str(source): str(mutant)}}))
         command = [go, "test", f"-overlay={overlay}", "-count=1", "-run", mutation["test"], "."]
-        result = subprocess.run(command, cwd=package, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        result = subprocess.run(command, check=False, cwd=package, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode == 0 or mutation["witness"] not in result.stdout or "build failed" in result.stdout:
             raise SystemExit(f"{mutation['name']} survived its witness:\n{result.stdout}")
     print(f"PASS {mutation['name']}")

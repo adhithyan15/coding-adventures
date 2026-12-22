@@ -33,10 +33,10 @@ arithmetic and requires no host capabilities.
 ```bash
 uv venv .venv --no-project --clear --python 3.12
 uv pip install --python .venv --no-deps -e .
-uv pip install --python .venv pytest pytest-cov ruff
+uv pip install --python .venv ruff
 .venv/bin/python -m ruff check src tests
 .venv/bin/python -m ruff format --check src tests
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" .venv/bin/python tests/test_optimizers.py
 ```
 
 The repository `BUILD` and `BUILD_windows` fronts encode the corresponding
