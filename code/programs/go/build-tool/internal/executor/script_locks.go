@@ -40,25 +40,46 @@ package executor
 // UNRESOLVED script takes the lock exactly as a match would. A missed lock
 // costs a red shard; an extra one costs a little parallelism.
 //
+// Lua packages also get a second net, the *word sweep*. The tokenizer knows
+// the common invocation forms, but a shell has endless others
+// (`timeout 600 sh x.sh`, `>log sh x.sh`, `xargs sh < list`, a PowerShell
+// `& ./x.ps1`). So in a Lua package every word of the command, wherever it
+// appears, is also tried as a package path. A word that names a regular file
+// inside the package with a script extension or an executable bit takes the
+// lock outright, unread: it is named, so it may run, and it may be a binary
+// or reach the tree through a further script. Measured against the repo,
+// this adds no package beyond those the invocation forms already lock. A
+// command the tokenizer cannot finish reading (an unterminated quote, or
+// past the nesting and count caps below) is UNRESOLVED.
+//
 // For packages outside the Lua bucket an unresolved script does NOT take
-// the lock. That is a deliberate, measured trade, not an oversight: 256
-// Perl packages run `..\..\..\scripts\run-perl-tests-windows.ps1` from
-// their BUILD_windows, a shared script outside the package that this scan
-// refuses to read. Failing closed there would put all 256 behind the one
-// global LuaRocks mutex and run them one at a time. A non-Lua package's
-// *in-package* scripts are still read and still take the lock on a match;
-// only the unreadable case is not escalated.
+// the lock, and there is no word sweep. That is a deliberate, measured
+// trade, not an oversight: 256 Perl packages run
+// `..\..\..\scripts\run-perl-tests-windows.ps1` from their BUILD_windows, a
+// shared script outside the package that this scan refuses to read. Failing
+// closed there would put all 256 behind the one global LuaRocks mutex and
+// run them one at a time. A non-Lua package's *in-package* scripts are still
+// read and still take the lock on a match; only the unreadable case is not
+// escalated.
 //
 // # What "inside the package" means
 //
 // The script path is resolved against the package directory (after any
 // `cd`/`pushd` the same command made) and must stay there. Absolute paths,
 // `..` that climbs out, drive letters, and anything with a shell expansion
-// (`$`, `%`, `~`, globs) are refused rather than guessed at. Symlinks are
-// resolved and the *target* must also be inside the package's real
-// directory, so a link to /etc/passwd, to a sibling package, or to a FIFO is
-// never opened. A script larger than maxScannedScriptBytes is refused too.
-// "Refused" always means UNRESOLVED, never "clean".
+// (`$`, `%`, `~`, globs) are refused rather than guessed at.
+//
+// The file is then opened through an os.Root for the package directory.
+// The root resolves every path component itself, one `openat` at a time,
+// and refuses any symlink -- in the last component or a directory on the
+// way -- that leads out of the package. Checking a path first and opening
+// it afterwards would leave a gap in which a directory could be swapped for
+// a symlink; opening through the root leaves none. On Unix the open also
+// carries O_NONBLOCK, so a FIFO, even one renamed into place after any
+// earlier look, opens at once instead of blocking a build goroutine
+// forever. Every check after that is made on the open handle: it must be a
+// regular file of at most maxScannedScriptBytes, and the read is capped
+// too. "Refused" always means UNRESOLVED, never "clean".
 //
 // # Bounded on purpose
 //
@@ -67,11 +88,13 @@ package executor
 // calls tools/coverage.sh, which also writes the tree, and that write is not
 // seen here -- but build.sh's own `luarocks make` already takes the lock.
 // Following an unbounded chain would turn lock derivation, which runs inside
-// every build goroutine, into a recursive file walk. The backstop for deeper
-// chains is the packages themselves: lua/microbenchmark and
-// lua/rank_statistics point CA_LUAROCKS_TREE and CA_LUAROCKS_COVERAGE_TREE
-// at package-private trees in their BUILD files, so they never write the
-// shared tree at all.
+// every build goroutine, into a recursive file walk. Nested command strings
+// (`sh -c "..."`, `cmd /c ...`) are followed at most maxCommandNesting deep,
+// and a command may name at most maxScannedWords words; past either cap the
+// command is UNRESOLVED. The backstop for deeper chains is the packages
+// themselves: lua/microbenchmark and lua/rank_statistics point
+// CA_LUAROCKS_TREE and CA_LUAROCKS_COVERAGE_TREE at package-private trees,
+// so they never write the shared tree at all.
 
 import (
 	"errors"
@@ -88,12 +111,22 @@ import (
 // in this repo invokes is a few KB; a megabyte is not a build script.
 const maxScannedScriptBytes = 1 << 20
 
+// maxCommandNesting bounds how deep `sh -c "sh -c ..."` and `cmd /c ...`
+// strings are followed. Real BUILD lines nest once.
+const maxCommandNesting = 4
+
+// maxScannedWords bounds the words one command may contribute. The longest
+// BUILD line in the repo has well under a hundred.
+const maxScannedWords = 512
+
 // scriptScanResult is what the scan learned about one BUILD command.
 type scriptScanResult struct {
-	// writesTree: a script the command invokes matches luarocksTreeWriteRe.
+	// writesTree: a script the command invokes matches the pattern, or (the
+	// Lua word sweep) the command names a script-like file in the package.
 	writesTree bool
 	// unresolved: the command invokes a script the scan refused to read
-	// (outside the package, missing, a symlink out, oversized, ...).
+	// (outside the package, missing, a symlink out, oversized, ...), or the
+	// command itself could not be read to the end.
 	unresolved bool
 }
 
@@ -101,31 +134,138 @@ type scriptScanResult struct {
 // LuaRocks tree through a script it invokes, failing closed for Lua
 // packages as described at the top of this file.
 func luaRocksTreeWriteViaScript(pkgLanguage, pkgPath, command string) bool {
-	result := scanInvokedScripts(pkgPath, command, luarocksTreeWriteRe)
+	isLua := pkgLanguage == "lua"
+	result := scanInvokedScripts(pkgPath, command, luarocksTreeWriteRe, isLua)
 	if result.writesTree {
 		return true
 	}
-	return result.unresolved && pkgLanguage == "lua"
+	return result.unresolved && isLua
 }
 
 // scanInvokedScripts reads every script the command invokes and reports
-// whether any matches re, and whether any could not be read.
-func scanInvokedScripts(pkgPath, command string, re *regexp.Regexp) scriptScanResult {
-	var result scriptScanResult
-	for _, invocation := range invokedScripts(command) {
-		text, status := readPackageScript(pkgPath, invocation.dir, invocation.script)
-		if status == scriptMissing && invocation.mayBeOnPath {
-			continue // `call npm ci`: a program on PATH, not a package file
-		}
-		if status != scriptRead {
-			result.unresolved = true
-			continue
-		}
+// whether any matches re, and whether any could not be read. With sweep set
+// (Lua packages), every word that names a script-like file in the package is
+// counts as a write.
+func scanInvokedScripts(pkgPath, command string, re *regexp.Regexp, sweep bool) scriptScanResult {
+	scan := readCommand(command)
+	invocations := scan.invocations
+	if len(invocations) == 0 && !(sweep && len(scan.words) > 0) && !scan.unreadable {
+		return scriptScanResult{} // nothing to open; most commands end here
+	}
+
+	result := scriptScanResult{unresolved: scan.unreadable}
+	root, err := os.OpenRoot(pkgPath)
+	if err != nil {
+		// No package directory to read from: every invocation is refused.
+		result.unresolved = result.unresolved || len(invocations) > 0
+		return result
+	}
+	defer root.Close()
+
+	seen := make(map[string]bool)
+	check := func(text string) {
 		if re.MatchString(text) {
 			result.writesTree = true
 		}
 	}
+
+	for _, invocation := range invocations {
+		if invocation.mayBeOnPath {
+			// `call NAME` also runs NAME.cmd or NAME.bat from the current
+			// directory, and only otherwise looks on PATH (`call npm ci`).
+			text, status, found := readFirstOf(root, invocation.dir, invocation.script,
+				invocation.script+".cmd", invocation.script+".bat")
+			if !found {
+				continue // a program on PATH, not a package file
+			}
+			if status != scriptRead {
+				result.unresolved = true
+			}
+			check(text)
+			continue
+		}
+		text, status := readPackageScript(root, invocation.dir, invocation.script)
+		if status != scriptRead {
+			result.unresolved = true
+			continue
+		}
+		seen[invocation.dir+"\x00"+invocation.script] = true
+		check(text)
+	}
+
+	if sweep {
+		for _, word := range scan.words {
+			for _, candidate := range sweepCandidates(word.script) {
+				key := word.dir + "\x00" + candidate
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				if isScriptLikeFile(root, word.dir, candidate) {
+					// Named in a form the tokenizer did not recognise, so
+					// it may well be run. Take the lock without reading it:
+					// the file could be a binary, or reach the tree through
+					// a further script this scan does not follow.
+					result.writesTree = true
+					return result
+				}
+			}
+		}
+	}
 	return result
+}
+
+// readFirstOf reads the first of names that exists in dir. found is false
+// when none of them exists (each one is scriptMissing).
+func readFirstOf(root *os.Root, dir string, names ...string) (text string, status scriptStatus, found bool) {
+	for _, name := range names {
+		text, status = readPackageScript(root, dir, name)
+		if status != scriptMissing {
+			return text, status, true
+		}
+	}
+	return "", scriptMissing, false
+}
+
+// sweepCandidates are the path-like parts of one word: the word itself and,
+// for `NAME=value` or `--opt=value`, the value.
+func sweepCandidates(word string) []string {
+	candidates := []string{word}
+	if i := strings.LastIndex(word, "="); i >= 0 && i+1 < len(word) {
+		candidates = append(candidates, word[i+1:])
+	}
+	return candidates
+}
+
+// isScriptLikeFile reports whether word, resolved inside the package, is a
+// regular file that could be run: it has a script extension or, on Unix,
+// an executable bit. Stat follows symlinks only inside the root and never
+// opens the file, so it cannot block. Anything it cannot stat is not a
+// script for the sweep's purposes -- the sweep looks at every word,
+// including plain arguments such as `../../x/src/?.lua`, and failing
+// closed on those would lock nearly every Lua package.
+func isScriptLikeFile(root *os.Root, dir, word string) bool {
+	rel, ok := packageRelativePath(dir, word)
+	if !ok {
+		return false
+	}
+	info, err := root.Stat(filepath.FromSlash(rel))
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	return hasScriptExtension(rel) || info.Mode().Perm()&0o111 != 0
+}
+
+// commandScan is what readCommand found in one BUILD command.
+type commandScan struct {
+	// invocations are the scripts the command runs in a recognised form.
+	invocations []scriptInvocation
+	// words is every word of the command with the directory it was read
+	// in, for the Lua word sweep.
+	words []scriptInvocation
+	// unreadable: the command could not be read to the end -- an
+	// unterminated quote, or past maxCommandNesting or maxScannedWords.
+	unreadable bool
 }
 
 // scriptInvocation is one script a command runs, with the directory
@@ -146,11 +286,29 @@ var shellInterpreters = map[string]bool{
 }
 
 // commandPrefixes are words that run the rest of the segment as a command,
-// so the word after them is the one that matters.
+// so the word after them is the one that matters. Their own options are
+// skipped; prefixValueOptions lists the ones that take a value.
 var commandPrefixes = map[string]bool{
 	"env": true, "exec": true, "time": true, "nice": true, "command": true,
+	"timeout": true, "nohup": true, "stdbuf": true,
 	"then": true, "do": true, "else": true, "elif": true, "if": true,
 	"while": true, "until": true, "!": true, "{": true,
+}
+
+// prefixValueOptions are prefix-command options followed by a separate
+// value word (`env -u NAME`, `nice -n 5`, `timeout -s KILL`).
+var prefixValueOptions = map[string]bool{
+	"-u": true, "-n": true, "-s": true, "-k": true, "-C": true,
+}
+
+// powershellValueOptions are PowerShell switches followed by a value word,
+// so that value is not mistaken for the script.
+var powershellValueOptions = map[string]bool{
+	"-executionpolicy": true, "-ep": true, "-ex": true, "-workingdirectory": true,
+	"-wd": true, "-outputformat": true, "-of": true, "-inputformat": true,
+	"-if": true, "-version": true, "-v": true, "-windowstyle": true, "-w": true,
+	"-configurationname": true, "-custompipename": true, "-settingsfile": true,
+	"-psconsolefile": true,
 }
 
 // scriptExtensions are the file types a BUILD can run directly by name.
@@ -163,12 +321,21 @@ var shellCommandStringFlagRe = regexp.MustCompile(`^-[A-Za-z]*c[A-Za-z]*$`)
 // envAssignmentRe matches a leading `NAME=value` word.
 var envAssignmentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
+// redirectionRe matches a redirection word: `>log`, `2>&1`, `<in`, `>>`.
+// A bare operator (`>`, `2>`) takes the next word as its target.
+var redirectionRe = regexp.MustCompile(`^[0-9]*(>>?|<)`)
+
 // invokedScripts lists the scripts a BUILD command runs, starting in the
 // package directory.
 func invokedScripts(command string) []scriptInvocation {
-	var found []scriptInvocation
-	scanCommand(command, ".", &found)
-	return found
+	return readCommand(command).invocations
+}
+
+// readCommand reads one BUILD command from the package directory.
+func readCommand(command string) commandScan {
+	var scan commandScan
+	scan.scanCommand(command, ".", 0)
+	return scan
 }
 
 // scanCommand splits a command into segments and examines each one. It is a
@@ -183,9 +350,16 @@ func invokedScripts(command string) []scriptInvocation {
 //   - `(` starts a subshell and `)` ends it, so a `cd` inside
 //     `(cd ../x && sh BUILD)` does not leak into what follows.
 //
-// Anything it mistakes for a script and cannot read is UNRESOLVED, which
-// fails closed, so its errors lean towards taking the lock.
-func scanCommand(command, dir string, found *[]scriptInvocation) {
+// Where those rules misread a real shell (a POSIX `\"` inside double
+// quotes, cmd treating `'` as an ordinary character), the usual result is an
+// unterminated quote, which makes the command UNRESOLVED. Anything it
+// mistakes for a script and cannot read is UNRESOLVED too, so its errors
+// lean towards taking the lock.
+func (scan *commandScan) scanCommand(command, dir string, depth int) {
+	if depth > maxCommandNesting {
+		scan.unreadable = true
+		return
+	}
 	var (
 		words  []string
 		word   strings.Builder
@@ -202,11 +376,23 @@ func scanCommand(command, dir string, found *[]scriptInvocation) {
 	}
 	endSegment := func() {
 		endWord()
-		dir = scanSegment(words, dir, found)
+		for _, w := range words {
+			scan.words = append(scan.words, scriptInvocation{dir: dir, script: w})
+		}
+		if len(scan.words) > maxScannedWords {
+			scan.unreadable = true
+		}
+		dir = scan.scanSegment(words, dir, depth)
 		words = nil
 	}
 
+	var prev rune
 	for _, r := range command {
+		if scan.unreadable {
+			return
+		}
+		last := prev
+		prev = r
 		switch {
 		case quote != 0:
 			if r == quote {
@@ -219,6 +405,8 @@ func scanCommand(command, dir string, found *[]scriptInvocation) {
 			inWord = true
 		case r == ' ' || r == '\t':
 			endWord()
+		case r == '&' && inWord && (last == '>' || last == '<'):
+			word.WriteRune(r) // `2>&1`, `<&0`: a redirection, not `&`
 		case r == ';' || r == '&' || r == '|' || r == '\n' || r == '\r' || r == '`':
 			endSegment()
 		case r == '(':
@@ -235,18 +423,22 @@ func scanCommand(command, dir string, found *[]scriptInvocation) {
 			inWord = true
 		}
 	}
+	if quote != 0 {
+		scan.unreadable = true
+	}
 	endSegment()
 }
 
-// scanSegment examines one segment's words, appends any script it runs to
-// found, and returns the working directory after the segment (it changes
-// only for `cd`/`pushd`).
-func scanSegment(words []string, dir string, found *[]scriptInvocation) string {
-	for len(words) > 0 && (commandPrefixes[words[0]] || envAssignmentRe.MatchString(words[0])) {
-		words = words[1:]
-	}
+// scanSegment examines one segment's words, records any script it runs,
+// and returns the working directory after the segment (it changes only for
+// `cd`/`pushd`).
+func (scan *commandScan) scanSegment(words []string, dir string, depth int) string {
+	words = skipCommandPrefixes(words)
 	if len(words) == 0 {
 		return dir
+	}
+	invoke := func(script string, mayBeOnPath bool) {
+		scan.invocations = append(scan.invocations, scriptInvocation{dir: dir, script: script, mayBeOnPath: mayBeOnPath})
 	}
 
 	program := strings.ToLower(path.Base(strings.ReplaceAll(words[0], `\`, "/")))
@@ -267,13 +459,13 @@ func scanSegment(words []string, dir string, found *[]scriptInvocation) string {
 				// `sh -c CMD`: CMD is a command string, not a script. It
 				// runs in a child shell, so its `cd` does not leak out.
 				if i+1 < len(args) {
-					scanCommand(args[i+1], dir, found)
+					scan.scanCommand(args[i+1], dir, depth+1)
 				}
 				return dir
 			case strings.HasPrefix(arg, "-") || strings.HasPrefix(arg, "+"):
 				// another option; keep looking for the script
 			default:
-				*found = append(*found, scriptInvocation{dir: dir, script: arg})
+				invoke(arg, false)
 				return dir
 			}
 		}
@@ -281,7 +473,7 @@ func scanSegment(words []string, dir string, found *[]scriptInvocation) string {
 	case program == "source" || program == "." || program == "call":
 		if len(args) > 0 && !strings.HasPrefix(args[0], ":") {
 			bare := !strings.ContainsAny(args[0], `/\`) && !hasScriptExtension(args[0])
-			*found = append(*found, scriptInvocation{dir: dir, script: args[0], mayBeOnPath: bare})
+			invoke(args[0], bare)
 		}
 
 	case program == "cmd":
@@ -290,21 +482,79 @@ func scanSegment(words []string, dir string, found *[]scriptInvocation) string {
 		for len(args) > 0 && strings.HasPrefix(args[0], "/") && len(args[0]) <= 6 {
 			args = args[1:]
 		}
-		scanCommand(strings.Join(args, " "), dir, found)
+		scan.scanCommand(strings.Join(args, " "), dir, depth+1)
 		return dir
 
 	case program == "powershell" || program == "pwsh":
-		for i := 0; i+1 < len(args); i++ {
-			if strings.EqualFold(args[i], "-File") || strings.EqualFold(args[i], "-f") {
-				*found = append(*found, scriptInvocation{dir: dir, script: args[i+1]})
-				break
-			}
-		}
+		scan.scanPowerShell(args, dir, depth)
 
 	case isDirectScript(words[0]):
-		*found = append(*found, scriptInvocation{dir: dir, script: words[0]})
+		invoke(words[0], false)
 	}
 	return dir
+}
+
+// skipCommandPrefixes drops leading words that only set up the real
+// command: `NAME=value` assignments, redirections, and prefix commands
+// (`env`, `timeout 600`, `nice -n 5`, `then`, ...) with their options.
+func skipCommandPrefixes(words []string) []string {
+	for len(words) > 0 {
+		first := words[0]
+		switch {
+		case envAssignmentRe.MatchString(first):
+			words = words[1:]
+		case redirectionRe.MatchString(first):
+			bare := redirectionRe.FindString(first) == strings.TrimRight(first, "&")
+			words = words[1:]
+			if bare && len(words) > 0 {
+				words = words[1:] // `> log`: the target is the next word
+			}
+		case commandPrefixes[first]:
+			words = words[1:]
+			for len(words) > 0 && strings.HasPrefix(words[0], "-") && len(words[0]) > 1 {
+				option := words[0]
+				words = words[1:]
+				if prefixValueOptions[option] && len(words) > 0 {
+					words = words[1:]
+				}
+			}
+			if first == "timeout" && len(words) > 0 {
+				words = words[1:] // the duration
+			}
+		default:
+			return words
+		}
+	}
+	return words
+}
+
+// scanPowerShell finds the script a `powershell`/`pwsh` command runs:
+// `-File x.ps1`, the first positional argument (which pwsh also runs as a
+// file), or the scripts named inside a `-Command` string.
+func (scan *commandScan) scanPowerShell(args []string, dir string, depth int) {
+	for i := 0; i < len(args); i++ {
+		lower := strings.ToLower(args[i])
+		switch {
+		case lower == "-file" || lower == "-f":
+			if i+1 < len(args) {
+				scan.invocations = append(scan.invocations, scriptInvocation{dir: dir, script: args[i+1]})
+			}
+			return
+		case lower == "-command" || lower == "-c":
+			scan.scanCommand(strings.Join(args[i+1:], " "), dir, depth+1)
+			return
+		case lower == "-encodedcommand" || lower == "-e" || lower == "-ec":
+			scan.unreadable = true // an opaque base64 command
+			return
+		case powershellValueOptions[lower]:
+			i++
+		case strings.HasPrefix(lower, "-"):
+			// a switch such as -NoProfile
+		default:
+			scan.invocations = append(scan.invocations, scriptInvocation{dir: dir, script: args[i]})
+			return
+		}
+	}
 }
 
 // isDirectScript reports whether a command's first word runs a file by path:
@@ -355,6 +605,25 @@ func plainRelativePath(word string) (string, bool) {
 	return slashed, true
 }
 
+// packageRelativePath joins a script word to the directory the command was
+// in and returns it relative to the package, refusing anything that does
+// not lexically stay inside. os.Root enforces the same again, through
+// symlinks, when the file is opened.
+func packageRelativePath(dir, word string) (string, bool) {
+	if dir == "" {
+		return "", false
+	}
+	rel, ok := plainRelativePath(word)
+	if !ok {
+		return "", false
+	}
+	rel = path.Clean(path.Join(dir, rel))
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || path.IsAbs(rel) {
+		return "", false
+	}
+	return rel, true
+}
+
 // scriptStatus is the outcome of trying to read one invoked script.
 type scriptStatus int
 
@@ -371,75 +640,43 @@ const (
 	scriptRefused
 )
 
-// readPackageScript resolves a script word against the package directory
-// and returns its text. Every outcome but scriptRead returns no text, and
-// none of them reads anything outside the package.
-func readPackageScript(pkgPath, dir, word string) (string, scriptStatus) {
-	if dir == "" {
-		return "", scriptRefused
-	}
-	rel, ok := plainRelativePath(word)
+// readPackageScript opens a script word through the package root and
+// returns its text. Every outcome but scriptRead returns no text, and none
+// of them reads anything outside the package.
+//
+// There is no check-then-open: the open itself is the containment check
+// (os.Root refuses a path, or a symlink anywhere along it, that leaves the
+// package) and it cannot block (O_NONBLOCK on Unix, so a FIFO opens at
+// once). Everything else is decided on the open handle.
+func readPackageScript(root *os.Root, dir, word string) (string, scriptStatus) {
+	rel, ok := packageRelativePath(dir, word)
 	if !ok {
 		return "", scriptRefused
 	}
-	rel = path.Clean(path.Join(dir, rel))
-	if rel == ".." || strings.HasPrefix(rel, "../") || path.IsAbs(rel) {
-		return "", scriptRefused
-	}
-
-	// Resolve symlinks on both sides and require the real script to sit in
-	// the real package directory, so a link to /etc/passwd or to a sibling
-	// package is refused without being opened.
-	realRoot, err := filepath.EvalSymlinks(pkgPath)
+	name := filepath.FromSlash(rel)
+	file, err := root.OpenFile(name, os.O_RDONLY|scriptOpenNonblock, 0)
 	if err != nil {
-		return "", scriptRefused
-	}
-	candidate := filepath.Join(pkgPath, filepath.FromSlash(rel))
-	realScript, err := filepath.EvalSymlinks(candidate)
-	if err != nil {
-		// Missing only if no link of that name exists (a dangling link is
-		// refused) and the directory it would be in is inside the package.
-		_, lstatErr := os.Lstat(candidate)
-		realDir, dirErr := filepath.EvalSymlinks(filepath.Dir(candidate))
-		if errors.Is(lstatErr, fs.ErrNotExist) && dirErr == nil && within(realRoot, realDir) {
-			return "", scriptMissing
+		// Missing only if no entry of that name exists at all: a dangling
+		// symlink also fails to open, but Lstat finds it, and it is refused.
+		// A path through a symlink that leaves the package fails Lstat with
+		// an "escapes" error, not ErrNotExist, so it is refused as well.
+		if errors.Is(err, fs.ErrNotExist) {
+			if _, lstatErr := root.Lstat(name); errors.Is(lstatErr, fs.ErrNotExist) {
+				return "", scriptMissing
+			}
 		}
 		return "", scriptRefused
 	}
-	if !within(realRoot, realScript) {
-		return "", scriptRefused
-	}
+	defer file.Close()
 
-	// Lstat before opening, as fileDependencyDirs does: a FIFO would block
-	// the open forever inside a build goroutine, and /dev/zero never ends.
-	info, err := os.Lstat(realScript)
+	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxScannedScriptBytes {
 		return "", scriptRefused
 	}
-	file, err := os.Open(realScript)
-	if err != nil {
-		return "", scriptRefused
-	}
-	defer file.Close()
-	// Re-check the opened file is the one we vetted, then read with a cap
-	// so a file that grew since the Lstat still cannot exceed it.
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return "", scriptRefused
-	}
+	// Capped, so a file that grows after the Stat still cannot exceed it.
 	raw, err := io.ReadAll(io.LimitReader(file, maxScannedScriptBytes+1))
 	if err != nil || len(raw) > maxScannedScriptBytes {
 		return "", scriptRefused
 	}
 	return string(raw), scriptRead
-}
-
-// within reports whether target is root or a path below it. Both must
-// already be symlink-free.
-func within(root, target string) bool {
-	inside, err := filepath.Rel(root, target)
-	if err != nil || filepath.IsAbs(inside) {
-		return false
-	}
-	return inside != ".." && !strings.HasPrefix(inside, ".."+string(filepath.Separator))
 }

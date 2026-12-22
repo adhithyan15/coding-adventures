@@ -155,7 +155,12 @@ func TestLuaRocksLockRefusesSymlinkOutOfThePackage(t *testing.T) {
 	if luaRocksLocked(t, root, "python", "linux", "sh tools/build.sh") {
 		t.Error("the escaping symlink must be refused, not read (outside.sh holds no luarocks)")
 	}
-	if text, status := readPackageScript(filepath.Join(root, "pkg"), ".", "tools/build.sh"); status != scriptRefused || text != "" {
+	pkgRoot, err := os.OpenRoot(filepath.Join(root, "pkg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pkgRoot.Close()
+	if text, status := readPackageScript(pkgRoot, ".", "tools/build.sh"); status != scriptRefused || text != "" {
 		t.Errorf("readPackageScript followed an escaping symlink: status %v, text %q", status, text)
 	}
 
@@ -243,6 +248,94 @@ func TestInvokedScripts(t *testing.T) {
 	for _, tc := range cases {
 		if got := invokedScripts(tc.command); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("invokedScripts(%q) = %+v, want %+v", tc.command, got, tc.want)
+		}
+	}
+}
+
+// Invocation forms behind a prefix command or a redirection, and the
+// PowerShell forms other than -File, are recognised for every language.
+func TestLuaRocksLockSeesThroughPrefixesAndPowerShellForms(t *testing.T) {
+	cases := []struct{ goos, script, command string }{
+		{"linux", "tools/x.sh", "timeout 600 sh tools/x.sh"},
+		{"linux", "tools/x.sh", "timeout -s KILL 10m sh tools/x.sh"},
+		{"linux", "tools/x.sh", "nice -n 5 sh tools/x.sh"},
+		{"linux", "tools/x.sh", "env -u LUA_PATH FOO=1 sh tools/x.sh"},
+		{"linux", "tools/x.sh", ">build.log sh tools/x.sh"},
+		{"linux", "tools/x.sh", "> build.log 2>&1 sh tools/x.sh"},
+		{"windows", "tools/x.ps1", "pwsh tools/x.ps1"},
+		{"windows", "tools/x.ps1", "pwsh -NoProfile -ExecutionPolicy Bypass tools/x.ps1"},
+		{"windows", "tools/x.ps1", `pwsh -NoProfile -Command "& ./tools/x.ps1"`},
+		{"windows", "smoke.cmd", "call smoke"},
+		{"windows", "smoke.bat", "call smoke"},
+	}
+	for _, tc := range cases {
+		root := makeFixture(t, map[string]string{"pkg/" + tc.script: "luarocks make --local x.rockspec\n"})
+		if !luaRocksLocked(t, root, "python", tc.goos, tc.command) {
+			t.Errorf("%q should be read as running %s", tc.command, tc.script)
+		}
+	}
+}
+
+// The Lua word sweep: in a Lua package, a command that names a script-like
+// file in the package anywhere, in a form the tokenizer does not know,
+// takes the lock without the file being read. The files here contain no
+// `luarocks` at all, so the lock can only come from the sweep; the Python
+// package beside it, which has no sweep, takes none.
+func TestLuaRocksLockWordSweepCatchesUnknownForms(t *testing.T) {
+	root := makeFixture(t, map[string]string{
+		"pkg/tools/x.sh":      "echo hello\n",
+		"pkg/tools/x.ps1":     "Write-Host hello\n",
+		"pkg/tests/run.lua":   "print('hello')\n",
+		"pkg/tools/runner":    "#!/bin/sh\necho hello\n",
+		"pkg/tools/notes.txt": "hello\n",
+	})
+	if err := os.Chmod(filepath.Join(root, "pkg", "tools", "runner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{
+		"xargs -0 sh < tools/x.sh",
+		"some-runner --script=tools/x.sh",
+		`pwsh -EncodedCommand ZQBjAGgAbwA= ; echo tools\x.ps1`,
+		"cd tools && run-it x.sh",
+		"exec-helper tools/runner",
+	} {
+		if !luaRocksLocked(t, root, "lua", "linux", command) {
+			t.Errorf("%q names a package script; a Lua package must take the lock", command)
+		}
+	}
+	for _, command := range []string{
+		"lua tests/run.lua",
+		"cat tools/notes.txt",
+		`LUA_PATH="./?.lua;../src/?.lua;;" lua tests/run.lua`,
+	} {
+		if luaRocksLocked(t, root, "lua", "linux", command) {
+			t.Errorf("%q names no script-like file and must not take the lock", command)
+		}
+	}
+	if luaRocksLocked(t, root, "python", "linux", "some-runner --script=tools/x.sh") {
+		t.Error("the word sweep is for Lua packages only")
+	}
+}
+
+// A command the tokenizer cannot read to the end is UNRESOLVED: an
+// unterminated quote (a POSIX `\"` inside double quotes, or cmd's literal
+// `'`), an opaque -EncodedCommand, nesting past maxCommandNesting, or more
+// than maxScannedWords words. A Lua package fails closed on each.
+func TestLuaRocksLockFailsClosedOnUnreadableCommands(t *testing.T) {
+	root := makeFixture(t, map[string]string{"pkg/BUILD": "x"})
+	nested := strings.Repeat("cmd /d /c ", maxCommandNesting+2) + "lua t.lua"
+	for _, command := range []string{
+		`echo "a \" b"`,
+		`REM it's the Windows build`,
+		`pwsh -EncodedCommand ZQBjAGgAbwA=`,
+		nested,
+		strings.Repeat("word ", maxScannedWords+1),
+	} {
+		if !luaRocksLocked(t, root, "lua", "linux", command) {
+			t.Errorf("%.60q: an unreadable command must fail closed for a Lua package", command)
+		}
+		if luaRocksLocked(t, root, "python", "linux", command) {
+			t.Errorf("%.60q: a non-Lua package does not fail closed", command)
 		}
 	}
 }

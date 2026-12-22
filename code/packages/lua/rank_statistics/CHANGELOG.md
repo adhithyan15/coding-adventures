@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Install coverage tools into a package-private LuaRocks tree: the BUILD sets `CA_LUAROCKS_COVERAGE_TREE` to a `mktemp -d` directory removed on exit, and the Windows installed-consumer smoke uses `CA_LUAROCKS_TREE` under `%TEMP%`, emptied first. The build no longer writes the shared per-user tree, which it previously did unserialized through `tools/coverage.sh` (#22497).
+- Install coverage tools into a package-private LuaRocks tree: the BUILD sets `CA_LUAROCKS_COVERAGE_TREE` to a `mktemp -d` directory removed on exit, and on Windows `tools\private-tree.cmd` runs the installed-consumer smoke with `CA_LUAROCKS_TREE` set to a new, randomly named directory under `%RUNNER_TEMP%` or `%TEMP%`, refuses a directory it did not create, removes it afterwards and keeps the exit code. The build no longer writes the shared per-user tree, which it previously did unserialized through `tools/coverage.sh` (#22497).
 
 ## 0.1.0
 

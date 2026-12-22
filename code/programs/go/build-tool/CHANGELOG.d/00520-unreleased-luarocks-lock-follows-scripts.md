@@ -24,9 +24,22 @@ failed 11 of 19 scheduled full builds. The spec is B07's addendum.
 ## Security and bounds
 
 - A script is read only from inside the package. Absolute paths, drive
-  letters, escaping `..`, shell expansions and symlinks whose real target is
-  outside the package are refused without reading. Non-regular files (FIFOs,
-  devices, directories) and files over 1 MiB are refused without opening.
+  letters, escaping `..` and shell expansions are refused without touching
+  the filesystem. The file is opened through an `os.Root` for the package,
+  which refuses symlinks out of it anywhere along the path, with no
+  check-then-open gap; on Unix the open carries `O_NONBLOCK`, so a FIFO
+  swapped in at the last moment cannot block a build goroutine. Every
+  other check (regular file, at most 1 MiB, capped read) is made on the
+  open handle.
+- Leading assignments, redirections (`>log`, `2>&1`) and prefix commands
+  (`env`, `timeout 600`, `nice -n 5`, ...) are skipped; `pwsh` also runs a
+  positional script or a `-Command` string; bare `call NAME` finds
+  `NAME.cmd`/`NAME.bat`.
+- Lua packages get a word sweep: any word (or `=value`) that names a
+  script-like file in the package (script extension or executable bit)
+  takes the lock unread, so an unrecognised invocation form is not skipped
+  silently. An unterminated quote, `-EncodedCommand`, `sh -c`/`cmd /c`
+  nesting past 4, or more than 512 words makes the command unresolved.
 - A Lua package fails closed: a refused, missing or unreadable script takes
   the lock. Other languages do not fail closed, because 288 non-Lua packages
   invoke out-of-package scripts on Windows and would all be serialized.
@@ -41,5 +54,9 @@ failed 11 of 19 scheduled full builds. The spec is B07's addendum.
   scan disabled), negative controls, every invocation form, escapes through
   `../`, `cd ..`, absolute paths, variables and symlinks, missing, oversized
   and directory scripts, the non-Lua scope, and the tokenizer.
-- `script_locks_fifo_test.go` (Unix): FIFOs inside the package and behind an
+- The same file: prefixes, redirections, PowerShell forms, `call NAME`, the
+  word sweep (with files that contain no `luarocks`) and unreadable
+  commands.
+- `script_locks_fifo_test.go` (Unix): the open does not block on a FIFO,
+  with a control showing the old `os.Open` does; FIFOs inside the package and behind an
   escaping symlink are never opened.

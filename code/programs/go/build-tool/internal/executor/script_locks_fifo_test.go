@@ -48,3 +48,59 @@ func TestLuaRocksLockNeverOpensAFIFO(t *testing.T) {
 		}
 	}
 }
+
+// The open itself must not block. The scan used to Lstat a path and then
+// os.Open it; a FIFO renamed into place between the two made os.Open wait
+// for a writer forever, outside any timeout. readPackageScript now has no
+// separate check: it opens through the package root with O_NONBLOCK and
+// decides on the handle. A FIFO already in place when it opens is the same
+// situation as one swapped in just before the open, so this drives the
+// open straight at one.
+//
+// The control shows the old open blocks on exactly this file, so the test
+// would catch a return to it.
+func TestReadPackageScriptOpenDoesNotBlockOnFIFO(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "swapped.sh")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	done := make(chan scriptStatus, 1)
+	go func() {
+		_, status := readPackageScript(root, ".", "swapped.sh")
+		done <- status
+	}()
+	select {
+	case status := <-done:
+		if status != scriptRefused {
+			t.Errorf("a FIFO must be refused, got status %v", status)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("readPackageScript blocked opening a FIFO")
+	}
+
+	// Control: the pre-fix open (os.Open, no O_NONBLOCK) blocks on it.
+	opened := make(chan struct{})
+	go func() {
+		if f, err := os.Open(fifo); err == nil {
+			f.Close()
+		}
+		close(opened)
+	}()
+	select {
+	case <-opened:
+		t.Fatal("control broken: a plain open of the FIFO did not block")
+	case <-time.After(200 * time.Millisecond):
+	}
+	// Release the blocked control open by opening the write end.
+	if w, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
+		w.Close()
+	}
+	<-opened
+}
