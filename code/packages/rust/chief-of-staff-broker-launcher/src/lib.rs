@@ -43,7 +43,9 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use chief_of_staff_broker_callbacks::{BindingResolver, CallbackServer, InFlight, Violation};
+use chief_of_staff_broker_callbacks::{
+    BindingResolver, CallbackServer, InFlight, LeftOpen, Violation,
+};
 use chief_of_staff_broker_protocol::{
     encode_to_broker, write_frame, FromBroker, KeyKind, KeySlot, ProtocolError, PublicKey, ToBroker,
 };
@@ -1064,11 +1066,21 @@ fn spawn_relay(
                 frames,
                 reader,
             } = io;
+            // Reservations that requests left open and storage has not yet
+            // let go of.
+            let mut left_open = LeftOpen::default();
             let (end, writer) = match FrameWriter::start(stdin) {
                 Ok(writer) => {
                     let mut sink = sink;
-                    let end =
-                        relay_loop(&server, &writer, &frames, &requests, sink.as_mut(), config);
+                    let end = relay_loop(
+                        &server,
+                        &writer,
+                        &frames,
+                        &requests,
+                        sink.as_mut(),
+                        config,
+                        &mut left_open,
+                    );
                     (end, Some(writer))
                 }
                 Err(_) => (Some(RelayEnd::Write), None),
@@ -1082,6 +1094,14 @@ fn spawn_relay(
             if let Some(end) = end {
                 let _ = report.send(end);
             }
+            // The one tail every way out reaches: a stop, an exit, a missed
+            // deadline, a violation. No more callbacks are served, so the
+            // broker cannot commit what is given back here, even if it is
+            // still running. After the report, so a slow store does not
+            // delay the kill; before the join, so it is done before any
+            // next broker is launched. One pass: what storage still refuses
+            // is left to the abandon at that launch.
+            server.give_back(&mut left_open);
             if let Some(writer) = writer {
                 writer.close();
             }
@@ -1099,6 +1119,9 @@ fn spawn_relay(
 
 /// Serve requests until told to stop (`None`) or until something ends the
 /// broker (`Some`).
+///
+/// Whatever any request may have left pending is in `left_open` on return,
+/// however the loop ended. The caller gives it back once more.
 fn relay_loop(
     server: &CallbackServer<'_>,
     writer: &FrameWriter,
@@ -1106,53 +1129,28 @@ fn relay_loop(
     requests: &Receiver<DataPlaneRequest>,
     sink: &mut dyn ResponseSink,
     config: RelayConfig,
+    left_open: &mut LeftOpen,
 ) -> Option<RelayEnd> {
     while let Ok(request) = requests.recv() {
+        // Try again for anything still stuck, so this request is not
+        // refused behind a fault that has passed. Daemon time: the broker's
+        // deadline has not started.
+        server.give_back(left_open);
         let Some(mut in_flight) = InFlight::for_request(&request) else {
             // Not a channel operation: the supervisor never sends one here.
             return Some(RelayEnd::Protocol);
         };
-        let Ok(body) = encode_to_broker(&ToBroker::Request(request.clone())) else {
-            return Some(RelayEnd::Protocol);
+        let conversation = converse(server, writer, frames, config, &request, &mut in_flight);
+        // The request is over, answered or not: note it before looking at
+        // how it went, so that no way out of the conversation skips it.
+        left_open.note(&in_flight);
+        let response = match conversation {
+            Ok(response) => response,
+            Err(end) => return Some(end),
         };
-        if !writer.send(body) {
-            return Some(RelayEnd::Write);
-        }
-        let mut remaining = config.deadline;
-        let response = loop {
-            let waited = Instant::now();
-            let frame = match frames.recv_timeout(remaining) {
-                Ok(Ok(frame)) => frame,
-                Ok(Err(_)) => return Some(RelayEnd::Protocol),
-                Err(RecvTimeoutError::Timeout) => return Some(RelayEnd::Deadline),
-                Err(RecvTimeoutError::Disconnected) => return Some(RelayEnd::Exited),
-            };
-            // Charged: only the time spent waiting on the broker.
-            remaining = remaining.saturating_sub(waited.elapsed());
-            match frame {
-                FromBroker::Callback {
-                    callback_id,
-                    request_id,
-                    call,
-                } => {
-                    let outcome = match server.serve(&mut in_flight, request_id, call) {
-                        Ok(outcome) => outcome,
-                        Err(violation) => return Some(RelayEnd::Violation(violation)),
-                    };
-                    let Ok(body) = encode_to_broker(&ToBroker::CallbackResult {
-                        callback_id,
-                        outcome,
-                    }) else {
-                        return Some(RelayEnd::Protocol);
-                    };
-                    if !writer.send(body) {
-                        return Some(RelayEnd::Write);
-                    }
-                }
-                FromBroker::Response(response) => break response,
-                FromBroker::Ready { .. } => return Some(RelayEnd::Protocol),
-            }
-        };
+        // Give back before the host hears the answer and publishes again,
+        // whatever the broker says happened.
+        server.give_back(left_open);
         let answers = response.id() == request.id()
             && response
                 .operation()
@@ -1166,4 +1164,54 @@ fn relay_loop(
         }
     }
     None
+}
+
+/// Send `request` to the broker and serve its callbacks until it answers.
+/// `Err` is what ends the broker.
+fn converse(
+    server: &CallbackServer<'_>,
+    writer: &FrameWriter,
+    frames: &Frames,
+    config: RelayConfig,
+    request: &DataPlaneRequest,
+    in_flight: &mut InFlight,
+) -> Result<DataPlaneResponse, RelayEnd> {
+    let body =
+        encode_to_broker(&ToBroker::Request(request.clone())).map_err(|_| RelayEnd::Protocol)?;
+    if !writer.send(body) {
+        return Err(RelayEnd::Write);
+    }
+    let mut remaining = config.deadline;
+    loop {
+        let waited = Instant::now();
+        let frame = match frames.recv_timeout(remaining) {
+            Ok(Ok(frame)) => frame,
+            Ok(Err(_)) => return Err(RelayEnd::Protocol),
+            Err(RecvTimeoutError::Timeout) => return Err(RelayEnd::Deadline),
+            Err(RecvTimeoutError::Disconnected) => return Err(RelayEnd::Exited),
+        };
+        // Charged: only the time spent waiting on the broker.
+        remaining = remaining.saturating_sub(waited.elapsed());
+        match frame {
+            FromBroker::Callback {
+                callback_id,
+                request_id,
+                call,
+            } => {
+                let outcome = server
+                    .serve(in_flight, request_id, call)
+                    .map_err(RelayEnd::Violation)?;
+                let body = encode_to_broker(&ToBroker::CallbackResult {
+                    callback_id,
+                    outcome,
+                })
+                .map_err(|_| RelayEnd::Protocol)?;
+                if !writer.send(body) {
+                    return Err(RelayEnd::Write);
+                }
+            }
+            FromBroker::Response(response) => return Ok(response),
+            FromBroker::Ready { .. } => return Err(RelayEnd::Protocol),
+        }
+    }
 }
