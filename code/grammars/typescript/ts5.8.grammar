@@ -587,14 +587,27 @@ optional_chain_expression = member_expression
 #   a < a < a < ...        rejected at the fifth `<`
 #   f<Array<T> >(x)        passes; type_arguments then parses it
 # The check only rules attempts out; the type_arguments rule after it
-# decides what parses. `>>` (two closing `>` lexed as one token) ends the
-# scan, as the type_arguments rule cannot close two levels with it either.
-call_type_arguments_ahead = LESS_THAN type_scan_level_1 GREATER_THAN LPAREN ;
+# decides what parses.
+#
+# Every `>` the scan reads is a type_scan_close, which refuses `>>` and
+# `>>>` (RIGHT_SHIFT, UNSIGNED_RIGHT_SHIFT) outright, so a merged closer
+# ends the scan: `f<A<B>>(x)` is not a call (nested generics that close
+# with `>>` are slice C). A bare GREATER_THAN is not enough: a parser
+# engine may split a `>>` it meets while expecting `>` into `>` and `>`,
+# and undoing that split on backtrack can cost time in proportion to
+# everything parsed so far. The scan backtracks on every comparison, so
+# an ordinary shift such as `a < b >> c` would pay that cost on each
+# item of a list. The two negative lookaheads mean the scan never asks
+# for `>` while a `>>` or `>>>` is next.
+call_type_arguments_ahead = LESS_THAN type_scan_level_1 type_scan_close LPAREN ;
 
-type_scan_level_1 = { type_scan_token | LESS_THAN type_scan_level_2 GREATER_THAN } ;
-type_scan_level_2 = { type_scan_token | LESS_THAN type_scan_level_3 GREATER_THAN } ;
-type_scan_level_3 = { type_scan_token | LESS_THAN type_scan_level_4 GREATER_THAN } ;
+type_scan_level_1 = { type_scan_token | LESS_THAN type_scan_level_2 type_scan_close } ;
+type_scan_level_2 = { type_scan_token | LESS_THAN type_scan_level_3 type_scan_close } ;
+type_scan_level_3 = { type_scan_token | LESS_THAN type_scan_level_4 type_scan_close } ;
 type_scan_level_4 = { type_scan_token } ;
+
+# A single `>` that is not the start of `>>` or `>>>`.
+type_scan_close = !RIGHT_SHIFT !UNSIGNED_RIGHT_SHIFT GREATER_THAN ;
 
 # Tokens that can appear in a type argument list outside brackets, other
 # than `<` and `>`. Contextual words such as `keyof`, `readonly` and
@@ -608,11 +621,13 @@ type_scan_token = NAME | COMMA | DOT | PIPE | AMPERSAND | QUESTION | COLON
 
 # A bracketed group, skipped whole. Inside one, `<` and `>` are read flat,
 # and `;` (type members) and `+` (mapped type modifiers) may appear too.
+# A `>` here is a type_scan_close as well, so `>>` ends the scan inside a
+# group too.
 type_scan_group = LPAREN { type_scan_group_token } RPAREN
                 | LBRACKET { type_scan_group_token } RBRACKET
                 | LBRACE { type_scan_group_token } RBRACE ;
 
-type_scan_group_token = type_scan_token | LESS_THAN | GREATER_THAN | SEMICOLON | PLUS ;
+type_scan_group_token = type_scan_token | LESS_THAN | type_scan_close | SEMICOLON | PLUS ;
 
 new_expression = member_expression
                | "new" new_expression ;

@@ -380,6 +380,224 @@ fn ts58_flat_comparison_lists() {
     }
 }
 
+// ── `>>` and `>>>` never close the type argument scan ─────────────────────
+//
+// This engine, alone among the ports, splits a `>>` or `>>>` token in place
+// when the grammar asks for GREATER_THAN there (so that `Map<K, List<V>>`
+// can close two levels in type positions). Every split, and every undo of
+// one on backtrack, sweeps the whole packrat memo table, so its cost grows
+// with how much has been parsed. The type argument scan,
+// `call_type_arguments_ahead`, backtracks on every comparison it rules
+// out. While it asked for a bare GREATER_THAN, each `a < b >> c` in a list
+// split and unsplit the `>>` and swept the memo (16,000 items took 57 s in
+// a release build instead of 1.6 s), and `f<a<b>>(` nested a dozen times
+// went exponential (70 s). The scan now reads every `>` through
+// `type_scan_close = !RIGHT_SHIFT !UNSIGNED_RIGHT_SHIFT GREATER_THAN`.
+//
+//   input            before (release)    after (release)
+//   ---------------  ------------------  ---------------
+//   16,000 x a<b>>c  57 s                1.8 s
+//   f<a<b>>( x 12    70 s                13 ms
+
+/// Every rule `call_type_arguments_ahead` can reach, in grammar order.
+fn type_scan_rules() -> Vec<grammar_tools::parser_grammar::GrammarRule> {
+    use grammar_tools::parser_grammar::GrammarElement as E;
+    fn refs(element: &E, out: &mut Vec<String>) {
+        match element {
+            E::RuleReference { name } => out.push(name.clone()),
+            E::TokenReference { .. }
+            | E::Literal { .. }
+            | E::AdjacencyPredicate { .. }
+            | E::AutoInsert { .. } => {}
+            E::Sequence { elements } => elements.iter().for_each(|e| refs(e, out)),
+            E::Alternation { choices } => choices.iter().for_each(|e| refs(e, out)),
+            E::Repetition { element }
+            | E::Optional { element }
+            | E::Group { element }
+            | E::PositiveLookahead { element }
+            | E::NegativeLookahead { element }
+            | E::OneOrMore { element } => refs(element, out),
+            E::SeparatedRepetition {
+                element, separator, ..
+            } => {
+                refs(element, out);
+                refs(separator, out);
+            }
+        }
+    }
+    let grammar = crate::_grammar::parser_grammar("ts5.8").expect("ts5.8 grammar");
+    let mut wanted = vec!["call_type_arguments_ahead".to_string()];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(name) = wanted.pop() {
+        if seen.insert(name.clone()) {
+            let rule = grammar
+                .rules
+                .iter()
+                .find(|r| r.name == name)
+                .unwrap_or_else(|| panic!("ts5.8 has no rule {name}"));
+            refs(&rule.body, &mut wanted);
+        }
+    }
+    grammar
+        .rules
+        .into_iter()
+        .filter(|r| seen.contains(&r.name))
+        .collect()
+}
+
+/// The engine splits only when a TokenReference to GREATER_THAN meets a
+/// RIGHT_SHIFT or UNSIGNED_RIGHT_SHIFT token. So the scan never splits if
+/// its one GREATER_THAN reference sits in `type_scan_close`, behind
+/// negative lookaheads for both merged tokens. The split count is not
+/// observable from outside the engine, so this checks the compiled grammar
+/// directly; `ts58_shift_lists_stay_linear` checks the cost.
+#[test]
+fn ts58_type_scan_never_asks_for_a_merged_closer() {
+    use grammar_tools::parser_grammar::GrammarElement as E;
+    fn greater_than_refs(element: &E) -> usize {
+        match element {
+            E::TokenReference { name } => usize::from(name == "GREATER_THAN"),
+            E::RuleReference { .. }
+            | E::Literal { .. }
+            | E::AdjacencyPredicate { .. }
+            | E::AutoInsert { .. } => 0,
+            E::Sequence { elements } => elements.iter().map(greater_than_refs).sum(),
+            E::Alternation { choices } => choices.iter().map(greater_than_refs).sum(),
+            E::Repetition { element }
+            | E::Optional { element }
+            | E::Group { element }
+            | E::PositiveLookahead { element }
+            | E::NegativeLookahead { element }
+            | E::OneOrMore { element } => greater_than_refs(element),
+            E::SeparatedRepetition {
+                element, separator, ..
+            } => greater_than_refs(element) + greater_than_refs(separator),
+        }
+    }
+    let rules = type_scan_rules();
+    let names: Vec<&str> = rules.iter().map(|r| r.name.as_str()).collect();
+    for expected in [
+        "call_type_arguments_ahead",
+        "type_scan_level_1",
+        "type_scan_level_4",
+        "type_scan_group_token",
+        "type_scan_close",
+    ] {
+        assert!(
+            names.contains(&expected),
+            "{expected} not reached: {names:?}"
+        );
+    }
+    for rule in &rules {
+        let refs = greater_than_refs(&rule.body);
+        if rule.name == "type_scan_close" {
+            let token = |name: &str| E::TokenReference {
+                name: name.to_string(),
+            };
+            assert_eq!(
+                rule.body,
+                E::Sequence {
+                    elements: vec![
+                        E::NegativeLookahead {
+                            element: Box::new(token("RIGHT_SHIFT"))
+                        },
+                        E::NegativeLookahead {
+                            element: Box::new(token("UNSIGNED_RIGHT_SHIFT"))
+                        },
+                        token("GREATER_THAN"),
+                    ]
+                }
+            );
+        } else {
+            assert_eq!(
+                refs, 0,
+                "{} asks for GREATER_THAN directly; use type_scan_close",
+                rule.name
+            );
+        }
+    }
+}
+
+/// `>>` cannot close two type argument levels in an expression, as in the
+/// Python and Go ports and as the spec says (nested generics that close
+/// with `>>` are slice C). Before the fix this port read `f<A<B>>(x)` as a
+/// call, because the split let `>>` close both levels.
+#[test]
+fn ts58_shift_closer_is_not_a_type_argument_closer() {
+    for source in ["f<A<B>>(x);", "f<A<B<C>>>(x);", "new A<B<C>>(x);"] {
+        let ast = parse(source);
+        assert!(
+            find_nodes(&ast, "type_arguments").is_empty(),
+            "{source:?} read as a generic call"
+        );
+    }
+    let ast = parse("f<A<B> >(x);");
+    assert_eq!(find_nodes(&ast, "type_arguments").len(), 2);
+    assert_eq!(find_nodes(&ast, "call_expression").len(), 1);
+    for op in [">>", ">>>"] {
+        let n = 50;
+        for source in [
+            format!("f({});", vec![format!("a < b {op} c"); n].join(", ")),
+            format!("f({});", vec![format!("a < (b {op} c)"); n].join(", ")),
+            format!("x = [{}];", vec![format!("a < b {op} (c)"); n].join(", ")),
+        ] {
+            let ast = parse(&source);
+            assert!(find_nodes(&ast, "type_arguments").is_empty(), "{source}");
+            let comparisons = all_tokens(&ast, "relational_expression");
+            assert_eq!(comparisons.iter().filter(|t| *t == "<").count(), n);
+            let shifts = all_tokens(&ast, "shift_expression");
+            assert_eq!(shifts.iter().filter(|t| *t == op).count(), n);
+        }
+    }
+}
+
+/// The cost check behind `ts58_type_scan_never_asks_for_a_merged_closer`.
+/// A list of `a < b >> c` must cost about what a list of `a < b` costs.
+/// With the split, each item swept the memo table, so the shift list grew
+/// quadratically: at 4,000 items in a debug build it took about ten times
+/// as long as the plain list, and now about 1.5 times. The bound, four
+/// times plus half a second, is generous so that a loaded machine does not
+/// fail it, while the quadratic cost still does.
+#[test]
+fn ts58_shift_lists_stay_linear() {
+    let n = 4000;
+    let time = |item: &str| {
+        let source = format!("f({});", vec![item; n].join(", "));
+        let start = std::time::Instant::now();
+        let ast = parse(&source);
+        let elapsed = start.elapsed();
+        assert!(find_nodes(&ast, "type_arguments").is_empty());
+        elapsed
+    };
+    let plain = time("a < b");
+    let shifted = time("a < b >> c");
+    assert!(
+        shifted < plain * 4 + std::time::Duration::from_millis(500),
+        "{n} items of `a < b >> c` took {shifted:?}, against {plain:?} for `a < b`"
+    );
+}
+
+/// `f<a<b>>(` nested twelve times went exponential with the split: each
+/// level tried the scan, split `>>`, failed, unsplit it, and retried inside
+/// the next attempt (70 s in a release build). It now ends at once: the
+/// depth cap trips at seven levels, because without type arguments each
+/// level is a parenthesised operand of a `>>`. Six levels parse as
+/// comparisons, as in the Python and Go ports.
+#[test]
+fn ts58_nested_shift_closers_finish_quickly() {
+    let nested = |n: usize| format!("{}x{};", "f<a<b>>(".repeat(n), ")".repeat(n));
+    let start = std::time::Instant::now();
+    let result = parse_typescript(&nested(12), "ts5.8");
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(10),
+        "twelve nested `f<a<b>>(` took {elapsed:?}"
+    );
+    assert!(result.is_err(), "twelve levels should trip MAX_RULE_DEPTH");
+    let ast = parse(&nested(6));
+    assert!(find_nodes(&ast, "type_arguments").is_empty());
+}
+
 #[test]
 fn ts58_mapped_type_without_separator() {
     let ast = parse("type M = { [K in T]: X };");

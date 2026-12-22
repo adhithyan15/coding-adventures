@@ -694,6 +694,46 @@ class TestTs58GrammarGaps:
             comparisons = self._all_tokens(ast, "relational_expression")
             assert " ".join(["<"] * (n - 1)) in comparisons
 
+    def test_kept_shift_closers(self) -> None:
+        """``>>`` and ``>>>`` never close a type argument list in a call.
+
+        The grammar's type argument scan reads every ``>`` through
+        ``type_scan_close = !RIGHT_SHIFT !UNSIGNED_RIGHT_SHIFT GREATER_THAN``
+        so that the Rust port, which splits a ``>>`` in place when it asks
+        for ``>``, never splits one inside the scan (each split swept its
+        memo table, so a long list of ``a < b >> c`` went quadratic and
+        nested ``f<a<b>>(`` exponential). This engine never splits, so the
+        lookaheads change nothing here, and these trees must stay as they
+        were: ``f<A<B>>(x)`` is comparisons, a shift list has one ``<`` and
+        one shift per item, and ``f<a<b>>(`` nested twelve times has no
+        type arguments.
+        """
+        for source in ("f<A<B>>(x);", "f<A<B<C>>>(x);", "new A<B<C>>(x);"):
+            ast = self._parse(source)
+            assert not find_nodes(ast, "type_arguments"), source
+            assert not find_nodes(ast, "arguments"), source
+        ast = self._parse("f<A<B> >(x);")
+        assert len(find_nodes(ast, "type_arguments")) == 2
+        assert len(find_nodes(ast, "call_expression")) == 1
+        n = 200
+        for op in (">>", ">>>"):
+            for source in (
+                "f(" + ", ".join([f"a < b {op} c"] * n) + ");",
+                "f(" + ", ".join([f"a < (b {op} c)"] * n) + ");",
+                "x = [" + ", ".join([f"a < b {op} (c)"] * n) + "];",
+            ):
+                ast = self._parse(source)
+                assert not find_nodes(ast, "type_arguments")
+                comparisons = self._all_tokens(ast, "relational_expression")
+                assert comparisons.count("<") == n
+                shifts = self._all_tokens(ast, "shift_expression")
+                assert shifts.count(op) == n
+        source = "f<a<b>>(" * 12 + "x" + ")" * 12 + ";"
+        ast = self._parse(source)
+        assert not find_nodes(ast, "type_arguments")
+        assert self._all_tokens(ast, "shift_expression").count(">>") == 12
+        assert self._all_tokens(ast, "relational_expression").count("< <") == 12
+
     def test_kept_mapped_type(self) -> None:
         ast = self._parse("type M = { [K in T]: X };")
         assert len(find_nodes(ast, "mapped_type")) == 1

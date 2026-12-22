@@ -1430,10 +1430,11 @@ Rust's depth cap at about 20 and Lua's stack between 4,000 and 5,000, and
 lookahead, `&call_type_arguments_ahead`:
 
 ```
-call_type_arguments_ahead = LESS_THAN type_scan_level_1 GREATER_THAN LPAREN ;
-type_scan_level_1 = { type_scan_token | LESS_THAN type_scan_level_2 GREATER_THAN } ;
+call_type_arguments_ahead = LESS_THAN type_scan_level_1 type_scan_close LPAREN ;
+type_scan_level_1 = { type_scan_token | LESS_THAN type_scan_level_2 type_scan_close } ;
 ...                                              (levels 2 and 3 likewise)
 type_scan_level_4 = { type_scan_token } ;
+type_scan_close   = !RIGHT_SHIFT !UNSIGNED_RIGHT_SHIFT GREATER_THAN ;
 ```
 
 `type_scan_token` is any token that can appear in a type argument list other
@@ -1456,6 +1457,25 @@ cost is a limit of four nested `<` in the type arguments of a call:
 comparisons and fail to parse, as they did before slice B1. A fifth level
 would need one more rule, and an unlimited one would let `a < a < a < ...`
 nest again. `>>` still lexes as one token (nested generics are slice C).
+
+**Merged closers end the scan.** Every `>` the scan reads, as a closer or
+inside a bracketed group, is a `type_scan_close`, which refuses `>>` and
+`>>>` outright. A bare `GREATER_THAN` would mean the same thing in every port
+but Rust. Rust's engine splits a `>>` or `>>>` in place when the grammar asks
+for `>` there, and each split, and each undo of one on backtrack, sweeps its
+whole memo table. The scan backtracks on every comparison it rules out, so
+with a bare `GREATER_THAN`, a list of `a < b >> c` split and unsplit a token
+per item. That cost 57 s for 16,000 items in a release build, against 1.6 s
+for plain `a < b`. `f<a<b>>(` nested twelve times grew exponentially and took
+70 s. With `type_scan_close`, those inputs take 1.8 s and 13 ms. It also makes
+Rust agree with the other ports: `f<A<B>>(x)` is comparisons everywhere, where
+Rust used to read it as a call. The Python corpus check found the same trees
+as the previous grammar: 4,429 files and 1,035 statements from the ports'
+tests, with 0 changed and 0 regressions. In Rust, 9 repository files that the
+previous grammar parsed through the split no longer parse, and 2 parse to a
+different tree. Each has a generic call or `new` closed by `>>`, such as
+`new Map<string, Set<string>>()`. None of them parses in another port, or in
+Rust with the grammar from before slice B1. They wait for slice C.
 
 ### Automatic Semicolon Insertion (ASI)
 

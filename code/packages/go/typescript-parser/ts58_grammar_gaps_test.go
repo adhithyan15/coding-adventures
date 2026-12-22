@@ -428,6 +428,71 @@ func TestTs58FlatComparisonLists(t *testing.T) {
 	}
 }
 
+// TestTs58ShiftClosers checks that `>>` and `>>>` never close a type
+// argument list in a call. The grammar's type argument scan reads every `>`
+// through `type_scan_close = !RIGHT_SHIFT !UNSIGNED_RIGHT_SHIFT
+// GREATER_THAN`, so that the Rust port, which splits a `>>` in place when it
+// asks for `>`, never splits one inside the scan (each split swept its memo
+// table, so a long list of `a < b >> c` went quadratic and nested
+// `f<a<b>>(` exponential). This engine never splits, so the lookaheads
+// change nothing here, and these trees must stay as they were.
+func TestTs58ShiftClosers(t *testing.T) {
+	countTokens := func(ast *parser.ASTNode, ruleName, want string) int {
+		count := 0
+		for _, node := range findNodes(ast, ruleName) {
+			if tokensOf(node) == want {
+				count++
+			}
+		}
+		return count
+	}
+	for _, source := range []string{"f<A<B>>(x);", "f<A<B<C>>>(x);", "new A<B<C>>(x);"} {
+		ast := parseTs58(t, source)
+		if len(findNodes(ast, "type_arguments")) != 0 || len(findNodes(ast, "arguments")) != 0 {
+			t.Errorf("%q: `>>` closed a type argument list", source)
+		}
+	}
+	ast := parseTs58(t, "f<A<B> >(x);")
+	if got := len(findNodes(ast, "type_arguments")); got != 2 {
+		t.Errorf("f<A<B> >(x): got %d type_arguments, want 2", got)
+	}
+	const n = 200
+	for _, op := range []string{">>", ">>>"} {
+		for _, item := range []string{"a < b " + op + " c", "a < (b " + op + " c)"} {
+			items := make([]string, n)
+			for k := range items {
+				items[k] = item
+			}
+			for _, source := range []string{
+				"f(" + strings.Join(items, ", ") + ");",
+				"x = [" + strings.Join(items, ", ") + "];",
+			} {
+				ast := parseTs58(t, source)
+				if len(findNodes(ast, "type_arguments")) != 0 {
+					t.Errorf("%d x %q: a comparison was read as type arguments", n, item)
+				}
+				if got := countTokens(ast, "relational_expression", "<"); got != n {
+					t.Errorf("%d x %q: got %d comparisons", n, item, got)
+				}
+				if got := countTokens(ast, "shift_expression", op); got != n {
+					t.Errorf("%d x %q: got %d shifts", n, item, got)
+				}
+			}
+		}
+	}
+	source := strings.Repeat("f<a<b>>(", 12) + "x" + strings.Repeat(")", 12) + ";"
+	ast = parseTs58(t, source)
+	if len(findNodes(ast, "type_arguments")) != 0 {
+		t.Errorf("nested f<a<b>>(: a comparison was read as type arguments")
+	}
+	if got := countTokens(ast, "shift_expression", ">>"); got != 12 {
+		t.Errorf("nested f<a<b>>(: got %d shifts, want 12", got)
+	}
+	if got := countTokens(ast, "relational_expression", "< <"); got != 12 {
+		t.Errorf("nested f<a<b>>(: got %d `< <` comparisons, want 12", got)
+	}
+}
+
 func TestTs58MappedTypeWithoutSeparator(t *testing.T) {
 	ast := parseTs58(t, "type M = { [K in T]: X };")
 	if len(findNodes(ast, "mapped_type")) != 1 || len(findNodes(ast, "object_type")) != 0 {

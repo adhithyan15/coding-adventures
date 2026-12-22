@@ -6,6 +6,42 @@ All notable changes to the `coding-adventures-typescript-parser` crate will be d
 
 ### Fixed
 
+- ts5.8's type argument scan no longer asks for `>` where a `>>` or `>>>`
+  is next (#21879 slice B1 follow-up, security review). Every `>` in
+  `call_type_arguments_ahead`, `type_scan_level_1..3` and
+  `type_scan_group_token` is now `type_scan_close = !RIGHT_SHIFT
+  !UNSIGNED_RIGHT_SHIFT GREATER_THAN`. The Rust engine splits a `>>` in
+  place when the grammar asks for `>`, and each split and each undo of one
+  swept its whole memo table, so the scan made a long list of `a < b >> c`
+  quadratic and nested `f<a<b>>(` exponential there. A 16,000-item
+  list took 57 s in a release build (1.6 s without the shifts) and now takes
+  1.8 s; `f<a<b>>(` nested twelve times took 70 s and now stops at the depth
+  cap in 13 ms. As in the Python and Go ports and as the spec says, `>>`
+  no longer closes two type argument levels in an expression, so
+  `f<A<B>>(x)` now reads as comparisons rather than a call (nested generics
+  that close with `>>` are slice C). In the repository's 4,429 `.ts` files,
+  9 that this port parsed with slice B1 no longer parse and 2 parse to a
+  different tree; each has a nested generic call or `new` closed by `>>`
+  (`new Map<string, Set<string>>()`, `useState<Record<string, number>>(...)`).
+  None of the 11 parses in any other port, or in this port with main's
+  grammar. No other file changed. The `v_ts5_8` module of `_grammar.rs` is
+  regenerated. `ts58_type_scan_never_asks_for_a_merged_closer` walks the
+  compiled grammar and checks that the scan's only GREATER_THAN is the one
+  behind both lookaheads; `ts58_shift_lists_stay_linear` bounds a
+  4,000-item `a < b >> c` list at four times a plain `a < b` list (about ten
+  times before the fix); `ts58_nested_shift_closers_finish_quickly` bounds
+  twelve nested `f<a<b>>(` at 10 s (it ran for minutes in a debug build);
+  `ts58_shift_closer_is_not_a_type_argument_closer` checks the trees. Each
+  of the four fails with the previous grammar.
+- The `MAX_RULE_DEPTH` doc gave a binding floor of 221 and a margin of about
+  21%. A security review measured lower floors for a nested call after a
+  comma: `f<T>(1, f<T>(1, ... x))` and `f(1, f(1, ... x))` overflow a
+  default 2 MiB debug thread at a cap of 207, so the floor is 206 and the
+  cap of 175 is about 15% below it. The doc now lists eleven shapes (also
+  `a?.(1, ...`, `b[1, ...`, `new A<T>(1, ...`, tagged templates and plain
+  calls), measured again after the grammar change above (no floor moved).
+  `test_deeply_nested_input_does_not_overflow_on_default_stack` runs the
+  two comma shapes too; with a cap of 210 it now aborts.
 - ts5.8 parses flat lists of comparisons at any practical length (#21879 slice
   B1 follow-up). With slice B1, each `a < b` in `f(a < b, a < b, ...)` or
   `[i < 0, i < 1, ...]`, and each `<` in `a < a < a < ...`, started a type

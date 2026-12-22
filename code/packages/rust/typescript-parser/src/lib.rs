@@ -34,18 +34,33 @@ mod ts58_grammar_gaps_tests;
 /// floor). The cap is safe up to the first value and the native stack
 /// overflows at the second:
 ///
-/// | shape (5000 levels)          | example                  | safe at | crashes at |
-/// |------------------------------|--------------------------|---------|------------|
-/// | nested generic calls         | `f<T>(f<T>(... x))`      | **221** | 222        |
-/// | indexed access in a `<`      | `x = a < b[b[... 0]] > d`| 225     | 226        |
-/// | parenthesised grouping       | `let x = (((... 1)));`   | 255     | 256        |
-/// | parentheses after a `<`      | `x = a < (((... 1)));`   | 260     | 261        |
+/// | shape (5000 levels)                  | example                    | safe at | crashes at |
+/// |--------------------------------------|----------------------------|---------|------------|
+/// | generic calls, comma before nesting  | `f<T>(1, f<T>(1, ... x))`  | **206** | 207        |
+/// | calls, comma before nesting          | `f(1, f(1, ... x))`        | 206     | 207        |
+/// | optional calls, comma first          | `a?.(1, a?.(1, ... x))`    | 206     | 207        |
+/// | comma inside brackets                | `b[1, b[1, ... x]]`        | 206     | 207        |
+/// | `new` with type arguments, comma     | `new A<T>(1, ... x)`       | 213     | 214        |
+/// | tagged templates                     | `` t`${t`${... x}`}` ``    | 215     | 216        |
+/// | plain calls                          | `f(f(... x))`              | 219     | 220        |
+/// | nested generic calls                 | `f<T>(f<T>(... x))`        | 221     | 222        |
+/// | indexed access in a `<`              | `x = a < b[b[... 0]] > d`  | 225     | 226        |
+/// | parenthesised grouping               | `let x = (((... 1)));`     | 255     | 256        |
+/// | parentheses after a `<`              | `x = a < (((... 1)));`     | 260     | 261        |
 ///
 /// Different shapes put different native frames between two `parse_rule`
 /// calls, so they overflow at different caps; the binding floor is the
-/// lowest, **221**, for nested generic calls. (An earlier version of this
-/// comment measured parentheses alone and reported a floor of 275; the
-/// paren floor has since fallen to 255 as the grammar grew.) Spot-checked
+/// lowest, **206**, for a nested call whose argument list has a comma
+/// before the nested call (`f<T>(1, ...`, `f(1, ...`). The comma shapes
+/// were added after a security review found them below the generic-call
+/// shape this table used to call binding (221). An independent
+/// measurement put the comma floors one level higher (207, and 214 for
+/// `new`); the figures above are the lower ones. The floors were measured
+/// again after the type argument scan's `>` was changed to
+/// `type_scan_close` (#21879 slice B1 follow-up) and did not move.
+/// (An earlier version of this comment measured parentheses alone and
+/// reported a floor of 275; the paren floor has since fallen to 255 as
+/// the grammar grew.) Spot-checked
 /// against the **oldest** embedded grammar (`"ts1.0"`) too, with
 /// parentheses only, since a single cap must be safe regardless of which
 /// version a caller selects at runtime: `"ts1.0"`'s own floor is
@@ -55,20 +70,21 @@ mod ts58_grammar_gaps_tests;
 /// were not independently spot-checked; this is a disclosed scope
 /// limitation, not a verified guarantee across all 6.
 ///
-/// `MAX_RULE_DEPTH` is set to **175** — about 21% (46 levels) below the
-/// binding 221 floor. That is less margin than `apl-parser`'s ~26.5%,
+/// `MAX_RULE_DEPTH` is set to **175** — about 15% (31 levels) below the
+/// binding 206 floor. That is less margin than `apl-parser`'s ~26.5%,
 /// `j-parser`'s ~30% or `reduce-parser`'s ~28.5%, by choice: real code
 /// needs nearly all the room left. In the repository's own TypeScript
 /// (4,429 files), `cas-trig/tests/cas-trig.test.ts` needs a cap of 171 and
 /// `nib-formatter/tests/nib-formatter.test.ts` needs 167; a cap of 152
 /// (the ~31% margin this comment used to promise) would reject both, and
 /// a cap of 175 parses every file that the uncapped parser parses. The
-/// cap was 190 (only ~14% below the real floor) until the floors above
+/// cap was 190 (only ~8% below the real floor) until the floors above
 /// were measured.
 ///
 /// Measured real-input headroom at `175` (against `"ts5.8"`): plain
 /// parenthesised nesting parses to 25 levels (26 trips), nested generic
-/// calls to 30, indexed access inside a `<` to 27. Flat lists do not use
+/// calls and the comma call shapes to 30, `new` with a comma and tagged
+/// templates to 25, indexed access inside a `<` to 27. Flat lists do not use
 /// up depth: `f(a < b, a < b, ...)`, `[i < 0, i < 1, ...]` and
 /// `a < a < a < ...` parse at 1,000 items (until slice B1's follow-up fix
 /// in the grammar, each item nested one level deeper, so about 20 items
@@ -83,7 +99,8 @@ mod ts58_grammar_gaps_tests;
 /// measured *every* shape in their own (much smaller) grammars. That
 /// fuller audit is a tracked follow-up. The test
 /// `test_deeply_nested_input_does_not_overflow_on_default_stack` runs the
-/// three binding shapes above at 5000 levels on a default-stack thread.
+/// two binding comma shapes and three others above at 5000 levels on a
+/// default-stack thread.
 const MAX_RULE_DEPTH: usize = 175;
 
 fn validate_version(version: &str) -> Result<&str, String> {
@@ -261,17 +278,27 @@ mod tests {
         format!("{}x{};", "f<T>(".repeat(n), ")".repeat(n))
     }
 
+    fn nested_generic_call_after_comma_source(n: usize) -> String {
+        format!("{}x{};", "f<T>(1, ".repeat(n), ")".repeat(n))
+    }
+
+    fn nested_call_after_comma_source(n: usize) -> String {
+        format!("{}x{};", "f(1, ".repeat(n), ")".repeat(n))
+    }
+
     fn nested_index_in_comparison_source(n: usize) -> String {
         format!("x = a < {}0{} > d;", "b[".repeat(n), "]".repeat(n))
     }
 
     /// Deeply-nested input must not overflow the native stack on a
     /// default-stack thread -- the whole point of the guard. One input per
-    /// measured shape: the binding one (nested generic calls) and the two
-    /// next to it.
+    /// measured shape: the two binding ones (a nested call after a comma,
+    /// with and without type arguments, floor 206) and three above them.
     #[test]
     fn test_deeply_nested_input_does_not_overflow_on_default_stack() {
         for src in [
+            nested_generic_call_after_comma_source(5000),
+            nested_call_after_comma_source(5000),
             nested_paren_source(5000),
             nested_generic_call_source(5000),
             nested_index_in_comparison_source(5000),
@@ -289,6 +316,8 @@ mod tests {
     fn test_reasonable_nesting_stays_under_the_cap() {
         assert!(parse_typescript(&nested_paren_source(7), "ts5.8").is_ok());
         assert!(parse_typescript(&nested_generic_call_source(20), "ts5.8").is_ok());
+        assert!(parse_typescript(&nested_generic_call_after_comma_source(20), "ts5.8").is_ok());
+        assert!(parse_typescript(&nested_call_after_comma_source(20), "ts5.8").is_ok());
         assert!(parse_typescript(&nested_index_in_comparison_source(20), "ts5.8").is_ok());
     }
 }

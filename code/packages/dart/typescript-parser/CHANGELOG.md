@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ts5.8's type argument scan no longer asks for `>` where a `>>` or `>>>`
+  is next (#21879 slice B1 follow-up, security review). Every `>` in
+  `call_type_arguments_ahead`, `type_scan_level_1..3` and
+  `type_scan_group_token` is now `type_scan_close = !RIGHT_SHIFT
+  !UNSIGNED_RIGHT_SHIFT GREATER_THAN`. The Rust engine splits a `>>` in
+  place when the grammar asks for `>`, and each split and each undo of one
+  swept its whole memo table, so the scan made a long list of `a < b >> c`
+  quadratic and nested `f<a<b>>(` exponential there. This engine never
+  splits, so trees are unchanged. `_grammar_ts5_8.dart` is regenerated and
+  the conformance test pins the new grammar hash.
 - ts5.8 parses flat lists of comparisons at any practical length (#21879 slice
   B1 follow-up). With slice B1, each `a < b` in `f(a < b, a < b, ...)` or
   `[i < 0, i < 1, ...]`, and each `<` in `a < a < a < ...`, started a type
