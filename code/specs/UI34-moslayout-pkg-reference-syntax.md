@@ -639,6 +639,24 @@ from what a package supplies, which is untrusted:
   not the whole export list. Compiler output, manifest and requirement
   errors and I/O details are cut to 4 KiB (`MAX_ERROR_DETAIL_BYTES`) when
   the error is built, ending `… (N bytes omitted)`.
+- **Names and call sites are bounded too (#22376).** The cap above
+  covered `detail` only. A call-site path is as long as the tree is deep
+  times its segments, and a name in a tag (`pkg::<P>::<C>`) is as long as
+  the source allows. One `Multiple` error from 100 call sites under a
+  720 KB path printed 72 MB. So:
+  - every name an error holds (package, component, consumer, slot,
+    identifier, and each entry of a cycle or a mount chain) is at most
+    128 bytes (`MAX_ERROR_NAME_BYTES`). A longer one keeps its first 96
+    bytes and ends `… (N bytes)`. This is applied when an error is
+    recorded, and again to every error a resolution returns;
+  - a call site is built from its path's last 8 segments
+    (`MAX_CALL_SITE_SEGMENTS`), each cut the same way, after
+    `… N more >` when segments were left out. The whole path is never
+    joined.
+
+  So one error is at most a few KiB and a `Multiple` at most a few
+  hundred, whatever the package. The count of errors left out saturates
+  rather than wraps.
 - **Escaped (CWE-150).** Every path, detail and quoted expression is
   printed with control characters and Unicode bidi formatting characters
   written as `\u{…}`. A directory named `x<ESC>[2J<LF>FAKE` cannot clear
