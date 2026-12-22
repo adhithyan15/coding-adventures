@@ -31,10 +31,18 @@
 //! | P6b | `gate/ingotg1/lead/strobes` | `ig1_lead`, strobe piece | miter + full enumeration (2^8) | `checked`, `exhaustive` |
 //! | P8 | `gate/ingotg1/top/reset` | `tt_um_ingot_g1` (229 flops) | reset claim | `checked` |
 //! | P8 | `gate/ingotg1/top/reset-pins` | the chip with every flop tied to 0 | miter + full enumeration (2^19) | `checked`, `exhaustive` |
+//! | P5 | `gate/ingotg1/top/lane{i}-noninterference`, i = 0..3 | the two-copy product of the real chip | miter | `checked` |
+//! | P7 | `gate/ingotg1/top/budget` | a cut of the real chip: `h` to `rom_addr`, `start`, `dload`, next `h` | miter + full enumeration (2^10) | `checked`, `exhaustive` |
+//! | P5s | `gate/ingotg1/top/display-b{b}`, b = 0..5 | a cut of the real chip: the select of colour bit b | miter + full enumeration (2^6) | `checked`, `exhaustive` |
+//! | P5s | `gate/ingotg1/structural/noninterference` | the flat chip | cone-of-influence traversal, in `receipts/structure.txt` | `structural` |
+//! | P7 | `gate/ingotg1/structural/budget` | the cut above | structure, B1 and B2, in `receipts/structure.txt` | `structural` |
+//! | P6d | `gate/ingotg1/top/pin-timing` | the whole chip | 841,600-clock simulation, in `receipts/structure.txt` | `tested` |
 //!
-//! P10 (hostile ROM) is a test, not a receipt row: `tests/hostile.rs`, rung `tested`. P5, P5s,
-//! P7 and P6d are slice G1-10, P9 is G1-12, and the timing brick's own rows (P6a, P6c) are
-//! `brick-proofs`'s.
+//! P10 (hostile ROM) is a test, not a receipt row: `tests/hostile.rs`, rung `tested`. P9 is
+//! G1-12, and the timing brick's own rows (P6a, P6c) are `brick-proofs`'s. The last three rows
+//! are not engine rows, so the manifest reader (`ca-assurance-report`) has no kind for them:
+//! they are the lines of `receipts/structure.txt`, written by `gen-structure` and compared by
+//! `check-structure`.
 //!
 //! P3 and P4 are made on four cuts of the real chip, `build_top(4, 8)` (see [`blocks`] and
 //! [`top_spec`]); the hand-wired harness `ig1_pipe` is not a receipt row.
@@ -49,15 +57,21 @@
 
 pub mod alu_spec;
 pub mod blocks;
+pub mod budget;
 pub mod cli;
 pub mod cutnet;
 pub mod decoder_spec;
+pub mod display;
 pub mod evidence;
+pub mod flatedit;
 pub mod lead_spec;
 pub mod mask_spec;
+pub mod noninterference;
 pub mod pipe_spec;
 pub mod reset_spec;
 pub mod sabotage;
+pub mod structure;
+pub mod timing_spec;
 pub mod top_spec;
 
 use hw_proof::{Claim, Failure, Generated, Job, Limits};
@@ -123,6 +137,12 @@ pub struct Specs {
     pub strobes: lead_spec::StrobeSpec,
     /// P8 pins.
     pub pins: reset_spec::PinsSpec,
+    /// P5: `diff` is zero, one per held lane.
+    pub ni: Vec<noninterference::NiSpec>,
+    /// P7: B1 on the budget cut.
+    pub budget: budget::BudgetSpec,
+    /// P5s (c): the display mux of each colour bit.
+    pub display: Vec<display::DisplaySpec>,
 }
 
 impl Specs {
@@ -146,6 +166,19 @@ impl Specs {
             fcnt: lead_spec::FcntSpec::new(&blocks.lead.fcnt.net)?,
             strobes: lead_spec::StrobeSpec::new(&blocks.lead)?,
             pins: reset_spec::PinsSpec,
+            ni: blocks
+                .ni
+                .iter()
+                .map(|m| noninterference::NiSpec {
+                    width: m.compared.len(),
+                })
+                .collect(),
+            budget: budget::BudgetSpec::new(&blocks.budget.net)?,
+            display: blocks
+                .display
+                .iter()
+                .map(|c| display::DisplaySpec::new(&c.net))
+                .collect::<Result<_, _>>()?,
         })
     }
 }
@@ -234,6 +267,34 @@ pub fn top_jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
                 &specs.mask[k],
             ),
             net: &lc.cut.net,
+        });
+    }
+    // P5, on the product of two copies of the chip, once per held lane.
+    for (k, m) in blocks.ni.iter().enumerate() {
+        jobs.push(Job {
+            claim: Claim::comb(
+                &noninterference::ni_id(k),
+                &format!("{}// lane {k}\n", include_str!("noninterference.rs")),
+                &specs.ni[k],
+            ),
+            net: &m.net,
+        });
+    }
+    // P7: B1 on the chip's counter, and P5s (c): the display mux of every colour bit.
+    jobs.push(Job {
+        claim: Claim::comb(budget::BUDGET_ID, include_str!("budget.rs"), &specs.budget)
+            .with_native(budget::budget_native(&specs.budget)),
+        net: &blocks.budget.net,
+    });
+    for (b, c) in blocks.display.iter().enumerate() {
+        jobs.push(Job {
+            claim: Claim::comb(
+                &display::display_id(b),
+                include_str!("display.rs"),
+                &specs.display[b],
+            )
+            .with_native(display::display_native(&specs.display[b])),
+            net: &c.net,
         });
     }
     jobs

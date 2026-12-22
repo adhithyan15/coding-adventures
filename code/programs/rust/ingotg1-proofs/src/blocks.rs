@@ -54,7 +54,10 @@
 //! values are the outputs of the flops the chip really has is the cut's own check (the cone must
 //! reach no other flop), and what those flops compute is the brick's (P6a) and P6b's business.
 
+use crate::budget::budget_cut;
 use crate::cutnet::{cut, flop_index_of, output_bits, output_flops, Cut, CutSpec};
+use crate::display::display_cut;
+use crate::noninterference::{miter, NiMiter, Roles};
 use hnl_builder::NetlistBuilder;
 use hnl_flat::{from_netlist, FlatNetlist, FlopKind};
 use ingotg1_netlist::{
@@ -637,6 +640,14 @@ pub struct Blocks {
     pub top: FlatNetlist,
     /// The whole chip with every flop tied to 0.
     pub top_pins: FlatNetlist,
+    /// The roles of the chip's flops (P5, P5s).
+    pub roles: Roles,
+    /// The four two-copy products of the chip (P5), one per held lane.
+    pub ni: Vec<NiMiter>,
+    /// The cut of the chip B1 is checked on (P7).
+    pub budget: Cut,
+    /// The six display-mux cuts of the chip, one per colour bit.
+    pub display: Vec<Cut>,
 }
 
 impl Blocks {
@@ -649,6 +660,14 @@ impl Blocks {
         let lanes = (0..LANES)
             .map(|k| lane_cut(&top, k))
             .collect::<Result<Vec<_>, _>>()?;
+        let roles = Roles::of(&top)?;
+        let ni = (0..LANES)
+            .map(|k| miter(&top, &roles, k))
+            .collect::<Result<Vec<_>, _>>()?;
+        let budget = budget_cut(&top)?;
+        let display = (0..6)
+            .map(|b| display_cut(&top, b))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Blocks {
             alu: alu_net()?,
             decoder: decoder_net()?,
@@ -658,6 +677,10 @@ impl Blocks {
             lead: LeadCuts::of(&lead_net()?)?,
             top,
             top_pins,
+            roles,
+            ni,
+            budget,
+            display,
         })
     }
 }

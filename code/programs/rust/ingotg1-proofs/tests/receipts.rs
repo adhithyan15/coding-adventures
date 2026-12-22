@@ -86,6 +86,24 @@ fn the_receipt_rows_are_the_ones_the_obligation_table_lists() {
             "gate/ingotg1/top/lane2-mask/miter",
             "gate/ingotg1/top/lane3-step/miter",
             "gate/ingotg1/top/lane3-mask/miter",
+            "gate/ingotg1/top/lane0-noninterference/miter",
+            "gate/ingotg1/top/lane1-noninterference/miter",
+            "gate/ingotg1/top/lane2-noninterference/miter",
+            "gate/ingotg1/top/lane3-noninterference/miter",
+            "gate/ingotg1/top/budget/miter",
+            "gate/ingotg1/top/budget/exhaustive",
+            "gate/ingotg1/top/display-b0/miter",
+            "gate/ingotg1/top/display-b0/exhaustive",
+            "gate/ingotg1/top/display-b1/miter",
+            "gate/ingotg1/top/display-b1/exhaustive",
+            "gate/ingotg1/top/display-b2/miter",
+            "gate/ingotg1/top/display-b2/exhaustive",
+            "gate/ingotg1/top/display-b3/miter",
+            "gate/ingotg1/top/display-b3/exhaustive",
+            "gate/ingotg1/top/display-b4/miter",
+            "gate/ingotg1/top/display-b4/exhaustive",
+            "gate/ingotg1/top/display-b5/miter",
+            "gate/ingotg1/top/display-b5/exhaustive",
         ]
     );
 }
@@ -214,7 +232,7 @@ fn the_committed_manifest_is_the_translation_of_the_committed_receipts() {
         MANIFEST,
         "run `gen-evidence`"
     );
-    assert_eq!(MANIFEST.matches("\"evidence\"").count(), 21);
+    assert_eq!(MANIFEST.matches("\"evidence\"").count(), 39);
     assert!(!MANIFEST.contains("proved"));
     for (path, text) in inputs() {
         let digest = coding_adventures_sha256::sha256_hex(text.as_bytes());
@@ -266,7 +284,7 @@ fn evidence_gen_check_round_trip_and_every_refusal() {
     let path = d.join("m.json");
     let (code, out, err) = run_evidence(&Cmd::GenEvidence(path.clone()), &receipts);
     assert_eq!((code, err.is_empty()), (0, true), "{err:?}");
-    assert!(out[0].ends_with("(21 claim rows)"), "{out:?}");
+    assert!(out[0].ends_with("(39 claim rows)"), "{out:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), MANIFEST);
     assert_eq!(
         run_evidence(&Cmd::CheckEvidence(path.clone()), &receipts).0,
@@ -370,7 +388,7 @@ fn check_and_check_top_accept_the_committed_receipts_through_the_real_entry_poin
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        vec![format!("{DEFAULT_MANIFEST} is current (21 claim rows)")]
+        vec![format!("{DEFAULT_MANIFEST} is current (39 claim rows)")]
     );
 }
 

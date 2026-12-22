@@ -117,3 +117,50 @@ fn the_committed_lane_rows_hold_the_hashes_of_cuts_of_the_chip_built_now() {
         }
     }
 }
+
+/// The G1-10 rows bind to what they are about, by the same convention: a product row holds the hash
+/// of the two-copy netlist built from the chip built now, the budget and display rows the hashes of
+/// the cuts, and the structure record holds the hash of the chip itself.
+#[test]
+fn the_committed_g1_10_rows_hold_the_hashes_of_what_they_are_about() {
+    let b = blocks();
+    for (k, m) in b.ni.iter().enumerate() {
+        let id = format!("{}/miter", ingotg1_proofs::noninterference::ni_id(k));
+        assert_eq!(committed_netlist_hash(&id), hash_of(&m.net), "{id}");
+    }
+    assert_eq!(
+        committed_netlist_hash("gate/ingotg1/top/budget/miter"),
+        hash_of(&b.budget.net)
+    );
+    for (bit, c) in b.display.iter().enumerate() {
+        let id = format!("{}/miter", ingotg1_proofs::display::display_id(bit));
+        assert_eq!(committed_netlist_hash(&id), hash_of(&c.net), "{id}");
+    }
+    // The chip the products, cuts and the simulation are made from is the chip of the reset row.
+    let chip = hash_of(&b.top);
+    assert_eq!(committed_netlist_hash(ingotg1_proofs::TOP_RESET_ID), chip);
+    let record = std::fs::read_to_string("receipts/structure.txt").expect("receipts/structure.txt");
+    for id in [
+        ingotg1_proofs::structure::NI_STRUCTURE_ID,
+        ingotg1_proofs::structure::PIN_TIMING_ID,
+    ] {
+        let line = record
+            .lines()
+            .find(|l| l.starts_with(&format!("claim {id} ")))
+            .unwrap_or_else(|| panic!("no record for {id}"));
+        assert!(
+            line.contains(&format!(" netlist {chip} ")),
+            "{id} is not about the chip"
+        );
+    }
+    let budget_line = record
+        .lines()
+        .find(|l| {
+            l.starts_with(&format!(
+                "claim {} ",
+                ingotg1_proofs::structure::BUDGET_STRUCTURE_ID
+            ))
+        })
+        .unwrap();
+    assert!(budget_line.contains(&format!(" netlist {} ", hash_of(&b.budget.net))));
+}
