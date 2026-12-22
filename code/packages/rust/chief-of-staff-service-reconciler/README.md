@@ -125,9 +125,9 @@ A failed host is an outcome with a `failure_class()` and a bounded
 `diagnostic()`, so a caller can report it. `reconcile_due` also takes a
 `FailureBackoff` that the caller keeps between ticks: after three consecutive
 failures a host is skipped for 1, 2, 4, ... up to 60 ticks and listed in
-`backed_off()`. A host wanted stopped, a quarantined host and a failed start are
-never backed off; the first two must not be delayed, and starts are already
-bounded by the restart budget above.
+`backed_off()`. A host wanted stopped, a quarantined host and a failed start or
+stop are never backed off: stopping contains a host and must not be delayed, and
+starts are already bounded by the restart budget above.
 
 ## Validation
 

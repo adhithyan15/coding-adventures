@@ -779,8 +779,10 @@ impl FailureBackoff {
     fn record_failure(&mut self, registration: HostRegistration, class: FailureClass) {
         // A failed start is already charged to the R2 restart ledger. Spacing
         // starts out here would slide them past the intensity window, so a
-        // crash-on-launch host would never be quarantined.
-        if class == FailureClass::Start {
+        // crash-on-launch host would never be quarantined. A failed stop is
+        // containment (a stale or wrong-package host still running), and
+        // skipping it would also skip the inspect that reaps and kills.
+        if matches!(class, FailureClass::Start | FailureClass::Stop) {
             self.forget(registration.host_name());
             return;
         }
@@ -1474,7 +1476,13 @@ fn classify<E: Display>(error: &ReconcileError<E>) -> (FailureClass, String) {
 fn bounded_cause(cause: &str) -> String {
     let mut bounded = String::new();
     for character in cause.chars() {
-        let character = if character.is_control() {
+        // Besides the controls: the two Unicode line separators, and the
+        // bidirectional overrides that make a line read as something else.
+        let character = if character.is_control()
+            || matches!(
+                character,
+                '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            ) {
             ' '
         } else {
             character
@@ -3604,18 +3612,12 @@ mod tests {
         );
 
         write_desired(&backend, DesiredState::Stopped);
-        supervisor.fail_inspect = false;
-        supervisor.fail_stop = true;
-        supervisor.observations.insert(
-            "mail-host".to_string(),
-            SupervisorObservation::running([7; 32], 42, 800, 950, channel(1)).unwrap(),
-        );
         // Attempted on the very next tick, and on every tick while it fails.
         for _ in 0..10 {
             let report = due(&backend, &mut supervisor, &mut backoff);
             assert_eq!(
                 only_outcome(&report).failure_class(),
-                Some(FailureClass::Stop)
+                Some(FailureClass::Inspect)
             );
         }
     }
@@ -3666,14 +3668,43 @@ mod tests {
             "mail-host",
             SupervisorObservation::running([7; 32], 42, 800, 950, channel(1)).unwrap(),
         );
-        supervisor.fail_stop = true;
+        supervisor.fail_inspect = true;
         for _ in 0..10 {
             let report = due(&backend, &mut supervisor, &mut backoff);
             assert_eq!(
                 only_outcome(&report).failure_class(),
-                Some(FailureClass::Stop)
+                Some(FailureClass::Inspect)
             );
         }
+    }
+
+    #[test]
+    fn a_failed_stop_of_a_running_host_is_never_backed_off() {
+        // A stale heartbeat (R2b) and a wrong package: both stops contain a
+        // host that should not keep running.
+        for observed in [
+            SupervisorObservation::running([7; 32], 42, 700, 899, channel(1)).unwrap(),
+            SupervisorObservation::running([8; 32], 42, 800, 950, channel(1)).unwrap(),
+        ] {
+            let backend = InMemoryStorageBackend::new();
+            register_running(&backend);
+            let mut backoff = FailureBackoff::default();
+            let mut supervisor = FakeSupervisor::with("mail-host", observed);
+            supervisor.fail_stop = true;
+            for _ in 0..10 {
+                let report = due(&backend, &mut supervisor, &mut backoff);
+                assert_eq!(
+                    only_outcome(&report).failure_class(),
+                    Some(FailureClass::Stop)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_diagnostic_cannot_break_or_reorder_a_log_line() {
+        let hostile = "a\u{2028}b\u{2029}c\u{202a}d\u{202e}e\u{2066}f\u{2069}g";
+        assert_eq!(bounded_cause(hostile), "a b c d e f g");
     }
 
     #[test]

@@ -28,6 +28,13 @@ pub const SUMMARY_TICKS: u32 = 720;
 /// "report every change" alone would let one that flaps flood the log.
 pub const MAX_TRANSITIONS_PER_WINDOW: u32 = 6;
 
+/// Consecutive ticks on which nothing succeeds before storage is called
+/// unhealthy.
+pub const STORAGE_ENTER_TICKS: u32 = 3;
+
+/// Consecutive ticks with a success before it is called healthy again.
+pub const STORAGE_LEAVE_TICKS: u32 = 3;
+
 /// The most unreadable records named individually for one change.
 const MAX_UNREADABLE_EVENTS: usize = 32;
 
@@ -84,6 +91,8 @@ pub enum ReconcileEvent {
         failed_attempts: u64,
         /// Transitions left unreported in this window.
         suppressed: u64,
+        /// The failure classes among those transitions.
+        suppressed_classes: Vec<FailureClass>,
     },
     /// A registry record with an unusable key, so it names no host.
     UnreadableRecord {
@@ -99,8 +108,20 @@ pub enum ReconcileEvent {
     UnreadableRecordsCleared,
     /// Replaces the per-host events while nothing at all is succeeding.
     StorageUnhealthy(StorageCause),
-    /// A host succeeded again after [`Self::StorageUnhealthy`].
+    /// Hosts succeeded again after [`Self::StorageUnhealthy`].
     StorageRecovered,
+    /// Too few hosts or records are still failing for the storage signal to
+    /// mean anything. Nothing is claimed to have recovered.
+    StorageCleared,
+    /// Storage changes that were not reported in the window just ended.
+    StorageSuppressed {
+        /// Whether storage is unhealthy now.
+        unhealthy: bool,
+        /// How many changes were withheld.
+        suppressed: u64,
+    },
+    /// A tick failed as a whole for a reason that is not storage.
+    TickFailed(ControlPlaneError),
 }
 
 /// Where reconcile events go.
@@ -158,6 +179,10 @@ struct Tracked {
     failed_attempts: u64,
     transitions: u32,
     suppressed: u64,
+    /// Classes named to the observer this window, and classes withheld. Both
+    /// are bounded by the six [`FailureClass`] values.
+    reported: Vec<FailureClass>,
+    withheld: Vec<FailureClass>,
 }
 
 impl Tracked {
@@ -168,6 +193,68 @@ impl Tracked {
             self.transitions += 1;
         }
         allowed
+    }
+
+    /// Like [`Self::may_report`], but the first failure of each class in a
+    /// window is always allowed: cheap fail-and-recover pairs must not be able
+    /// to buy silence for a later, different failure.
+    fn may_report_failure(&mut self, class: FailureClass) -> bool {
+        let first = !self.reported.contains(&class);
+        let allowed = self.may_report() || first;
+        if allowed && first {
+            self.reported.push(class);
+        }
+        allowed
+    }
+
+    fn withhold(&mut self, class: FailureClass) {
+        self.suppressed += 1;
+        if !self.withheld.contains(&class) {
+            self.withheld.push(class);
+        }
+    }
+}
+
+/// Whether nothing at all is succeeding, with hysteresis (D18R R2c).
+///
+/// One permanently broken host beside one that alternates would otherwise
+/// declare an outage and end it on every other tick. So the state changes only
+/// after several ticks agree:
+///
+/// ```text
+/// tick:    bad  bad  bad  ...  good good good
+/// state:    -    -   DOWN      DOWN DOWN  up
+/// ```
+#[derive(Debug, Default)]
+struct Storage {
+    /// Set while storage is believed unhealthy; the latest sample.
+    cause: Option<StorageCause>,
+    /// Whether the observer was last told it is unhealthy.
+    announced: bool,
+    bad_ticks: u32,
+    good_ticks: u32,
+    transitions: u32,
+    suppressed: u64,
+}
+
+impl Storage {
+    /// Tell the observer about a change, if this window's budget allows.
+    fn report(&mut self, event: ReconcileEvent, events: &mut Vec<ReconcileEvent>) {
+        let unhealthy = matches!(event, ReconcileEvent::StorageUnhealthy(_));
+        if self.transitions < MAX_TRANSITIONS_PER_WINDOW {
+            self.transitions += 1;
+            self.announced = unhealthy;
+            events.push(event);
+        } else {
+            self.suppressed += 1;
+        }
+    }
+
+    /// Leave the unhealthy state, saying `event` if we were ever in it.
+    fn leave(&mut self, event: ReconcileEvent, events: &mut Vec<ReconcileEvent>) {
+        if self.cause.take().is_some() {
+            self.report(event, events);
+        }
     }
 }
 
@@ -181,27 +268,33 @@ pub(crate) struct ReportTracker {
     /// Diagnostics of the unreadable records last reported, sorted. The records
     /// have no names, so this multiset is the only identity they have.
     unreadable: Vec<String>,
-    /// Set while nothing is succeeding; kept so the summary can repeat it.
-    storage: Option<StorageCause>,
+    storage: Storage,
     ticks: u32,
 }
 
 impl ReportTracker {
     pub(crate) fn observe(&mut self, tick: &Tick) -> Vec<ReconcileEvent> {
         let mut events = Vec::new();
-        self.observe_storage(tick, &mut events);
-        // While storage is down the single signal stands for every host.
-        let quiet = self.storage.is_some();
+        let nothing_works = self.observe_storage(tick, &mut events);
+        // While storage is down the single signal stands for every host. It is
+        // also held back while an outage is still being confirmed, so that a
+        // real one does not announce every host first.
+        let quiet = self.storage.cause.is_some() || nothing_works;
 
         for (host, class, diagnostic) in &tick.failed {
             let tracked = self.hosts.entry(host.clone()).or_default();
             let changed = tracked.failing != Some(*class);
+            // A new run of failures, unless the last one's recovery is still
+            // waiting to be reported.
+            if tracked.failing.is_none() && tracked.announced.is_none() {
+                tracked.failed_attempts = 0;
+            }
             tracked.failing = Some(*class);
             tracked.failed_attempts = tracked.failed_attempts.saturating_add(1);
             if quiet || tracked.announced == Some(*class) {
                 continue;
             }
-            if tracked.may_report() {
+            if tracked.may_report_failure(*class) {
                 tracked.announced = Some(*class);
                 events.push(ReconcileEvent::HostFailing {
                     host: host.clone(),
@@ -209,7 +302,7 @@ impl ReportTracker {
                     diagnostic: diagnostic.clone(),
                 });
             } else if changed {
-                tracked.suppressed += 1;
+                tracked.withhold(*class);
             }
         }
 
@@ -217,17 +310,25 @@ impl ReportTracker {
             let Some(tracked) = self.hosts.get_mut(host) else {
                 continue;
             };
-            if tracked.failing.take().is_none() {
+            let ended = tracked.failing.take();
+            if tracked.announced.is_none() {
+                // A run of failures the observer never heard of.
+                if let Some(class) = ended {
+                    tracked.withhold(class);
+                }
                 continue;
             }
-            let failed_attempts = std::mem::take(&mut tracked.failed_attempts);
-            if !tracked.may_report() {
-                tracked.suppressed += 1;
-            } else if tracked.announced.take().is_some() {
+            if quiet {
+                continue;
+            }
+            if tracked.may_report() {
+                tracked.announced = None;
                 events.push(ReconcileEvent::HostRecovered {
                     host: host.clone(),
-                    failed_attempts,
+                    failed_attempts: tracked.failed_attempts,
                 });
+            } else if let Some(class) = ended {
+                tracked.withhold(class);
             }
         }
 
@@ -253,37 +354,51 @@ impl ReportTracker {
         events
     }
 
-    /// Enter or leave the "nothing is working" state.
+    /// Move the "nothing is working" state on by one tick, and say whether
+    /// this tick was one on which nothing worked.
     ///
     /// It takes two or more failures: one broken host on a one-host machine is
-    /// that host's problem. A tick that attempted nothing (all backed off) is
-    /// no evidence either way and leaves the state alone.
-    fn observe_storage(&mut self, tick: &Tick, events: &mut Vec<ReconcileEvent>) {
-        if !tick.succeeded.is_empty() {
-            if self.storage.take().is_some() {
-                events.push(ReconcileEvent::StorageRecovered);
-            }
-            return;
-        }
+    /// that host's problem. With fewer than two the state is dropped at once,
+    /// because hosts were removed and nothing need be confirmed. A tick on
+    /// which every one of two or more hosts was backed off is no evidence
+    /// either way.
+    fn observe_storage(&mut self, tick: &Tick, events: &mut Vec<ReconcileEvent>) -> bool {
+        let storage = &mut self.storage;
         let attempted = tick.failed.len() + tick.unreadable.len();
         let failing = attempted + tick.backed_off.len();
-        if attempted == 0 || failing < 2 {
-            return;
+        if !tick.succeeded.is_empty() {
+            storage.bad_ticks = 0;
+            storage.good_ticks = storage.good_ticks.saturating_add(1);
+            if storage.good_ticks >= STORAGE_LEAVE_TICKS {
+                storage.leave(ReconcileEvent::StorageRecovered, events);
+            }
+            return false;
+        }
+        if failing < 2 {
+            storage.bad_ticks = 0;
+            storage.good_ticks = 0;
+            storage.leave(ReconcileEvent::StorageCleared, events);
+            return false;
         }
         let (class, diagnostic) = match (tick.failed.first(), tick.unreadable.first()) {
             (Some((_, class, diagnostic)), _) => (*class, diagnostic.clone()),
             (None, Some(diagnostic)) => (FailureClass::CorruptRecord, diagnostic.clone()),
-            (None, None) => return,
+            (None, None) => return false,
         };
+        storage.good_ticks = 0;
+        storage.bad_ticks = storage.bad_ticks.saturating_add(1);
         let cause = StorageCause::EveryHostFailed {
             failing,
             class,
             diagnostic,
         };
-        if self.storage.is_none() {
-            events.push(ReconcileEvent::StorageUnhealthy(cause.clone()));
+        if storage.cause.is_some() {
+            storage.cause = Some(cause);
+        } else if storage.bad_ticks >= STORAGE_ENTER_TICKS {
+            storage.cause = Some(cause.clone());
+            storage.report(ReconcileEvent::StorageUnhealthy(cause), events);
         }
-        self.storage = Some(cause);
+        true
     }
 
     fn observe_unreadable(&mut self, tick: &Tick, events: &mut Vec<ReconcileEvent>) {
@@ -309,22 +424,39 @@ impl ReportTracker {
     /// Close a window: repeat what is still wrong, and give every host a fresh
     /// budget.
     fn summarise(&mut self, events: &mut Vec<ReconcileEvent>) {
-        if let Some(cause) = &self.storage {
+        let storage = &mut self.storage;
+        // Bring the observer up to date on storage, whatever the budget said.
+        if let Some(cause) = &storage.cause {
             events.push(ReconcileEvent::StorageUnhealthy(cause.clone()));
+        } else if storage.announced {
+            events.push(ReconcileEvent::StorageCleared);
         }
-        let quiet = self.storage.is_some();
+        storage.announced = storage.cause.is_some();
+        if storage.suppressed > 0 {
+            events.push(ReconcileEvent::StorageSuppressed {
+                unhealthy: storage.cause.is_some(),
+                suppressed: storage.suppressed,
+            });
+        }
+        storage.transitions = 0;
+        storage.suppressed = 0;
+
+        let quiet = storage.cause.is_some();
         for (host, tracked) in &mut self.hosts {
             if !quiet && (tracked.failing.is_some() || tracked.suppressed > 0) {
                 events.push(ReconcileEvent::HostSummary {
                     host: host.clone(),
                     failing: tracked.failing,
-                    failed_attempts: tracked.failed_attempts,
+                    failed_attempts: tracked.failing.map_or(0, |_| tracked.failed_attempts),
                     suppressed: tracked.suppressed,
+                    suppressed_classes: tracked.withheld.clone(),
                 });
                 tracked.announced = tracked.failing;
             }
             tracked.transitions = 0;
             tracked.suppressed = 0;
+            tracked.reported.clear();
+            tracked.withheld.clear();
         }
         if !quiet && !self.unreadable.is_empty() {
             events.push(ReconcileEvent::UnreadableRecordsRemain {
@@ -409,6 +541,7 @@ mod tests {
             failing: Some(FailureClass::Inspect),
             failed_attempts,
             suppressed: 0,
+            suppressed_classes: Vec::new(),
         };
         assert_eq!(
             events,
@@ -439,6 +572,7 @@ mod tests {
                 failing: None,
                 failed_attempts: 0,
                 suppressed: u64::from(SUMMARY_TICKS - MAX_TRANSITIONS_PER_WINDOW),
+                suppressed_classes: vec![FailureClass::Inspect],
             })
         );
     }
@@ -455,6 +589,8 @@ mod tests {
                 &[],
             )
         };
+        assert_eq!(tracker.observe(&outage()), []);
+        assert_eq!(tracker.observe(&outage()), []);
         assert_eq!(
             tracker.observe(&outage()),
             [ReconcileEvent::StorageUnhealthy(
@@ -475,6 +611,8 @@ mod tests {
         // One comes back: the state ends, and the host still failing is now
         // named.
         let partial = failing(&[("mail-host", FailureClass::Registry)], &["web-host"]);
+        assert_eq!(tracker.observe(&partial), []);
+        assert_eq!(tracker.observe(&partial), []);
         assert_eq!(
             tracker.observe(&partial),
             [
@@ -482,6 +620,136 @@ mod tests {
                 started(FailureClass::Registry)
             ]
         );
+    }
+
+    fn two_down() -> Tick {
+        failing(
+            &[
+                ("mail-host", FailureClass::Registry),
+                ("web-host", FailureClass::Registry),
+            ],
+            &[],
+        )
+    }
+
+    fn two_up() -> Tick {
+        failing(&[], &["mail-host", "web-host"])
+    }
+
+    fn is_storage(event: &ReconcileEvent) -> bool {
+        matches!(
+            event,
+            ReconcileEvent::StorageUnhealthy(_)
+                | ReconcileEvent::StorageRecovered
+                | ReconcileEvent::StorageCleared
+        )
+    }
+
+    fn feed(tracker: &mut ReportTracker, tick: fn() -> Tick, times: u32) -> Vec<ReconcileEvent> {
+        (0..times).flat_map(|_| tracker.observe(&tick())).collect()
+    }
+
+    #[test]
+    fn a_broken_host_beside_a_flapping_one_is_not_a_storage_outage() {
+        let mut tracker = ReportTracker::default();
+        let mut events = Vec::new();
+        for tick in 0..SUMMARY_TICKS {
+            // `dead-host` is permanently broken and mostly backed off;
+            // `web-host` fails every other tick.
+            events.extend(tracker.observe(&if tick % 2 == 0 {
+                Tick {
+                    failed: vec![(name("web-host"), FailureClass::Inspect, "x".to_string())],
+                    backed_off: vec![name("dead-host")],
+                    ..Tick::default()
+                }
+            } else {
+                failing(&[("dead-host", FailureClass::Inspect)], &["web-host"])
+            }));
+        }
+        assert!(!events.iter().any(is_storage), "{events:?}");
+        assert!(events.len() < 20, "{}", events.len());
+        // The flapping is still visible, in the summary.
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ReconcileEvent::HostSummary { host, suppressed, .. }
+                if *host == name("web-host") && *suppressed > 0
+        )));
+    }
+
+    #[test]
+    fn storage_changes_state_only_after_consecutive_ticks() {
+        let mut tracker = ReportTracker::default();
+        assert_eq!(feed(&mut tracker, two_down, STORAGE_ENTER_TICKS - 1), []);
+        assert_eq!(feed(&mut tracker, two_down, 1).len(), 1);
+        // Good ticks that are interrupted do not add up.
+        assert_eq!(feed(&mut tracker, two_up, STORAGE_LEAVE_TICKS - 1), []);
+        assert_eq!(feed(&mut tracker, two_down, 1), []);
+        assert_eq!(feed(&mut tracker, two_up, STORAGE_LEAVE_TICKS - 1), []);
+        assert_eq!(
+            feed(&mut tracker, two_up, 1),
+            [ReconcileEvent::StorageRecovered]
+        );
+    }
+
+    #[test]
+    fn storage_changes_have_their_own_budget_per_window() {
+        let mut tracker = ReportTracker::default();
+        let mut events = Vec::new();
+        let cycle = STORAGE_ENTER_TICKS + STORAGE_LEAVE_TICKS;
+        for _ in 0..SUMMARY_TICKS / cycle {
+            events.extend(feed(&mut tracker, two_down, STORAGE_ENTER_TICKS));
+            events.extend(feed(&mut tracker, two_up, STORAGE_LEAVE_TICKS));
+        }
+        let changes = events.iter().filter(|event| is_storage(event)).count();
+        assert_eq!(changes, MAX_TRANSITIONS_PER_WINDOW as usize);
+        assert!(events.contains(&ReconcileEvent::StorageSuppressed {
+            unhealthy: false,
+            suppressed: u64::from(SUMMARY_TICKS / cycle * 2 - MAX_TRANSITIONS_PER_WINDOW),
+        }));
+    }
+
+    #[test]
+    fn a_storage_signal_is_cleared_when_too_few_are_left_failing() {
+        let mut tracker = ReportTracker::default();
+        feed(&mut tracker, two_down, STORAGE_ENTER_TICKS);
+        // Both backed off: no evidence either way.
+        let skipped = Tick {
+            backed_off: vec![name("mail-host"), name("web-host")],
+            ..Tick::default()
+        };
+        assert_eq!(tracker.observe(&skipped), []);
+        // One is deregistered. The other is now that host's own problem.
+        let one = failing(&[("mail-host", FailureClass::Inspect)], &[]);
+        assert_eq!(
+            tracker.observe(&one),
+            [
+                ReconcileEvent::StorageCleared,
+                started(FailureClass::Inspect)
+            ]
+        );
+        // And an emptied registry clears it too.
+        feed(&mut tracker, two_down, STORAGE_ENTER_TICKS);
+        assert_eq!(
+            tracker.observe(&Tick::default()),
+            [ReconcileEvent::StorageCleared]
+        );
+    }
+
+    #[test]
+    fn a_new_failure_class_is_reported_even_with_the_budget_spent() {
+        let mut tracker = ReportTracker::default();
+        for _ in 0..MAX_TRANSITIONS_PER_WINDOW / 2 {
+            tracker.observe(&mail_fails(FailureClass::Inspect));
+            tracker.observe(&all_well());
+        }
+        assert_eq!(tracker.observe(&mail_fails(FailureClass::Inspect)), []);
+        assert_eq!(
+            tracker.observe(&mail_fails(FailureClass::Stop)),
+            [started(FailureClass::Stop)]
+        );
+        // Once: its second appearance is an ordinary change.
+        assert_eq!(tracker.observe(&mail_fails(FailureClass::Inspect)), []);
+        assert_eq!(tracker.observe(&mail_fails(FailureClass::Stop)), []);
     }
 
     #[test]

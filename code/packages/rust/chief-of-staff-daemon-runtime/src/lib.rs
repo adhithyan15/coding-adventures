@@ -6,7 +6,8 @@
 mod report;
 
 pub use report::{
-    ReconcileEvent, ReconcileObserver, StorageCause, MAX_TRANSITIONS_PER_WINDOW, SUMMARY_TICKS,
+    ReconcileEvent, ReconcileObserver, StorageCause, MAX_TRANSITIONS_PER_WINDOW,
+    STORAGE_ENTER_TICKS, STORAGE_LEAVE_TICKS, SUMMARY_TICKS,
 };
 use report::{ReportTracker, Tick};
 
@@ -195,10 +196,14 @@ impl Reports {
         let report = api.reconcile_scheduled().inspect_err(|error| {
             // The registry could not be listed, or worse. The daemon is about
             // to stop (fail closed); say why first.
-            self.observer
-                .observe(&ReconcileEvent::StorageUnhealthy(StorageCause::TickFailed(
-                    *error,
-                )));
+            // Only an internal failure can be the storage; a regressed clock
+            // (the one `Conflict` a tick can produce) is not.
+            self.observer.observe(&match error {
+                ControlPlaneError::Internal => {
+                    ReconcileEvent::StorageUnhealthy(StorageCause::TickFailed(*error))
+                }
+                _ => ReconcileEvent::TickFailed(*error),
+            });
         })?;
         for event in self.tracker.observe(&Tick::from(&report)) {
             self.observer.observe(&event);
@@ -484,6 +489,13 @@ mod tests {
 
     /// Serve until the scripted tick fails, and return what the observer heard.
     fn events_from_serving(healthy_ticks: usize) -> (Vec<ReconcileEvent>, usize) {
+        events_from_failing(healthy_ticks, ControlPlaneError::Internal)
+    }
+
+    fn events_from_failing(
+        healthy_ticks: usize,
+        error: ControlPlaneError,
+    ) -> (Vec<ReconcileEvent>, usize) {
         let operator_ticks = Arc::new(AtomicUsize::new(0));
         // An operator tick fails at once, so a scheduler that took it would end
         // `serve` (and fail the assertion) instead of running forever.
@@ -492,7 +504,7 @@ mod tests {
         control_plane.script = Some(Box::new(move || {
             count += 1;
             if count > healthy_ticks {
-                Err(ControlPlaneError::Internal)
+                Err(error)
             } else {
                 Ok(ReconcileReport::empty())
             }
@@ -525,6 +537,14 @@ mod tests {
         for healthy_ticks in [0, 3] {
             assert_eq!(events_from_serving(healthy_ticks).0, expected);
         }
+    }
+
+    #[test]
+    fn a_tick_failure_that_is_not_storage_is_not_called_storage() {
+        assert_eq!(
+            events_from_failing(1, ControlPlaneError::Conflict).0,
+            [ReconcileEvent::TickFailed(ControlPlaneError::Conflict)]
+        );
     }
 
     #[test]

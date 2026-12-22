@@ -136,6 +136,9 @@ pub trait ChiefControlPlane {
     /// A control plane that backs off failing hosts does so here and not in
     /// [`Self::reconcile_once`], which is an operator asking for every host to
     /// be attempted. The default has no backoff.
+    ///
+    /// An implementation returns [`ControlPlaneError::Conflict`] from a tick
+    /// only when its monotonic clock regressed; the daemon logs it as that.
     fn reconcile_scheduled(&mut self) -> Result<ReconcileReport, ControlPlaneError> {
         self.reconcile_once()
     }

@@ -25,6 +25,7 @@ use chief_of_staff_service_registry::{
     DesiredState, HostName, HostRegistration, PackagePath, RestartPolicy,
 };
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use storage_core::{InMemoryStorageBackend, StorageBackend, StorageMetadata, StoragePutInput};
@@ -259,6 +260,45 @@ fn every_host_failing_is_logged_as_one_storage_signal() {
     );
 }
 
+/// A monotonic clock that goes backwards after its first reading.
+struct RegressingClock(AtomicU64);
+
+impl MonotonicClock for RegressingClock {
+    fn now_ns(&self) -> u64 {
+        self.0.fetch_sub(1, Ordering::SeqCst)
+    }
+}
+
+#[test]
+fn a_regressing_clock_is_logged_as_itself_not_as_storage() {
+    let core = OrchestratorCore::new(
+        Arc::new(InMemoryStorageBackend::new()),
+        FakeSupervisor {
+            broken: Vec::new(),
+            inspections_left: usize::MAX,
+            stop: Arc::default(),
+        },
+        AllowAll,
+        Arc::new(RegressingClock(AtomicU64::new(1_000))),
+        ReconcileConfig::new(1, 100).unwrap(),
+    );
+    let log = SharedBuffer::default();
+    let mut runtime = ChiefDaemonRuntime::bind(
+        HostPlatform::new().unwrap(),
+        BindAddress::Ip("127.0.0.1:0".parse().unwrap()),
+        WebSocketServerOptions::default(),
+        Arc::new(DaemonApi::new(core, AllowAll)),
+        ReconcileSchedule::new(Duration::from_millis(1)).unwrap(),
+        Arc::new(LineReconcileObserver::new(log.clone())),
+    )
+    .unwrap();
+    assert!(runtime.serve().is_err());
+    assert_eq!(
+        log.lines(),
+        ["chief daemon reconcile: reconciliation tick failed: the monotonic clock regressed"]
+    );
+}
+
 #[test]
 fn every_event_reads_as_one_line() {
     let log = SharedBuffer::default();
@@ -274,17 +314,25 @@ fn every_event_reads_as_one_line() {
             failing: Some(FailureClass::Stop),
             failed_attempts: 9,
             suppressed: 2,
+            suppressed_classes: vec![FailureClass::Inspect, FailureClass::Stop],
         },
         ReconcileEvent::HostSummary {
             host,
             failing: None,
             failed_attempts: 0,
             suppressed: 4,
+            suppressed_classes: vec![FailureClass::Inspect],
         },
         ReconcileEvent::UnreadableRecordsRemain { count: 2 },
         ReconcileEvent::UnreadableRecordsCleared,
         ReconcileEvent::StorageUnhealthy(StorageCause::TickFailed(ControlPlaneError::Internal)),
         ReconcileEvent::StorageRecovered,
+        ReconcileEvent::StorageCleared,
+        ReconcileEvent::StorageSuppressed {
+            unhealthy: true,
+            suppressed: 5,
+        },
+        ReconcileEvent::TickFailed(ControlPlaneError::Conflict),
     ] {
         observer.observe(&event);
     }
@@ -293,12 +341,17 @@ fn every_event_reads_as_one_line() {
         [
             "chief daemon reconcile: host mail-host recovered after 3 failed attempts",
             "chief daemon reconcile: host mail-host still failing (stop): \
-             9 failed attempts, 2 changes not logged",
-            "chief daemon reconcile: host mail-host healthy now, 4 changes not logged",
+             9 failed attempts, 2 changes not logged (inspect, stop)",
+            "chief daemon reconcile: host mail-host healthy now, 4 changes not logged (inspect)",
             "chief daemon reconcile: 2 registry records still unreadable",
             "chief daemon reconcile: no registry record is unreadable any more",
             "chief daemon reconcile: storage unhealthy: reconciliation tick failed (Internal)",
             "chief daemon reconcile: storage recovered",
+            "chief daemon reconcile: storage signal cleared: fewer than two hosts \
+             or records are still failing",
+            "chief daemon reconcile: storage currently unhealthy, 5 changes not logged",
+            "chief daemon reconcile: reconciliation tick failed: the monotonic clock \
+             regressed",
         ]
     );
 }
