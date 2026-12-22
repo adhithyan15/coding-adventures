@@ -573,4 +573,48 @@ func TestInventoryErrorsQuoteHostileNames(t *testing.T) {
 	if !errors.Is(missingLeaf, syscall.ENOENT) || !errors.Is(missingAncestor, syscall.ENOENT) {
 		t.Errorf("the open errors no longer wrap ENOENT: %v / %v", missingLeaf, missingAncestor)
 	}
+	// Characters that are not controls but still move or hide text: a bidi
+	// override, and a byte that is not UTF-8 (0x9b is the 8-bit CSI).
+	// strconv.Quote escapes the first, and short turns the second into
+	// U+FFFD (printable, so Quote keeps it as it is): neither reaches the
+	// message raw.
+	_, bidi := i.Open("a\u202ecod.exe\x9b")
+	if text := bidi.Error(); strings.ContainsRune(text, '\u202e') || strings.Contains(text, "\x9b") ||
+		!strings.HasPrefix(text, `"a\u202ecod.exe`+"\ufffd"+`": `) {
+		t.Errorf("a bidi override or a raw byte reached the message: %q", text)
+	}
+}
+
+// TestInventoryWalkQuotesItsDirectoryErrors is the rest of #22446: the walk
+// read each directory through an *os.File named with the raw on-disk path,
+// and Readdirnames and Close errors carry that name. Reading a directory
+// that has been removed fails, which is what a tree changed mid-walk does.
+func TestInventoryWalkQuotesItsDirectoryErrors(t *testing.T) {
+	root := t.TempDir()
+	hostile := "gone\n\x1b[31m"
+	path := filepath.Join(root, hostile)
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(fd)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	i := &Inventory{entries: map[string]Entry{}}
+	budget := inventoryMetadataBudget{}
+	err = i.walk(fd, hostile, nil, &budget, nativeInventoryMetadataLimits)
+	if err == nil {
+		t.Fatal("reading a removed directory did not fail")
+	}
+	text := err.Error()
+	if strings.ContainsAny(text, "\n\x1b") || !strings.HasPrefix(text, `inventory "gone[31m": `) {
+		t.Errorf("the walk's directory error is %q", text)
+	}
+	if !errors.Is(err, syscall.ENOENT) {
+		t.Errorf("the walk's directory error no longer wraps ENOENT: %v", err)
+	}
 }

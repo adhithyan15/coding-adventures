@@ -64,15 +64,15 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 
 	// Messages that carry a string, and the %w prefixes that carry one.
 	for _, s := range texts {
-		check(errNotRegularFile(s).Error(), fmt.Errorf("%s: not a regular file", s).Error())
+		check(errNotRegularFile(s).Error(), fmt.Errorf("%q: not a regular file", short(s)).Error())
 		check(errLsFilesMalformed(s).Error(), fmt.Errorf("git ls-files --stage: malformed record %q", s).Error())
-		check(errNotTracked(s).Error(), fmt.Errorf("%s: not tracked", s).Error())
-		check(errUnmerged(s).Error(), fmt.Errorf("%s: unmerged index entry", s).Error())
+		check(errNotTracked(s).Error(), fmt.Errorf("%q: not tracked", short(s)).Error())
+		check(errUnmerged(s).Error(), fmt.Errorf("%q: unmerged index entry", short(s)).Error())
 		check(errStatusMalformed(s).Error(), fmt.Errorf("git status: malformed record %q", s).Error())
 		check(errRevisionOption(s).Error(), fmt.Errorf("revision %q looks like an option", s).Error())
 		check(errRevisionRange(s).Error(), fmt.Errorf("revision %q contains a range", s).Error())
 		check(errRevisionControl(s).Error(), fmt.Errorf("revision %q contains a control or space character", s).Error())
-		check(errNotRegularNoLink(s).Error(), fmt.Errorf("%s: not a regular file (symlinks are not followed)", s).Error())
+		check(errNotRegularNoLink(s).Error(), fmt.Errorf("%q: not a regular file (symlinks are not followed)", short(s)).Error())
 		check(errPatternLeadingSlash(s).Error(), fmt.Errorf("pattern %q: leading slash", s).Error())
 		check(errPatternSegments(s).Error(), fmt.Errorf("pattern %q: more than %d segments", s, MaxPatternSegments).Error())
 		check(errPatternEmptySegment(s).Error(), fmt.Errorf("pattern %q: empty or %q segment", s, "..").Error())
@@ -87,7 +87,7 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 		check(wrapOpenInputAncestor(s, cause).Error(), fmt.Errorf("open input ancestor %q: %w", short(s), cause).Error())
 		check(wrapOpenInput(s, cause).Error(), fmt.Errorf("open input %q: %w", short(s), cause).Error())
 		for _, u := range texts {
-			check(errUnsupportedMode(s, u).Error(), fmt.Errorf("%s: unsupported git mode %s", s, u).Error())
+			check(errUnsupportedMode(s, u).Error(), fmt.Errorf("%q: unsupported git mode %s", short(s), u).Error())
 			check(errReservedName(s, u).Error(), fmt.Errorf("path %q: reserved Windows device name %q", s, u).Error())
 			check(wrapGit(s, cause, u).Error(), fmt.Errorf("git %s: %w: %s", s, cause, u).Error())
 		}

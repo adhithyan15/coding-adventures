@@ -130,6 +130,7 @@ const (
 	msgOpenRootComponent   = "open root component "
 	msgOpenIgnore          = "open " + IgnoreFile
 	msgInventory           = "inventory "
+	inventoryDirName       = "inventory directory"
 	msgOpenDirectory       = "open directory "
 	msgDirectory           = "directory "
 	msgIgnoreDisappeared   = IgnoreFile + " disappeared during inventory"
@@ -166,9 +167,9 @@ const (
 
 // --- shared ----------------------------------------------------------------
 
-// errNotRegularFile is "%s: not a regular file" of a short() path
+// errNotRegularFile is "%q: not a regular file" of pathText(p)
 // (describe.go's Folder.Describe and git.go's openRegularIn).
-func errNotRegularFile(p string) error { return errors.New(p + msgNotRegular) }
+func errNotRegularFile(p string) error { return errors.New(pathText(p) + msgNotRegular) }
 
 // errIgnoreTooLarge is "%s exceeds the %d byte limit" of (IgnoreFile,
 // MaxIgnoreBytes).  MaxIgnoreBytes is an untyped constant, which fmt saw as
@@ -194,14 +195,14 @@ func errTooManyIgnorePatterns() error {
 // byte, and %q (strconv.Quote) makes the message one printable line.
 func errLsFilesMalformed(rec string) error { return errors.New(msgLsFilesMalformed + quote(rec)) }
 
-func errNotTracked(p string) error { return errors.New(p + msgNotTracked) }
+func errNotTracked(p string) error { return errors.New(pathText(p) + msgNotTracked) }
 
-func errUnmerged(p string) error { return errors.New(p + msgUnmerged) }
+func errUnmerged(p string) error { return errors.New(pathText(p) + msgUnmerged) }
 
 // errUnsupportedMode writes the mode as git printed it in the index (a
 // string, so %s pasted it as it is).
 func errUnsupportedMode(p, mode string) error {
-	return errors.New(p + msgUnsupportedMode + mode)
+	return errors.New(pathText(p) + msgUnsupportedMode + mode)
 }
 
 func errStatusMalformed(rec string) error { return errors.New(msgStatusMalformed + quote(rec)) }
@@ -243,7 +244,9 @@ func errRevisionControl(s string) error {
 	return errors.New(msgRevision + quote(s) + msgContainsControl)
 }
 
-func errNotRegularNoLink(p string) error { return errors.New(p + msgNotRegularNoLink) }
+func errNotRegularNoLink(p string) error {
+	return errors.New(pathText(p) + msgNotRegularNoLink)
+}
 
 // --- pattern.go ------------------------------------------------------------
 
