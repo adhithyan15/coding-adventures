@@ -16,6 +16,17 @@ format F1 is 100%, original hard-layout F1 24%, new metadata-control F1 0%.
 The parent reaches 90.62%, 28.40%, and 0% respectively. These selected controls
 support a formatting explanation, not an independent clinical accuracy claim.
 
+A guarded exposed-development threshold sweep adds a separate diagnostic:
+the v1 reader's grounded target F1 rises from 19.51% at 0.7 to 23.03% at 0.0,
+but remains below the earlier parent's 28.23% at 0.0. At the matched threshold
+0.7 the parent scores 22.93%. The original operating-point difference therefore
+contributes to the published regression; it does not explain away the syntax
+and binding failures. Both readers miss the exact span for all 954 chart/timing
+frames at threshold 0.0. On pipe-layout frames, the v1 reader also loses exact
+spans and time accuracy, while its value binding improves. All threshold
+predictions and family/attribute rescoring are retained. This reporting audit
+changes no data, training settings or fresh-test method.
+
 Add adjacent `layout_repair` pure rendering and explicit filesystem adapters.
 Generate 200,000 new training notes with whole-clause evidence spans, deliberate
 internal semicolons/pipes, field-order changes, prefix/infix/suffix scope/time,

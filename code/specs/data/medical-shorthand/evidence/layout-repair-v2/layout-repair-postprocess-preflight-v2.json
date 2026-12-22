@@ -1,0 +1,1 @@
+{"stage": "preflight_passed", "runtime_files": 89, "clinical_source_files": 14, "native_binaries": {"cli": "1487632ab56125760592591eef1028876b2871aefcb6f23170fef93522622fa0", "verify": "51d19f87ac0fe0931b139b7e1fd1a8abe9fcd2281b1dedc64d4eaa318a2d0fd7"}, "producer_sha256": "1604940f2b8599ff76df2b4683e415a63385411bb4e98b07b2cc49269e98da66"}

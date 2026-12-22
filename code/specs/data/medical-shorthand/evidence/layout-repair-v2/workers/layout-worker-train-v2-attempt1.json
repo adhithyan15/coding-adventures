@@ -1,0 +1,34 @@
+{
+  "task": "train",
+  "attempt": 1,
+  "supervisor_pid": 111876,
+  "started_at_utc": "2026-12-22T03:00:36.388685+00:00",
+  "command": [
+    "/workspace/medical-extractor-design/.tools/pointer-venv/bin/python",
+    "-u",
+    "-m",
+    "layout_repair.train",
+    "/workspace/medical-extractor-design/source-million-corpus-v1",
+    "/workspace/medical-extractor-design/layout-repair-targets-v2",
+    "/workspace/medical-extractor-design/source-million-reader-v1",
+    "/workspace/coding-adventures/code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/reader",
+    "/workspace/medical-extractor-design/layout-repair-reader-v2",
+    "--seed",
+    "104729",
+    "--checkpoint-every",
+    "5000",
+    "--allow-assistant-synthetic"
+  ],
+  "shell": "umask 077\nset -o noclobber\n{ time /workspace/medical-extractor-design/.tools/pointer-venv/bin/python -u -m layout_repair.train /workspace/medical-extractor-design/source-million-corpus-v1 /workspace/medical-extractor-design/layout-repair-targets-v2 /workspace/medical-extractor-design/source-million-reader-v1 /workspace/coding-adventures/code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/reader /workspace/medical-extractor-design/layout-repair-reader-v2 --seed 104729 --checkpoint-every 5000 --allow-assistant-synthetic > /workspace/medical-extractor-design/layout-repair-training-v2.log 2>&1; } 2> /workspace/medical-extractor-design/layout-repair-training-v2.resources\nlayout_worker_exit=$?\nprintf \"%s\\n\" \"$layout_worker_exit\" > /workspace/medical-extractor-design/layout-worker-train-v2-attempt1.exit\nexit \"$layout_worker_exit\"\n",
+  "log": "/workspace/medical-extractor-design/layout-repair-training-v2.log",
+  "resources": "/workspace/medical-extractor-design/layout-repair-training-v2.resources",
+  "exit_status_file": "/workspace/medical-extractor-design/layout-worker-train-v2-attempt1.exit",
+  "launcher_sha256": "b21a343a8e50bf130cf570f927624e5347a3a4eaa161db081916e31cf6c2d7c9",
+  "numeric_environment": {
+    "JAX_PLATFORMS": "cpu",
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "4",
+    "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=4"
+  },
+  "clinical_validation": false
+}

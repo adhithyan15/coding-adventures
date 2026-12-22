@@ -1,0 +1,7 @@
+python-tools third-party dependency policy failed.
+New dependency names require explicit review:
+  chex: .github/workflows/mycin-session.yml
+  jax: .github/workflows/mycin-session.yml
+  jaxlib: .github/workflows/mycin-session.yml
+  numpy: .github/workflows/mycin-session.yml
+  optax: .github/workflows/mycin-session.yml
