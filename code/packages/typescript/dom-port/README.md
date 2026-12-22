@@ -44,7 +44,9 @@ WebAssembly (C6).
 | `components` | define custom elements by lifecycle record (no `HTMLElement`), attach open shadow roots |
 
 Every limit lives in a `DomBudget`. `attenuateBudget` makes a lower budget
-for a less trusted caller and refuses to raise any limit.
+for a less trusted caller and refuses to raise any limit. A port takes its own
+frozen copy of the budget it is given, and refuses one with a limit missing,
+unknown, or not a positive integer (CWE-1284).
 
 ## Usage
 

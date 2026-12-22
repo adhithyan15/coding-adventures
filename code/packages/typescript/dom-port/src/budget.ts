@@ -74,10 +74,33 @@ export function createDomBudget(overrides: Partial<DomBudget> = {}): DomBudget {
  * with `DomInputError("budget-widened")`.
  */
 export function attenuateBudget(budget: DomBudget, lower: Partial<DomBudget>): DomBudget {
-  return freezeChecked(budget, lower, true);
+  return freezeChecked(checkDomBudget(budget), lower, true);
+}
+
+/**
+ * A frozen, private copy of a budget someone else built (CWE-1284).
+ *
+ * The type says `DomBudget`, but at run time a caller can pass anything, and
+ * a limit that is missing or `NaN` makes `count > limit` false for ever: the
+ * limit is silently off. So every limit must be an own property and a
+ * positive safe integer, and there may be no others. Each is read once, and
+ * the caller's object is never consulted again.
+ */
+export function checkDomBudget(budget: unknown): DomBudget {
+  if (typeof budget !== "object" || budget === null) throw new DomInputError("budget-value", "budget");
+  for (const key of Object.keys(budget)) {
+    if (!(KEYS as readonly string[]).includes(key)) throw new DomInputError("budget-key", "budget");
+  }
+  const own: Record<string, unknown> = Object.create(null);
+  for (const key of KEYS) {
+    if (!Object.hasOwn(budget, key)) throw new DomInputError("budget-key", "budget");
+    own[key] = (budget as unknown as Record<string, unknown>)[key];
+  }
+  return freezeChecked(DEFAULT_DOM_BUDGET, own as Partial<DomBudget>, false);
 }
 
 function freezeChecked(base: DomBudget, changes: Partial<DomBudget>, lowerOnly: boolean): DomBudget {
+  if (typeof changes !== "object" || changes === null) throw new DomInputError("budget-value", "budget");
   const result: Record<string, number> = Object.create(null);
   for (const key of KEYS) result[key] = base[key];
   for (const key of Object.keys(changes)) {
