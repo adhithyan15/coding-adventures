@@ -5637,7 +5637,7 @@ dependencies = [
 
 [[package]]
 name = "coding_adventures_warrant_grammar"
-version = "0.8.1"
+version = "0.9.1"
 dependencies = [
  "coding_adventures_ct_compare",
  "coding_adventures_sha256",

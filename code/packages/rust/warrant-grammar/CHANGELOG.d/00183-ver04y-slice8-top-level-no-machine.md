@@ -1,4 +1,4 @@
-# 0.8.1 - VER04y slice 8: no top-level spec declares `profile machine` (test only)
+# 0.9.1 - VER04y slice 8: no top-level spec declares `profile machine` (test only)
 
 - `tests/profile_hardware.rs::no_top_level_spec_declares_the_hardware_profile` now also
   refuses a top-level `code/specs/*.warrant` whose header says `profile machine`, the other

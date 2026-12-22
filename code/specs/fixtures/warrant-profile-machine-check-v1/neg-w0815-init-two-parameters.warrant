@@ -1,0 +1,17 @@
+-- expect: W0815
+-- row: VER04y 4.3 init parameter not exactly (state): two
+-- phase: check
+-- message: `init` model `i2` takes 2 parameters, it needs 1
+warrant t v1 profile machine
+  record S(a: Bits<4>, c: Bool)
+  record I(x: Bits<4>)
+  model s_init(s: S) -> Bool = not s.c
+  model s_step(s: S, e: I) -> S = S(e.x, s.c)
+  model s_inv(s: S) -> Bool = true
+  model s_out(s: S) -> Bits<4> = s.a
+  model i2(s: S, e: I) -> Bool = true
+  machine M:
+    state S
+    inputs I
+    init i2
+    step s_step
