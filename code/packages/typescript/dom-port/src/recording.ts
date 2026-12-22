@@ -113,6 +113,8 @@ export interface RecordingControl {
   readonly droppedCaptures: number;
   /** Live (not retired) nodes, including the document root. */
   liveNodes(): number;
+  /** Child-list entries visited to take nodes out of lists, so tests can count work. */
+  childListWork(): number;
   /** How many event types on `target` have a live listener. */
   listenerTypes(target: EventTarget): number;
   /** Script the rectangle `geometry.rect` and `elementAt` report for a node. */
@@ -230,6 +232,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   let running = 0;
   /** Callbacks and listeners called since the outermost operation began. */
   let spent = 0;
+  let childListWork = 0;
 
   const log = (operation: string) => {
     if (calls.length < maxLog) calls.push(Object.freeze({ operation }));
@@ -381,6 +384,11 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   /** Retire `start` and its subtree: detach, forget, release the budget. */
   const retire = (start: NodeRecord) => {
     detach(start);
+    release(start);
+  };
+
+  /** Forget a subtree that is already out of its parent's list. */
+  const release = (start: NodeRecord) => {
     for (const record of subtree(start, true)) {
       // The handle stays in `records` so later use is reported as `retired`
       // rather than `foreign`. Its contents are dropped, so a retained handle
@@ -400,8 +408,40 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   const detach = (record: NodeRecord) => {
     const parent = record.parent;
     if (parent !== null) {
+      childListWork += parent.children.length;
       parent.children.splice(parent.children.indexOf(record), 1);
       record.parent = null;
+    }
+  };
+
+  /*
+   * Taking many children out one at a time searches and shifts the list for
+   * each, which is quadratic (CWE-407). The two helpers below visit each list
+   * once however many leave it.
+   */
+
+  /** Take every node of `leaving` out of its parent's list. */
+  const detachAll = (leaving: readonly NodeRecord[]) => {
+    const gone = new Set(leaving);
+    const parents = new Set<NodeRecord>();
+    for (const record of leaving) {
+      if (record.parent !== null) parents.add(record.parent);
+      record.parent = null;
+    }
+    for (const parent of parents) {
+      childListWork += parent.children.length;
+      parent.children = parent.children.filter((child) => !gone.has(child));
+    }
+  };
+
+  /** Retire every child of `parent`. */
+  const retireChildren = (parent: NodeRecord) => {
+    const old = parent.children;
+    parent.children = [];
+    childListWork += old.length;
+    for (const child of old) {
+      child.parent = null;
+      release(child);
     }
   };
 
@@ -869,8 +909,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         for (const child of incoming) connecting += wouldConnect(parentRecord, child);
         if (connecting > 0) requireRoom(connecting);
         // Every check passed, so nothing below can fail half way.
-        for (const child of incoming) detach(child);
-        for (const old of [...parentRecord.children]) retire(old);
+        detachAll(incoming);
+        retireChildren(parentRecord);
         for (const child of incoming) {
           child.parent = parentRecord;
           parentRecord.children.push(child);
@@ -886,7 +926,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
           throw new DomBudgetError("maxDepth", budget.maxDepth);
         }
         const replacement = text === "" ? null : make("text", "#text");
-        for (const old of [...record.children]) retire(old);
+        retireChildren(record);
         if (replacement !== null) {
           replacement.text = text;
           replacement.parent = record;
@@ -1115,6 +1155,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       return droppedCaptures;
     },
     liveNodes: () => live,
+    childListWork: () => childListWork,
     listenerTypes: (target: EventTarget) => listenersFor(target, "control.listenerTypes").size,
     setRect: (node: NodeHandle, rect: Rect) => {
       const record = element(node, "control.setRect");
