@@ -1,0 +1,72 @@
+{
+  "format": "HIR",
+  "version": "0.1.0",
+  "top": "mux",
+  "modules": {
+    "mux": {
+      "name": "mux",
+      "ports": [
+        {
+          "name": "sel",
+          "type": {
+            "kind": "bit"
+          },
+          "direction": "in"
+        },
+        {
+          "name": "a",
+          "type": {
+            "kind": "vec",
+            "width": 4
+          },
+          "direction": "in"
+        },
+        {
+          "name": "b",
+          "type": {
+            "kind": "vec",
+            "width": 4
+          },
+          "direction": "in"
+        },
+        {
+          "name": "y",
+          "type": {
+            "kind": "vec",
+            "width": 4
+          },
+          "direction": "out"
+        }
+      ],
+      "nets": [],
+      "parameters": [],
+      "instances": [],
+      "cont_assigns": [
+        {
+          "target": {
+            "kind": "port_ref",
+            "name": "y"
+          },
+          "rhs": {
+            "kind": "ternary",
+            "cond": {
+              "kind": "port_ref",
+              "name": "sel"
+            },
+            "then_expr": {
+              "kind": "port_ref",
+              "name": "a"
+            },
+            "else_expr": {
+              "kind": "port_ref",
+              "name": "b"
+            }
+          }
+        }
+      ],
+      "processes": [],
+      "level": "behavioral"
+    }
+  },
+  "libraries": {}
+}

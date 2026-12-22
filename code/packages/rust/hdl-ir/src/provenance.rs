@@ -4,11 +4,8 @@
 //! Attaching it to every node has negligible runtime cost and is invaluable
 //! for error messages that cite the original HDL source.
 
-use serde::{Deserialize, Serialize};
-
 /// Which front-end produced this node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceLang {
     Verilog,
     Vhdl,
@@ -17,7 +14,7 @@ pub enum SourceLang {
 }
 
 /// A point in a source file. Line and column are 1-indexed per IEEE convention.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceLocation {
     pub file: String,
     pub line: u32,
@@ -33,10 +30,9 @@ impl SourceLocation {
 }
 
 /// Full provenance: language + optional location.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provenance {
     pub lang: SourceLang,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub location: Option<SourceLocation>,
 }
 

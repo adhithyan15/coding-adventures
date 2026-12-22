@@ -35,10 +35,11 @@
 //!
 //! ## JSON round-trip
 //!
-//! Every HIR node implements `serde::Serialize` / `serde::Deserialize` with
-//! a stable JSON schema (version `"0.1.0"`). The schema uses a `"kind"`
-//! discriminator on expression and statement nodes, matching the Python
-//! reference implementation.
+//! [`Hir::to_json`] and [`Hir::from_json`] use a stable JSON schema (version
+//! `"0.1.0"`) with a `"kind"` discriminator on expression, statement and type
+//! nodes. The reader and writer are written by hand (`codec.rs`, over the
+//! in-repo `coding_adventures_bounded_json` parser): the crate has no
+//! third-party dependencies, and `from_json` bounds the input it accepts.
 //!
 //! ## The 4-bit adder in HIR
 //!
@@ -51,8 +52,10 @@
 //! }
 //! ```
 
+mod codec;
 pub mod expr;
 pub mod hir;
+mod json;
 pub mod module;
 pub mod provenance;
 pub mod stmt;
@@ -60,7 +63,10 @@ pub mod types;
 pub mod validate;
 
 pub use expr::{Expr, BINARY_OPS, UNARY_OPS};
-pub use hir::{Hir, HirStats};
+pub use hir::{Hir, HirError, HirStats};
+pub use json::{
+    JsonError, MAX_JSON_BYTES, MAX_JSON_COMMAS, MAX_JSON_CONTAINERS, MAX_JSON_DEPTH,
+};
 pub use module::{
     ContAssign, Direction, Instance, Level, Library, Module, Net, NetKind, Parameter, Port,
     Process, SensitivityItem, SensitivityKind, Variable,

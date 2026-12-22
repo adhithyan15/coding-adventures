@@ -1,0 +1,1139 @@
+{
+  "format": "HIR",
+  "version": "0.9.0",
+  "top": "m",
+  "modules": {
+    "m": {
+      "name": "m",
+      "ports": [
+        {
+          "name": "p0",
+          "type": {
+            "kind": "bit"
+          },
+          "direction": "in",
+          "provenance": {
+            "lang": "verilog",
+            "location": {
+              "file": "a\"b\\c.v",
+              "line": 1,
+              "column": 4294967295
+            }
+          }
+        },
+        {
+          "name": "p1",
+          "type": {
+            "kind": "bit"
+          },
+          "direction": "out"
+        },
+        {
+          "name": "p2",
+          "type": {
+            "kind": "bit"
+          },
+          "direction": "inout"
+        }
+      ],
+      "nets": [
+        {
+          "name": "n0",
+          "type": {
+            "kind": "bit"
+          },
+          "kind": "signal",
+          "initial": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "provenance": {
+            "lang": "verilog",
+            "location": {
+              "file": "a\"b\\c.v",
+              "line": 1,
+              "column": 4294967295
+            }
+          }
+        },
+        {
+          "name": "n1",
+          "type": {
+            "kind": "vec",
+            "width": 0
+          },
+          "kind": "wire"
+        },
+        {
+          "name": "n2",
+          "type": {
+            "kind": "int"
+          },
+          "kind": "reg"
+        },
+        {
+          "name": "n3",
+          "type": {
+            "kind": "bool"
+          },
+          "kind": "tri"
+        },
+        {
+          "name": "n4",
+          "type": {
+            "kind": "real"
+          },
+          "kind": "wand"
+        },
+        {
+          "name": "n5",
+          "type": {
+            "kind": "unknown"
+          },
+          "kind": "wor"
+        },
+        {
+          "name": "n6",
+          "type": {
+            "kind": "array",
+            "size": 4294967295,
+            "element": {
+              "kind": "vec",
+              "width": 8
+            }
+          },
+          "kind": "supply0"
+        },
+        {
+          "name": "n7",
+          "type": {
+            "kind": "record",
+            "fields": [
+              {
+                "name": "f",
+                "ty": {
+                  "kind": "bit"
+                }
+              },
+              {
+                "name": "g",
+                "ty": {
+                  "kind": "record",
+                  "fields": []
+                }
+              }
+            ]
+          },
+          "kind": "supply1"
+        },
+        {
+          "name": "n8",
+          "type": {
+            "kind": "bit"
+          },
+          "kind": "resolved_signal"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "W",
+          "type": {
+            "kind": "int"
+          },
+          "default": {
+            "kind": "lit",
+            "value": 8,
+            "type": {
+              "kind": "vec",
+              "width": 32
+            }
+          },
+          "provenance": {
+            "lang": "verilog",
+            "location": {
+              "file": "a\"b\\c.v",
+              "line": 1,
+              "column": 4294967295
+            }
+          }
+        }
+      ],
+      "instances": [
+        {
+          "name": "u",
+          "module": "sub",
+          "connections": {
+            "": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "Beta": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "alpha": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "zeta": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "é": {
+              "kind": "net_ref",
+              "name": "x"
+            }
+          },
+          "parameters": {},
+          "provenance": {
+            "lang": "verilog",
+            "location": {
+              "file": "a\"b\\c.v",
+              "line": 1,
+              "column": 4294967295
+            }
+          }
+        },
+        {
+          "name": "w",
+          "module": "sub",
+          "connections": {},
+          "parameters": {
+            "": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "Beta": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "alpha": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "zeta": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "é": {
+              "kind": "net_ref",
+              "name": "x"
+            }
+          }
+        }
+      ],
+      "cont_assigns": [
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": -9223372036854775808,
+            "type": {
+              "kind": "bit"
+            }
+          },
+          "provenance": {
+            "lang": "verilog",
+            "location": {
+              "file": "a\"b\\c.v",
+              "line": 1,
+              "column": 4294967295
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 9223372036854775807,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 0,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": true,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": false,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 1.0,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": -0.0,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 0.1,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 1e+16,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 1.5e-7,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 2.9802322387695312e-8,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 1.7976931348623157e+308,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 5e-324,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 1234.5,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 0.00001,
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": "q\" b\\ s/ \b\f\n\r\t\u0000\u001b\u001f é   😀",
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": "",
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": [],
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": [
+              0,
+              1,
+              255
+            ],
+            "type": {
+              "kind": "bit"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "lit",
+            "value": 1,
+            "type": {
+              "kind": "vec",
+              "width": 1
+            },
+            "provenance": {
+              "lang": "verilog",
+              "location": {
+                "file": "a\"b\\c.v",
+                "line": 1,
+                "column": 4294967295
+              }
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "net_ref",
+            "name": "x"
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "var_ref",
+            "name": "v",
+            "provenance": {
+              "lang": "verilog",
+              "location": {
+                "file": "a\"b\\c.v",
+                "line": 1,
+                "column": 4294967295
+              }
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "port_ref",
+            "name": "p"
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "slice",
+            "base": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "msb": 7,
+            "lsb": 0
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "concat",
+            "parts": []
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "replication",
+            "count": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "body": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "provenance": {
+              "lang": "verilog",
+              "location": {
+                "file": "a\"b\\c.v",
+                "line": 1,
+                "column": 4294967295
+              }
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "unary",
+            "op": "NOT",
+            "operand": {
+              "kind": "net_ref",
+              "name": "x"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "binary",
+            "op": "+",
+            "lhs": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "rhs": {
+              "kind": "net_ref",
+              "name": "x"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "ternary",
+            "cond": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "then_expr": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "else_expr": {
+              "kind": "net_ref",
+              "name": "x"
+            }
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "fun_call",
+            "name": "f",
+            "args": [
+              {
+                "kind": "net_ref",
+                "name": "x"
+              }
+            ]
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "system_call",
+            "name": "$time",
+            "args": []
+          }
+        },
+        {
+          "target": {
+            "kind": "net_ref",
+            "name": "x"
+          },
+          "rhs": {
+            "kind": "attr",
+            "base": {
+              "kind": "net_ref",
+              "name": "x"
+            },
+            "name": "event",
+            "args": [
+              {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              {
+                "kind": "net_ref",
+                "name": "x"
+              }
+            ],
+            "provenance": {
+              "lang": "verilog",
+              "location": {
+                "file": "a\"b\\c.v",
+                "line": 1,
+                "column": 4294967295
+              }
+            }
+          }
+        }
+      ],
+      "processes": [
+        {
+          "sensitivity": [
+            {
+              "kind": "posedge",
+              "expr": {
+                "kind": "net_ref",
+                "name": "x"
+              }
+            },
+            {
+              "kind": "negedge",
+              "expr": {
+                "kind": "net_ref",
+                "name": "x"
+              }
+            },
+            {
+              "kind": "change",
+              "expr": {
+                "kind": "net_ref",
+                "name": "x"
+              }
+            },
+            {
+              "kind": "all",
+              "expr": {
+                "kind": "net_ref",
+                "name": "x"
+              }
+            }
+          ],
+          "variables": [
+            {
+              "name": "i",
+              "type": {
+                "kind": "int"
+              },
+              "initial": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "provenance": {
+                "lang": "verilog",
+                "location": {
+                  "file": "a\"b\\c.v",
+                  "line": 1,
+                  "column": 4294967295
+                }
+              }
+            },
+            {
+              "name": "j",
+              "type": {
+                "kind": "int"
+              }
+            }
+          ],
+          "body": [
+            {
+              "kind": "blocking",
+              "target": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "rhs": {
+                "kind": "net_ref",
+                "name": "x"
+              }
+            },
+            {
+              "kind": "blocking",
+              "target": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "rhs": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "delay": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "provenance": {
+                "lang": "verilog",
+                "location": {
+                  "file": "a\"b\\c.v",
+                  "line": 1,
+                  "column": 4294967295
+                }
+              }
+            },
+            {
+              "kind": "nonblocking",
+              "target": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "rhs": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "delay": {
+                "kind": "net_ref",
+                "name": "x"
+              }
+            },
+            {
+              "kind": "if",
+              "cond": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "then_branch": []
+            },
+            {
+              "kind": "if",
+              "cond": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "then_branch": [
+                {
+                  "kind": "null"
+                }
+              ],
+              "else_branch": [
+                {
+                  "kind": "null"
+                }
+              ],
+              "provenance": {
+                "lang": "verilog",
+                "location": {
+                  "file": "a\"b\\c.v",
+                  "line": 1,
+                  "column": 4294967295
+                }
+              }
+            },
+            {
+              "kind": "case",
+              "expr": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "case_kind": "",
+              "items": [
+                {
+                  "choices": [
+                    {
+                      "kind": "net_ref",
+                      "name": "x"
+                    }
+                  ],
+                  "body": [
+                    {
+                      "kind": "null"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "case",
+              "expr": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "case_kind": "casez",
+              "items": [],
+              "default": [],
+              "provenance": {
+                "lang": "verilog",
+                "location": {
+                  "file": "a\"b\\c.v",
+                  "line": 1,
+                  "column": 4294967295
+                }
+              }
+            },
+            {
+              "kind": "for",
+              "init": {
+                "kind": "null"
+              },
+              "cond": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "step": {
+                "kind": "null"
+              },
+              "body": [
+                {
+                  "kind": "null"
+                }
+              ]
+            },
+            {
+              "kind": "while",
+              "cond": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "body": []
+            },
+            {
+              "kind": "repeat",
+              "count": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "body": [
+                {
+                  "kind": "null"
+                }
+              ]
+            },
+            {
+              "kind": "forever",
+              "body": [
+                {
+                  "kind": "null"
+                }
+              ]
+            },
+            {
+              "kind": "wait",
+              "on": []
+            },
+            {
+              "kind": "wait",
+              "on": [
+                {
+                  "kind": "net_ref",
+                  "name": "x"
+                }
+              ],
+              "until": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "for": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "provenance": {
+                "lang": "verilog",
+                "location": {
+                  "file": "a\"b\\c.v",
+                  "line": 1,
+                  "column": 4294967295
+                }
+              }
+            },
+            {
+              "kind": "delay",
+              "amount": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "body": []
+            },
+            {
+              "kind": "event",
+              "events": [
+                {
+                  "edge": "posedge",
+                  "expr": {
+                    "kind": "net_ref",
+                    "name": "x"
+                  }
+                }
+              ],
+              "body": [
+                {
+                  "kind": "null"
+                }
+              ]
+            },
+            {
+              "kind": "assert",
+              "cond": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "severity": "error"
+            },
+            {
+              "kind": "assert",
+              "cond": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "message": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "severity": "warning",
+              "provenance": {
+                "lang": "verilog",
+                "location": {
+                  "file": "a\"b\\c.v",
+                  "line": 1,
+                  "column": 4294967295
+                }
+              }
+            },
+            {
+              "kind": "report",
+              "message": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "severity": "note"
+            },
+            {
+              "kind": "disable",
+              "target": "blk"
+            },
+            {
+              "kind": "return"
+            },
+            {
+              "kind": "return",
+              "value": {
+                "kind": "net_ref",
+                "name": "x"
+              },
+              "provenance": {
+                "lang": "verilog",
+                "location": {
+                  "file": "a\"b\\c.v",
+                  "line": 1,
+                  "column": 4294967295
+                }
+              }
+            },
+            {
+              "kind": "null",
+              "provenance": {
+                "lang": "unknown"
+              }
+            },
+            {
+              "kind": "expr_stmt",
+              "expr": {
+                "kind": "net_ref",
+                "name": "x"
+              }
+            }
+          ],
+          "is_initial": false,
+          "provenance": {
+            "lang": "verilog",
+            "location": {
+              "file": "a\"b\\c.v",
+              "line": 1,
+              "column": 4294967295
+            }
+          }
+        },
+        {
+          "sensitivity": [],
+          "variables": [],
+          "body": [],
+          "is_initial": true
+        }
+      ],
+      "level": "behavioral",
+      "provenance": {
+        "lang": "vhdl",
+        "location": {
+          "file": "a.vhd",
+          "line": 10,
+          "column": 5
+        }
+      }
+    },
+    "sub": {
+      "name": "sub",
+      "ports": [],
+      "nets": [],
+      "parameters": [],
+      "instances": [],
+      "cont_assigns": [],
+      "processes": [],
+      "level": "structural"
+    }
+  },
+  "libraries": {
+    "empty": {
+      "name": "empty",
+      "modules": {}
+    },
+    "ieee": {
+      "name": "ieee",
+      "modules": {
+        "u": {
+          "name": "u",
+          "ports": [],
+          "nets": [],
+          "parameters": [],
+          "instances": [],
+          "cont_assigns": [],
+          "processes": [],
+          "level": "unknown"
+        }
+      }
+    },
+    "work": {
+      "name": "work",
+      "modules": {
+        "u": {
+          "name": "u",
+          "ports": [],
+          "nets": [],
+          "parameters": [],
+          "instances": [],
+          "cont_assigns": [],
+          "processes": [],
+          "level": "unknown"
+        }
+      }
+    }
+  },
+  "provenance": {
+    "lang": "ruby_dsl"
+  }
+}

@@ -17,8 +17,6 @@
 //! Calls:      FunCall, SystemCall ($display, $time, …), Attribute ('event)
 //! ```
 
-use serde::{Deserialize, Serialize};
-
 use crate::provenance::Provenance;
 use crate::types::Ty;
 
@@ -44,8 +42,7 @@ pub const BINARY_OPS: &[&str] = &[
 // ---------------------------------------------------------------------------
 
 /// A literal value: integer, boolean, float, string, or bit-vector.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LitValue {
     Int(i64),
     Bool(bool),
@@ -58,30 +55,24 @@ pub enum LitValue {
 // Expr enum — the complete expression tree
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     // --- Atomic ---
     Lit {
         value: LitValue,
-        #[serde(rename = "type")]
         ty: Ty,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
     NetRef {
         name: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
     VarRef {
         name: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
     PortRef {
         name: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
 
@@ -90,18 +81,15 @@ pub enum Expr {
         base: Box<Expr>,
         msb: u32,
         lsb: u32,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
     Concat {
         parts: Vec<Expr>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
     Replication {
         count: Box<Expr>,
         body: Box<Expr>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
 
@@ -109,45 +97,36 @@ pub enum Expr {
     Unary {
         op: String,
         operand: Box<Expr>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
     Binary {
         op: String,
         lhs: Box<Expr>,
         rhs: Box<Expr>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
     Ternary {
         cond: Box<Expr>,
         then_expr: Box<Expr>,
         else_expr: Box<Expr>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
 
     // --- Calls ---
     FunCall {
         name: String,
-        #[serde(default)]
         args: Vec<Expr>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
     SystemCall {
         name: String,  // must start with '$'
-        #[serde(default)]
         args: Vec<Expr>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
     Attr {
         base: Box<Expr>,
         name: String,
-        #[serde(default)]
         args: Vec<Expr>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Provenance>,
     },
 }

@@ -236,8 +236,10 @@ fn test_net_kinds_serialize() {
         initial: None,
         provenance: None,
     };
-    let s = serde_json::to_string(&net).unwrap();
-    assert!(s.contains("\"wire\""));
+    let mut hir = adder4_hir();
+    hir.modules.get_mut("adder4").unwrap().nets.push(net);
+    let s = hir.to_json().unwrap();
+    assert!(s.contains("\"kind\":\"wire\""));
 }
 
 // ---------------------------------------------------------------------------

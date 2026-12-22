@@ -1,0 +1,59 @@
+{
+  "format": "HIR",
+  "version": "0.1.0",
+  "top": "andgate",
+  "modules": {
+    "andgate": {
+      "name": "andgate",
+      "ports": [
+        {
+          "name": "a",
+          "type": {
+            "kind": "bit"
+          },
+          "direction": "in"
+        },
+        {
+          "name": "b",
+          "type": {
+            "kind": "bit"
+          },
+          "direction": "in"
+        },
+        {
+          "name": "y",
+          "type": {
+            "kind": "bit"
+          },
+          "direction": "out"
+        }
+      ],
+      "nets": [],
+      "parameters": [],
+      "instances": [],
+      "cont_assigns": [
+        {
+          "target": {
+            "kind": "port_ref",
+            "name": "y"
+          },
+          "rhs": {
+            "kind": "binary",
+            "op": "AND",
+            "lhs": {
+              "kind": "port_ref",
+              "name": "a"
+            },
+            "rhs": {
+              "kind": "port_ref",
+              "name": "b"
+            }
+          }
+        }
+      ],
+      "processes": [],
+      "level": "behavioral"
+    }
+  },
+  "libraries": {}
+}

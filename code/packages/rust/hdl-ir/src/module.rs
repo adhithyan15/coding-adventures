@@ -28,8 +28,6 @@
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
-
 use crate::expr::Expr;
 use crate::provenance::Provenance;
 use crate::stmt::Stmt;
@@ -39,8 +37,7 @@ use crate::types::Ty;
 // Direction
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Direction {
     In,
     Out,
@@ -51,13 +48,11 @@ pub enum Direction {
 // Port
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Port {
     pub name: String,
-    #[serde(rename = "type")]
     pub ty: Ty,
     pub direction: Direction,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<Provenance>,
 }
 
@@ -65,8 +60,7 @@ pub struct Port {
 // Net + NetKind
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum NetKind {
     #[default]
     Signal,
@@ -80,16 +74,12 @@ pub enum NetKind {
     ResolvedSignal,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Net {
     pub name: String,
-    #[serde(rename = "type")]
     pub ty: Ty,
-    #[serde(default)]
     pub kind: NetKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub initial: Option<Expr>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<Provenance>,
 }
 
@@ -97,14 +87,11 @@ pub struct Net {
 // Variable (process-local)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Variable {
     pub name: String,
-    #[serde(rename = "type")]
     pub ty: Ty,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub initial: Option<Expr>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<Provenance>,
 }
 
@@ -112,13 +99,11 @@ pub struct Variable {
 // Parameter (compile-time generic)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Parameter {
     pub name: String,
-    #[serde(rename = "type")]
     pub ty: Ty,
     pub default: Expr,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<Provenance>,
 }
 
@@ -126,15 +111,12 @@ pub struct Parameter {
 // Instance
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Instance {
     pub name: String,
     pub module: String,
-    #[serde(default)]
     pub connections: HashMap<String, Expr>,
-    #[serde(default)]
     pub parameters: HashMap<String, Expr>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<Provenance>,
 }
 
@@ -144,11 +126,10 @@ pub struct Instance {
 
 /// A concurrent assignment: `assign lhs = rhs;` in Verilog,
 /// `lhs <= rhs;` at the architecture body level in VHDL.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ContAssign {
     pub target: Expr,
     pub rhs: Expr,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<Provenance>,
 }
 
@@ -156,8 +137,7 @@ pub struct ContAssign {
 // Sensitivity list
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SensitivityKind {
     Posedge,
     Negedge,
@@ -165,7 +145,7 @@ pub enum SensitivityKind {
     All, // `always @(*)` / `always_comb`
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SensitivityItem {
     pub kind: SensitivityKind,
     pub expr: Expr,
@@ -176,15 +156,12 @@ pub struct SensitivityItem {
 // ---------------------------------------------------------------------------
 
 /// A sequential block: `always`/`initial` in Verilog, `process` in VHDL.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Process {
-    #[serde(default)]
     pub sensitivity: Vec<SensitivityItem>,
-    #[serde(default)]
     pub variables: Vec<Variable>,
     pub body: Vec<Stmt>,
     pub is_initial: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<Provenance>,
 }
 
@@ -192,8 +169,7 @@ pub struct Process {
 // Level
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Level {
     #[default]
     Behavioral,
@@ -205,24 +181,16 @@ pub enum Level {
 // Module
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Module {
     pub name: String,
-    #[serde(default)]
     pub ports: Vec<Port>,
-    #[serde(default)]
     pub nets: Vec<Net>,
-    #[serde(default)]
     pub parameters: Vec<Parameter>,
-    #[serde(default)]
     pub instances: Vec<Instance>,
-    #[serde(default)]
     pub cont_assigns: Vec<ContAssign>,
-    #[serde(default)]
     pub processes: Vec<Process>,
-    #[serde(default)]
     pub level: Level,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<Provenance>,
 }
 
@@ -236,7 +204,7 @@ impl Module {
 // Library
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Library {
     pub name: String,
     pub modules: HashMap<String, Module>,

@@ -24,8 +24,8 @@
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
-
+use crate::codec::{read_hir, write_hir};
+use crate::json::{Emitter, JsonError};
 use crate::module::{Library, Module};
 use crate::provenance::Provenance;
 
@@ -35,23 +35,15 @@ pub const SCHEMA_VERSION: &str = "0.1.0";
 // HIR document
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Hir {
-    #[serde(rename = "format", default = "default_format")]
     pub format: String,
-    #[serde(default = "default_version")]
     pub version: String,
     pub top: String,
-    #[serde(default)]
     pub modules: HashMap<String, Module>,
-    #[serde(default)]
     pub libraries: HashMap<String, Library>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<Provenance>,
 }
-
-fn default_format() -> String { "HIR".to_string() }
-fn default_version() -> String { SCHEMA_VERSION.to_string() }
 
 impl Hir {
     pub fn new(top: impl Into<String>) -> Self {
@@ -66,18 +58,34 @@ impl Hir {
     }
 
     /// Serialize to compact JSON string.
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string(self)
+    ///
+    /// Map keys are written in sorted order. A float that is NaN or infinite
+    /// is written as `null`, which [`Hir::from_json`] refuses. Writing cannot
+    /// currently fail; the `Result` is part of the API.
+    pub fn to_json(&self) -> Result<String, JsonError> {
+        Ok(self.emit(false))
     }
 
-    /// Serialize to pretty JSON string.
-    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
+    /// Serialize to pretty JSON string (two-space indentation).
+    pub fn to_json_pretty(&self) -> Result<String, JsonError> {
+        Ok(self.emit(true))
+    }
+
+    fn emit(&self, pretty: bool) -> String {
+        let mut e = Emitter::new(pretty);
+        write_hir(&mut e, self);
+        e.finish()
     }
 
     /// Deserialize from JSON string. Validates `format` and major version.
+    ///
+    /// The input is untrusted: it is refused if it exceeds
+    /// [`crate::MAX_JSON_BYTES`], [`crate::MAX_JSON_DEPTH`],
+    /// [`crate::MAX_JSON_CONTAINERS`] or [`crate::MAX_JSON_COMMAS`].
     pub fn from_json(s: &str) -> Result<Self, HirError> {
-        let hir: Self = serde_json::from_str(s).map_err(HirError::Json)?;
+        let hir = crate::json::parse(s)
+            .and_then(|tree| read_hir(&tree))
+            .map_err(HirError::Json)?;
         if hir.format != "HIR" {
             return Err(HirError::BadFormat(hir.format));
         }
@@ -119,7 +127,7 @@ pub struct HirStats {
 
 #[derive(Debug)]
 pub enum HirError {
-    Json(serde_json::Error),
+    Json(JsonError),
     BadFormat(String),
     VersionMismatch { file: String, lib: String },
 }

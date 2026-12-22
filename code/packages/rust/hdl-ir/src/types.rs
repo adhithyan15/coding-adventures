@@ -16,18 +16,15 @@
 //! Ty::Unknown      — placeholder when elaboration hasn't resolved the type yet
 //! ```
 
-use serde::{Deserialize, Serialize};
-
 /// A field in a Record type.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordField {
     pub name: String,
     pub ty: Box<Ty>,
 }
 
 /// Hardware type.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {
     Bit,
     Vec { width: u32 },
