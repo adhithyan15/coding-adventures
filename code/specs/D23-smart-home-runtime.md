@@ -529,7 +529,15 @@ trusted party, so the following rules hold on that path:
    production service mints and binds a reference before a model-driven
    completion, so a model-driven completion currently always refuses; the
    credential-minting pairing services complete through the trusted runtime
-   API instead. Binding rejects an empty reference.
+   API instead. `bind_pairing_credential` takes the session id, the expected
+   `bridge_id`, the owning principal and the trusted time, and refuses without
+   changing anything when the reference is empty; the session is missing or
+   was started by another principal (both `UnknownPairingSession`, checked
+   first); the session is for another bridge
+   (`PairingSessionBridgeMismatch`); it is not pending
+   (`PairingSessionNotPending`) or has expired (`PairingSessionExpired`); or a
+   reference is already bound (`PairingCredentialAlreadyBound`). A binding is
+   never replaced.
 4. **No Online on the model's word.** A model-driven completion records the
    session as `Completed` and sets the bridge `auth_ref` to the bound
    reference, but leaves the bridge health and `last_seen_at_ms` unchanged
@@ -547,6 +555,17 @@ trusted party, so the following rules hold on that path:
    (`DenyAllToolApprovals`), because no production surface can answer an
    approval challenge synchronously inside a model-tool call: the pairing
    tools stay closed until a real provider replaces it at that boundary.
+6. **Bounded lifetime on the trusted clock.** `pair_bridge` takes `ttl_ms`,
+   not a timestamp: `expires_at_ms` is removed from the input schema, which is
+   closed, so sending it is rejected. The session expires at
+   `requested_at + ttl_ms`. A `ttl_ms` of 0 or above `MAX_PAIRING_TTL_MS`
+   (600000, ten minutes: ample for a person to reach the bridge and press its
+   button) is a validation error. Without a bound, a model could start a
+   session that never expires, and the expiry check in rule 1 would never
+   fire. The trusted runtime API still takes an absolute `expires_at_ms`.
+7. **The credential reference is not echoed.** Neither tool returns
+   `vault_ref`, in its output or its progress events. Both return the boolean
+   `credential_bound`.
 
 ---
 

@@ -48,6 +48,12 @@ pub enum RuntimeError {
     /// A model-driven completion found no usable credential reference bound
     /// to the session by trusted code.
     PairingCredentialNotBound(RuntimePairingSessionId),
+    /// Trusted code tried to bind a credential to a session for one bridge
+    /// while naming another.
+    PairingSessionBridgeMismatch(RuntimePairingSessionId),
+    /// A credential reference is already bound to the session; it is never
+    /// silently replaced.
+    PairingCredentialAlreadyBound(RuntimePairingSessionId),
     UnknownSubscription(RuntimeSubscriptionId),
     UnknownDiscoveryWorker(DiscoveryWorkerId),
     DuplicatePairingSession(RuntimePairingSessionId),
@@ -116,6 +122,14 @@ impl fmt::Display for RuntimeError {
             Self::PairingCredentialNotBound(id) => write!(
                 f,
                 "runtime pairing session {id} has no credential bound by trusted code"
+            ),
+            Self::PairingSessionBridgeMismatch(id) => write!(
+                f,
+                "runtime pairing session {id} is for a different bridge"
+            ),
+            Self::PairingCredentialAlreadyBound(id) => write!(
+                f,
+                "runtime pairing session {id} already has a credential bound"
             ),
             Self::UnknownSubscription(id) => write!(f, "unknown runtime subscription {id}"),
             Self::UnknownDiscoveryWorker(id) => write!(f, "unknown discovery worker {id}"),
@@ -5639,24 +5653,61 @@ impl SmartHomeRuntime {
     ///
     /// **For trusted code only** (a pairing service that minted the
     /// credential and sealed it in the vault). No tool handler calls this, so
-    /// a model can never choose the reference. The reference is validated
-    /// (non-blank) and the session must still be pending.
+    /// a model can never choose the reference.
+    ///
+    /// The session id alone is not enough to say which ceremony the caller
+    /// means, because session ids are chosen by whoever starts the session,
+    /// possibly a model. The caller therefore states what it believes it is
+    /// binding to, and every part must hold:
+    ///
+    /// 1. the reference is non-blank;
+    /// 2. the session exists and was started by `owner`. Both failures are the
+    ///    same `UnknownPairingSession`, checked first, so nothing else about a
+    ///    foreign session is revealed;
+    /// 3. the session is for `bridge_id`, so a credential minted by one bridge
+    ///    cannot become another bridge's `auth_ref`;
+    /// 4. it is still pending and `now_ms` (a trusted clock) is before its
+    ///    expiry;
+    /// 5. nothing is bound yet. A binding is written once and never silently
+    ///    replaced.
+    ///
+    /// A refusal changes nothing.
     pub fn bind_pairing_credential(
         &mut self,
         session_id: &RuntimePairingSessionId,
+        bridge_id: &BridgeId,
+        owner: &AgentId,
         vault_ref: impl Into<String>,
+        now_ms: u64,
     ) -> Result<(), RuntimeError> {
         let vault_ref =
             VaultRef::new(vault_ref).map_err(|error| RuntimeError::Core(Box::new(error)))?;
-        let session = self
-            .pairing_sessions
-            .get_mut(session_id)
-            .ok_or_else(|| RuntimeError::UnknownPairingSession(session_id.clone()))?;
+        let session = match self.pairing_sessions.get_mut(session_id) {
+            Some(session) if session.requested_by == *owner => session,
+            _ => return Err(RuntimeError::UnknownPairingSession(session_id.clone())),
+        };
+        if session.bridge_id != *bridge_id {
+            return Err(RuntimeError::PairingSessionBridgeMismatch(
+                session_id.clone(),
+            ));
+        }
         if session.status != PairingSessionStatus::PendingUserPresence {
             return Err(RuntimeError::PairingSessionNotPending {
                 session_id: session_id.clone(),
                 status: session.status,
             });
+        }
+        if session.is_expired_at(now_ms) {
+            return Err(RuntimeError::PairingSessionExpired {
+                session_id: session_id.clone(),
+                expired_at_ms: session.expires_at_ms,
+                now_ms,
+            });
+        }
+        if session.vault_ref.is_some() {
+            return Err(RuntimeError::PairingCredentialAlreadyBound(
+                session_id.clone(),
+            ));
         }
         session.vault_ref = Some(vault_ref);
         Ok(())
@@ -9924,7 +9975,15 @@ mod tests {
         );
         runtime.start_pairing_session(session).unwrap();
         if let Some(bound) = bound {
-            runtime.bind_pairing_credential(&session_id, bound).unwrap();
+            runtime
+                .bind_pairing_credential(
+                    &session_id,
+                    &BridgeId::trusted("bridge-1"),
+                    &AgentId::trusted(starter),
+                    bound,
+                    1_100,
+                )
+                .unwrap();
         }
         (runtime, session_id)
     }
@@ -9991,7 +10050,13 @@ mod tests {
         ));
 
         runtime
-            .bind_pairing_credential(&session_id, "vault://b")
+            .bind_pairing_credential(
+                &session_id,
+                &BridgeId::trusted("bridge-1"),
+                &installer,
+                "vault://b",
+                1_500,
+            )
             .unwrap();
         let expired = runtime
             .execute_agent_complete_pairing_tool(installer, session_id, Vec::new(), 2_000)
@@ -10002,19 +10067,172 @@ mod tests {
         ));
     }
 
+    /// Call the binder against the fixture session (bridge-1, started by
+    /// `agent:installer`, expiring at 2_000) with everything spelled out, so
+    /// each test below varies exactly one precondition.
+    fn bind(
+        runtime: &mut SmartHomeRuntime,
+        session_id: &str,
+        bridge_id: &str,
+        owner: &str,
+        vault_ref: &str,
+        now_ms: u64,
+    ) -> Result<(), RuntimeError> {
+        runtime.bind_pairing_credential(
+            &RuntimePairingSessionId::trusted(session_id),
+            &BridgeId::trusted(bridge_id),
+            &AgentId::trusted(owner),
+            vault_ref,
+            now_ms,
+        )
+    }
+
+    fn bound_ref(
+        runtime: &SmartHomeRuntime,
+        session_id: &RuntimePairingSessionId,
+    ) -> Option<VaultRef> {
+        runtime
+            .pairing_session(session_id)
+            .unwrap()
+            .vault_ref
+            .clone()
+    }
+
     #[test]
-    fn binding_a_blank_or_unknown_session_credential_is_refused() {
+    fn binding_records_the_reference_on_a_matching_live_session() {
         let (mut runtime, session_id) = agent_pairing_fixture("agent:installer", None);
 
-        assert!(runtime.bind_pairing_credential(&session_id, "  ").is_err());
-        assert!(matches!(
-            runtime
-                .bind_pairing_credential(&RuntimePairingSessionId::trusted("missing"), "vault://b"),
-            Err(RuntimeError::UnknownPairingSession(_))
-        ));
+        bind(
+            &mut runtime,
+            "pairing-1",
+            "bridge-1",
+            "agent:installer",
+            "vault://b",
+            1_999,
+        )
+        .unwrap();
+
         assert_eq!(
-            runtime.pairing_session(&session_id).unwrap().vault_ref,
-            None
+            bound_ref(&runtime, &session_id),
+            Some(VaultRef::trusted("vault://b"))
+        );
+    }
+
+    #[test]
+    fn binding_a_blank_credential_is_refused() {
+        let (mut runtime, session_id) = agent_pairing_fixture("agent:installer", None);
+
+        assert!(bind(
+            &mut runtime,
+            "pairing-1",
+            "bridge-1",
+            "agent:installer",
+            "  ",
+            1_500
+        )
+        .is_err());
+        assert_eq!(bound_ref(&runtime, &session_id), None);
+    }
+
+    #[test]
+    fn binding_reports_a_missing_and_a_foreign_session_the_same_way() {
+        let (mut runtime, session_id) = agent_pairing_fixture("agent:installer", None);
+
+        let missing = bind(
+            &mut runtime,
+            "missing",
+            "bridge-1",
+            "agent:installer",
+            "vault://b",
+            1_500,
+        )
+        .unwrap_err();
+        // A different owner, and also the wrong bridge and a late clock: the
+        // owner check comes first, so nothing about the session leaks.
+        let foreign = bind(
+            &mut runtime,
+            "pairing-1",
+            "bridge-9",
+            "agent:other",
+            "vault://b",
+            9_000,
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            missing,
+            RuntimeError::UnknownPairingSession(RuntimePairingSessionId::trusted("missing"))
+        );
+        assert_eq!(
+            foreign,
+            RuntimeError::UnknownPairingSession(session_id.clone())
+        );
+        assert_eq!(bound_ref(&runtime, &session_id), None);
+    }
+
+    #[test]
+    fn binding_refuses_a_bridge_mismatch() {
+        let (mut runtime, session_id) = agent_pairing_fixture("agent:installer", None);
+
+        assert_eq!(
+            bind(
+                &mut runtime,
+                "pairing-1",
+                "bridge-2",
+                "agent:installer",
+                "vault://b",
+                1_500
+            ),
+            Err(RuntimeError::PairingSessionBridgeMismatch(
+                session_id.clone()
+            ))
+        );
+        assert_eq!(bound_ref(&runtime, &session_id), None);
+    }
+
+    #[test]
+    fn binding_refuses_an_expired_session() {
+        let (mut runtime, session_id) = agent_pairing_fixture("agent:installer", None);
+
+        assert_eq!(
+            bind(
+                &mut runtime,
+                "pairing-1",
+                "bridge-1",
+                "agent:installer",
+                "vault://b",
+                2_000
+            ),
+            Err(RuntimeError::PairingSessionExpired {
+                session_id: session_id.clone(),
+                expired_at_ms: 2_000,
+                now_ms: 2_000,
+            })
+        );
+        assert_eq!(bound_ref(&runtime, &session_id), None);
+    }
+
+    #[test]
+    fn binding_never_replaces_an_already_bound_reference() {
+        let (mut runtime, session_id) =
+            agent_pairing_fixture("agent:installer", Some("vault://first"));
+
+        assert_eq!(
+            bind(
+                &mut runtime,
+                "pairing-1",
+                "bridge-1",
+                "agent:installer",
+                "vault://second",
+                1_500
+            ),
+            Err(RuntimeError::PairingCredentialAlreadyBound(
+                session_id.clone()
+            ))
+        );
+        assert_eq!(
+            bound_ref(&runtime, &session_id),
+            Some(VaultRef::trusted("vault://first"))
         );
     }
 

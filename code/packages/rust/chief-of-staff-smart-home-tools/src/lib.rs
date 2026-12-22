@@ -3289,7 +3289,7 @@ impl<B: StorageBackend + 'static> SmartHomeToolBridge<B> {
                     ))
                 }
                 SMART_HOME_PAIR_BRIDGE_TOOL_ID => {
-                    let request = pair_bridge_request(&arguments)?;
+                    let request = pair_bridge_request(&arguments, now_ms)?;
                     let output = runtime
                         .execute_pair_bridge_tool(principal_id, request, now_ms)
                         .map_err(runtime_error)?;
@@ -11255,16 +11255,16 @@ fn pair_bridge_definition() -> ToolDefinition {
         tool_id: SMART_HOME_PAIR_BRIDGE_TOOL_ID.to_string(),
         display_name: "Pair smart-home bridge".to_string(),
         description:
-            "Start a D23 bridge-pairing session; secrets remain in the smart-home vault path."
+            "Start a D23 bridge-pairing session that lasts ttl_ms (1 to 600000 milliseconds) from now; secrets remain in the smart-home vault path."
                 .to_string(),
         input_schema: object_schema(
             vec![
                 SchemaProperty::new("session_id", JsonSchema::String),
                 SchemaProperty::new("bridge_id", JsonSchema::String),
-                SchemaProperty::new("expires_at_ms", JsonSchema::Integer),
+                SchemaProperty::new("ttl_ms", JsonSchema::Integer),
                 SchemaProperty::new("metadata", JsonSchema::Any),
             ],
-            vec!["session_id", "bridge_id", "expires_at_ms"],
+            vec!["session_id", "bridge_id", "ttl_ms"],
             false,
         ),
         output_schema: Some(object_schema(
@@ -11275,7 +11275,7 @@ fn pair_bridge_definition() -> ToolDefinition {
                 SchemaProperty::new("started_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("expires_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("status", JsonSchema::String),
-                SchemaProperty::new("vault_ref", JsonSchema::Any),
+                SchemaProperty::new("credential_bound", JsonSchema::Boolean),
                 SchemaProperty::new("metadata", JsonSchema::Any),
             ],
             vec![
@@ -11285,7 +11285,7 @@ fn pair_bridge_definition() -> ToolDefinition {
                 "started_at_ms",
                 "expires_at_ms",
                 "status",
-                "vault_ref",
+                "credential_bound",
                 "metadata",
             ],
             false,
@@ -11330,7 +11330,7 @@ fn complete_pairing_definition() -> ToolDefinition {
                 SchemaProperty::new("started_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("expires_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("status", JsonSchema::String),
-                SchemaProperty::new("vault_ref", JsonSchema::Any),
+                SchemaProperty::new("credential_bound", JsonSchema::Boolean),
                 SchemaProperty::new("metadata", JsonSchema::Any),
             ],
             vec![
@@ -11340,7 +11340,7 @@ fn complete_pairing_definition() -> ToolDefinition {
                 "started_at_ms",
                 "expires_at_ms",
                 "status",
-                "vault_ref",
+                "credential_bound",
                 "metadata",
             ],
             false,
@@ -13203,13 +13203,38 @@ fn get_worker_heartbeat_schedule_request(
     })
 }
 
+/// The longest a model-started pairing session may live: ten minutes.
+///
+/// A pairing ceremony is a person walking to a bridge and pressing its link
+/// button, which takes seconds to a few minutes (a Hue link button itself
+/// stays open for about thirty seconds). Ten minutes leaves room for a slow
+/// human without leaving a pending session around to be completed much later,
+/// when nobody remembers approving it.
+pub const MAX_PAIRING_TTL_MS: u64 = 10 * 60 * 1_000;
+
+/// Build the runtime request for `pair_bridge`.
+///
+/// The model chooses only *how long* the session may live, within
+/// [`MAX_PAIRING_TTL_MS`]. It never states a point in time: the expiry is
+/// `now_ms + ttl_ms`, where `now_ms` is the trusted invocation clock. An
+/// absolute model timestamp could be set arbitrarily far ahead, and the
+/// trusted-clock expiry check at completion would then never fire.
 fn pair_bridge_request(
     arguments: &JsonValue,
+    now_ms: u64,
 ) -> Result<RuntimePairBridgeToolRequest, ToolCallError> {
+    let ttl_ms = required_u64(arguments, "ttl_ms")?;
+    if ttl_ms == 0 || ttl_ms > MAX_PAIRING_TTL_MS {
+        return Err(validation_error(format!(
+            "ttl_ms must be between 1 and {MAX_PAIRING_TTL_MS}"
+        )));
+    }
     let mut request = RuntimePairBridgeToolRequest::new(
         RuntimePairingSessionId::trusted(required_string(arguments, "session_id")?),
         BridgeId::trusted(required_string(arguments, "bridge_id")?),
-        required_u64(arguments, "expires_at_ms")?,
+        // Saturating, so a clock near the end of its range cannot wrap into
+        // the past; the runtime refuses a session with no time left.
+        now_ms.saturating_add(ttl_ms),
     );
     let metadata = optional_metadata(arguments)?;
     if !metadata.is_empty() {
@@ -47124,13 +47149,8 @@ fn complete_pairing_output_handler_output(
                 string(pairing_status_label(output.session.status)),
             ),
             (
-                "vault_ref",
-                output
-                    .session
-                    .vault_ref
-                    .as_ref()
-                    .map(|vault_ref| string(vault_ref.as_str()))
-                    .unwrap_or(JsonValue::Null),
+                "credential_bound",
+                JsonValue::Bool(output.session.vault_ref.is_some()),
             ),
         ]),
     )
@@ -51477,7 +51497,8 @@ fn complete_pairing_output_json(output: &RuntimeCompletePairingToolOutput) -> Js
     pairing_session_json_without_requester(&output.session)
 }
 
-/// A pairing session without `requested_by`, for the two model-facing tools.
+/// A pairing session without `requested_by` or the credential reference, for
+/// the two model-facing tools.
 ///
 /// `RuntimePairingSession.requested_by` is typed `AgentId`, and both
 /// `smart_home.pair_bridge` and `smart_home.complete_pairing` are on
@@ -51488,16 +51509,23 @@ fn complete_pairing_output_json(output: &RuntimeCompletePairingToolOutput) -> Js
 ///
 /// The field stays on the supervisor-facing `smart_home.list_pairing_sessions`,
 /// where knowing who requested a session is the point.
+///
+/// The `vault_ref` is replaced by the boolean `credential_bound`. The model
+/// cannot choose or use a reference, so all it needs to know is whether one is
+/// there; echoing the name would only put a vault path into model context.
 fn pairing_session_json_without_requester(session: &RuntimePairingSession) -> JsonValue {
     let JsonValue::Object(fields) = pairing_session_json(session) else {
         unreachable!("pairing_session_json always builds an object");
     };
-    JsonValue::Object(
-        fields
-            .into_iter()
-            .filter(|(name, _)| name != "requested_by")
-            .collect(),
-    )
+    let mut visible: Vec<(String, JsonValue)> = fields
+        .into_iter()
+        .filter(|(name, _)| name != "requested_by" && name != "vault_ref")
+        .collect();
+    visible.push((
+        "credential_bound".to_string(),
+        JsonValue::Bool(session.vault_ref.is_some()),
+    ));
+    JsonValue::Object(visible)
 }
 
 fn discover_output_json(output: &RuntimeDiscoverToolOutput) -> JsonValue {
@@ -114520,7 +114548,7 @@ mod tests {
             object([
                 ("session_id", string("pairing-session-1")),
                 ("bridge_id", string("bridge-1")),
-                ("expires_at_ms", integer(2_000)),
+                ("ttl_ms", integer(960)),
                 (
                     "metadata",
                     object([("initiated_by", string("chief-of-staff-test"))]),
@@ -114541,7 +114569,10 @@ mod tests {
             .borrow_mut()
             .bind_pairing_credential(
                 &RuntimePairingSessionId::trusted("pairing-session-1"),
+                &BridgeId::trusted("bridge-1"),
+                &AgentId::trusted(AGENT_ID),
                 "vault://smart-home/hue/bridge-1/app-key",
+                1_045,
             )
             .unwrap();
         let complete_pairing_request = request(
@@ -114564,8 +114595,8 @@ mod tests {
             Some(&string("completed"))
         );
         assert_eq!(
-            field(complete_pairing_output, "vault_ref"),
-            Some(&string("vault://smart-home/hue/bridge-1/app-key"))
+            field(complete_pairing_output, "credential_bound"),
+            Some(&JsonValue::Bool(true))
         );
 
         let set_desired_state_request = request(
@@ -119378,7 +119409,7 @@ mod tests {
             object([
                 ("session_id", string("pairing-session-1")),
                 ("bridge_id", string("bridge-1")),
-                ("expires_at_ms", integer(2_000)),
+                ("ttl_ms", integer(960)),
             ]),
             1_000,
         ));

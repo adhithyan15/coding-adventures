@@ -75,7 +75,13 @@ fn start_session(
     runtime.start_pairing_session(session).unwrap();
     if let Some(bound_ref) = bound_ref {
         runtime
-            .bind_pairing_credential(&RuntimePairingSessionId::trusted(session_id), bound_ref)
+            .bind_pairing_credential(
+                &RuntimePairingSessionId::trusted(session_id),
+                &BridgeId::trusted(BRIDGE_ID),
+                &AgentId::trusted(starter),
+                bound_ref,
+                1_000,
+            )
             .unwrap();
     }
 }
@@ -332,9 +338,13 @@ fn trusted_code_cannot_bind_a_blank_reference() {
     let (_bridge, controller) = pairing_fixture();
     start_session(&controller, SESSION_ID, AGENT_ID, None);
 
-    let blank = controller
-        .borrow_mut()
-        .bind_pairing_credential(&RuntimePairingSessionId::trusted(SESSION_ID), "   ");
+    let blank = controller.borrow_mut().bind_pairing_credential(
+        &RuntimePairingSessionId::trusted(SESSION_ID),
+        &BridgeId::trusted(BRIDGE_ID),
+        &AgentId::trusted(AGENT_ID),
+        "   ",
+        1_000,
+    );
     assert!(blank.is_err(), "a blank credential reference was bound");
 }
 
@@ -345,7 +355,7 @@ fn pair_call() -> ToolInvocationRequest {
         object([
             ("session_id", string("pairing-session-new")),
             ("bridge_id", string(BRIDGE_ID)),
-            ("expires_at_ms", integer(5_000)),
+            ("ttl_ms", integer(5_000)),
         ]),
         1_100,
     )
@@ -478,5 +488,112 @@ fn only_the_pairing_tools_are_tier2_or_above_in_the_catalog() {
             SMART_HOME_PAIR_BRIDGE_TOOL_ID.to_string(),
         ],
         "a tool gained or lost approval gating on the agent surface"
+    );
+}
+
+/// An approved `pair_bridge` call at trusted time 1_100 with the given extra
+/// lifetime arguments.
+fn approved_pair(
+    controller: &TestSmartHomeController,
+    session_id: &str,
+    lifetime: (&str, i64),
+) -> ToolResult {
+    let bridge = bridge_with(controller, Some(FakeApprovals::new(true)));
+    bridge
+        .invoke_for_agent(&request(
+            &format!("call-{session_id}"),
+            SMART_HOME_PAIR_BRIDGE_TOOL_ID,
+            object([
+                ("session_id", string(session_id)),
+                ("bridge_id", string(BRIDGE_ID)),
+                (lifetime.0, integer(lifetime.1)),
+            ]),
+            1_100,
+        ))
+        .unwrap()
+}
+
+#[test]
+fn pair_bridge_refuses_a_lifetime_of_zero_or_above_the_bound() {
+    let (_, controller) = pairing_fixture();
+    // Ten minutes, spelled out so the test pins the bound D23 promises.
+    let bound = 600_000;
+
+    let longest = approved_pair(&controller, "pairing-longest", ("ttl_ms", bound));
+    assert!(
+        longest.ok,
+        "the bound itself was refused: {:?}",
+        longest.error
+    );
+
+    for (id, ttl) in [
+        ("pairing-zero", 0),
+        ("pairing-over", bound + 1),
+        ("pairing-huge", i64::MAX),
+        ("pairing-negative", -1),
+    ] {
+        let refused = approved_pair(&controller, id, ("ttl_ms", ttl));
+        assert!(!refused.ok, "ttl_ms {ttl} was accepted");
+        assert_eq!(
+            call_error(&refused).kind,
+            ToolErrorKind::ToolValidationError
+        );
+        assert!(!session_exists(&controller, id));
+    }
+}
+
+#[test]
+fn pair_bridge_computes_the_expiry_from_the_trusted_clock() {
+    let (_, controller) = pairing_fixture();
+
+    let started = approved_pair(&controller, "pairing-clock", ("ttl_ms", 30_000));
+    assert!(started.ok, "pair_bridge failed: {:?}", started.error);
+
+    let runtime = controller.borrow();
+    let session = runtime
+        .pairing_session(&RuntimePairingSessionId::trusted("pairing-clock"))
+        .expect("session");
+    assert_eq!(session.started_at_ms, 1_100);
+    assert_eq!(session.expires_at_ms, 1_100 + 30_000);
+}
+
+#[test]
+fn pair_bridge_rejects_a_supplied_expires_at_ms_as_an_unknown_field() {
+    let (_, controller) = pairing_fixture();
+
+    let refused = approved_pair(&controller, "pairing-forever", ("expires_at_ms", i64::MAX));
+    assert!(!refused.ok, "a model-chosen expiry was accepted");
+    assert_eq!(
+        call_error(&refused).kind,
+        ToolErrorKind::ToolValidationError
+    );
+    assert!(!session_exists(&controller, "pairing-forever"));
+}
+
+#[test]
+fn completion_reports_that_a_credential_is_bound_without_naming_it() {
+    let (bridge, controller) = pairing_fixture();
+    start_session(&controller, SESSION_ID, AGENT_ID, Some(BOUND_REF));
+    // The trusted surface, because it is the one that returns events too;
+    // output and events come from the same handler on both surfaces.
+    let mut tool_runtime = InMemoryToolRuntime::new();
+    bridge.register_all(&mut tool_runtime).unwrap();
+
+    let trace = tool_runtime.invoke_with_events(&complete_call(
+        "call-no-echo",
+        AGENT_ID,
+        object([("session_id", string(SESSION_ID))]),
+        1_500,
+    ));
+    assert!(trace.result.ok, "failed: {:?}", trace.result.error);
+    let output = trace.result.output.as_ref().unwrap();
+    assert_eq!(
+        field(output, "credential_bound"),
+        Some(&JsonValue::Bool(true))
+    );
+    assert_eq!(field(output, "vault_ref"), None);
+    assert!(
+        !format!("{output:?}{:?}", trace.events).contains(BOUND_REF),
+        "the credential reference reached the model"
     );
 }

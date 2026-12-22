@@ -893,8 +893,7 @@ fn production_model_catalog_uses_host_identity_and_current_request_time() {
 
 #[test]
 fn production_model_tools_hold_tier2_pairing_tools_for_approval() {
-    let controller =
-        SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
     controller
         .transaction(1_000, |runtime, _| {
             for tool in [SmartHomeTool::PairBridge, SmartHomeTool::CompletePairing] {
@@ -925,7 +924,7 @@ fn production_model_tools_hold_tier2_pairing_tools_for_approval() {
             serde_json::json!({
                 "session_id": "pairing-1",
                 "bridge_id": "bridge-1",
-                "expires_at_ms": 4_000,
+                "ttl_ms": 2_500,
             }),
         ),
         (
