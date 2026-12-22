@@ -1,6 +1,6 @@
-# The main build discovery skips code/specs/data. Exercise the new consultation
-# explicitly, with a fresh runner executable epoch rather than the saved Linux
-# replay binary. This job tests composition; published accuracy is separate.
+# The main build discovery skips code/specs/data. Standard CI checks stdlib
+# contracts and real native fixture replay. Numerical reader/training tests are
+# explicit local qualification; no Python package acquisition happens here.
 name: MYCIN byte-grounded consultation
 
 on:
@@ -29,22 +29,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  dependency-admission:
-    name: Admit numerical qualification dependencies
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12.16'
-      - name: Require trusted numerical dependency approval before acquisition
-        run: python3 code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
-  native-consultation:
-    name: Local reader + native consultation + offline replay
-    needs: dependency-admission
+  native-contracts:
+    name: Stdlib contracts + native ADJ fixture replay
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -66,21 +52,15 @@ jobs:
             ~/.cargo/git
             code/packages/rust/target
           key: ${{ runner.os }}-mycin-session-v1-${{ hashFiles('code/packages/rust/Cargo.lock', 'code/packages/rust/Cargo.toml') }}
-      - name: Install pinned local numeric and gradient-test dependencies
-        timeout-minutes: 3
-        run: |
-          # Keep the qualified CPU stack aligned with pointer/requirements-train.txt.
-          # Inline names are required by the repository's dependency inventory.
-          python -m pip install --only-binary=:all: numpy==2.2.6 jax==0.4.38 jaxlib==0.4.38 optax==0.2.4 chex==0.1.90
       - name: Build runner-local native binaries
         timeout-minutes: 15
         working-directory: code/packages/rust
         run: cargo build --locked -p adj-lang-cli --bin adj-lang-cli --bin adj-verify
-      - name: Structural, native and socket-denied replay controls
+      - name: Standard-library contracts and actual native fixture replay
         timeout-minutes: 8
         working-directory: code/specs/data/medical-shorthand
         run: |
-          python -m unittest mycin_session.test_domain mycin_session.test_engine mycin_session.test_native -v
-          python -m unittest source_synth.test_source source_synth.test_training source_synth.test_refine -v
-          python -m unittest source_curriculum.test_data source_curriculum.test_training -v
-          python -m unittest layout_repair.test_data layout_repair.test_training -v
+          # -S prevents optional numerical site packages from entering this check.
+          # Complete numerical/native-reader commands remain in LOCAL_QUALIFICATION.md.
+          # This fixture suite does not claim a neural extraction or gradient test.
+          python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source layout_repair.test_data -v

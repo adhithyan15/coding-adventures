@@ -10,6 +10,12 @@ reader to existing meningitis and bloodstream-infection rulebooks, grouped CPU
 follow-up questions, candidate coverage constraints and immutable offline replay.
 It is an unconfirmed research workflow; its clinical rules need review.
 
+Numerical reader/training dependencies stay in an explicitly selected local
+research environment. Standard CI installs no numerical Python packages and
+checks stdlib contracts plus native fixture replay. The complete numerical
+suite remains available as [local qualification](LOCAL_QUALIFICATION.md);
+passing the standard subset does not qualify model inference or training.
+
 The [source-informed synthetic pipeline](source_synth/README.md) adds licensed
 context/format sources, million-note compressed shards and CPU adaptation with
 bounded disk-backed batches. Its intended labels remain assistant-authored and

@@ -110,3 +110,10 @@ retains matched-threshold repairs, all raw/grounded comparisons, fresh strata,
 raw original-grammar regressions, CPU resources and offline replay. Its interim
 step-20,000 development diagnostic changed neither training nor selection.
 No architecture, decoder, CPU normalizer or clinical rule changes were made.
+
+After the completed experiment, the user requested local numerical tooling
+rather than standard repository dependencies. The separate
+[local boundary specification](ADJ-LOCAL-NUMERICAL-TOOLS.md) removes automatic
+CI acquisition while preserving all numerical test commands as explicit local
+qualification. Historical admission failures and frozen evidence stay intact;
+the new stdlib/native CI subset does not claim full model qualification.
