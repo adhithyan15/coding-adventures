@@ -338,6 +338,7 @@ spends a single `ResolveBudget`:
 | `max_nodes`      | 100,000 | 435 (TaskApp, the largest)          |
 | `max_components` | 1,024   | under 30 distinct components        |
 | `max_bytes`      | 8 MiB   | 22 KB (EngramApp, the largest)      |
+| `max_read_bytes` | 16 MiB  | 544 KB (every `.mil`, `.mll` and manifest in the repository, 2026-12-22) |
 
 - **Depth** is the depth of the composed output tree (root = 1). A mounted
   component's root takes its call site's depth. Every walk checks depth
@@ -379,6 +380,21 @@ spends a single `ResolveBudget`:
   Once a component has loaded, its mounts are counted at once rather than
   when the walk reaches them, so interface loads stay within twice
   `max_components`.
+- **Reads** (`max_read_bytes`, #22377) counts the bytes of package files
+  one resolver reads: manifests, `.mil` and `.mll` files. Each file is
+  read and compiled at most once per resolver. A component's `.mil` used
+  to be compiled twice, once for its interface and again when it was
+  loaded. Each file is capped (`MAX_SOURCE_BYTES`, 1 MiB;
+  `MAX_MANIFEST_BYTES`, 256 KiB), but nothing capped the total, and
+  compiling costs about 1.2 s per MiB in a release build (4.6 s in
+  debug). So 1,024 components of 1 MiB each could take about 2.6 hours
+  of debug compile time. A file is charged once it is read and before it
+  is compiled: a read that takes the total past the limit is refused
+  with `BudgetExceeded { limit: Reads }`, and nothing past it is
+  compiled. The default is 16 MiB, about 30 times every Mosaic source in
+  the repository, or about 20 s of release compile time at worst. The
+  total is per resolver, not per resolution: a file read for one
+  resolution is not read again for the next.
 - **Bytes** (`max_bytes`, #22352) counts the text substitution writes.
   A node's text is its tag, its part name, and every prop's name and
   value. A number counts as the length it prints: emitters write it with
