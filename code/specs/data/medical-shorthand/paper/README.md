@@ -1,4 +1,4 @@
-# First technical report: author-review draft
+# First technical report, v0.1
 
 **Author:** Adhithya Rajasekaran, Independent Researcher.
 
@@ -8,8 +8,13 @@ the proposed direction: named CPU specialist models loaded on demand, private
 local adaptation and query-specific data minimization. Those proposals are not
 presented as implemented or experimentally validated features.
 
-The PDF was generated with existing local document tooling. No application or
-standard-CI dependency is added. Its source/PDF correspondence and visual checks
+The PDF was rebuilt on 22 December 2026 from the manuscript with pandoc and
+XeLaTeX after the author asked to drop the "Author-review draft" label before
+external deposit. The same revision defines ADJ, case epochs and content-addressed
+storage (CAS) at first use and adds a pinned reference to the ADJ00 framework
+specification; no results or claims changed. The earlier
+seven-page ReportLab rendering is superseded, and its hash is kept in
+BUILD_RECORD.json. No application or standard-CI dependency is added. Its source/PDF correspondence and visual checks
 are recorded in PDF_VALIDATION.json; checksums are in REPORT_MANIFEST.json.
 
 The deployment goals are GPU independence, reduced GPU infrastructure expense
@@ -36,10 +41,11 @@ novelty, exclusive ownership of a broad idea, peer-review acceptance or priority
 over relevant prior work. A precise report with versioned artifacts makes the
 claimed contribution easier to assess and cite.
 
-This is an author-review technical-report draft. No arXiv submission, DOI
-registration or archival deposit has been completed. Before an external deposit,
-the human author should review the text and choose the submission license and
-platform. The report includes an AI-assistance disclosure and explicit
+The author removed the draft label and deposited v0.1 on Zenodo on 22 December
+2026 under CC BY 4.0: [doi:10.5281/zenodo.25544473](https://doi.org/10.5281/zenodo.25544473).
+The deposited PDF and manuscript are byte-identical to the files here (see
+REPORT_MANIFEST.json). The deposit is not peer reviewed, and no arXiv preprint
+has been submitted. The report includes an AI-assistance disclosure and explicit
 separation of measured findings from future ideas.
 
 After review, a persistent archive can receive the approved report and a focused

@@ -4,16 +4,17 @@ Adhithya Rajasekaran
 
 Independent Researcher
 
-Technical report v0.1 - Author-review draft - 22 December 2026
+Technical report v0.1 - 22 December 2026
 
 ## Abstract
 
 We investigate an architecture for local interpretation of short medical text
 and explicit CPU execution of reusable clinical rule assets. A compact neural
 reader proposes facts, uncertainties and questions with exact source-byte
-citations. Deterministic validation, terminology grounding and ADJ compilation
-connect those interpretations to content-addressed rulebooks, missing-evidence
-questions and immutable replay. In a controlled synthetic experiment, a
+citations. Deterministic validation, terminology grounding and compilation into
+ADJ, a small rulebook language for auditable adjudication, connect those
+interpretations to content-addressed rulebooks, missing-evidence questions and
+immutable replay. In a controlled synthetic experiment, a
 233,875-parameter reader was updated on CPU over 1,300,000 unique training notes.
 On a prospectively frozen 4,096-note synthetic test, strict joint F1 increased
 from 42.82% to 89.74% for the raw reader and from 48.09% to 94.90% after unchanged
@@ -54,6 +55,18 @@ workflows is a hypothesis, not an experimental result reported here.
 
 ## 2. Architecture and accountability boundary
 
+ADJ (from adjudication) is the author's open-source framework and language for
+rule-based reasoning over ambiguous input [4]. A neural model decomposes messy
+human text into typed facts, uncertainties and queries, each cited to its source
+bytes and carrying polarity and certainty. These are written as an ADJ program,
+and the reasoning then runs on CPU. A program can import one or more rulebooks
+and controlled vocabularies, and can express logical rules, formulas over exact
+arbitrary-precision numbers and likelihood-ratio evidence. Execution either
+returns an answer with an explanation and an independently checkable proof, or
+shows which missing information would change it. In this report a deterministic
+emitter writes the program; a small learned program-writing model is future
+work. ADJ itself is not a neural model and calls none.
+
 The implemented flow is: original source bytes; neural interpretation; structural
 validation and optional CPU terminology grounding; deterministic ADJ program
 construction; CPU rule execution; and a saved case containing the evidence,
@@ -85,7 +98,8 @@ approvals or assertions of a trusted publisher's identity.
 
 The rulebook and the reader are separate correction surfaces. A supplied answer
 can update the evidence state; a rule revision can change execution while
-preserving the original extraction and earlier case epoch. This demonstrates
+preserving the original extraction and earlier case epoch, an immutable
+recorded version of a case. This demonstrates
 individual update mechanics. Automatic cross-case dependency invalidation and
 the comparative cost of corrections have not been established.
 
@@ -304,7 +318,8 @@ frontier equivalence nor generality across regulated work.
 ## 10. Artifact availability and disclosure
 
 Code, selected reader, all sixteen final prediction payloads, run configuration,
-failure analyses, frozen runtime, native programs and CAS evidence are in the
+failure analyses, frozen runtime, native programs and content-addressed storage
+(CAS) evidence are in the
 public research PR [3]. The v2 evidence is pinned to commit
 `5ce396a99b8504faaba4ece8845f6bddc3c3bdb4`; the later showcase is pinned to
 `50334794a913cc59c41cefb6d5786968e53434f6`. These identify artifact versions,
@@ -345,6 +360,10 @@ Language Models. https://doi.org/10.1002/lrh2.70114
 
 [3] Rajasekaran, A. Research implementation and evidence, coding-adventures,
 PR 22124. https://github.com/adhithyan15/coding-adventures/pull/22124
+
+[4] Rajasekaran, A. (2026). ADJ00: Adjudication framework, typed IR for
+rule-based decisions on ambiguous input. Specification, coding-adventures.
+https://github.com/adhithyan15/coding-adventures/blob/a29fc2868f8cb061cd6eb6fb3684c70d60f8423e/code/specs/ADJ00-adjudication-framework.md
 
 ## Appendix A. Recorded experiment figure
 
