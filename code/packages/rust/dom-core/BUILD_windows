@@ -1,1 +1,3 @@
 cargo test --locked -p dom-core -- --nocapture
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
