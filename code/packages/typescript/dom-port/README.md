@@ -93,6 +93,12 @@ keep `maxLog` entries and count the rest (`droppedCalls`, `droppedErrors`,
 A query over `n` elements with `p` selector parts costs O(n × p): the tree is
 walked once, top down, and each class list is split once.
 
+Numbers: nothing non-finite is stored and `-0` is stored as `0`.
+`scrollTop` and `selection*` take safe integers of 0 or more; `pointerId` and
+`button` safe integers; `clientX`, `clientY` and rect `x`, `y` finite numbers;
+rect `width`, `height` finite numbers of 0 or more. `elementAt` finds nothing
+at a non-finite point. A budget limit of `-0` is refused.
+
 Text is stored verbatim and never parsed as markup. CSS text (`style`) is
 not inspected: a real-browser adapter must decide what it allows.
 
