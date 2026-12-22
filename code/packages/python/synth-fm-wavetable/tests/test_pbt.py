@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from synth_fm_wavetable import (
     MAX_DX7_ALGORITHMS,
@@ -269,9 +274,20 @@ def test_pbt_synth_determinism_and_transactional_error_atomicity() -> None:
 
             bad_l = [123.0] * 17
             bad_r = [456.0] * 16
-            with pytest.raises(SynthError) as exc:
+            with raises(SynthError) as exc:
                 synth_a.render_block(bad_l, bad_r)
             assert exc.value.kind == "InvalidBlockSize"
             assert bad_l == [123.0] * 17
             assert bad_r == [456.0] * 16
             assert synth_a.voice_slots() == synth_b.voice_slots()
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "synth-fm-wavetable/test_pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

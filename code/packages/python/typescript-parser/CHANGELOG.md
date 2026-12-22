@@ -6,6 +6,25 @@ All notable changes to the TypeScript Parser package will be documented in this 
 
 ### Fixed
 
+- ts5.8 parses six forms it used to reject (#21879). This package reads
+  `code/grammars/typescript/ts5.8.grammar` at run time, which now tries
+  type operators (`keyof T`, `readonly T[]`, `infer U`) before
+  `type_reference`, lists the `extends` form of `conditional_type` first,
+  and accepts type-only import/export specifiers (`{ type X }`,
+  `{ type X as Y }`), a trailing comma after the last typed parameter,
+  `super(...)` calls, and `x as const` / `x as unknown as T`.
+  `TestTs58GrammarGaps` covers each form, and that `{ type }` and
+  `{ type as t }` still import a binding named `type`, `f(a, ...r)`,
+  `Foo<Bar>[]` and unions still parse.
+- Assignments now parse under every versioned grammar (#22207). This
+  package reads `code/grammars/typescript/*.grammar` at run time, whose
+  `assignment_expression` now lists the assignment form first and
+  `conditional_expression` last. The parser is an ordered-choice PEG, so
+  with the conditional first `x = 5;` matched `x` and failed at `=` under
+  ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8, and arrows, `as` and `satisfies`
+  were unreachable in ts3.0-ts5.8. `TestAssignmentOrder` covers each form
+  per version, plus a negative control that moves the conditional back to
+  the front and expects `x = 5;` to fail.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (#21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with

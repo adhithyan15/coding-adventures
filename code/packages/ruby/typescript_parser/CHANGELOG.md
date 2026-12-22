@@ -6,6 +6,24 @@ All notable changes to `coding_adventures_typescript_parser` will be documented 
 
 ### Fixed
 
+- ts5.8 parses six forms it used to reject (#21879). The compiled
+  `_grammar_ts5_8.rb` is regenerated from the fixed `ts5.8.grammar`:
+  type operators (`keyof T`, `readonly T[]`, `infer U`) are tried before
+  `type_reference`, the `extends` form of `conditional_type` comes first,
+  type-only import/export specifiers (`{ type X }`, `{ type X as Y }`),
+  a trailing comma after the last typed parameter, `super(...)` calls,
+  and `x as const` / `x as unknown as T`. `test/test_ts58_grammar_gaps.rb`
+  covers each form, and that `{ type }` and `{ type as t }` still import a
+  binding named `type`, `f(a, ...r)`, `Foo<Bar>[]` and unions still parse.
+- Assignments now parse under every versioned grammar (#22207). The
+  compiled `_grammar_ts*.rb` files are regenerated from `.grammar` files
+  whose `assignment_expression` lists the assignment form first and
+  `conditional_expression` last. The parser is an ordered-choice PEG, so
+  with the conditional first `x = 5;` matched `x` and failed at `=` under
+  ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8. Arrows, `as` and `satisfies` were
+  unreachable in ts3.0-ts5.8 the same way. `test/test_assignment_order.rb`
+  covers each form per version, plus a negative control that moves the
+  conditional back to the front and expects `x = 5;` to fail.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (compiled `_grammar_ts*.rb` regenerated; #21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with

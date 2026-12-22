@@ -128,14 +128,17 @@ void main() {
     });
 
     test('measured boundaries hold exactly', () {
-      // Every boundary the reference measured holds bit-for-bit here:
-      // the cap counts rule frames identically in both engines.
-      expect(soft(nestedQualifiedRuleSource(33)), isNotNull);
-      expect(soft(nestedQualifiedRuleSource(34)), isNull);
+      // At-rule, calc() and :not() hold the reference's boundaries.
+      // Qualified rules (reference 33/34) and @supports parens
+      // (reference 55/56) trip one level earlier: a probe that cannot
+      // match is refused at the cap here, and the refusal is fatal
+      // (#22210; see `maxRuleDepth`).
+      expect(soft(nestedQualifiedRuleSource(32)), isNotNull);
+      expect(soft(nestedQualifiedRuleSource(33)), isNull);
       expect(soft(nestedAtRuleSource(39)), isNotNull);
       expect(soft(nestedAtRuleSource(40)), isNull);
-      expect(soft(nestedSupportsParenSource(55)), isNotNull);
-      expect(soft(nestedSupportsParenSource(56)), isNull);
+      expect(soft(nestedSupportsParenSource(54)), isNotNull);
+      expect(soft(nestedSupportsParenSource(55)), isNull);
       expect(soft(nestedCalcSource(79)), isNotNull);
       expect(soft(nestedCalcSource(80)), isNull);
       expect(soft(nestedNotSource(81)), isNotNull);

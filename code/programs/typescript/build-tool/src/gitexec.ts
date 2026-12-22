@@ -78,9 +78,36 @@
  *                                 classifier reads as the hunk's toolchain
  * ```
  *
- * The environment is the inherited one, overridden by:
+ * The environment is built from nothing (issue #22382), not inherited from
+ * `process.env`. Inheriting it let any variable the hardening did not name
+ * reach git, and git reads many:
  *
  * ```
+ * GIT_DIR, GIT_WORK_TREE          answer about another repository or
+ * GIT_INDEX_FILE                  another work tree, or read (and write)
+ * GIT_OBJECT_DIRECTORY            another index or object store
+ * GIT_CONFIG_PARAMETERS           configuration that outranks every file,
+ * GIT_CONFIG_COUNT/KEY_n/VALUE_n  core.fsmonitor or diff.external included
+ * GIT_EXTERNAL_DIFF, GIT_EXEC_PATH  a program git starts
+ * GIT_CEILING_DIRECTORIES         how far up git looks for a repository
+ * HOME, XDG_CONFIG_HOME           where the global configuration lives
+ * ```
+ *
+ * A deny list would miss the next variable git learns to read, so git gets
+ * exactly:
+ *
+ * ```
+ * GIT_CONFIG_NOSYSTEM=1      skip the system configuration (/etc/gitconfig)
+ * GIT_CONFIG_GLOBAL=/dev/null
+ *                            skip the global one (~/.gitconfig); without
+ *                            HOME git would not find it anyway, but this
+ *                            says so outright, as the other ports do
+ * GIT_PAGER=cat              never start a pager (--no-pager already says
+ *                            so; a second layer, as in the other ports)
+ * GIT_CEILING_DIRECTORIES=<parent of the repository root>
+ *                            git never walks above the root looking for a
+ *                            repository: a root that is not one fails, and
+ *                            the caller builds more
  * GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
  * GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
  *                            older gits; repository config cannot widen it
@@ -90,9 +117,17 @@
  * GIT_GRAFT_FILE=/dev/null   .git/info/grafts cannot rewrite ancestry,
  *                            which would move the merge base forward and
  *                            hide committed changes from the change list
- * GIT_TEST_COMMIT_GRAPH=0    an inherited truthy value would turn the
- *                            commit-graph back on over core.commitGraph
+ * GIT_TEST_COMMIT_GRAPH=0    the commit-graph stays off over
+ *                            core.commitGraph
+ * SYSTEMROOT                 on Windows only, copied from the build tool's
+ *                            own environment: Windows sockets and crypto
+ *                            need it, and Go's os/exec adds it the same way
+ *                            for the Go build tool's git
  * ```
+ *
+ * PATH is not passed either. Git finds its own helpers through its built-in
+ * exec path, and the build tool starts git by the absolute path resolveGit
+ * chose, so nothing needs a search path.
  *
  * These cover what repository configuration and info files can do. They are
  * not a defence against someone who can rewrite `.git` outright: refs,
@@ -110,9 +145,10 @@
  * blob is missing the diff fails, and every caller falls back to building
  * more, never less.
  *
- * The user's own system and global configuration are still read: they
- * belong to whoever runs the build tool (for example `safe.directory`), not
- * to the repository being built.
+ * Neither the system nor the user's global configuration is read, so the
+ * operator's `safe.directory` is not either: a checkout owned by another
+ * user makes git refuse, and the caller builds more. This matches the Go
+ * and Python build tools (#22197, #22381, #22382).
  *
  * Diffs go only through `diffCommits`, never `runGit`: a diff against the
  * working tree or the index runs `filter.<driver>.clean` for files whose
@@ -166,6 +202,9 @@ export const DIFF_ARGS: readonly string[] = Object.freeze([
 ]);
 
 export const HARDENED_ENV: Readonly<Record<string, string>> = Object.freeze({
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: NULL_DEVICE,
+  GIT_PAGER: "cat",
   GIT_NO_LAZY_FETCH: "1",
   GIT_ALLOW_PROTOCOL: "",
   GIT_TERMINAL_PROMPT: "0",
@@ -210,18 +249,89 @@ export function gitArgs(subcommand: string, ...args: string[]): string[] {
   return [...GLOBAL_ARGS, subcommand, ...diff, ...args];
 }
 
+// Git splits GIT_CEILING_DIRECTORIES into a list at ":" (";" on Windows).
+const CEILING = "GIT_CEILING_DIRECTORIES";
+const CEILING_SEPARATORS = /[:;]/;
+
+// The one variable copied from the build tool's own environment, on Windows
+// only (see the module comment).
+const WINDOWS_KEPT = "SYSTEMROOT";
+
 /**
- * The inherited environment with the hardening on top. An inherited
- * `GIT_ALLOW_PROTOCOL=https` or `GIT_NO_LAZY_FETCH=0` loses.
+ * The environment git runs with in `repoRoot`, or undefined when there is
+ * none git can safely run with. Built from nothing: HARDENED_ENV, the
+ * ceiling above the resolved root, and on Windows SYSTEMROOT. Nothing else
+ * in process.env reaches git, whatever it holds.
  *
- * The hardening guards against a hostile *repository*, not against code in
- * this process: PATH (read by resolveGit) and every variable not overridden
- * here are read at call time. So no other module may write process.env;
+ * ```
+ * gitEnv("/work/repo")
+ * -> { GIT_CONFIG_NOSYSTEM: "1", ..., GIT_CEILING_DIRECTORIES: "/work" }
+ * ```
+ *
+ * The ceiling is the parent of the root itself, with every symlink resolved
+ * (git compares the ceiling with the directories it walks through, which
+ * it has resolved too). It is not the work tree resolveGit finds by walking
+ * up for a `.git` entry: the point is that git must not walk up. Callers
+ * always pass the repository root, and a root that is not a repository
+ * then fails instead of borrowing an enclosing one.
+ *
+ * Undefined, and so no git, when the root
+ *
+ * ```
+ * cannot be resolved        missing, or a dangling link: nothing to
+ *                           measure a ceiling from
+ * is a file-system root     / or C:\ has no parent to stop at
+ * has a parent holding      /work/a:b reads as the two entries "/work/a"
+ *   ":" or ";" after the    and "b"; git drops the relative "b", so the
+ *   drive                   real parent silently stops being a ceiling
+ * ```
+ *
+ * Both separators are refused on every platform, after the drive ("C:"),
+ * as the Go and Python ports do. `windows` is a parameter so tests can check
+ * the SYSTEMROOT rule on any platform.
+ *
+ * The hardening guards against a hostile *repository*, and keeps a
+ * caller's git variables from steering git. It does not guard against code
+ * in this process: PATH (read by resolveGit) and SYSTEMROOT are still read
+ * from process.env at call time. So no other module may write process.env;
  * the launch ratchet in tests/gitexec.test.ts allows only exactly listed
  * uses of process outside gitexec.ts and executor.ts.
  */
-export function gitEnv(): NodeJS.ProcessEnv {
-  return { ...process.env, ...HARDENED_ENV };
+export function gitEnv(
+  repoRoot: string,
+  windows: boolean = process.platform === "win32",
+): Record<string, string> | undefined {
+  const root = realPath(path.resolve(repoRoot));
+  if (root === undefined) return undefined;
+  const parent = path.dirname(root);
+  if (parent === root) return undefined;
+  // path.parse(...).root is the part before the first name: / on POSIX,
+  // C:\ or \\server\share\ on Windows. Its colon is the drive's, not a
+  // list separator.
+  if (CEILING_SEPARATORS.test(parent.slice(path.parse(parent).root.length))) {
+    return undefined;
+  }
+  const env: Record<string, string> = { ...HARDENED_ENV, [CEILING]: parent };
+  if (windows) {
+    const kept = process.env[WINDOWS_KEPT];
+    if (kept) env[WINDOWS_KEPT] = kept;
+  }
+  return env;
+}
+
+/**
+ * The real path of `file`, or undefined when it cannot be resolved. The
+ * native realpath folds letter case on case-insensitive filesystems and
+ * expands Windows 8.3 names (NODE_M~1), so one directory has one spelling.
+ * resolveGit and gitEnv share it, so the root git is checked against and
+ * the root its ceiling is measured from are the same directory.
+ */
+function realPath(file: string): string | undefined {
+  try {
+    return fs.realpathSync.native(file);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -272,19 +382,11 @@ export function resolveGit(
 ): string | undefined {
   const windows = process.platform === "win32";
   const program = windows ? "git.exe" : "git";
-  // The native realpath folds letter case on case-insensitive filesystems
-  // and expands Windows 8.3 names (NODE_M~1), so one directory has one
-  // spelling; comparisons also ignore case where the filesystem usually does.
-  const real = (file: string): string | undefined => {
-    try {
-      return fs.realpathSync.native(file);
-    } catch {
-      return undefined;
-    }
-  };
+  // One spelling per directory (realPath); comparisons also ignore case
+  // where the filesystem usually does.
   const fold = (file: string): string =>
     windows || process.platform === "darwin" ? file.toLowerCase() : file;
-  const repositories = repositoriesAbove(real(cwd) ?? path.resolve(cwd)).map(fold);
+  const repositories = repositoriesAbove(realPath(cwd) ?? path.resolve(cwd)).map(fold);
   const untrusted = (file: string): boolean => {
     const folded = fold(file);
     return folded.split(/[\\/]/).some((segment) => segment.toLowerCase() === "node_modules") ||
@@ -304,18 +406,18 @@ export function resolveGit(
   // before the system directories and belongs to the build user. On
   // Windows, where there is no uid, this is the one such directory skipped;
   // the rest of that case is left to the runtime layer (#21879).
-  const nodeDir = real(path.dirname(process.execPath));
+  const nodeDir = realPath(path.dirname(process.execPath));
   const besideNode = (dir: string): boolean =>
     nodeDir !== undefined && fold(dir) === fold(nodeDir);
   for (const entry of searchPath.split(path.delimiter)) {
     // On Windows `\\bin` counts as absolute: the root of the current drive,
     // which the repository does not choose.
     if (entry === "" || !path.isAbsolute(entry)) continue;
-    const dir = real(entry);
+    const dir = realPath(entry);
     if (dir === undefined || untrusted(entry) || untrusted(dir) || besideNode(dir) || controlled(dir)) {
       continue;
     }
-    const target = real(path.join(dir, program));
+    const target = realPath(path.join(dir, program));
     if (target === undefined || untrusted(target) || !executableFile(target, windows)) continue;
     if (besideNode(path.dirname(target)) || controlled(target)) continue;
     // The real path, so the file checked is the file started: a symlink
@@ -510,9 +612,27 @@ function capture(
   if (git === undefined) {
     return failure("no trusted git on PATH");
   }
+  // One resolution of the directory serves both the ceiling and the
+  // directory git starts in. Were git started in the spelling the caller
+  // gave, the two could differ:
+  //
+  //   Windows junction   git keeps the junction spelling as its cwd, while
+  //                      the ceiling is the real parent: not an ancestor of
+  //                      where git walks up from, so it stops nothing
+  //   a swapped symlink  a link in the path changed between the two reads
+  //
+  // Started in the resolved directory, git walks up from exactly the path
+  // whose parent is the ceiling.
+  const root = realPath(path.resolve(cwd));
+  // Fail closed here too: spawnSync with `env: undefined` would hand git
+  // the whole of process.env, the very thing gitEnv exists to prevent.
+  const env = root === undefined ? undefined : gitEnv(root);
+  if (root === undefined || env === undefined) {
+    return failure("no git ceiling for this repository root");
+  }
   const result = spawnSync(git, gitArgs(subcommand, ...args), {
-    cwd,
-    env: gitEnv(),
+    cwd: root,
+    env,
     stdio: ["ignore", "pipe", "pipe"],
     timeout: timeoutMs,
     killSignal: "SIGKILL",

@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"reflect"
 	"strings"
@@ -57,10 +56,10 @@ func decodeStrict(data []byte, v any) error {
 	// into U+FFFD and the merge would then see a path the shard never wrote),
 	// and no whitespace before or after the value (BOM, CR, padding).
 	if !utf8.Valid(data) {
-		return fmt.Errorf("not valid UTF-8")
+		return errors.New(msgNotUTF8)
 	}
 	if n := len(data); n > 0 && (data[0] <= ' ' || data[n-1] <= ' ') {
-		return fmt.Errorf("leading or trailing whitespace")
+		return errors.New(msgWhitespace)
 	}
 	// A cheap token pass first: no list longer than its cap and no string
 	// longer than the longest legal one reaches the struct decoder.  It only
@@ -95,7 +94,7 @@ func prescan(data []byte, maxElems int) error {
 	count := func() error {
 		if k := len(st); k > 0 && st[k-1].arr {
 			if st[k-1].n++; st[k-1].n > maxElems {
-				return fmt.Errorf("a list has more than %d elements", maxElems)
+				return errListLonger(maxElems)
 			}
 		}
 		return nil
@@ -118,12 +117,12 @@ func prescan(data []byte, maxElems int) error {
 				return err
 			}
 			if len(st) >= 8 {
-				return fmt.Errorf("nesting is deeper than 8")
+				return errors.New(msgNestingTooDeep)
 			}
 			st = append(st, frame{arr: t == '['})
 		case string:
 			if len(t) > 1<<16 {
-				return fmt.Errorf("a string is %d bytes, limit %d", len(t), 1<<16)
+				return errTooLong(msgAString, len(t), 1<<16)
 			}
 			if err := count(); err != nil {
 				return err
@@ -145,7 +144,7 @@ func requireKeys(raw []byte, t reflect.Type) error {
 	case reflect.Struct:
 		var members map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &members); err != nil || members == nil {
-			return fmt.Errorf("expected an object")
+			return errors.New(msgExpectedObject)
 		}
 		for i := 0; i < t.NumField(); i++ {
 			f := t.Field(i)
@@ -161,21 +160,21 @@ func requireKeys(raw []byte, t reflect.Type) error {
 			// value, so {"tracked_changed_unexplained": null} would read as 0
 			// and {"unknown_writes": null} as "" (nothing unknown).
 			if ok && string(bytes.TrimSpace(val)) == "null" {
-				return fmt.Errorf("%s: null is not a value (leave an optional key out)", name)
+				return errNullField(name)
 			}
 			if !ok {
 				if strings.Contains(opts, "omitempty") {
 					continue
 				}
-				return fmt.Errorf("required key %q is missing", name)
+				return errRequiredKey(name)
 			}
 			if err := requireKeys(val, f.Type); err != nil {
-				return fmt.Errorf("%s: %w", name, err)
+				return wrap(name, err)
 			}
 		}
 	case reflect.Slice:
 		if string(raw) == "null" {
-			return fmt.Errorf("a list may not be null")
+			return errors.New(msgListNull)
 		}
 		if t.Elem().Kind() == reflect.String {
 			// A null element would decode as "": an empty path, reason or
@@ -186,7 +185,7 @@ func requireKeys(raw []byte, t reflect.Type) error {
 			}
 			for _, it := range items {
 				if string(bytes.TrimSpace(it)) == "null" {
-					return fmt.Errorf("a list holds null")
+					return errors.New(msgListHoldsNull)
 				}
 			}
 		}
@@ -209,7 +208,7 @@ func requireKeys(raw []byte, t reflect.Type) error {
 func DecodeBinding(data []byte) (Binding, error) {
 	var b Binding
 	if err := decodeStrict(data, &b); err != nil {
-		return Binding{}, fmt.Errorf("binding: %w", err)
+		return Binding{}, wrap(msgBinding, err)
 	}
 	return b, b.Validate()
 }
@@ -218,7 +217,7 @@ func DecodeBinding(data []byte) (Binding, error) {
 func DecodeHostFacts(data []byte) (HostFacts, error) {
 	var f HostFacts
 	if err := decodeStrict(data, &f); err != nil {
-		return HostFacts{}, fmt.Errorf("host facts: %w", err)
+		return HostFacts{}, wrap(msgHostFacts, err)
 	}
 	return f, f.Validate()
 }
@@ -227,7 +226,7 @@ func DecodeHostFacts(data []byte) (HostFacts, error) {
 func DecodeInventory(data []byte) (Inventory, error) {
 	var i Inventory
 	if err := decodeStrict(data, &i); err != nil {
-		return Inventory{}, fmt.Errorf("inventory: %w", err)
+		return Inventory{}, wrap(msgInventory, err)
 	}
 	return i, i.Validate()
 }
@@ -236,7 +235,7 @@ func DecodeInventory(data []byte) (Inventory, error) {
 func DecodeHeader(line []byte) (ShardHeader, error) {
 	var h ShardHeader
 	if err := decodeStrict(line, &h); err != nil {
-		return ShardHeader{}, fmt.Errorf("shard header: %w", err)
+		return ShardHeader{}, wrap(msgShardHeader, err)
 	}
 	return h, h.Validate()
 }
@@ -245,7 +244,7 @@ func DecodeHeader(line []byte) (ShardHeader, error) {
 func DecodeRecord(line []byte) (ShardRecord, error) {
 	var r ShardRecord
 	if err := decodeStrict(line, &r); err != nil {
-		return ShardRecord{}, fmt.Errorf("record: %w", err)
+		return ShardRecord{}, wrap(msgRecord, err)
 	}
 	return r, r.Validate()
 }
@@ -264,10 +263,10 @@ func ReadLines(r io.Reader, lim Limits, fn func(line []byte) error) error {
 			chunk, err := br.ReadSlice('\n')
 			total += int64(len(chunk))
 			if total > lim.MaxFile {
-				return fmt.Errorf("records file is over %d bytes", lim.MaxFile)
+				return errRecordsFileOver(lim.MaxFile)
 			}
 			if int64(len(line)+len(chunk)) > lim.MaxLine+1 {
-				return fmt.Errorf("line %d is over %d bytes", n, lim.MaxLine)
+				return errLineOver(n, lim.MaxLine)
 			}
 			line = append(line, chunk...)
 			if errors.Is(err, bufio.ErrBufferFull) {
@@ -283,13 +282,13 @@ func ReadLines(r io.Reader, lim Limits, fn func(line []byte) error) error {
 		}
 		line = bytes.TrimSuffix(line, []byte("\n"))
 		if len(line) == 0 {
-			return fmt.Errorf("line %d is empty", n)
+			return errLineEmpty(n)
 		}
 		if int64(len(line)) > lim.MaxLine {
-			return fmt.Errorf("line %d is over %d bytes", n, lim.MaxLine)
+			return errLineOver(n, lim.MaxLine)
 		}
 		if err := fn(line); err != nil {
-			return fmt.Errorf("line %d: %w", n, err)
+			return wrapLine(n, err)
 		}
 	}
 }
@@ -311,7 +310,7 @@ func sum(b []byte) string {
 // check in recmerge compares against what was really uploaded.
 func DecodeShard(artifactIndex int, f ShardFiles, lim Limits) (*Shard, error) {
 	if len(f.Binding) > MaxBindingBytes || len(f.HostFacts) > MaxHostFactsBytes || len(f.Inventory) > MaxInventoryBytes {
-		return nil, fmt.Errorf("a shard file is over its size cap")
+		return nil, errors.New(msgShardFileOverCap)
 	}
 	retained := lim.MaxRetained
 	if retained <= 0 {
@@ -333,7 +332,7 @@ func DecodeShard(artifactIndex int, f ShardFiles, lim Limits) (*Shard, error) {
 	s.InventorySHA256 = sum(f.Inventory)
 	retained -= int64(len(f.Inventory)) + int64(len(f.HostFacts))
 	if f.Records == nil {
-		return nil, fmt.Errorf("records: no stream")
+		return nil, errors.New(msgNoStream)
 	}
 	first := true
 	err = ReadLines(f.Records, lim, func(line []byte) error {
@@ -349,16 +348,16 @@ func DecodeShard(artifactIndex int, f ShardFiles, lim Limits) (*Shard, error) {
 		}
 		// Stop early: the decoded record holds about as much text as its line.
 		if retained -= int64(len(line)); retained < 0 {
-			return fmt.Errorf("the shard holds more than the retained-text cap")
+			return errors.New(msgRetainedCap)
 		}
 		s.Records = append(s.Records, r)
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("records: %w", err)
+		return nil, wrap(msgRecords, err)
 	}
 	if first {
-		return nil, fmt.Errorf("records: no header line")
+		return nil, errors.New(msgNoHeader)
 	}
 	return s, nil
 }

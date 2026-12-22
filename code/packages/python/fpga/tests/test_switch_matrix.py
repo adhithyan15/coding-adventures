@@ -9,7 +9,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from fpga.switch_matrix import SwitchMatrix
 
@@ -29,11 +29,11 @@ class TestSwitchMatrixCreation:
         assert sm.connections == {}
 
     def test_rejects_empty_ports(self) -> None:
-        with pytest.raises(ValueError, match="non-empty"):
+        with raises(ValueError, match="non-empty"):
             SwitchMatrix(set())
 
     def test_rejects_empty_string_port(self) -> None:
-        with pytest.raises(ValueError, match="non-empty strings"):
+        with raises(ValueError, match="non-empty strings"):
             SwitchMatrix({"", "a"})
 
 
@@ -62,23 +62,23 @@ class TestConnect:
 
     def test_rejects_unknown_source(self) -> None:
         sm = SwitchMatrix(PORTS)
-        with pytest.raises(ValueError, match="unknown source"):
+        with raises(ValueError, match="unknown source"):
             sm.connect("invalid", "east")
 
     def test_rejects_unknown_destination(self) -> None:
         sm = SwitchMatrix(PORTS)
-        with pytest.raises(ValueError, match="unknown destination"):
+        with raises(ValueError, match="unknown destination"):
             sm.connect("east", "invalid")
 
     def test_rejects_self_connection(self) -> None:
         sm = SwitchMatrix(PORTS)
-        with pytest.raises(ValueError, match="to itself"):
+        with raises(ValueError, match="to itself"):
             sm.connect("east", "east")
 
     def test_rejects_duplicate_destination(self) -> None:
         sm = SwitchMatrix(PORTS)
         sm.connect("north", "south")
-        with pytest.raises(ValueError, match="already connected"):
+        with raises(ValueError, match="already connected"):
             sm.connect("east", "south")
 
 
@@ -100,12 +100,12 @@ class TestDisconnect:
 
     def test_rejects_unknown_port(self) -> None:
         sm = SwitchMatrix(PORTS)
-        with pytest.raises(ValueError, match="unknown port"):
+        with raises(ValueError, match="unknown port"):
             sm.disconnect("invalid")
 
     def test_rejects_not_connected(self) -> None:
         sm = SwitchMatrix(PORTS)
-        with pytest.raises(ValueError, match="not connected"):
+        with raises(ValueError, match="not connected"):
             sm.disconnect("south")
 
 

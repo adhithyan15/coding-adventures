@@ -100,6 +100,22 @@ func onlyY(t *testing.T, label string, c gitadapter.Command) {
 	}
 }
 
+// graftedParents prints "commit parent..." for commit as git sees it,
+// reading stdout only: a git that honours grafts also prints a deprecation
+// hint on stderr, which must not decide the comparison.
+func graftedParents(t *testing.T, git, repo, commit string) string {
+	t.Helper()
+	cmd := exec.Command(git, "rev-list", "--parents", "-n", "1", "--end-of-options", commit)
+	cmd.Dir = repo
+	cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "LC_ALL=C", "PATH=" + os.Getenv("PATH")}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("rev-list --parents %s: %v: %s", commit, err, stderr.String())
+	}
+	return string(bytes.TrimSpace(stdout.Bytes()))
+}
+
 func TestRealGitGraftsCannotHideACommit(t *testing.T) {
 	git := gitOrSkip(t)
 	repo, base, head, g := branchRepo(t, git)
@@ -108,17 +124,53 @@ func TestRealGitGraftsCannotHideACommit(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(repo, ".git", "info"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(repo, ".git", "info", "grafts"), base+" "+g("rev-parse", "HEAD~1")+"\n")
+	x := g("rev-parse", "HEAD~1")
+	// The trap must be well formed before git's answer can mean anything:
+	// x is a full object id, a commit other than base, and the file holds
+	// exactly one graft line giving base the parent x.
+	if !isObjectID(x) || x == base || !isObjectID(base) {
+		t.Fatalf("graft trap is malformed: base %q, x %q", base, x)
+	}
+	grafts := filepath.Join(repo, ".git", "info", "grafts")
+	writeFile(t, grafts, base+" "+x+"\n")
+	if got, err := os.ReadFile(grafts); err != nil || string(got) != base+" "+x+"\n" {
+		t.Fatalf("graft trap was not written: %q, %v", got, err)
+	}
 	adapter := gitadapter.Git{Program: git, RepoRoot: repo, Runner: execRunner{}, Limits: sc.DefaultLimits()}
 	cmd, err := adapter.Command(q(t, base, head))
 	if err != nil {
 		t.Fatal(err)
 	}
-	onlyY(t, "without GIT_GRAFT_FILE", withoutEnv(cmd, "GIT_GRAFT_FILE"))
+	// Grafts are deprecated, and some builds of git no longer read
+	// .git/info/grafts at all (the macOS runner's git 2.56.1 does not; the
+	// Linux runner's 2.56.1 and Ubuntu's 2.43 do). Ask git, outside the
+	// adapter, which parents it now sees for base. Only when the graft
+	// took is there an attack to show, so only then is the negative
+	// control required to be fooled. The decision rests on what git did,
+	// never on a version string or a message.
+	parents := graftedParents(t, git, repo, base)
+	trapSet := parents == base+" "+x
+	if trapSet {
+		onlyY(t, "without GIT_GRAFT_FILE", withoutEnv(cmd, "GIT_GRAFT_FILE"))
+	}
 	set, err := adapter.Changes(context.Background(), q(t, base, head))
 	if err != nil || !reflect.DeepEqual(set.Changes(), bothFiles) {
 		t.Fatalf("changes = %v, %v; want x.txt and y.txt", set.Changes(), err)
 	}
+	if !trapSet {
+		// Visible as SKIP, after the adapter's answer was checked: on this
+		// git the trap could not be set, so the test showed no attack.
+		t.Skipf("this git did not apply a well-formed .git/info/grafts (base's parents: %q); the adapter's answer was checked, but no attack could be shown", parents)
+	}
+}
+
+// isObjectID reports whether s is a full SHA-1 or SHA-256 object id.
+func isObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
 func TestRealGitCommitGraphCannotHideACommit(t *testing.T) {

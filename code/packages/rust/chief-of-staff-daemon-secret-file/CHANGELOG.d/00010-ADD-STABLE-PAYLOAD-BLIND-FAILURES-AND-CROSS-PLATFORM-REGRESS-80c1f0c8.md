@@ -1,0 +1,1 @@
+- Add stable payload-blind failures and cross-platform regression coverage.
