@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"fmt"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/legacy"
 )
@@ -63,7 +62,7 @@ func Decode(data []byte, lim Limits, want Expect) (*File, error) {
 		return nil, errors.New("exechead: the file is empty")
 	}
 	if int64(len(data)) > lim.bytes() {
-		return nil, fmt.Errorf("exechead: the file is %d bytes, over the cap of %d", len(data), lim.bytes())
+		return nil, errFileTooLarge(len(data), lim.bytes())
 	}
 	if data[len(data)-1] != '\n' {
 		return nil, errors.New("exechead: the file does not end in a newline")
@@ -76,28 +75,28 @@ func Decode(data []byte, lim Limits, want Expect) (*File, error) {
 		line := rest[:i]
 		rest = rest[i+1:]
 		if len(line) == 0 {
-			return nil, fmt.Errorf("exechead: line %d is empty", n+1)
+			return nil, errLineEmpty(n + 1)
 		}
 		if len(line) > MaxLineBytes {
-			return nil, fmt.Errorf("exechead: line %d is %d bytes, over the cap of %d", n+1, len(line), MaxLineBytes)
+			return nil, errLineTooLong(n+1, len(line))
 		}
 		if n == 0 {
 			h, err := decodeHeader(line)
 			if err != nil {
-				return nil, fmt.Errorf("exechead: line 1 (the header): %w", err)
+				return nil, wrap(msgHeaderLine, err)
 			}
 			if err := want.check(h); err != nil {
-				return nil, fmt.Errorf("exechead: line 1 (the header): %w", err)
+				return nil, wrap(msgHeaderLine, err)
 			}
 			f.Header = h
 			continue
 		}
 		if n > lim.lines() {
-			return nil, fmt.Errorf("exechead: more than %d notification lines", lim.lines())
+			return nil, errTooManyLines(lim.lines())
 		}
 		l, err := decodeLine(line, n-1)
 		if err != nil {
-			return nil, fmt.Errorf("exechead: line %d: %w", n+1, err)
+			return nil, wrapLine(n+1, err)
 		}
 		f.Lines = append(f.Lines, l)
 	}
@@ -112,7 +111,7 @@ func (e Expect) check(h Header) error {
 		return errors.New("the file belongs to another action")
 	}
 	if h.Step != e.Step {
-		return fmt.Errorf("the file belongs to step %d, not %d", h.Step, e.Step)
+		return errOtherStep(h.Step, e.Step)
 	}
 	return nil
 }
@@ -146,10 +145,10 @@ func decodeLine(line []byte, seq int) (Line, error) {
 	}
 	l := Line{Seq: *w.Seq, Tid: *w.Tid, Tgid: *w.Tgid, Syscall: *w.Syscall, Path: *w.Path, Status: Status(*w.Status)}
 	if l.Seq != seq {
-		return Line{}, fmt.Errorf("seq is %d, want %d (a gap, a repeat or a reorder)", l.Seq, seq)
+		return Line{}, errSeqGap(l.Seq, seq)
 	}
 	if !l.Status.Valid() {
-		return Line{}, fmt.Errorf("status %q is not one of the eleven", clip(*w.Status))
+		return Line{}, errStatusNotEleven(clip(*w.Status))
 	}
 	extras := 0
 	for _, present := range []bool{w.Dev != nil, w.Ino != nil, w.Head != nil, w.SHA256 != nil} {
@@ -161,7 +160,7 @@ func decodeLine(line []byte, seq int) (Line, error) {
 	case l.Status == StatusConfirmed && extras != 4:
 		return Line{}, errors.New("a confirmed line needs dev, ino, head and sha256")
 	case l.Status != StatusConfirmed && extras != 0:
-		return Line{}, fmt.Errorf("a %s line may not carry dev, ino, head or sha256", l.Status)
+		return Line{}, errMayNotCarry(l.Status)
 	}
 	if l.Status == StatusConfirmed {
 		l.Dev, l.Ino, l.SHA256 = *w.Dev, *w.Ino, *w.SHA256
@@ -170,10 +169,10 @@ func decodeLine(line []byte, seq int) (Line, error) {
 		}
 		head, err := base64.StdEncoding.Strict().DecodeString(*w.Head)
 		if err != nil {
-			return Line{}, fmt.Errorf("head: %v", err)
+			return Line{}, errHead(err)
 		}
 		if len(head) > HeadLimit {
-			return Line{}, fmt.Errorf("a head of %d bytes (the most is %d)", len(head), HeadLimit)
+			return Line{}, errHeadTooLarge(len(head))
 		}
 		l.Head = head
 		if l.Head == nil {
