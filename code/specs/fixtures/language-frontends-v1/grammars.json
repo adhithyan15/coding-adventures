@@ -987,7 +987,7 @@
       "version": "ts5.8",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts5.8.grammar",
-      "sha256": "bb265b84b9e1329e3bcbae563dbe94d097e74c73536ba978921c8298362f51fe"
+      "sha256": "27c162d477feb34f28afb16203676da993d8e46d311fc8adfed78268442d1ba3"
     },
     {
       "family": "typescript",

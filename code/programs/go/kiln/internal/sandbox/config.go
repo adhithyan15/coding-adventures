@@ -14,7 +14,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"path"
 	"sort"
@@ -98,19 +97,19 @@ func ParseConfig(data []byte) (*Config, error) {
 	}
 	for k := range top {
 		if !configFields[k] {
-			return nil, fmt.Errorf("config: unknown key %q", clip(k))
+			return nil, errConfigUnknownKey(clip(k))
 		}
 	}
 	for k := range configFields {
 		if _, ok := top[k]; !ok {
-			return nil, fmt.Errorf("config: missing key %q", k)
+			return nil, errConfigMissingKey(k)
 		}
 	}
 	var c Config
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
-		return nil, fmt.Errorf("config: %v", err)
+		return nil, errConfigCause(err)
 	}
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -122,7 +121,7 @@ func ParseConfig(data []byte) (*Config, error) {
 func strictUnmarshal(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("config: %v", err)
+		return errConfigCause(err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return errors.New("config: trailing data after the JSON value")
@@ -146,13 +145,13 @@ func checkNoDuplicateKeys(data []byte) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("config: %v", err)
+			return errConfigCause(err)
 		}
 		if n := len(stack); n > 0 && stack[n-1].isObj && stack[n-1].want {
 			if key, ok := tok.(string); ok {
 				f := stack[n-1]
 				if f.keys[key] {
-					return fmt.Errorf("config: duplicate key %q", clip(key))
+					return errConfigDuplicateKey(clip(key))
 				}
 				f.keys[key] = true
 				f.want = false
@@ -195,21 +194,21 @@ func clip(s string) string {
 func checkPath(what, p string) error {
 	switch {
 	case p == "":
-		return fmt.Errorf("config: %s is empty", what)
+		return errPathEmpty(what)
 	case len(p) > maxPath:
-		return fmt.Errorf("config: %s is too long", what)
+		return errPathTooLong(what)
 	case !utf8.ValidString(p):
-		return fmt.Errorf("config: %s is not valid UTF-8", what)
+		return errPathNotUTF8(what)
 	case !path.IsAbs(p):
-		return fmt.Errorf("config: %s %q is not absolute", what, clip(p))
+		return errPathNotAbsolute(what, clip(p))
 	case path.Clean(p) != p:
-		return fmt.Errorf("config: %s %q is not clean", what, clip(p))
+		return errPathNotClean(what, clip(p))
 	case p == "/":
-		return fmt.Errorf("config: %s must not be the filesystem root", what)
+		return errPathIsRoot(what)
 	}
 	for _, r := range p {
 		if r < 0x20 || r == 0x7f || r == ':' || r == ',' {
-			return fmt.Errorf("config: %s %q holds a list separator or control character", what, clip(p))
+			return errPathBadChar(what, clip(p))
 		}
 	}
 	return nil
@@ -266,7 +265,7 @@ func (c *Config) Validate() error {
 	}
 	for _, w := range append([]string{c.RepoRoot, c.Tmpdir}, c.StateRoots...) {
 		if within(c.KilnExe, w) {
-			return fmt.Errorf("config: kiln_exe lies inside %q, where the build could rewrite the sandbox", clip(w))
+			return errKilnExeInside(clip(w))
 		}
 	}
 	// /dev, /run and /var/run are replaced by the sandbox, so nothing
@@ -274,14 +273,14 @@ func (c *Config) Validate() error {
 	for _, f := range []struct{ what, p string }{{"repo_root", c.RepoRoot}, {"home", c.Home}, {"tmpdir", c.Tmpdir}} {
 		for _, r := range replaced {
 			if within(f.p, r) {
-				return fmt.Errorf("config: %s %q lies inside %s, which the sandbox replaces", f.what, clip(f.p), r)
+				return errFieldReplaced(f.what, clip(f.p), r)
 			}
 		}
 	}
 	for _, s := range c.StateRoots {
 		for _, r := range replaced {
 			if within(s, r) {
-				return fmt.Errorf("config: state root %q lies inside %s, which the sandbox replaces", clip(s), r)
+				return errStateRootReplaced(clip(s), r)
 			}
 		}
 	}
@@ -301,20 +300,20 @@ func (c *Config) Validate() error {
 	for _, s := range c.StateRoots {
 		switch {
 		case seen[s]:
-			return fmt.Errorf("config: duplicate state root %q", clip(s))
+			return errDuplicateStateRoot(clip(s))
 		case within(s, c.RepoRoot) || within(c.RepoRoot, s):
-			return fmt.Errorf("config: state root %q overlaps repo_root", clip(s))
+			return errStateRootOverlapsRepo(clip(s))
 		case within(s, c.Tmpdir) || within(c.Tmpdir, s):
-			return fmt.Errorf("config: state root %q overlaps tmpdir", clip(s))
+			return errStateRootOverlapsTmpdir(clip(s))
 		case within(c.Home, s):
-			return fmt.Errorf("config: state root %q covers home", clip(s))
+			return errStateRootCoversHome(clip(s))
 		}
 		seen[s] = true
 	}
 	seen = map[string]bool{}
 	for _, r := range c.RoRoots {
 		if seen[r] {
-			return fmt.Errorf("config: duplicate ro root %q", clip(r))
+			return errDuplicateRORoot(clip(r))
 		}
 		seen[r] = true
 		// A read-only root that overlaps a writable or scratch place would
@@ -328,7 +327,7 @@ func (c *Config) Validate() error {
 				continue
 			}
 			if within(r, o) || within(o, r) {
-				return fmt.Errorf("config: ro root %q overlaps %q", clip(r), clip(o))
+				return errRORootOverlaps(clip(r), clip(o))
 			}
 		}
 		anchor, beneathHome := HomeAnchor(c.Home, r)
@@ -340,7 +339,7 @@ func (c *Config) Validate() error {
 			// the directories above home are plain, step-writable ones.
 			for _, o := range append([]string{"/tmp", "/var/tmp", c.Tmpdir, c.RepoRoot}, c.StateRoots...) {
 				if c.Home != o && within(c.Home, o) {
-					return fmt.Errorf("config: ro root %q lies beneath home %q, which lies inside %q, a place the step can write: a step could rename home's ancestors; put home elsewhere", clip(r), clip(c.Home), clip(o))
+					return errRORootHomeInside(clip(r), clip(c.Home), clip(o))
 				}
 			}
 			// The anchor of a deeper root becomes a tmpfs of its own (see
@@ -348,35 +347,35 @@ func (c *Config) Validate() error {
 			// lay beneath it.
 			for _, o := range []string{c.RepoRoot, c.Tmpdir} {
 				if within(o, anchor) {
-					return fmt.Errorf("config: ro root %q lies under %q, which also holds %q", clip(r), clip(anchor), clip(o))
+					return errRORootUnderAnchor(clip(r), clip(anchor), clip(o))
 				}
 			}
 			// Roots beneath home may not nest: an anchor would be another
 			// root's mount point.
 			for _, o := range c.RoRoots {
 				if o != r && within(r, o) {
-					return fmt.Errorf("config: ro root %q lies inside ro root %q beneath home; list them side by side", clip(r), clip(o))
+					return errRORootNested(clip(r), clip(o))
 				}
 			}
 		}
 		for _, o := range append(append([]string{}, replaced...), scratchRoots...) {
 			if within(r, o) {
-				return fmt.Errorf("config: ro root %q lies inside %s, which the sandbox builds itself", clip(r), o)
+				return errRORootInsideBuilt(clip(r), o)
 			}
 			// An ancestor would bring the real directory back (/var holds a
 			// real /var/run and /var/tmp, /var/lib holds service sockets).
 			if within(o, r) {
-				return fmt.Errorf("config: ro root %q contains %s, which the sandbox builds itself; list specific subdirectories instead", clip(r), o)
+				return errRORootContainsBuilt(clip(r), o)
 			}
 		}
 		if r == "/var" || r == "/var/lib" {
-			return fmt.Errorf("config: ro root %q holds service sockets; list specific subdirectories instead", r)
+			return errRORootServiceSockets(r)
 		}
 	}
 	seen = map[string]bool{}
 	for _, m := range c.Masks {
 		if seen[m] {
-			return fmt.Errorf("config: duplicate mask %q", clip(m))
+			return errDuplicateMask(clip(m))
 		}
 		seen[m] = true
 		// An in-repo mask is a DIRECT child of the checkout: a step may rename
@@ -384,13 +383,13 @@ func (c *Config) Validate() error {
 		// mount point itself.  No mask lies inside a state root, which is
 		// writable for the same reason.
 		if path.Dir(m) != c.RepoRoot {
-			return fmt.Errorf("config: mask %q is not a direct child of repo_root; the sandbox root holds only the checkout, ro_roots and state_roots, so a path outside them is already absent", clip(m))
+			return errMaskNotChild(clip(m))
 		}
 		// A mask hides what it covers; covering the checkout, the scratch
 		// directories or a state root would make the step unrunnable.
 		for _, keep := range append([]string{c.RepoRoot, c.Home, c.Tmpdir}, c.StateRoots...) {
 			if within(keep, m) {
-				return fmt.Errorf("config: mask %q covers %q", clip(m), clip(keep))
+				return errMaskCovers(clip(m), clip(keep))
 			}
 		}
 	}
@@ -418,11 +417,11 @@ func checkAction(a string) error {
 	case a == "" || len(a) > maxPath || !utf8.ValidString(a):
 		return errors.New("config: an action name is empty, too long or not UTF-8")
 	case path.IsAbs(a) || path.Clean(a) != a || a == ".." || strings.HasPrefix(a, "../"):
-		return fmt.Errorf("config: action %q is not a clean relative path", clip(a))
+		return errActionSays(clip(a), msgNotCleanRelative)
 	}
 	for _, r := range a {
 		if r < 0x20 || r == 0x7f {
-			return fmt.Errorf("config: action %q holds a control character", clip(a))
+			return errActionSays(clip(a), msgHoldsControl)
 		}
 	}
 	return nil
@@ -432,20 +431,20 @@ func checkAction(a string) error {
 // variable of Kiln's own.
 func checkEnv(action string, env []string) error {
 	if len(env) > maxEnvEntries {
-		return fmt.Errorf("config: action %q has too many environment entries", clip(action))
+		return errActionSays(clip(action), msgTooManyEnv)
 	}
 	names := map[string]bool{}
 	for _, e := range env {
 		name, _, ok := strings.Cut(e, "=")
 		switch {
 		case !ok || name == "":
-			return fmt.Errorf("config: action %q has an environment entry without a NAME=", clip(action))
+			return errActionSays(clip(action), msgEnvNoName)
 		case !utf8.ValidString(e) || strings.IndexByte(e, 0) >= 0:
-			return fmt.Errorf("config: action %q has an environment entry that is not UTF-8 text", clip(action))
+			return errActionSays(clip(action), msgEnvNotText)
 		case strings.HasPrefix(name, "KILN_"):
-			return fmt.Errorf("config: action %q passes the Kiln variable %q to the step", clip(action), clip(name))
+			return errActionKilnVar(clip(action), clip(name))
 		case names[name]:
-			return fmt.Errorf("config: action %q repeats the variable %q", clip(action), clip(name))
+			return errActionRepeats(clip(action), clip(name))
 		}
 		names[name] = true
 	}
@@ -457,7 +456,7 @@ func checkEnv(action string, env []string) error {
 func (c *Config) EnvFor(action string) ([]string, error) {
 	env, ok := c.EnvByAction[action]
 	if !ok {
-		return nil, fmt.Errorf("sandbox-exec: KILN_ACTION %q is not in the configuration", clip(action))
+		return nil, errActionNotConfigured(clip(action))
 	}
 	return append([]string{}, env...), nil
 }

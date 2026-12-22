@@ -19,6 +19,7 @@ Relevant packages include:
 - [Intermediate representations](./intermediate-representations.md)
 - [WebAssembly from bytes to execution](./webassembly-from-bytes-to-execution.md)
 - [Structured text from bytes to values](./structured-text-from-bytes-to-values.md)
+- [.NET assemblies, from bytes to coverage](./dotnet-assemblies/README.md)
 
 ## Why This Track Matters
 
