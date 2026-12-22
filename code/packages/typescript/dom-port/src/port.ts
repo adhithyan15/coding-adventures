@@ -93,6 +93,24 @@ export const URL_ATTRIBUTES: readonly string[] = Object.freeze([
   "xlink:href",
 ]);
 
+/**
+ * SVG's animation elements copy a value into another attribute, `href`
+ * included: `<set attributeName="href" to="javascript:…">` (CWE-79). On these
+ * elements the {@link ANIMATION_VALUE_ATTRIBUTES} are checked like URL
+ * attributes. `values` is a `;`-separated list and each entry is checked.
+ * Elsewhere `to` and `from` are ordinary words and are left alone.
+ */
+export const ANIMATION_ELEMENTS: readonly string[] = Object.freeze([
+  "animate",
+  "animatecolor",
+  "animatemotion",
+  "animatetransform",
+  "set",
+]);
+
+/** See {@link ANIMATION_ELEMENTS}. */
+export const ANIMATION_VALUE_ATTRIBUTES: readonly string[] = Object.freeze(["by", "from", "to", "values"]);
+
 export interface TreePort {
   /** The document's root element (what `document.body` was). */
   documentRoot(): NodeHandle;

@@ -41,6 +41,8 @@ export {
   type NodeHandle,
   type Rect,
   type TreePort,
+  ANIMATION_ELEMENTS,
+  ANIMATION_VALUE_ATTRIBUTES,
   REFUSED_ELEMENTS,
   SUB_PORTS,
   URL_ATTRIBUTES,
