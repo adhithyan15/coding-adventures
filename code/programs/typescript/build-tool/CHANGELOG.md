@@ -52,6 +52,14 @@ Ports the Python build tool's `git_env` to `src/gitexec.ts`.
 - Tests that run one hardening layer by itself now start the git
   `resolveGit` trusts with `gitEnv(root)`, exactly as `capture()` does,
   instead of `git` by name with the inherited environment.
+- Git starts in the resolved repository directory: the same realpath the
+  ceiling is measured from. Before, git started in the directory as the
+  caller spelled it. On Windows, a junction in that spelling would put git's
+  walk-up outside the ceiling. On every platform, a symlink swapped between
+  the two reads had the same effect. Found by this change's security review
+  (LOW).
+- The submodule layer test now checks that git ran (`status === 0`), and
+  that with both layers dropped the same spawn does start the child diff.
 
 ## Unreleased - gitexec tests on macOS
 

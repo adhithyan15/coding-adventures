@@ -612,14 +612,26 @@ function capture(
   if (git === undefined) {
     return failure("no trusted git on PATH");
   }
+  // One resolution of the directory serves both the ceiling and the
+  // directory git starts in. Were git started in the spelling the caller
+  // gave, the two could differ:
+  //
+  //   Windows junction   git keeps the junction spelling as its cwd, while
+  //                      the ceiling is the real parent: not an ancestor of
+  //                      where git walks up from, so it stops nothing
+  //   a swapped symlink  a link in the path changed between the two reads
+  //
+  // Started in the resolved directory, git walks up from exactly the path
+  // whose parent is the ceiling.
+  const root = realPath(path.resolve(cwd));
   // Fail closed here too: spawnSync with `env: undefined` would hand git
   // the whole of process.env, the very thing gitEnv exists to prevent.
-  const env = gitEnv(cwd);
-  if (env === undefined) {
+  const env = root === undefined ? undefined : gitEnv(root);
+  if (root === undefined || env === undefined) {
     return failure("no git ceiling for this repository root");
   }
   const result = spawnSync(git, gitArgs(subcommand, ...args), {
-    cwd,
+    cwd: root,
     env,
     stdio: ["ignore", "pipe", "pipe"],
     timeout: timeoutMs,

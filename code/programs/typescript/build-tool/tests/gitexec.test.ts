@@ -1943,9 +1943,18 @@ describe("submodules", () => {
     const withoutOption = full.filter((arg) => arg !== "--submodule=short");
     for (const [label, args] of [["-c diff.submodule=short", withoutConfig], ["--submodule=short", withoutOption]] as const) {
       expect(args.length, label).toBeLessThan(full.length);
-      hardenedSpawn(h.dir, args);
+      const result = hardenedSpawn(h.dir, args);
+      // A git that failed to start would also leave the trap unfired.
+      expect(result.status, `without ${label}`).toBe(0);
       expect(h.tripped(), `without ${label}`).toBe(false);
     }
+    // Control: with both layers dropped, the same spawn (same resolved git,
+    // same built environment) does start the child diff, so the checks
+    // above test the layers and not a git that could not run.
+    const withoutBoth = withoutConfig.filter((arg) => arg !== "--submodule=short");
+    expect(withoutBoth.length).toBe(full.length - 3);
+    expect(hardenedSpawn(h.dir, withoutBoth).status).toBe(0);
+    expect(h.tripped(), "negative control: no layer, yet the child diff did not run").toBe(true);
   });
 });
 
