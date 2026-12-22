@@ -251,7 +251,9 @@ specified. The host performs receive, completion, publish, then acknowledge,
 sleeps between empty or read-service-unavailable polls, emits authenticated
 heartbeats, and treats an authenticated termination received during any exchange
 as a successful shutdown. Failures after input delivery remain terminal rather
-than risking duplicate model or publication effects.
+than risking duplicate model or publication effects, except that a failed tool
+execution is returned to the model as a bounded `is_error` tool result and the
+bounded tool loop continues (see `level-one-host.md`).
 Pipeline wiring persists this authority as a bounded versioned record tied to
 the exact durable host registration and package hash. Every channel UUID receives
 an immutable create-if-absent pipeline claim. Wiring and each later launch both
