@@ -485,8 +485,8 @@ module BuildTool
         stdin.close
         stdout.binmode
         stderr.binmode
-        out_reader = Thread.new { stdout.read }
-        err_reader = Thread.new { stderr.read }
+        out_reader = quiet_reader(stdout)
+        err_reader = quiet_reader(stderr)
         unless wait.join(timeout)
           begin
             Process.kill("KILL", wait.pid)
@@ -504,6 +504,18 @@ module BuildTool
     rescue SystemCallError => e
       # git is not installed, or cwd does not exist.
       Result.new(stdout: "".b, stderr: e.message, ok: false, timed_out: false)
+    end
+
+    # quiet_reader -- a thread that reads io to its end. When drain closes a
+    # pipe that someone else still holds open, the read ends in IOError, and
+    # drain handles that at join. Without report_on_exception = false, Ruby
+    # would also print "terminated with exception" on standard error for a
+    # failure that is already handled.
+    def quiet_reader(io)
+      Thread.new do
+        Thread.current.report_on_exception = false
+        io.read
+      end
     end
 
     # drain -- what a reader thread got, waiting at most one second; then

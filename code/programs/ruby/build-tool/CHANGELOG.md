@@ -4,6 +4,16 @@ All notable changes to the Ruby build tool are documented in this file.
 
 ## Unreleased - which git, and with what environment (#22382)
 
+- `capture`'s reader threads are made by `quiet_reader`, which sets
+  `report_on_exception = false`. When `drain` closes a pipe that someone
+  else holds open, the read ends in `IOError`. `drain` already handles that
+  at join, but Ruby also printed "terminated with exception" on standard
+  error. macOS CI showed it.
+- `test_walks_outside` checks both spellings of the root, as `resolve_git`
+  does. On macOS the temp dir is under a symlink (`/var` → `/private/var`).
+  The walk resolves it, so a lambda that knew only the unresolved spelling
+  never saw the repository, and the walk raised `ENOENT` further on. The
+  code was right; the test was not.
 - The inside checks also look at the found file's directory, with its
   symlinks resolved, both by spelling and by identity. A `PATH` entry can
   reach the checkout through an alias outside it (`/x/link` pointing at the

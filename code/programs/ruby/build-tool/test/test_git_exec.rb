@@ -781,7 +781,7 @@ class TestGitExec < Minitest::Test
 
   def test_drain_does_not_wait_on_a_pipe_someone_else_holds_open
     reader, writer = IO.pipe
-    thread = Thread.new { reader.read }
+    thread = GitExec.quiet_reader(reader)
     started = Time.now
     assert_equal "".b, GitExec.drain(thread, reader)
     assert_operator Time.now - started, :<, 3
@@ -990,7 +990,11 @@ class TestGitExec < Minitest::Test
     layout do |dir, repo, _outside|
       FileUtils.mkdir_p(File.join(repo, "sub"))
       real = fake_git(File.join(dir, "opt2"))
-      inside = ->(d) { GitExec.inside?(d, repo) }
+      # Both spellings of the root, as resolve_git checks: the walk resolves
+      # every symlink, and on macOS the temp dir itself is under one
+      # (/var -> /private/var), so it never meets the unresolved spelling.
+      root = File.realpath(repo)
+      inside = ->(d) { GitExec.inside?(d, repo) || GitExec.inside?(d, root) }
       assert GitExec.walks_outside?(real, inside)
       # ".." after a hop climbs from the link's target: dir/up -> repo/sub.
       symlink_or_skip(File.join(repo, "sub"), File.join(dir, "up"))
