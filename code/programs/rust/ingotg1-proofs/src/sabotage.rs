@@ -465,7 +465,7 @@ pub fn top_plan_netlist(plan: &TopPlan) -> Result<Netlist, String> {
 // ------------------------------------------------------------------ P5, P5s, P7 --
 
 /// A wire that should not exist, or a counter that should not wrap where it does, planted in the
-/// flat netlist of the real chip (see [`crate::flatedit`]). The first four are the controls of
+/// flat netlist of the real chip (see [`crate::flatedit`]). The first six are the controls of
 /// GPU00 section 7.2's rows P5 and P5s; the last is that of P7.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NiFault {
@@ -477,6 +477,13 @@ pub enum NiFault {
     MoffIntoDone(usize),
     /// The `d` of lane `k` is fed into the next value of the `grp` strobe (P5s (b), P5).
     DIntoGrp(usize),
+    /// The next value of `done` reads a colour flop (`uo_out[0]`, the R1 register): a shared
+    /// flop reads a display register, whose value depends on every lane (P5: all four miters,
+    /// because the colour flops are free per copy).
+    ColourIntoDone,
+    /// The next value of lane 0's `moff` reads the R1 colour flop (P5: lane 0's miter only, which
+    /// compares lane 0's flops).
+    ColourIntoLane0,
     /// The group wraps at 15 slots: after nibble 14 the low nibble of `h` is 0 and the
     /// upper bits do not advance (P7: B1 fails).
     GroupWrapsAt15,
@@ -514,6 +521,20 @@ pub fn top_flat_with(fault: NiFault) -> Result<FlatNetlist, String> {
             let moff = symbol_flop(&net, &format!("u_lane{lane}_moff_0"), 0)?;
             let q = flop_q(&net, moff);
             feed_flop_d(&mut net, done, q)?;
+        }
+        NiFault::ColourIntoDone => {
+            let uo = output_bits(&net, "uo_out")?;
+            let colour = flop_index_of(&net, uo[0]).ok_or("uo_out[0] is not a colour flop")?;
+            let done = symbol_flop(&net, "u_front_done_0", 0)?;
+            let q = flop_q(&net, colour);
+            feed_flop_d(&mut net, done, q)?;
+        }
+        NiFault::ColourIntoLane0 => {
+            let uo = output_bits(&net, "uo_out")?;
+            let colour = flop_index_of(&net, uo[0]).ok_or("uo_out[0] is not a colour flop")?;
+            let moff = symbol_flop(&net, "u_lane0_moff_0", 0)?;
+            let q = flop_q(&net, colour);
+            feed_flop_d(&mut net, moff, q)?;
         }
         NiFault::DIntoGrp(lane) => {
             let uio = output_bits(&net, "uio_out")?;

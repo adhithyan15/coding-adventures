@@ -65,8 +65,8 @@
 //!
 //! * **inputs** are shared by both copies (every pin);
 //! * **state** is one port per flop for the shared flops and lane `i`'s 45 flops, so the copies
-//!   cannot differ there; the 135 flops of the three **other lanes** have *two* ports each, `a`
-//!   for copy A and `b` for copy B, and may differ arbitrarily;
+//!   cannot differ there; the 135 flops of the three **other lanes** and the six **colour**
+//!   flops have *two* ports each, `a` for copy A and `b` for copy B, and may differ arbitrarily;
 //! * the question: can **any** next-state bit differ, among lane `i`'s 45 flops and the
 //!   43 non-display shared flops (front, brick, lead and the two sync flops)? UNSAT, with a DRAT
 //!   proof accepted by `drat-check`, says no.
@@ -76,22 +76,27 @@
 //! (the engine's `q_eff`). The product netlist has no flop: the state is a set of free ports, as
 //! in a lane cut, and the claim is combinational (`diff == 0`).
 //!
-//! The six display flops are state of the shared side too, and are held equal in the two copies,
-//! but they are **not compared**: their next value is `d[h[3:2]] AND active`, which depends on
-//! every lane by design (it is the one place the lanes meet). What they may read is exactly what
-//! (c) and the display rows say.
+//! The six colour flops are state of the shared side too, but they are **free per copy and not
+//! compared**: their next value is `d[h[3:2]] AND active`, which depends on every lane by design
+//! (it is the one place the lanes meet), so holding them equal in the two copies would not be an
+//! inductive hypothesis (the next colour of copy A and of copy B differ as soon as the other lanes
+//! do). Leaving them free is the sound reading: the compared bits must not read them at all. What
+//! the colour flops may read is exactly what (c) and the display rows say.
 //!
 //! The miter does not assume symmetry between lanes, and fixing lane `i` while freeing every
 //! other lane covers all ordered pairs `(i, j)` at once: four miters instead of twelve.
 //!
 //! ## What a single step does and does not say
 //!
-//! The miter is one step. Combined with (b), the structural statement that no lane flop is in the
-//! closure of the shared side, it supports the multi-step statement: shared state follows from
-//! shared state and the pins alone; lane `i`'s state follows from lane `i`'s state, the shared
-//! state and the pins alone (P5); so the pair of copies stay equal forever on shared and lane `i`
-//! state when they start equal. The one-step miter is the machine-checked part; (b) is the part
-//! that would have to hold on every step.
+//! The miter is one step. The multi-step statement it supports is an induction, and it relies on
+//! two structural clauses of P5s as well as the miter: (b), no lane flop and no colour flop is in
+//! the closure of the shared side (the shared state follows from shared state and the pins alone),
+//! and (a), each lane reads only shared nets and its own. Given these, and the miter's UNSAT (lane `i`'s next state and the 43 shared flops'
+//! next states are equal in the two copies when the shared state, lane `i`'s state and the pins
+//! are equal, whatever the other lanes and the colour flops hold), the pair of copies stay equal on
+//! the 43 shared flops and lane `i`'s 45 flops forever when they start equal. The colour flops are
+//! outside the induction: they are never read by what is compared. The one-step miter is the
+//! machine-checked part; (a) and (b) are the structural part that has to hold on every step.
 //!
 //! ## What the P5 miters are worth on the real chip (and the honest limit)
 //!
@@ -105,9 +110,9 @@
 
 use crate::blocks::LANES;
 use crate::cutnet::flop_index_of;
+use crate::timing_spec::SPEC_UO_COLOUR_BIT;
 use hnl_flat::{Cell, CellKind, FlatNetlist, FlopKind, InputPort, OutputPort};
 use hw_proof::{BvDomain, Spec, SpecIo, SpecOut};
-use ingotg1_netlist::UO_COLOUR_BIT;
 use std::collections::HashMap;
 
 // ------------------------------------------------------------------ roles --
@@ -159,7 +164,7 @@ impl Roles {
         }
         let uo = crate::cutnet::output_bits(top, "uo_out")?;
         for (p, id) in uo.iter().enumerate() {
-            match UO_COLOUR_BIT[p] {
+            match SPEC_UO_COLOUR_BIT[p] {
                 Some(bit) => {
                     let k = flop_index_of(top, *id)
                         .ok_or_else(|| format!("uo_out[{p}] is not a flop output"))?;
@@ -441,7 +446,7 @@ pub fn check_structure(top: &FlatNetlist) -> Result<Structure, String> {
     let mut out_reach = Reach::default();
     for p in &top.outputs {
         for (b, id) in p.bits.iter().enumerate() {
-            let colour = p.name == "uo_out" && UO_COLOUR_BIT[b].is_some();
+            let colour = p.name == "uo_out" && SPEC_UO_COLOUR_BIT[b].is_some();
             if !colour {
                 out_reach.add(&cones.of_id(*id));
             }
@@ -607,7 +612,11 @@ pub fn miter(top: &FlatNetlist, roles: &Roles, lane: usize) -> Result<NiMiter, S
     // `(copy A id, copy B id)` of the raw Q of every flop
     let mut q_ids: Vec<(u32, u32)> = Vec::with_capacity(n);
     for (k, role) in roles.of.iter().enumerate().take(n) {
-        let split = matches!(role, Role::Lane(j) if *j != lane);
+        let split = match role {
+            Role::Lane(j) => *j != lane,
+            Role::Colour(_) => true,
+            _ => false,
+        };
         let mut port = |name: String| {
             inputs.push(InputPort { name, width: 1 });
             next += 1;

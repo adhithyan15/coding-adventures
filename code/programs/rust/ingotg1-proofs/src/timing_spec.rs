@@ -4,8 +4,9 @@
 //! and decode functions on cuts. None of them says what the **pins of the whole chip** do, clock
 //! after clock, from reset. P6d does: it simulates the chip from reset for two frames (840,000
 //! clocks) and the first two lines of a third, and compares **every pin on every clock** with this
-//! file, which is the contract of section 7.5 written as plain integer code that shares nothing
-//! with the netlist generators.
+//! file, which is the contract of section 7.5 written as plain integer code that shares no table or
+//! function with the netlist generators (the pin order of the colour is written out below, from the spec, and
+//! a test compares it with the generator's).
 //!
 //! ```text
 //!   spec (this file, integers)                    chip (ingotg1-netlist, simulated)
@@ -58,7 +59,22 @@
 use coding_adventures_sha256::Sha256Hasher;
 use gate_netlist_format::Netlist;
 use ingotg1_isa::reference::{closed_form, Golden};
-use ingotg1_netlist::{TopGpu, UO_COLOUR_BIT};
+use ingotg1_netlist::TopGpu;
+
+/// The colour bit (index into `RRGGBB`, `c[5]` = R1) on each `uo_out` pin, written out from GPU00 section 5
+/// and **not** imported from the netlist generator: `uo_out[0] = R1 = c[5]`, `[1] = G1 = c[3]`, `[2] = B1 =
+/// c[1]`, `[3] = vsync_n`, `[4] = R0 = c[4]`, `[5] = G0 = c[2]`, `[6] = B0 = c[0]`, `[7] = hsync_n`.
+/// A test (`tests/structure.rs`) asserts it equals `ingotg1_netlist::UO_COLOUR_BIT`.
+pub const SPEC_UO_COLOUR_BIT: [Option<usize>; 8] = [
+    Some(5),
+    Some(3),
+    Some(1),
+    None,
+    Some(4),
+    Some(2),
+    Some(0),
+    None,
+];
 
 /// Clocks of a line.
 pub const LINE: u64 = 800;
@@ -129,7 +145,7 @@ pub fn f_of_frame(frame: u64) -> u8 {
 /// The colour pins `RRGGBB` out of a `uo_out` word.
 fn colour_of(uo: u64) -> u8 {
     let mut c = 0u8;
-    for (i, bit) in UO_COLOUR_BIT.iter().enumerate() {
+    for (i, bit) in SPEC_UO_COLOUR_BIT.iter().enumerate() {
         if let Some(bit) = bit {
             c |= (((uo >> i) & 1) as u8) << bit;
         }

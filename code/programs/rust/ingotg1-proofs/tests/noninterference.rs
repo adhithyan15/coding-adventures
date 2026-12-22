@@ -43,7 +43,9 @@ fn replay(top: &FlatNetlist, m: &NiMiter, c: &Counterexample) -> Vec<usize> {
     let (pins, a, b) = m.split(&c.i).expect("split");
     let roles = Roles::of(top).unwrap();
     for k in 0..a.len() {
-        if !matches!(roles.of[k], Role::Lane(j) if j != m.lane) {
+        if !matches!(roles.of[k], Role::Colour(_))
+            && !matches!(roles.of[k], Role::Lane(j) if j != m.lane)
+        {
             assert_eq!(
                 a[k], b[k],
                 "the copies differ on flop {k}, which is held equal"
@@ -90,11 +92,12 @@ fn the_roles_of_the_real_chip_are_45_per_lane_6_colour_2_sync_41_shared() {
 }
 
 #[test]
-fn the_product_holds_shared_and_own_state_equal_and_frees_the_other_three_lanes() {
+fn the_product_holds_shared_and_own_state_equal_and_frees_the_other_lanes_and_the_colour_flops() {
     for m in &blocks().ni {
-        // 18 pins (the clock is not a variable), 94 ports for the shared flops and the 45 of lane
-        // i... and two ports for each of the 135 flops of the other three lanes.
-        assert_eq!(m.net.input_bits(), 18 + 94 + 2 * 135, "lane {}", m.lane);
+        // 18 pins (the clock is not a variable), 88 ports for the 43 non-display shared flops and
+        // the 45 of lane i, and two ports for each of the 135 flops of the other three lanes and
+        // each of the six colour flops.
+        assert_eq!(m.net.input_bits(), 18 + 88 + 2 * 141, "lane {}", m.lane);
         assert_eq!(m.compared.len(), 45 + 43, "lane {}", m.lane);
         assert!(m.net.flops.is_empty());
         let split = m
@@ -102,7 +105,7 @@ fn the_product_holds_shared_and_own_state_equal_and_frees_the_other_three_lanes(
             .iter()
             .filter(|s| matches!(s, StateAt::Split { .. }))
             .count();
-        assert_eq!(split, 135);
+        assert_eq!(split, 141);
         assert_eq!(m.net.outputs.len(), 1);
     }
 }
@@ -207,6 +210,46 @@ fn a_lane_feeding_done_or_grp_is_rejected_structurally_and_by_the_other_lanes_mi
                     "{fault:?} ({flop_name}): the flops that differ are shared ones"
                 );
             }
+        }
+    }
+}
+
+/// A shared flop that reads a colour flop: the colour flops are free per copy, so every miter
+/// sees the two copies of `done` differ. Lane 0's flops are not read by it, but the 43 shared
+/// flops are compared in every miter.
+#[test]
+fn done_reading_a_colour_flop_is_sat_on_all_four_miters_and_replays() {
+    let bad = top_flat_with(NiFault::ColourIntoDone).unwrap();
+    let roles = Roles::of(&bad).unwrap();
+    let s = check_structure(&bad).expect("the shape is the chip's");
+    assert!(
+        s.violations
+            .iter()
+            .any(|v| v.starts_with("(b) the shared side depends on") && v.contains("Colour")),
+        "{:#?}",
+        s.violations
+    );
+    for m in products(&bad) {
+        let c = verdict(&m).unwrap_or_else(|| panic!("lane {}'s miter missed it", m.lane));
+        let differing = replay(&bad, &m, &c);
+        assert!(differing.iter().all(|&k| roles.of[k] == Role::Shared));
+    }
+}
+
+/// A lane-0 flop that reads a colour flop: only lane 0's miter compares lane 0's flops.
+#[test]
+fn lane_0_reading_a_colour_flop_is_sat_on_lane_0_only_and_replays() {
+    let bad = top_flat_with(NiFault::ColourIntoLane0).unwrap();
+    let roles = Roles::of(&bad).unwrap();
+    for m in products(&bad) {
+        match (m.lane, verdict(&m)) {
+            (0, Some(c)) => {
+                let differing = replay(&bad, &m, &c);
+                assert!(differing.iter().all(|&k| roles.of[k] == Role::Lane(0)));
+            }
+            (0, None) => panic!("lane 0's miter missed a colour read"),
+            (k, Some(_)) => panic!("lane {k} does not compare lane 0's flops"),
+            (_, None) => {}
         }
     }
 }
