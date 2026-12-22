@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- ts5.8 parses six forms it used to reject (#21879). The `parserGrammarTs58`
+  block of `grammar_data.go` is regenerated from the fixed `ts5.8.grammar`:
+  type operators (`keyof T`, `readonly T[]`, `infer U`) are tried before
+  `type_reference`, the `extends` form of `conditional_type` comes first,
+  type-only import/export specifiers (`{ type X }`, `{ type X as Y }`),
+  a trailing comma after the last typed parameter, `super(...)` calls,
+  and `x as const` / `x as unknown as T`. `ts58_grammar_gaps_test.go`
+  covers each form, and that `{ type }` and `{ type as t }` still import a
+  binding named `type`, `f(a, ...r)`, `Foo<Bar>[]` and unions still parse.
 - Assignments now parse under every versioned grammar (#22207). The six
   `parserGrammarTs*` blocks of `grammar_data.go` are regenerated from
   `.grammar` files whose `assignment_expression` lists the assignment form
