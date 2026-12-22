@@ -106,6 +106,7 @@
 //!
 //! Resolving a *tag* never errors — unknown is `None`.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -3525,18 +3526,25 @@ fn one_of_literals(
 /// The names in scope for `node`'s children: `scope`, plus the `as:` and
 /// `index:` names when `node` is a `For`. A `For`'s own props (`each:`) are
 /// evaluated outside it, so only its children see them.
-fn for_scope(node: &LayoutNode, scope: &HashSet<String>) -> HashSet<String> {
+///
+/// Only a `For` copies the scope; any other node lends it to its children.
+/// Copying it at every node cost O(scope × nodes) in each of the six walks
+/// that use it: a loop whose binders filled the scope with 20,000 names
+/// over 20,000 nodes took 37 s (#22375 review). With one `as:` and one
+/// `index:` per loop (#22424), a copy holds at most two names per
+/// enclosing loop.
+fn for_scope<'a>(node: &LayoutNode, scope: &'a HashSet<String>) -> Cow<'a, HashSet<String>> {
+    if node.tag != "For" {
+        return Cow::Borrowed(scope);
+    }
     let mut inner = scope.clone();
-    if node.tag == "For" {
-        for prop in &node.props {
-            if let ("as" | "index", LayoutPropValue::Keyword(name)) =
-                (prop.name.as_str(), &prop.value)
-            {
-                inner.insert(name.clone());
-            }
+    for prop in &node.props {
+        if let ("as" | "index", LayoutPropValue::Keyword(name)) = (prop.name.as_str(), &prop.value)
+        {
+            inner.insert(name.clone());
         }
     }
-    inner
+    Cow::Owned(inner)
 }
 
 // ---------------------------------------------------------------------------

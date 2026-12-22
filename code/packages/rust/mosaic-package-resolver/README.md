@@ -307,9 +307,12 @@ Bookkeeping is bounded as well:
   names (#22374, `tests/mount_cost.rs`).
 - a hygiene rename finds its fresh `<name>-in<n>` from a counter kept per
   name (by camelCase spelling), not by rescanning every name taken, and
-  renames all of a loop's capturing binders in one walk of its body, so
-  a `For` that repeats `as:` thousands of times costs one walk (#22375,
-  `tests/hygiene_cost.rs`).
+  renames all of a loop's capturing binders in one walk of its body
+  (#22375, `tests/hygiene_cost.rs`). The analyzer refuses a `For` that
+  repeats `each:`, `as:` or `index:` (#22424).
+- a walk that tracks the names in scope copies them only at a `For`;
+  every other node lends its scope to its children, so 60 nested loops
+  over 50,000 nodes cost about one loop (`tests/hygiene_cost.rs`).
 
 Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).
 An error keeps at most 8 of a package's exports plus a count, and at

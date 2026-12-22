@@ -12,6 +12,7 @@
 //! |---------|----------------------------------------------------------|------|
 //! | CWE-407 | 4,000 loops binding `row-inK`, 4,000 capturing `row`     | `renaming_b_loops_*` |
 //! | CWE-407 | the same, the 4,000 binders spelled 4,000 different ways | `spellings_of_one_name_*` |
+//! | CWE-407 | one loop binding `row` 4,000 times (refused, #22424)      | `a_loop_binding_*` |
 //!
 //! Each timing is against the same layout with a consumer value that
 //! captures nothing, so it is about the renames alone. The equivalence
@@ -281,25 +282,42 @@ fn each_name_counts_from_its_own_smallest_free_n() {
 // ---------------------------------------------------------------------------
 
 /// One `For` that binds `row` 4,000 times over a body of 4,000 nodes.
-/// Each renamed binder walked the whole body: 16 million node visits for
-/// one mount, nothing charged (#22375 review).
+/// Each renamed binder walked the whole body, and once renamed, the 4,000
+/// names sat in every scope inside the loop: O(P × N), 73 s for one mount
+/// at P = N = 20,000 (#22375 review). The analyzer now refuses a repeated
+/// `as:` (#22424), so the mount fails at once with one small error.
 #[test]
-fn a_loop_binding_one_name_many_times_walks_its_body_once() {
+fn a_loop_binding_one_name_many_times_is_refused_at_once() {
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let binders = ", as: row".repeat(4_000);
     let body = "Box\n".repeat(4_000);
     let loops =
         format!("For ( each: slot: rows {binders} ) {{ Text ( content: title )\n{body}}}\n");
-    assert_renames_are_cheap("duplicates", &loops, "row");
+    let started = Instant::now();
+    let error = resolve(&loops, "row").expect_err("a repeated `as:` is refused");
+    let elapsed = started.elapsed();
+    let LayoutResolveError::NestedCompileError { detail, .. } = &error else {
+        panic!("{error:?}")
+    };
+    assert!(
+        detail.contains("`as:` more than once (4000 times)"),
+        "{detail}"
+    );
+    assert!(format!("{error}").len() < 4_096);
+    assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
 }
 
-/// A repeated binder takes a fresh name of its own, and the body's uses
-/// take the first one, as renaming the binders one by one did.
+/// One name bound as both `as:` and `index:` (the one repeat a loop may
+/// still hold): each binder takes a fresh name of its own, and the body's
+/// uses take the first one, as renaming the binders one by one did.
 #[test]
 fn a_repeated_binder_s_uses_take_the_first_fresh_name() {
     let _alone = TIMING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let loops = r#"For ( each: slot: rows , as: row , as: row ) {
+    let loops = r#"For ( each: slot: rows , as: row , index: row ) {
   Text ( content: title ) HostButton [ use ] ( label: "u" , selected: ( row == "a" ) ) }
 "#;
     let out = resolve(loops, "row").expect("resolves");
@@ -354,4 +372,35 @@ fn used(layout: &LayoutDef) -> String {
         node.children.iter().find_map(walk)
     }
     walk(&layout.root).expect("a part named `use`")
+}
+
+/// A body of 50,000 nodes under 60 nested loops, each binding `as:` and
+/// `index:` (the most a loop may bind, #22424), against the same body
+/// under one loop. Every node used to copy the 120-name scope, in each of
+/// the walks that keep one; now only a loop copies it.
+#[test]
+fn a_deep_loop_nest_does_not_copy_its_scope_at_every_node() {
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let nest = |depth: usize| {
+        let open: String = (0..depth)
+            .map(|level| format!("For ( each: slot: rows , as: r{level} , index: i{level} ) {{\n"))
+            .collect();
+        let body = "Box\n".repeat(50_000);
+        format!("{open}{body}{}", "}\n".repeat(depth))
+    };
+    let time = |depth: usize| {
+        let loops = nest(depth);
+        let started = Instant::now();
+        resolve(&loops, "\"x\"").expect("resolves");
+        started.elapsed()
+    };
+    let shallow = time(1);
+    let deep = time(60);
+    let bound = shallow * 2 + Duration::from_millis(1_500);
+    assert!(
+        deep <= bound,
+        "60 nested loops took {deep:?}; one took {shallow:?} (bound {bound:?})"
+    );
 }

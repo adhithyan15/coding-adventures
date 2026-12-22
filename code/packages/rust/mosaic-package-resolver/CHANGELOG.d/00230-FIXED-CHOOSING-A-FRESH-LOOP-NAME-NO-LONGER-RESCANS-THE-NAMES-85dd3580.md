@@ -19,9 +19,12 @@ mount at K = B = 12,000 (MEDIUM, CWE-407).
 - Its review found a second quadratic, already on `main`. A `For` may
   repeat `as:` or `index:`, and hygiene walked the whole body once per
   capturing binder: P binders over N nodes cost O(P × N), uncharged, and
-  P = N = 20,000 took 48 s for one mount. Each `For`'s capturing binders
+  P = N = 20,000 took 73 s for one mount. Each `For`'s capturing binders
   now get their fresh names first, and its body is walked once with the
-  whole renaming (`rename_loop_variables`).
+  whole renaming (`rename_loop_variables`). That alone halved the cost
+  (37.7 s): once renamed, the binders were P distinct names copied into
+  every scope inside the loop. The analyzer now refuses the repeats
+  (#22424), and only a loop copies a scope (see the next entry).
   - A repeated name keeps its first fresh name for its uses, as the
     one-at-a-time renames left it.
   - A nested loop that binds a name again shadows only that name, for
@@ -37,10 +40,11 @@ Tests: `tests/hygiene_cost.rs`.
 - Three equivalence tests pin the names the old rule chose: a gap filled
   first, two spellings of one name never colliding, and each name
   counting from its own smallest free `n`. They pass on the old code.
-- A third timing test: one `For` binding `row` 4,000 times over 4,000
-  nodes, 5.2 s against 0.36 s on the old code. Two more equivalence
-  tests pin a repeated binder's uses and a nested rebinding, with a
-  sibling after it, to the old output. A differential fuzz of the
+- One `For` binding `row` 4,000 times over 4,000 nodes (5.2 s against
+  0.36 s on the old code) is now refused at once with one small error.
+  Two more equivalence tests pin a name bound as both `as:` and
+  `index:` and a nested rebinding, with a sibling after it, to the old
+  output. A differential fuzz of the
   review's generator, extended with repeated binders, matched the old
   code on 60,000 layouts, about 39,600 of them with renames.
 
