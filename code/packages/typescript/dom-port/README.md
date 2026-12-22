@@ -104,8 +104,11 @@ npm test     # node:test with coverage gates (lines and functions 95%, branches 
 ```
 
 The library has no runtime dependencies and needs no capabilities
-(`required_capabilities.json` is empty). `tests/no-ambient.test.mjs` checks
-that `src/` names no ambient DOM or host global.
+(`required_capabilities.json` is empty). `tests/no-ambient.test.mjs` parses
+every file under `src/` with the TypeScript compiler and allows only local
+names and a short list of pure built-ins: no host globals, no `Math.random`, no
+import from outside `src/`, no `import()`, no `.constructor`. It cannot follow
+a key computed at run time.
 
 ## Not yet
 
