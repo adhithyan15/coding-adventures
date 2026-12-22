@@ -6,6 +6,34 @@ All notable changes to the `coding-adventures-typescript-parser` crate will be d
 
 ### Fixed
 
+- ts5.8 parses flat lists of comparisons at any practical length (#21879 slice
+  B1 follow-up). With slice B1, each `a < b` in `f(a < b, a < b, ...)` or
+  `[i < 0, i < 1, ...]`, and each `<` in `a < a < a < ...`, started a type
+  argument list nested inside the one before, so the rule depth grew with the
+  length of the list. The grammar now checks with a lookahead,
+  `call_type_arguments_ahead`, that the tokens after `<` reach a `>` followed
+  by `(`, reading at most four nested `<` levels, before it tries type
+  arguments in an expression. Trees are unchanged; `f<Array<number> >(x)` and
+  four nested generics still parse as calls. The `v_ts5_8` module of
+  `_grammar.rs` is regenerated. Before the fix, about 20 comparisons in one
+  list tripped `MAX_RULE_DEPTH`; now 1,000 parse. `ts58_flat_comparison_lists`
+  checks lists of 50 and 200 items in arguments and arrays and a `<` chain of
+  the same lengths, and `ts58_nested_generic_calls` checks nested generic
+  calls.
+- `MAX_RULE_DEPTH` is lowered from 190 to 175. The native-stack floor it must
+  stay under was measured with parentheses only (overflow at cap 276 then, 256
+  now); nested generic calls `f<T>(f<T>(...))` overflow a default 2 MiB debug
+  thread at cap 222 and indexed access inside a comparison
+  `x = a < b[b[...]] > d` at 226, so 190 was only about 14% below the real
+  floor (221), not the documented 31%. 175 is about 21% below it. A cap of 152
+  would restore 31% but rejects two files in the repository that parse today
+  (`cas-trig.test.ts` needs 171, `nib-formatter.test.ts` 167). The doc comment
+  now gives the floor of each shape, and
+  `test_deeply_nested_input_does_not_overflow_on_default_stack` runs the
+  generic-call and indexed-access shapes as well as parentheses at 5000
+  levels; with a cap of 240 it now aborts on the generic-call shape.
+  Parenthesised nesting parses to 25 levels under ts5.8 (26 trips), nested
+  generic calls to 30.
 - ts5.8 parses five more forms it used to reject (#21879 slice B1). The
   `v_ts5_8` module of `_grammar.rs` is regenerated from the fixed
   `ts5.8.grammar` (taking only the `v_ts*` modules from

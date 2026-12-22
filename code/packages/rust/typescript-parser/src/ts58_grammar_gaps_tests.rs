@@ -346,6 +346,41 @@ fn ts58_comparisons_that_are_not_calls() {
 }
 
 #[test]
+fn ts58_nested_generic_calls() {
+    let ast = parse("f<Array<number> >(x);");
+    assert_eq!(find_nodes(&ast, "type_arguments").len(), 2);
+    let ast = parse("f<Map<string, Set<Array<T> > > >(x);");
+    assert_eq!(find_nodes(&ast, "type_arguments").len(), 4);
+    assert_eq!(find_nodes(&ast, "call_expression").len(), 1);
+}
+
+/// Flat lists of comparisons parse at any practical length. Each `a < b`
+/// could start a type argument list, and without the grammar's fast-fail
+/// check each later one nested inside the one before, so about 20 items
+/// tripped `MAX_RULE_DEPTH`. `n` items must give `n` comparisons and no
+/// type arguments; a chain of `n` names joined by `<` must give one
+/// comparison with `n - 1` operators.
+#[test]
+fn ts58_flat_comparison_lists() {
+    for n in [50, 200] {
+        let items: Vec<String> = (0..n).map(|k| format!("i < {k}")).collect();
+        for source in [
+            format!("f({});", vec!["a < b"; n].join(", ")),
+            format!("x = [{}];", items.join(", ")),
+        ] {
+            let ast = parse(&source);
+            assert!(find_nodes(&ast, "type_arguments").is_empty());
+            let comparisons = all_tokens(&ast, "relational_expression");
+            assert_eq!(comparisons.iter().filter(|t| *t == "<").count(), n);
+        }
+        let ast = parse(&format!("x = {};", vec!["a"; n].join(" < ")));
+        assert!(find_nodes(&ast, "type_arguments").is_empty());
+        let chain = vec!["<"; n - 1].join(" ");
+        assert!(all_tokens(&ast, "relational_expression").contains(&chain));
+    }
+}
+
+#[test]
 fn ts58_mapped_type_without_separator() {
     let ast = parse("type M = { [K in T]: X };");
     assert_eq!(find_nodes(&ast, "mapped_type").len(), 1);

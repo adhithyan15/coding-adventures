@@ -1419,6 +1419,44 @@ different tree, in 185 places, and each place is a generic call or `new`
 read as comparisons, `(new Array < number) > (n)`. The tokens are the same;
 the new tree is the one tsc builds.
 
+**Failing fast on comparisons.** As first written, slice B1 let a flat list
+nest as deep as it was long. In `f(a < b, a < b, ...)` the parser tried
+`<b, a<b, a<b, ...` as type arguments, and each later `a<b` read as a type
+reference with type arguments of its own, nested inside the one before; the
+attempt failed only at the `)`. Python hit its recursion limit at 32 items,
+Rust's depth cap at about 20 and Lua's stack between 4,000 and 5,000, and
+`a < a < a < ...` did the same. Every expression-context type argument list
+(`call_expression`, `optional_chain_expression`, `new`) is now guarded by a
+lookahead, `&call_type_arguments_ahead`:
+
+```
+call_type_arguments_ahead = LESS_THAN type_scan_level_1 GREATER_THAN LPAREN ;
+type_scan_level_1 = { type_scan_token | LESS_THAN type_scan_level_2 GREATER_THAN } ;
+...                                              (levels 2 and 3 likewise)
+type_scan_level_4 = { type_scan_token } ;
+```
+
+`type_scan_token` is any token that can appear in a type argument list other
+than `<` and `>` (`NAME`, `,`, `.`, `|`, `&`, `?`, `:`, `=>`, literals,
+`typeof`, `extends`, ...), or a bracketed group skipped whole. The check
+needs a `>` that closes the first `<` and a `(` right after it, the
+`canFollowTypeArgumentsInExpression` test this grammar keeps. It stops at
+the first token that cannot appear in a type (`;`, `=`, `&&`, `+`, an
+unmatched `)`, ...) and at a fifth level of `<`, so a comparison is ruled
+out at constant depth and the depth no longer follows the length of a list.
+Flat lists of 1,000 comparisons, in arguments, in arrays and as a `<` chain,
+now parse in Python, and the ports test 50 and 200 (Go 2,000 and Lua 5,000
+as well, past where their engines failed before).
+
+The lookahead only rules attempts out: `type_arguments` still decides what
+parses, and a lookahead adds no node, so every tree is the same as with the
+first B1 grammar (all 4,429 corpus files and 319 statements compared). The
+cost is a limit of four nested `<` in the type arguments of a call:
+`f<Map<string, Set<Array<T> > > >(x)` is a call, while five levels read as
+comparisons and fail to parse, as they did before slice B1. A fifth level
+would need one more rule, and an unlimited one would let `a < a < a < ...`
+nest again. `>>` still lexes as one token (nested generics are slice C).
+
 ### Automatic Semicolon Insertion (ASI)
 
 ASI is one of JavaScript's most complex features. It applies to all versions from ES1 onward.

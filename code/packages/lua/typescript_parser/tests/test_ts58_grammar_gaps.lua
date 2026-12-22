@@ -298,6 +298,56 @@ describe("ts5.8 grammar gaps (#21879): kept forms", function()
         assert.are.equal(0, #find_nodes(parse("a < b && c > (d);"), "type_arguments"))
     end)
 
+    it("still parses nested generic calls", function()
+        assert.are.equal(2, #find_nodes(parse("f<Array<number> >(x);"), "type_arguments"))
+        local ast = parse("f<Map<string, Set<Array<T> > > >(x);")
+        assert.are.equal(4, #find_nodes(ast, "type_arguments"))
+        assert.are.equal(1, #find_nodes(ast, "call_expression"))
+    end)
+
+    -- Flat lists of comparisons parse at any practical length. Each `a < b`
+    -- could start a type argument list, and without the grammar's fast-fail
+    -- check each later one nested inside the one before, so the rule depth
+    -- grew with the length of the list. n items must give n comparisons and
+    -- no type arguments; a chain of n names joined by `<` must give one
+    -- comparison with n - 1 operators.
+    for _, n in ipairs({ 50, 200 }) do
+        it("still reads flat lists of " .. n .. " comparisons as comparisons", function()
+            local pairs_, items, names, ops = {}, {}, {}, {}
+            for k = 1, n do
+                pairs_[k] = "a < b"
+                items[k] = "i < " .. (k - 1)
+                names[k] = "a"
+            end
+            for k = 1, n - 1 do ops[k] = "<" end
+            local sources = {
+                "f(" .. table.concat(pairs_, ", ") .. ");",
+                "x = [" .. table.concat(items, ", ") .. "];",
+            }
+            for _, source in ipairs(sources) do
+                local ast = parse(source)
+                assert.are.equal(0, #find_nodes(ast, "type_arguments"))
+                local count = 0
+                for _, node in ipairs(find_nodes(ast, "relational_expression")) do
+                    if tokens_of(node) == "<" then count = count + 1 end
+                end
+                assert.are.equal(n, count)
+            end
+            local ast = parse("x = " .. table.concat(names, " < ") .. ";")
+            assert.are.equal(0, #find_nodes(ast, "type_arguments"))
+            assert.is_true(some_tokens_equal(ast, "relational_expression", table.concat(ops, " ")))
+        end)
+    end
+
+    -- Lua's own stack is deep: before the fix the nesting overflowed it
+    -- between 4,000 and 5,000 items, so a 5,000-item list is checked too.
+    it("still reads a flat list of 5,000 comparisons as comparisons", function()
+        local pairs_ = {}
+        for k = 1, 5000 do pairs_[k] = "a < b" end
+        local ast = parse("f(" .. table.concat(pairs_, ", ") .. ");")
+        assert.are.equal(0, #find_nodes(ast, "type_arguments"))
+    end)
+
     it("still parses a mapped type without a separator", function()
         local ast = parse("type M = { [K in T]: X };")
         assert.are.equal(1, #find_nodes(ast, "mapped_type"))

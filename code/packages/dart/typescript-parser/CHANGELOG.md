@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ts5.8 parses flat lists of comparisons at any practical length (#21879 slice
+  B1 follow-up). With slice B1, each `a < b` in `f(a < b, a < b, ...)` or
+  `[i < 0, i < 1, ...]`, and each `<` in `a < a < a < ...`, started a type
+  argument list nested inside the one before, so the rule depth grew with the
+  length of the list. The grammar now checks with a lookahead,
+  `call_type_arguments_ahead`, that the tokens after `<` reach a `>` followed
+  by `(`, reading at most four nested `<` levels, before it tries type
+  arguments in an expression. Trees are unchanged; `f<Array<number> >(x)` and
+  four nested generics still parse as calls. `_grammar_ts5_8.dart` is
+  regenerated and the conformance test pins the new grammar hash. Before the
+  fix, 50 comparisons in one list failed to parse.
+  `ts58_grammar_gaps_test.dart` checks lists of 50 and 200 items in arguments
+  and arrays, a `<` chain of the same lengths, and nested generic calls.
 - ts5.8 parses five more forms it used to reject (#21879 slice B1). The
   compiled `_grammar_ts5_8.dart` is regenerated from the fixed
   `ts5.8.grammar`, and the ts5.8 grammar hash pin in the conformance test is

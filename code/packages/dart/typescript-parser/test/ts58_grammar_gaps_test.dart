@@ -317,6 +317,43 @@ void main() {
       );
     });
 
+    test('nested generic calls', () {
+      expect(
+        _findNodes(_parse('f<Array<number> >(x);'), 'type_arguments'),
+        hasLength(2),
+      );
+      final ast = _parse('f<Map<string, Set<Array<T> > > >(x);');
+      expect(_findNodes(ast, 'type_arguments'), hasLength(4));
+      expect(_findNodes(ast, 'call_expression'), hasLength(1));
+    });
+
+    // Flat lists of comparisons parse at any practical length. Each
+    // `a < b` could start a type argument list, and without the grammar's
+    // fast-fail check each later one nested inside the one before, so the
+    // rule depth grew with the length of the list. n items must give n
+    // comparisons and no type arguments; a chain of n names joined by `<`
+    // must give one comparison with n - 1 operators.
+    for (final n in [50, 200]) {
+      test('flat lists of $n comparisons', () {
+        final pairs = List.filled(n, 'a < b').join(', ');
+        final items = List.generate(n, (k) => 'i < $k').join(', ');
+        for (final source in ['f($pairs);', 'x = [$items];']) {
+          final ast = _parse(source);
+          expect(_findNodes(ast, 'type_arguments'), isEmpty);
+          expect(
+            _allTokens(ast, 'relational_expression').where((t) => t == '<'),
+            hasLength(n),
+          );
+        }
+        final chain = _parse('x = ${List.filled(n, 'a').join(' < ')};');
+        expect(_findNodes(chain, 'type_arguments'), isEmpty);
+        expect(
+          _allTokens(chain, 'relational_expression'),
+          contains(List.filled(n - 1, '<').join(' ')),
+        );
+      });
+    }
+
     test('a mapped type without a separator', () {
       final ast = _parse('type M = { [K in T]: X };');
       expect(_findNodes(ast, 'mapped_type'), hasLength(1));

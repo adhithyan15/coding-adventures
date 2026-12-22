@@ -4,6 +4,19 @@
 
 ### Fixed
 
+- ts5.8 parses flat lists of comparisons at any practical length (#21879 slice
+  B1 follow-up). With slice B1, each `a < b` in `f(a < b, a < b, ...)` or
+  `[i < 0, i < 1, ...]`, and each `<` in `a < a < a < ...`, started a type
+  argument list nested inside the one before, so the rule depth grew with the
+  length of the list. The grammar now checks with a lookahead,
+  `call_type_arguments_ahead`, that the tokens after `<` reach a `>` followed
+  by `(`, reading at most four nested `<` levels, before it tries type
+  arguments in an expression. Trees are unchanged; `f<Array<number> >(x)` and
+  four nested generics still parse as calls. `grammar_data.go` is regenerated.
+  Before the fix, about 1,110 comparisons in one list went past the engine's
+  nesting limit (10,000). `TestTs58FlatComparisonLists` checks lists of 50,
+  200 and 2,000 items in arguments and arrays and a `<` chain of the same
+  lengths, and `TestTs58NestedGenericCalls` checks nested generic calls.
 - ts5.8 parses five more forms it used to reject (#21879 slice B1). The
   `parserGrammarTs58` block of `grammar_data.go` is regenerated from the
   fixed `ts5.8.grammar`, which now accepts type arguments on calls and `new`

@@ -663,6 +663,37 @@ class TestTs58GrammarGaps:
         ast = self._parse("a < b && c > (d);")
         assert not find_nodes(ast, "type_arguments")
 
+    def test_kept_nested_generic_calls(self) -> None:
+        ast = self._parse("f<Array<number> >(x);")
+        assert len(find_nodes(ast, "type_arguments")) == 2
+        ast = self._parse("f<Map<string, Set<Array<T> > > >(x);")
+        assert len(find_nodes(ast, "type_arguments")) == 4
+        assert len(find_nodes(ast, "call_expression")) == 1
+
+    def test_kept_flat_comparison_lists(self) -> None:
+        """Flat lists of comparisons parse at any practical length.
+
+        Each ``a < b`` could start a type argument list, and without the
+        grammar's fast-fail check each later one nested inside the one
+        before, so 32 items hit Python's recursion limit. ``n`` items must
+        give ``n`` comparisons and no type arguments; a chain of ``n``
+        names joined by ``<`` must give one comparison with ``n - 1``
+        operators.
+        """
+        for n in (50, 200):
+            for source in (
+                "f(" + ", ".join(["a < b"] * n) + ");",
+                "x = [" + ", ".join(f"i < {k}" for k in range(n)) + "];",
+            ):
+                ast = self._parse(source)
+                assert not find_nodes(ast, "type_arguments")
+                comparisons = self._all_tokens(ast, "relational_expression")
+                assert comparisons.count("<") == n
+            ast = self._parse("x = " + " < ".join(["a"] * n) + ";")
+            assert not find_nodes(ast, "type_arguments")
+            comparisons = self._all_tokens(ast, "relational_expression")
+            assert " ".join(["<"] * (n - 1)) in comparisons
+
     def test_kept_mapped_type(self) -> None:
         ast = self._parse("type M = { [K in T]: X };")
         assert len(find_nodes(ast, "mapped_type")) == 1

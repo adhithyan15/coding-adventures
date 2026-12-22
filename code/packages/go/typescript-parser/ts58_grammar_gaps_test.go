@@ -1,6 +1,7 @@
 package typescriptparser
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -366,6 +367,64 @@ func TestTs58ComparisonsThatAreNotCalls(t *testing.T) {
 	}
 	if n := len(findNodes(parseTs58(t, "a < b && c > (d);"), "type_arguments")); n != 0 {
 		t.Errorf("a < b && c > (d): got %d type_arguments, want 0", n)
+	}
+}
+
+func TestTs58NestedGenericCalls(t *testing.T) {
+	if n := len(findNodes(parseTs58(t, "f<Array<number> >(x);"), "type_arguments")); n != 2 {
+		t.Errorf("f<Array<number> >(x): got %d type_arguments, want 2", n)
+	}
+	ast := parseTs58(t, "f<Map<string, Set<Array<T> > > >(x);")
+	if n := len(findNodes(ast, "type_arguments")); n != 4 {
+		t.Errorf("four nested generics: got %d type_arguments, want 4", n)
+	}
+	if n := len(findNodes(ast, "call_expression")); n != 1 {
+		t.Errorf("four nested generics: got %d call_expression, want 1", n)
+	}
+}
+
+// Flat lists of comparisons parse at any practical length. Each `a < b`
+// could start a type argument list, and without the grammar's fast-fail
+// check each later one nested inside the one before. This engine's nesting
+// limit (10,000 levels) then failed at about 1,110 items, so 2,000 is
+// tested as well as 50 and 200. n items must give n comparisons and no
+// type arguments; a chain of n names joined by `<` must give one
+// comparison with n - 1 operators.
+func TestTs58FlatComparisonLists(t *testing.T) {
+	for _, n := range []int{50, 200, 2000} {
+		pairs := make([]string, n)
+		items := make([]string, n)
+		names := make([]string, n)
+		for k := range pairs {
+			pairs[k] = "a < b"
+			items[k] = fmt.Sprintf("i < %d", k)
+			names[k] = "a"
+		}
+		for _, source := range []string{
+			"f(" + strings.Join(pairs, ", ") + ");",
+			"x = [" + strings.Join(items, ", ") + "];",
+		} {
+			ast := parseTs58(t, source)
+			if len(findNodes(ast, "type_arguments")) != 0 {
+				t.Errorf("%d items: a comparison was read as type arguments", n)
+			}
+			count := 0
+			for _, node := range findNodes(ast, "relational_expression") {
+				if tokensOf(node) == "<" {
+					count++
+				}
+			}
+			if count != n {
+				t.Errorf("%d items: got %d comparisons", n, count)
+			}
+		}
+		ast := parseTs58(t, "x = "+strings.Join(names, " < ")+";")
+		if len(findNodes(ast, "type_arguments")) != 0 {
+			t.Errorf("chain of %d: a comparison was read as type arguments", n)
+		}
+		if !someTokensEqual(ast, "relational_expression", strings.TrimSpace(strings.Repeat("< ", n-1))) {
+			t.Errorf("chain of %d: no relational_expression with %d `<`", n, n-1)
+		}
 	}
 }
 

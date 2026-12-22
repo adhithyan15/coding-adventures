@@ -238,6 +238,34 @@ class TestTypescriptTs58GrammarGaps < Minitest::Test
     assert_empty find_all(parse("a < b && c > (d);"), "type_arguments")
   end
 
+  def test_nested_generic_calls
+    assert_equal 2, find_all(parse("f<Array<number> >(x);"), "type_arguments").length
+    ast = parse("f<Map<string, Set<Array<T> > > >(x);")
+    assert_equal 4, find_all(ast, "type_arguments").length
+    assert_equal 1, find_all(ast, "call_expression").length
+  end
+
+  # Flat lists of comparisons parse at any practical length. Each `a < b`
+  # could start a type argument list, and without the grammar's fast-fail
+  # check each later one nested inside the one before, so the rule depth
+  # grew with the length of the list. n items must give n comparisons and
+  # no type arguments; a chain of n names joined by `<` must give one
+  # comparison with n - 1 operators.
+  def test_flat_comparison_lists
+    [50, 200].each do |n|
+      pairs = Array.new(n, "a < b").join(", ")
+      items = Array.new(n) { |k| "i < #{k}" }.join(", ")
+      ["f(#{pairs});", "x = [#{items}];"].each do |source|
+        ast = parse(source)
+        assert_empty find_all(ast, "type_arguments")
+        assert_equal n, all_tokens(ast, "relational_expression").count("<")
+      end
+      ast = parse("x = #{Array.new(n, "a").join(" < ")};")
+      assert_empty find_all(ast, "type_arguments")
+      assert_includes all_tokens(ast, "relational_expression"), Array.new(n - 1, "<").join(" ")
+    end
+  end
+
   def test_mapped_type_without_separator
     ast = parse("type M = { [K in T]: X };")
     assert_equal 1, find_all(ast, "mapped_type").length

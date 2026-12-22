@@ -539,8 +539,12 @@ left_hand_side_expression = call_expression
 #   a < b && c > (d)   comparisons: `b && c` is not a type
 #   i < n; i++         comparisons: no closing `>`
 # Instantiation expressions without a call (`f<T>`, TS 4.7) are not covered.
-call_expression = ( member_expression [ type_arguments ] arguments | "super" arguments )
-                  { arguments | type_arguments arguments
+#
+# Every type argument list in an expression is guarded by
+# `&call_type_arguments_ahead` (below), which fails fast on comparisons.
+call_expression = ( member_expression [ &call_type_arguments_ahead type_arguments ] arguments
+                  | "super" arguments )
+                  { arguments | &call_type_arguments_ahead type_arguments arguments
                   | DOT NAME | DOT reserved_word | DOT PRIVATE_NAME
                   | LBRACKET expression RBRACKET | template_literal } ;
 
@@ -550,14 +554,65 @@ optional_chain_expression = member_expression
                             | OPTIONAL_CHAIN PRIVATE_NAME
                             | OPTIONAL_CHAIN LBRACKET expression RBRACKET
                             | OPTIONAL_CHAIN arguments
-                            | OPTIONAL_CHAIN type_arguments arguments
+                            | OPTIONAL_CHAIN &call_type_arguments_ahead type_arguments arguments
                             | DOT NAME
                             | DOT reserved_word
                             | DOT PRIVATE_NAME
                             | LBRACKET expression RBRACKET
                             | arguments
-                            | type_arguments arguments
+                            | &call_type_arguments_ahead type_arguments arguments
                             | template_literal } ;
+
+# The fast-fail check in front of every type argument list in an expression.
+#
+# Why it is needed: without it, `f(a < b, a < b, a < b, ...)` first tries
+# `<b, a<b, a<b, ...` as type arguments, and each later `a<b` reads as a
+# type reference with type arguments of its own, nested inside the one
+# before. The attempt fails only at the `)`, after nesting as deep as the
+# list is long, so a flat list of 32 comparisons hit Python's recursion
+# limit and about 20 hit Rust's depth cap. `a < a < a < ...` did the same.
+#
+# What it checks: the tokens after `<` must reach the `>` that closes it,
+# and a `(` must follow that `>`, the only token after which this grammar
+# keeps type arguments in an expression. Each `<` ... `>` pair inside is
+# matched by the next level of the scan, up to four levels in all
+# (`f<Map<string, Set<Array<T> > > >(x)`); a fifth `<` ends the scan. The
+# scan also ends at the first token that cannot appear in a type argument
+# list (`;`, `=`, `&&`, `+`, a `)` with no `(` before it, a statement
+# keyword, ...). Brackets are skipped as balanced groups. So a comparison
+# is rejected after at most four levels of `<`, with constant depth, and
+# the depth of the check otherwise follows the bracket nesting of the
+# source, never the length of a list:
+#   f(a < b, a < b, ...)   rejected at the fifth `<`, or at `)`
+#   a < a < a < ...        rejected at the fifth `<`
+#   f<Array<T> >(x)        passes; type_arguments then parses it
+# The check only rules attempts out; the type_arguments rule after it
+# decides what parses. `>>` (two closing `>` lexed as one token) ends the
+# scan, as the type_arguments rule cannot close two levels with it either.
+call_type_arguments_ahead = LESS_THAN type_scan_level_1 GREATER_THAN LPAREN ;
+
+type_scan_level_1 = { type_scan_token | LESS_THAN type_scan_level_2 GREATER_THAN } ;
+type_scan_level_2 = { type_scan_token | LESS_THAN type_scan_level_3 GREATER_THAN } ;
+type_scan_level_3 = { type_scan_token | LESS_THAN type_scan_level_4 GREATER_THAN } ;
+type_scan_level_4 = { type_scan_token } ;
+
+# Tokens that can appear in a type argument list outside brackets, other
+# than `<` and `>`. Contextual words such as `keyof`, `readonly` and
+# `string` lex as NAME.
+type_scan_token = NAME | COMMA | DOT | PIPE | AMPERSAND | QUESTION | COLON
+                | ARROW | ELLIPSIS | STRING | NUMBER | BIGINT | MINUS
+                | TEMPLATE_NO_SUB | TEMPLATE_HEAD | TEMPLATE_MIDDLE | TEMPLATE_TAIL
+                | "typeof" | "new" | "void" | "null" | "true" | "false" | "this"
+                | "extends" | "in" | "import"
+                | type_scan_group ;
+
+# A bracketed group, skipped whole. Inside one, `<` and `>` are read flat,
+# and `;` (type members) and `+` (mapped type modifiers) may appear too.
+type_scan_group = LPAREN { type_scan_group_token } RPAREN
+                | LBRACKET { type_scan_group_token } RBRACKET
+                | LBRACE { type_scan_group_token } RBRACE ;
+
+type_scan_group_token = type_scan_token | LESS_THAN | GREATER_THAN | SEMICOLON | PLUS ;
 
 new_expression = member_expression
                | "new" new_expression ;
@@ -570,7 +625,7 @@ new_expression = member_expression
 member_expression = primary_expression
                     { DOT NAME | DOT reserved_word | DOT PRIVATE_NAME
                     | LBRACKET expression RBRACKET | template_literal }
-                  | "new" member_expression [ type_arguments ] arguments
+                  | "new" member_expression [ &call_type_arguments_ahead type_arguments ] arguments
                   | "super" DOT ( NAME | reserved_word )
                   | "super" LBRACKET expression RBRACKET
                   | "new" DOT "target" ;

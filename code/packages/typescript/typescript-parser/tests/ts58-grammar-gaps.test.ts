@@ -251,6 +251,36 @@ describe("ts5.8 grammar gaps (#21879): kept forms", () => {
     expect(findNodes(ast, "type_arguments")).toHaveLength(0);
   });
 
+  it("still parses nested generic calls", () => {
+    expect(findNodes(parse("f<Array<number> >(x);"), "type_arguments")).toHaveLength(2);
+    const ast = parse("f<Map<string, Set<Array<T> > > >(x);");
+    expect(findNodes(ast, "type_arguments")).toHaveLength(4);
+    expect(findNodes(ast, "call_expression")).toHaveLength(1);
+  });
+
+  /*
+   * Flat lists of comparisons parse at any practical length. Each `a < b`
+   * could start a type argument list, and without the grammar's fast-fail
+   * check each later one nested inside the one before, so the rule depth
+   * grew with the length of the list. n items must give n comparisons and
+   * no type arguments; a chain of n names joined by `<` must give one
+   * comparison with n - 1 operators.
+   */
+  for (const n of [50, 200]) {
+    it(`still reads flat lists of ${n} comparisons as comparisons`, () => {
+      const pairs = Array.from({ length: n }, () => "a < b");
+      const items = Array.from({ length: n }, (_, k) => `i < ${k}`);
+      for (const source of [`f(${pairs.join(", ")});`, `x = [${items.join(", ")}];`]) {
+        const ast = parse(source);
+        expect(findNodes(ast, "type_arguments")).toHaveLength(0);
+        expect(allTokens(ast, "relational_expression").filter((t) => t === "<")).toHaveLength(n);
+      }
+      const chain = parse(`x = ${Array.from({ length: n }, () => "a").join(" < ")};`);
+      expect(findNodes(chain, "type_arguments")).toHaveLength(0);
+      expect(allTokens(chain, "relational_expression")).toContain(Array(n - 1).fill("<").join(" "));
+    });
+  }
+
   it("still parses a mapped type without a separator", () => {
     const ast = parse("type M = { [K in T]: X };");
     expect(findNodes(ast, "mapped_type")).toHaveLength(1);
@@ -295,6 +325,8 @@ describe("parseTypescript(source, 'ts5.8') uses the fixed grammar", () => {
     "type U = | A | B;",
     "let o = { default: false }; x.new;",
     "type I = (typeof X)[number];",
+    "f<Array<number> >(x);",
+    `f(${Array(50).fill("a < b").join(", ")});`,
   ];
   for (const source of forms) {
     it(`parses ${source}`, () => {
