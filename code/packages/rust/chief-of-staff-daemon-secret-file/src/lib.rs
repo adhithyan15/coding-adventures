@@ -14,6 +14,31 @@ mod windows;
 const MAX_PATH_BYTES: usize = 4096;
 const MAX_SECRET_BYTES: usize = 64 * 1024;
 
+/// The effective user id of this process: the user files it creates belong
+/// to, and the one an ownership check compares against.
+///
+/// Here so that a crate which forbids `unsafe` can ask.
+#[cfg(unix)]
+pub fn effective_user_id() -> u32 {
+    unix::effective_user_id()
+}
+
+/// Open an existing file or directory read-only, refusing a symlink as the
+/// final component.
+///
+/// The caller then inspects the open handle (`File::metadata` is `fstat`),
+/// so what it checked and what it reads cannot be two different objects.
+/// The open never blocks on a FIFO. With `directory`, anything but a
+/// directory is refused. A symlink is `ELOOP` (or `ENOTDIR` with
+/// `directory`).
+///
+/// Unlike [`check_owner_only_directory`], this applies no policy of its own,
+/// and links earlier in `path` are still followed.
+#[cfg(unix)]
+pub fn open_without_following(path: &Path, directory: bool) -> std::io::Result<std::fs::File> {
+    unix::open_without_following(path, directory)
+}
+
 /// Stable payload-blind failure while loading one operator-owned secret file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SecretFileError {
@@ -262,6 +287,24 @@ mod tests {
             check_owner_only_directory(Path::new("relative/keys")),
             Err(SecretFileError::InvalidPath)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_without_following_refuses_a_link_and_the_wrong_kind() {
+        use std::os::unix::fs::{symlink, MetadataExt};
+        let directory = TestDirectory::new("open-no-follow");
+        directory.write_secret(&[1; 32]);
+        let file = open_without_following(&directory.secret(), false).unwrap();
+        // A file this process made belongs to its effective user.
+        assert_eq!(file.metadata().unwrap().uid(), effective_user_id());
+        assert!(open_without_following(&directory.0, true).is_ok());
+        assert!(open_without_following(&directory.secret(), true).is_err());
+        for (target, is_directory) in [(directory.secret(), false), (directory.0.clone(), true)] {
+            let link = directory.0.join(format!("link-{is_directory}"));
+            symlink(target, &link).unwrap();
+            assert!(open_without_following(&link, is_directory).is_err());
+        }
     }
 
     #[cfg(unix)]

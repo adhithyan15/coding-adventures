@@ -103,6 +103,21 @@ pub(super) fn check_directory(path: &Path) -> Result<(), SecretFileError> {
     Ok(())
 }
 
+pub(super) fn effective_user_id() -> u32 {
+    // SAFETY: `geteuid` takes no arguments, touches no memory and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
+pub(super) fn open_without_following(path: &Path, directory: bool) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let kind = if directory { libc::O_DIRECTORY } else { 0 };
+    std::fs::OpenOptions::new()
+        .read(true)
+        // `O_CLOEXEC` is what std already sets.
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | kind)
+        .open(path)
+}
+
 fn open_parent(path: &Path) -> Result<(OwnedFd, CString), SecretFileError> {
     if !path.is_absolute() || path.as_os_str().as_bytes().len() > MAX_PATH_BYTES {
         return Err(SecretFileError::InvalidPath);

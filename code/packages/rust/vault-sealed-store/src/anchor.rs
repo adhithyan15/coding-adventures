@@ -21,11 +21,20 @@
 //! cryptography. A MAC would not help: an old copy of a MAC'd anchor is just
 //! as valid as the current one.
 //!
+//! "Where" only means something if nobody else can write there. So on Unix
+//! the directory, and every file read from it, must be **owned by the
+//! effective user and not writable by group or others**, and must not be
+//! reached through a symlink of its own name. A mode check alone would
+//! accept another user's `0755` directory, holding whatever old epoch they
+//! like.
+//!
 //! It also remembers **which vault** it belongs to (F12, P1.20d). Epochs
 //! only order one vault's history. After a reset, a new vault starts again
 //! from epoch 1, so the anchor has to know the history it holds is the new
 //! vault's, and that an old vault put back in its place is not.
 
+#[cfg(unix)]
+use chief_of_staff_daemon_secret_file::{effective_user_id, open_without_following};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -69,9 +78,13 @@ pub enum AnchorError {
     /// An anchor file exists but is not exactly a canonical epoch, or is not
     /// a regular file.
     Invalid,
-    /// The anchor directory is writable by someone other than its owner, so
-    /// it cannot be trusted to be outside the attacker's reach.
+    /// The anchor directory is a symlink, is owned by someone else, or is
+    /// writable by group or others, so it cannot be trusted to be outside the
+    /// attacker's reach.
     InsecureDirectory,
+    /// An epoch or vault id file is owned by someone else, or is writable by
+    /// group or others, so someone else could have chosen what it says.
+    InsecureFile,
 }
 
 impl std::fmt::Display for AnchorError {
@@ -79,7 +92,8 @@ impl std::fmt::Display for AnchorError {
         f.write_str(match self {
             Self::Io => "freshness anchor: filesystem error",
             Self::Invalid => "freshness anchor: invalid anchor file",
-            Self::InsecureDirectory => "freshness anchor: directory is writable by others",
+            Self::InsecureDirectory => "freshness anchor: directory is not private to this user",
+            Self::InsecureFile => "freshness anchor: file is not private to this user",
         })
     }
 }
@@ -123,14 +137,23 @@ static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 impl FileFreshnessAnchor {
     /// Open (creating if needed) the anchor directory.
     ///
-    /// On Unix the directory is created `0700`. An existing one that is
-    /// writable by group or others is refused: such an anchor would sit
-    /// inside the attacker's reach, and an anchor anyone can lower is worse
-    /// than none because it reads as protection.
+    /// On Unix the directory is created `0700`. An existing one that is a
+    /// symlink, belongs to another user, or is writable by group or others is
+    /// refused: such an anchor would sit inside the attacker's reach, and an
+    /// anchor anyone can lower is worse than none because it reads as
+    /// protection.
+    ///
+    /// This does not check the directory's parent. Whoever can write the
+    /// parent can rename the anchor away, so the caller must keep it in a
+    /// directory only the owner can write (the Chief daemon checks this).
     pub fn open(directory: impl Into<PathBuf>) -> Result<Self, AnchorError> {
         let directory = directory.into();
         match fs::symlink_metadata(&directory) {
             Ok(metadata) => {
+                // A link says where to look, and whoever made it chose that.
+                if metadata.file_type().is_symlink() {
+                    return Err(AnchorError::InsecureDirectory);
+                }
                 if !metadata.is_dir() {
                     return Err(AnchorError::Invalid);
                 }
@@ -156,21 +179,10 @@ impl FileFreshnessAnchor {
     }
 
     fn read(path: &Path) -> Result<Option<u64>, AnchorError> {
-        let metadata = match fs::symlink_metadata(path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(AnchorError::Io),
-        };
-        if !metadata.file_type().is_file() {
-            return Err(AnchorError::Invalid);
+        match read_private_file(path, MAX_ANCHOR_BYTES)? {
+            Some(bytes) => parse_epoch(&bytes).map(Some).ok_or(AnchorError::Invalid),
+            None => Ok(None),
         }
-        let mut bytes = Vec::new();
-        File::open(path)
-            .map_err(|_| AnchorError::Io)?
-            .take(MAX_ANCHOR_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| AnchorError::Io)?;
-        parse_epoch(&bytes).map(Some).ok_or(AnchorError::Invalid)
     }
 }
 
@@ -213,21 +225,10 @@ impl FileFreshnessAnchor {
 
     fn read_vault_id(&self) -> Result<Option<[u8; VAULT_ID_BYTES]>, AnchorError> {
         let path = self.directory.join(VAULT_ID_FILE);
-        let metadata = match fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(AnchorError::Io),
-        };
-        if !metadata.file_type().is_file() {
-            return Err(AnchorError::Invalid);
+        match read_private_file(&path, VAULT_ID_FILE_BYTES)? {
+            Some(bytes) => parse_vault_id(&bytes).map(Some).ok_or(AnchorError::Invalid),
+            None => Ok(None),
         }
-        let mut bytes = Vec::new();
-        File::open(&path)
-            .map_err(|_| AnchorError::Io)?
-            .take(VAULT_ID_FILE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| AnchorError::Io)?;
-        parse_vault_id(&bytes).map(Some).ok_or(AnchorError::Invalid)
     }
 
     /// Delete every epoch file: the names that are non-empty lowercase hex.
@@ -346,14 +347,28 @@ fn create_private_dir(path: &Path) -> Result<(), AnchorError> {
     fs::create_dir(path).map_err(|_| AnchorError::Io)
 }
 
+/// Whether something with this owner and mode can be trusted to hold only
+/// what the effective user put there. Read access for others is harmless:
+/// epochs and vault ids are not secrets. Write access is not.
+#[cfg(unix)]
+fn is_private(metadata: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    metadata.uid() == effective_user_id() && metadata.mode() & 0o022 == 0
+}
+
+/// Check the directory through an open handle that did not follow a link, so
+/// the object inspected is the one the name really is.
+///
+/// Later operations use the path again rather than this handle. That is sound
+/// only while the parent is private (see `open`), and each file read is
+/// checked again on its own handle.
 #[cfg(unix)]
 fn check_private_dir(path: &Path) -> Result<(), AnchorError> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(path)
-        .map_err(|_| AnchorError::Io)?
-        .permissions()
-        .mode();
-    if mode & 0o022 != 0 {
+    // `open` has already refused links and non-directories by name; a failure
+    // here means the name changed under us, or cannot be opened at all.
+    let directory = open_without_following(path, true).map_err(|_| AnchorError::Io)?;
+    let metadata = directory.metadata().map_err(|_| AnchorError::Io)?;
+    if !is_private(&metadata) {
         return Err(AnchorError::InsecureDirectory);
     }
     Ok(())
@@ -361,9 +376,59 @@ fn check_private_dir(path: &Path) -> Result<(), AnchorError> {
 
 #[cfg(not(unix))]
 fn check_private_dir(_path: &Path) -> Result<(), AnchorError> {
-    // Windows ACLs are not inspected here. The directory sits next to the
-    // owner-only KEK file, whose own checks cover the same location.
+    // Owners, modes and Windows ACLs are not inspected here. The directory
+    // sits next to the owner-only KEK file, and the Chief daemon checks that
+    // parent directory's ACL before opening the vault.
     Ok(())
+}
+
+/// Read at most `limit + 1` bytes of an anchor file, or `None` if there is
+/// none. The extra byte lets the parser see that a file is too long.
+///
+/// The type, owner and mode come from the handle the bytes are read from.
+#[cfg(unix)]
+fn read_private_file(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, AnchorError> {
+    let file = match open_without_following(path, false) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        // A symlink fails the open (`ELOOP`). Name it for what it is.
+        Err(_) => {
+            return Err(match fs::symlink_metadata(path) {
+                Ok(metadata) if !metadata.file_type().is_file() => AnchorError::Invalid,
+                _ => AnchorError::Io,
+            })
+        }
+    };
+    let metadata = file.metadata().map_err(|_| AnchorError::Io)?;
+    if !metadata.file_type().is_file() {
+        return Err(AnchorError::Invalid);
+    }
+    if !is_private(&metadata) {
+        return Err(AnchorError::InsecureFile);
+    }
+    read_bounded(file, limit).map(Some)
+}
+
+#[cfg(not(unix))]
+fn read_private_file(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, AnchorError> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(AnchorError::Io),
+    };
+    if !metadata.file_type().is_file() {
+        return Err(AnchorError::Invalid);
+    }
+    let file = File::open(path).map_err(|_| AnchorError::Io)?;
+    read_bounded(file, limit).map(Some)
+}
+
+fn read_bounded(file: File, limit: u64) -> Result<Vec<u8>, AnchorError> {
+    let mut bytes = Vec::new();
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| AnchorError::Io)?;
+    Ok(bytes)
 }
 
 #[cfg(unix)]
@@ -543,6 +608,97 @@ mod tests {
             FileFreshnessAnchor::open(&file),
             Err(AnchorError::Invalid)
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_anchor_directory_is_refused() {
+        let dir = TempDir::new("dir-symlink");
+        fs::create_dir(&dir.0).unwrap();
+        let real = dir.0.join("real");
+        FileFreshnessAnchor::open(&real).unwrap();
+        let link = dir.0.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(matches!(
+            FileFreshnessAnchor::open(&link),
+            Err(AnchorError::InsecureDirectory)
+        ));
+        // Negative control: the directory itself is fine.
+        assert!(FileFreshnessAnchor::open(&real).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_anchor_file_others_can_write_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("file-mode");
+        let anchor = FileFreshnessAnchor::open(&dir.0).unwrap();
+        let id = [3; VAULT_ID_BYTES];
+        anchor.bind_vault(&id, false).unwrap();
+        anchor.advance("ns", 5).unwrap();
+        let epoch = anchor.path_for("ns");
+        let vault_id = dir.0.join(VAULT_ID_FILE);
+        let chmod = |path: &Path, mode| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap()
+        };
+        for mode in [0o620, 0o602, 0o666] {
+            chmod(&epoch, mode);
+            chmod(&vault_id, mode);
+            assert_eq!(
+                anchor.load("ns"),
+                Err(AnchorError::InsecureFile),
+                "{mode:o}"
+            );
+            assert_eq!(anchor.advance("ns", 6), Err(AnchorError::InsecureFile));
+            assert_eq!(anchor.vault_id(), Err(AnchorError::InsecureFile));
+            assert_eq!(
+                anchor.bind_vault(&id, false),
+                Err(AnchorError::InsecureFile)
+            );
+        }
+        // Negative control: readable by others is not writable by others.
+        for mode in [0o600, 0o644] {
+            chmod(&epoch, mode);
+            chmod(&vault_id, mode);
+            assert_eq!(anchor.load("ns"), Ok(Some(5)), "{mode:o}");
+            assert_eq!(anchor.vault_id(), Ok(Some(id)), "{mode:o}");
+        }
+    }
+
+    /// Ownership, without a second account to hand. Root can give its own
+    /// files away; anyone else can borrow a directory and a file that are
+    /// already root's. Either way the path belongs to somebody else.
+    #[cfg(unix)]
+    #[test]
+    fn an_anchor_owned_by_someone_else_is_refused() {
+        use std::os::unix::fs::{chown, MetadataExt};
+        let dir = TempDir::new("owner");
+        let anchor = FileFreshnessAnchor::open(&dir.0).unwrap();
+        anchor.advance("ns", 5).unwrap();
+        anchor.bind_vault(&[3; VAULT_ID_BYTES], false).unwrap();
+        // Our own files tell us who we are.
+        let root = fs::metadata(&dir.0).unwrap().uid() == 0;
+        if root {
+            let other = Some(65_534);
+            chown(anchor.path_for("ns"), other, None).unwrap();
+            chown(dir.0.join(VAULT_ID_FILE), other, None).unwrap();
+            assert_eq!(anchor.load("ns"), Err(AnchorError::InsecureFile));
+            assert_eq!(anchor.vault_id(), Err(AnchorError::InsecureFile));
+            chown(&dir.0, other, None).unwrap();
+            assert!(matches!(
+                FileFreshnessAnchor::open(&dir.0),
+                Err(AnchorError::InsecureDirectory)
+            ));
+        } else {
+            assert_eq!(
+                FileFreshnessAnchor::read(Path::new("/etc/passwd")),
+                Err(AnchorError::InsecureFile)
+            );
+            assert!(matches!(
+                FileFreshnessAnchor::open("/usr"),
+                Err(AnchorError::InsecureDirectory)
+            ));
+        }
     }
 
     #[test]

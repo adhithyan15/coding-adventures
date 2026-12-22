@@ -5581,6 +5581,7 @@ version = "0.1.0"
 name = "coding_adventures_vault_sealed_store"
 version = "0.1.0"
 dependencies = [
+ "chief-of-staff-daemon-secret-file",
  "coding_adventures_argon2id",
  "coding_adventures_bounded_json",
  "coding_adventures_chacha20_poly1305",

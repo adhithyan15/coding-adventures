@@ -449,13 +449,19 @@ namespace in a directory:
 - Each write goes to a temporary file, which is synced and then renamed into
   place.
 - On Unix, the directory is created `0700` and the files `0600`.
+- On Unix, the directory, each epoch file and the `vault-id` file must be
+  owned by the effective user and not writable by group or others. Each is
+  opened without following a symlink of its own name and checked on the open
+  handle. Anything else is refused (`InsecureDirectory`, `InsecureFile`),
+  never read and never treated as absent.
 - A symlink, a non-regular file, or content that is not exactly a canonical
   `u64` is refused with an error. It is never treated as absent.
 - Every advance holds an exclusive OS lock on `.lock` in the directory
   across its read, compare and rename. Two writers, in one process or many,
   therefore cannot leave the anchor below an epoch either acknowledged.
-- Not checked: who owns the directory (only its mode is), and Windows ACLs.
-  The directory is assumed to be where the owner put it.
+- Not checked: the directory's parent, which the caller must keep private
+  (whoever can write it can rename the anchor away); and, on non-Unix
+  platforms, owners, modes and Windows ACLs.
 
 One file per namespace means two processes writing different namespaces of
 the same store never contend, for example the CLI writing the Chief vault
@@ -479,6 +485,11 @@ both requirements.
   also compares device and inode numbers, so a symlinked `storage_path` or a
   case-insensitive filesystem cannot hide the anchor inside the storage
   (`ChiefVaultAnchorInsideStorage`).
+- Before reading the Chief vault's KEK, `open_chief_vault` requires the
+  KEK's directory to be owned by the daemon's user with nothing granted to
+  group or others (mode `0700`; on Windows the equivalent ACL), reached
+  without a link (`ChiefVaultKekDirectory`). The pairing openers do not yet
+  check their KEK's directory.
 - It reads the KEK before creating the anchor or touching the store, so a
   bad KEK file leaves nothing on disk.
 - Openers that name the same KEK file share one anchor, which is the

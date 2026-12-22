@@ -20,6 +20,10 @@ reading exactly the key. `check_owner_only_directory` checks a directory that
 holds secrets: on Unix the user's alone, on Windows owned by and open only to the
 user, SYSTEM and Administrators. All three work on Unix and Windows.
 
+For crates that forbid `unsafe` and apply their own policy, such as the vault's
+freshness anchor, Unix also has `effective_user_id` and
+`open_without_following`, which refuses a symlink as the final component.
+
 The package only reads existing operator-owned files. It never creates, repairs,
 rewrites, logs, or exposes secret content through its errors.
 
