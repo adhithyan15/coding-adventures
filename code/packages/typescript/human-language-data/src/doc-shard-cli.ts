@@ -493,6 +493,15 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // 2 bullet entries under 2 `##` version headings. Sharded before BR04
+    // (#22450) adds its audit and hardening entries: BR04 queues several
+    // dom-core bricks that would otherwise all append under `## Unreleased`.
+    path: "code/packages/rust/dom-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 19 `###` entries under `## Unreleased`; the last 8 commits each insert
     // a `###` entry at line 5. 17 touches.
     path: "code/programs/mosaic/engram-app/CHANGELOG.md",
