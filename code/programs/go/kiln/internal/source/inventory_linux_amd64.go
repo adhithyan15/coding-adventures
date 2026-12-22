@@ -210,7 +210,11 @@ func (i *Inventory) walk(parent int, prefix string, pats []string, budget *inven
 	if err != nil {
 		return err
 	}
-	d := os.NewFile(uintptr(dup), prefix)
+	// The file's name is fixed text, not prefix: os errors from Readdirnames
+	// and Close paste the file's name raw into a *fs.PathError, and prefix
+	// is a path the walk read off the disk (#22446). The errors are wrapped
+	// with the quoted prefix below instead.
+	d := os.NewFile(uintptr(dup), inventoryDirName)
 	var names []string
 	for {
 		batch, readErr := d.Readdirnames(inventoryReadBatchSize)
@@ -226,11 +230,11 @@ func (i *Inventory) walk(parent int, prefix string, pats []string, budget *inven
 		}
 		if readErr != nil {
 			_ = d.Close()
-			return readErr
+			return wrapInventory(prefix, readErr)
 		}
 	}
 	if err := d.Close(); err != nil {
-		return err
+		return wrapInventory(prefix, err)
 	}
 	sort.Strings(names)
 	for _, name := range names {
