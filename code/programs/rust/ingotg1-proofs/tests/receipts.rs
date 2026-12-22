@@ -6,7 +6,7 @@ mod common;
 use common::{blocks, specs};
 use hw_proof::labels::{forbidden_word_in, forbidden_word_in_id, FORBIDDEN_WORDS};
 use hw_proof::Failure;
-use ingotg1_proofs::cli::{main_with, parse, run, run_evidence, run_with, Cmd};
+use ingotg1_proofs::cli::{main_with, parse, run, run_built, run_evidence, run_with, Cmd};
 use ingotg1_proofs::evidence::{
     assumptions, compare, manifest_text, parse_receipt, rungs, DEFAULT_MANIFEST, RECEIPTS,
 };
@@ -464,4 +464,20 @@ fn a_structural_refusal_is_a_finding_not_a_usage_error() {
         err[0].contains("HW10") && err[0].contains("the cone reaches flop 3"),
         "{err:?}"
     );
+}
+
+#[test]
+fn a_refused_build_is_an_hw10_finding_with_exit_1_not_a_usage_error() {
+    for cmd in [
+        Cmd::Check("receipts/blocks.txt".into()),
+        Cmd::GenTop("never-written.txt".into()),
+    ] {
+        let (code, out, err) = run_built(&cmd, || Err("lane 2 has 44 flops, not 45".to_string()));
+        assert_eq!(code, 1);
+        assert!(out.is_empty());
+        let text = err.join("\n");
+        assert!(text.contains("HW10"), "{text}");
+        assert!(text.contains("lane 2 has 44 flops, not 45"), "{text}");
+    }
+    assert!(!std::path::Path::new("never-written.txt").exists());
 }

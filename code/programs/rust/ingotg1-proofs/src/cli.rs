@@ -1,9 +1,10 @@
 //! # The command line: `gen` and `check`
 //!
 //! ```text
-//! ingotg1-proofs gen   [--receipt <path>]     run the block claims (P1 to P4, P6b), write the receipt
+//! ingotg1-proofs gen   [--receipt <path>]     run the block claims (P1, P2, P6b), write the receipt
 //! ingotg1-proofs check [--receipt <path>]     run every claim again, compare byte for byte
-//! ingotg1-proofs gen-top   [--receipt <path>] the same for the whole-chip claims (P8, `receipts/top.txt`)
+//! ingotg1-proofs gen-top   [--receipt <path>] the same for the whole-chip claims (P8, and the P3/P4 lane cuts,
+//!                                             `receipts/top.txt`)
 //! ingotg1-proofs check-top [--receipt <path>]
 //! ingotg1-proofs gen-evidence   [--manifest <path>]  receipts -> evidence/hw-claims.json (evidence.rs)
 //! ingotg1-proofs check-evidence [--manifest <path>]  regenerate from the receipts, compare byte for byte
@@ -247,12 +248,24 @@ pub fn structural_refusal(why: &str) -> (u8, Vec<String>, Vec<String>) {
 
 /// Run a command on the real netlists. Returns `(exit code, stdout lines, stderr lines)`.
 pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
+    run_built(cmd, || {
+        Blocks::build().and_then(|b| Specs::new(&b).map(|s| (b, s)))
+    })
+}
+
+/// [`run`] with the build step injected, so a refused build can be tested end to end. Every
+/// build error, a plain builder failure or a structural refusal alike, is reported as `HW10`
+/// (exit 1): the builders return plain strings, so the two are not told apart, and the
+/// conservative direction is a finding, not a usage error.
+pub fn run_built(
+    cmd: &Cmd,
+    build: impl FnOnce() -> Result<(Blocks, Specs), String>,
+) -> (u8, Vec<String>, Vec<String>) {
     if let Cmd::GenEvidence(_) | Cmd::CheckEvidence(_) = cmd {
         let receipts: Vec<PathBuf> = evidence::RECEIPTS.iter().map(PathBuf::from).collect();
         return run_evidence(cmd, &receipts);
     }
-    let built = Blocks::build().and_then(|b| Specs::new(&b).map(|s| (b, s)));
-    match built {
+    match build() {
         Ok((blocks, specs)) => run_with(cmd, &blocks, &specs),
         Err(e) => structural_refusal(&e),
     }
