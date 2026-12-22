@@ -375,7 +375,12 @@ _DOS_DEVICES = frozenset(
     ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
     + [f"COM{i}" for i in range(1, 10)]
     + [f"LPT{i}" for i in range(1, 10)]
+    + [f"{dev}{digit}" for dev in ("COM", "LPT") for digit in "\u00b9\u00b2\u00b3"]
 )
+
+# Characters no component of a plain path may hold: a stream separator, or a
+# wildcard the kernel and Win32 treat differently.
+_NAME_FORBIDDEN = frozenset(":?*/")
 
 
 def _plain_target(target: str, windows: bool | None = None) -> str | None:
@@ -394,8 +399,9 @@ def _plain_target(target: str, windows: bool | None = None) -> str | None:
     normalised, so the walk refuses (None) whatever the two would read
     differently: any other verbatim or device form (``\\?\Volume{...}``,
     ``\\?\GLOBALROOT\...``, ``\\?\UNC`` alone, ``\\.\...``), and a
-    component that is empty, ``.`` or ``..``, ends in a dot or space,
-    holds ``/``, or is a DOS device name (``NUL``, ``COM1.txt``).
+    component (the UNC server and share included) that is empty, ``.`` or
+    ``..``, ends in a dot or space, holds ``/``, ``:``, ``?`` or ``*``, or is
+    a DOS device name (``NUL``, ``COM1.txt``, ``nul .txt``, ``COM\u00b9``).
 
     Anywhere else a backslash is part of a name and nothing changes.
     """
@@ -415,16 +421,20 @@ def _plain_target(target: str, windows: bool | None = None) -> str | None:
         unc = _VERBATIM_UNC.match(rest)
         if unc is None:
             return None
-        plain, names = "\\\\" + rest[4:], rest[unc.end() + 1 :]
+        plain, names = "\\\\" + rest[4:], rest[4:]
     for name in names.split("\\") if names else []:
-        stem = name.split(".", 1)[0].upper()
+        stem = name.split(".", 1)[0].rstrip(" ").upper()
         if (
             name in ("", ".", "..")
             or name[-1] in ". "
-            or "/" in name
+            or _NAME_FORBIDDEN.intersection(name)
             or stem in _DOS_DEVICES
         ):
             return None
+    # Backstop: the plain spelling must not itself be a device or verbatim
+    # form (every component was checked above, so this should not happen).
+    if plain.startswith((_DEVICE_PREFIX, *_VERBATIM_PREFIXES)):
+        return None
     return plain
 
 

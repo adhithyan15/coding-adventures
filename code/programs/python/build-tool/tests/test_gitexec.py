@@ -1271,6 +1271,9 @@ def test_plain_target_drops_the_verbatim_prefix():
     assert plain("\\\\?\\UNC\\srv\\share\\x", windows=True) == "\\\\srv\\share\\x"
     assert plain("\\\\?\\unc\\srv\\share", windows=True) == "\\\\srv\\share"
     assert plain("\\\\?\\C:\\", windows=True) == "C:\\"
+    assert plain("\\\\?\\UNC\\my.server.example\\share\\git.exe", windows=True) == (
+        "\\\\my.server.example\\share\\git.exe"
+    )
     assert plain("\\\\?\\C:\\d\\console.txt", windows=True) == "C:\\d\\console.txt"
     assert plain("C:\\work\\repo", windows=True) == "C:\\work\\repo"
     assert plain("..\\sub", windows=True) == "..\\sub"
@@ -1291,6 +1294,20 @@ def test_plain_target_drops_the_verbatim_prefix():
         "\\\\?\\C:\\d\\NUL\\git.exe",
         "\\\\?\\C:\\d\\com1.txt",
         "\\\\?\\UNC\\srv\\share\\..\\x",
+        # The UNC server and share are components too.
+        "\\\\?\\UNC\\.\\C:\\x",
+        "\\\\?\\UNC\\?\\C:\\x",
+        "\\\\?\\UNC\\..\\share\\x",
+        "\\\\?\\UNC\\srv/x\\share\\y",
+        "\\\\?\\UNC\\srv\\NUL\\x",
+        "\\\\?\\UNC\\srv.\\share\\x",
+        # Device spellings Win32 still reads as devices, and streams.
+        "\\\\?\\C:\\d\\NUL:",
+        "\\\\?\\C:\\d\\nul .txt",
+        "\\\\?\\C:\\d\\COM\u00b9",
+        "\\\\?\\C:\\d\\lpt\u00b3.log",
+        "\\\\?\\C:\\d\\git.exe::$DATA",
+        "\\\\?\\C:\\d\\g*t.exe",
     ):
         assert plain(refused, windows=True) is None, refused
     # Elsewhere a backslash is part of a name.
