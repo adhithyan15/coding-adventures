@@ -84,6 +84,8 @@ interface NodeRecord {
   children: NodeRecord[];
   attributes: Map<string, string>;
   text: string;
+  /** The UTF-8 length of `text`, stored so reading it back need not measure it. */
+  textBytes: number;
   readonly form: Partial<FormState>;
   listeners: Map<string, DomListener[]>;
   shadow: NodeRecord | null;
@@ -164,6 +166,8 @@ export interface RecordingControl {
   readonly droppedCaptures: number;
   /** Live (not retired) nodes, including the document root. */
   liveNodes(): number;
+  /** Code units whose UTF-8 length has been measured, so tests can count work. */
+  measuredChars(): number;
   /** Child-list entries visited to take nodes out of lists, so tests can count work. */
   childListWork(): number;
   /** How many event types on `target` have a live listener. */
@@ -284,6 +288,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   /** Callbacks and listeners called since the outermost operation began. */
   let spent = 0;
   let childListWork = 0;
+  let measuredChars = 0;
 
   const log = (operation: string) => {
     if (calls.length < maxLog) calls.push(Object.freeze({ operation }));
@@ -304,6 +309,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       children: [],
       attributes: new Map(),
       text: "",
+      textBytes: 0,
       form: Object.create(null),
       listeners: new Map(),
       shadow: null,
@@ -340,10 +346,54 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     return value;
   };
 
-  const checkBytes = (value: string, limit: "maxNameBytes" | "maxValueBytes" | "maxTextBytes") => {
-    if (utf8LengthUpTo(value, budget[limit]) > budget[limit]) {
-      throw new DomBudgetError(limit, budget[limit]);
-    }
+  /** The UTF-8 length of `value`, counted no further than `limit`. */
+  const measure = (value: string, limit: number): number => {
+    const bytes = utf8LengthUpTo(value, limit);
+    measuredChars += Math.min(value.length, bytes);
+    return bytes;
+  };
+
+  /** Refuse `value` over its limit; otherwise return its length in bytes. */
+  const checkBytes = (value: string, limit: "maxNameBytes" | "maxValueBytes" | "maxTextBytes"): number => {
+    const bytes = measure(value, budget[limit]);
+    if (bytes > budget[limit]) throw new DomBudgetError(limit, budget[limit]);
+    return bytes;
+  };
+
+  /*
+   * ## Bounding what comes back out (CWE-770)
+   *
+   * Every stored string is bounded, but any number of nodes can hold the same
+   * one, so a result that joins them is bounded separately. A meter adds up
+   * each piece's size **before** the piece is kept:
+   *
+   * ```text
+   *   limit 16 MiB   node 1: 4 MiB … node 4: 4 MiB   node 5: refused
+   * ```
+   */
+  const outputMeter = () => {
+    let used = 0;
+    const take = (bytes: number) => {
+      used += bytes;
+      if (used > budget.maxTextOutputBytes) {
+        throw new DomBudgetError("maxTextOutputBytes", budget.maxTextOutputBytes);
+      }
+    };
+    const room = () => budget.maxTextOutputBytes - used;
+    return {
+      take,
+      room,
+      /** Measure `piece` and take it; stops counting once it cannot fit. */
+      takeString: (piece: string) => take(measure(piece, room())),
+      /**
+       * Refuse, before it is escaped, a value that cannot fit: it has at least
+       * one byte of UTF-8 for each code unit. So escaping never starts on more
+       * than the room left.
+       */
+      fits: (value: string) => {
+        if (value.length > room()) take(value.length);
+      },
+    };
   };
 
   const documentRecord = make("document", "#document");
@@ -1074,7 +1124,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       setText: withLog("tree.setText", (node: NodeHandle, text: string) => {
         const record = container(node, "tree.setText");
         string(text, "tree.setText");
-        checkBytes(text, "maxTextBytes");
+        const textBytes = checkBytes(text, "maxTextBytes");
         // The text node sits one level below `record`.
         if (text !== "" && depthOf(record) + 1 > budget.maxDepth) {
           throw new DomBudgetError("maxDepth", budget.maxDepth);
@@ -1082,14 +1132,20 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         replaceList(record, [], text === "" ? undefined : () => {
           const replacement = make("text", "#text", false);
           replacement.text = text;
+          replacement.textBytes = textBytes;
           return replacement;
         });
       }),
       text: withLog("tree.text", (node: NodeHandle) => {
         const record = resolve(node, "tree.text");
-        let out = "";
-        for (const each of subtree(record, false)) if (each.kind === "text") out += each.text;
-        return out;
+        const meter = outputMeter();
+        const parts: string[] = [];
+        for (const each of subtree(record, false)) {
+          if (each.kind !== "text") continue;
+          meter.take(each.textBytes);
+          parts.push(each.text);
+        }
+        return parts.join("");
       }),
       localName: withLog("tree.localName", (node: NodeHandle) => {
         const record = resolve(node, "tree.localName");
@@ -1307,6 +1363,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     },
     liveNodes: () => live,
     childListWork: () => childListWork,
+    measuredChars: () => measuredChars,
     listenerTypes: (target: EventTarget) => listenersFor(target, "control.listenerTypes").size,
     setRect: (node: NodeHandle, rect: Rect) => {
       const record = element(node, "control.setRect");
@@ -1337,15 +1394,29 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     outline: (node?: NodeHandle) => {
       const start = node === undefined ? root : resolve(node, "control.outline");
       const lines: string[] = [];
+      const meter = outputMeter();
       const stack: [NodeRecord, number][] = [[start, 0]];
       while (stack.length > 0) {
         const [record, level] = stack.pop() as [NodeRecord, number];
         const pad = "  ".repeat(level);
-        if (record.kind === "text") lines.push(`${pad}${JSON.stringify(record.text)}`);
-        else {
-          const attributes = [...record.attributes].map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join("");
-          lines.push(`${pad}<${record.name}${attributes}>`);
+        meter.take(pad.length + (lines.length > 0 ? 1 : 0)); // the indent and the newline
+        let line: string;
+        if (record.kind === "text") {
+          if (record.textBytes > meter.room()) meter.take(record.textBytes); // before escaping
+          line = JSON.stringify(record.text);
+          meter.takeString(line);
+        } else {
+          meter.takeString(`<${record.name}>`);
+          let attributes = "";
+          for (const [k, v] of record.attributes) {
+            meter.fits(v);
+            const attribute = ` ${k}=${JSON.stringify(v)}`;
+            meter.takeString(attribute);
+            attributes += attribute;
+          }
+          line = `<${record.name}${attributes}>`;
         }
+        lines.push(pad + line);
         for (let i = record.children.length - 1; i >= 0; i--) stack.push([record.children[i], level + 1]);
         if (record.shadow !== null) stack.push([record.shadow, level + 1]);
       }

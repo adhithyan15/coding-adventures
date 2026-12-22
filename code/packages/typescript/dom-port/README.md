@@ -79,6 +79,7 @@ const hostile = createHostileDom(port, { throwOn: { operation: "tree.append", ca
 | `replaceChildren` or `observedAttributes` given anything but a plain array; the array's own methods are never called | `DomInputError("children")`, `("observed-attributes")` | 20, 843 |
 | cycles; removing or moving the document root; moving a shadow root | `DomInputError("hierarchy")` | 835 |
 | trees deeper than `maxDepth`, more than `maxNodes`, oversize text/values | `DomBudgetError` | 674, 770, 400 |
+| a `tree.text` or `control.outline` result over `maxTextOutputBytes` (16 MiB) of UTF-8, however many nodes share a stored string | `DomBudgetError` | 400, 770 |
 | more than `maxCallbacksPerOperation` callbacks and listeners from one outermost operation (default 10,000). An append or upgrade that needs more `connected` calls than are left is refused unchanged; a dispatch stops calling and throws | `DomBudgetError` | 400, 834 |
 | listeners and lifecycle callbacks nested past `maxDispatchDepth` (one shared count); the refused operation changes nothing | `DomBudgetError`, thrown inside the callback and recorded in `control.errors` | 674 |
 | more than `maxComponents` definitions; a tag or event type past `maxNameBytes` | `DomBudgetError` | 770 |

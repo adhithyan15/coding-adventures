@@ -230,6 +230,7 @@ DOM port. It is its own injected port, which closes #22286's
   another port or a forged one (VER00 §8.6.4: "construction is sealed").
 - Each port is constructed with a frozen `DomBudget`: maximum depth, node
   count, attributes per element, attribute name and value bytes, text bytes,
+  bytes of one text result (`tree.text`, `outline`),
   markup bytes, component definitions, listeners per node, nested dispatch and lifecycle-callback depth, callbacks per operation, and selector length,
   complexity and matching steps (a compound test is one step; so is every 64
   characters of a `class` value scanned). A budget can only be lowered when it

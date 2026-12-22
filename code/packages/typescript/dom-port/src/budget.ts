@@ -14,6 +14,7 @@
  * | `maxNameBytes` | 256 | huge element, attribute and event names | 770 |
  * | `maxValueBytes` | 1 MiB | huge attribute and form values | 770 |
  * | `maxTextBytes` | 4 MiB | huge text nodes | 770 |
+ * | `maxTextOutputBytes` | 16 MiB | one `tree.text` or `control.outline` result, however many nodes share a stored string | 400, 770 |
  * | `maxListenersPerTarget` | 64 | listener leaks | 770, 1050 |
  * | `maxCallbacksPerOperation` | 10,000 | re-entry that fans out | 400, 834 |
  * | `maxComponents` | 1,024 | endless custom element definitions | 770 |
@@ -38,6 +39,7 @@ export interface DomBudget {
   readonly maxNameBytes: number;
   readonly maxValueBytes: number;
   readonly maxTextBytes: number;
+  readonly maxTextOutputBytes: number;
   readonly maxListenersPerTarget: number;
   readonly maxDispatchDepth: number;
   readonly maxSelectorLength: number;
@@ -55,6 +57,7 @@ export const DEFAULT_DOM_BUDGET: DomBudget = Object.freeze({
   maxNameBytes: 256,
   maxValueBytes: 1024 * 1024,
   maxTextBytes: 4 * 1024 * 1024,
+  maxTextOutputBytes: 16 * 1024 * 1024,
   maxListenersPerTarget: 64,
   maxDispatchDepth: 16,
   maxSelectorLength: 1024,
