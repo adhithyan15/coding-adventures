@@ -296,6 +296,11 @@ Bookkeeping is bounded as well:
   unbound (a set lookup per prop), and builds an error only while the
   report has room. 40 million misses cost one count per call site, not 40
   million errors (#22372, `tests/binding_walk.rs`).
+- writing the package name into the tree is charged before it is
+  written: `pkg::P::` before each local reference, and `-mN` after each
+  part a repeat mount renames. A package name is at most 214 bytes
+  (`mosaic-package-manifest`), so a package with a longer one is never
+  found (#22373, `tests/package_name.rs`).
 
 Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).
 An error keeps at most 8 of a package's exports plus a count, and at

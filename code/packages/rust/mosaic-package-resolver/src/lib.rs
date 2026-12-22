@@ -1850,15 +1850,28 @@ impl LayoutPackageResolver {
         fold_constant_conditionals(target);
 
         let exports = self.package_exports(pkg)?;
+        // `-m2`, not `-2`: a Mosaic identifier segment cannot start with a
+        // digit, and a consumer `.msl` must be able to name the renamed part.
+        let suffix = (mount >= 2).then(|| format!("-m{mount}"));
+        // Qualifying local references and suffixing a repeat mount's parts
+        // write more text, which is charged before either is written
+        // (#22373). Each adds exactly what it writes to the tree's measure:
+        // `pkg::P::` before every local reference's tag, and the suffix
+        // after every renamed part name.
+        let qualified = local_ref_count(target, &exports)
+            .saturating_mul("pkg::".len() + pkg.len() + "::".len());
+        let suffixed = suffix.as_ref().map_or(0, |suffix| {
+            renamed_part_count(target, caller_named_root).saturating_mul(suffix.len())
+        });
+        let written = qualified.saturating_add(suffixed);
+        fit.spent.bytes(written, fit.chain)?;
+        fit.spent.bytes += written;
         qualify_local_refs(target, pkg, &exports);
 
         // A second (third, …) mount: suffix every inlined part so the tree
         // keeps unique part names. Before splicing, so the caller's own
         // children keep theirs; a root the caller named is theirs too.
-        if mount >= 2 {
-            // `-m2`, not `-2`: a Mosaic identifier segment cannot start with a digit,
-            // and a consumer `.msl` must be able to name the renamed part.
-            let suffix = format!("-m{mount}");
+        if let Some(suffix) = suffix {
             let mut rename = |node: &mut LayoutNode| {
                 if let Some(name) = node.part_name.as_mut() {
                     let from = name.clone();
@@ -4676,6 +4689,32 @@ fn to_camel_case_first_lower(s: &str) -> String {
         }
     }
     out
+}
+
+/// How many nodes in `node`'s subtree [`qualify_local_refs`] will qualify:
+/// unqualified tags that name one of the package's own exports. The same
+/// test, so the charge and the write agree.
+fn local_ref_count(node: &LayoutNode, pkg_exports: &HashSet<String>) -> usize {
+    let own = usize::from(node.package_ref().is_none() && pkg_exports.contains(&node.tag));
+    node.children.iter().fold(own, |count, child| {
+        count.saturating_add(local_ref_count(child, pkg_exports))
+    })
+}
+
+/// How many part names a repeat mount of `root` renames: every named node
+/// below it, and `root` itself unless the caller named it.
+fn renamed_part_count(root: &LayoutNode, caller_named_root: bool) -> usize {
+    fn named(node: &LayoutNode) -> usize {
+        node.children
+            .iter()
+            .fold(usize::from(node.part_name.is_some()), |count, child| {
+                count.saturating_add(named(child))
+            })
+    }
+    let own = usize::from(!caller_named_root && root.part_name.is_some());
+    root.children
+        .iter()
+        .fold(own, |count, child| count.saturating_add(named(child)))
 }
 
 fn qualify_local_refs(node: &mut LayoutNode, pkg: &str, pkg_exports: &HashSet<String>) {

@@ -290,8 +290,9 @@ fn every_mount_is_charged() {
     let out = resolve(components(), consumer("Pair"), ResolveBudget::DEFAULT).unwrap();
     // Row(3), and two Leaf call sites (4 each), each replaced by a Text(21).
     // The charge counts what each mount writes: Pair's Row and its two call
-    // sites, then each Leaf: 3 + 4 + 4 + 21 + 21.
-    let exact = 3 + 4 + 4 + 21 + 21;
+    // sites, each call site then qualified as `pkg::<PKG>::Leaf` (#22373),
+    // then each Leaf: 3 + 4 + 4 + 2 × (7 + PKG) + 21 + 21.
+    let exact = 3 + 4 + 4 + 2 * ("pkg::".len() + PKG.len() + "::".len()) + 21 + 21;
     assert_eq!(tree_bytes(&out.root), 3 + 21 + 21);
     assert!(resolve(components(), consumer("Pair"), with_bytes(exact)).is_ok());
     let error = exceeded(resolve(
@@ -452,8 +453,9 @@ fn a_callee_is_charged_before_the_caller_renames_its_root() {
 fn mounts_share_one_byte_budget() {
     let call = r#"Shout ( x: "abcdefghij" )"#;
     let pair = format!("layout Demo {{ Row {{ pkg::{PKG}::{call} pkg::{PKG}::{call} }} }}");
-    // Each Shout writes Column(6) + body(4) + 2 × (Text(4) + content(7) + 10).
-    let exact = 2 * 52;
+    // Each Shout writes Column(6) + body(4) + 2 × (Text(4) + content(7) + 10),
+    // and the second renames its part `body` to `body-m2` (#22373).
+    let exact = 2 * 52 + "-m2".len();
     assert!(resolve(shout(), pair.clone(), with_bytes(exact)).is_ok());
     let error = exceeded(resolve(shout(), pair, with_bytes(exact - 1)));
     assert_eq!(error.limit, BudgetLimit::Bytes);
