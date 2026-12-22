@@ -66,7 +66,7 @@ component reference.
 
 The qualified form **`pkg::P::C`** names component `C` exported by
 package `P`.  `P` is the package's `name` field in `mosaic-package.toml`
-(kebab-case, e.g. `mosaic-pkg-grid`).  `C` is one of the entries in
+(kebab-case, e.g. `mosaic-pkg-grid`, at most 214 bytes: see §5.1.1).  `C` is one of the entries in
 `[components].exports` (PascalCase, e.g. `Grid`).
 
 ### 2.1 Example
@@ -455,6 +455,38 @@ spends a single `ResolveBudget`:
   - Visits do not spend `max_nodes`. A forwarding component (`layout A { B }`)
     is two visits but one output node, so a visit count held to
     `max_nodes` would refuse output that fits.
+
+- **What a package's name may cost (#22373).** Inlining writes the
+  package name into the tree, and into its own records, once per local
+  reference and once per renamed part:
+  - `qualify_local_refs` turns each unqualified reference `C` to one of
+    the package's own exports into `pkg::P::C`.
+  - A second or later mount suffixes every part name with `-mN` and
+    records a `PartRename` holding the package and component names.
+
+  Before, none of this was charged, and nothing bounded the name: the
+  manifest parser accepted a kebab-case name of 50,000 characters. A
+  consumer that wrote only a short package's name could still reach a
+  long one through it. 30,000 local references in a package with a
+  60,000-character name used 1.9 GB of memory in 52 s, while only 60 KB
+  was charged.
+
+  Now:
+  - `mosaic-package-manifest` refuses a `[package].name` or a
+    `[dependencies]` key longer than `MAX_PACKAGE_NAME_BYTES` (214, npm's
+    limit) as `InvalidPackageName`. The longest real name is 54 bytes.
+    A package with a longer name is refused when the search path is read,
+    so it is never found.
+  - Component names are already bounded. A component is read from
+    `src/<C>.mil`, and a file name longer than 255 bytes cannot exist.
+  - Each mount charges the qualified tags and the `-mN` suffixes to
+    `max_bytes` *before* writing them: (`pkg::` + `P` + `::`) per local
+    reference, and the suffix per renamed part. It counts them first and
+    is refused if they do not fit, as binding is.
+  - `PartRename` records are not charged. Each one copies a part name
+    already charged in the tree, plus a package name of at most 214 bytes
+    and a component name of at most 255, so they are bounded by
+    `max_nodes` × 469 bytes plus twice `max_bytes`.
 
 Exceeding a limit stops resolution with `BudgetExceeded`, which names the
 limit, its value and the mount chain that reached it. The error is fatal
