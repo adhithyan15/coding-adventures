@@ -32,7 +32,9 @@ use chief_of_staff_daemon_policy::{
     production_wiring_authorizer, LocalAuthError, LocalBearerAuthorizer, ProductionPolicyError,
 };
 use chief_of_staff_daemon_runtime::{ChiefDaemonRuntime, DaemonRuntimeError, ReconcileSchedule};
-use chief_of_staff_daemon_secret_file::{read_owner_only_secret, SecretFileError};
+use chief_of_staff_daemon_secret_file::{
+    check_owner_only_directory, read_owner_only_secret, SecretFileError,
+};
 use chief_of_staff_host_control_protocol::{
     DataPlaneFailure, ModelToolCall, ModelToolDefinition, ModelToolResult,
 };
@@ -314,6 +316,9 @@ pub enum ChiefDaemonError {
     SmartHomeSynologyPairingWorkerPanicked,
     /// The configured Chief vault KEK file could not be loaded safely.
     ChiefVaultSecret(SecretFileError),
+    /// The directory holding the Chief vault KEK is not private to this
+    /// user, so someone else could replace the KEK or its freshness anchor.
+    ChiefVaultKekDirectory(SecretFileError),
     /// The Chief vault could not initialize or unseal.
     ChiefVault(SealedStoreError),
     /// A sealed secret record could not be loaded into the vault runtime
@@ -506,6 +511,9 @@ impl Display for ChiefDaemonError {
                 "chief daemon: Synology pairing worker panicked"
             }
             Self::ChiefVaultSecret(_) => "chief daemon: vault KEK file failed",
+            Self::ChiefVaultKekDirectory(_) => {
+                "chief daemon: the directory holding the vault KEK must be mode 0700, owned by the daemon's user, with no symlinks on its path"
+            }
             Self::ChiefVault(_) => "chief daemon: vault failed to open",
             Self::ChiefVaultLoad(_) => "chief daemon: vault secrets failed to load",
             Self::ChiefVaultAnchor(_) => "chief daemon: vault freshness anchor failed",
@@ -556,6 +564,7 @@ impl std::error::Error for ChiefDaemonError {
         match self {
             Self::Config(error) => Some(error),
             Self::ChiefVaultSecret(error) => Some(error),
+            Self::ChiefVaultKekDirectory(error) => Some(error),
             Self::ChiefVault(error) => Some(error),
             Self::ChiefVaultLoad(error) => Some(error),
             Self::ChiefVaultAnchor(error) => Some(error),
@@ -583,6 +592,10 @@ impl std::error::Error for ChiefDaemonError {
 /// manifest. So when a pairing KEK and `[vault] kek_path` are both
 /// configured they must name the same key, or this fails with
 /// `SealedStoreError::InvalidKek` (D18U, "Shared storage root").
+///
+/// The directory holding the KEK must be owned by this user and closed to
+/// group and others (mode 0700), or this fails with
+/// [`ChiefDaemonError::ChiefVaultKekDirectory`].
 pub fn open_chief_vault(
     config: &ChiefConfig,
     home: &Path,
@@ -596,6 +609,14 @@ pub fn open_chief_vault(
         .storage_path()
         .resolve(home)
         .map_err(ChiefDaemonError::Config)?;
+    // The KEK's directory also holds the freshness anchor (VLT01 F11), which
+    // is trusted only because of where it is. Whoever can write this
+    // directory can swap either one, so it must be this user's alone. The
+    // KEK reader below checks the file, not the directory around it.
+    let kek_directory = kek_path.parent().ok_or(ChiefDaemonError::ChiefVaultSecret(
+        SecretFileError::InvalidPath,
+    ))?;
+    check_owner_only_directory(kek_directory).map_err(ChiefDaemonError::ChiefVaultKekDirectory)?;
     // Read the key before touching the store, so a bad KEK file leaves no
     // trace on disk.
     let kek = read_owner_only_secret(&kek_path, SMART_HOME_PAIRING_KEK_BYTES)

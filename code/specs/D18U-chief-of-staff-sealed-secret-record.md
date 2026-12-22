@@ -78,9 +78,10 @@ remaining cases, so restoring an old index together with an old record is also
 `Tamper`, across restarts. What the storage directory holds at that first load
 is taken as current (trust on first use).
 The trust assumption moves from the storage directory to the KEK's own
-directory, which the KEK file's owner-only check already relies on. The
-operating requirement is now that **the KEK's directory is writable only by
-the owner**. If someone else can write the storage directory, they still
+directory. The requirement is that **the KEK's directory is owned by the
+owner and closed to group and others** (mode `0700`), and the Chief vault
+refuses to open otherwise. The anchor and its files must be owned by the
+owner too (VLT01 F11). If someone else can write the storage directory, they still
 cannot roll the Chief vault back to before its first anchored load.
 
 ### Why startup-only (U-D4, U-D5)

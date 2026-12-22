@@ -324,6 +324,48 @@ fn a_restored_pairing_vault_snapshot_is_refused_after_a_restart() {
     ));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_vault_kek_in_a_directory_others_can_use_is_refused() {
+    // The anchor is kept next to the KEK. Whoever can write that directory
+    // can rename the anchor away and put their own there (VLT01 F11).
+    use std::os::unix::fs::PermissionsExt;
+    let directory = TestDir::new();
+    let keys = directory.0.join("secrets");
+    fs::create_dir(&keys).unwrap();
+    let kek_path = keys.join("vault.kek");
+    fs::write(&kek_path, [0x5A; SMART_HOME_PAIRING_KEK_BYTES]).unwrap();
+    fs::set_permissions(&kek_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let config = parse_config(&VALID_CONFIG.replace(
+        "[vault]\nstorage_path = \"~/.chief-of-staff/vault/\"",
+        "[vault]\nstorage_path = \"~/vault/\"\nkek_path = \"~/secrets/vault.kek\"",
+    ))
+    .unwrap();
+    assert!(
+        config.vault().kek_path().is_some(),
+        "fixture substitution missed"
+    );
+    let chmod = |mode| fs::set_permissions(&keys, fs::Permissions::from_mode(mode)).unwrap();
+    for mode in [0o777, 0o770, 0o702, 0o755] {
+        chmod(mode);
+        assert!(
+            matches!(
+                open_chief_vault(&config, &directory.0),
+                Err(ChiefDaemonError::ChiefVaultKekDirectory(
+                    SecretFileError::InsecurePermissions
+                ))
+            ),
+            "{mode:o}"
+        );
+        // Refused before the KEK is used: nothing is left on disk.
+        assert!(!keys.join("vault.kek.freshness").exists());
+        assert!(!directory.0.join("vault").exists());
+    }
+    // Negative control: owner-only, the same layout opens.
+    chmod(0o700);
+    assert!(open_chief_vault(&config, &directory.0).unwrap().is_some());
+}
+
 #[test]
 fn a_vault_anchor_inside_the_storage_directory_is_refused() {
     let directory = TestDir::new();
