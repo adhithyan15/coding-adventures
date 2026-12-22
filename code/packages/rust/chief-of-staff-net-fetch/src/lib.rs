@@ -981,9 +981,9 @@ fn decode_response(
     let mut headers: Vec<(String, String)> = Vec::new();
     for header in &parsed.head.headers {
         let name = header.name.to_ascii_lowercase();
-        // V-R5a: first occurrence only, and only values that are short and
-        // free of control characters, so the headers' encoded size is
-        // bounded and the body budget can never be starved.
+        // V-R5a: only values that are short and free of control characters, and of
+        // those the first acceptable occurrence of each name, so the headers'
+        // encoded size is bounded and the body budget can never be starved.
         if ALLOWED_RESPONSE_HEADERS.contains(&name.as_str())
             && !headers.iter().any(|(kept, _)| *kept == name)
             && header.value.len() <= MAX_RESPONSE_HEADER_VALUE_BYTES

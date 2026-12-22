@@ -167,10 +167,11 @@ The budget is measured on the escaped body, not the raw bytes, because
 escaping expands a control character six-fold; a raw 256 KiB bound, or a raw
 bound divided by six, would be respectively unsafe or needlessly small. When
 the body is cut, `truncated` is `true`. Headers are bounded so the budget can
-never reach zero: only the first occurrence of each allowlisted name is kept,
-a value longer than 1 KiB or containing a control character other than tab is
-dropped, and the remaining headers therefore cost at most about 49 KiB
-encoded in the worst case. A test pins `MODEL_TOOL_RESULT_JSON_BYTES` to the
+never reach zero: a value longer than 1 KiB or containing a control character
+other than tab is dropped, and of the rest only the first acceptable
+occurrence of each of the eight allowlisted names is kept. A kept value
+escapes to at most twice its length, so the headers cost at most about
+16.5 KiB encoded in the worst case. A test pins `MODEL_TOOL_RESULT_JSON_BYTES` to the
 codec constant so the two cannot drift apart.
 
 Any other tool whose result still exceeds the codec bound is answered by the
