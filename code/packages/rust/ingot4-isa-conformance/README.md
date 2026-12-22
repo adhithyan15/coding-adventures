@@ -29,7 +29,7 @@ the model: expected values worked out by hand from the specification text.
 |---|---|---|
 | **Conformance vectors** | `code/specs/data/ingot4/isa-vectors/*.txt` | one instruction, a starting state, the expected next state, the spec section cited in each vector |
 | Vector parser and runner | `src/vector.rs`, `src/runner.rs` | parse the files, execute each vector on every machine in its `oracles` list, report every disagreement with the vector's state |
-| Machines | `src/machine.rs` | the model, `intel4004-simulator`, `intel4004-gatelevel` (each put in an arbitrary state) and the netlist (put in a state by a short `JUN`/`FIM`/`LDM`/`IAC` prologue) |
+| Machines | `src/machine.rs` | the model, `intel4004-simulator`, `intel4004-gatelevel` (each put in an arbitrary state) and the netlist, `ingot4_netlist::TopCpu` (put in a state by a driver program the netlist itself executes: `JUN`+`JMS` pairs for the stack, `FIM`/`LDM`/`IAC`, `JUN pc` or `JUN pc-1`+`HLT`, then `TEST` is set) |
 | Spec opcode table | `src/spec_table.rs` | parses the 21 opcodes (encodings, bytes, clocks) out of PF46 4.2 and 4.3 itself |
 | **Property tests** | `tests/spec_properties.rs` | the rules of PF46 as exhaustive sweeps; expected values computed in the test from the spec's formulas |
 | Vector tests | `tests/vectors.rs` | all machines vs all vectors; opcode coverage from the spec; the "test of the test" |
@@ -49,8 +49,21 @@ vector SUB.no-borrow
 `before` lists what is not at its reset value; `after` lists what the instruction changes and
 everything else must be unchanged (PF46's own reading of its instruction table).  A vector that
 a machine cannot take lists the machines that can (`oracles model sim`) and must say why
-(`why ...`): TEST = 1, a halted start, an undefined opcode, `sp = 3`, a PC that wraps at 256,
-or stack contents the netlist prologue cannot load.  The full grammar is in `src/vector.rs`.
+(`why ...`).  The reasons are checked, not just read: each excluded machine is run on the vector
+and must refuse or disagree for the stated cause (TEST = 1 and halted starts for the 4004
+oracles, an undefined opcode they implement or reject, `sp = 3` for everyone but the model, and
+`masked` for W = 8 vectors that a 4004 oracle passes only after PF46d 10.1's `mask_to_width`).
+A machine that reproduces a vector it is excluded from fails the test.  The full grammar is in
+`src/vector.rs`.
+
+### Who votes on the 183 vectors
+
+| machine | votes | not asked about |
+|---|---|---|
+| model (`ingot4-isa`) | 183 | nothing |
+| `intel4004-simulator` | 131 | TEST = 1, halted starts, `sp = 3`, undefined bytes it implements or rejects, W = 8 vectors it passes only through the mask |
+| `intel4004-gatelevel` | 130 | as the simulator, plus `RDM` (it reads its RAM) |
+| netlist (`TopCpu`) | 181 | only the two `sp = 3` vectors: the 2-bit pointer value 3 is unreachable from reset (PF46 6.4) |
 
 ### The rules the property tests cover
 
@@ -67,7 +80,8 @@ unprogrammed ROM reading `NOP`, ROM size 2^W and PC wrap, the clocks column.
 
 `ingot4-isa` can run with one rule deliberately broken (`Defect`, 29 of them).
 `every_deliberately_broken_model_rule_fails_some_vector` runs the vectors on each broken model
-and requires a failure for every one.
+and requires a failure for every one; `every_deliberately_broken_model_rule_fails_some_property`
+does the same for the property tests (the property rig takes a `Defect`).
 
 ## Running
 
@@ -82,6 +96,6 @@ of times.
 ## Findings and open questions
 
 See the CHANGELOG.  At the time of writing no vector or property disagrees with the model, the
-two 4004 oracles or the netlist.  Open spec question: PF46 6.4 says a pop from the unreachable
-pointer value 3 "goes to 2" but not which slot it reads (`ISA-ingot4-step-model.md` 3.1 says
-slot 1); the vectors take the step-model text and mark the vector accordingly.
+two 4004 oracles (inside their domain) or the netlist.  The one spec question the vectors raised
+(which slot a pop reads at the unreachable pointer value 3) is closed: PF46 6.4 now says slot 1
+in section 5 numbering, as the step-model spec does.

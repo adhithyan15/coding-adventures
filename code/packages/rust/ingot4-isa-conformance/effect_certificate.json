@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/ingot4-isa-conformance",
-  "source_digest": "b41a7807bca2aeded1925030ba8f28120a6f5afd2231d9dfd3a18be3424163d0",
+  "source_digest": "7485f5653d9ff96ad11d00d680c8bfd7775dd22555c9be5abe1352f3697b5b93",
   "manifest_digest": "453bbe2dc832d2323409050db0949a652c9eaca94a4a1588efa99310e63cd550",
   "declared_effects": [],
   "entry_points": [
