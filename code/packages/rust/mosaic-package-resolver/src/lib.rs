@@ -1493,19 +1493,24 @@ type InterfaceCache = HashMap<(String, String), Option<Arc<Interface>>>;
 /// each `one-of` slot's values are kept as a set, by slot name, with the
 /// slot's position so a mount can still visit them in declaration order.
 struct Interface {
+    /// Every slot, in declaration order. A `one-of` slot's values are moved
+    /// out into `one_of`, so its type here is `OneOf` with no values: what
+    /// reads `slots` needs only each slot's name and type class, and keeping
+    /// both copies cost 35 MB more per 1 MB `.mil` (#22374 review).
     slots: Vec<mosmodel_compiler::SlotDecl>,
     /// Each `one-of` slot's position in `slots` and its values.
     one_of: HashMap<String, (usize, HashSet<String>)>,
 }
 
 impl Interface {
-    fn new(slots: Vec<mosmodel_compiler::SlotDecl>) -> Self {
+    fn new(mut slots: Vec<mosmodel_compiler::SlotDecl>) -> Self {
         let mut one_of = HashMap::new();
-        for (index, slot) in slots.iter().enumerate() {
-            if let mosmodel_compiler::SlotType::OneOf(values) = &slot.r#type {
+        for (index, slot) in slots.iter_mut().enumerate() {
+            if let mosmodel_compiler::SlotType::OneOf(values) = &mut slot.r#type {
                 // Slot names are unique (mosmodel rejects a duplicate), so
                 // no entry replaces another.
-                one_of.insert(slot.name.clone(), (index, values.iter().cloned().collect()));
+                let values: HashSet<String> = std::mem::take(values).into_iter().collect();
+                one_of.insert(slot.name.clone(), (index, values));
             }
         }
         Self { slots, one_of }
