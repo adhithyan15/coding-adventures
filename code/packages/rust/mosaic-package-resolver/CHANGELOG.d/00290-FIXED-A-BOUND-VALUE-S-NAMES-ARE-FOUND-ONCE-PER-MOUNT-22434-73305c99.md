@@ -37,13 +37,20 @@ code:
 - 2,000 × 2,000 under 59 loops;
 - a 2,000-name value capturing all 20 of a Card's loops, so every loop is
   renamed (9.6 s against a 1.7 s bound in release on the old code);
-- 90,000 caller child names spliced under 59 loops against one loop (the
-  old code took 1.57× in debug against a 1.25× bound).
+- 90,000 caller child names, spread over 300 spliced children, under 59
+  loops against one loop. The fastest of three alternating runs each is
+  compared against a bound of 1.5× plus 250 ms. On the old code, 59 loops
+  cost about 2.1× one loop (3.42 s against a 2.73 s bound in release).
 
-The security review found that the first version of the child-name test
-could not fail: both of its runs paid the per-loop copy. The control is
-now the same child under one loop, and the names sit in one child's
-expression, so resolving 90,000 nodes no longer hides the copy.
+The first security review found that the first version of the child-name
+test could not fail: both of its runs paid the per-loop copy. The control
+is now the same children under one loop. The second review found that the
+rebuilt test failed on correct code under load. Unoptimised, with every
+core busy, the fixed code's 59-loop run cost 1.7-2.0× its one-loop run, as
+much as the old copy, so no bound separates them. Optimised, it stays
+under the bound with every core busy (two runs). The test is ignored in
+debug, with that reason, and `BUILD` runs `tests/read_cost.rs` again with
+`--release`, so CI still runs it.
 Six capture pins, with a literal as the negative control, recorded on the
 old code. 12 mutants of the new lookups, all killed: two survived the
 first run and gained pins (a loop's own binder shadowing a binding in its

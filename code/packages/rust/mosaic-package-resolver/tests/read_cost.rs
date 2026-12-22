@@ -31,11 +31,13 @@
 //!
 //! Each timing but the child-name one is against the same layout bound to
 //! a literal (`"x"`), which brings no names, so it measures the reads
-//! alone. The child-name timing is against the same child under one loop.
-//! Renaming in deep nests still costs O(body × depth) and is tracked by
-//! #22491; it is why the capturing test stops at 20 loops. The bound is 2× the
-//! literal run plus 1.5 s, as in `hygiene_cost.rs`. The capture tests at the
-//! end pin that the names found once are the names that were found per read.
+//! alone; its bound is 2× the literal run plus 1.5 s. The child-name timing
+//! is against the same children under one loop, the fastest of three runs
+//! each, with a bound of 1.5× plus 250 ms. The 2× bound is the one
+//! `hygiene_cost.rs` uses. Renaming in deep nests still costs
+//! O(body × depth) and is tracked by #22491; it is why the capturing test
+//! stops at 20 loops. The capture tests at the end pin that the names found
+//! once are the names that were found per read.
 
 use std::fs;
 use std::path::Path;
@@ -234,18 +236,31 @@ fn reads_under_a_deep_nest_cost_one_scan_of_the_value() {
 }
 
 /// 90,000 caller child names under 59 nested loops: every enclosing loop
-/// copied all of them into its own set (3.96 s in release, against 1.82 s
-/// under one loop). The names sit in one spliced child's expression, so
-/// resolving the child itself stays cheap and the copy dominates. The
-/// control splices the same child under one loop: depth must cost nothing.
-/// Both bind `title` to a literal, so only the depth differs.
+/// copied all of them into its own set (3.21 s in release, against 1.58 s
+/// under one loop). The names are spread over 300 spliced children of 300
+/// names each, so resolving the children stays cheap and the copy shows.
+/// The control splices the same children under one loop: depth must cost
+/// nothing. Both bind `title` to a literal, so only the depth differs.
+/// Debug builds only: on a machine with every core busy, the unoptimised
+/// 59-loop run measured 1.7-2.0× the one-loop run on the fixed code, as
+/// much as the old code's copy costs, so the bound cannot tell them apart.
+/// Optimised, the fixed code stays under the bound with every core busy.
+/// `BUILD` runs this file with `--release`, so the test still runs in CI.
 #[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "timing needs an optimised build; BUILD runs it with --release"
+)]
 fn spliced_children_under_a_deep_nest_are_not_copied_per_loop() {
-    let names = (0..90_000)
-        .map(|k| format!("n{k}"))
-        .collect::<Vec<_>>()
-        .join(" || ");
-    let children = format!("Text ( content: ( {names} ) )\n");
+    let children: String = (0..300)
+        .map(|child| {
+            let names = (0..300)
+                .map(|k| format!("n{child}x{k}"))
+                .collect::<Vec<_>>()
+                .join(" || ");
+            format!("Text ( content: ( {names} ) )\n")
+        })
+        .collect();
     let at_depth = |depth: usize| {
         let card = card(depth, 1, true);
         let components = [("Card", CARD_CHILDREN_MIL, card.as_str())];
@@ -260,19 +275,26 @@ fn spliced_children_under_a_deep_nest_are_not_copied_per_loop() {
     let _alone = TIMING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let started = Instant::now();
-    at_depth(1).expect("90,000 child names splice under one loop");
-    let shallow = started.elapsed();
-    let started = Instant::now();
-    at_depth(59).expect("90,000 child names splice under 59 loops");
-    let deep = started.elapsed();
-    // The fix makes depth free: the two runs differ by noise. Before it,
-    // 59 loops cost 1.57× one loop in debug and 2.17× in release.
-    let bound = shallow * 5 / 4 + Duration::from_millis(250);
+    // Alternate the two runs and keep each one's fastest: a minimum over
+    // several runs shrugs off a busy machine, where one slow run would not.
+    let mut shallow = Duration::MAX;
+    let mut deep = Duration::MAX;
+    for _ in 0..3 {
+        let started = Instant::now();
+        at_depth(1).expect("90,000 child names splice under one loop");
+        shallow = shallow.min(started.elapsed());
+        let started = Instant::now();
+        at_depth(59).expect("90,000 child names splice under 59 loops");
+        deep = deep.min(started.elapsed());
+    }
+    // The fix makes depth free: the two runs differ by noise (0.81-1.21×
+    // over 8 debug runs). Before it, 59 loops cost about 2.2× one loop, in
+    // debug and in release.
+    let bound = shallow * 3 / 2 + Duration::from_millis(250);
     assert!(
         deep <= bound,
-        "90,000 child names: 59 loops took {deep:?}, one loop took {shallow:?} \
-         (bound {bound:?})"
+        "90,000 child names: 59 loops took {deep:?} at best, one loop took \
+         {shallow:?} at best (bound {bound:?})"
     );
 }
 
