@@ -699,6 +699,25 @@ class WindowsPrShardMatrixTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("exactly one primary", result.stderr)
 
+    def test_primary_row_is_required_even_without_vos_packages(self):
+        # The VOS check above only fires when a VOS core package is affected.
+        # A split of unrelated packages still carries the other one-off steps,
+        # so the general primary-row assertion must reject the same mutations.
+        plan = windows_split_plan(2, affected=["go/a", "go/b", "go/c"])
+        out = self.matrix(plan, WINDOWS_PR_SHARDED="true", **self.BUILD_STEP_FLAGS)
+        self.assertEqual(out["vos_core_windows_required"], "false")
+        self.assertEqual(one_off_step_violations(CI, json.loads(out["build_matrix"])), [])
+        for name, old, new in (
+            ("no primary row", '"shard_index": index,', '"shard_index": index + 1,'),
+            ("two primary rows", '"pr_shard": True,', '"pr_shard": goos != "windows",'),
+        ):
+            with self.subTest(mutation=name):
+                mutated = MATRIX_SCRIPT.replace(old, new)
+                self.assertNotEqual(mutated, MATRIX_SCRIPT)
+                result = self.run_matrix(plan, script=mutated, WINDOWS_PR_SHARDED="true", **self.BUILD_STEP_FLAGS)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Windows PR rows must contain exactly one primary row", result.stderr)
+
     def test_one_off_step_condition_mutations_are_rejected(self):
         split_rows = json.loads(
             self.matrix(windows_split_plan(2), WINDOWS_PR_SHARDED="true", **self.BUILD_STEP_FLAGS)["build_matrix"]
