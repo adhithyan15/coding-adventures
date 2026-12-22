@@ -1413,8 +1413,9 @@ pub struct LayoutPackageResolver {
     cache: Mutex<HashMap<(String, String), Arc<ResolvedComponent>>>,
     /// Components that failed to load, and why.
     failed: Mutex<HashMap<(String, String), LayoutResolveError>>,
-    /// Interfaces (`.mil` slots) loaded for `check_callee_scope`.
-    interfaces: Mutex<HashMap<(String, String), Option<Interface>>>,
+    /// Interfaces (`.mil` slots) loaded for `check_callee_scope`. Shared,
+    /// not cloned, by every layout that mounts the component (#22374).
+    interfaces: Mutex<InterfaceCache>,
     /// Every package on the search path, by name, read on the first lookup.
     /// A miss is a lookup too: before, each one rescanned the whole path,
     /// and each declared dependency is a lookup (#22355). The path is read
@@ -1478,8 +1479,46 @@ impl DeclaredDependencies {
     }
 }
 
-/// A component's declared slots, as its `.mil` lists them.
-type Interface = Vec<mosmodel_compiler::SlotDecl>;
+/// Each `(package, component)`'s interface, or `None` when it could not
+/// be loaded.
+type InterfaceCache = HashMap<(String, String), Option<Arc<Interface>>>;
+
+/// A component's declared slots, as its `.mil` lists them, read once into
+/// the shape every question about them needs (#22374).
+///
+/// A call site asks "is `word` a value of the `one-of` slot `prop`?" for
+/// each bare word it writes, and a mount asks which `one-of` slots its
+/// props bind. Scanning the slot list for each question made both
+/// O(slots) per word or mount, and a `.mil` can declare 35,000 slots. So
+/// each `one-of` slot's values are kept as a set, by slot name, with the
+/// slot's position so a mount can still visit them in declaration order.
+struct Interface {
+    slots: Vec<mosmodel_compiler::SlotDecl>,
+    /// Each `one-of` slot's position in `slots` and its values.
+    one_of: HashMap<String, (usize, HashSet<String>)>,
+}
+
+impl Interface {
+    fn new(slots: Vec<mosmodel_compiler::SlotDecl>) -> Self {
+        let mut one_of = HashMap::new();
+        for (index, slot) in slots.iter().enumerate() {
+            if let mosmodel_compiler::SlotType::OneOf(values) = &slot.r#type {
+                // Slot names are unique (mosmodel rejects a duplicate), so
+                // no entry replaces another.
+                one_of.insert(slot.name.clone(), (index, values.iter().cloned().collect()));
+            }
+        }
+        Self { slots, one_of }
+    }
+
+    /// Whether `word` is one of the values the `one-of` slot `prop`
+    /// declares. False when `prop` is not a `one-of` slot.
+    fn is_one_of_value(&self, prop: &str, word: &str) -> bool {
+        self.one_of
+            .get(prop)
+            .is_some_and(|(_, values)| values.contains(word))
+    }
+}
 
 /// One part renamed because its component was mounted more than once
 /// (UI34 §5 step 4). `from` is the authored name, `to` the name it has in
@@ -1528,13 +1567,20 @@ struct Fit<'a> {
 
 struct ResolvedComponent {
     layout: LayoutDef,
+    /// The defaults of the slots its layout names, by either spelling.
+    /// Binding looks up only names the layout mentions, so a default the
+    /// layout never names could never be read: keeping it only made every
+    /// mount copy it. A component with 38,000 defaulted slots and a
+    /// one-node layout, mounted 99,000 times, took 505 s (#22374).
     default_bindings: HashMap<String, LayoutPropValue>,
     /// The component's interface: every slot its `.mil` declares. The
     /// required-binding check reads this, never the layout (§ "Required
     /// bindings" below).
-    slots: Vec<mosmodel_compiler::SlotDecl>,
-    /// The names of the emits its `.mil` declares.
-    emits: Vec<String>,
+    interface: Interface,
+    /// The names a call-site prop may bind: its slots and its emits. A
+    /// set, so a mount filters its props in O(props), not O(props × slots)
+    /// (#22374).
+    bindable: HashSet<String>,
     /// The names of the slots a call site must bind: every slot without a
     /// default except the one its layout's `slot: <name>` child mount names,
     /// which a call site fills with children instead of a prop. A set, so a
@@ -1816,14 +1862,11 @@ impl LayoutPackageResolver {
         // binding, say). Reporting such props is F2's `UnknownSlotBinding`.
         let declared: Vec<LayoutProp> = call_props
             .into_iter()
-            .filter(|prop| {
-                resolved.slots.iter().any(|slot| slot.name == prop.name)
-                    || resolved.emits.iter().any(|emit| emit == &prop.name)
-            })
+            .filter(|prop| resolved.bindable.contains(&prop.name))
             .collect();
         let mut bindings = resolved.default_bindings.clone();
         bindings.extend(build_binding_map(&declared));
-        let one_of = one_of_literals(&resolved.slots, &mut bindings);
+        let one_of = one_of_literals(&resolved.interface, &declared, &mut bindings);
         // The bound values and the caller's children are the consumer's
         // names. A callee `For` that binds one of them would capture it once
         // substitution puts it in the loop body, so such a binding is renamed
@@ -1985,19 +2028,24 @@ impl LayoutPackageResolver {
     /// The slots `pkg::comp` declares, from its `.mil` alone, or `None` when
     /// it cannot be loaded (substitution reports why). Compiling only the
     /// interface keeps this free of recursion, so a cycle cannot loop here.
-    fn interface_slots(&self, pkg: &str, comp: &str) -> Option<Vec<mosmodel_compiler::SlotDecl>> {
+    /// Shared, not copied: every layout that mounts `pkg::comp` used to
+    /// clone its whole slot list out of the cache (#22374).
+    fn interface(&self, pkg: &str, comp: &str) -> Option<Arc<Interface>> {
         let key = (pkg.to_string(), comp.to_string());
         if let Some(cached) = self.interfaces.lock().unwrap().get(&key) {
             return cached.clone();
         }
-        let slots = self
+        let interface = self
             .component_paths(pkg, comp)
             .ok()
             .and_then(|(mil_path, _)| read_bounded(&mil_path, MAX_SOURCE_BYTES).ok())
             .and_then(|mil| mosmodel_compiler::compile(&mil).ok())
-            .map(|model| model.component.slots);
-        self.interfaces.lock().unwrap().insert(key, slots.clone());
-        slots
+            .map(|model| Arc::new(Interface::new(model.component.slots)));
+        self.interfaces
+            .lock()
+            .unwrap()
+            .insert(key, interface.clone());
+        interface
     }
 
     /// The interfaces of every component `root` (the layout of `pkg::comp`)
@@ -2041,8 +2089,8 @@ impl LayoutPackageResolver {
         }
         for target in &targets {
             let (pkg, comp) = target;
-            if let Some(slots) = self.interface_slots(pkg, comp) {
-                nested.slots.insert(target.clone(), slots);
+            if let Some(interface) = self.interface(pkg, comp) {
+                nested.slots.insert(target.clone(), interface);
             }
         }
         nested.mounted = targets;
@@ -2133,18 +2181,29 @@ impl LayoutPackageResolver {
 
         let bytes = tree_bytes(&layout_out.def.root);
         let required = required_slot_names(&mosmodel_out.component.slots, child_mount.as_deref());
+        let mut mentioned = HashSet::new();
+        mentioned_names(&layout_out.def.root, &mut mentioned);
+        let default_bindings = build_default_binding_map(&mosmodel_out.component.slots, &mentioned);
+        let bindable = (mosmodel_out
+            .component
+            .slots
+            .iter()
+            .map(|slot| slot.name.clone()))
+        .chain(
+            mosmodel_out
+                .component
+                .emits
+                .iter()
+                .map(|emit| emit.name.clone()),
+        )
+        .collect();
         let resolved = ResolvedComponent {
             bytes,
             required,
             layout: layout_out.def,
-            default_bindings: build_default_binding_map(&mosmodel_out.component.slots),
-            slots: mosmodel_out.component.slots,
-            emits: mosmodel_out
-                .component
-                .emits
-                .iter()
-                .map(|emit| emit.name.clone())
-                .collect(),
+            default_bindings,
+            interface: Interface::new(mosmodel_out.component.slots),
+            bindable,
             mounts: nested.mounted,
         };
         Ok(resolved)
@@ -2378,6 +2437,7 @@ impl LayoutPackageResolver {
         if room > 0 {
             let call_site = path.join(" > ");
             let unbound = resolved
+                .interface
                 .slots
                 .iter()
                 .filter(|slot| {
@@ -2846,8 +2906,13 @@ fn build_binding_map(call_props: &[LayoutProp]) -> HashMap<String, LayoutPropVal
     bindings
 }
 
+/// The defaults of `slots`, by kebab and camelCase name, keeping only the
+/// spellings in `mentioned`: the names the component's layout contains.
+/// Binding looks up nothing else, so the result binds exactly what the
+/// whole map did (#22374).
 fn build_default_binding_map(
     slots: &[mosmodel_compiler::SlotDecl],
+    mentioned: &HashSet<String>,
 ) -> HashMap<String, LayoutPropValue> {
     let mut bindings = HashMap::new();
     for slot in slots {
@@ -2859,13 +2924,42 @@ fn build_default_binding_map(
             SlotDefault::Number(value) => LayoutPropValue::Number(*value),
             SlotDefault::Bool(value) => LayoutPropValue::Keyword(value.to_string()),
         };
-        bindings.insert(slot.name.clone(), value.clone());
         let camel = to_camel_case_first_lower(&slot.name);
-        if camel != slot.name {
+        if mentioned.contains(&slot.name) {
+            bindings.insert(slot.name.clone(), value.clone());
+        }
+        if camel != slot.name && mentioned.contains(&camel) {
             bindings.insert(camel, value);
         }
     }
     bindings
+}
+
+/// Every name `node`'s subtree contains, spelled as written: the names of
+/// keyword, `slot:` and `emit:` props, and every name in an expression,
+/// whatever its role. Generous on purpose: it decides which defaults are
+/// kept, and keeping one too many costs only its copy.
+fn mentioned_names(node: &LayoutNode, out: &mut HashSet<String>) {
+    for prop in &node.props {
+        match &prop.value {
+            LayoutPropValue::Keyword(name)
+            | LayoutPropValue::SlotRef(name)
+            | LayoutPropValue::EmitRef(name) => {
+                out.insert(name.clone());
+            }
+            LayoutPropValue::Expr(text) => {
+                for piece in expression_pieces(text) {
+                    if let ExprPiece::Name(name, _) = piece {
+                        out.insert(name.to_string());
+                    }
+                }
+            }
+            LayoutPropValue::String(_) | LayoutPropValue::Number(_) => {}
+        }
+    }
+    for child in &node.children {
+        mentioned_names(child, out);
+    }
 }
 
 /// What the required-binding walk has found so far.
@@ -3388,14 +3482,23 @@ fn expression_value_len(value: &LayoutPropValue) -> usize {
 /// declared value (forwarded from an outer `one-of` slot) is recorded too,
 /// so it reaches an enum prop as a `Keyword` again.
 fn one_of_literals(
-    slots: &[mosmodel_compiler::SlotDecl],
+    interface: &Interface,
+    declared: &[LayoutProp],
     bindings: &mut HashMap<String, LayoutPropValue>,
 ) -> HashMap<String, String> {
+    // Only a call-site prop can bind a `one-of` slot (one cannot have a
+    // default), so these are the slots to visit: found by lookup, then
+    // visited in declaration order, as walking every slot did (#22374).
+    let mut bound: Vec<usize> = declared
+        .iter()
+        .filter_map(|prop| interface.one_of.get(&prop.name).map(|(index, _)| *index))
+        .collect();
+    bound.sort_unstable();
+    bound.dedup();
     let mut literals = HashMap::new();
-    for slot in slots {
-        let mosmodel_compiler::SlotType::OneOf(values) = &slot.r#type else {
-            continue;
-        };
+    for index in bound {
+        let slot = &interface.slots[index];
+        let (_, values) = &interface.one_of[&slot.name];
         let value = match bindings.get(&slot.name) {
             Some(LayoutPropValue::Keyword(value) | LayoutPropValue::String(value))
                 if values.contains(value) =>
@@ -4402,7 +4505,7 @@ fn find_child_mount(root: &LayoutNode) -> Option<String> {
 struct NestedInterfaces {
     pkg: String,
     exports: Exports,
-    slots: HashMap<(String, String), Vec<mosmodel_compiler::SlotDecl>>,
+    slots: HashMap<(String, String), Arc<Interface>>,
     /// Every distinct component the layout mounts, in pre-order, whether
     /// or not its interface loaded.
     mounted: Vec<(String, String)>,
@@ -4426,13 +4529,9 @@ impl NestedInterfaces {
     /// caller declares). Unknown (an interface that failed to load) counts
     /// as no, so the value gets the identifier check: fail closed.
     fn is_one_of_value(&self, target: &(String, String), prop: &str, word: &str) -> bool {
-        self.slots.get(target).is_some_and(|slots| {
-            slots.iter().any(|slot| {
-                slot.name == prop
-                    && matches!(&slot.r#type, mosmodel_compiler::SlotType::OneOf(values)
-                        if values.iter().any(|value| value == word))
-            })
-        })
+        self.slots
+            .get(target)
+            .is_some_and(|interface| interface.is_one_of_value(prop, word))
     }
 }
 

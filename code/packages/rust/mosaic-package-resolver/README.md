@@ -301,6 +301,10 @@ Bookkeeping is bounded as well:
   part a repeat mount renames. A package name is at most 214 bytes
   (`mosaic-package-manifest`), so a package with a longer one is never
   found (#22373, `tests/package_name.rs`).
+- a mount costs O(its call-site props + the defaults its layout reads),
+  not O(its callee's slots): interfaces are shared records with `one-of`
+  values as sets, and a component keeps only the defaults its layout
+  names (#22374, `tests/mount_cost.rs`).
 
 Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).
 An error keeps at most 8 of a package's exports plus a count, and at
