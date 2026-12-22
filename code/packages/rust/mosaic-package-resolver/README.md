@@ -252,6 +252,7 @@ small, valid-looking package set:
 | `max_nodes`      | 100,000 | nodes the composed tree would hold               | 435             |
 | `max_components` | 1,024   | distinct `pkg::P::C` asked for, each counted once; also the most one layout may mount | under 30 |
 | `max_bytes`      | 8 MiB   | text the mounts write: tags, part names, prop names and values | 22 KB (EngramApp) |
+| `max_read_bytes` | 16 MiB  | bytes of package files one resolver reads (manifests, `.mil`, `.mll`), each read and compiled once | 544 KB (every Mosaic source in the repository) |
 
 Going over a limit returns `LayoutResolveError::BudgetExceeded`. The error
 names the limit, its value and the mount chain that reached it, for

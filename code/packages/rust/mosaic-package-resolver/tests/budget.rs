@@ -1010,6 +1010,8 @@ fn the_resolver_agrees_with_the_model_on_random_graphs() {
                         // These graphs carry a few KB of text, far below the
                         // default byte limit (`tests/bytes.rs` tests that).
                         BudgetLimit::Bytes => false,
+                        // Nor near the default read limit (`tests/reads.rs`).
+                        BudgetLimit::Reads => false,
                     };
                     assert!(
                         really,

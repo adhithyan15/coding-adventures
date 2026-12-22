@@ -108,6 +108,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use mosaic_package_manifest::{MosaicPackage, Version, VersionReq};
@@ -875,6 +876,7 @@ pub const MAX_REPORTED_ERRORS: usize = 100;
 /// | `max_nodes`      | 100,000 | 435: TaskApp, the largest          |
 /// | `max_components` | 1,024   | under 30 distinct components       |
 /// | `max_bytes`      | 8 MiB   | 22 KB: EngramApp, the largest      |
+/// | `max_read_bytes` | 16 MiB  | 544 KB: every Mosaic source in the repository (2026-12-22) |
 ///
 /// The depth limit is a stack bound, for this crate and for every consumer
 /// of the tree it returns. It bounds two things, because a component can be
@@ -922,6 +924,12 @@ pub struct ResolveBudget {
     /// Bytes of text all the mounts of one resolution write: tags, part
     /// names, prop names and prop values (see [`node_bytes`]).
     pub max_bytes: usize,
+    /// Bytes of package files one resolver reads, over all its
+    /// resolutions: manifests, `.mil` and `.mll` (#22377). Each file is
+    /// read and compiled at most once, and charged before it is compiled.
+    /// Each file is capped on its own, but compiling costs about 1.2 s per
+    /// MiB in a release build, and nothing capped the total.
+    pub max_read_bytes: usize,
 }
 
 impl ResolveBudget {
@@ -931,6 +939,7 @@ impl ResolveBudget {
         max_nodes: 100_000,
         max_components: 1_024,
         max_bytes: 8 << 20,
+        max_read_bytes: 16 << 20,
     };
 }
 
@@ -947,6 +956,9 @@ pub enum BudgetLimit {
     Nodes,
     Components,
     Bytes,
+    /// [`ResolveBudget::max_read_bytes`]: the file that would pass it is
+    /// refused before it is compiled.
+    Reads,
 }
 
 impl std::fmt::Display for BudgetLimit {
@@ -956,7 +968,14 @@ impl std::fmt::Display for BudgetLimit {
             Self::Nodes => "node",
             Self::Components => "component",
             Self::Bytes => "byte",
+            Self::Reads => "read",
         })
+    }
+}
+
+impl From<BudgetExceeded> for LayoutResolveError {
+    fn from(exceeded: BudgetExceeded) -> Self {
+        Self::BudgetExceeded(Box::new(exceeded))
     }
 }
 
@@ -1561,9 +1580,16 @@ pub struct LayoutPackageResolver {
     cache: Mutex<HashMap<(String, String), Arc<ResolvedComponent>>>,
     /// Components that failed to load, and why.
     failed: Mutex<HashMap<(String, String), LayoutResolveError>>,
-    /// Interfaces (`.mil` slots) loaded for `check_callee_scope`. Shared,
-    /// not cloned, by every layout that mounts the component (#22374).
-    interfaces: Mutex<InterfaceCache>,
+    /// Each component's compiled `.mil`, or why it could not be compiled:
+    /// its interface for `check_callee_scope` and the binding check, and
+    /// the descriptor its `.mll` is validated against. Compiled once per
+    /// resolver; the interface load and the component load each compiled it
+    /// (#22377). Shared, not cloned, by every layout that mounts the
+    /// component (#22374).
+    models: Mutex<ModelCache>,
+    /// Bytes of package files read so far, against
+    /// [`ResolveBudget::max_read_bytes`].
+    read: AtomicUsize,
     /// Every package on the search path, by name, read on the first lookup.
     /// A miss is a lookup too: before, each one rescanned the whole path,
     /// and each declared dependency is a lookup (#22355). The path is read
@@ -1629,7 +1655,16 @@ impl DeclaredDependencies {
 
 /// Each `(package, component)`'s interface, or `None` when it could not
 /// be loaded.
-type InterfaceCache = HashMap<(String, String), Option<Arc<Interface>>>;
+type ModelCache = HashMap<(String, String), Result<Arc<Model>, LayoutResolveError>>;
+
+/// What a component's `.mil` compiles to, as the resolver keeps it.
+struct Model {
+    interface: Arc<Interface>,
+    /// The names of its emits: a call site may bind them too.
+    emits: Vec<String>,
+    /// The interface descriptor its `.mll` is validated against.
+    descriptor_json: String,
+}
 
 /// A component's declared slots, as its `.mil` lists them, read once into
 /// the shape every question about them needs (#22374).
@@ -1705,6 +1740,10 @@ struct SearchIndex {
     /// The first manifest refused unread, and why: it might have been the
     /// package a failed lookup wanted.
     refused: Option<(PathBuf, String)>,
+    /// Set when reading the manifests took the resolver past
+    /// `max_read_bytes`; the scan stopped there, so a package it did not
+    /// reach is reported as this, not as missing (#22377).
+    over_budget: Option<BudgetExceeded>,
 }
 
 /// A package's `[components].exports`, as a set shared by every lookup.
@@ -1729,7 +1768,7 @@ struct ResolvedComponent {
     /// The component's interface: every slot its `.mil` declares. The
     /// required-binding check reads this, never the layout (§ "Required
     /// bindings" below).
-    interface: Interface,
+    interface: Arc<Interface>,
     /// The names a call-site prop may bind: its slots and its emits. A
     /// set, so a mount filters its props in O(props), not O(props × slots)
     /// (#22374).
@@ -1753,7 +1792,8 @@ impl LayoutPackageResolver {
             search_paths,
             cache: Mutex::new(HashMap::new()),
             failed: Mutex::new(HashMap::new()),
-            interfaces: Mutex::new(HashMap::new()),
+            models: Mutex::new(HashMap::new()),
+            read: AtomicUsize::new(0),
             index: OnceLock::new(),
             manifests: Mutex::new(HashMap::new()),
             exports: Mutex::new(HashMap::new()),
@@ -2199,24 +2239,65 @@ impl LayoutPackageResolver {
     /// The slots `pkg::comp` declares, from its `.mil` alone, or `None` when
     /// it cannot be loaded (substitution reports why). Compiling only the
     /// interface keeps this free of recursion, so a cycle cannot loop here.
-    /// Shared, not copied: every layout that mounts `pkg::comp` used to
-    /// clone its whole slot list out of the cache (#22374).
     fn interface(&self, pkg: &str, comp: &str) -> Option<Arc<Interface>> {
+        self.model(pkg, comp)
+            .ok()
+            .map(|model| Arc::clone(&model.interface))
+    }
+
+    /// `pkg::comp`'s `.mil`, read, charged and compiled once per resolver
+    /// (#22377); a failure is kept too, so it is not retried.
+    fn model(&self, pkg: &str, comp: &str) -> Result<Arc<Model>, LayoutResolveError> {
         let key = (pkg.to_string(), comp.to_string());
-        if let Some(cached) = self.interfaces.lock().unwrap().get(&key) {
+        if let Some(cached) = self.models.lock().unwrap().get(&key) {
             return cached.clone();
         }
-        let interface = self
-            .component_paths(pkg, comp)
-            .ok()
-            .and_then(|(mil_path, _)| read_bounded(&mil_path, MAX_SOURCE_BYTES).ok())
-            .and_then(|mil| mosmodel_compiler::compile(&mil).ok())
-            .map(|model| Arc::new(Interface::new(model.component.slots)));
-        self.interfaces
-            .lock()
-            .unwrap()
-            .insert(key, interface.clone());
-        interface
+        let model = self.compile_model(pkg, comp);
+        self.models.lock().unwrap().insert(key, model.clone());
+        model
+    }
+
+    fn compile_model(&self, pkg: &str, comp: &str) -> Result<Arc<Model>, LayoutResolveError> {
+        let (mil_path, _) = self.component_paths(pkg, comp)?;
+        let mil_src = read_component_source(pkg, comp, &mil_path)?;
+        self.charge_read(mil_src.len(), &[(pkg.to_string(), comp.to_string())])?;
+        let compiled = mosmodel_compiler::compile(&mil_src).map_err(|errs| {
+            LayoutResolveError::NestedCompileError {
+                package: pkg.to_string(),
+                component: comp.to_string(),
+                detail: bounded_detail(format!("{errs:?}")),
+            }
+        })?;
+        let emits = compiled
+            .component
+            .emits
+            .iter()
+            .map(|emit| emit.name.clone())
+            .collect();
+        Ok(Arc::new(Model {
+            interface: Arc::new(Interface::new(compiled.component.slots)),
+            emits,
+            descriptor_json: compiled.descriptor_json,
+        }))
+    }
+
+    /// Charge `bytes` of a file just read against
+    /// [`ResolveBudget::max_read_bytes`], before it is compiled or parsed.
+    /// `chain` names the component whose file it is (empty for a
+    /// manifest); the walk that asked replaces it with its own mount chain
+    /// ([`with_mount_chain`]). Once the total has passed the limit, every
+    /// later read is refused too.
+    fn charge_read(&self, bytes: usize, chain: &[(String, String)]) -> Result<(), BudgetExceeded> {
+        let before = self.read.fetch_add(bytes, Ordering::Relaxed);
+        let max = self.budget.max_read_bytes;
+        if before.saturating_add(bytes) > max {
+            return Err(BudgetExceeded {
+                limit: BudgetLimit::Reads,
+                max,
+                mount_chain: chain.to_vec(),
+            });
+        }
+        Ok(())
     }
 
     /// The interfaces of every component `root` (the layout of `pkg::comp`)
@@ -2310,25 +2391,17 @@ impl LayoutPackageResolver {
         pkg: &str,
         comp: &str,
     ) -> Result<ResolvedComponent, LayoutResolveError> {
-        let (mil_path, mll_path) = self.component_paths(pkg, comp)?;
-        let mil_src = read_component_source(pkg, comp, &mil_path)?;
+        let model = self.model(pkg, comp)?;
+        let (_, mll_path) = self.component_paths(pkg, comp)?;
         let mll_src = read_component_source(pkg, comp, &mll_path)?;
-
-        let mosmodel_out = mosmodel_compiler::compile(&mil_src).map_err(|errs| {
-            LayoutResolveError::NestedCompileError {
+        self.charge_read(mll_src.len(), &[(pkg.to_string(), comp.to_string())])?;
+        let slots = &model.interface.slots;
+        let mut layout_out = moslayout_compiler::compile(&mll_src, Some(&model.descriptor_json))
+            .map_err(|errs| LayoutResolveError::NestedCompileError {
                 package: pkg.to_string(),
                 component: comp.to_string(),
                 detail: bounded_detail(format!("{errs:?}")),
-            }
-        })?;
-        let mut layout_out =
-            moslayout_compiler::compile(&mll_src, Some(&mosmodel_out.descriptor_json)).map_err(
-                |errs| LayoutResolveError::NestedCompileError {
-                    package: pkg.to_string(),
-                    component: comp.to_string(),
-                    detail: bounded_detail(format!("{errs:?}")),
-                },
-            )?;
+            })?;
 
         // The layout validator treats an expression as opaque text, skips the
         // bare NAMEs at call sites (it cannot see the mounted component's
@@ -2342,7 +2415,7 @@ impl LayoutPackageResolver {
             pkg,
             comp,
             &mut layout_out.def.root,
-            &mosmodel_out.component.slots,
+            slots,
             child_mount.as_deref(),
             &nested,
         );
@@ -2351,29 +2424,21 @@ impl LayoutPackageResolver {
         }
 
         let bytes = tree_bytes(&layout_out.def.root);
-        let required = required_slot_names(&mosmodel_out.component.slots, child_mount.as_deref());
+        let required = required_slot_names(slots, child_mount.as_deref());
         let mut mentioned = HashSet::new();
         mentioned_names(&layout_out.def.root, &mut mentioned);
-        let default_bindings = build_default_binding_map(&mosmodel_out.component.slots, &mentioned);
-        let bindable = (mosmodel_out
-            .component
-            .slots
+        let default_bindings = build_default_binding_map(slots, &mentioned);
+        let bindable = slots
             .iter()
-            .map(|slot| slot.name.clone()))
-        .chain(
-            mosmodel_out
-                .component
-                .emits
-                .iter()
-                .map(|emit| emit.name.clone()),
-        )
-        .collect();
+            .map(|slot| slot.name.clone())
+            .chain(model.emits.iter().cloned())
+            .collect();
         let resolved = ResolvedComponent {
             bytes,
             required,
             layout: layout_out.def,
             default_bindings,
-            interface: Interface::new(mosmodel_out.component.slots),
+            interface: Arc::clone(&model.interface),
             bindable,
             mounts: nested.mounted,
         };
@@ -2752,6 +2817,9 @@ impl LayoutPackageResolver {
         if let Some(found) = index.by_name.get(pkg) {
             return Ok(found.clone());
         }
+        if let Some(exceeded) = &index.over_budget {
+            return Err(exceeded.clone().into());
+        }
         // A manifest refused unread (too large, not a file) might have been
         // the one wanted; if nothing else matches, say so, not "not found".
         match &index.refused {
@@ -2778,7 +2846,7 @@ impl LayoutPackageResolver {
     /// declare no name; the first refused unread is kept for the error.
     fn scan_search_path(&self) -> SearchIndex {
         let mut index = SearchIndex::default();
-        for search_root in &self.search_paths {
+        'roots: for search_root in &self.search_paths {
             let Ok(entries) = std::fs::read_dir(search_root) else {
                 continue;
             };
@@ -2798,6 +2866,10 @@ impl LayoutPackageResolver {
                     Err(ManifestFailure::Refused(detail)) if index.refused.is_none() => {
                         index.refused = Some((manifest_path, detail));
                     }
+                    Err(ManifestFailure::Budget(exceeded)) => {
+                        index.over_budget = Some(exceeded);
+                        break 'roots;
+                    }
                     Err(_) => {}
                 }
             }
@@ -2814,6 +2886,7 @@ impl LayoutPackageResolver {
         let manifest_path = pkg_root.join("mosaic-package.toml");
         self.manifest_at(&manifest_path)
             .map_err(|failure| match failure {
+                ManifestFailure::Budget(exceeded) => exceeded.into(),
                 ManifestFailure::Io(detail) | ManifestFailure::Refused(detail) => {
                     LayoutResolveError::IoError {
                         package: pkg.to_string(),
@@ -2839,9 +2912,12 @@ impl LayoutPackageResolver {
             return known.clone();
         }
         let parsed = match read_bounded(manifest_path, MAX_MANIFEST_BYTES) {
-            Ok(src) => mosaic_package_manifest::parse(&src)
-                .map(Arc::new)
-                .map_err(|e| ManifestFailure::Parse(bounded_detail(format!("{e:?}")))),
+            Ok(src) => match self.charge_read(src.len(), &[]) {
+                Err(exceeded) => Err(ManifestFailure::Budget(exceeded)),
+                Ok(()) => mosaic_package_manifest::parse(&src)
+                    .map(Arc::new)
+                    .map_err(|e| ManifestFailure::Parse(bounded_detail(format!("{e:?}")))),
+            },
             Err(Unread::Refused(detail)) => Err(ManifestFailure::Refused(bounded_detail(detail))),
             Err(Unread::Io(e)) => Err(ManifestFailure::Io(e.to_string())),
         };
@@ -2857,6 +2933,8 @@ impl LayoutPackageResolver {
 /// being looked for (the cache serves every lookup).
 #[derive(Debug, Clone)]
 enum ManifestFailure {
+    /// Reading it took the resolver past `max_read_bytes` (#22377).
+    Budget(BudgetExceeded),
     Io(String),
     /// Not a regular file, or over [`MAX_MANIFEST_BYTES`].
     Refused(String),

@@ -410,8 +410,9 @@ fn a_deep_loop_nest_does_not_copy_its_scope_at_every_node() {
 /// at every loop, and walking each loop's body once per enclosing loop,
 /// cost O(depth² × loops): 13 s for one mount at 61 levels (#22375
 /// re-review). One set per walk, changed in place, makes each visit O(1)
-/// in the scope. (59, not 61: the debug build's walks need more than this
-/// test's 1 MB stack at 64 levels, on the old code as on the new.)
+/// in the scope. (59, not 61: at 64 levels a debug build's parse of the
+/// callee overflows this test's 1 MB stack, on the old code as on the new;
+/// #22433.)
 #[test]
 fn sibling_loops_under_a_deep_nest_do_not_copy_the_scope() {
     let _alone = TIMING
