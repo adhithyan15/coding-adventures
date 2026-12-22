@@ -747,6 +747,22 @@ How it behaves:
   positions (see "Callee scope") are not uses. A binding that captures
   nothing keeps its authored name, so the output of every layout that
   was not miscompiled is unchanged.
+
+  **Choosing `n` costs O(1) amortized (#22375).** Searching from `n = 1`
+  on every rename made each one step past every `<name>-in<k>` already
+  taken. A layout with K loops binding `row-in1 … row-inK` and B
+  capturing loops binding `row` cost O(B × (K + B)) per mount:
+  K = B = 12,000 took 148 s for one mount.
+
+  So the search keeps, per binding name, the next `n` to try. The key is
+  the name's camelCase spelling, the spelling the taken set uses, so
+  `row-a` and `rowA` share one counter.
+
+  Names are only ever added to the taken set, so every `n` below a
+  counter is still taken. The first free `n` from the counter is
+  therefore the smallest free `n`, and the output is unchanged. Each
+  taken name is stepped past at most once per counter, so one mount's
+  renames cost O(B + K).
 - **The message.** It names the package and component, and gives the fix.
   The "give it a default" half is offered only for `text`, `number` and
   `bool`, the types that can have one today.
