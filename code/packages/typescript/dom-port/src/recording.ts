@@ -92,6 +92,12 @@ interface NodeRecord {
   retired: boolean;
 }
 
+/** One `connected` call an operation is going to make. */
+interface Planned {
+  readonly record: NodeRecord;
+  readonly lifecycle: ComponentLifecycle;
+}
+
 /** One recorded port call: the operation's name only, never its arguments. */
 export interface RecordedCall {
   readonly operation: string;
@@ -458,7 +464,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   };
 
   /** Check that `child` may go under `parent`, then move it there. */
-  const insert = (parent: NodeRecord, child: NodeRecord, operation: string) => {
+  const insert = (parent: NodeRecord, child: NodeRecord, operation: string): Planned[] => {
     movable(child, operation);
     for (let cursor: NodeRecord | null = parent; cursor !== null; cursor = cursor.parent ?? cursor.host) {
       if (cursor === child) throw new DomInputError("hierarchy", operation);
@@ -466,11 +472,12 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     if (depthOf(parent) + heightOf(child) > budget.maxDepth) {
       throw new DomBudgetError("maxDepth", budget.maxDepth);
     }
-    const connecting = wouldConnect(parent, child);
-    if (connecting > 0) requireRoom(connecting);
+    const plan = planConnect(parent, [child]);
+    reserve(plan.length);
     detach(child);
     child.parent = parent;
     parent.children.push(child);
+    return plan;
   };
 
   // ── re-entry (CWE-674) ───────────────────────────────────────────────────
@@ -547,12 +554,49 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
   };
 
-  /** How many `connected` calls would moving `start` under `parent` make? */
-  const wouldConnect = (parent: NodeRecord, start: NodeRecord): number =>
-    components.size > 0 && isConnected(parent)
-      ? subtree(start, false).filter((record) => record.kind === "element" && components.get(record.name)?.connected)
-          .length
-      : 0;
+  /*
+   * The `connected` calls an operation will make are listed, and their places
+   * in the call budget taken, **before** it changes the tree (CWE-460). The
+   * list is what runs:
+   *
+   * ```text
+   *   budget 10   plan [A, B]   reserve 2 -> 8 left for whatever A and B do
+   * ```
+   *
+   * So work done by A's callback can never leave B unannounced. It can use
+   * only what was left over. An element a callback adds is not on this list:
+   * the operation that adds it announces it.
+   */
+
+  /** The `connected` calls moving `starts` under `parent` will make, in order. */
+  const planConnect = (parent: NodeRecord, starts: readonly NodeRecord[]): Planned[] => {
+    const plan: Planned[] = [];
+    if (components.size === 0 || !isConnected(parent)) return plan;
+    for (const start of starts) {
+      for (const record of subtree(start, false)) {
+        const lifecycle = record.kind === "element" ? components.get(record.name) : undefined;
+        if (lifecycle?.connected) plan.push({ record, lifecycle });
+      }
+    }
+    return plan;
+  };
+
+  /** Take `calls` places in the operation's budget, or throw. */
+  const reserve = (calls: number) => {
+    if (calls === 0) return;
+    requireRoom(calls);
+    spent += calls;
+  };
+
+  /** Run a call whose place was reserved, one level deeper. */
+  const runReserved = (work: () => void) => {
+    nesting += 1;
+    try {
+      guard(work);
+    } finally {
+      nesting -= 1;
+    }
+  };
 
   /** The callback a change of `name` on `record` would call, if any. */
   const observer = (record: NodeRecord, name: string): ComponentLifecycle | undefined => {
@@ -568,12 +612,10 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
    * not there (CWE-672).
    */
 
-  /** Run `connected` for every defined custom element now in the document. */
-  const connect = (start: NodeRecord) => {
-    if (components.size === 0 || !isConnected(start)) return;
-    for (const record of subtree(start, false)) {
-      const lifecycle = record.kind === "element" ? components.get(record.name) : undefined;
-      if (lifecycle?.connected && isConnected(record)) callback(() => lifecycle.connected?.(record.handle));
+  /** Make the planned `connected` calls. */
+  const connect = (plan: readonly Planned[]) => {
+    for (const { record, lifecycle } of plan) {
+      if (isConnected(record)) runReserved(() => lifecycle.connected?.(record.handle));
     }
   };
 
@@ -879,8 +921,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       append: withLog("tree.append", (parent: NodeHandle, child: NodeHandle) => {
         const parentRecord = container(parent, "tree.append");
         const childRecord = resolve(child, "tree.append");
-        insert(parentRecord, childRecord, "tree.append");
-        connect(childRecord);
+        connect(insert(parentRecord, childRecord, "tree.append"));
       }),
       remove: withLog("tree.remove", (node: NodeHandle) => {
         const record = resolve(node, "tree.remove");
@@ -905,9 +946,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
             throw new DomBudgetError("maxDepth", budget.maxDepth);
           }
         }
-        let connecting = 0;
-        for (const child of incoming) connecting += wouldConnect(parentRecord, child);
-        if (connecting > 0) requireRoom(connecting);
+        const plan = planConnect(parentRecord, incoming);
+        reserve(plan.length);
         // Every check passed, so nothing below can fail half way.
         detachAll(incoming);
         retireChildren(parentRecord);
@@ -915,7 +955,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
           child.parent = parentRecord;
           parentRecord.children.push(child);
         }
-        for (const child of incoming) connect(child);
+        connect(plan);
       }),
       setText: withLog("tree.setText", (node: NodeHandle, text: string) => {
         const record = container(node, "tree.setText");
@@ -1106,12 +1146,12 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         const upgrading = subtree(documentRecord, true).filter(
           (record) => record.kind === "element" && record.name === tag && frozen.connected,
         );
-        if (upgrading.length > 0) requireRoom(upgrading.length);
+        reserve(upgrading.length);
         components.set(tag, frozen);
         // Upgrade elements already in the document: each matching element
         // once, not once per matching ancestor.
         for (const record of upgrading) {
-          if (isConnected(record)) callback(() => frozen.connected?.(record.handle));
+          if (isConnected(record)) runReserved(() => frozen.connected?.(record.handle));
         }
       }),
       attachShadow: withLog("components.attachShadow", (host: NodeHandle) => {
