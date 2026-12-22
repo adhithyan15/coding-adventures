@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "package": "python/medical-shorthand/mycin-session",
+  "package": "python/medical-shorthand-mycin-session",
   "capabilities": [
     {"category":"fs","action":"read","target":"*","justification":"Application binds explicit argv note, profile, source root, reader, bundle and executable paths; code identity reads its fixed implementation files. Pure domain/knowledge/therapy/engine receive injected inputs only."},
     {"category":"fs","action":"list","target":"selected-session-cas","justification":"Inspect the selected private CAS inventory with fixed count/byte limits."},

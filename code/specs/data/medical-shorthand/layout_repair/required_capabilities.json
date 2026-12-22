@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "package": "python/medical-shorthand/layout-repair",
+  "package": "python/medical-shorthand-layout-repair",
   "capabilities": [
     {"category":"fs","action":"read","target":"*","justification":"Explicit corpus/prior/parent/cache/resume roots and fixed captured implementation; pure renderer receives catalog values."},
     {"category":"fs","action":"create","target":"*","justification":"Fresh private selected repair/training roots and invocation-owned SQLite scratch."},

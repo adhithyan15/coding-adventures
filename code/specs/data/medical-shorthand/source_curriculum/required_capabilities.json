@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "package": "python/medical-shorthand/source-curriculum",
+  "package": "python/medical-shorthand-source-curriculum",
   "capabilities": [
     {"category":"fs","action":"read","target":"*","justification":"Explicit selected original corpus/run/cache/parent/target/resume paths and fixed installed implementation files; pure rendering receives catalog values."},
     {"category":"fs","action":"create","target":"*","justification":"Fresh private selected target/training roots and owned temporary SQLite audit directories."},

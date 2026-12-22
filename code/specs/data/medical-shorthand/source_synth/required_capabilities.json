@@ -1,6 +1,6 @@
 {
   "version":1,
-  "package":"python/medical-shorthand/source-synth",
+  "package":"python/medical-shorthand-source-synth",
   "capabilities":[
     {"category":"fs","action":"read","target":"*","justification":"Installed code/source authority and explicit corpus/checkpoint/cache paths. Pure rendering receives a narrow source-byte callback."},
     {"category":"fs","action":"create","target":"*","justification":"Fresh private selected corpus/training/cache/checkpoint roots and owned SQLite scratch."},

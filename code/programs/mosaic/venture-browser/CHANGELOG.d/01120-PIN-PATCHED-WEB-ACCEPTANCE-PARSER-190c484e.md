@@ -1,0 +1,1 @@
+- Override only the existing jsdom acceptance dependency edge to parse5 8.1.1 (and its entities 9 dependency). Require Node ^20.19.0 or >=22.12.0 for CommonJS loading of ESM. Preserve jsdom 25.0.1 and the audit gate; qualify the HTML and Web Component interaction tests.

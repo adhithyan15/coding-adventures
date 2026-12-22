@@ -405,3 +405,8 @@ a GitHub prerelease with SHA-256 checksums.
 
 The release validator rejects `1.0.0` and later versions until Venture's
 readiness criteria are explicitly declared complete.
+
+The private HTML/Web Component acceptance package retains jsdom 25.0.1 and
+overrides its parse5 edge to patched 8.1.1 (entities 9). It requires Node
+`^20.19.0 || >=22.12.0` for CommonJS loading of these ESM dependencies. This is
+a build/test dependency; `npm audit` remains enforced without advisory exceptions.

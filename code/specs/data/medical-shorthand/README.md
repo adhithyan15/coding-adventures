@@ -227,3 +227,5 @@ Linux offline test, not a filesystem sandbox or Mac deployment certification.
 output directories. Complete transitive native capability analysis, generated
 Python capability interfaces and OS filesystem confinement are not implemented.
 Keep notes, completions, caches and bundles in private local storage.
+
+Historical runtime trees are stored as verified archives; see [EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md) for exact materialization before historical continuation.

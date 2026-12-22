@@ -50,3 +50,5 @@ local training/resume and offline reader/replay evidence. Its admission-failure
 record is historical: this later boundary change removes the proposed standard-CI
 acquisition rather than approving numerical dependencies. Any future standard-CI
 installation requires a separate dependency review.
+
+Historical runtime trees are stored as verified archives; see [EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md) for exact materialization before historical continuation.
