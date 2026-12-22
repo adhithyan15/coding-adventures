@@ -442,6 +442,26 @@ It reads the message key of the sequence it reserved, then:
   message already stored at that sequence stays readable. A caller that may
   publish again should first read that sequence.
 
+Two assumptions about the storage backend, and what happens when it breaks
+them:
+
+- **"Empty" assumes a failed put is no longer in flight.** The slot read and the
+  abandon are not atomic with each other: the abandon's CAS covers only the
+  state record. Suppose a backend applies a message write after reporting it
+  failed, for example a remote store that times out and then commits. Then the
+  message can land at a sequence that was just abandoned. Nothing is
+  overwritten and no sequence or nonce is reused. But the caller was told the
+  append failed and may publish it again. A receiver that has already read past
+  that sequence also misses it. Callers that may publish again should
+  deduplicate by `message_id`.
+- **"Holds exactly this message" trusts that a visible record is stored.** A
+  backend can make a record visible and then report a failure to make it
+  durable. `storage-fs` does this when the parent-directory fsync fails after
+  the rename. The append then reports success for a message that a crash
+  could still lose. The existing idempotent-put path (`Conflict` with matching
+  bytes) already makes this assumption. Strict durability would need a
+  backend sync or confirm operation before success is reported.
+
 Out of scope here: a phase 1 write that lands but reports failure, and a
 process that dies between the phases. Both leave a pending header for
 initialization-time recovery.
