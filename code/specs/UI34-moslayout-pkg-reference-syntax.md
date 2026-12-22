@@ -840,6 +840,35 @@ How it behaves:
   refused 20,000-binder loop took 18 s before its error came back. With
   sets changed in place, a node costs at most two inserts and two
   removes in each walk.
+
+  **A bound value's names are found once per mount (#22434).** To learn
+  what substitution brings into a loop's body, the capture check
+  re-scanned the whole bound value every time the body read it:
+  re-tokenising it, camelCasing every name and inserting each into a
+  set. It asked again for every enclosing loop, once to look for a
+  capture and once to rename. K reads of a V-name value under D loops
+  cost O(K × V × D), and the byte budget charged none of it, because the
+  check runs before substitution. One loop with K = V = 16,000 took
+  36.7 s. The same value written by the package itself, with nothing
+  hostile from the consumer, took 22.2 s, and 60 nested loops took 91.7 s
+  at K = V = 4,000.
+
+  Now:
+  - each binding's names are found once per mount, in camelCase;
+  - a loop's body yields the set of bindings it reads (a `slot:` or
+    `emit:` prop, a `slot:` name in an expression, or a bare name no loop
+    binds), each at most once, however often it is read;
+  - each of the loop's binders (at most two, UI29 §3.1) is looked up in
+    those bindings' names; and
+  - when the caller's children splice into a mount inside the loop, a
+    binder is looked up in the children's names where they are. They
+    used to be copied into each loop's set, which cost O(children) per
+    enclosing loop.
+
+  So the capture check costs O(N + B) per enclosing loop for a body of N
+  nodes reading B bindings, plus one scan of every bound value per mount.
+  The names a loop is judged against are unchanged, so every rename is
+  the same as before.
 - **The message.** It names the package and component, and gives the fix.
   The "give it a default" half is offered only for `text`, `number` and
   `bool`, the types that can have one today.
