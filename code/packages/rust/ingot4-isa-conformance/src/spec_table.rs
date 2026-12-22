@@ -103,7 +103,9 @@ pub fn parse_opcodes(text: &str) -> Result<Vec<SpecOpcode>, String> {
         while let Some(at) = rest.find("` (`0x") {
             // The mnemonic is the text after the last backtick before "` (`0x".
             let name = rest[..at].rsplit('`').next().unwrap_or("");
-            let hex = &rest[at + 6..at + 8];
+            let hex = rest
+                .get(at + 6..at + 8)
+                .ok_or_else(|| format!("{name}: `0x` is not followed by two hex digits"))?;
             let value = u8::from_str_radix(hex, 16).map_err(|e| format!("{name}: {e}"))?;
             if !out.iter().any(|o| o.mnemonic == name) {
                 out.push(SpecOpcode {
@@ -114,7 +116,7 @@ pub fn parse_opcodes(text: &str) -> Result<Vec<SpecOpcode>, String> {
                     clocks: 1,
                 });
             }
-            rest = &rest[at + 8..];
+            rest = rest.get(at + 8..).unwrap_or("");
         }
     }
     if out.len() == 21 {
@@ -155,6 +157,19 @@ mod tests {
         assert_eq!(pattern("0010 PPP0"), Some((0xF1, 0x20)));
         assert_eq!(first_code("no ticks"), None);
         assert_eq!(first_code("`open"), None);
+    }
+
+    #[test]
+    fn a_short_or_non_ascii_tier_b_line_is_an_error_not_a_panic() {
+        // Ends right after "0x"; and "0x" followed by a 3-byte character (a slice at +8 would split it).
+        for t in [
+            "| **B - x** | `NOP` (`0x",
+            "| **B - x** | `NOP` (`0x0",
+            "| **B - x** | `NOP` (`0x\u{20ac}`",
+        ] {
+            let e = parse_opcodes(t).unwrap_err();
+            assert!(e.contains("NOP"), "{e}");
+        }
     }
 
     #[test]

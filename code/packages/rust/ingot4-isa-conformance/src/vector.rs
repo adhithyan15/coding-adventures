@@ -189,6 +189,8 @@ struct Draft {
     clocks: Option<u8>,
     oracles: Option<Vec<Who>>,
     why: Option<String>,
+    /// The keywords already seen in this vector: each may appear once.
+    seen: Vec<String>,
 }
 
 /// Parse one vector file.  `file` is only used in messages.
@@ -228,12 +230,20 @@ pub fn parse(file: &str, text: &str) -> Result<Vec<Vector>, ParseError> {
                 clocks: None,
                 oracles: None,
                 why: None,
+                seen: Vec::new(),
             });
             continue;
         }
         let d = draft
             .as_mut()
             .ok_or_else(|| err(format!("`{key}` before any `vector`")))?;
+        if d.seen.iter().any(|k| k == key) {
+            return Err(err(format!(
+                "`{key}` appears twice in vector {}; a key may be given once",
+                d.id
+            )));
+        }
+        d.seen.push(key.to_string());
         match key {
             "spec" => d.spec = Some(rest.to_string()),
             "why" => d.why = Some(rest.to_string()),
@@ -275,9 +285,12 @@ pub fn parse(file: &str, text: &str) -> Result<Vec<Vector>, ParseError> {
             "oracles" => {
                 let mut who = Vec::new();
                 for w in rest.split_whitespace() {
-                    who.push(
-                        Who::from_word(w).ok_or_else(|| err(format!("unknown oracle `{w}`")))?,
-                    );
+                    let m =
+                        Who::from_word(w).ok_or_else(|| err(format!("unknown oracle `{w}`")))?;
+                    if who.contains(&m) {
+                        return Err(err(format!("oracle `{w}` is listed twice")));
+                    }
+                    who.push(m);
                 }
                 if who.is_empty() {
                     return Err(err("`oracles` lists at least one machine".into()));
@@ -331,6 +344,13 @@ fn finish(file: &str, d: Draft) -> Result<Vector, ParseError> {
         return Err(err("`test` is an input and belongs in `before`".into()));
     }
     let oracles = d.oracles.clone().unwrap_or_else(|| Who::ALL.to_vec());
+    if oracles
+        .iter()
+        .enumerate()
+        .any(|(i, w)| oracles[..i].contains(w))
+    {
+        return Err(err("an oracle is listed twice".into()));
+    }
     let why = d.why.clone().unwrap_or_default();
     if oracles.len() != Who::ALL.len() && why.is_empty() {
         return Err(err("a restricted `oracles` list needs a `why`".into()));
@@ -419,10 +439,28 @@ vector ADD.one
         assert!(bad(&format!("{head} before r16=1")).contains("unknown field"));
         assert!(bad(&format!("{head} before rx=1")).contains("unknown field"));
         assert!(bad(&format!("{head} before pc=0x1000")).contains("exceeds"));
-        assert!(bad(&format!("{head} after test=1")).contains("belongs in `before`"));
+        assert!(
+            bad("vector A.b\n spec s\n rom 00\n consumed 1\n after pc=1 test=1")
+                .contains("belongs in `before`")
+        );
         assert!(bad(&format!("{head} oracles model sim")).contains("needs a `why`"));
         assert!(bad(&format!("{head} oracles sim\n why x")).contains("model must"));
         assert!(bad(&format!("{head}vector A.c\n")).contains("missing `spec`"));
+        assert!(bad("vector A\n oracles model sim model").contains("listed twice"));
+        for key in [
+            "spec s",
+            "rom 00",
+            "after pc=1",
+            "consumed 1",
+            "before pc=1",
+            "why x",
+        ] {
+            let twice = format!("vector A\n {key}\n {key}\n");
+            assert!(bad(&twice).contains("appears twice"), "{key}");
+        }
+        assert!(bad("vector A\n clocks 1\n clocks 2").contains("appears twice"));
+        assert!(bad("vector A\n width 8\n width 8").contains("appears twice"));
+        assert!(bad("vector A\n oracles model\n oracles model").contains("appears twice"));
     }
 
     #[test]

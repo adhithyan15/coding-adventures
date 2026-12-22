@@ -5,23 +5,27 @@
 //! | [`ModelMachine`] | `ingot4-isa`'s step function, the thing under test | it takes the state as an argument |
 //! | [`SimMachine`] | `intel4004-simulator` (behavioural 4004) | its public fields are overwritten |
 //! | [`GateMachine`] | `intel4004-gatelevel` (gates and flip-flops) | a snapshot is edited and restored |
-//! | [`NetMachine`] | the Ingot-4 netlist on the HNL simulator | **no way in**: a short *prologue* program builds the state |
+//! | [`NetMachine`] | the Ingot-4 netlist on the HNL simulator (`ingot4_netlist::TopCpu`) | **no way in**: a short *driver program* executed by the netlist builds the state |
 //!
-//! The netlist can only be driven from reset by its ROM, so [`NetMachine`] writes a prologue
-//! (`JUN`, `FIM`, `LDM`, `IAC`, `JUN`) that leaves the machine in the requested state and then
-//! steps the instruction under test.  Only states a prologue can reach are accepted (empty
-//! stack, not halted, `TEST` low); anything else is [`Outcome::Refused`], and a vector that
-//! needs such a state must say so in its `oracles` list.
+//! The netlist can only be driven from reset by its ROM, so [`NetMachine`] runs a driver
+//! program on it (`JUN`+`JMS` pairs for the return stack, `FIM`, `LDM`, `IAC`, `JUN`, and a
+//! `HLT` for a halted start) that leaves it in the requested state, checks that it got there,
+//! sets the `TEST` pin and steps the instruction under test.  Every instruction of the driver
+//! program is executed by the netlist itself; only the *ROM image* is supplied per instruction
+//! (the byte or two at the current `rom_addr`), which is what an external ROM is.  What the
+//! netlist genuinely cannot be put in is [`Outcome::Refused`] with the reason (`sp = 3`: the
+//! pointer value is unreachable from reset, PF46 6.4).
 //!
-//! None of the three outside machines is asked about things PF46 / the step-model spec say they
-//! cannot vote on (the 4004 oracles reject undefined opcodes and tie `TEST` low, ...); they
-//! answer [`Outcome::Refused`] and the vector's `oracles` line records why.
+//! None of the outside machines is asked about things PF46 / the step-model spec say they
+//! cannot vote on: the two 4004 oracles reject undefined opcodes, tie `TEST` low, refuse to
+//! step a halted machine and reject `sp = 3` ([`oracle_domain`]); they answer
+//! [`Outcome::Refused`] and the vector's `oracles` line records why.
 
 use crate::vector::Who;
-use cpu_lockstep::{ArchState, Oracle};
+use cpu_lockstep::ArchState;
 use ingot4_isa::concrete::{step_one, Case};
 use ingot4_isa::{Defect, Isa};
-use ingot4_oracles::NetlistOracle;
+use ingot4_netlist::TopCpu;
 use intel4004_gatelevel::{GateState, Intel4004GateLevel};
 use intel4004_simulator::Intel4004Simulator;
 
@@ -54,19 +58,32 @@ pub trait Machine {
     fn run(&mut self, width: usize, case: &Case, rom_len: usize) -> Outcome;
 }
 
+/// The only two PC widths of the spec (PF46 5, 7.2): 12 architectural, 8 Tiny Tapeout.
+/// Every public function that takes a `width` rejects anything else (a shift by a hostile
+/// width would otherwise overflow or build a huge ROM image).
+pub fn check_width(width: usize) -> Result<(), String> {
+    if width == 8 || width == 12 {
+        Ok(())
+    } else {
+        Err(format!("PC width {width} is not 8 or 12"))
+    }
+}
+
 /// Mask `pc` and the stack slots to `width` bits: PF46d section 10.1 normalisation 1 ("`pc`
 /// compared modulo `2^W`"), needed because the 4004 oracles are 12 bits wide whatever `W` is.
-pub fn mask_to_width(mut s: ArchState, width: usize) -> ArchState {
+pub fn mask_to_width(mut s: ArchState, width: usize) -> Result<ArchState, String> {
+    check_width(width)?;
     let m = ((1u32 << width) - 1) as u16;
     s.pc &= m;
     for slot in &mut s.stack {
         *slot &= m;
     }
-    s
+    Ok(s)
 }
 
-/// Why the two 4004 oracles cannot take this case, if they cannot.
-fn oracle_domain(case: &Case, rom_len: usize) -> Option<String> {
+/// Why the two 4004 oracles cannot take this case, if they cannot (PF46d 10.1 / 10.2 and the
+/// step-model spec: these are differences of the *oracles*, not of the model).
+pub fn oracle_domain(case: &Case, rom_len: usize) -> Option<String> {
     if case.test {
         return Some("the 4004 oracles hard-wire TEST low".into());
     }
@@ -125,6 +142,9 @@ impl Machine for ModelMachine {
 
     fn run(&mut self, width: usize, case: &Case, rom_len: usize) -> Outcome {
         let _ = rom_len;
+        if let Err(why) = check_width(width) {
+            return Outcome::Refused(why);
+        }
         let isa = if width == 8 { &self.isa8 } else { &self.isa12 };
         match step_one(isa, case, self.defect) {
             Ok(o) => Outcome::Ran(Run {
@@ -137,11 +157,31 @@ impl Machine for ModelMachine {
     }
 }
 
+/// A 4004 oracle's answer, masked to `width` unless `masking` is off.
+fn finish(raw: ArchState, width: usize, masking: bool) -> Outcome {
+    let next = if masking {
+        match mask_to_width(raw, width) {
+            Ok(s) => s,
+            Err(why) => return Outcome::Refused(why),
+        }
+    } else {
+        raw
+    };
+    Outcome::Ran(Run {
+        next,
+        consumed: None,
+        clocks: None,
+    })
+}
+
 // ---- the behavioural oracle --------------------------------------------------------------
 
 /// `intel4004-simulator`, put in a state field by field.
 pub struct SimMachine {
     cpu: Intel4004Simulator,
+    /// Apply [`mask_to_width`] to the answer (PF46d 10.1).  Off only to show which answers
+    /// are right *only because of* the mask.
+    masking: bool,
 }
 
 impl Default for SimMachine {
@@ -155,6 +195,15 @@ impl SimMachine {
     pub fn new() -> Self {
         SimMachine {
             cpu: Intel4004Simulator::new(4096),
+            masking: true,
+        }
+    }
+
+    /// The same machine without the PF46d 10.1 normalisation: its raw 12-bit answer.
+    pub fn unmasked() -> Self {
+        SimMachine {
+            masking: false,
+            ..Self::new()
         }
     }
 }
@@ -165,6 +214,9 @@ impl Machine for SimMachine {
     }
 
     fn run(&mut self, width: usize, case: &Case, rom_len: usize) -> Outcome {
+        if let Err(why) = check_width(width) {
+            return Outcome::Refused(why);
+        }
         if let Some(why) = oracle_domain(case, rom_len) {
             return Outcome::Refused(why);
         }
@@ -192,22 +244,16 @@ impl Machine for SimMachine {
         }
         let mut regs = [0u8; 16];
         regs.copy_from_slice(&cpu.registers);
-        Outcome::Ran(Run {
-            next: mask_to_width(
-                ArchState {
-                    acc: cpu.accumulator,
-                    carry: cpu.carry,
-                    regs,
-                    pc: cpu.pc as u16,
-                    stack: cpu.hw_stack,
-                    stack_ptr: cpu.stack_pointer as u8,
-                    halted: cpu.halted,
-                },
-                width,
-            ),
-            consumed: None,
-            clocks: None,
-        })
+        let raw = ArchState {
+            acc: cpu.accumulator,
+            carry: cpu.carry,
+            regs,
+            pc: cpu.pc as u16,
+            stack: cpu.hw_stack,
+            stack_ptr: cpu.stack_pointer as u8,
+            halted: cpu.halted,
+        };
+        finish(raw, width, self.masking)
     }
 }
 
@@ -217,6 +263,8 @@ impl Machine for SimMachine {
 pub struct GateMachine {
     cpu: Intel4004GateLevel,
     base: GateState,
+    /// As for [`SimMachine`].
+    masking: bool,
 }
 
 impl Default for GateMachine {
@@ -230,7 +278,19 @@ impl GateMachine {
     pub fn new() -> Self {
         let cpu = Intel4004GateLevel::new();
         let base = cpu.snapshot();
-        GateMachine { cpu, base }
+        GateMachine {
+            cpu,
+            base,
+            masking: true,
+        }
+    }
+
+    /// The same machine without the PF46d 10.1 normalisation: its raw 12-bit answer.
+    pub fn unmasked() -> Self {
+        GateMachine {
+            masking: false,
+            ..Self::new()
+        }
     }
 }
 
@@ -240,6 +300,9 @@ impl Machine for GateMachine {
     }
 
     fn run(&mut self, width: usize, case: &Case, rom_len: usize) -> Outcome {
+        if let Err(why) = check_width(width) {
+            return Outcome::Refused(why);
+        }
         if let Some(why) = oracle_domain(case, rom_len) {
             return Outcome::Refused(why);
         }
@@ -266,32 +329,26 @@ impl Machine for GateMachine {
         regs.copy_from_slice(&t.registers);
         let mut stack = [0u16; 3];
         stack.copy_from_slice(&t.hw_stack);
-        Outcome::Ran(Run {
-            next: mask_to_width(
-                ArchState {
-                    acc: t.accumulator,
-                    carry: t.carry,
-                    regs,
-                    pc: t.pc,
-                    stack,
-                    stack_ptr: t.stack_pointer as u8,
-                    halted: t.halted,
-                },
-                width,
-            ),
-            consumed: None,
-            clocks: None,
-        })
+        let raw = ArchState {
+            acc: t.accumulator,
+            carry: t.carry,
+            regs,
+            pc: t.pc,
+            stack,
+            stack_ptr: t.stack_pointer as u8,
+            halted: t.halted,
+        };
+        finish(raw, width, self.masking)
     }
 }
 
 // ---- the netlist -------------------------------------------------------------------------
 
-/// The Ingot-4 netlist, put in a state by a prologue program.
+/// The Ingot-4 netlist (`ingot4_netlist::TopCpu`), put in a state by a driver program.
 #[derive(Default)]
 pub struct NetMachine {
-    w8: Option<NetlistOracle>,
-    w12: Option<NetlistOracle>,
+    w8: Option<TopCpu>,
+    w12: Option<TopCpu>,
 }
 
 impl NetMachine {
@@ -301,78 +358,116 @@ impl NetMachine {
     }
 }
 
-/// The longest prologue: eight `FIM` (16 bytes), `LDM 15`, `IAC`, `LDM a` and the final `JUN`.
-const PROLOGUE_MAX: usize = 16 + 2 + 2 + 2;
-
-/// `JUN target` for PC width `width`: PF46 section 4.2 row 11, `0100 AAAA | AAAA AAAA`.
-fn jun(target: u16) -> [u8; 2] {
-    [0x40 | ((target >> 8) & 0xF) as u8, (target & 0xFF) as u8]
+/// `JUN target`: PF46 section 4.2 row 11, `0100 AAAA | AAAA AAAA` (at W = 8 the netlist keeps
+/// only the second byte).
+fn jun(target: u16) -> Vec<u8> {
+    vec![0x40 | ((target >> 8) & 0xF) as u8, (target & 0xFF) as u8]
 }
 
-/// The ROM image that makes a freshly reset netlist reach `case.state` and then stand at
-/// `case.state.pc` with the instruction bytes in place, or the reason it cannot.
+/// `JMS 0`: PF46 section 4.2 row 12; pushes the address after its own second byte.
+fn jms() -> Vec<u8> {
+    vec![0x50, 0x00]
+}
+
+/// The instructions that take a freshly reset netlist to `case.state`, one `Vec<u8>` per
+/// instruction (its one or two ROM bytes), or the reason the state cannot be reached.
 ///
 /// ```text
-///   0:  JUN P                    (skipped when the state is the reset state and pc = 0)
-///   P:  FIM Pp,..  (every register pair that is not 0)
-///       LDM 15 ; IAC             (only if CY = 1: leaves ACC = 0, CY = 1)
-///       LDM acc                  (only if acc != 0; LDM does not touch CY)
-///       JUN pc
-///  pc:  byte0 byte1              (the instruction under test)
+///   return stack   for each push i:  JUN (r_i - 2) ; JMS 0      (JMS at r_i - 2 pushes r_i)
+///   registers      FIM Pp,hi:lo      (every register pair that is not 0)
+///   carry          LDM 15 ; IAC      (leaves ACC = 0, CY = 1)
+///   accumulator    LDM acc           (only if acc != 0; LDM does not touch CY)
+///   position       JUN pc            (or: JUN pc-1 ; HLT   for a halted start)
 /// ```
-pub fn prologue(width: usize, case: &Case, rom_len: usize) -> Result<Vec<u8>, String> {
+///
+/// The stack pointer counts pushes mod 3 and slot `i mod 3` receives push `i`, so a state
+/// with pointer `k` and slots `s0 s1 s2` needs `N = k` pushes when the slots `k..3` are 0
+/// (never written) and `N = k + 3` otherwise; the last push into each slot carries its value.
+/// Only `sp = 3` is out of reach: the 2-bit pointer value 3 cannot be produced from reset
+/// (PF46 6.4).
+pub fn driver_program(width: usize, case: &Case) -> Result<Vec<Vec<u8>>, String> {
+    check_width(width)?;
     let s = &case.state;
-    if s.halted {
-        return Err("a prologue cannot reach a halted machine".into());
+    if s.stack_ptr >= 3 {
+        return Err("the stack pointer value 3 is unreachable from reset (PF46 6.4)".into());
     }
-    if case.test {
-        return Err("the netlist oracle adapter ties TEST low".into());
+    let mask = (1u16 << width) - 1;
+    let k = usize::from(s.stack_ptr);
+    let pushes = if s.stack[k..].iter().all(|&v| v == 0) {
+        k
+    } else {
+        k + 3
+    };
+    let mut code: Vec<Vec<u8>> = Vec::new();
+    for i in 0..pushes {
+        // Slot `i mod 3` is last written by push `i` iff no later push hits the same slot.
+        let last = i + 3 >= pushes;
+        let ret = if last { s.stack[i % 3] & mask } else { 0 };
+        code.push(jun(ret.wrapping_sub(2) & mask));
+        code.push(jms());
     }
-    if s.stack_ptr != 0 || s.stack != [0; 3] {
-        return Err("a prologue leaves the stack empty".into());
-    }
-    let size = 1usize << width;
-    let pc = usize::from(s.pc);
-    let mut rom = vec![0u8; size];
-    let reset = ArchState::default();
-    if *s == reset {
-        rom[0] = case.byte0;
-        rom[1] = case.byte1;
-        return Ok(rom);
-    }
-    if pc < 2 || pc + rom_len > size {
-        return Err("pc must leave room for the entry JUN and the instruction bytes".into());
-    }
-    let start = [0x02usize, 0x40, 0x80, 0xC0]
-        .into_iter()
-        .find(|p| p + PROLOGUE_MAX <= size && (*p + PROLOGUE_MAX <= pc || pc + rom_len <= *p))
-        .ok_or("no room for a prologue beside the instruction")?;
-    let mut code: Vec<u8> = Vec::new();
     for p in 0..8usize {
         let (hi, lo) = (s.regs[2 * p], s.regs[2 * p + 1]);
         if hi | lo != 0 {
-            code.extend([0x20 | (p as u8) << 1, hi << 4 | lo]);
+            code.push(vec![0x20 | (p as u8) << 1, hi << 4 | lo]);
         }
     }
     if s.carry {
-        code.extend([0xDF, 0xF2]);
+        code.push(vec![0xDF]);
+        code.push(vec![0xF2]);
     }
     if s.acc != 0 {
-        code.push(0xD0 | s.acc);
+        code.push(vec![0xD0 | s.acc]);
     }
-    code.extend(jun(s.pc));
-    rom[0..2].copy_from_slice(&jun(start as u16));
-    rom[start..start + code.len()].copy_from_slice(&code);
-    rom[pc] = case.byte0;
-    if rom_len == 2 {
-        rom[pc + 1] = case.byte1;
+    if s.halted {
+        code.push(jun(s.pc.wrapping_sub(1) & mask));
+        code.push(vec![0x01]);
+    } else {
+        code.push(jun(s.pc));
     }
-    Ok(rom)
+    Ok(code)
+}
+
+/// The netlist's architectural state as an [`ArchState`], stack in the oracle numbering
+/// (PF46d section 10.1).
+fn arch_state(cpu: &TopCpu) -> ArchState {
+    let s = cpu.state();
+    ArchState {
+        acc: s.acc,
+        carry: s.carry,
+        regs: s.regs,
+        pc: s.pc,
+        stack: s.oracle_stack(),
+        stack_ptr: s.stack_ptr,
+        halted: s.halted,
+    }
+}
+
+/// Execute one instruction whose bytes `bytes` are on `rom_addr` and the next address.
+fn drive(cpu: &mut TopCpu, image: &mut [u8], bytes: &[u8]) -> Result<u8, String> {
+    let show = |e: ingot4_netlist::TopError| e.to_string();
+    let at = usize::try_from(cpu.rom_addr().map_err(show)?).map_err(|e| e.to_string())?;
+    let mask = image.len() - 1;
+    for (i, b) in bytes.iter().enumerate() {
+        image[(at + i) & mask] = *b;
+    }
+    let r = cpu.retire(image).map_err(show);
+    for i in 0..bytes.len() {
+        image[(at + i) & mask] = 0;
+    }
+    let r = r?;
+    if cpu.phase().map_err(show)? {
+        return Err(format!(
+            "no instruction boundary after {} clocks at {at:#05x}",
+            r.clocks
+        ));
+    }
+    Ok(r.clocks as u8)
 }
 
 impl NetMachine {
     /// Build the netlist for `width` on first use and return it.
-    fn netlist(&mut self, width: usize) -> Result<&mut NetlistOracle, String> {
+    fn netlist(&mut self, width: usize) -> Result<&mut TopCpu, String> {
         let slot = if width == 8 {
             &mut self.w8
         } else {
@@ -380,40 +475,49 @@ impl NetMachine {
         };
         if slot.is_none() {
             let built =
-                NetlistOracle::new(width).map_err(|e| format!("cannot build the netlist: {e}"))?;
+                TopCpu::build(width).map_err(|e| format!("cannot build the netlist: {e}"))?;
             *slot = Some(built);
         }
         slot.as_mut().ok_or_else(|| "no netlist".to_string())
     }
 
-    /// Reset, load the prologue image, run to the instruction under test, step it.
-    fn execute(&mut self, width: usize, case: &Case, rom_len: usize) -> Result<Run, String> {
-        let rom = prologue(width, case, rom_len)?;
-        let net = self.netlist(width)?;
-        let show = |e: cpu_lockstep::OracleError| e.to_string();
-        net.reset();
-        net.load(&rom).map_err(show)?;
-        // Run the prologue: it ends with the program counter on the instruction under test.
-        for _ in 0..=PROLOGUE_MAX {
-            let s = net.state().map_err(show)?;
-            if s.pc == case.state.pc && s.regs == case.state.regs {
-                break;
+    /// Reset, run the driver program, check the state, set `TEST`, step the instruction.
+    fn execute(&mut self, width: usize, case: &Case) -> Result<Run, String> {
+        let program = driver_program(width, case)?;
+        let cpu = self.netlist(width)?;
+        let show = |e: ingot4_netlist::TopError| e.to_string();
+        let mut image = vec![0u8; 1usize << width];
+        cpu.reset().map_err(show)?;
+        for step in &program {
+            let clocks = drive(cpu, &mut image, step)?;
+            if usize::from(clocks) != step.len() {
+                return Err(format!(
+                    "driver instruction {step:02x?} took {clocks} clock(s), expected {}",
+                    step.len()
+                ));
             }
-            net.step().map_err(show)?;
         }
-        let built = net.state().map_err(show)?;
+        let built = arch_state(cpu);
         if built != case.state {
             return Err(format!(
-                "the prologue did not build the state: got {built:?}, wanted {:?}",
+                "the driver program did not build the state: got {built:?}, wanted {:?}",
                 case.state
             ));
         }
-        let before = net.clocks();
-        net.step().map_err(show)?;
+        cpu.set_test(case.test).map_err(show)?;
+        // The instruction under test, its second byte at `pc + 1` modulo 2^W.
+        let mask = image.len() - 1;
+        let pc = usize::from(case.state.pc);
+        image[pc & mask] = case.byte0;
+        image[(pc + 1) & mask] = case.byte1;
+        let retired = cpu.retire(&image).map_err(show)?;
+        if cpu.phase().map_err(show)? {
+            return Err("no instruction boundary after the instruction under test".into());
+        }
         Ok(Run {
-            next: net.state().map_err(show)?,
+            next: arch_state(cpu),
             consumed: None,
-            clocks: Some((net.clocks() - before) as u8),
+            clocks: Some(retired.clocks as u8),
         })
     }
 }
@@ -423,8 +527,8 @@ impl Machine for NetMachine {
         Who::Net
     }
 
-    fn run(&mut self, width: usize, case: &Case, rom_len: usize) -> Outcome {
-        match self.execute(width, case, rom_len) {
+    fn run(&mut self, width: usize, case: &Case, _rom_len: usize) -> Outcome {
+        match self.execute(width, case) {
             Ok(run) => Outcome::Ran(run),
             Err(why) => Outcome::Refused(why),
         }
@@ -507,71 +611,123 @@ mod tests {
         assert_eq!(ModelMachine::new().who(), Who::Model);
     }
 
-    #[test]
-    fn a_prologue_builds_exactly_the_state_or_says_why_not() {
-        let base = ArchState {
+    /// A state with everything the driver program has to build: stack contents, registers,
+    /// carry and accumulator.
+    fn busy() -> ArchState {
+        let mut s = ArchState {
             pc: 0x100,
             acc: 3,
             carry: true,
+            stack_ptr: 1,
+            stack: [0x0AA, 0x0BB, 0],
             ..ArchState::default()
         };
-        let mut regs = base;
-        regs.regs[5] = 9;
-        // JUN 0x002 first; FIM P2,0x09 (R5 is its low half) ; LDM 15 ; IAC ; LDM 3 ; JUN 0x100 ; byte0 at pc.
-        let rom = prologue(12, &case(regs, 0x81, 0, false), 1).unwrap();
-        assert_eq!(&rom[0..2], &[0x40, 0x02]);
-        assert_eq!(
-            &rom[2..11],
-            &[0x24, 0x09, 0xDF, 0xF2, 0xD3, 0x41, 0x00, 0, 0]
-        );
-        assert_eq!(rom[0x100], 0x81);
-        // The reset state at pc 0 needs no prologue at all.
-        let rom = prologue(8, &case(ArchState::default(), 0x14, 0x55, false), 2).unwrap();
-        assert_eq!((rom[0], rom[1], rom.len()), (0x14, 0x55, 256));
-        let mut bad = base;
-        bad.halted = true;
-        assert!(prologue(12, &case(bad, 0, 0, false), 1)
-            .unwrap_err()
-            .contains("halted"));
-        assert!(prologue(12, &case(base, 0, 0, true), 1)
-            .unwrap_err()
-            .contains("TEST"));
-        bad = base;
-        bad.stack_ptr = 1;
-        assert!(prologue(12, &case(bad, 0, 0, false), 1)
-            .unwrap_err()
-            .contains("stack"));
-        bad = base;
-        bad.pc = 1;
-        assert!(prologue(12, &case(bad, 0, 0, false), 1)
-            .unwrap_err()
-            .contains("room"));
-        bad.pc = 0xFF;
-        assert!(prologue(8, &case(bad, 0, 0, false), 2)
-            .unwrap_err()
-            .contains("room"));
-        // A prologue placed after the instruction when the instruction sits low.
-        bad.pc = 0x02;
-        let rom = prologue(12, &case(bad, 0x81, 0, false), 1).unwrap();
-        assert_eq!(&rom[0..2], &[0x40, 0x40]);
+        s.regs[5] = 9;
+        s
     }
 
     #[test]
-    fn the_netlist_refuses_what_a_prologue_cannot_build() {
+    fn a_driver_program_lists_the_instructions_that_build_the_state() {
+        // Pointer 1 with slot 1 non-zero needs 1 + 3 = 4 pushes: slot 0 is written by push 0
+        // and push 3 (last, value 0x0AA), slot 1 by push 1 (0x0BB), slot 2 by push 2.
+        let prog = driver_program(12, &case(busy(), 0x81, 0, false)).unwrap();
+        let jun = |t: u16| vec![0x40 | (t >> 8) as u8, t as u8];
+        let mut want = vec![
+            jun(0xFFE), // push 0: junk (return address 0)
+            vec![0x50, 0],
+            jun(0x0B9), // push 1: JMS at 0x0B9 pushes 0x0BB
+            vec![0x50, 0],
+            jun(0xFFE), // push 2: junk
+            vec![0x50, 0],
+            jun(0x0A8), // push 3: JMS at 0x0A8 pushes 0x0AA
+            vec![0x50, 0],
+        ];
+        want.push(vec![0x24, 0x09]); // FIM P2: R5 is its low half
+        want.push(vec![0xDF]);
+        want.push(vec![0xF2]); // LDM 15 ; IAC : CY = 1, ACC = 0
+        want.push(vec![0xD3]);
+        want.push(jun(0x100));
+        assert_eq!(prog, want);
+        // A halted start ends with JUN pc-1 ; HLT.
+        let mut h = busy();
+        h.halted = true;
+        let prog = driver_program(12, &case(h, 0, 0, false)).unwrap();
+        assert_eq!(&prog[prog.len() - 2..], &[jun(0x0FF), vec![0x01]]);
+        // The reset state needs nothing but the jump to pc 0.
+        let prog = driver_program(8, &case(ArchState::default(), 0x14, 0x55, false)).unwrap();
+        assert_eq!(prog, vec![vec![0x40, 0x00]]);
+    }
+
+    #[test]
+    fn the_netlist_reaches_busy_halted_and_test_states_and_refuses_only_sp3() {
         let mut net = NetMachine::new();
-        let s = ArchState {
-            pc: 0x100,
-            halted: true,
-            ..ArchState::default()
+        let mut h = busy();
+        h.halted = true;
+        for (st, test) in [(busy(), false), (busy(), true), (h, false)] {
+            match net.run(12, &case(st, 0x00, 0, test), 1) {
+                Outcome::Ran(r) => {
+                    assert_eq!(r.clocks, Some(1));
+                    // A NOP (or a halted tick) changes only the PC (and never the stack).
+                    assert_eq!(r.next.stack, st.stack);
+                }
+                Outcome::Refused(why) => panic!("{why}"),
+            }
+        }
+        let sp3 = ArchState {
+            stack_ptr: 3,
+            ..busy()
         };
-        assert!(refused(net.run(12, &case(s, 0, 0, false), 1)).contains("halted"));
-        // An undefined byte is an error from the netlist adapter, not a silent NOP.
+        assert!(refused(net.run(12, &case(sp3, 0, 0, false), 1)).contains("unreachable"));
+        // An undefined byte is a one-byte NOP on the netlist, not an error.
         let t = ArchState {
             pc: 0x100,
             ..ArchState::default()
         };
-        assert!(!refused(net.run(12, &case(t, 0x02, 0, false), 1)).is_empty());
+        match net.run(12, &case(t, 0x02, 0, false), 1) {
+            Outcome::Ran(r) => assert_eq!(r.next.pc, 0x101),
+            Outcome::Refused(why) => panic!("{why}"),
+        }
         assert_eq!(net.who(), Who::Net);
+    }
+
+    #[test]
+    fn every_machine_refuses_a_width_that_is_not_8_or_12() {
+        let s = ArchState::default();
+        let c = case(s, 0x00, 0, false);
+        let mut model = ModelMachine::new();
+        let mut sim = SimMachine::new();
+        let mut gate = GateMachine::new();
+        let mut net = NetMachine::new();
+        for w in [0usize, 1, 9, 13, 16, 32, 64, usize::MAX] {
+            for m in [
+                &mut model as &mut dyn Machine,
+                &mut sim,
+                &mut gate,
+                &mut net,
+            ] {
+                assert!(refused(m.run(w, &c, 1)).contains("not 8 or 12"), "w={w}");
+            }
+            assert!(mask_to_width(s, w).is_err());
+            assert!(driver_program(w, &c).is_err());
+        }
+        assert!(check_width(8).is_ok() && check_width(12).is_ok());
+    }
+
+    #[test]
+    fn an_unmasked_oracle_shows_its_12_bit_pc() {
+        let s = ArchState {
+            pc: 0xFF,
+            ..ArchState::default()
+        };
+        let c = case(s, 0x00, 0, false);
+        let (mut a, mut b) = (SimMachine::new(), SimMachine::unmasked());
+        let (mut g, mut h) = (GateMachine::new(), GateMachine::unmasked());
+        let pc = |o: Outcome| match o {
+            Outcome::Ran(r) => r.next.pc,
+            Outcome::Refused(w) => panic!("{w}"),
+        };
+        assert_eq!((pc(a.run(8, &c, 1)), pc(b.run(8, &c, 1))), (0, 0x100));
+        assert_eq!((pc(g.run(8, &c, 1)), pc(h.run(8, &c, 1))), (0, 0x100));
     }
 
     #[test]
@@ -581,9 +737,9 @@ mod tests {
             stack: [0x1FF, 0x100, 0x0FF],
             ..ArchState::default()
         };
-        let m = mask_to_width(s, 8);
+        let m = mask_to_width(s, 8).unwrap();
         assert_eq!((m.pc, m.stack), (0x23, [0xFF, 0x00, 0xFF]));
-        assert_eq!(mask_to_width(s, 12), s);
+        assert_eq!(mask_to_width(s, 12), Ok(s));
     }
 
     #[test]

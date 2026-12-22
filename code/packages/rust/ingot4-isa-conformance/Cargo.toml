@@ -10,10 +10,15 @@ readme = "README.md"
 #   ingot4-isa          the model under test
 #   cpu-lockstep        ArchState and the Oracle trait (adapters for the 4004 oracles)
 #   intel4004-*         the two 4004 oracles, driven directly so a vector can inject a state
-#   ingot4-oracles      the Ingot-4 netlist (TopCpu on the HNL simulator) as an Oracle
+#   ingot4-netlist      the Ingot-4 netlist and TopCpu, its ROM-fed HNL simulation harness
+#   ingot4-oracles      the netlist as an Oracle (whole-program checks in the property tests)
 [dependencies]
 ingot4-isa = { path = "../ingot4-isa" }
-ingot4-oracles = { path = "../ingot4-oracles" }
+ingot4-netlist = { path = "../ingot4-netlist" }
 cpu-lockstep = { path = "../cpu-lockstep", features = ["gatelevel"] }
 intel4004-simulator = { path = "../intel4004-simulator" }
 intel4004-gatelevel = { path = "../intel4004-gatelevel" }
+
+# Only the property tests run whole programs on the netlist through its Oracle adapter.
+[dev-dependencies]
+ingot4-oracles = { path = "../ingot4-oracles" }

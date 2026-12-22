@@ -24,6 +24,16 @@ impl Machines {
         Self::default()
     }
 
+    /// The machines with the two 4004 oracles *not* normalised to `W` bits (PF46d 10.1): their
+    /// raw 12-bit answers, to see which agreements exist only because of the mask.
+    pub fn unmasked() -> Self {
+        Machines {
+            sim: SimMachine::unmasked(),
+            gate: GateMachine::unmasked(),
+            ..Self::default()
+        }
+    }
+
     /// The machines with the model replaced by one that has `defect` (the test of the test).
     pub fn with_defective_model(defect: ingot4_isa::Defect) -> Self {
         Machines {
@@ -123,6 +133,44 @@ pub fn run_vector(v: &Vector, machines: &mut Machines) -> Vec<Failure> {
     failures
 }
 
+/// What a machine that a vector does *not* list does with that vector.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Excluded {
+    /// It cannot take the case, for this reason.
+    Refused(String),
+    /// It runs the case and differs from the vector in these fields.
+    Disagrees(Vec<String>),
+    /// It runs the case and reproduces the vector: it could have voted.
+    Agrees,
+}
+
+/// Run `v` on machine `who` (normally a machine `v` does not list) and say what happened.
+/// Use [`Machines::unmasked`] so a 4004 oracle's answer is its own, not the masked one.
+pub fn observe(v: &Vector, who: Who, machines: &mut Machines) -> Excluded {
+    let case = Case {
+        state: v.before,
+        byte0: v.byte0,
+        byte1: v.byte1,
+        test: v.test,
+    };
+    match machines.get(who).run(v.width, &case, v.rom_len) {
+        Outcome::Refused(why) => Excluded::Refused(why),
+        Outcome::Ran(run) => {
+            let mut d = diff(&v.after, &run.next);
+            if let (Some(want), Some(got)) = (v.clocks, run.clocks) {
+                if want != got {
+                    d.push(format!("clocks: expected {want}, got {got}"));
+                }
+            }
+            if d.is_empty() {
+                Excluded::Agrees
+            } else {
+                Excluded::Disagrees(d)
+            }
+        }
+    }
+}
+
 /// The result of running a whole list of vectors.
 #[derive(Debug, Default)]
 pub struct Report {
@@ -193,8 +241,9 @@ mod tests {
 
     #[test]
     fn a_machine_that_refuses_a_case_it_was_asked_to_vote_on_fails() {
-        // TEST = 1 is outside the 4004 oracles' domain, so listing them is a failure.
-        let text = ADD.replace("before ", "before test=1 ");
+        // sp = 3 is outside every outside machine's domain (the 4004 oracles reject it, the
+        // netlist cannot reach it from reset), so listing them is a failure.
+        let text = ADD.replace("before ", "before sp=3 ");
         let mut m = Machines::new();
         let f = run_all(&vectors(&text), &mut m).failures;
         assert!(f
@@ -213,6 +262,37 @@ mod tests {
             .replace("acc=7", "acc=8");
         let f = run_all(&vectors(&text), &mut m).failures;
         assert_eq!(f.iter().filter(|x| x.who == Who::Model).count(), 1, "{f:?}");
+    }
+
+    #[test]
+    fn an_excluded_machine_is_observed_as_refusing_disagreeing_or_agreeing() {
+        let mut raw = Machines::unmasked();
+        let v = &vectors(ADD)[0];
+        assert_eq!(observe(v, Who::Sim, &mut raw), Excluded::Agrees);
+        // At W=8 a 4004 oracle's raw PC runs on to 0x100 where the vector says 0.
+        let wrap =
+            "vector W.t\n spec s\n width 8\n rom 00\n before pc=0xFF\n after pc=0\n consumed 1\n";
+        let v = &vectors(wrap)[0];
+        for who in [Who::Sim, Who::Gate] {
+            match observe(v, who, &mut raw) {
+                Excluded::Disagrees(d) => assert!(d[0].starts_with("pc: expected 0x0"), "{d:?}"),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(observe(v, Who::Net, &mut raw), Excluded::Agrees);
+        let halted =
+            "vector H.t\n spec s\n rom 00\n before pc=1 halted=1\n after pc=1\n consumed 0\n";
+        let v = &vectors(halted)[0];
+        assert!(
+            matches!(observe(v, Who::Sim, &mut raw), Excluded::Refused(w) if w.contains("halted"))
+        );
+        // A wrong `clocks` is a disagreement too.
+        let bad = ADD.replace("clocks 1", "clocks 2");
+        let v = &vectors(&bad)[0];
+        assert!(matches!(
+            observe(v, Who::Net, &mut raw),
+            Excluded::Disagrees(_)
+        ));
     }
 
     #[test]
