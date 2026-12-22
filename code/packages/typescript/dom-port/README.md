@@ -138,6 +138,18 @@ These are not covered, and no test claims they are.
 - **A stack that runs out between a tree change and its callbacks** leaves the
   change made (whole, never half) and the `connected` or `attributeChanged`
   call not delivered; the `RangeError` reaches the caller.
+- **Some strings are accepted as written, and a real-browser adapter must
+  decide about them.** The URL check removes ASCII controls and spaces and
+  compares the scheme, as a URL parser does. It does not decode or normalise:
+  - `srcset` (on any element) and `srcdoc` on `<a>` and others are stored
+    unchecked;
+  - entity-encoded text (`&#106;avascript:`, `javascript&#58;`) is kept as
+    those characters. An adapter must set attributes, never build markup from
+    them;
+  - a soft hyphen, zero-width space or byte-order mark inside or before the
+    scheme, and a full-width colon, make a string that is not `javascript:`
+    until something removes or normalises those characters. An adapter must
+    not.
 - **CSS text is not inspected.** `style` attributes and `setStyleText` are
   stored as written (only their size is bounded). A real-browser adapter must
   decide what CSS it accepts.
