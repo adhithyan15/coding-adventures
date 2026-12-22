@@ -55,7 +55,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use chief_of_staff_broker_protocol::{
     definition_digest, Callback, CallbackOp, CallbackOutcome, CallbackReply, Refusal,
@@ -291,7 +291,8 @@ impl InFlight {
 ///   channel would now answer PendingAppend     ▼
 ///   to every publish, until restart       note(), then give_back(),
 ///                                         again before and after each
-///                                         later request until it works
+///                                         later request, and once when
+///                                         the relay ends
 /// ```
 ///
 /// The daemon does this itself because it cannot rely on the broker: the
@@ -302,22 +303,33 @@ impl InFlight {
 /// A reservation is remembered by the message id this daemon minted, so only
 /// that one is ever given back, never another writer's. While storage fails,
 /// the channel stays refused: nothing is assumed to have been cleared.
+///
+/// Ids are grouped by channel, since a channel has at most one pending
+/// header and one read of its state settles the whole group. Each group is
+/// capped at [`MAX_LEFT_OPEN_PER_CHANNEL`], so a long fault cannot grow it
+/// without bound. Past the cap the oldest id is forgotten. If that was the
+/// pending one, the channel stays refused until the abandon at the next
+/// broker launch, which does not depend on this record. The cap is per
+/// channel, so one channel cannot push out another's entries, and only
+/// channels the broker is bound to are ever noted.
 #[derive(Debug, Default)]
-pub struct LeftOpen(BTreeSet<(ChannelId, [u8; 16])>);
+pub struct LeftOpen(BTreeMap<ChannelId, VecDeque<[u8; 16]>>);
+
+/// How many reserved message ids [`LeftOpen`] remembers for one channel.
+pub const MAX_LEFT_OPEN_PER_CHANNEL: usize = 64;
 
 impl LeftOpen {
     /// Record what `finished`, a request that is over, may have left
     /// pending. A request that committed or abandoned leaves nothing.
     pub fn note(&mut self, finished: &InFlight) {
-        if finished.append == Append::Closed {
+        if finished.append == Append::Closed || finished.minted.is_empty() {
             return;
         }
-        self.0.extend(
-            finished
-                .minted
-                .iter()
-                .map(|message_id| (finished.channel_id, *message_id)),
-        );
+        let ids = self.0.entry(finished.channel_id).or_default();
+        ids.extend(&finished.minted);
+        while ids.len() > MAX_LEFT_OPEN_PER_CHANNEL {
+            ids.pop_front();
+        }
     }
 }
 
@@ -373,9 +385,10 @@ impl<'a> CallbackServer<'a> {
     }
 
     /// Abandon each reservation in `left` that is still pending, keeping
-    /// those storage would not let go of, for another try.
+    /// those storage would not let go of, for another try. One pass, with
+    /// one read of each channel's state.
     pub fn give_back(&self, left: &mut LeftOpen) {
-        left.0.retain(|(channel, message_id)| {
+        left.0.retain(|channel, ids| {
             let store = ChannelStore::new(self.backend, *channel);
             let state = match store.state() {
                 Ok(state) => state,
@@ -383,16 +396,20 @@ impl<'a> CallbackServer<'a> {
                 Err(ChannelStoreError::NotInitialized) => return false,
                 Err(_) => return true,
             };
-            match state.pending_header {
-                // Still ours: keep it only if the abandon fails. The store
-                // checks the sequence again under compare-and-swap, and
-                // sequences are never reused.
-                Some(header) if header.fields().message_id() == *message_id => store
+            // Nothing pending: committed, abandoned, or never written.
+            let Some(header) = state.pending_header else {
+                return false;
+            };
+            // Only the pending id still matters. The rest never will.
+            let pending = header.fields().message_id();
+            ids.retain(|message_id| *message_id == pending);
+            // Still ours: keep it only if the abandon fails. The store
+            // checks the sequence again under compare-and-swap, and
+            // sequences are never reused.
+            !ids.is_empty()
+                && store
                     .abandon_pending_at(header.fields().sequence())
-                    .is_err(),
-                // Committed, already abandoned, or never written.
-                _ => false,
-            }
+                    .is_err()
         });
     }
 

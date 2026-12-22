@@ -39,8 +39,10 @@ D18S P2.6d records what follows from that.
 A broker's abandon can be refused by the same fault that refused its commit.
 So the daemon does not depend on it. When a request is over, note it in
 `LeftOpen` and call `CallbackServer::give_back`, and call that again before
-later requests. It abandons only reservations carrying a message id this
-daemon minted, and keeps those storage will not yet let go of.
+later requests, and once when the broker's relay ends. It abandons only
+reservations carrying a message id this daemon minted, and keeps those
+storage will not yet let go of: at most 64 ids per channel, oldest dropped
+first.
 
 ## Identity
 

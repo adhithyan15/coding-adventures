@@ -5,3 +5,5 @@
     write landed but reported an error.
   - Once a request has asked to abandon, it can no longer commit, even if the
     abandon was refused. Before, a `CommitAppend` was still admitted.
+  - `LeftOpen` is grouped by channel, read once per channel in each pass,
+    and capped at `MAX_LEFT_OPEN_PER_CHANNEL` (64), oldest dropped first.

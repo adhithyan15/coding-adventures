@@ -1684,6 +1684,17 @@ through S-I3 before two weeks are spent on Windows.
          the reservation and tries again before and after each later
          request. The channel is refused until storage heals, and then
          works again.
+       - The same happens when a request ends with no `Response`: the
+         broker exits, stalls past its deadline, sends a bad frame or makes
+         a violating callback. When the relay ends, for any reason, it
+         notes the request in flight and makes one more pass. No callback
+         is served by then, so a broker not yet killed cannot commit. The
+         relay reports its end first, so a slow store does not delay the
+         kill, and is joined only after the pass.
+       - The memory is bounded: 64 message ids per channel, grouped by
+         channel, with one state read per channel per pass. Past the cap
+         the oldest is forgotten, and the abandon at the next launch
+         covers it.
        - The daemon remembers the message id it minted, not the sequence.
          So it also finds a reservation whose write landed but reported an
          error. It abandons the pending header only if that header carries
@@ -1692,8 +1703,9 @@ through S-I3 before two weeks are spent on Windows.
          the abandon was refused. Only the abandon may be repeated. No
          later request can commit the old header either: a commit needs a
          reservation made in its own request.
-       - A broker that ends mid-request is still covered by the abandon at
-         the next launch, below.
+       - The abandon at the next launch, below, covers whatever the last
+         pass could not. The daemon does not rely on it alone, because a
+         restart policy may never launch another broker.
 
        Rejected: ending the broker on a refused abandon. The abandon at
        launch would hit the same storage fault, and a passing hiccup would

@@ -757,3 +757,73 @@ fn the_normal_commit_and_abandon_paths_write_nothing_more() {
     assert_eq!(backend.puts.load(Ordering::SeqCst), puts);
     assert_eq!(state(&backend).pending_header, None);
 }
+
+// ---- a relay that ends early (security review of #22151) ------------------
+
+/// How a broker can stop cooperating while it holds a reservation.
+#[derive(Clone, Copy, Debug)]
+enum Leaves {
+    Exits,
+    Violates,
+    SendsABrokenFrame,
+    Stalls,
+}
+
+#[test]
+fn a_relay_that_ends_mid_request_gives_the_reservation_back() {
+    for leaves in [
+        Leaves::Exits,
+        Leaves::Violates,
+        Leaves::SendsABrokenFrame,
+        Leaves::Stalls,
+    ] {
+        let backend = Arc::new(Faulty::default());
+        let deadline = match leaves {
+            Leaves::Stalls => Duration::from_millis(500),
+            _ => LONG,
+        };
+        let mut rig = rig_over(backend.clone(), deadline, Duration::ZERO, false);
+        take(&mut rig, 1);
+        reserve(&mut rig, 1);
+        let expected = match leaves {
+            Leaves::Exits => {
+                // Dropping the only sender is the broker's output closing.
+                let (unused, _) = mpsc::sync_channel(1);
+                drop(std::mem::replace(&mut rig.broker.to_relay, unused));
+                RelayEnd::Exited
+            }
+            Leaves::Violates => {
+                rig.broker.send(FromBroker::Callback {
+                    callback_id: 2,
+                    request_id: RequestId::new(1).unwrap(),
+                    call: reserve_call(),
+                });
+                RelayEnd::Violation(Violation::AppendOutOfOrder)
+            }
+            Leaves::SendsABrokenFrame => {
+                rig.broker
+                    .to_relay
+                    .send(Err(ProtocolError::Malformed))
+                    .unwrap();
+                RelayEnd::Protocol
+            }
+            Leaves::Stalls => RelayEnd::Deadline,
+        };
+        assert_eq!(ended(&rig.relay), expected, "{leaves:?}");
+        // Joined, so the relay has finished its cleanup.
+        assert!(rig.relay.stop(), "{leaves:?}");
+        assert_eq!(state(&backend).pending_header, None, "{leaves:?}");
+    }
+}
+
+#[test]
+fn a_stopped_relay_tries_once_more_for_what_is_still_stuck() {
+    let (backend, mut rig) = faulty_rig();
+    refuse_commit_and_abandon(&backend, &mut rig, 1);
+    answer_failed(&mut rig, 1);
+    assert!(state(&backend).pending_header.is_some());
+    // The fault passes, and no further request arrives before the stop.
+    backend.refuse_puts.store(false, Ordering::SeqCst);
+    assert!(rig.relay.stop());
+    assert_eq!(state(&backend).pending_header, None);
+}
