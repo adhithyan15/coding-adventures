@@ -779,14 +779,55 @@ class TestGitExec < Minitest::Test
     end
   end
 
-  def test_drain_does_not_wait_on_a_pipe_someone_else_holds_open
+  def test_finish_does_not_wait_on_a_pipe_someone_else_holds_open
     reader, writer = IO.pipe
     thread = GitExec.quiet_reader(reader)
     started = Time.now
-    assert_equal "".b, GitExec.drain(thread, reader)
+    assert_equal ["".b, false], GitExec.finish(thread, reader)
     assert_operator Time.now - started, :<, 3
   ensure
     writer&.close
+  end
+
+  def test_finish_returns_what_a_closed_pipe_held
+    reader, writer = IO.pipe
+    writer.write("all of it")
+    writer.close
+    assert_equal ["all of it", true], GitExec.finish(GitExec.quiet_reader(reader), reader)
+  end
+
+  # A "git" that exits at once but leaves a child holding its stdout and
+  # stderr open: the read must end within the grace period and fail closed,
+  # never come back as a short, successful answer.
+  def test_capture_fails_closed_when_a_child_holds_the_pipe_after_git_exits
+    skip "needs /bin/sh" if Gem.win_platform?
+    Dir.mktmpdir do |dir|
+      script = File.join(dir, "git")
+      File.write(script, "#!/bin/sh\n/bin/sleep 20 &\nprintf partial\nexit 0\n")
+      File.chmod(0o755, script)
+      git = GitExec::HostGit.new(program: script, env: {})
+      started = Time.now
+      result = GitExec.capture(git, dir, "rev-parse", "HEAD", timeout: 10)
+      assert_operator Time.now - started, :<, 6
+      refute result.ok
+      assert result.timed_out
+      assert_equal "".b, result.stdout
+      assert_includes result.stderr, "output pipe stayed open"
+    end
+  end
+
+  # Control: the same shape, with no child left behind, is a plain success.
+  def test_capture_reads_everything_when_git_closes_its_pipes
+    skip "needs /bin/sh" if Gem.win_platform?
+    Dir.mktmpdir do |dir|
+      script = File.join(dir, "git")
+      File.write(script, "#!/bin/sh\nprintf whole\nexit 0\n")
+      File.chmod(0o755, script)
+      result = GitExec.capture(GitExec::HostGit.new(program: script, env: {}), dir, "rev-parse", "HEAD", timeout: 10)
+      assert result.ok
+      refute result.timed_out
+      assert_equal "whole", result.stdout
+    end
   end
 
   def test_a_blocked_step_ends_diff_commits_at_once
