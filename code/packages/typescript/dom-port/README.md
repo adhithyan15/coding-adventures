@@ -41,7 +41,7 @@ WebAssembly (C6).
 | `focus` | focus and the active element |
 | `events` | listen (returns a disposer) and dispatch, with bubbling and shadow boundaries |
 | `geometry` | element under a point, rectangles, pointer capture |
-| `components` | define custom elements by lifecycle record (no `HTMLElement`), attach open shadow roots |
+| `components` | define custom elements by a lifecycle record or class instance (no `HTMLElement`), attach open shadow roots |
 
 Every limit lives in a `DomBudget`. `attenuateBudget` makes a lower budget
 for a less trusted caller and refuses to raise any limit. A port takes its own

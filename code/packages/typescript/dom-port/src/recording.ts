@@ -92,6 +92,51 @@ interface NodeRecord {
   retired: boolean;
 }
 
+/*
+ * ## Where a lifecycle's hooks come from
+ *
+ * A lifecycle may be a plain record or an instance of a class, so a hook may
+ * sit on the object or up its prototype chain. The walk stops **before** the
+ * last prototype, which is `Object.prototype` (of this realm or another):
+ *
+ * ```text
+ *   instance ──▶ Panel.prototype ──▶ Base.prototype ──▶ Object.prototype ──▶ null
+ *   └──────────────── searched ───────────────────┘     never searched
+ * ```
+ *
+ * A hook written to `Object.prototype` by some polluting merge elsewhere in
+ * the program is therefore never called (CWE-1321), and a class's methods are
+ * not lost (CWE-665).
+ */
+
+/** How long a prototype chain may be; a proxy can make one that never ends. */
+const MAX_PROTOTYPES = 64;
+
+/** The three hooks, each read at most once, each function bound to `lifecycle`. */
+function readHooks(lifecycle: object, bad: () => Error): ComponentLifecycle {
+  const declaring: object[] = [];
+  for (let at: object | null = lifecycle; at !== null; at = Object.getPrototypeOf(at) as object | null) {
+    if (at !== lifecycle && Object.getPrototypeOf(at) === null) break;
+    if (declaring.length === MAX_PROTOTYPES) throw bad();
+    declaring.push(at);
+  }
+  const read = (name: keyof ComponentLifecycle): unknown =>
+    declaring.some((object) => Object.hasOwn(object, name))
+      ? (lifecycle as Record<string, unknown>)[name]
+      : undefined;
+  const method = (name: "connected" | "attributeChanged") => {
+    const hook = read(name);
+    if (hook === undefined) return undefined;
+    if (typeof hook !== "function") throw bad();
+    return hook.bind(lifecycle);
+  };
+  return {
+    connected: method("connected"),
+    attributeChanged: method("attributeChanged"),
+    observedAttributes: read("observedAttributes") as readonly string[] | undefined,
+  };
+}
+
 /** One `connected` call an operation is going to make. */
 interface Planned {
   readonly record: NodeRecord;
@@ -1126,13 +1171,12 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         if (!ELEMENT_NAME.test(tag) || !tag.includes("-")) throw new DomInputError("custom-element-name", "components.define");
         const badLifecycle = () => new DomInputError("lifecycle", "components.define");
         if (typeof lifecycle !== "object" || lifecycle === null || Array.isArray(lifecycle)) throw badLifecycle();
-        // One read of each property: a getter cannot answer twice.
-        const snapshot: { -readonly [K in keyof ComponentLifecycle]: ComponentLifecycle[K] } = { ...lifecycle };
-        for (const hook of [snapshot.connected, snapshot.attributeChanged]) {
-          if (hook !== undefined && typeof hook !== "function") throw badLifecycle();
-        }
-        if (snapshot.observedAttributes !== undefined) {
-          const names = copyArray(snapshot.observedAttributes, "maxAttributesPerElement", "observed-attributes", "components.define");
+        const hooks = readHooks(lifecycle, badLifecycle);
+        const snapshot: { -readonly [K in keyof ComponentLifecycle]: ComponentLifecycle[K] } = Object.create(null);
+        if (hooks.connected !== undefined) snapshot.connected = hooks.connected;
+        if (hooks.attributeChanged !== undefined) snapshot.attributeChanged = hooks.attributeChanged;
+        if (hooks.observedAttributes !== undefined) {
+          const names = copyArray(hooks.observedAttributes, "maxAttributesPerElement", "observed-attributes", "components.define");
           for (let i = 0; i < names.length; i++) string(names[i], "components.define");
           snapshot.observedAttributes = Object.freeze(names as string[]);
         }
