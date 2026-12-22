@@ -18,6 +18,7 @@
 //! | `deep_debug_is_bounded_and_says_what_it_elided` | 674, 400 | `{:?}` stops at `MAX_DEBUG_DEPTH` |
 //! | `wide_and_deep_mixtures` | 674, 770 | mixed shapes, every node visited exactly once |
 //! | `large_strings_and_many_attributes` | 400, 770 | big payloads are carried, not copied quadratically |
+//! | `debug_at_the_limit_needs_little_stack` | 674 | `{:?}` keeps its place on the heap, not the call stack |
 //! | `debug_empty_element_at_the_limit_has_no_marker` | 674 | the marker appears only when something was elided |
 //!
 //! Scaling with size is checked in `scaling_test.rs`.
@@ -183,6 +184,23 @@ fn debug_empty_element_at_the_limit_has_no_marker() {
         let at_limit = chain(MAX_DEBUG_DEPTH, Node::text("bottom"));
         assert!(format!("{at_limit:?}").contains("elided"));
     });
+}
+
+#[test]
+fn debug_at_the_limit_needs_little_stack() {
+    // Printing 128 levels must not cost 128 rounds of stack frames. 64 KiB is
+    // enough for the standard library's string formatting and not for a
+    // formatter that recurses through several frames per level.
+    let tree = chain(MAX_DEBUG_DEPTH, Node::text("bottom"));
+    std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            assert!(format!("{tree:?}").contains("elided"));
+            assert!(format!("{tree:#?}").contains("elided"));
+        })
+        .expect("spawn a small-stack thread")
+        .join()
+        .expect("the work finished without panicking");
 }
 
 #[test]
