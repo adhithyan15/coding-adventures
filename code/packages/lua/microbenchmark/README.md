@@ -23,10 +23,14 @@ The shared fixture is copied to `testdata/`; tests verify its bytes against the
 canonical source.
 
 Build prerequisites: Lua 5.4, LuaRocks, a C compiler, and the Lua 5.4 headers
-and import/development library. Run `BUILD` on POSIX or `BUILD_windows` from
-PowerShell/cmd. Load the rock tree paths with `eval "$(luarocks path)"` on
-POSIX; on Windows, set `LUA_PATH` and `LUA_CPATH` from `luarocks path --lr-path`
-and `--lr-cpath`. Then invoke `lua script/array-microbenchmark --pairs 40`.
+and import/development library. `BUILD` and `BUILD_windows` verify the package
+in a throwaway, package-private LuaRocks tree (they set `CA_LUAROCKS_TREE`), so
+they install nothing into your own tree. To install the rock and its siblings into
+your own tree, run `sh tools/build.sh` on POSIX or `tools\build.cmd` on Windows
+without `CA_LUAROCKS_TREE`; they use `luarocks make --local`. Load the rock tree
+paths with `eval "$(luarocks path)"` on POSIX; on Windows, set `LUA_PATH` and
+`LUA_CPATH` from `luarocks path --lr-path` and `--lr-cpath`. Then invoke
+`lua script/array-microbenchmark --pairs 40`.
 `tests/installed-consumer/Consumer.lua` is the external consumer smoke test.
 ## Coverage evidence
 
