@@ -21,6 +21,17 @@ owners that honor LOCK, creation also requires the directory to contain no
 entries other than LOCK; it refuses orphan WALs, old tables, and unrelated
 names before creating bootstrap files.
 
+`CreateLockedRootWithReceipt` adds observations for the lower directory-lock
+acquisition, bootstrap publication, `OpenRoot` recovery attempt, and resource
+Close/transfer calls made by the create helper. A failed `OpenRoot` recovery
+receipt is available here while the legacy `CreateReceipt.Recovery` remains
+zero on failure. The lower acquisition receipt describes raw-handle admission
+and transfer to the helper; the separate lease observation describes helper
+cleanup or transfer to the returned DB. A nil Close error records the method's
+acknowledgement only and does not prove physical release. The receipt adds no
+retry, delete, or cleanup authority, and does not report internal errors hidden
+inside adapter Close methods.
+
 `OpenLockedRootWithRecoveryBudget` opts into a maximum number of directory
 entries for recovery while retaining the existing selected-WAL and active-WAL
 budget. It acquires LOCK first, then discovers catalogs from one sorted

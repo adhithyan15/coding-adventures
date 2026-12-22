@@ -12,11 +12,9 @@ import (
 	"sync"
 
 	storageboundeddirectorylisting "github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing"
-	storageleveldbbootstraplinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory"
 	storageleveldbbootstrapplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan"
 	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
 	storageleveldbbootstrapretryexecute "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-execute"
-	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
 	storageleveldbdurabletablewrite "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-durable-table-write"
 	storageleveldbfilenumberreservation "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation"
@@ -28,7 +26,6 @@ import (
 	storageleveldbretaineddirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory"
 	storageleveldbwalcatalogrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery"
 	storageleveldbwalfilerecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery"
-	storageleveldbwallinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory"
 	storageleveldbwalpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-point"
 	storageleveldbwaltailrestore "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-tail-restore"
 	storageleveldbwritablewalopen "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-writable-wal-open"
@@ -302,53 +299,12 @@ type RetryReceipt struct {
 // root is borrowed only during this call. Linux is supported; other platforms
 // return the directory-lock package's ErrUnsupported.
 func CreateLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, CreateReceipt, error) {
-	if root == nil {
-		return DB{}, CreateReceipt{}, ErrNilDirectory
+	db, detailed, err := CreateLockedRootWithReceipt(root, limits)
+	receipt := CreateReceipt{Bootstrap: detailed.Bootstrap}
+	if err == nil {
+		receipt.Recovery = detailed.Recovery
 	}
-	lease, err := storageleveldbdirectorylock.Acquire(root)
-	if err != nil {
-		return DB{}, CreateReceipt{}, err
-	}
-	err = checkFreshCreateDirectory(root)
-	if err != nil {
-		_ = lease.Close()
-		return DB{}, CreateReceipt{}, err
-	}
-	adapter, err := storageleveldbbootstraplinuxdirectory.Open(root)
-	if err != nil {
-		_ = lease.Close()
-		return DB{}, CreateReceipt{}, err
-	}
-	bootstrapReceipt, publishErr := storageleveldbbootstrappublish.Publish(adapter, limits.Manifest.MaxRecordBytes, limits.Manifest.MaxFieldBytes)
-	closeErr := adapter.Close()
-	receipt := CreateReceipt{Bootstrap: bootstrapReceipt}
-	if publishErr != nil {
-		_ = lease.Close()
-		return DB{}, receipt, publishErr
-	}
-	if closeErr != nil {
-		_ = lease.Close()
-		return DB{}, receipt, closeErr
-	}
-	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
-	db, recoveryReceipt, err := OpenRoot(root, limits)
-	if err != nil {
-		if rotationDir != nil {
-			_ = rotationDir.Close()
-		}
-		_ = lease.Close()
-		return DB{}, receipt, err
-	}
-	receipt.Recovery = recoveryReceipt
-	db.state.directoryLease = lease
-	db.state.rotationDir = rotationDir
-	db.state.rotationErr = rotationErr
-	if ownedRoot, rootErr := root.OpenRoot("."); rootErr != nil {
-		db.state.flushUnavailable = rootErr
-	} else {
-		db.state.flushRoot = ownedRoot
-	}
-	return db, receipt, nil
+	return db, receipt, err
 }
 
 func checkFreshCreateDirectory(root *os.Root) error {

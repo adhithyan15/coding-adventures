@@ -19,7 +19,6 @@ package main
 var fmtBaseline = map[string]int{
 	".":                268,
 	"internal/legacy":  167,
-	"internal/recfmt":  89,
 	"internal/record":  529,
 	"internal/sandbox": 143,
 }
