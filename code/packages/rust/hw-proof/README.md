@@ -475,6 +475,7 @@ as W0818-shaped counterexamples.
 - A partial `check` at a lower `enum-bits`.
 - The `abs`, `k` and `diff-start` receipt fields.
 - The `ingot4-proofs` program and every chip claim: this crate names no chip.
+- Feeding `hw-adequacy-v1` rows to `ca-assurance-report` (a follow-up of slice A1).
 
 ## Running
 
@@ -482,3 +483,47 @@ as W0818-shaped counterexamples.
 cargo test --locked -p hw-proof
 cargo clippy --locked -p hw-proof --all-targets -- -D warnings
 ```
+
+## Mutation adequacy and vacuity (VER18 7.6, slice A1)
+
+A receipt of UNSAT rows shows each claim *can* fail (the controls of 7.2); it does not show that the **claim
+set** would notice a wrong gate anywhere in the design. The `mutant`, `adequacy` and `vacuity` modules are the
+generic part of that check. A chip's program supplies its claims and netlists and writes the receipt
+(`ingot4-proofs gen-mutation`).
+
+| Module | What it does | Verdicts it can give |
+|---|---|---|
+| `mutant` | one single-site edit of a flat netlist, id `<site>/<operator>` (`c17/in1-invert`, `f3/drop-reset`, `oy[0]/const1`) | none: it generates and applies |
+| `adequacy::ClaimDetector` | runs one claim against a mutant: enumeration or a seeded sample first, the solver second | killed (replayed), holds, inconclusive, failed |
+| `adequacy::judge_mutant` | cheapest first over the claim set, then justifies a survivor | killed by claim C by method M, equivalent by form F, gap, unknown |
+| `adequacy::justify` | the equivalence forms, strongest first | `dead`, `exhaustive`, `sat-equal`, `inv-equal` (all checked); `abs-equal` (tested) |
+| `vacuity` | invariants, start sets and lockstep runs | satisfiable / falsifiable / reset image / walk; witnesses; lockstep difference |
+
+A timeout is `unknown`, never a kill; a survivor with no justification is a **gap** and is never relabelled.
+`abs-equal` is a seeded lockstep run on the cycle model: it is `tested`, not `checked`.
+
+Round-two hardening of the same slice:
+
+* `inv-equal` asserts `Inv(s) OR Rst(i)` (a state outside the invariant is allowed only where the input
+  resets the machine), records the digest of the predicate it asserted, refuses an invariant with no model,
+  and takes several invariants (`JustifyCtx::invs`), the first under which the mutant is equal being cited.
+* Every `equivalent` line prints its rung (`exhaustive`, `checked` or `tested`); the table digest is over
+  the sorted lines; the original and the mutant are compared for interface shape before they are zipped.
+* `invariant_vacuity` tests falsifiability **per conjunct**, fails a walk that visits fewer than two states,
+  and skips (and counts) a clock for which 64 draws find no input inside the environment. The lockstep
+  draws the same way and records the resets it applied and the states it visited.
+* `start_set` also reports `clock-<k>` for a netlist claim (information, not a requirement).
+* `labels::mutation_label(stride, checked)`: a sampled run never says "every single-site mutant".
+* `Refinement::wrapped()` and `LABEL_REFINE_WRAPPED`: the machine of a refine claim is a client-built wrapper
+  around a model; the row says so and is not a basis for `gate.isa-equivalence`.
+
+## Mutation operators
+
+| Operator | Edit |
+|---|---|
+| `kind-*` | the gate becomes its same-arity dual (AND/OR, NAND/NOR) |
+| `compl-*` | the gate becomes its complement (AND/NAND, OR/NOR, XOR/XNOR, BUF/NOT) |
+| `mux-swap` | the two data pins of a MUX2 are exchanged |
+| `in<p>-invert`, `in<p>-const0/1` | an inverter or a constant on input pin `p` |
+| `d-invert`, `drop-reset`, `drop-set` | a flop's `D` inverted, its reset or set pin tied inactive |
+| `const0`, `const1` | a flop `D` or an output bit tied (also the output-dependence check) |

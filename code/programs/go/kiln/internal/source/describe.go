@@ -89,10 +89,10 @@ func (g *Git) Describe(path string) (Info, error) {
 	}
 	e, ok := m[path]
 	if !ok {
-		return Info{}, errNotTracked(short(path))
+		return Info{}, errNotTracked(path)
 	}
 	if e[1] != "0" {
-		return Info{}, errUnmerged(short(path))
+		return Info{}, errUnmerged(path)
 	}
 	switch e[0] {
 	case modeRegular:
@@ -102,7 +102,7 @@ func (g *Git) Describe(path string) (Info, error) {
 	case modeSymlink:
 		return readLinkInfo(g.dir, path)
 	}
-	return Info{}, errUnsupportedMode(short(path), e[0])
+	return Info{}, errUnsupportedMode(path, e[0])
 }
 
 // readLinkInfo reads a symlink's target text through os.Root.
@@ -172,7 +172,7 @@ func (f *Folder) Describe(path string) (Info, error) {
 		return Info{Link: true, Target: filepath.ToSlash(t)}, nil
 	}
 	if !fi.Mode().IsRegular() {
-		return Info{}, errNotRegularFile(short(path))
+		return Info{}, errNotRegularFile(path)
 	}
 	return Info{Exec: runtime.GOOS != "windows" && fi.Mode()&0o111 != 0}, nil
 }

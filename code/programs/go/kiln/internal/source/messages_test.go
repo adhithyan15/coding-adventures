@@ -64,30 +64,30 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 
 	// Messages that carry a string, and the %w prefixes that carry one.
 	for _, s := range texts {
-		check(errNotRegularFile(s).Error(), fmt.Errorf("%s: not a regular file", s).Error())
+		check(errNotRegularFile(s).Error(), fmt.Errorf("%q: not a regular file", short(s)).Error())
 		check(errLsFilesMalformed(s).Error(), fmt.Errorf("git ls-files --stage: malformed record %q", s).Error())
-		check(errNotTracked(s).Error(), fmt.Errorf("%s: not tracked", s).Error())
-		check(errUnmerged(s).Error(), fmt.Errorf("%s: unmerged index entry", s).Error())
+		check(errNotTracked(s).Error(), fmt.Errorf("%q: not tracked", short(s)).Error())
+		check(errUnmerged(s).Error(), fmt.Errorf("%q: unmerged index entry", short(s)).Error())
 		check(errStatusMalformed(s).Error(), fmt.Errorf("git status: malformed record %q", s).Error())
 		check(errRevisionOption(s).Error(), fmt.Errorf("revision %q looks like an option", s).Error())
 		check(errRevisionRange(s).Error(), fmt.Errorf("revision %q contains a range", s).Error())
 		check(errRevisionControl(s).Error(), fmt.Errorf("revision %q contains a control or space character", s).Error())
-		check(errNotRegularNoLink(s).Error(), fmt.Errorf("%s: not a regular file (symlinks are not followed)", s).Error())
+		check(errNotRegularNoLink(s).Error(), fmt.Errorf("%q: not a regular file (symlinks are not followed)", short(s)).Error())
 		check(errPatternLeadingSlash(s).Error(), fmt.Errorf("pattern %q: leading slash", s).Error())
 		check(errPatternSegments(s).Error(), fmt.Errorf("pattern %q: more than %d segments", s, MaxPatternSegments).Error())
 		check(errPatternEmptySegment(s).Error(), fmt.Errorf("pattern %q: empty or %q segment", s, "..").Error())
 		check(errNotPortable(s).Error(), fmt.Errorf("path %q: backslash and colon are not portable", s).Error())
-		check(errDirectoryChanged(s).Error(), fmt.Errorf("directory %s changed during inventory", s).Error())
-		check(errNotInventoryFile(s).Error(), fmt.Errorf("%s: not a regular inventory file", s).Error())
-		check(errInputChanged(s).Error(), fmt.Errorf("input %s changed since inventory or is not regular", s).Error())
-		check(errInputChangedReading(s).Error(), fmt.Errorf("input %s changed while being read", s).Error())
-		check(wrapOpenRootComponent(s, cause).Error(), fmt.Errorf("open root component %s: %w", s, cause).Error())
-		check(wrapInventory(s, cause).Error(), fmt.Errorf("inventory %s: %w", s, cause).Error())
-		check(wrapOpenDirectory(s, cause).Error(), fmt.Errorf("open directory %s: %w", s, cause).Error())
-		check(wrapOpenInputAncestor(s, cause).Error(), fmt.Errorf("open input ancestor %s: %w", s, cause).Error())
-		check(wrapOpenInput(s, cause).Error(), fmt.Errorf("open input %s: %w", s, cause).Error())
+		check(errDirectoryChanged(s).Error(), fmt.Errorf("directory %q changed during inventory", short(s)).Error())
+		check(errNotInventoryFile(s).Error(), fmt.Errorf("%q: not a regular inventory file", short(s)).Error())
+		check(errInputChanged(s).Error(), fmt.Errorf("input %q changed since inventory or is not regular", short(s)).Error())
+		check(errInputChangedReading(s).Error(), fmt.Errorf("input %q changed while being read", short(s)).Error())
+		check(wrapOpenRootComponent(s, cause).Error(), fmt.Errorf("open root component %q: %w", short(s), cause).Error())
+		check(wrapInventory(s, cause).Error(), fmt.Errorf("inventory %q: %w", short(s), cause).Error())
+		check(wrapOpenDirectory(s, cause).Error(), fmt.Errorf("open directory %q: %w", short(s), cause).Error())
+		check(wrapOpenInputAncestor(s, cause).Error(), fmt.Errorf("open input ancestor %q: %w", short(s), cause).Error())
+		check(wrapOpenInput(s, cause).Error(), fmt.Errorf("open input %q: %w", short(s), cause).Error())
 		for _, u := range texts {
-			check(errUnsupportedMode(s, u).Error(), fmt.Errorf("%s: unsupported git mode %s", s, u).Error())
+			check(errUnsupportedMode(s, u).Error(), fmt.Errorf("%q: unsupported git mode %s", short(s), u).Error())
 			check(errReservedName(s, u).Error(), fmt.Errorf("path %q: reserved Windows device name %q", s, u).Error())
 			check(wrapGit(s, cause, u).Error(), fmt.Errorf("git %s: %w: %s", s, cause, u).Error())
 		}
@@ -106,7 +106,7 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 	// A syscall.Errno is what the linux/amd64 walk wraps; %w writes its
 	// Error() text, as wrap does.
 	for _, e := range []syscall.Errno{0, syscall.ENOENT, syscall.ELOOP, syscall.ENOTDIR, 0xffff} {
-		check(wrapOpenRootComponent("usr", e).Error(), fmt.Errorf("open root component %s: %w", "usr", e).Error())
+		check(wrapOpenRootComponent("usr", e).Error(), fmt.Errorf("open root component %q: %w", "usr", e).Error())
 		check(wrap(msgOpenPin, e).Error(), fmt.Errorf("open pin: %w", e).Error())
 	}
 
@@ -115,7 +115,7 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 	}
 	for _, v := range int64s {
 		check(errGitPrintedMore(v).Error(), fmt.Errorf("git printed more than %d bytes", v).Error())
-		check(errInputExceeds("a/b", v).Error(), fmt.Errorf("input %s exceeds %d bytes", "a/b", v).Error())
+		check(errInputExceeds("a/b", v).Error(), fmt.Errorf("input %q exceeds %d bytes", "a/b", v).Error())
 		check(errPinExceeds(v).Error(), fmt.Errorf("pin exceeds %d bytes", v).Error())
 	}
 	for _, v := range uint64s {
@@ -147,8 +147,8 @@ func TestWrappedUnwrapsLikeFmt(t *testing.T) {
 		{"wrap", wrap(msgOpenPin, inner), fmt.Errorf("open pin: %w", inner)},
 		{"wrapRoot", wrapRoot(inner), fmt.Errorf("root: %w", inner)},
 		{"wrapIgnoreLine", wrapIgnoreLine(3, inner), fmt.Errorf("%s line %d: %w", IgnoreFile, 3, inner)},
-		{"wrapOpenRootComponent", wrapOpenRootComponent("x", syscall.ELOOP), fmt.Errorf("open root component %s: %w", "x", syscall.ELOOP)},
-		{"wrapOpenInput", wrapOpenInput("p", syscall.ENOENT), fmt.Errorf("open input %s: %w", "p", syscall.ENOENT)},
+		{"wrapOpenRootComponent", wrapOpenRootComponent("x", syscall.ELOOP), fmt.Errorf("open root component %q: %w", "x", syscall.ELOOP)},
+		{"wrapOpenInput", wrapOpenInput("p", syscall.ENOENT), fmt.Errorf("open input %q: %w", "p", syscall.ENOENT)},
 		{"wrapTimedOut", timedOut, oldTimedOut},
 		{"wrapGit", wrapGit("status", inner, "e"), fmt.Errorf("git %s: %w: %s", "status", inner, "e")},
 		{"wrapGit(timedOut)", wrapGit("fsck", timedOut, "e"), fmt.Errorf("git %s: %w: %s", "fsck", oldTimedOut, "e")},
