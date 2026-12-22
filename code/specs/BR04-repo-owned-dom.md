@@ -473,7 +473,10 @@ layer 3 and layer 4 bricks list the audits they wait for.
 
 ## 13. Decisions for the owner
 
-| # | Decision | Options | Recommendation |
+The owner took every recommendation on 2026-12-22. Each row's
+recommendation is now its decision.
+
+| # | Decision | Options | Decision taken |
 |---|---|---|---|
 | R1 | Where `DomPort` lives | (a) a standalone TypeScript package `dom-port`; (b) inside a Mosaic package | (a): it is not Mosaic-specific, and the 27 other consumers need it |
 | R2 | The transitional `setMarkup` | (a) keep it until §5.3 step 2 lands, counted by a ratchet; (b) rewrite the emitters first and never add it | (a): it moves the Venture gate off `jsdom` sooner, and the ratchet keeps it from spreading |
