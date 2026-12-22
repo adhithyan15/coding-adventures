@@ -56,4 +56,3 @@ export {
   isScriptUrl,
 } from "./recording.js";
 export { type FaultPlan, createHostileDom } from "./hostile.js";
-export { parseSelector, matches, type SelectorList, type Matchable } from "./selector.js";

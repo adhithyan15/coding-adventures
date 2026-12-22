@@ -53,18 +53,18 @@ export type Complex = readonly Compound[];
 /** A parsed selector list: an element matches if any complex matches. */
 export type SelectorList = readonly Complex[];
 
-/** What the matcher needs to know about an element. */
+/**
+ * What the matcher needs to know about an element. These types and functions
+ * are internal to the package: they trust their arguments (CWE-20).
+ */
 export interface Matchable {
   readonly name: string;
   attribute(name: string): string | null;
   /**
-   * Is `name` one of the element's classes? Optional: a caller that caches
-   * the split class list supplies it. Without it the `class` attribute is
-   * split on every test.
+   * Is `name` one of the element's classes? The port answers from a cached
+   * split of the `class` attribute ({@link splitClasses}).
    */
-  hasClass?(name: string): boolean;
-  /** The nearest element ancestor, or `null` at a root. */
-  readonly parentElement: Matchable | null;
+  hasClass(name: string): boolean;
 }
 
 const isAlpha = (c: string) => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z");
@@ -183,20 +183,11 @@ export function parseSelector(selector: string, budget: DomBudget, operation: st
 /** Called once per compound test; throws to stop a query that costs too much. */
 export type Charge = () => void;
 
-const free: Charge = () => {};
-
 function compoundMatches(compound: Compound, element: Matchable, charge: Charge): boolean {
   charge();
   if (compound.name !== null && compound.name !== element.name) return false;
   for (const id of compound.ids) if (element.attribute("id") !== id) return false;
-  if (compound.classes.length > 0) {
-    if (element.hasClass !== undefined) {
-      for (const wanted of compound.classes) if (!element.hasClass(wanted)) return false;
-    } else {
-      const classes = splitClasses(element.attribute("class") ?? "");
-      for (const wanted of compound.classes) if (!classes.has(wanted)) return false;
-    }
-  }
+  for (const wanted of compound.classes) if (!element.hasClass(wanted)) return false;
   for (const test of compound.attributes) {
     const value = element.attribute(test.name);
     if (value === null) return false;
@@ -219,32 +210,6 @@ export function splitClasses(value: string): ReadonlySet<string> {
 }
 
 /**
- * Does `element` match any complex selector in `list`?
- *
- * Right to left: the last compound must match `element` itself; each earlier
- * compound must match some ancestor above the previous match. Taking the
- * *nearest* matching ancestor each time is correct when every combinator is
- * the descendant combinator, so there is no backtracking.
- *
- * This walks the ancestors of one element. To match many elements of a tree,
- * use {@link createPathMatcher}, which does not walk them again for each one.
- */
-export function matches(list: SelectorList, element: Matchable, charge: Charge = free): boolean {
-  for (const complex of list) {
-    let index = complex.length - 1;
-    if (!compoundMatches(complex[index], element, charge)) continue;
-    let cursor = element.parentElement;
-    index -= 1;
-    while (index >= 0 && cursor !== null) {
-      if (compoundMatches(complex[index], cursor, charge)) index -= 1;
-      cursor = cursor.parentElement;
-    }
-    if (index < 0) return true;
-  }
-  return false;
-}
-
-/**
  * What an element's ancestors have matched: for each complex selector, how
  * many of its leading compounds (never the last) appear, in order, on the
  * path from the top of the tree.
@@ -261,7 +226,7 @@ export interface PathMatcher {
 }
 
 /**
- * The same matching, read top down. With only descendant combinators, a
+ * Matching, read top down. With only descendant combinators, a
  * complex selector `c0 c1 … ck` matches `e` when `e` matches `ck` and
  * `c0 … ck-1` appear in order among its ancestors. "Appear in order" is a
  * subsequence test, and the greedy rule (take the first ancestor that fits
