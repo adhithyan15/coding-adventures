@@ -7,10 +7,29 @@
 - **`serde` and `serde_json` are gone**, including as dev-dependencies. The
   JSON reader and writer are hand-written in the new `src/json.rs` over the
   in-repo, zero-dependency `coding_adventures_bounded_json` parser.
-- **The wire format is unchanged.** Compact and pretty output are byte-identical
-  to the serde-era output (pinned by `tests/format_stability.rs` against golden
-  files produced by the old code, and cross-checked by an 8-million-case
-  differential run of old against new `from_json` / `to_json` / `validate`).
+- **The wire format is unchanged** for every document the reader accepts, and
+  for every hand-built netlist without float parameters. Compact and pretty
+  output are byte-identical to the serde-era output (pinned by
+  `tests/format_stability.rs` against golden files produced by the old code).
+  As a one-off check before `serde` was removed, old and new `from_json` /
+  `to_json` / `validate` were run side by side (old side: this crate at
+  306682e50ca, serde 1.x) on about 8 million generated and mutated documents
+  and produced the same accept/refuse decision and, for accepted documents, the
+  same bytes. That harness was not committed and the old side no longer exists,
+  so the run is not reproducible; it did not cover float writing or the
+  strictness cases listed below, and the committed golden tests are the
+  standing evidence.
+- **Float parameters are no longer written.** `to_json` / `to_json_pretty`
+  return `NetlistError::Json` for a float anywhere in a parameter (serde wrote
+  `1e22` as `1e+22`, Rust writes `10000000000000000000000`, so there is no
+  byte-identical spelling). No loadable document is affected: the reader and
+  `validate` already refused floats. The `object_param` golden files held `2.5`
+  and `1.0` inside the hand-built object parameter, so they were edited (not
+  re-emitted by the old code, which is gone) to integers `2` and `7`; integer
+  output is unchanged from serde, so the goldens still pin serde-era bytes. The
+  writer also refuses a hand-built object parameter with a duplicate key.
+- **Error positions.** A parse error reports a byte offset where the serde
+  reader reported a line and column.
 - **API changes** (every in-repo user was updated):
   - `Instance::parameters` is `HashMap<String, JsonValue>` (was
     `serde_json::Value`); `JsonValue`, `JsonNumber` and `JsonError` are
@@ -21,7 +40,27 @@
 - **Deliberately stricter reader** (spec: gate-netlist-format.md, "The Rust JSON
   layer"): an integer beyond `u64`, a bare `-0` or a lone surrogate escape is
   refused anywhere in the document (the serde reader skipped them inside
-  unknown fields), and a struct written as a JSON array is refused.
+  unknown fields), and a struct written as a JSON array is refused. Also
+  deliberately refused now, each pinned by
+  `deliberate_strictness_over_the_serde_reader`: an enum spelled as a
+  single-key object (`"dir":{"input":null}`, `"level":{"mixed":null}`); a float
+  outside the `f64` range (`"x":1e400`) in an ignored field; an integer below
+  `i64::MIN` in an ignored field.
+- **Reader memory is bounded by container count (CWE-770/400).** The
+  hand-written reader builds a value tree before reading it, and each non-empty
+  array or object is a heap allocation, so a 4 MiB document of nested arrays
+  peaked at about 281 MB resident (the serde reader: 7 MB), over the 256 MB
+  bar. The iterative pre-scan now counts arrays and objects and refuses more
+  than the new `MAX_JSON_CONTAINERS` = 500,000 as `LimitExceeded` before the
+  tree is built. Measured: the densest real 4 MiB document (3-pin instances
+  from `to_json`) has 261,006 containers, so the cap has about 1.9x headroom;
+  the worst tree the cap admits is about 132 MB of heap. New
+  `tests/hostile_json_memory.rs` pins eight hostile shapes and the cap edge.
+- **Fixed:** the pre-scan flagged the valid float `1e-0` as a bare `-0`
+  because it did not check that the `-` follows `e`/`E`. Only a bare `-0` is
+  refused now (`1e-0`, `1E-0`, `-0.5`, `0` are not).
+- `check_limits` accepts a non-canonical `JsonNumber::UInteger` that fits `i64`
+  as an integer parameter (the old reader's `is_i64()` meaning).
 
 ### Added
 

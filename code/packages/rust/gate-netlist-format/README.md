@@ -64,7 +64,7 @@ bus into scalar nets.
 `src/json.rs` holds all of the JSON handling, written out longhand:
 
 ```text
-text --prescan (depth, "-0")--> bounded_json::parse --> JsonValue tree
+text --prescan (depth, container count, "-0")--> bounded_json::parse --> JsonValue tree
      --Fields / strict_map (duplicate fields and keys refused)--> Netlist
 Netlist --Emitter (streaming, sorted maps)--> text
 ```
@@ -73,7 +73,7 @@ Netlist --Emitter (streaming, sorted maps)--> text
 `coding_adventures_bounded_json`); build them with `JsonValue::from(7)` or the
 `json!` macro of that crate. `Netlist::to_json` / `to_json_pretty` now return
 `Result<String, NetlistError>`; `NetlistError::Json` carries a `JsonError`.
-The output bytes are exactly what the serde-era code wrote.
+The output bytes are exactly what the serde-era code wrote, for every document the reader accepts and every hand-built netlist without float parameters (the writer refuses a float parameter, and an object parameter with a duplicate key, with a typed `Json` error; a float cannot be in a loadable document).
 
 ## API surface
 
@@ -123,6 +123,7 @@ These public constants bound every analysis and are enforced by `from_json`,
 | `MAX_NAME_LEN` | 256 | longest module/port/net/instance/pin/cell-type name |
 | `MAX_TOTAL_BITS` | 4 000 000 | declared bits across all modules |
 | `MAX_JSON_BYTES` | 4 MiB | largest document `from_json` parses; callers should also cap what they read from disk/network to about this size before calling |
+| `MAX_JSON_CONTAINERS` | 500,000 | most arrays and objects in a document, counted by the pre-scan before the value tree is built (a real 4 MiB document has at most about 262,000) |
 | `MAX_JSON_DEPTH` | 12 | deepest array/object nesting `from_json` accepts (a real document is 8 deep; parameters are scalars, so nothing nests below the document structure) |
 | `MAX_PARAMS_PER_INSTANCE` | 64 | parameters on one instance; each is an integer (i64) or a string of at most `MAX_NAME_LEN` bytes, with a key of at most `MAX_NAME_LEN` bytes (spec: `dict[str, int \| str]`) |
 | `MAX_PARAMS_TOTAL` | 100 000 | parameters in a whole document, so that cloning them stays inside the byte budget |
@@ -260,7 +261,7 @@ named. `L-` rows are limits, `R-` rows are recursion.
 |---|---|---|
 | `from_json`: document size | `MAX_JSON_BYTES`, checked before anything is read | `test_limits_work::oversized_json_is_refused_before_parsing` |
 | `json_depth_exceeds` (pre-scan) | O(input): one byte pass, iterative; returns at depth `MAX_JSON_DEPTH`+1 | `hostile_cwe674_recursion::cwe674_json_nesting_*` |
-| JSON read (`json::prescan`, `bounded_json::parse`, `Fields`, `strict_map`, `read_params`) | O(input); recursion depth at most `MAX_JSON_DEPTH` (R-2); the value tree is at most a small multiple of the 4 MiB input and is dropped before validation; duplicate-key `HashMap` holds at most the keys of the input | `hostile_cwe502_deserialization::*`; `hostile_fuzz::*` |
+| JSON read (`json::prescan`, `bounded_json::parse`, `Fields`, `strict_map`, `read_params`) | O(input); recursion depth at most `MAX_JSON_DEPTH` (R-2); the pre-scan refuses a document with more than `MAX_JSON_CONTAINERS` (500,000) arrays and objects before any tree is built, so the tree is at most about 132 MB of heap (measured: 499,997 one-member objects in 4.0 MB; flat scalar arrays 67 MB; the densest real 4 MiB document 64 MB), is dropped before validation, and a 4 MiB nested-array document that used to peak at about 281-317 MB resident is refused with no tree; duplicate-key `HashMap` holds at most the keys of the input | `hostile_cwe502_deserialization::*`; `hostile_fuzz::*`; `hostile_json_memory` |
 | `from_json`: restore module names | O(modules x name length) <= input | `cwe400_many_small_modules_validate_in_bounded_time` |
 | `check_limits`: declarations, names, connections | O(declarations + instances + connections); returns at `cap` messages (cap 1 for `from_json` and `flatten`, `MAX_DIAGNOSTICS_PER_RULE`+1 for `validate`); sums use `u64` | `amp_limit_checks_stop_at_the_cap`; `test_limits::*`; `test_limits_work::overlong_names_are_rejected_everywhere` |
 | `check_limits`: parameter shape and counts | O(parameters), at most 64 examined per instance, total capped at `MAX_PARAMS_TOTAL`; refuses non-integer/non-string values, strings or keys over `MAX_NAME_LEN` | `hostile_params::programmatic_*`, `the_document_total_cap_is_enforced`; `hostile_cwe674_recursion::cwe674_programmatic_deep_parameter_values_*` |
@@ -347,12 +348,18 @@ or `flatten` is not covered by the parameter-shape check (`to_json` of such a ne
 Acceptance bar: in a release build the worst case of every public operation at
 the default limits takes at most about 2 s and 256 MB peak heap. Reproduce with
 `cargo run --release --example worst_case` (counting global allocator; also
-pinned by `tests/hostile_memory.rs`, bound 256 MB). "Peak RSS" is Linux `VmHWM` read from `/proc/self/status` after resetting it (`n/a` elsewhere); it also includes the live input netlist and memory the process has not returned to the OS, so it is an upper bound. The counting allocator cannot see malloc chunk rounding, which is why both columns are shown.
+pinned by `tests/hostile_memory.rs`, bound 256 MB). "Peak RSS" is Linux `VmHWM` read from `/proc/self/status` after resetting it (`n/a` elsewhere); it also includes the live input netlist and memory the process has not returned to the OS, so it is an upper bound. The counting allocator cannot see malloc chunk rounding, which is why both columns are shown. The `from_json` rows above are each measured in a fresh process (`tests/hostile_json_memory.rs`, one shape per run); their RSS includes about 60 MB of test-harness baseline (a refused document with 0 MB of heap still shows 61-65 MB), and freed tree memory stays resident, so only the first measurement in a process is an RSS bound.
 
 | Operation | Shape | Time | Peak heap (counted) | Peak RSS | Result |
 |---|---|---|---|---|---|
 | from_json | 4194147 B document of 41635 instances | 0.03 s | 24 MB | 37 MB | ok |
 | from_json | document over `MAX_JSON_BYTES` | 0.00 s | 0 MB | 45 MB | refused |
+| from_json | 4171747 B document of 3-pin instances (261,006 containers, the densest real shape) | n/a | 64 MB | n/a | ok |
+| from_json | 4 MiB of `"x":[[[[[[[[[[0]]]]]]]]]]` members, depth 12 (before the container limit: 222 MB heap, 257 MB RSS) | n/a | 0 MB | 65 MB | refused |
+| from_json | 4 MiB of `[]` / `{}` / `{"a":0}` array elements (before: 67 / 67 / 138 MB heap, 106 / 106 / 174 MB RSS) | n/a | 0 MB | 61 MB | refused |
+| from_json | 4 MiB of junk nested arrays under `modules` (before: 243 MB heap, 284 MB RSS) | n/a | 0 MB | 65 MB | refused |
+| from_json | 4 MiB flat `[0,0,...]`, `["","",...]` or `{"":0,...}` (unchanged by the limit) | n/a | 67 / 67 / 58 MB | 137 / 106 / 112 MB | ok |
+| from_json | exactly 500,000 containers: 499,997 `{"a":0}` (4.0 MB) / `[0]` (2.0 MB), the worst the limit admits | n/a | 132 / 80 MB | 169 / 101 MB | ok |
 | from_json | 4 MiB of `[` (nesting) | 0.00 s | 0 MB | 50 MB | refused |
 | from_json | 93449 ports of width 4096 (bit limit) | 0.01 s | 5 MB | 61 MB | refused |
 | validate | R3: 60000 output ports x 30000 bare instances | 0.04 s | 17 MB | 38 MB | 101 errors |
