@@ -204,20 +204,26 @@ function compoundMatches(compound: Compound, element: Matchable, charge: Charge)
 }
 
 /**
- * Is `wanted` one of the words of a `class` value? Scanned where it lies:
+ * Is `wanted` one of the words of a `class` value? Walked where it lies:
  * splitting it into a `Set` costs many times the string's size, and keeping
  * one per element let a single shared string fill the heap (CWE-770).
  *
  * ```text
  *   value  "xab ab"   wanted "ab"
- *           ^^        found at 1, but "x" is not a space: keep looking
- *               ^^    found at 4, between a space and the end: yes
+ *           ^^^       a word of 3: wrong length, not even compared
+ *               ^^    a word of 2 that is "ab": yes
  * ```
+ *
+ * Only words of the wanted length are compared, so no character is compared
+ * twice. Searching with `indexOf` and then checking the edges would be
+ * quadratic: in "aaaa…" the name "aaa" is found at every position (CWE-407).
  */
-function hasClassToken(value: string, wanted: string): boolean {
-  for (let at = value.indexOf(wanted); at !== -1; at = value.indexOf(wanted, at + 1)) {
-    const end = at + wanted.length;
-    if ((at === 0 || isSpace(value[at - 1])) && (end === value.length || isSpace(value[end]))) return true;
+export function hasClassToken(value: string, wanted: string): boolean {
+  let start = 0;
+  for (let at = 0; at <= value.length; at++) {
+    if (at < value.length && !isSpace(value[at])) continue;
+    if (at - start === wanted.length && value.startsWith(wanted, start)) return true;
+    start = at + 1;
   }
   return false;
 }

@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { DomBudgetError, createDomBudget, createRecordingDom } from "../dist/index.js";
-import { parseSelector } from "../dist/selector.js";
+import { hasClassToken, parseSelector } from "../dist/selector.js";
 
 const budget = createDomBudget();
 
@@ -126,6 +126,26 @@ describe("CWE-770: class matching keeps nothing and is charged by length", () =>
     assert.ok(!has("aaa", "aa"));
     assert.ok(!has("xab abx", "ab"));
     assert.ok(!has("", "a"));
+  });
+
+  it("CWE-407: looking for one class compares each character at most once", () => {
+    // A `String` that adds up how many characters each search may compare.
+    class Counted extends String {
+      compared = 0;
+      indexOf(wanted, from) {
+        this.compared += wanted.length;
+        return super.indexOf(wanted, from);
+      }
+      startsWith(wanted, from) {
+        this.compared += wanted.length;
+        return super.startsWith(wanted, from);
+      }
+    }
+    for (const text of ["a".repeat(5000), `${"a".repeat(99)} `.repeat(50), `${"a".repeat(101)} `.repeat(50)]) {
+      const value = new Counted(text);
+      assert.equal(hasClassToken(value, "a".repeat(100)), false);
+      assert.ok(value.compared <= value.length, `${value.compared} compared in ${value.length}`);
+    }
   });
 
   it("CWE-407: a changed class is what matches next", () => {
