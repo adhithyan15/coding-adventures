@@ -715,7 +715,12 @@ def _run(
     in a short answer.
     """
     argv = [git.program, *git_args(subcommand, *args)]
-    with subprocess.Popen(
+    # Not a with block: on the timeout path its exit would close the pipes,
+    # and on Windows communicate's reader threads hold each pipe's lock
+    # while blocked in read, so that close would wait for the process
+    # holding the pipe, the very wait this function exists to avoid.
+    # communicate closes both pipes itself once it has read them to the end.
+    process = subprocess.Popen(
         argv,
         # The image to start, named outright: on Windows, without it the
         # command line is parsed again to choose the program.
@@ -726,13 +731,14 @@ def _run(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=text,
-    ) as process:
-        try:
-            stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            # Reaping git is bounded once it is killed; the pipes are not
-            # read again (see above). Leaving the with block closes them.
-            process.wait()
-            raise
-        return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        # Reaping git is bounded once it is killed. The pipes are neither
+        # read again nor closed here (see above); they close when the
+        # process holding them lets go and the objects are collected.
+        process.wait()
+        raise
+    return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)

@@ -1143,12 +1143,6 @@ class _RecordingPopen:
         self._output = (empty, empty)
         self.returncode = 0
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
     def communicate(self, timeout=None):
         return self._output
 
