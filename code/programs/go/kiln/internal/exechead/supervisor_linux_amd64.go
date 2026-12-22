@@ -98,7 +98,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -281,7 +280,7 @@ func New(cfg Config) (*Supervisor, error) {
 	}
 	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
-		return nil, fmt.Errorf("exechead: socketpair: %w", err)
+		return nil, wrap(msgSocketpair, err)
 	}
 	s := &Supervisor{
 		cfg: cfg, tm: cfg.Timing.withDefaults(), parent: pair[0],
@@ -305,7 +304,7 @@ func New(cfg Config) (*Supervisor, error) {
 func kernelRelease() (string, error) {
 	var u syscall.Utsname
 	if err := syscall.Uname(&u); err != nil {
-		return "", fmt.Errorf("exechead: uname: %w", err)
+		return "", wrap(msgUname, err)
 	}
 	b := make([]byte, 0, len(u.Release))
 	for _, c := range u.Release {
@@ -395,8 +394,8 @@ func (s *Supervisor) runReceiver() {
 	defer close(s.rDone)
 	defer func() {
 		if r := recover(); r != nil {
-			s.degrade(fmt.Sprintf("the receiver panicked: %v", r))
-			s.receiverDied(fmt.Sprintf("the receiver panicked: %v", r))
+			s.degrade(msgReceiverPanicked + panicText(r))
+			s.receiverDied(msgReceiverPanicked + panicText(r))
 		}
 	}()
 	lfd, killable, err := s.receiveListener()
@@ -442,18 +441,18 @@ func (s *Supervisor) receiveListener() (int, bool, error) {
 	for {
 		left := time.Until(deadline)
 		if left <= 0 {
-			return -1, false, fmt.Errorf("no listener within %s", s.tm.Handover)
+			return -1, false, errNoListener(s.tm.Handover)
 		}
 		tv := syscall.NsecToTimeval(left.Nanoseconds())
 		if err := syscall.SetsockoptTimeval(s.parent, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv); err != nil {
-			return -1, false, fmt.Errorf("SO_RCVTIMEO: %w", err)
+			return -1, false, wrap(msgRcvTimeo, err)
 		}
 		n, oobn, flags, _, err := syscall.Recvmsg(s.parent, data, oob, 0x40000000 /* MSG_CMSG_CLOEXEC */)
 		if err == syscall.EINTR || err == syscall.EAGAIN {
 			continue
 		}
 		if err != nil {
-			return -1, false, fmt.Errorf("receiving the listener: %w", err)
+			return -1, false, wrap(msgReceivingListener, err)
 		}
 		if n == 0 && oobn == 0 {
 			return -1, false, errors.New("the socket closed without the listener (the sandbox did not get as far as the hand-over)")
@@ -473,10 +472,10 @@ func (s *Supervisor) receiveListener() (int, bool, error) {
 			return -1, false, errors.New("the control message was truncated: more descriptors than one")
 		case len(fds) != 1:
 			closeAll()
-			return -1, false, fmt.Errorf("%d descriptors arrived, want exactly 1", len(fds))
+			return -1, false, errDescriptorCount(len(fds))
 		case n != 1 || (data[0] != 'L' && data[0] != 'K'):
 			closeAll()
-			return -1, false, fmt.Errorf("%d data bytes arrived (first %#x), want exactly one 'L' or 'K'", n, data[0])
+			return -1, false, errDataBytes(n, data[0])
 		}
 		// Nothing else may be queued behind it: a second message is a protocol
 		// violation.  Non-blocking; EAGAIN (nothing) and end of file are fine.
@@ -503,7 +502,7 @@ func parseRights(oob []byte) ([]int, error) {
 	}
 	msgs, err := syscall.ParseSocketControlMessage(oob)
 	if err != nil {
-		return nil, fmt.Errorf("control message: %w", err)
+		return nil, wrap(msgControlMessage, err)
 	}
 	var fds []int
 	for i := range msgs {
@@ -714,7 +713,7 @@ func (s *Supervisor) runProcessor() {
 func (s *Supervisor) handleEvent(ev event) {
 	defer func() {
 		if r := recover(); r != nil {
-			s.degrade(fmt.Sprintf("the processor panicked: %v", r))
+			s.degrade(msgProcessorPanicked + panicText(r))
 			if ev.kind != evTaint {
 				s.answer(ev.n.ID)
 			}
@@ -883,7 +882,7 @@ func (s *Supervisor) process(n seccompNotif) {
 		} else {
 			// The thread is alive but its status cannot be read: not a vanished
 			// notification, so a supervisor-side failure.  Answer it.
-			s.fail(fmt.Sprintf("reading the thread group of %d: %v", tid, err))
+			s.fail(readingTgidText(tid, err))
 			s.answer(n.ID)
 		}
 		return
@@ -1555,7 +1554,7 @@ func (s *Supervisor) poll(ex *exec) {
 	defer s.wg.Done()
 	defer func() {
 		if r := recover(); r != nil {
-			s.supervisorDied(fmt.Sprintf("a poller panicked: %v", r))
+			s.supervisorDied(msgPollerPanicked + panicText(r))
 		}
 	}()
 	g := ex.g
@@ -1767,7 +1766,7 @@ func (s *Supervisor) runWatchdog() {
 	defer close(s.wDone)
 	defer func() {
 		if r := recover(); r != nil {
-			s.supervisorDied(fmt.Sprintf("the watchdog panicked: %v", r))
+			s.supervisorDied(msgWatchdogPanicked + panicText(r))
 		}
 	}()
 	tick := time.NewTicker(25 * time.Millisecond)
@@ -1841,7 +1840,7 @@ func (s *Supervisor) runWatchdog() {
 					if cand.state == statePending {
 						if inExec {
 							s.mu.Unlock()
-							s.markLocked(UncleanStuck, fmt.Sprintf("exec by thread %d blocked in execve for over %s", cand.tid, s.tm.Lifetime))
+							s.markLocked(UncleanStuck, stuckText(cand.tid, s.tm.Lifetime))
 							s.killStep()
 							return
 						}
