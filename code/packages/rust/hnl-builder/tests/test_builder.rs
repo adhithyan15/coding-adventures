@@ -7,9 +7,9 @@ use hnl_builder::BuildError;
 use hnl_builder::{Bus, NetlistBuilder, Sig};
 
 /// Deterministic JSON: `Netlist` holds HashMaps, whose iteration order is
-/// randomised per instance, so go through `serde_json::Value` (sorted keys).
+/// randomised per instance, so use `to_json`, which writes every map sorted.
 fn canon(nl: &Netlist) -> String {
-    serde_json::to_string(&serde_json::to_value(nl).unwrap()).unwrap()
+    nl.to_json().unwrap()
 }
 
 fn sample() -> Netlist {

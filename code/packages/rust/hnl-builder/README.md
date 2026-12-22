@@ -75,8 +75,8 @@ let y = b.out_bus(&o, "o");
 `BUF` only for an input feeding an output, one wire feeding several outputs, or
 a bit that is already an output.  Names are `{hint}_{n}` (per-hint counter), so
 building twice gives identical names.  (`Netlist` stores its modules and pin
-maps in `HashMap`s, whose JSON key order is randomised per process; compare
-through `serde_json::Value` for byte-stable text.)
+maps in `HashMap`s, whose iteration order is randomised per process;
+`Netlist::to_json` writes every map with sorted keys, so its text is byte-stable.)
 
 ## Datapath blocks and cell counts
 
@@ -422,7 +422,7 @@ gives the reason no attack can be expressed.  Test paths are under `tests/`.
 | 22 | Path Traversal | excluded (analyzer: no `fs` capability) | same test (`../etc/passwd`, `..\windows`) |
 | 79 | Cross-Site Scripting | not applicable: no HTML/DOM output | same test (`<script>`) |
 | 94 | Code Injection / Eval | excluded (analyzer: compiled, no dynamic eval) | same test (`{{7*7}}`, `__import__('os')`) |
-| 116 | Improper Output Encoding | attacked: tested (names restricted to `[A-Za-z0-9_]` and bounded by `max_name_len` *including composed names*; JSON written by serde) | `hostile_input::observed_accepted_names_are_emitted_verbatim_and_stay_data`, `hostile_review::l1_composed_names_obey_max_name_len`, `hostile_review::l1_cell_names_obey_max_name_len`, `hostile_review::l1_gather_net_names_obey_the_format_limit` |
+| 116 | Improper Output Encoding | attacked: tested (names restricted to `[A-Za-z0-9_]` and bounded by `max_name_len` *including composed names*; JSON written by `gate-netlist-format`'s own writer) | `hostile_input::observed_accepted_names_are_emitted_verbatim_and_stay_data`, `hostile_review::l1_composed_names_obey_max_name_len`, `hostile_review::l1_cell_names_obey_max_name_len`, `hostile_review::l1_gather_net_names_obey_the_format_limit` |
 | 117 | Log Injection | excluded (analyzer: no logging capability); error text is escaped and clipped, caller-supplied labels included | `hostile_input::observed_error_text_escapes_and_clips_hostile_names`, `hostile_round3::low1_*`, `hostile_round3::round3_names_in_errors_show_only_printable_ascii` |
 | 400 | Uncontrolled Resource Consumption | attacked: tested (one netlist-wide storage ledger and one inherited flat ledger, both charged *before* the work); pending: Warrant W1/W2 linear step bound | `hostile_resource::cell_cap_stops_work_at_the_limit`, `hostile_resource::huge_blocks_hit_the_documented_cap_before_building_anything`, `hostile_resource::inert_builder_allocates_nothing_more`, `hostile_resource::net_cap_stops_wire_allocation`, `hostile_review::high2_*`, `hostile_review::high3_*`, `hostile_review::medium4_pin_budget_is_enforced`, `hostile_round3::high1_*`, `hostile_round3::high2_*`, `hostile_round3::round3_*` (allocator-aware prices, every charge site refused at its own byte, colliding names), release: `hostile_release::*` (every default shape within 2 s and 230 MiB, the combined worst case on both boundaries, real memory never above the storage charge; Linux) |
 | 409 | Decompression Bomb | not applicable: no decompression; its analogue, *amplification* (a small request that expands to a huge netlist), is attacked | `hostile_review::high1_output_bufs_are_charged` (1 -> N outputs), `hostile_review::high1_gather_bufs_are_charged`, `hostile_review::high1_empty_instances_are_charged`, `hostile_review::high1_hierarchy_doubling_is_refused`, `hostile_review::high1_stored_flat_includes_finish_bufs`, `hostile_review::high2_instance_output_bits_are_charged`, `hostile_resource::hierarchy_amplification_is_counted_not_expanded`, `hostile_round3::medium_*`, `hostile_round3::finish_ok_implies_flatten_ok_on_generated_hierarchies`; release: `hostile_release::refused_shapes_are_refused_inside_the_envelope`, `hostile_release::round2_*` |
@@ -511,7 +511,7 @@ it dead today):
   `regfile_check` port-count `||`.)
 
 | Independently publishable: narrow public API, no chip-specific code, `hardware-vm` only a dev-dependency | pass |
-| VER31 F8: zero third-party runtime dependencies | **pending (transitive)**: `gate-netlist-format` depends on `serde`/`serde_json`; this crate adds none |
+| VER31 F8: zero third-party runtime dependencies | this crate adds none, and `gate-netlist-format` no longer depends on `serde`/`serde_json` (it uses the in-repo `coding_adventures_bounded_json`); the `serde_json` dev-dependency is gone too |
 | Warrant assurance profile / evidence harness (as in `logic-gates`) | **pending**: not generated for this crate; the bound rows above close with Warrant W1/W2 |
 | Per-operation seccomp/Landlock runtime-capability gate (VER08b) | **pending**: not wired for this crate |
 

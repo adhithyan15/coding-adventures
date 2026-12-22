@@ -10,6 +10,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "coding_adventures_bounded_json"
+version = "0.1.0"
+
+[[package]]
 name = "cpu-lockstep"
 version = "0.1.0"
 dependencies = [
@@ -19,10 +23,9 @@ dependencies = [
 
 [[package]]
 name = "gate-netlist-format"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
- "serde",
- "serde_json",
+ "coding_adventures_bounded_json",
 ]
 
 [[package]]

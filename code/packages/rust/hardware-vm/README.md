@@ -201,7 +201,7 @@ command) or `PENDING` (with what is missing).
 | G3 integration (JSON -> flatten -> simulate vs an integer model) | pass: `tests/test_integration.rs` |
 | clippy `--all-targets -D warnings`, `cargo fmt` | pass |
 | G4 (independent oracle: `intel4004-gatelevel`, Verilator), G5 exhaustive, G6 SAT, G7 Warrant | PENDING (later rungs, not attempted here) |
-| F8 zero third-party runtime dependencies | PENDING transitively: `gate-netlist-format` depends on serde and serde_json (the analyzer reports `unanalyzed_dependencies=2`) |
+| F8 zero third-party runtime dependencies | PENDING transitively, one dependency left: `gate-netlist-format` no longer uses serde (it is on the in-repo `coding_adventures_bounded_json`), but `hdl-ir` (the HIR the event-driven VM consumes) still depends on serde and serde_json |
 | `assurance_report.json` | PENDING: needs a Warrant document for this crate |
 | Miri | not applicable: no `unsafe` |
 

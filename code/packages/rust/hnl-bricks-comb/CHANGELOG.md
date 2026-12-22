@@ -1,5 +1,10 @@
 # Changelog: `hnl-bricks-comb`
 
+## Unreleased (F8 slice 1)
+
+- Dropped the unused `serde_json` dev-dependency (the closure of the kit no
+  longer contains `serde`).
+
 ## 0.1.0
 
 Initial release: created by ING05 slice K2 (the crate split) by moving files out of

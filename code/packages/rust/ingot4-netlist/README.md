@@ -399,7 +399,7 @@ are under `tests/`.
 | 22 | Path Traversal | excluded (analyzer: no `fs` capability) | same test (`../etc/passwd`, `..\windows`) |
 | 79 | Cross-Site Scripting (XSS) | not applicable: no HTML/DOM output | same test (`<script>`) |
 | 94 | Code Injection / Eval | excluded (analyzer: compiled, no dynamic eval) | same test (`{{7*7}}`, `__import__('os')`) |
-| 116 | Improper Output Encoding | attacked: tested (names restricted to `[A-Za-z0-9_]` before emission; JSON written by serde) | `hostile_input::observed_accepted_instance_names_are_emitted_verbatim` |
+| 116 | Improper Output Encoding | attacked: tested (names restricted to `[A-Za-z0-9_]` before emission; JSON written by `gate-netlist-format`'s own writer) | `hostile_input::observed_accepted_instance_names_are_emitted_verbatim` |
 | 117 | Log Injection | excluded (analyzer: no logging capability); error text is escaped and clipped | `hostile_input::hostile_instance_names_are_rejected_by_every_inst_function` (`assert_inert` on the `Display` and `Debug` text) |
 | 400 | Uncontrolled Resource Consumption | attacked: tested; pending: Warrant W1/W2 linear step bound | `hostile_resource::hostile_every_block_refuses_before_emitting_when_the_budget_is_too_small`, `hostile_resource::hostile_the_maximum_accepted_blocks_stay_small`, `hostile_resource::hostile_hierarchy_amplification_is_counted_not_expanded` |
 | 409 | Decompression Bomb | not applicable: no decompression; nearest analogue (hierarchy amplification) probed | `hostile_resource::hostile_hierarchy_amplification_is_counted_not_expanded` |

@@ -1,5 +1,10 @@
 # Changelog: `hnl-bricks-mem`
 
+## Unreleased (F8 slice 1)
+
+- Dropped the unused `serde_json` dev-dependency (the closure of the kit no
+  longer contains `serde`).
+
 ## 0.1.1
 
 - **Fix: the release envelope test could run another crate's binary.**  The example

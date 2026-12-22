@@ -460,9 +460,7 @@ fn building_twice_gives_identical_netlists_and_json_round_trips() {
     // gives a netlist that simulates identically.
     for w in [8usize, 12] {
         let (a, b) = (mini_core(w), mini_core(w));
-        let ja: serde_json::Value = serde_json::from_str(&a.to_json().unwrap()).unwrap();
-        let jb: serde_json::Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
-        assert_eq!(ja, jb, "w={w}");
+        assert_eq!(a.to_json().unwrap(), b.to_json().unwrap(), "w={w}");
         let back = Netlist::from_json(&a.to_json().unwrap()).unwrap();
         assert_eq!(back, a, "w={w}");
         let rom = [0xD5, 0xB2, 0xD7, 0x82, 0x01];

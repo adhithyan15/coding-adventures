@@ -7452,10 +7452,9 @@ version = "0.1.0"
 
 [[package]]
 name = "gate-netlist-format"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
- "serde",
- "serde_json",
+ "coding_adventures_bounded_json",
 ]
 
 [[package]]
@@ -7949,7 +7948,6 @@ dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-builder",
- "serde_json",
 ]
 
 [[package]]
@@ -7960,7 +7958,6 @@ dependencies = [
  "hardware-vm",
  "hnl-bricks-comb",
  "hnl-builder",
- "serde_json",
 ]
 
 [[package]]
@@ -7969,7 +7966,6 @@ version = "0.1.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
- "serde_json",
 ]
 
 [[package]]
@@ -8866,6 +8862,7 @@ dependencies = [
 name = "ingot4-netlist"
 version = "0.2.0"
 dependencies = [
+ "coding_adventures_bounded_json",
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
@@ -8873,7 +8870,6 @@ dependencies = [
  "hnl-builder",
  "intel4004-gatelevel",
  "intel4004-simulator",
- "serde_json",
 ]
 
 [[package]]

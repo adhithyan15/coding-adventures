@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed (F8 slice 1)
+
+- `serde_json` dev-dependency replaced by the in-repo `coding_adventures_bounded_json`
+  (only the golden `*.expect.json` reader needs a JSON parser). The two
+  "building twice is byte-stable" tests now compare the `to_json` text itself
+  (a stronger check than comparing parsed values).
+
 ### Changed
 
 - **Dropped the `nib-compiler` dev-dependency.**  `nib-compiler` lowers through

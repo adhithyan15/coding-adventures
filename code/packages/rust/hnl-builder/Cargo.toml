@@ -11,4 +11,3 @@ gate-netlist-format = { path = "../gate-netlist-format" }
 
 [dev-dependencies]
 hardware-vm = { path = "../hardware-vm" }
-serde_json = "1"

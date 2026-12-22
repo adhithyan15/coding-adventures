@@ -16,4 +16,4 @@ hardware-vm = { path = "../hardware-vm" }
 [dev-dependencies]
 intel4004-gatelevel = { path = "../intel4004-gatelevel" }
 intel4004-simulator = { path = "../intel4004-simulator" }
-serde_json = "1"
+coding_adventures_bounded_json = { path = "../bounded-json" }

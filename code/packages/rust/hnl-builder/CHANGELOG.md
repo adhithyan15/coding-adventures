@@ -1,5 +1,12 @@
 # Changelog: `hnl-builder`
 
+## Unreleased (F8 slice 1)
+
+- Dropped the `serde_json` dev-dependency. `Netlist` no longer implements
+  `Serialize` / `Deserialize` (gate-netlist-format 0.3.0); the two tests that
+  went through `serde_json::Value` for canonical text use `Netlist::to_json`
+  (maps are written sorted) and `Netlist::from_json` instead.
+
 ## Unreleased
 
 ### Changed: the `datapath` module moved out (ING05 slice K2)

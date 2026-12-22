@@ -16,6 +16,7 @@ mod common;
 
 use std::path::PathBuf;
 
+use coding_adventures_bounded_json::{parse, JsonValue};
 use common::lockstep::*;
 use common::*;
 use gate_netlist_format::Netlist;
@@ -31,15 +32,19 @@ fn golden_dir() -> PathBuf {
 /// The golden record: ROM image, expected final state, expected step count.
 struct Golden {
     image: Vec<u8>,
-    expect: serde_json::Value,
+    expect: JsonValue,
 }
 
 fn golden(name: &str) -> Golden {
     let dir = golden_dir();
     let text = std::fs::read_to_string(dir.join(format!("{name}.expect.json")))
         .unwrap_or_else(|e| panic!("{name}.expect.json: {e}"));
-    let expect: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let image_hex = expect["image"].as_str().expect("image").to_string();
+    let expect = parse(&text).unwrap();
+    let image_hex = expect
+        .get("image")
+        .and_then(JsonValue::as_str)
+        .expect("image")
+        .to_string();
     let image: Vec<u8> = (0..image_hex.len() / 2)
         .map(|i| u8::from_str_radix(&image_hex[2 * i..2 * i + 2], 16).unwrap())
         .collect();
@@ -126,9 +131,11 @@ fn widths_outside_the_pc_range_are_errors_not_panics() {
 fn the_top_level_json_round_trips_and_is_deterministic() {
     for w in WIDTHS {
         let (a, b) = (build_top(w).unwrap(), build_top(w).unwrap());
-        let ja: serde_json::Value = serde_json::from_str(&a.to_json().unwrap()).unwrap();
-        let jb: serde_json::Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
-        assert_eq!(ja, jb, "building twice is byte-stable");
+        assert_eq!(
+            a.to_json().unwrap(),
+            b.to_json().unwrap(),
+            "building twice is byte-stable"
+        );
         let back = Netlist::from_json(&a.to_json().unwrap()).unwrap();
         assert_eq!(back, a);
         let mut c = TopCpu::new(&back).unwrap();
@@ -179,7 +186,7 @@ fn every_golden_program_matches_the_oracle_and_its_recorded_final_state() {
     );
     for name in GOLDEN {
         let g = golden(name);
-        let steps = g.expect["steps"].as_u64().unwrap() as usize;
+        let steps = g.expect.get("steps").and_then(JsonValue::as_u64).unwrap() as usize;
         for w in WIDTHS {
             let mut c = cpu(w);
             let rep = lockstep(&mut c, &g.image, 10_000, true)
@@ -187,17 +194,28 @@ fn every_golden_program_matches_the_oracle_and_its_recorded_final_state() {
             assert_eq!(rep.stop, Stop::Halted, "{name} W={w}");
             assert_eq!(rep.retired, steps, "{name} W={w}: instruction count");
             let s = c.state();
-            let regs: Vec<u64> = g.expect["registers"]
-                .as_array()
+            let regs: Vec<u64> = g
+                .expect
+                .get("registers")
+                .and_then(JsonValue::as_array)
                 .unwrap()
                 .iter()
                 .map(|v| v.as_u64().unwrap())
                 .collect();
             let got: Vec<u64> = s.regs.iter().map(|&r| u64::from(r)).collect();
             assert_eq!(got, regs, "{name} W={w}: registers vs expect.json");
-            assert_eq!(u64::from(s.acc), g.expect["acc"].as_u64().unwrap());
-            assert_eq!(u64::from(s.carry), g.expect["carry"].as_u64().unwrap());
-            assert_eq!(u64::from(s.pc), g.expect["pc"].as_u64().unwrap());
+            assert_eq!(
+                u64::from(s.acc),
+                g.expect.get("acc").and_then(JsonValue::as_u64).unwrap()
+            );
+            assert_eq!(
+                u64::from(s.carry),
+                g.expect.get("carry").and_then(JsonValue::as_u64).unwrap()
+            );
+            assert_eq!(
+                u64::from(s.pc),
+                g.expect.get("pc").and_then(JsonValue::as_u64).unwrap()
+            );
             assert!(s.halted);
             println!(
                 "{name:<4} {w:>2} {:>6} {:>7} {:>6}  {got:?}",

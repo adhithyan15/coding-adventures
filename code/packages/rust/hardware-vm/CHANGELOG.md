@@ -1,5 +1,15 @@
 # Changelog — hardware-vm
 
+## Unreleased
+
+### Changed (VER31 F8, slice 1)
+
+- No source change. `gate-netlist-format` 0.3.0 dropped `serde` / `serde_json`
+  (hand-written JSON over the in-repo `coding_adventures_bounded_json`), so the
+  HNL simulator no longer inherits them through its netlist type. The HIR
+  simulator still reaches `serde` / `serde_json` through `hdl-ir`; that is the
+  next F8 slice.
+
 ## [0.2.0] — 2026-12-07
 
 ### Fixed (security review round 2: LOW/INFO findings)

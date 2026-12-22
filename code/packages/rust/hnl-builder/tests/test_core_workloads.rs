@@ -141,8 +141,8 @@ fn builder_flatten_validate_json_simulate() {
     assert_valid(&nl);
     let flat = nl.flatten().unwrap();
     assert_eq!(flat.modules.len(), 1);
-    let json = serde_json::to_string(&serde_json::to_value(&nl).unwrap()).unwrap();
-    let back: Netlist = serde_json::from_str(&json).unwrap();
+    let json = nl.to_json().unwrap();
+    let back = Netlist::from_json(&json).unwrap();
     assert_valid(&back);
     for (a, x, c) in [(1u64, 2, 3), (15, 15, 15), (9, 7, 0), (0, 0, 0)] {
         for n in [&nl, &flat, &back] {
