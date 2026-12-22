@@ -997,3 +997,11 @@ only the lockfile entry:
 Any change to the workspace `Cargo.lock` must refresh this pin, both the helper
 constant and a record here, in the same change; otherwise the SafeX profile
 preflight fails with an identity mismatch.
+
+The key and config file protection for #22132 makes
+`chief-of-staff-daemon-keyring` depend on `chief-of-staff-daemon-secret-file`,
+which adds one line to the workspace lockfile. Refresh only the lockfile entry:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.lock` | `11f0324a9c4721e8def39279404bee8fa1c609fb` | `8f6f7ad71a068b0a111a1b2b946ed99f518e94ced1b1dd868eb90a73e45cd7aa` |
