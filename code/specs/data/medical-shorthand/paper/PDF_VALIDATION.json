@@ -1,0 +1,25 @@
+{
+  "first_five_final_pngs_identical_to_inspected_prior_render": true,
+  "model_calls": 0,
+  "new_dependencies": 0,
+  "pages": 7,
+  "pdf_source_text_equivalence": true,
+  "rendered_page_sha256": {
+    "1": "1ae458340b874faf9ad87a926c02f114e137cae1746ae88c3a8a5d0134f18f50",
+    "2": "c6691bb0bd8fa1a6ed20eed1444d0caa4e4e7faa5dd5d499c5e405c082fd38d6",
+    "3": "bd020f7e0499a45f6ae92d88b424c17a4497cb55cf545e1c8aab67878d03a69c",
+    "4": "5d6aa1d851fce4b22be8abac7d8cc0fefbec6d78e622d78432aed4b5ffc309c6",
+    "5": "cc25d702825ddea28d427dfdbc91641e06f16c231ca55a408244923b7d7f541d",
+    "6": "4977ad46f65612137cd032040c57c10936890fc9f56625a2a2d9eeb5e02915d6",
+    "7": "dc17b994e67136a5187d06cf16b9fde8b8b21e68c8bb714c856915eb64e4022b"
+  },
+  "visually_inspected_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ]
+}

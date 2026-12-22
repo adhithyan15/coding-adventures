@@ -1,0 +1,38 @@
+{
+  "affiliation": "Independent Researcher",
+  "author": "Adhithya Rajasekaran",
+  "figure_sha256": "6336f3515f2efcec3f17b083097578a6fafc5f69bad559c0b25842266eba3b7e",
+  "files": {
+    "BUILD_RECORD.json": {
+      "bytes": 603,
+      "sha256": "9287eb790e98fb30f5ee4991acbd4cb8fb4b0184f4db0532d3a77e2cdf8d9651"
+    },
+    "PDF_VALIDATION.json": {
+      "bytes": 825,
+      "sha256": "e2362a837dec1ad4d28a73c5c93bc0ea9ea8fa3f83446be605bed63612420ad5"
+    },
+    "README.md": {
+      "bytes": 3394,
+      "sha256": "2b0afa2a3e7b242ab1002f35e2c5b404e9b5897ada8e83b48c8d8397813829cb"
+    },
+    "TECHNICAL_REPORT_V0_1.md": {
+      "bytes": 21501,
+      "sha256": "cc523d1be729c720bf04f7951997d49e960c30025fcdccf492b6b18a65fd759b"
+    },
+    "TECHNICAL_REPORT_V0_1.pdf": {
+      "bytes": 298090,
+      "sha256": "63cac41aa65d493b0683dd03cb2f9a5afa0375c0f61e0506417cddc97af981f0"
+    },
+    "citation.bib": {
+      "bytes": 394,
+      "sha256": "6ce64af72301e46e8156a7a180fea04dfabb81e0d2ba7dd43122771888518d94"
+    }
+  },
+  "new_dependencies": 0,
+  "new_model_calls": 0,
+  "publication_status": "author-review draft; no external archive or preprint submission",
+  "showcase_commit": "50334794a913cc59c41cefb6d5786968e53434f6",
+  "source_evidence_commit": "5ce396a99b8504faaba4ece8845f6bddc3c3bdb4",
+  "source_training_report_sha256": "22506ec5df6f16f3804844fa01d1eb1ca9feed67615a31678b5c9933e93f2518",
+  "table_rows_verified": 4
+}

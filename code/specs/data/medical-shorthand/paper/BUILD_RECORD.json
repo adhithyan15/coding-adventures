@@ -1,0 +1,12 @@
+{
+  "clinical_validation": false,
+  "new_dependencies": 0,
+  "new_model_calls": 0,
+  "pages": 7,
+  "pdf": "/workspace/medical-extractor-design/paper-v0.1/output/pdf/local-cpu-clinical-ai-v0.1-author-review.pdf",
+  "pdf_sha256": "63cac41aa65d493b0683dd03cb2f9a5afa0375c0f61e0506417cddc97af981f0",
+  "producer_sha256": "38e3bad4ea3607a752125297bd2931e25d0addaf48925e61ae3a4a7d09b644b0",
+  "source": "/workspace/coding-adventures/code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.md",
+  "source_sha256": "cc523d1be729c720bf04f7951997d49e960c30025fcdccf492b6b18a65fd759b",
+  "word_count": 2947
+}
