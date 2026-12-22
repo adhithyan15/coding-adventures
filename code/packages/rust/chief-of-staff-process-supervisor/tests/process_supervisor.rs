@@ -11,7 +11,7 @@ use chief_of_staff_host_runtime::{
 use chief_of_staff_process_supervisor::{
     DenyHostLaunchBindings, HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError,
     MonotonicClock, ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError,
-    RequestBudget, SessionIdSource,
+    RequestBudget, SessionIdSource, SystemMonotonicClock,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -143,6 +143,7 @@ fn package_digest(path: &Path) -> [u8; 32] {
         "NEVER_READY",
         "ORPHAN",
         "NO_HEARTBEAT",
+        "ONE_REQUEST",
         "OVERSIZED_BOOTSTRAP",
         "REPORT_DESCRIPTORS",
         "SILENT_BOOTSTRAP",
@@ -291,6 +292,41 @@ fn new_supervisor_with_bindings(
     bootstrap_timeout: Duration,
     graceful_timeout: Duration,
 ) -> ProcessHostSupervisor {
+    new_supervisor_full(
+        keyring,
+        launch_bindings,
+        identity,
+        bootstrap_timeout,
+        graceful_timeout,
+        Arc::new(TestClock::default()),
+    )
+}
+
+fn new_supervisor_with_clock(
+    keyring: Arc<PackageKeyring>,
+    identity: Arc<coding_adventures_x3dh::IdentityKeyPair>,
+    bootstrap_timeout: Duration,
+    graceful_timeout: Duration,
+    clock: Arc<dyn MonotonicClock>,
+) -> ProcessHostSupervisor {
+    new_supervisor_full(
+        keyring,
+        Arc::new(TestLaunchBindings),
+        identity,
+        bootstrap_timeout,
+        graceful_timeout,
+        clock,
+    )
+}
+
+fn new_supervisor_full(
+    keyring: Arc<PackageKeyring>,
+    launch_bindings: Arc<dyn HostLaunchBindingProvider>,
+    identity: Arc<coding_adventures_x3dh::IdentityKeyPair>,
+    bootstrap_timeout: Duration,
+    graceful_timeout: Duration,
+    clock: Arc<dyn MonotonicClock>,
+) -> ProcessHostSupervisor {
     let program = HostProgram::new(
         env!("CARGO_BIN_EXE_process-supervisor-test-child"),
         std::iter::empty::<&str>(),
@@ -303,7 +339,7 @@ fn new_supervisor_with_bindings(
         keyring,
         launch_bindings,
         identity,
-        Arc::new(TestClock::default()),
+        clock,
         Box::new(TestSessions(0)),
     )
 }
@@ -599,6 +635,107 @@ fn injected_dispatcher_answers_authenticated_requests_automatically() {
         SupervisorPhase::Exited { exit_code: Some(0) },
     );
     assert_eq!(exited.process_id(), None);
+}
+
+/// Answers like [`TestDataPlaneDispatcher`] after a fixed delay, as a slow
+/// model completion would.
+struct SlowDispatcher {
+    delay: Duration,
+    inner: TestDataPlaneDispatcher,
+}
+
+impl HostDataPlaneDispatcher for SlowDispatcher {
+    fn dispatch(
+        &self,
+        registration: &HostRegistration,
+        request: &DataPlaneRequest,
+    ) -> DataPlaneResponse {
+        thread::sleep(self.delay);
+        self.inner.dispatch(registration, request)
+    }
+}
+
+#[test]
+fn host_requests_are_dispatched_without_anyone_inspecting() {
+    // Issue 22136: requests were read only inside `refresh`, which only the
+    // reconcile tick calls. Here nothing calls `inspect`, `start` on the
+    // running host or `stop` after the spawn: the host's seven requests must
+    // still be served, by the instance's own pump.
+    let package = TestPackage::new("no-inspect", Some("DATA_PLANE"));
+    let registration = package.registration("no-inspect-host");
+    let dispatcher = Arc::new(TestDataPlaneDispatcher::default());
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+    )
+    .with_data_plane_dispatcher(dispatcher.clone());
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while dispatcher.operations.lock().unwrap().len() < 7 {
+        assert!(
+            Instant::now() < deadline,
+            "requests were not served without a reconcile tick"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    supervisor.stop(registration.host_name()).unwrap();
+}
+
+#[test]
+fn a_host_busy_on_a_slow_request_is_not_stale_at_a_coarse_tick() {
+    // Issue 22136, scaled: the host's step is seven round trips of 200 ms
+    // each (about 1.4 s) and the tick runs every 200 ms with the
+    // reconciler's bound of three ticks (600 ms). Before the fix every round
+    // trip also waited for a tick, and the host sent no heartbeat for the
+    // whole step, so its reported heartbeat aged past the bound and the
+    // reconciler stopped it.
+    let interval = Duration::from_millis(200);
+    let max_age_ns = (interval * 3).as_nanos() as u64;
+    let package = TestPackage::new("not-stale", Some("DATA_PLANE"));
+    let registration = package.registration("not-stale-host");
+    let dispatcher = Arc::new(SlowDispatcher {
+        delay: Duration::from_millis(200),
+        inner: TestDataPlaneDispatcher::default(),
+    });
+    let clock = Arc::new(SystemMonotonicClock::new());
+    let mut supervisor = new_supervisor_with_clock(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        clock.clone(),
+    )
+    .with_data_plane_dispatcher(dispatcher.clone());
+    supervisor.start(&registration).unwrap();
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(15);
+    let mut observed_running = 0;
+    while dispatcher.inner.operations.lock().unwrap().len() < 7 {
+        assert!(Instant::now() < deadline, "the step never finished");
+        thread::sleep(interval);
+        // One tick: the reconciler samples `now`, then inspects.
+        let now = clock.now_ns();
+        if let SupervisorObservation::Instance(instance) =
+            supervisor.inspect(&registration).unwrap()
+        {
+            if instance.phase() == SupervisorPhase::Running {
+                observed_running += 1;
+                let heartbeat = instance.last_heartbeat_ns().unwrap();
+                assert!(
+                    now.saturating_sub(heartbeat) <= max_age_ns,
+                    "a host busy on a request would be stopped as stale"
+                );
+            }
+        }
+    }
+    assert!(observed_running >= 3, "the step was never observed running");
+    assert!(
+        started.elapsed() >= Duration::from_millis(1400),
+        "the step must outlast the staleness bound"
+    );
+    supervisor.stop(registration.host_name()).unwrap();
 }
 
 /// Holds one host's requests until released, and answers every other
@@ -1257,4 +1394,231 @@ fn the_production_spawn_isolates_the_agents_descriptors() {
     assert!(report.contains("stderr_null=true"), "{report}");
     drop(leak);
     let _ = fs::remove_dir_all(&scratch);
+}
+
+/// A clock that moves only when the test moves it, so "longer than the
+/// maximum heartbeat age" needs no real waiting.
+struct ManualClock(AtomicU64);
+
+impl MonotonicClock for ManualClock {
+    fn now_ns(&self) -> u64 {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+#[test]
+fn a_host_just_answered_after_a_long_request_is_not_stale() {
+    // While a request is pending, liveness is "now". Once it is answered the
+    // host has not sent anything yet, and its last frame is as old as the
+    // request: the answer itself must count, or a tick landing here stops a
+    // healthy host.
+    let max_age_ns = Duration::from_secs(15).as_nanos() as u64;
+    let package = TestPackage::new("answered", Some("ONE_REQUEST"));
+    let registration = package.registration("answered-host");
+    let dispatcher = Arc::new(GatedDispatcher {
+        gated_host: "answered-host",
+        released: Mutex::new(false),
+        release: std::sync::Condvar::new(),
+        inner: TestDataPlaneDispatcher::default(),
+    });
+    let clock = Arc::new(ManualClock(AtomicU64::new(1)));
+    let mut supervisor = new_supervisor_with_clock(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        clock.clone(),
+    )
+    .with_data_plane_dispatcher(dispatcher.clone());
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !supervisor
+        .data_plane_request_in_flight(registration.host_name())
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "no request arrived");
+        thread::sleep(Duration::from_millis(10));
+    }
+    // The request is held for twice the bound, then answered.
+    clock.0.fetch_add(2 * max_age_ns, Ordering::SeqCst);
+    dispatcher.open();
+    while supervisor
+        .data_plane_request_in_flight(registration.host_name())
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "the request was never answered");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let SupervisorObservation::Instance(instance) = supervisor.inspect(&registration).unwrap()
+    else {
+        panic!("the host is gone");
+    };
+    assert_eq!(instance.phase(), SupervisorPhase::Running);
+    let age = clock.now_ns() - instance.last_heartbeat_ns().unwrap();
+    assert!(
+        age <= max_age_ns,
+        "a host just answered would be stopped as stale (age {age} ns)"
+    );
+    supervisor.stop(registration.host_name()).unwrap();
+}
+
+/// A clock that panics, but only on a host's pump thread. The pump calls it
+/// when it answers a request itself (here: one over budget), so this injects
+/// a pump panic through a collaborator the supervisor already takes.
+#[derive(Default)]
+struct PumpPanickingClock(TestClock);
+
+impl MonotonicClock for PumpPanickingClock {
+    fn now_ns(&self) -> u64 {
+        assert_ne!(
+            thread::current().name(),
+            Some("host-pump"),
+            "injected pump panic"
+        );
+        self.0.now_ns()
+    }
+}
+
+#[test]
+fn a_panicking_pump_ends_its_host_instead_of_reporting_it_alive() {
+    // A dead pump serves nothing, but the host's request stays unread and
+    // nothing else would ever say so: the panic must be recorded and end
+    // the host, as a fault does.
+    let package = TestPackage::new("pump-panic", Some("ONE_REQUEST"));
+    let registration = package.registration("pump-panic-host");
+    let mut supervisor = new_supervisor_with_clock(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        Arc::new(PumpPanickingClock::default()),
+    )
+    .with_request_budget(RequestBudget {
+        burst: 0,
+        per_second: 0,
+    });
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let error = loop {
+        if let Err(error) = supervisor.inspect(&registration) {
+            break error;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "a host with a dead pump was reported alive"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(error, ProcessSupervisorError::Control);
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance)
+            if matches!(instance.phase(), SupervisorPhase::Exited { .. })
+    ));
+    assert_no_pumps_soon(&supervisor);
+}
+
+/// Wait until `supervisor` has no pump thread running.
+fn assert_no_pumps_soon(supervisor: &ProcessHostSupervisor) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while supervisor.running_host_pumps() != 0 {
+        assert!(Instant::now() < deadline, "a host pump thread leaked");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn each_host_has_one_pump_that_ends_with_it_across_restarts() {
+    // D18R host-request pump: a thread per owned instance, joined when the
+    // instance ends, never one per restart left behind.
+    let package = TestPackage::new("pump-restarts", None);
+    let registration = package.registration("pump-restarts-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+    );
+    assert_eq!(supervisor.running_host_pumps(), 0);
+    for _ in 0..5 {
+        supervisor.start(&registration).unwrap();
+        assert_eq!(supervisor.running_host_pumps(), 1);
+        await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+        supervisor.stop(registration.host_name()).unwrap();
+        await_phase(
+            &mut supervisor,
+            &registration,
+            SupervisorPhase::Exited { exit_code: Some(0) },
+        );
+        assert_no_pumps_soon(&supervisor);
+    }
+}
+
+#[test]
+fn a_hard_killed_host_leaves_no_pump() {
+    let package = TestPackage::new("pump-hard-kill", Some("IGNORE_TERMINATE"));
+    let registration = package.registration("pump-hard-kill-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(3),
+        Duration::from_millis(100),
+    );
+    supervisor.start(&registration).unwrap();
+    await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+    assert_eq!(supervisor.running_host_pumps(), 1);
+    supervisor.stop(registration.host_name()).unwrap();
+    assert_no_pumps_soon(&supervisor);
+}
+
+#[test]
+fn a_host_that_faults_or_exits_early_leaves_no_pump() {
+    for (label, marker) in [
+        ("pump-wrong-ready", "WRONG_READY"),
+        ("pump-early-exit", "EXIT_BEFORE_READY"),
+    ] {
+        let package = TestPackage::new(label, Some(marker));
+        let registration = package.registration(&format!("{label}-host"));
+        let mut supervisor = new_supervisor(
+            Arc::new(keyring()),
+            Arc::new(generate_identity_keypair()),
+            Duration::from_secs(3),
+            Duration::from_millis(100),
+        );
+        supervisor.start(&registration).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while supervisor.inspect(&registration).is_ok() {
+            assert!(Instant::now() < deadline, "failure was not observed");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_no_pumps_soon(&supervisor);
+    }
+}
+
+#[test]
+fn a_host_that_served_requests_then_stopped_leaves_no_pump() {
+    // A pump that has served requests ends with its host all the same.
+    let package = TestPackage::new("pump-self-exit", Some("DATA_PLANE"));
+    let registration = package.registration("pump-self-exit-host");
+    let dispatcher = Arc::new(TestDataPlaneDispatcher::default());
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+    )
+    .with_data_plane_dispatcher(dispatcher.clone());
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while dispatcher.operations.lock().unwrap().len() < 7 {
+        assert!(Instant::now() < deadline, "requests were not served");
+        thread::sleep(Duration::from_millis(10));
+    }
+    supervisor.stop(registration.host_name()).unwrap();
+    await_phase(
+        &mut supervisor,
+        &registration,
+        SupervisorPhase::Exited { exit_code: Some(0) },
+    );
+    assert_no_pumps_soon(&supervisor);
 }
