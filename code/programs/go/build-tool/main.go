@@ -201,6 +201,40 @@ func selectPlanShard(
 	return filtered, affectedSet
 }
 
+// prShardForPlatform returns the PR shard a -pr-shard-worker on goos must run,
+// after proving the partition that platform reads:
+//
+//	goos      partition           validated against
+//	linux     pr_shards           platform_overrides.linux
+//	windows   windows_pr_shards   platform_overrides.windows
+//	other     (none)              rejected: macOS PR builds are never split
+//
+// Every failure is an error. A worker that quietly fell back to the whole
+// affected set would rebuild everything on every shard, and one that fell
+// back to nothing would turn a missing plan into a green job.
+func prShardForPlatform(bp *plan.BuildPlan, goos string, index int) (plan.ShardEntry, error) {
+	var shards []plan.ShardEntry
+	switch goos {
+	case "linux":
+		if err := plan.ValidatePRShardPlan(bp); err != nil {
+			return plan.ShardEntry{}, err
+		}
+		shards = bp.PRShards
+	case "windows":
+		if err := plan.ValidateWindowsPRShardPlan(bp); err != nil {
+			return plan.ShardEntry{}, err
+		}
+		shards = bp.WindowsPRShards
+	default:
+		return plan.ShardEntry{}, fmt.Errorf("PR shard workers run only on Linux and Windows (got %s)", goos)
+	}
+	shard, ok := plan.FindShard(shards, index)
+	if !ok {
+		return plan.ShardEntry{}, fmt.Errorf("PR shard %d not found in build plan", index)
+	}
+	return shard, nil
+}
+
 // overlayPlatformBuildFiles is packagesForPlatform with an opt-in strict mode:
 // when strict, an unreadable platform BUILD file is returned as an error
 // instead of silently keeping the default BuildContent (the closed-language
@@ -1544,7 +1578,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	shardCount := flag.Int("shard-count", 0, "Split emitted build plans into this many CI shards")
 	shardIndex := flag.Int("shard-index", -1, "Run only the selected shard from a build plan")
 	prShardWorker := flag.Bool("pr-shard-worker", false, "Require and execute one validated adaptive incremental PR shard")
-	adaptivePRSharding := flag.Bool("adaptive-pr-sharding", false, "Opt into evidence-bounded Linux incremental PR sharding while emitting a build plan")
+	adaptivePRSharding := flag.Bool("adaptive-pr-sharding", false, "Opt into evidence-bounded Linux and Windows incremental PR sharding while emitting a build plan")
 	emitShardMatrix := flag.Bool("emit-shard-matrix", false, "Output build_shards JSON for GitHub Actions matrix expansion")
 	shardWeightsPath := flag.String("shard-weights", "", "Measured per-package durations (ci-package-durations-v1 JSON, repo-relative or absolute); selects locality-aware sharding v2")
 	ciGates := flag.String("ci-gates", cigates.DefaultRegistryPath, "CI gate registry (repo-relative) used to decide which Actions jobs this change needs; empty disables gating")
@@ -1840,21 +1874,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 			}
 
 			if *prShardWorker {
-				if runtime.GOOS != "linux" {
-					fmt.Fprintf(os.Stderr, "Error: PR shard workers are Linux-only (got %s)\n", runtime.GOOS)
-					return 1
-				}
 				if *force || bp.Force {
 					fmt.Fprintln(os.Stderr, "Error: PR shard worker cannot run a forced build plan")
 					return 1
 				}
-				if err := plan.ValidatePRShardPlan(bp); err != nil {
+				shard, err := prShardForPlatform(bp, runtime.GOOS, *shardIndex)
+				if err != nil {
 					fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-					return 1
-				}
-				shard, ok := plan.FindShard(bp.PRShards, *shardIndex)
-				if !ok {
-					fmt.Fprintf(os.Stderr, "Error: PR shard %d not found in build plan\n", *shardIndex)
 					return 1
 				}
 				packages, affectedSet = selectPlanShard(packages, affectedSet, shard)
@@ -2720,17 +2746,32 @@ func emitBuildPlanAgainst(
 		bp.Shards = plan.ComputePlatformShardsWithWeights(bp, shardCount, shardWeights)
 	}
 	if adaptivePRSharding && !force {
-		prShards, selected, err := plan.ComputeAdaptivePRShards(bp, shardWeights)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error planning adaptive PR shards: %v\n", err)
-			return 1
+		// Each leg is decided separately, on its own affected set: Linux,
+		// Windows, both or neither may be split. macOS never is. A selected
+		// partition is re-proved with the same reader its worker will use.
+		legs := []struct {
+			name     string // "" or "Windows ", as it reads in messages
+			compute  func(*plan.BuildPlan, *plan.ShardWeights) ([]plan.ShardEntry, bool, error)
+			validate func(*plan.BuildPlan) error
+			selected *bool
+			shards   *[]plan.ShardEntry
+		}{
+			{"", plan.ComputeAdaptivePRShards, plan.ValidatePRShardPlan, &bp.PRShardingSelected, &bp.PRShards},
+			{"Windows ", plan.ComputeAdaptiveWindowsPRShards, plan.ValidateWindowsPRShardPlan, &bp.WindowsPRShardingSelected, &bp.WindowsPRShards},
 		}
-		if selected {
-			bp.PRShardingSelected = true
-			bp.PRShards = prShards
-			if err := plan.ValidatePRShardPlan(bp); err != nil {
-				fmt.Fprintf(os.Stderr, "Error validating adaptive PR shards: %v\n", err)
+		for _, leg := range legs {
+			shards, selected, err := leg.compute(bp, shardWeights)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error planning adaptive %sPR shards: %v\n", leg.name, err)
 				return 1
+			}
+			if selected {
+				*leg.selected = true
+				*leg.shards = shards
+				if err := leg.validate(bp); err != nil {
+					fmt.Fprintf(os.Stderr, "Error validating adaptive %sPR shards: %v\n", leg.name, err)
+					return 1
+				}
 			}
 		}
 	}
@@ -2763,7 +2804,10 @@ func emitBuildPlanAgainst(
 		return 1
 	}
 	if adaptivePRSharding {
-		if code := outputPRShardingSelection(bp.PRShardingSelected); code != 0 {
+		if code := outputPRShardingSelection("pr_sharded", bp.PRShardingSelected); code != 0 {
+			return code
+		}
+		if code := outputPRShardingSelection("windows_pr_sharded", bp.WindowsPRShardingSelected); code != 0 {
 			return code
 		}
 	}
@@ -2871,9 +2915,13 @@ func outputCIGateFlags(verdicts map[string]bool) int {
 	return 0
 }
 
-func outputPRShardingSelection(selected bool) int {
+// outputPRShardingSelection publishes one "<name>=true|false" line to stdout
+// and $GITHUB_OUTPUT: pr_sharded for the Linux leg, windows_pr_sharded for
+// the Windows leg. A write failure is fatal: a missing output would leave the
+// matrix planner and the CI gate comparing against an empty string.
+func outputPRShardingSelection(name string, selected bool) int {
 	value := strconv.FormatBool(selected)
-	line := "pr_sharded=" + value
+	line := name + "=" + value
 	fmt.Println(line)
 	if path := os.Getenv("GITHUB_OUTPUT"); path != "" {
 		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
