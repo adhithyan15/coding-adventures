@@ -22,8 +22,9 @@
  * - the tree is walked once, top down, and each element is handed what its
  *   ancestors already matched ({@link createPathMatcher}), so no element ever
  *   walks back up its ancestors;
- * - a class attribute is split once per element, not once per visit;
- * - every compound test is charged to the budget's `maxSelectorSteps`.
+ * - a class attribute is scanned in place; nothing is split or cached;
+ * - every compound test, and every 64 characters of class scanned, is charged
+ *   to the budget's `maxSelectorSteps`.
  *
  * The parser is a hand-written scanner: there is no backtracking anywhere,
  * so the ReDoS class (CWE-1333) cannot arise.
@@ -60,11 +61,6 @@ export type SelectorList = readonly Complex[];
 export interface Matchable {
   readonly name: string;
   attribute(name: string): string | null;
-  /**
-   * Is `name` one of the element's classes? The port answers from a cached
-   * split of the `class` attribute ({@link splitClasses}).
-   */
-  hasClass(name: string): boolean;
 }
 
 const isAlpha = (c: string) => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z");
@@ -180,14 +176,25 @@ export function parseSelector(selector: string, budget: DomBudget, operation: st
   return Object.freeze(list);
 }
 
-/** Called once per compound test; throws to stop a query that costs too much. */
-export type Charge = () => void;
+/**
+ * Charges `steps` (default 1) to the query; throws to stop one that costs too
+ * much. A compound test is one step, and scanning a class value adds one for
+ * every {@link CLASS_CHARS_PER_STEP} characters.
+ */
+export type Charge = (steps?: number) => void;
+
+/** How many characters of a `class` value one step pays for. */
+export const CLASS_CHARS_PER_STEP = 64;
 
 function compoundMatches(compound: Compound, element: Matchable, charge: Charge): boolean {
   charge();
   if (compound.name !== null && compound.name !== element.name) return false;
   for (const id of compound.ids) if (element.attribute("id") !== id) return false;
-  for (const wanted of compound.classes) if (!element.hasClass(wanted)) return false;
+  for (const wanted of compound.classes) {
+    const value = element.attribute("class") ?? "";
+    charge(Math.floor(value.length / CLASS_CHARS_PER_STEP)); // before the work
+    if (!hasClassToken(value, wanted)) return false;
+  }
   for (const test of compound.attributes) {
     const value = element.attribute(test.name);
     if (value === null) return false;
@@ -196,17 +203,23 @@ function compoundMatches(compound: Compound, element: Matchable, charge: Charge)
   return true;
 }
 
-/** The class names in a `class` attribute: split on ASCII whitespace. */
-export function splitClasses(value: string): ReadonlySet<string> {
-  const out = new Set<string>();
-  let start = 0;
-  for (let i = 0; i <= value.length; i++) {
-    if (i === value.length || isSpace(value[i])) {
-      if (i > start) out.add(value.slice(start, i));
-      start = i + 1;
-    }
+/**
+ * Is `wanted` one of the words of a `class` value? Scanned where it lies:
+ * splitting it into a `Set` costs many times the string's size, and keeping
+ * one per element let a single shared string fill the heap (CWE-770).
+ *
+ * ```text
+ *   value  "xab ab"   wanted "ab"
+ *           ^^        found at 1, but "x" is not a space: keep looking
+ *               ^^    found at 4, between a space and the end: yes
+ * ```
+ */
+function hasClassToken(value: string, wanted: string): boolean {
+  for (let at = value.indexOf(wanted); at !== -1; at = value.indexOf(wanted, at + 1)) {
+    const end = at + wanted.length;
+    if ((at === 0 || isSpace(value[at - 1])) && (end === value.length || isSpace(value[end]))) return true;
   }
-  return out;
+  return false;
 }
 
 /**

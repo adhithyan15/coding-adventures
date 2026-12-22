@@ -30,7 +30,7 @@ const overBudget = (error) => error instanceof DomBudgetError && error.limit ===
 
 /*
  * No clocks here. Work is counted: compound tests by the step budget, and
- * class-list splits by `control.classListBuilds()`.
+ * class scanning is charged to the same budget.
  */
 describe("CWE-407: matching cost is linear", () => {
   const deep = (depth, leaves, selector, maxSelectorSteps) => {
@@ -59,23 +59,86 @@ describe("CWE-407: matching cost is linear", () => {
     assert.throws(() => deep(250, 2500, "div p", 2500), overBudget);
   });
 
-  it("CWE-407: a class attribute is split once, whatever the descendants and parts", () => {
-    const { port, control } = createRecordingDom({ budget });
-    const top = port.tree.create("div");
-    port.attributes.set(top, "class", "x ".repeat(512 * 1024));
-    port.tree.append(port.tree.documentRoot(), top);
-    for (let i = 0; i < 200; i++) port.tree.append(top, port.tree.create("p"));
-    const count = (selector) => port.tree.queryAll(port.tree.documentRoot(), selector).length;
+});
 
-    assert.equal(count(".nomatch *"), 0);
-    assert.equal(control.classListBuilds(), 2, "body and the div, once each, not once per child");
-    assert.equal(count(".x".repeat(31)), 1);
-    assert.equal(control.classListBuilds(), 202, "the 200 children once each; the div not again");
-    assert.equal(count(".x".repeat(31)), 1);
-    assert.equal(control.classListBuilds(), 202, "cached between queries");
-    port.attributes.set(top, "class", "y");
-    assert.equal(count(".y"), 1);
-    assert.equal(control.classListBuilds(), 203, "negative control: a new value is split again");
+/*
+ * CWE-770 / CWE-400. Caching one split Set per element turned one shared 1 MiB
+ * string into about 9 MiB per element (+5.8 GiB for 600 elements). Nothing is
+ * cached now: a class value is scanned where it lies, and every 64 characters
+ * scanned cost one step. Counted in steps, so no clock and no heap reading.
+ */
+describe("CWE-770: class matching keeps nothing and is charged by length", () => {
+  const LENGTH = 1024 * 1024;
+  const shared = "x ".repeat(LENGTH / 2);
+  const elements = (count, maxSelectorSteps) => {
+    const { port } = createRecordingDom({ budget: createDomBudget({ maxSelectorSteps }) });
+    const host = port.tree.create("div");
+    port.tree.append(port.tree.documentRoot(), host);
+    for (let i = 0; i < count; i++) {
+      const p = port.tree.create("p");
+      port.attributes.set(p, "class", shared);
+      port.tree.append(host, p);
+    }
+    return { port, host };
+  };
+  const overBudget = (error) => error instanceof DomBudgetError && error.limit === "maxSelectorSteps";
+
+  it("CWE-400: a huge class shared by many elements is refused by the step budget", () => {
+    const { port, host } = elements(600, 1_000_000);
+    assert.throws(() => port.tree.queryAll(host, ".nomatch"), overBudget);
+    assert.throws(() => port.tree.query(host, ".nomatch"), overBudget);
+  });
+
+  it("each scan costs one step per 64 characters, every time: nothing is cached", () => {
+    // One compound test and one scan per element.
+    const exact = 8 * (1 + LENGTH / 64);
+    const enough = elements(8, exact);
+    for (let i = 0; i < 3; i++) assert.equal(enough.port.tree.queryAll(enough.host, ".x").length, 8);
+    const short = elements(8, exact - 1);
+    assert.throws(() => short.port.tree.queryAll(short.host, ".x"), overBudget);
+    // Two classes in one compound are two scans.
+    assert.throws(() => enough.port.tree.queryAll(enough.host, ".x.x"), overBudget);
+  });
+
+  it("negative control: ordinary class lists match, at one step an element", () => {
+    const { port } = createRecordingDom({ budget: createDomBudget({ maxSelectorSteps: 1 }) });
+    const div = port.tree.create("div");
+    port.attributes.set(div, "class", " btn\tbtn-primary\n active ");
+    port.tree.append(port.tree.documentRoot(), div);
+    const found = (selector) => port.tree.queryAll(port.tree.documentRoot(), selector).length;
+    for (const selector of [".btn", ".btn-primary", ".active", ".active.btn"]) {
+      assert.equal(found(selector), 1, selector);
+    }
+    for (const selector of [".bt", ".tn", ".primary", ".btn-primary-x"]) assert.equal(found(selector), 0, selector);
+  });
+
+  it("a name is found only as a whole word, also after a partial hit", () => {
+    const { port } = createRecordingDom({ budget });
+    const div = port.tree.create("div");
+    port.tree.append(port.tree.documentRoot(), div);
+    const has = (value, name) => {
+      port.attributes.set(div, "class", value);
+      return port.tree.queryAll(port.tree.documentRoot(), `.${name}`).length === 1;
+    };
+    assert.ok(has("aaa aa", "aa"));
+    assert.ok(has("xab ab", "ab"));
+    assert.ok(has("abab\fab\rz", "ab"));
+    assert.ok(!has("aaa", "aa"));
+    assert.ok(!has("xab abx", "ab"));
+    assert.ok(!has("", "a"));
+  });
+
+  it("CWE-407: a changed class is what matches next", () => {
+    const { port } = createRecordingDom({ budget });
+    const div = port.tree.create("div");
+    port.tree.append(port.tree.documentRoot(), div);
+    const found = (selector) => port.tree.queryAll(port.tree.documentRoot(), selector).length;
+    port.attributes.set(div, "class", "old");
+    assert.equal(found(".old"), 1);
+    port.attributes.set(div, "class", "new");
+    assert.deepEqual([found(".old"), found(".new")], [0, 1]);
+    port.attributes.remove(div, "class");
+    assert.equal(found(".new"), 0);
   });
 });
 
@@ -211,18 +274,5 @@ describe("CWE-407: the fast matcher agrees with a naive reference", () => {
       }
     }
     assert.ok(hits > 500, `the corpus is not vacuous: ${hits} matches`);
-  });
-
-  it("CWE-407: the cached class list follows the class attribute", () => {
-    const { port } = createRecordingDom({ budget });
-    const div = port.tree.create("div");
-    port.tree.append(port.tree.documentRoot(), div);
-    const found = (selector) => port.tree.queryAll(port.tree.documentRoot(), selector).length;
-    port.attributes.set(div, "class", "old");
-    assert.equal(found(".old"), 1);
-    port.attributes.set(div, "class", "new");
-    assert.deepEqual([found(".old"), found(".new")], [0, 1], "set invalidates");
-    port.attributes.remove(div, "class");
-    assert.equal(found(".new"), 0, "remove invalidates");
   });
 });

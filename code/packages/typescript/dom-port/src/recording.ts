@@ -57,7 +57,6 @@ import {
   type SelectorList,
   createPathMatcher,
   parseSelector,
-  splitClasses,
 } from "./selector.js";
 import {
   type ComponentLifecycle,
@@ -84,8 +83,6 @@ interface NodeRecord {
   parent: NodeRecord | null;
   children: NodeRecord[];
   readonly attributes: Map<string, string>;
-  /** The split `class` attribute, built on first use; `null` when stale. */
-  classes: ReadonlySet<string> | null;
   text: string;
   readonly form: Partial<FormState>;
   readonly listeners: Map<string, DomListener[]>;
@@ -116,8 +113,6 @@ export interface RecordingControl {
   readonly droppedCaptures: number;
   /** Live (not retired) nodes, including the document root. */
   liveNodes(): number;
-  /** How many class attributes selectors have split, so tests can count work. */
-  classListBuilds(): number;
   /** How many event types on `target` have a live listener. */
   listenerTypes(target: EventTarget): number;
   /** Script the rectangle `geometry.rect` and `elementAt` report for a node. */
@@ -235,7 +230,6 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   let running = 0;
   /** Callbacks and listeners called since the outermost operation began. */
   let spent = 0;
-  let classListBuilds = 0;
 
   const log = (operation: string) => {
     if (calls.length < maxLog) calls.push(Object.freeze({ operation }));
@@ -254,7 +248,6 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       parent: null,
       children: [],
       attributes: new Map(),
-      classes: null,
       text: "",
       form: Object.create(null),
       listeners: new Map(),
@@ -398,7 +391,6 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       record.shadow = null;
       record.host = null;
       record.attributes.clear();
-      record.classes = null;
       record.listeners.clear();
       if (focused === record) focused = null;
       live -= 1;
@@ -563,20 +555,13 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   const matchable = (record: NodeRecord): Matchable => ({
     name: record.name,
     attribute: (name: string) => record.attributes.get(name) ?? null,
-    hasClass: (name: string) => {
-      if (record.classes === null) {
-        record.classes = splitClasses(record.attributes.get("class") ?? "");
-        classListBuilds += 1;
-      }
-      return record.classes.has(name);
-    },
   });
 
   /** A fresh step counter: each operation gets `maxSelectorSteps`. */
   const stepCounter = (): Charge => {
     let steps = 0;
-    return () => {
-      steps += 1;
+    return (cost = 1) => {
+      steps += cost;
       if (steps > budget.maxSelectorSteps) {
         throw new DomBudgetError("maxSelectorSteps", budget.maxSelectorSteps);
       }
@@ -665,7 +650,6 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     if (observer(record, name)) requireRoom();
     const old = record.attributes.get(name) ?? null;
     record.attributes.set(name, value);
-    if (name === "class") record.classes = null;
     attributeChanged(record, name, old, value);
   };
 
@@ -679,7 +663,6 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     if (old === undefined) return;
     if (observer(record, name)) requireRoom();
     record.attributes.delete(name);
-    if (name === "class") record.classes = null;
     attributeChanged(record, name, old, null);
   };
 
@@ -1132,7 +1115,6 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       return droppedCaptures;
     },
     liveNodes: () => live,
-    classListBuilds: () => classListBuilds,
     listenerTypes: (target: EventTarget) => listenersFor(target, "control.listenerTypes").size,
     setRect: (node: NodeHandle, rect: Rect) => {
       const record = element(node, "control.setRect");
