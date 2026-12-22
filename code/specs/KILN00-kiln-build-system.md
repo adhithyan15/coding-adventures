@@ -806,6 +806,19 @@ tightly:
   re-stamping, the daily uncached run and tombstones bound the damage.
 - It uses code from that trusted checkout and consumes **only artifacts of
   its own run id**.
+
+  *Amendment (2026-12-22, KILN21 §8.4, owner decision 13b).* KILN21's
+  separate `lastpass` store uses this format and library, and its merge and
+  detect steps may also consume artifacts of **other** runs, but only of a
+  run for which the Actions API reports all of: workflow path
+  `.github/workflows/ci.yml`; repository and head repository both this
+  repository; event `push` or `schedule`; head branch the default branch;
+  status `completed`; and a head SHA on the default branch's first-parent
+  chain as the reader fetched it. Artifacts of any other run are ignored,
+  `workflow_dispatch` runs included. That store's keys (`kiln21-lastpass/1`,
+  `kiln21-attempt/1`, `kiln21-marker/1`) never enter this ledger; an attempt
+  key records that a target was planned, not that it passed. Every other
+  rule in this section still holds for the action-key ledger.
 - It validates every record strictly before merging (§10.1): a 64-hex key,
   bounded field lengths, a known kind, canonical form, and caps on record
   count and delta size. One bad record rejects the whole delta.
