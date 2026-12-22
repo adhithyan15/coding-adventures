@@ -6103,6 +6103,7 @@ jobs:
 
       - name: Round-trip Rust engine through standard SwiftUI binding
         if: runner.os == 'macOS' && needs.detect.outputs.needs_mosaic_swift_runtime == 'true'
+        id: swift_runtime
         shell: bash
         # 16 minutes before Journal's iOS gate (UI89 §2.4) joined it, about 25
         # after; Engram's (§2.5) adds a second engine and app build, and
@@ -6462,10 +6463,11 @@ jobs:
           # the launch above left; `xcodebuild test` installs the app fresh.
           xcrun simctl uninstall "$ipad" dev.codingadventures.trestle
           trestle_ui_test_log="$RUNNER_TEMP/mosaic-trestle-ios-ui-test.log"
+          trestle_ui_test_result="$RUNNER_TEMP/mosaic-trestle-ios-ui-test.xcresult"
           (
             cd "$ios_linked_output/swiftui/iOS"
             TIMEFORMAT='KILN_TIMING xcodebuild_test app=trestle real_s=%R user_s=%U sys_s=%S'
-            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
+            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" -resultBundlePath "$trestle_ui_test_result" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
           )
           # The count, not just the exit status, as for Journal below.
           grep -q 'Executed 1 test, with 0 failures' "$trestle_ui_test_log"
@@ -6628,6 +6630,17 @@ jobs:
             TIMEFORMAT='KILN_TIMING xcodebuild_build target=host_navigation_split_ios real_s=%R user_s=%U sys_s=%S'
             time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-navigation-split-ios" CODE_SIGNING_ALLOWED=NO build
           )
+
+      - name: Upload failed Trestle iPad UI diagnostics
+        if: failure() && runner.os == 'macOS' && steps.swift_runtime.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: trestle-ipad-ui-failure-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/mosaic-trestle-ios-ui-test.xcresult
+            ${{ runner.temp }}/mosaic-trestle-ios-ui-test.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       # UI89 §7 (steps 3 and 4): Trestle, Journal and Engram through the
       # Flutter backend, on iOS. Each engine is built as iOS dynamic
