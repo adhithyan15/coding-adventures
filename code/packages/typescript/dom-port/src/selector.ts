@@ -15,10 +15,16 @@
  *   ident     := [a-zA-Z_-][a-zA-Z0-9_:-]*
  * ```
  *
- * **Bounds.** The selector's length and its number of simple parts are
- * capped by the budget before parsing finishes. Matching one node against a
- * complex selector of `p` compounds walks at most `depth` ancestors per
- * compound, so a query costs O(nodes × depth × parts), all three bounded.
+ * **Bounds (CWE-407, CWE-400).** The selector's length and its number of
+ * simple parts are capped by the budget before parsing finishes. A query over
+ * `n` elements with `p` simple parts in total costs O(n × p):
+ *
+ * - the tree is walked once, top down, and each element is handed what its
+ *   ancestors already matched ({@link createPathMatcher}), so no element ever
+ *   walks back up its ancestors;
+ * - a class attribute is split once per element, not once per visit;
+ * - every compound test is charged to the budget's `maxSelectorSteps`.
+ *
  * The parser is a hand-written scanner: there is no backtracking anywhere,
  * so the ReDoS class (CWE-1333) cannot arise.
  */
@@ -51,6 +57,12 @@ export type SelectorList = readonly Complex[];
 export interface Matchable {
   readonly name: string;
   attribute(name: string): string | null;
+  /**
+   * Is `name` one of the element's classes? Optional: a caller that caches
+   * the split class list supplies it. Without it the `class` attribute is
+   * split on every test.
+   */
+  hasClass?(name: string): boolean;
   /** The nearest element ancestor, or `null` at a root. */
   readonly parentElement: Matchable | null;
 }
@@ -168,12 +180,22 @@ export function parseSelector(selector: string, budget: DomBudget, operation: st
   return Object.freeze(list);
 }
 
-function compoundMatches(compound: Compound, element: Matchable): boolean {
+/** Called once per compound test; throws to stop a query that costs too much. */
+export type Charge = () => void;
+
+const free: Charge = () => {};
+
+function compoundMatches(compound: Compound, element: Matchable, charge: Charge): boolean {
+  charge();
   if (compound.name !== null && compound.name !== element.name) return false;
   for (const id of compound.ids) if (element.attribute("id") !== id) return false;
   if (compound.classes.length > 0) {
-    const classList = splitClasses(element.attribute("class") ?? "");
-    for (const wanted of compound.classes) if (!classList.includes(wanted)) return false;
+    if (element.hasClass !== undefined) {
+      for (const wanted of compound.classes) if (!element.hasClass(wanted)) return false;
+    } else {
+      const classes = splitClasses(element.attribute("class") ?? "");
+      for (const wanted of compound.classes) if (!classes.has(wanted)) return false;
+    }
   }
   for (const test of compound.attributes) {
     const value = element.attribute(test.name);
@@ -183,16 +205,16 @@ function compoundMatches(compound: Compound, element: Matchable): boolean {
   return true;
 }
 
-function splitClasses(value: string): string[] {
-  const out: string[] = [];
-  let current = "";
-  for (const c of value) {
-    if (isSpace(c)) {
-      if (current) out.push(current);
-      current = "";
-    } else current += c;
+/** The class names in a `class` attribute: split on ASCII whitespace. */
+export function splitClasses(value: string): ReadonlySet<string> {
+  const out = new Set<string>();
+  let start = 0;
+  for (let i = 0; i <= value.length; i++) {
+    if (i === value.length || isSpace(value[i])) {
+      if (i > start) out.add(value.slice(start, i));
+      start = i + 1;
+    }
   }
-  if (current) out.push(current);
   return out;
 }
 
@@ -203,18 +225,80 @@ function splitClasses(value: string): string[] {
  * compound must match some ancestor above the previous match. Taking the
  * *nearest* matching ancestor each time is correct when every combinator is
  * the descendant combinator, so there is no backtracking.
+ *
+ * This walks the ancestors of one element. To match many elements of a tree,
+ * use {@link createPathMatcher}, which does not walk them again for each one.
  */
-export function matches(list: SelectorList, element: Matchable): boolean {
+export function matches(list: SelectorList, element: Matchable, charge: Charge = free): boolean {
   for (const complex of list) {
     let index = complex.length - 1;
-    if (!compoundMatches(complex[index], element)) continue;
+    if (!compoundMatches(complex[index], element, charge)) continue;
     let cursor = element.parentElement;
     index -= 1;
     while (index >= 0 && cursor !== null) {
-      if (compoundMatches(complex[index], cursor)) index -= 1;
+      if (compoundMatches(complex[index], cursor, charge)) index -= 1;
       cursor = cursor.parentElement;
     }
     if (index < 0) return true;
   }
   return false;
+}
+
+/**
+ * What an element's ancestors have matched: for each complex selector, how
+ * many of its leading compounds (never the last) appear, in order, on the
+ * path from the top of the tree.
+ */
+export type PathState = readonly number[];
+
+export interface PathMatcher {
+  /** The state above a root: nothing matched yet. */
+  readonly start: PathState;
+  /** Does `element`, whose ancestors produced `above`, match the list? */
+  matches(above: PathState, element: Matchable): boolean;
+  /** The state seen by the children of `element`. */
+  advance(above: PathState, element: Matchable): PathState;
+}
+
+/**
+ * The same matching, read top down. With only descendant combinators, a
+ * complex selector `c0 c1 … ck` matches `e` when `e` matches `ck` and
+ * `c0 … ck-1` appear in order among its ancestors. "Appear in order" is a
+ * subsequence test, and the greedy rule (take the first ancestor that fits
+ * the next compound) decides it with one number per complex:
+ *
+ * ```text
+ *   selector: main section button          state
+ *   <body>                                 0   (waiting for `main`)
+ *     <main>          matches `main`       1   (waiting for `section`)
+ *       <div>                              1
+ *         <section>   matches `section`    2   (only `button` is left)
+ *           <button>  2 == 2 and matches `button`: a match
+ * ```
+ *
+ * Each element costs at most two compound tests per complex, whatever its
+ * depth. `advance` returns `above` itself when nothing changed, so a walk
+ * allocates only where a selector makes progress.
+ */
+export function createPathMatcher(list: SelectorList, charge: Charge): PathMatcher {
+  return Object.freeze({
+    start: Object.freeze(list.map(() => 0)),
+    matches(above: PathState, element: Matchable): boolean {
+      return list.some((complex, i) => {
+        const last = complex.length - 1;
+        return above[i] === last && compoundMatches(complex[last], element, charge);
+      });
+    },
+    advance(above: PathState, element: Matchable): PathState {
+      let next: number[] | null = null;
+      for (let i = 0; i < list.length; i++) {
+        const complex = list[i];
+        if (above[i] < complex.length - 1 && compoundMatches(complex[above[i]], element, charge)) {
+          next ??= [...above];
+          next[i] += 1;
+        }
+      }
+      return next ?? above;
+    },
+  });
 }

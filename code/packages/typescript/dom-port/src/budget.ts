@@ -18,6 +18,7 @@
  * | `maxDispatchDepth` | 16 | a handler that dispatches again, forever | 674, 835 |
  * | `maxSelectorLength` | 1,024 | huge selectors | 400 |
  * | `maxSelectorParts` | 32 | selectors whose matching cost multiplies | 400, 407 |
+ * | `maxSelectorSteps` | 10,000,000 | one query doing too much matching work | 400, 407 |
  *
  * 512 is the depth Blink allows and `html-tree-builder` enforces (BR03 §3).
  *
@@ -39,6 +40,7 @@ export interface DomBudget {
   readonly maxDispatchDepth: number;
   readonly maxSelectorLength: number;
   readonly maxSelectorParts: number;
+  readonly maxSelectorSteps: number;
 }
 
 /** The defaults in the table above. Frozen. */
@@ -53,6 +55,7 @@ export const DEFAULT_DOM_BUDGET: DomBudget = Object.freeze({
   maxDispatchDepth: 16,
   maxSelectorLength: 1024,
   maxSelectorParts: 32,
+  maxSelectorSteps: 10_000_000,
 });
 
 const KEYS = Object.freeze(Object.keys(DEFAULT_DOM_BUDGET) as (keyof DomBudget)[]);

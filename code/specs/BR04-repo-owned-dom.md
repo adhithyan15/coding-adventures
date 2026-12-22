@@ -229,8 +229,8 @@ DOM port. It is its own injected port, which closes #22286's
   another port or a forged one (VER00 §8.6.4: "construction is sealed").
 - Each port is constructed with a frozen `DomBudget`: maximum depth, node
   count, attributes per element, attribute name and value bytes, text bytes,
-  markup bytes, listeners per node, nested dispatch depth, and selector length
-  and complexity. A budget can only be lowered when it is passed on.
+  markup bytes, listeners per node, nested dispatch depth, and selector length,
+  complexity and matching steps. A budget can only be lowered when it is passed on.
 - Exceeding a budget throws `DomBudgetError` with the limit's name. The fake
   never truncates silently.
 

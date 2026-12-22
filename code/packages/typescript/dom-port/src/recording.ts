@@ -50,7 +50,15 @@
 
 import { DomBudgetError, DomHandleError, DomInputError } from "./errors.js";
 import { type DomBudget, utf8LengthUpTo } from "./budget.js";
-import { type Matchable, matches, parseSelector } from "./selector.js";
+import {
+  type Charge,
+  type Matchable,
+  type PathState,
+  type SelectorList,
+  createPathMatcher,
+  parseSelector,
+  splitClasses,
+} from "./selector.js";
 import {
   type ComponentLifecycle,
   type DomEvent,
@@ -74,6 +82,8 @@ interface NodeRecord {
   parent: NodeRecord | null;
   children: NodeRecord[];
   readonly attributes: Map<string, string>;
+  /** The split `class` attribute, built on first use; `null` when stale. */
+  classes: ReadonlySet<string> | null;
   text: string;
   readonly form: Partial<FormState>;
   readonly listeners: Map<string, DomListener[]>;
@@ -178,6 +188,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       parent: null,
       children: [],
       attributes: new Map(),
+      classes: null,
       text: "",
       form: Object.create(null),
       listeners: new Map(),
@@ -321,6 +332,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       record.shadow = null;
       record.host = null;
       record.attributes.clear();
+      record.classes = null;
       record.listeners.clear();
       if (focused === record) focused = null;
       live -= 1;
@@ -366,18 +378,80 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
   };
 
-  const matchable = (record: NodeRecord): Matchable => {
-    const parentElement = (): Matchable | null => {
-      const parent = record.parent;
-      return parent !== null && parent.kind === "element" ? matchable(parent) : null;
+  // ── selector matching (CWE-407) ──────────────────────────────────────────
+
+  /**
+   * One element as the matcher sees it. The path matcher carries what the
+   * ancestors matched, so the view never needs to look up: no parent here.
+   */
+  const matchable = (record: NodeRecord): Matchable => ({
+    name: record.name,
+    parentElement: null,
+    attribute: (name: string) => record.attributes.get(name) ?? null,
+    hasClass: (name: string) =>
+      (record.classes ??= splitClasses(record.attributes.get("class") ?? "")).has(name),
+  });
+
+  /** A fresh step counter: each operation gets `maxSelectorSteps`. */
+  const stepCounter = (): Charge => {
+    let steps = 0;
+    return () => {
+      steps += 1;
+      if (steps > budget.maxSelectorSteps) {
+        throw new DomBudgetError("maxSelectorSteps", budget.maxSelectorSteps);
+      }
     };
-    return {
-      name: record.name,
-      attribute: (name: string) => record.attributes.get(name) ?? null,
-      get parentElement() {
-        return parentElement();
-      },
+  };
+
+  /** `record` and its element ancestors, the topmost first. */
+  const elementPath = (record: NodeRecord): NodeRecord[] => {
+    const path: NodeRecord[] = [];
+    for (let cursor: NodeRecord | null = record; cursor !== null; cursor = cursor.parent) {
+      if (cursor.kind === "element") path.push(cursor);
+    }
+    return path.reverse();
+  };
+
+  /**
+   * The element descendants of `scope` that match, in document order: one
+   * depth-first walk that hands each child what its ancestors matched.
+   * Ancestors above `scope` count, so its own path is matched first.
+   */
+  const select = (scope: NodeRecord, list: SelectorList, firstOnly: boolean): NodeHandle[] => {
+    const matcher = createPathMatcher(list, stepCounter());
+    let above = matcher.start;
+    for (const record of elementPath(scope)) above = matcher.advance(above, matchable(record));
+
+    const found: NodeHandle[] = [];
+    const stack: [NodeRecord, PathState][] = [];
+    const pushChildren = (record: NodeRecord, state: PathState) => {
+      for (let i = record.children.length - 1; i >= 0; i--) stack.push([record.children[i], state]);
     };
+    pushChildren(scope, above);
+    while (stack.length > 0) {
+      const [record, state] = stack.pop() as [NodeRecord, PathState];
+      if (record.kind !== "element") continue;
+      const view = matchable(record);
+      if (matcher.matches(state, view)) {
+        found.push(record.handle);
+        if (firstOnly) break;
+      }
+      if (record.children.length > 0) pushChildren(record, matcher.advance(state, view));
+    }
+    return found;
+  };
+
+  /** The nearest of `node` and its element ancestors that matches. */
+  const nearest = (node: NodeRecord, list: SelectorList): NodeHandle | null => {
+    const matcher = createPathMatcher(list, stepCounter());
+    let above = matcher.start;
+    let found: NodeHandle | null = null;
+    for (const record of elementPath(node)) {
+      const view = matchable(record);
+      if (matcher.matches(above, view)) found = record.handle; // a deeper one replaces it
+      above = matcher.advance(above, view);
+    }
+    return found;
   };
 
   const descendants = (scope: NodeRecord): NodeRecord[] =>
@@ -404,6 +478,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
     const old = record.attributes.get(name) ?? null;
     record.attributes.set(name, value);
+    if (name === "class") record.classes = null;
     attributeChanged(record, name, old, value);
   };
 
@@ -635,23 +710,15 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       }),
       query: withLog("tree.query", (scope: NodeHandle, selector: string) => {
         const list = parseSelector(selector, budget, "tree.query");
-        const found = descendants(container(scope, "tree.query")).find((record) => matches(list, matchable(record)));
-        return found?.handle ?? null;
+        return select(container(scope, "tree.query"), list, true)[0] ?? null;
       }),
       queryAll: withLog("tree.queryAll", (scope: NodeHandle, selector: string) => {
         const list = parseSelector(selector, budget, "tree.queryAll");
-        return Object.freeze(
-          descendants(container(scope, "tree.queryAll"))
-            .filter((record) => matches(list, matchable(record)))
-            .map((record) => record.handle),
-        );
+        return Object.freeze(select(container(scope, "tree.queryAll"), list, false));
       }),
       closest: withLog("tree.closest", (node: NodeHandle, selector: string) => {
         const list = parseSelector(selector, budget, "tree.closest");
-        for (let cursor: NodeRecord | null = resolve(node, "tree.closest"); cursor !== null; cursor = cursor.parent) {
-          if (cursor.kind === "element" && matches(list, matchable(cursor))) return cursor.handle;
-        }
-        return null;
+        return nearest(resolve(node, "tree.closest"), list);
       }),
       byTagName: withLog("tree.byTagName", (scope: NodeHandle, name: string) => {
         const wanted = string(name, "tree.byTagName").toLowerCase();
@@ -675,7 +742,10 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         const record = element(node, "attributes.remove");
         const key = string(name, "attributes.remove");
         const old = record.attributes.get(key) ?? null;
-        if (record.attributes.delete(key)) attributeChanged(record, key, old, null);
+        if (record.attributes.delete(key)) {
+          if (key === "class") record.classes = null;
+          attributeChanged(record, key, old, null);
+        }
       }),
       has: withLog("attributes.has", (node: NodeHandle, name: string) =>
         element(node, "attributes.has").attributes.has(string(name, "attributes.has")),
