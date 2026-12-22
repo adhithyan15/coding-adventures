@@ -697,16 +697,42 @@ def _run(
     timeout: float | None,
     text: bool,
 ) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [git.program, *git_args(subcommand, *args)],
+    """Start git, read its output with a bound, and return the result.
+
+    This is ``subprocess.run(..., timeout=timeout)`` with one difference.
+    When the timeout passes, ``run`` kills git and then, on Windows only,
+    calls ``communicate()`` again with no timeout to collect what is left.
+    A process git started (a hook, a helper) can inherit the pipes and
+    hold them open after git is gone, and that second read waits for as
+    long as it lives. Here every platform does what ``run`` does on POSIX:
+    kill git, reap it, and raise ``TimeoutExpired`` without reading again.
+
+        git answers in time          -> CompletedProcess (any exit code)
+        git, or a pipe, outlasts it  -> kill, reap, raise TimeoutExpired
+
+    ``communicate(timeout)`` covers the reads as well as the wait, so a
+    pipe held open after git exits also ends in ``TimeoutExpired``, never
+    in a short answer.
+    """
+    argv = [git.program, *git_args(subcommand, *args)]
+    with subprocess.Popen(
+        argv,
         # The image to start, named outright: on Windows, without it the
         # command line is parsed again to choose the program.
         executable=git.program,
         cwd=cwd,
         env=git.env,
         stdin=subprocess.DEVNULL,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=text,
-        timeout=timeout,
-        check=False,
-    )
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            # Reaping git is bounded once it is killed; the pipes are not
+            # read again (see above). Leaving the with block closes them.
+            process.wait()
+            raise
+        return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)

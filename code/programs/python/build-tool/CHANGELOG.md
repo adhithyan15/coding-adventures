@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased - bounded reads after a git timeout on Windows (#22422)
+
+- `gitexec._run` now starts git with `Popen` and `communicate(timeout)`.
+  It no longer uses `subprocess.run`.
+- **Why.** When the timeout passed, CPython's `run()` killed git. Then, on
+  Windows only, it called `communicate()` again with no timeout to collect
+  what was left. A process git started, such as a hook or a helper, can
+  inherit the pipes and hold them open after git is gone, and that second
+  read waited for as long as it lived.
+- **Now.** Every platform does what `run()` already did on POSIX: kill
+  git, reap it, and raise `TimeoutExpired` without reading again. A pipe
+  held open after git exits also ends in `TimeoutExpired` at the timeout,
+  never in a short answer.
+- **Tests.**
+  - A fake git that leaves a child holding its pipes ends in
+    `TimeoutExpired` within the bound, and the test kills the child
+    afterwards.
+  - Negative control: putting back `run()`'s Windows behaviour (a second
+    `communicate()` after the kill) fails the test's time bound.
+  - Control: a fake git that closes its pipes is read in full, exit code
+    included.
+  - The three tests that checked `subprocess.run`'s arguments now record
+    them through a stand-in `Popen` (`_RecordingPopen`) that starts
+    nothing.
+
 ## Unreleased - which git, and with what environment (#22382)
 
 - The inside checks also look at the found file's directory, with its

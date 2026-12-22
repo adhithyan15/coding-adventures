@@ -31,16 +31,19 @@ Test organization
 from __future__ import annotations
 
 import ast
+import contextlib
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import threading
+import time
 import warnings
 from pathlib import Path
 
-from _harness import skip
+from _harness import fail, skip
 
 from build_tool import gitexec
 from build_tool.ci_workflow import (
@@ -520,15 +523,50 @@ def test_no_diff_reads_the_working_tree(tmp_path):
 
 
 def test_run_git_closes_standard_input(monkeypatch):
-    seen = {}
-
-    def fake_run(argv, **kwargs):
-        seen.update(kwargs)
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
-
-    monkeypatch.setattr(gitexec.subprocess, "run", fake_run)
+    seen = _record_launches(monkeypatch)
     gitexec.run_git(Path("."), "rev-parse", "HEAD")
-    assert seen["stdin"] is subprocess.DEVNULL
+    assert seen and seen[0][1]["stdin"] is subprocess.DEVNULL
+
+
+# A "git" that exits at once but leaves a child holding its stdout and
+# stderr open. The read must end at the timeout, as TimeoutExpired, on
+# every platform: never wait for the child, never return a short answer.
+def test_a_pipe_held_open_after_git_exits_ends_at_the_timeout(tmp_path):
+    if sys.platform == "win32":
+        skip("needs /bin/sh")
+    pid_file = tmp_path / "child.pid"
+    script = tmp_path / "git"
+    script.write_text(
+        f"#!/bin/sh\n/bin/sleep 8 &\necho $! > '{pid_file}'\nprintf partial\nexit 0\n"
+    )
+    script.chmod(0o755)
+    git = gitexec.HostGit(program=str(script), env={})
+    started = time.monotonic()
+    try:
+        try:
+            gitexec._run(git, tmp_path, "rev-parse", "HEAD", timeout=1, text=True)
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            fail("a pipe held open after git exited was read as an answer")
+        assert time.monotonic() - started < 5
+    finally:
+        # The child only has to outlast the timeout; do not let it outlive
+        # the test.
+        with contextlib.suppress(OSError, ValueError):
+            os.kill(int(pid_file.read_text().strip()), signal.SIGKILL)
+
+
+# Control: the same shape with no child left behind is a plain answer.
+def test_a_git_that_closes_its_pipes_is_read_in_full(tmp_path):
+    if sys.platform == "win32":
+        skip("needs /bin/sh")
+    script = tmp_path / "git"
+    script.write_text("#!/bin/sh\nprintf whole\nexit 3\n")
+    script.chmod(0o755)
+    git = gitexec.HostGit(program=str(script), env={})
+    result = gitexec._run(git, tmp_path, "rev-parse", "HEAD", timeout=5, text=True)
+    assert (result.returncode, result.stdout) == (3, "whole")
 
 
 # =========================================================================
@@ -1091,6 +1129,41 @@ def _fake_git(directory: Path) -> Path:
     return program
 
 
+class _RecordingPopen:
+    """A stand-in for subprocess.Popen that records how it was called.
+
+    Nothing starts: communicate() answers at once with empty output and
+    exit code 0, so a test can check the arguments gitexec passes (argv,
+    env, executable, stdin) without running the program it names.
+    """
+
+    def __init__(self, seen: list, argv, **kwargs):
+        seen.append((argv, kwargs))
+        empty = "" if kwargs.get("text") else b""
+        self._output = (empty, empty)
+        self.returncode = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def communicate(self, timeout=None):
+        return self._output
+
+
+def _record_launches(monkeypatch) -> list:
+    """Replace gitexec's Popen with _RecordingPopen; return its record."""
+    seen: list = []
+    monkeypatch.setattr(
+        gitexec.subprocess,
+        "Popen",
+        lambda argv, **kwargs: _RecordingPopen(seen, argv, **kwargs),
+    )
+    return seen
+
+
 def _layout(tmp_path: Path) -> tuple[Path, Path]:
     """A repository root and a directory outside it."""
     repo = tmp_path / "work" / "repo"
@@ -1480,13 +1553,7 @@ def test_runs_the_resolved_program_with_the_built_environment(tmp_path, monkeypa
     repo, outside = _layout(tmp_path)
     program = _fake_git(outside)
     monkeypatch.setenv("PATH", str(outside))
-    seen: list[tuple[list[str], dict]] = []
-
-    def fake_run(argv, **kwargs):
-        seen.append((argv, kwargs))
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    monkeypatch.setattr(gitexec.subprocess, "run", fake_run)
+    seen = _record_launches(monkeypatch)
     gitexec.run_git(repo, "rev-parse", "HEAD", text=True)
     gitexec.diff_commits(repo, "a", "b", "--name-only", text=True)
     assert seen, "nothing ran"
@@ -1551,12 +1618,6 @@ def test_the_image_is_named_outright(tmp_path, monkeypatch):
     repo, outside = _layout(tmp_path)
     program = _fake_git(outside)
     monkeypatch.setenv("PATH", str(outside))
-    seen: list[dict] = []
-
-    def fake_run(argv, **kwargs):
-        seen.append(kwargs)
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    monkeypatch.setattr(gitexec.subprocess, "run", fake_run)
+    seen = _record_launches(monkeypatch)
     gitexec.run_git(repo, "rev-parse", "HEAD", text=True)
-    assert seen and seen[0]["executable"] == os.path.realpath(program)
+    assert seen and seen[0][1]["executable"] == os.path.realpath(program)
