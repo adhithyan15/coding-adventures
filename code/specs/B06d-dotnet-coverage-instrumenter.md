@@ -164,7 +164,7 @@ broke an invariant, so the reader cannot prove its model faithful
  |                                     `report`                         |
  |   binds FileByteSource (read-only), AtomicDirectorySink (one dir)    |
  | packages/csharp/coverage-vstest-collector   shim inside the testhost |
- |   binds FileHitSink (one snapshot directory, named by the CLI)       |
+ |   binds FileHitSink: create + rename in one directory (decided, 7.4) |
  +--------------------------------+-------------------------------------+
                                   | narrow interfaces only
  PURE LIBRARIES: capabilities []  v
@@ -539,10 +539,30 @@ version then in use.
 
 If enabled, a `ProcessExit` handler registered at `TestSessionStart` does
 nothing when the session-end flush succeeded, and otherwise attempts the same
-snapshot with `DeliveredBy = ProcessExitFallback`. The report then warns,
-`delivered by ProcessExit fallback (session-end flush did not run)`, because
-that data was exposed to the very race this tool removes. Whether CI fails on
-it is question 3.
+snapshot with `DeliveredBy = ProcessExitFallback`. That data was exposed to the
+very race this tool removes.
+
+**Decided by the owner (question 3): fail in CI, warn locally.** When a module's
+hits arrived only through the fallback:
+
+- under `FallbackPolicy.Fail` the module is exit 2, `NO COVERAGE DATA:
+  delivered only by the ProcessExit fallback (policy fail)`;
+- under `FallbackPolicy.Warn` the report computes the fraction and prints
+  `WARNING: delivered by ProcessExit fallback (session-end flush did not run)`.
+
+"CI" is never detected by the tool. `coverage-report` takes the policy as a
+**required** field of its options, with no default, and reads no environment.
+The CLI maps a required `--on-fallback fail|warn` onto it and reads no
+environment either: its manifest has no `env:read`. The choice is made by the
+outermost boundary, the workflow. `.github/workflows/ci.yml` sets
+`CA_DOTNET_COVERAGE_ON_FALLBACK: "fail"` in the `env:` of the job that runs
+BUILD files (where #22521 puts `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT`), and each
+BUILD expands it into the flag, with `warn` as the local default (section
+7.1). The variable is read by the BUILD script, which is boundary code, and by
+nothing below it. Because a missing variable degrades to `warn`, a pin test,
+`code/scripts/tests/test_ci_dotnet_coverage_fallback_policy.py`, fails if
+`ci.yml` stops setting it, and every report records `fallback_policy` and
+prints it in its evidence line, so a CI log that says `warn` is visible.
 
 ---
 
@@ -562,7 +582,8 @@ dotnet-coverage instrument --test-output <dir> --test-assembly <name>
      <out>/stage/…   <out>/coverage.runsettings   <out>/snapshots/ (empty)
 
 dotnet-coverage report --run <dir> --threshold line=<0..100>
-    [--sources <package-root>] [--require-session-flush]
+    --on-fallback fail|warn                    required; no default (6.4)
+    [--sources <package-root>]
   -> <dir>/report.json, a summary on stdout, an exit code (section 8.1)
 ```
 
@@ -574,8 +595,14 @@ dotnet build tests/T/T.fsproj --disable-build-servers -c Debug --artifacts-path 
 dotnet $TOOL instrument --test-output .artifacts/bin/T/debug --test-assembly T \
     --module CodingAdventures.CSharpParser --configuration Debug --out .coverage
 dotnet test .coverage/stage/T/debug/T.dll --settings .coverage/coverage.runsettings
-dotnet $TOOL report --run .coverage --threshold line=80 --sources .
+dotnet $TOOL report --run .coverage --threshold line=80 --sources . --on-fallback "${CA_DOTNET_COVERAGE_ON_FALLBACK:-warn}"
 ```
+
+The build tool runs each BUILD line as its own shell, so the default is
+written on the `report` line itself. BUILD_windows does the same in one `cmd`
+line: `if defined CA_DOTNET_COVERAGE_ON_FALLBACK (… --on-fallback
+%CA_DOTNET_COVERAGE_ON_FALLBACK%) else (… --on-fallback warn)`; a `set` on an
+earlier line would not reach it.
 
 How `$TOOL` gets built before a package's BUILD runs is open (section 14,
 question 7). The build tool's .NET resolver follows only `ProjectReference`s
@@ -611,7 +638,13 @@ write, fsync, re-open and check its SHA-256 against the library's bytes, then
 rename **PDB, then DLL, then plan**. The plan is the commit record: a crash
 between renames leaves no plan, which `report` rejects, and never a new DLL
 beside an old PDB. On failure only our own temporaries are deleted. The
-collector writes its snapshot the same way before `TestSessionEnd` returns.
+collector writes its snapshot the same way before `TestSessionEnd` returns,
+with two differences that keep it inside its grant (section 7.4): its temporary
+name is fixed, `.<snapshot>.tmp`, created exclusively, so it needs no
+randomness; and it never deletes. A temporary left by a failed flush stays in
+`snapshots/`, where `report` ignores it for the verdict and lists it as
+evidence. `--out` must be absent or empty at `instrument`, so no leftover
+survives into the next run.
 
 ### 7.4 Capability declarations
 
@@ -634,14 +667,28 @@ mode, `Interlocked.Increment`.
 | `rand:read` | `*` | temporary file names only |
 | `stdout:write` | `*` | evidence lines and errors |
 
-`packages/csharp/coverage-vstest-collector`, loaded into the testhost:
+`packages/csharp/coverage-vstest-collector`, loaded into the testhost, is the
+**second binding site**. *Decided by the owner (question 1):* it is accepted,
+and its grant is **one directory, create and rename only**, declared in its
+own `required_capabilities.json`:
 
 | Pair | Declared ceiling | Why |
 | --- | --- | --- |
-| `fs:create`, `fs:write` | `../../csharp/*/.coverage/snapshots/*` (and twins) | write one snapshot (temporary file, then rename) into the directory that the runsettings name |
-| `fs:delete` | `../../csharp/*/.coverage/snapshots/.*.tmp-*` | its own temporary file after a failure |
-| `rand:read` | `*` | temporary file name |
-| `env:read` | `CA_DOTNET_COVERAGE_CONFIG` | **only** if slice 4 finds that runsettings configuration does not reach the collector |
+| `fs:create` | `../../csharp/*/.coverage/snapshots/*` (and twins) | create the temporary snapshot exclusively, and the final name by rename |
+| `fs:write` | `../../csharp/*/.coverage/snapshots/.*.tmp` (and twins) | write bytes only through the handle that its own exclusive create returned; it never opens an existing file |
+
+Nothing else: no `fs:read`, `fs:list` or `fs:delete`, no `rand:read`, no
+`env:read`, no process or network authority. At run time the binding opens a
+descriptor for the one directory that the runsettings name and creates and
+renames only directly beneath it, with no `..`, no separators in names and no
+symlink traversal; the static ceiling is a pattern only because one collector
+serves every package. Spec 13's vocabulary has no `rename`. Until it does, the
+manifest records the rename of its own temporary to its final name as a
+declared note on the `fs:create` entry, and the capability analyzer's handling
+of `File.Move` in this package is recorded as a coverage gap, not a pass. If
+slice 4 finds that runsettings configuration does not reach an in-process
+collector (section 6.2), the `env:read:CA_DOTNET_COVERAGE_CONFIG` fallback would
+widen this grant, so it needs a fresh owner decision before it is declared.
 
 **Least authority (rule 18).** The declared targets are patterns because one
 tool serves about 320 packages. At run time the CLI opens a descriptor for
@@ -698,8 +745,9 @@ the library, its lines are unhit. The report prints `module never loaded by
 the tests` and exits 1 when that puts the module below its threshold. That is
 a true statement about the tests, unlike coverlet's 0%.
 
-With `--require-session-flush`, data that arrived through the fallback is exit
-2.
+With `--on-fallback fail`, a module whose data arrived only through the
+fallback is exit 2; with `--on-fallback warn`, it is computed and warned about
+(section 6.4).
 
 ### 8.2 The line rule, written down
 
@@ -744,8 +792,9 @@ arrays in a defined order (modules and documents by ordinal name, lines
 ascending, probes by id); and no timestamps, host names, absolute paths,
 process ids or per-run GUIDs. The report records `format` (`ca-dotnet-coverage-report/1`), the tool and
 line-rule versions, both configurations, the threshold, each module's input
-and output identity and its plan hash, the delivery path, the per-document
-`covered`/`uncovered`/`not_measurable` lines, branch counts when they were
+and output identity and its plan hash, the delivery path, the
+`fallback_policy`, the per-document `covered`/`uncovered`/`not_measurable`
+lines, branch counts when they were
 measured (always with `gating: false`), and the verdict. The same inputs give
 byte-identical reports. The snapshot (`ca-coverage-hits/1`) stores flags as a
 lowercase hex string of the bit-packed array, least significant bit first,
@@ -936,7 +985,8 @@ on a self-hosted 95% gate (question 6).
    exit codes, precedence, and every failure built with doubles (stale
    snapshot, wrong MVID, canary 0, length mismatch, `NotLoaded`).
 4. **Harness, collector and CLI.** Staging, atomic sinks, runsettings, the
-   collector, the fallback, manifests and the checks of section 7.5. First,
+   collector, the fallback and its policy (with the `ci.yml` pin test of
+   section 6.4), manifests and the checks of section 7.5. First,
    verify how the collector receives its configuration (section 6.2).
    **Acceptance:** on a scratch copy of `fsharp/csharp-parser`, 20 of 20 runs
    at `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=0` report the correct fraction, while
@@ -1002,7 +1052,8 @@ difference blocks wave 1. There is no percentage-parity promise beyond that.
 - **One unread vstest detail**: how configuration reaches an in-process
   collector. The happens-before order itself was read, at a pinned revision.
 - **Recorded deviations**: the static probe array (5.2), reflection in the
-  harness (6.1), and a second binding site in the testhost (question 1).
+  harness (6.1), and a second binding site in the testhost (7.4, accepted by
+  the owner with a one-directory create-and-rename grant).
 - **Force-JIT cost** on large generated modules, such as the parsers, is
   unmeasured.
 - **Windows.** Rename semantics, scanners holding files open, and `cmd` BUILD
@@ -1015,18 +1066,20 @@ difference blocks wave 1. There is no percentage-parity promise beyond that.
 
 ## 14. Open questions for the owner
 
-1. **A second binding site.** The snapshot must be written inside the testhost
-   before completion is reported, so the collector shim holds one grant: create
-   and rename in one snapshot directory that the CLI names. Should it be a
-   second application boundary with its own manifest? *(Recommended: yes. The
-   alternative is a CLI that runs `dotnet test` and receives the snapshot over
-   a pipe, which needs process and pipe authority.)*
+1. **A second binding site.** *Decided (2026-12-22): yes.* The collector shim
+   is a second binding site with its own `required_capabilities.json`, and its
+   grant is one directory, create and rename only (section 7.4). Widening it,
+   including the `env:read` configuration fallback of section 6.2, needs a new
+   decision.
 2. **Reflection in the harness**, by exact type name and MVID. Accept it as a
    recorded exception, or require a shared contract assembly referenced by
    every instrumented module (chapter 2's design B, which changes each module's
    references)? *(Recommended: accept the reflection.)*
-3. **The `ProcessExit` fallback in CI.** Warn, or fail? *(Recommended: fail in
-   CI with `--require-session-flush`, warn locally.)*
+3. **The `ProcessExit` fallback in CI.** *Decided (2026-12-22): fail in CI,
+   warn locally.* The policy is a required option of `coverage-report` and a
+   required `--on-fallback` flag of the CLI; neither reads the environment.
+   `ci.yml` chooses `fail` explicitly, and a pin test keeps it there (section
+   6.4).
 4. **Force-JIT in every BUILD** after wave 1, or only in the tool's suite and
    the scheduled build? To be decided from the pilot's cost.
 5. **Phantom-gate packages below their floor.** Should we add tests inside the

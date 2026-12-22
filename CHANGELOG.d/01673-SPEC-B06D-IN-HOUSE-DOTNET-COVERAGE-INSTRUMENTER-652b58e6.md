@@ -19,5 +19,9 @@
     `fsharp/csharp-parser`, `fsharp/resistor` and `csharp/cli-builder`.
 
   The spec also records that 90 test projects have an inert coverage gate
-  today, and it lists nine open questions for the owner. Nothing is
-  implemented.
+  today, and it lists nine questions for the owner. Two are decided: the
+  collector shim is a second binding site whose grant is one directory,
+  create and rename only, in its own capability file; and hits delivered only
+  by the `ProcessExit` fallback fail in CI and warn locally, through a required
+  `--on-fallback fail|warn` flag that `ci.yml` sets explicitly (the tool never
+  detects CI from its environment). Nothing is implemented.
