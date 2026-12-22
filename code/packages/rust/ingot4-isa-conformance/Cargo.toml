@@ -19,6 +19,8 @@ cpu-lockstep = { path = "../cpu-lockstep", features = ["gatelevel"] }
 intel4004-simulator = { path = "../intel4004-simulator" }
 intel4004-gatelevel = { path = "../intel4004-gatelevel" }
 
-# Only the property tests run whole programs on the netlist through its Oracle adapter.
+# Property tests only: whole programs on the netlist through its Oracle adapter, and the
+# concrete BvDomain to read `Step::done_1` (which the scalar helpers do not return).
 [dev-dependencies]
+hw-proof = { path = "../hw-proof" }
 ingot4-oracles = { path = "../ingot4-oracles" }

@@ -5,12 +5,57 @@
 use cpu_lockstep::adapters::{GateLevelOracle, SimulatorOracle};
 use cpu_lockstep::{ArchState, Oracle};
 use ingot4_isa::concrete::Case;
-use ingot4_isa::IsaOracle;
+use ingot4_isa::{Defect, IsaOracle};
 use ingot4_isa_conformance::machine::{
-    GateMachine, Machine, ModelMachine, Outcome, Run, SimMachine,
+    oracle_domain, GateMachine, Machine, ModelMachine, Outcome, Run, SimMachine,
 };
+use ingot4_isa_conformance::spec_table::{parse_opcodes, PF46};
 use ingot4_isa_conformance::vector::Who;
 use ingot4_oracles::NetlistOracle;
+use std::cell::Cell;
+use std::sync::OnceLock;
+
+thread_local! {
+    /// The model rule to break in every [`Rig`] built on this thread (the test of the test).
+    static DEFECT: Cell<Option<Defect>> = const { Cell::new(None) };
+    /// Set while a property is expected to panic, so the panic message is not printed.
+    static QUIET: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Run `property` with the model in every [`Rig`] built on this thread having `defect`
+/// broken, and say whether the property failed (panicked).  A property that fails here is a
+/// property that can see that broken rule.
+pub fn property_fails_with(defect: Defect, property: fn()) -> bool {
+    static HOOK: OnceLock<()> = OnceLock::new();
+    HOOK.get_or_init(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if !QUIET.with(Cell::get) {
+                previous(info);
+            }
+        }));
+    });
+    DEFECT.with(|d| d.set(Some(defect)));
+    QUIET.with(|q| q.set(true));
+    let result = std::panic::catch_unwind(property);
+    QUIET.with(|q| q.set(false));
+    DEFECT.with(|d| d.set(None));
+    result.is_err()
+}
+
+/// The first bytes the spec defines (PF46 4.2 and 4.3, parsed from the markdown).
+pub fn spec_defined(byte: u8) -> bool {
+    static DEFINED: OnceLock<[bool; 256]> = OnceLock::new();
+    DEFINED.get_or_init(|| {
+        let mut t = [false; 256];
+        for op in parse_opcodes(PF46).expect("the spec table parses") {
+            for b in op.first_bytes() {
+                t[usize::from(b)] = true;
+            }
+        }
+        t
+    })[usize::from(byte)]
+}
 
 /// SplitMix64, seeded, so every run of every property is the same run.
 pub struct Rng(pub u64);
@@ -68,6 +113,9 @@ pub struct Answers {
 
 /// The model plus the two 4004 oracles; the oracles answer only inside their domain.
 pub struct Rig {
+    /// Whether the 4004 oracles are consulted.  Off while a defect is injected: the model's
+    /// own assertion is what the defect run needs, and the oracles are the slow part.
+    pub oracles: bool,
     pub model: ModelMachine,
     pub sim: SimMachine,
     pub gate: GateMachine,
@@ -80,9 +128,16 @@ impl Default for Rig {
 }
 
 impl Rig {
+    /// The model, broken in one rule if [`property_fails_with`] asked for that on this thread.
     pub fn new() -> Rig {
+        let defect = DEFECT.with(Cell::get);
+        let model = match defect {
+            Some(d) => ModelMachine::with_defect(d),
+            None => ModelMachine::new(),
+        };
         Rig {
-            model: ModelMachine::new(),
+            oracles: defect.is_none(),
+            model,
             sim: SimMachine::new(),
             gate: GateMachine::new(),
         }
@@ -105,16 +160,30 @@ impl Rig {
         }
     }
 
-    /// The model and, where they can take the case, both 4004 oracles.
+    /// The model and both 4004 oracles.  A 4004 oracle may refuse only what the spec says it
+    /// cannot take: a case outside [`oracle_domain`] (TEST = 1, halted, sp = 3, a second byte
+    /// past its ROM) or a first byte outside the spec's 163 defined ones.  Any other refusal
+    /// or error from an oracle is a failure of the test, never silently dropped.
     pub fn all(&mut self, w: usize, st: &ArchState, b0: u8, b1: u8, test: bool) -> Answers {
         let case = Self::case(st, b0, b1, test);
         let model = self.model_only(w, st, b0, b1, test);
         let mut others = Vec::new();
-        if let Outcome::Ran(r) = self.sim.run(w, &case, 2) {
-            others.push((Who::Sim, r.next));
+        let expected_refusal = oracle_domain(&case, 2).is_some() || !spec_defined(b0);
+        if !self.oracles {
+            return Answers { model, others };
         }
-        if let Outcome::Ran(r) = self.gate.run(w, &case, 2) {
-            others.push((Who::Gate, r.next));
+        for (who, m) in [
+            (Who::Sim, &mut self.sim as &mut dyn Machine),
+            (Who::Gate, &mut self.gate),
+        ] {
+            match m.run(w, &case, 2) {
+                Outcome::Ran(r) => others.push((who, r.next)),
+                Outcome::Refused(why) => assert!(
+                    expected_refusal,
+                    "[{}] unexpected refusal of {b0:#04x} {b1:#04x} test={test} W={w}: {why}\n  before {st:?}",
+                    who.word()
+                ),
+            }
         }
         Answers { model, others }
     }

@@ -14,8 +14,10 @@
 mod common;
 use common::*;
 use cpu_lockstep::{ArchState, Oracle};
+use ingot4_isa::concrete::Case;
 use ingot4_isa::Isa;
 use ingot4_isa::IsaOracle;
+use ingot4_isa_conformance::machine::{Machine, NetMachine, Outcome};
 use ingot4_isa_conformance::spec_table::{parse_opcodes, SpecOpcode, PF46};
 use ingot4_oracles::NetlistOracle;
 
@@ -792,22 +794,39 @@ fn random_call_and_return_sequences_follow_the_push_and_pop_sentences() {
 }
 
 /// PF46 6.4: "The pointer is two bits, so the value 3 exists but is unreachable from reset;
-/// as built it indexes like 2, a push writes slot 2 (section 5 numbering) and wraps to 0, and
-/// a pop goes to 2."  The slot a pop READS is not stated in PF46 (see the open question in
-/// the slice report); only the pointer is asserted here, plus the push.
+/// as built it indexes like 2, a push writes slot 2 (section 5 numbering) and wraps to 0,
+/// and a pop goes to 2 (a pop reads slot 1 in section 5 numbering)."  Asserted on the model
+/// with three distinct slot values, so a pop that read the wrong slot is seen.
 #[test]
-fn stack_pointer_three_pushes_into_slot_two_and_pops_to_two() {
+fn stack_pointer_three_pushes_into_slot_two_and_pops_to_two_reading_slot_one() {
     let mut rig = Rig::new();
-    let mut before = at(0x100);
-    before.stack_ptr = 3;
-    let pushed = rig.model_only(12, &before, 0x50, 0x10, false).next;
-    assert_eq!(
-        (pushed.stack_ptr, pushed.stack[2]),
-        (0, 0x102),
-        "PF46 6.4 push at sp=3"
-    );
-    let popped = rig.model_only(12, &before, 0xC0, 0, false).next;
-    assert_eq!(popped.stack_ptr, 2, "PF46 6.4 pop at sp=3 goes to 2");
+    for w in WIDTHS {
+        let mut before = at(0x40);
+        before.stack_ptr = 3;
+        before.stack = [0x0A, 0x1B, 0x2C];
+        let pushed = rig.model_only(w, &before, 0x50, 0x10, false).next;
+        assert_eq!(
+            (
+                pushed.stack_ptr,
+                pushed.stack[2],
+                pushed.stack[0],
+                pushed.stack[1]
+            ),
+            (0, 0x42, 0x0A, 0x1B),
+            "PF46 6.4 push at sp=3 writes slot 2 only, W={w}"
+        );
+        let popped = rig.model_only(w, &before, 0xC7, 0, false).next;
+        assert_eq!(popped.stack_ptr, 2, "PF46 6.4 pop at sp=3 goes to 2, W={w}");
+        assert_eq!(
+            (popped.pc, popped.acc),
+            (0x1B, 7),
+            "PF46 6.4 a pop at sp=3 reads slot 1 in section 5 numbering, W={w}"
+        );
+        assert_eq!(
+            popped.stack, before.stack,
+            "a pop does not change the slots"
+        );
+    }
 }
 
 // =========================================================================================
@@ -1018,14 +1037,152 @@ fn hlt_sets_halted_and_leaves_pc_one_past_it() {
 #[test]
 fn a_halted_machine_ignores_every_byte() {
     let mut rig = Rig::new();
+    let mut net = NetMachine::new();
     let mut rng = Rng(0x4A17);
     for w in WIDTHS {
         for b in 0..=255u8 {
             let mut before = random_state(&mut rng, w);
             before.halted = true;
-            let run = rig.model_only(w, &before, b, rng.below(256) as u8, rng.below(2) == 1);
+            let (b1, test) = (rng.below(256) as u8, rng.below(2) == 1);
+            let run = rig.model_only(w, &before, b, b1, test);
             assert_eq!(run.next, before, "byte {b:#04x} W={w}");
             assert_eq!(run.consumed, Some(0), "byte {b:#04x}");
+            // Step-model section 3, Clocks: a halted machine ticks exactly one idle clock.
+            assert_eq!(run.clocks, Some(1), "byte {b:#04x} W={w}");
+            // The netlist, put in the same halted state, holds it and ticks one clock.
+            let case = Case {
+                state: before,
+                byte0: b,
+                byte1: b1,
+                test,
+            };
+            match net.run(w, &case, 2) {
+                Outcome::Ran(r) => {
+                    assert_eq!(r.next, before, "[net] byte {b:#04x} W={w}");
+                    assert_eq!(r.clocks, Some(1), "[net] byte {b:#04x} W={w}");
+                }
+                Outcome::Refused(why) => panic!("[net] byte {b:#04x} W={w}: {why}"),
+            }
+        }
+    }
+}
+
+/// ISA-ingot4-step-model.md section 3, Clocks: "`clocks = max(consumed, 1)` ... `done_1 =
+/// (clocks != 2)`".  So `done_1` is false exactly when the instruction takes two clocks, that
+/// is, when it is one of the spec's two-byte rows (`JCN FIM JUN JMS`, PF46 4.2 "Bytes" column,
+/// parsed from the spec) and the machine is not halted.  Evaluated on the model for every
+/// first byte, halted or not, at both widths.
+#[test]
+fn done_1_is_false_exactly_for_an_executing_two_byte_instruction() {
+    use hw_proof::Concrete;
+    use ingot4_isa::concrete::{pack_cases, values_of, LANES};
+    let rows = spec_rows();
+    let mut rng = Rng(0xD0_17E1);
+    for w in WIDTHS {
+        let isa = Isa::new(w).unwrap();
+        let mut cases = Vec::new();
+        for halted in [false, true] {
+            for b in 0..=255u8 {
+                let mut state = random_state(&mut rng, w);
+                state.halted = halted;
+                cases.push(Case {
+                    state,
+                    byte0: b,
+                    byte1: rng.below(256) as u8,
+                    test: rng.below(2) == 1,
+                });
+            }
+        }
+        for chunk in cases.chunks(LANES) {
+            let batch = pack_cases(&isa, chunk).unwrap();
+            let mut d = Concrete::new();
+            let r = isa
+                .step(
+                    &mut d,
+                    &batch.state,
+                    &batch.byte0,
+                    &batch.byte1,
+                    &batch.test,
+                )
+                .unwrap();
+            let done = values_of(&r.done_1, chunk.len()).unwrap();
+            let clocks = values_of(&r.clocks, chunk.len()).unwrap();
+            for (i, c) in chunk.iter().enumerate() {
+                let spec_bytes = row_of(&rows, c.byte0).map_or(1, |r| r.bytes);
+                let executes_two = spec_bytes == 2 && !c.state.halted;
+                assert_eq!(
+                    done[i] == 1,
+                    !executes_two,
+                    "done_1 for byte {:#04x} halted={} W={w}",
+                    c.byte0,
+                    c.state.halted
+                );
+                assert_eq!(clocks[i], if executes_two { 2 } else { 1 }, "clocks");
+            }
+        }
+    }
+}
+
+/// Step-model section 3, Fetch addresses (VER18 5.6): "The ROM address on clock 1 is `pc`; on
+/// clock 2 it is `(pc + 1) mod 2^W`; a halted machine holds, so both are `pc`."  On the
+/// model for random states at both widths, and on the netlist's own `rom_addr` pins: a
+/// two-byte instruction shows `pc + 1` after its first clock, a halted machine keeps `pc`.
+#[test]
+fn fetch_addresses_follow_the_step_model_rule_on_the_model_and_the_netlist() {
+    use ingot4_isa::concrete::fetch_addresses_scalar;
+    use ingot4_netlist::TopCpu;
+    let mut rng = Rng(0xFE7C4);
+    for w in WIDTHS {
+        let isa = Isa::new(w).unwrap();
+        let mask = (1u32 << w) - 1;
+        for _ in 0..200 {
+            let mut s = random_state(&mut rng, w);
+            s.halted = rng.below(2) == 1;
+            let second = if s.halted {
+                s.pc
+            } else {
+                ((u32::from(s.pc) + 1) & mask) as u16
+            };
+            assert_eq!(
+                fetch_addresses_scalar(&isa, &s).unwrap(),
+                (s.pc, second),
+                "{s:?} W={w}"
+            );
+        }
+        // The wrap: the second byte of an instruction at the last address is address 0.
+        let top = ArchState {
+            pc: mask as u16,
+            ..ArchState::default()
+        };
+        assert_eq!(
+            fetch_addresses_scalar(&isa, &top).unwrap(),
+            (mask as u16, 0)
+        );
+        // The netlist: JCN at 0 (two bytes), then HLT at its fall-through address 2.
+        let mut cpu = TopCpu::build(w).unwrap();
+        let rom = [0x10, 0x00, 0x01];
+        let reset = ArchState::default();
+        let first = cpu.rom_addr().unwrap();
+        cpu.clock(&rom).unwrap();
+        let second = cpu.rom_addr().unwrap();
+        assert_eq!(
+            (first as u16, second as u16),
+            fetch_addresses_scalar(&isa, &reset).unwrap(),
+            "netlist clock 1 and 2 addresses of a two-byte instruction, W={w}"
+        );
+        cpu.clock(&rom).unwrap();
+        cpu.clock(&rom).unwrap(); // HLT at 2: PC -> 3, halted
+        assert!(cpu.halted().unwrap());
+        let held = ArchState {
+            pc: 3,
+            halted: true,
+            ..reset
+        };
+        let (a1, a2) = fetch_addresses_scalar(&isa, &held).unwrap();
+        for _ in 0..3 {
+            assert_eq!(cpu.rom_addr().unwrap() as u16, a1);
+            assert_eq!(a1, a2);
+            cpu.clock(&rom).unwrap();
         }
     }
 }
@@ -1227,5 +1384,150 @@ fn a_jcn_whose_operand_ends_a_page_jumps_within_the_next_page() {
             "[{name}] JCN taken lands in page 1, not page 0"
         );
         assert_eq!(s[2].acc, 9, "[{name}] and executes the byte there");
+    }
+}
+
+// =========================================================================================
+// The test of the test, for the properties
+// =========================================================================================
+
+/// Every property above that builds a [`Rig`] (and so grades the model), by name.
+const MODEL_PROPERTIES: &[(&str, fn())] = &[
+    (
+        "add_is_acc_plus_rn_plus_carry_for_every_operand",
+        add_is_acc_plus_rn_plus_carry_for_every_operand,
+    ),
+    (
+        "sub_is_acc_plus_not_rn_plus_not_carry_and_carry_means_no_borrow",
+        sub_is_acc_plus_not_rn_plus_not_carry_and_carry_means_no_borrow,
+    ),
+    (
+        "sub_reproduces_the_two_worked_examples_of_pf46_6_2",
+        sub_reproduces_the_two_worked_examples_of_pf46_6_2,
+    ),
+    (
+        "one_bit_adds_follow_the_full_adder_truth_table",
+        one_bit_adds_follow_the_full_adder_truth_table,
+    ),
+    (
+        "iac_increments_and_sets_carry_only_when_acc_was_15",
+        iac_increments_and_sets_carry_only_when_acc_was_15,
+    ),
+    (
+        "the_accumulator_and_carry_operations_follow_their_rows",
+        the_accumulator_and_carry_operations_follow_their_rows,
+    ),
+    (
+        "rotating_through_the_five_bit_ring_five_times_is_the_identity",
+        rotating_through_the_five_bit_ring_five_times_is_the_identity,
+    ),
+    ("ldm_loads_every_immediate", ldm_loads_every_immediate),
+    (
+        "ld_reads_exactly_the_named_register",
+        ld_reads_exactly_the_named_register,
+    ),
+    (
+        "xch_swaps_acc_with_exactly_the_named_register",
+        xch_swaps_acc_with_exactly_the_named_register,
+    ),
+    (
+        "fim_fills_exactly_one_register_pair_for_every_data_byte",
+        fim_fills_exactly_one_register_pair_for_every_data_byte,
+    ),
+    (
+        "jcn_follows_the_truth_table_for_every_condition",
+        jcn_follows_the_truth_table_for_every_condition,
+    ),
+    (
+        "jcn_4_and_c_are_acc_zero_and_acc_nonzero_for_every_accumulator",
+        jcn_4_and_c_are_acc_zero_and_acc_nonzero_for_every_accumulator,
+    ),
+    (
+        "test_pin_is_active_high_for_every_condition_with_bit_zero_set",
+        test_pin_is_active_high_for_every_condition_with_bit_zero_set,
+    ),
+    (
+        "jun_reaches_every_target_and_changes_only_pc",
+        jun_reaches_every_target_and_changes_only_pc,
+    ),
+    (
+        "jms_pushes_pc_plus_two_into_the_slot_at_the_pointer",
+        jms_pushes_pc_plus_two_into_the_slot_at_the_pointer,
+    ),
+    (
+        "bbl_pops_the_slot_below_the_pointer_and_loads_n",
+        bbl_pops_the_slot_below_the_pointer_and_loads_n,
+    ),
+    (
+        "a_fourth_nested_call_overwrites_the_oldest_return_address",
+        a_fourth_nested_call_overwrites_the_oldest_return_address,
+    ),
+    (
+        "random_call_and_return_sequences_follow_the_push_and_pop_sentences",
+        random_call_and_return_sequences_follow_the_push_and_pop_sentences,
+    ),
+    (
+        "stack_pointer_three_pushes_into_slot_two_and_pops_to_two_reading_slot_one",
+        stack_pointer_three_pushes_into_slot_two_and_pops_to_two_reading_slot_one,
+    ),
+    (
+        "every_defined_opcode_has_the_spec_length_clocks_and_frame",
+        every_defined_opcode_has_the_spec_length_clocks_and_frame,
+    ),
+    (
+        "every_byte_outside_the_spec_table_is_a_one_byte_nop",
+        every_byte_outside_the_spec_table_is_a_one_byte_nop,
+    ),
+    (
+        "the_byte_after_an_undefined_two_byte_opcode_runs_as_the_next_instruction",
+        the_byte_after_an_undefined_two_byte_opcode_runs_as_the_next_instruction,
+    ),
+    ("an_odd_0x2_byte_is_not_fim", an_odd_0x2_byte_is_not_fim),
+    (
+        "hlt_sets_halted_and_leaves_pc_one_past_it",
+        hlt_sets_halted_and_leaves_pc_one_past_it,
+    ),
+    (
+        "a_halted_machine_ignores_every_byte",
+        a_halted_machine_ignores_every_byte,
+    ),
+    (
+        "the_model_accepts_the_documented_widths_and_wraps_at_each",
+        the_model_accepts_the_documented_widths_and_wraps_at_each,
+    ),
+];
+
+/// The properties are checked the way the vectors are: `ingot4_isa::Defect` lists the
+/// deliberately broken rules of the model; with each one broken, at least one property that
+/// grades the model must fail.  A property set that cannot tell a broken rule from the healthy
+/// model says nothing about that rule.  (The properties were written from PF46 first; this
+/// list was looked at afterwards.)
+#[test]
+fn every_deliberately_broken_model_rule_fails_some_property() {
+    let mut survivors = Vec::new();
+    for defect in ingot4_isa::Defect::ALL {
+        let killer = MODEL_PROPERTIES
+            .iter()
+            .find(|(_, property)| property_fails_with(defect, *property));
+        match killer {
+            Some((name, _)) => eprintln!("{defect:?}: killed by {name}"),
+            None => survivors.push(defect),
+        }
+    }
+    assert!(
+        survivors.is_empty(),
+        "the properties cannot see these broken rules: {survivors:?}"
+    );
+}
+
+/// The healthy model passes every one of those properties when run the same way (so a
+/// failure above is the defect's doing).
+#[test]
+fn the_model_properties_pass_on_the_healthy_model() {
+    for (name, property) in MODEL_PROPERTIES {
+        assert!(
+            std::panic::catch_unwind(*property).is_ok(),
+            "{name} fails on the healthy model"
+        );
     }
 }
