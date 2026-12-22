@@ -30,8 +30,8 @@
 //! : v') >> 1`. Those are exact on the **reachable** counters (`h' < 800`, `v' < 525`) and say
 //! nothing about the 224 values of `h` and 499 values of `v` the 10-bit counters could hold
 //! and never do (the brick's next-state is total: an unreachable `h` goes to 0 in one clock, an
-//! unreachable `v >= 525` wraps to 0 at the next line end, spec 7.5). The netlist is a circuit and has an answer there, and an enumeration
-//! over all 2^20 inputs needs the specification to have one too, so this file states the
+//! unreachable `v >= 525` wraps to 0 at the next line end, spec 7.5). The netlist is a circuit
+//! and has an answer there, and an enumeration over all 2^20 inputs needs the specification to have one too, so this file states the
 //! **total** function: the section 4.6 formulas on the reachable counters, and, above them,
 //! `g = hi + 1` modulo 64, `pre` only for `h` in 784..=799, and `v + 1` without the modulo.
 //! [`lead_native`] spells the section 4.6 formulas literally for the reachable counters and

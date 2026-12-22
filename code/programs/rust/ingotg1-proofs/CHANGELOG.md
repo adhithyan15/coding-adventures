@@ -2,7 +2,18 @@
 
 ## Unreleased (G1-09 review round)
 
-- **P3 and P4 now bind to the chip's own wiring.** They were made on `ig1_pipe`, a hand-wired
+- **Polish (re-review MINOR-A/B/C and nits).** The lane rows of `receipts/top.txt` hold the hash of
+  the cut, not of the chip; the README and GPU00 7.8 now say so, and that the cut-to-chip link
+  exists because `gen-top` and `check-top` cut the lanes from the same `top` they hash for the
+  reset row. New test `the_committed_lane_rows_hold_the_hashes_of_cuts_of_the_chip_built_now`
+  rebuilds the chip and the four cuts and compares them with the committed `top/reset` and lane rows,
+  so a changed chip with stale receipts fails. `cli::run` now goes through `run_built`, which takes
+  the build result, so a refused build is tested end to end (HW10, exit 1); every build error, plain
+  or structural, is reported as HW10 (exit 1, the conservative direction). GPU00 7.8 no longer
+  lists the removed `lane-step` and `lane-mask` ids, and 4.6 states the `ig1_lead` count once
+  (114 + 12 + 2 = 128). Doc nits in `cli.rs`, `lib.rs`, `pipe_spec.rs`, `lead_spec.rs`.
+
+- **P3 and P4 are now made on cuts of the real chip.** They were made on `ig1_pipe`, a hand-wired
   copy of `build_top`'s instance wiring, so a fault planted in `build_top` (the `mset` and `mnot`
   lines crossed, lane `k` given another lane's `x`, a `lane_id` constant off by one) passed `gen`
   and `gen-top`. They are now the rows `gate/ingotg1/top/lane{k}-step` and `-mask`, k = 0..3, in

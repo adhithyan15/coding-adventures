@@ -740,7 +740,7 @@ chip-local glue, `ig1_lead`, in `ingotg1-netlist`:
 * The glue was estimated at about **+55 cells** over section 6.3 (a 6-bit
   modular incrementer for `g`, a 9-bit incrementer and mux for `y_comp`, and the
   `f` decode), about 1,990 cells with it. **Measured in G1-06 (netlist cells,
-  before Yosys): `ig1_lead` is 128 cells and 12 flops** at (4 lanes, W = 8): the `g`
+  before Yosys): `ig1_lead` is 128 cells (114 combinational, 12 flops, 2 constant)** at (4 lanes, W = 8): the `g`
   incrementer and wrap, four `x` buses (24 gather `BUF`s), the `y` incrementer and
   the `v = 524` compare, the `h = 783` compare, the `f` counter, `grp`, `frm` and the
   `hold` synchroniser; the brick is 139 cells and 20 flops; and the whole chip is
@@ -1160,8 +1160,7 @@ The deliberate choices that `moff`, `done`, `ir` and the **active-high** `hs`/
 **As implemented in G1-09** (`ingotg1-proofs`, receipts `receipts/blocks.txt` and
 `receipts/top.txt`, one `/miter` row and, where the block is small enough, one
 `/exhaustive` row (`domain: full`) per claim): `gate/ingotg1/lane-alu` (P1),
-`gate/ingotg1/decoder` (P2), `gate/ingotg1/lane-step` (P3),
-`gate/ingotg1/lane-mask` (P4), `gate/ingotg1/lead/decode`,
+`gate/ingotg1/decoder` (P2), `gate/ingotg1/lead/decode`,
 `gate/ingotg1/lead/f-counter`, `gate/ingotg1/lead/strobes` (P6b, three cuts of
 `ig1_lead`), `gate/ingotg1/top/reset` and `gate/ingotg1/top/reset-pins` (P8). P3
 and P4 are the rows `gate/ingotg1/top/lane{k}-step` and
@@ -1171,7 +1170,10 @@ on a **cut of the real chip** (`tt_um_ingot_g1_lane{k}`, the front end and lane
 is undefined for control-line combinations the decoder cannot produce and a
 claim over the lane alone would be false. The hand-wired harness `ig1_pipe` is
 **not** a receipt row; it remains in `ingotg1-proofs` as the carrier of the named
-faults of the lane's own hooks (`LaneFault`, `MaskFault`). The timing brick's rows are not cited yet: no `bricks.lock`
+faults of the lane's own hooks (`LaneFault`, `MaskFault`). A lane row records the hash of the
+**cut**, not of the chip; the chip's hash is only in the `top/reset` row, and the link "this cut came
+from that chip" exists because `check-top` regenerates both from one `top` (a test pins the
+committed rows to a chip and cuts built at test time). The timing brick's rows are not cited yet: no `bricks.lock`
 exists in the repository, so the evidence rows carry no `brick_cites`. P10 is a
 test (`tested`), not a row. The `lt` flag of the lane ALU is the comparison only
 in subtract mode (`op[1] = 1`); outside it P1 states the adder's own carry

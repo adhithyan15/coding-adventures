@@ -96,7 +96,7 @@ pub const TOP_PINS_ID: &str = "gate/ingotg1/top/reset-pins";
 
 /// The budgets of both receipts: the route budget with `enum_bits` 24. The largest enumeration
 /// is 2^20 patterns (the lane ALU and the lead decode); every other enumerated block is smaller.
-/// The lane harness (100 AIG bits) is above it and gets the miter row only.
+/// The lane cuts (91 AIG bits each) are above it and gets the miter row only.
 pub fn limits() -> Limits {
     Limits {
         enum_bits: 24,

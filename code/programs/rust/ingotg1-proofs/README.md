@@ -34,6 +34,13 @@ version checked a hand-wired harness `ig1_pipe` and accepted all three. The harn
 receipt row; it stays in `src/sabotage.rs` as the carrier of the named faults of the lane's own
 hooks, which `build_top` cannot be asked to plant.)
 
+**What the lane rows do and do not say.** A lane row of `receipts/top.txt` records the hash of the
+**cut** `tt_um_ingot_g1_lane{k}`, not of the chip; the chip's hash is only in the `top/reset` row.
+That the cut came from that chip is not written in the receipt. It holds because `gen-top` and
+`check-top` build `top` once, hash it for the reset row and cut the four lanes from the same value,
+so a changed chip changes both and a stale receipt fails `check-top`; `tests/top.rs` also pins
+the `top/reset` row and the eight lane rows to a chip and cuts built at test time.
+
 The three **strobe** rows (`lead/strobes`) are near-definitional: the cut has 0 cells and 4 flops,
 and `tick_raw` and `dload` are the `D` pins of `frm` and `grp`. "Exhaustive over 256 cases" is the
 whole input space of a netlist with no logic. The content is the flop kinds and the reset, the

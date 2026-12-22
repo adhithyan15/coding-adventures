@@ -2,7 +2,9 @@
 //!
 //! The specification of the lane is **`ingotg1_isa::lane_step`**: GPU00 section 2.3 and 2.4
 //! written once over `BvDomain` (slice G1-03), "the specification side of every later proof".
-//! This file wraps it around the harness `ig1_pipe` of [`crate::blocks`]:
+//! This file wraps it around the state and ports of one lane (the harness `ig1_pipe` of
+//! [`crate::blocks`] has them; the receipt rows use the four cuts of the real chip, which keep
+//! the same 54 state flops and take `t`, `x`, `y`, `f` from the chip's own wiring):
 //!
 //! ```text
 //!   state    done  ir[7:0]  | r0 r1 r2 r3  moff  c[5:0]  d[5:0]                  54 flops
@@ -21,12 +23,12 @@
 //! register works. `lane_id` is a free input port, as the proofs of section 7.3 need it, and
 //! `x y f` are free: that they are what `ig1_lead` makes them is P6b.
 //!
-//! `t` is the 4-bit slot number of the model; the harness derives the two strobes the lane
-//! reads from it (`start = (t == 0)`, `dload = (t == 15)`), the same two cells `ig1_lead` uses.
+//! `t` is the 4-bit slot number of the model; the two strobes the lane reads are derived from
+//! it (`start = (t == 0)`, `dload = (t == 15)`), the same two cells `ig1_lead` uses.
 //!
 //! ## No native form
 //!
-//! The cut has 100 AIG bits (46 input, 54 state), far above `enum_bits`, so the claim has the
+//! The lane cut has 91 AIG bits (37 input, 54 state), far above `enum_bits`, so the claim has the
 //! `/miter` row only and no enumeration, exactly like the return stack of `ingot4-proofs`. The
 //! second, independently written statement of the same behaviour is [`crate::mask_spec`] (P4),
 //! which states the mask rules in the shape of section 2.4 and uses `lane_step` only for the
