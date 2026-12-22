@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed (VER31 F8, slice 2)
+
+- No source change. `hdl-ir` 0.2.0 dropped `serde` / `serde_json`, so this
+  crate now has no third-party runtime dependency.
+
 ### Changed (VER31 F8, slice 1)
 
 - No source change. `gate-netlist-format` 0.3.0 dropped `serde` / `serde_json`
