@@ -1,9 +1,6 @@
 package sandbox
 
-import (
-	"fmt"
-	"strings"
-)
+import "strings"
 
 // The strace invocation of KILN04 section 4.3, in one place.
 //
@@ -85,7 +82,7 @@ func TraceNames() []string { return append([]string{}, straceNames...) }
 // as one.
 func StraceArgs(traceFile string) ([]string, error) {
 	if err := checkPath("trace file", traceFile); err != nil {
-		return nil, fmt.Errorf("strace: %v", err)
+		return nil, withCause(msgStrace, err)
 	}
 	return []string{
 		"-f", "--quiet=attach", "-y", "-s", "4096", "--kill-on-exit", "--pidns-translation",
