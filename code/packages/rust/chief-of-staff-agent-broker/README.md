@@ -58,6 +58,9 @@ agent.
   anything else is fatal.
 - **A refused commit** is followed by an abandon of that reservation, so
   the channel is not left stuck behind it.
+- **A refused abandon** makes the publish answer `Unavailable`, whatever
+  failed first. The broker does not retry or exit: the daemon gives back
+  what a finished request left open.
 - **Descriptors:** at start it scans every descriptor number up to the
   open-file limit (capped at 65,536). Anything open above the key slots
   stops it.
