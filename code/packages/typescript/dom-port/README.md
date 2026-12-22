@@ -78,7 +78,11 @@ const hostile = createHostileDom(port, { throwOn: { operation: "tree.append", ca
 | trees deeper than `maxDepth`, more than `maxNodes`, oversize text/values | `DomBudgetError` | 674, 770, 400 |
 | re-entrant dispatch past `maxDispatchDepth` | recorded in `control.errors` | 674 |
 | selectors longer or with more parts than the budget | `DomBudgetError` | 400, 1333 |
+| one query needing more than `maxSelectorSteps` compound tests | `DomBudgetError` | 400, 407 |
 | `__proto__` and other non-camelCase `data` keys | `DomInputError("data-key")` | 1321 |
+
+A query over `n` elements with `p` selector parts costs O(n × p): the tree is
+walked once, top down, and each class list is split once.
 
 Text is stored verbatim and never parsed as markup.
 
