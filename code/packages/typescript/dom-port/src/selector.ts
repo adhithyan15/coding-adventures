@@ -268,13 +268,13 @@ export interface PathMatcher {
 export function createPathMatcher(list: SelectorList, charge: Charge): PathMatcher {
   return Object.freeze({
     start: Object.freeze(list.map(() => 0)),
-    matches(above: PathState, element: Matchable): boolean {
+    matches: Object.freeze((above: PathState, element: Matchable): boolean => {
       return list.some((complex, i) => {
         const last = complex.length - 1;
         return above[i] === last && compoundMatches(complex[last], element, charge);
       });
-    },
-    advance(above: PathState, element: Matchable): PathState {
+    }),
+    advance: Object.freeze((above: PathState, element: Matchable): PathState => {
       let next: number[] | null = null;
       for (let i = 0; i < list.length; i++) {
         const complex = list[i];
@@ -284,6 +284,9 @@ export function createPathMatcher(list: SelectorList, charge: Charge): PathMatch
         }
       }
       return next ?? above;
-    },
+    }),
   });
 }
+
+// Exported functions are frozen by their owner (CWE-471).
+for (const exported of [parseSelector, hasClassToken, createPathMatcher]) Object.freeze(exported);

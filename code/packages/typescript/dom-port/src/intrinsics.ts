@@ -12,4 +12,12 @@
  *   apply(fn, o, args)  reads nothing     fn runs, with `o` as `this`
  * ```
  */
-export const apply = Reflect.apply;
+const reflectApply = Reflect.apply;
+
+/*
+ * A wrapper of our own, so that freezing it (CWE-471) freezes nothing that is
+ * not ours.
+ */
+export const apply = Object.freeze(
+  (fn: Function, self: unknown, args: readonly unknown[]): unknown => reflectApply(fn, self, args),
+);

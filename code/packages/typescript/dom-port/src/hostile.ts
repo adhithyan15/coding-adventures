@@ -19,6 +19,7 @@
  */
 
 import { DomFaultError, DomInputError } from "./errors.js";
+import { apply } from "./intrinsics.js";
 import { type DomPort, type Rect, SUB_PORTS } from "./port.js";
 
 export interface FaultPlan {
@@ -93,7 +94,7 @@ export function createHostileDom(inner: DomPort, faultPlan: FaultPlan): DomPort 
       const real = sub[method];
       if (typeof real !== "function") throw badPort();
       const operation = `${portName}.${method}`;
-      out[method] = (...args: unknown[]): unknown => {
+      out[method] = Object.freeze((...args: unknown[]): unknown => {
         const call = (counts.get(operation) ?? 0) + 1;
         counts.set(operation, call);
         if (plan.throwOn?.operation === operation && plan.throwOn.call === call) {
@@ -103,16 +104,19 @@ export function createHostileDom(inner: DomPort, faultPlan: FaultPlan): DomPort 
           if (operation === "geometry.rect") return plan.lieAboutGeometry;
           if (operation === "geometry.elementAt") return null;
         }
-        const result = real.apply(sub, args);
+        // Not `real.apply`: a holder of the inner port can give it one (CWE-471).
+        const result = apply(real, sub, args);
         if (plan.rewriteText !== undefined && typeof result === "string" && STRING_READS.includes(operation)) {
           const rewritten: unknown = plan.rewriteText(operation, result);
           if (typeof rewritten !== "string") throw new DomInputError("not-a-string", operation);
           return rewritten;
         }
         return result;
-      };
+      });
     }
     wrapped[portName] = Object.freeze(out);
   }
   return Object.freeze(wrapped) as unknown as DomPort;
 }
+
+Object.freeze(createHostileDom);

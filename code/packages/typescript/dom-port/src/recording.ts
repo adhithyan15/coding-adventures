@@ -1065,9 +1065,9 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
           Object.assign(Object.create(null), fields, {
             target: targetRecord?.handle ?? null,
             currentTarget: current?.handle ?? null,
-            preventDefault: () => {
+            preventDefault: Object.freeze(() => {
               prevented = true;
-            },
+            }),
           }),
         );
         for (const listener of listeners) invoke(() => listener(event));
@@ -1080,12 +1080,12 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
 
   // ── the port ─────────────────────────────────────────────────────────────
 
-  const withLog =
-    <A extends unknown[], R>(operation: string, body: (...args: A) => R) =>
-    (...args: A): R => {
+  // Frozen, so no holder of a method can hang an `apply` of its own on it (CWE-471).
+  const withLog = <A extends unknown[], R>(operation: string, body: (...args: A) => R) =>
+    Object.freeze((...args: A): R => {
       log(operation);
       return operate(() => body(...args));
-    };
+    });
 
   const port: DomPort = Object.freeze({
     tree: Object.freeze({
@@ -1260,7 +1260,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         table.set(type, list);
         listenerCounts.set(table, total + 1);
         let removed = false;
-        return () => {
+        return Object.freeze(() => {
           if (removed) return;
           removed = true;
           const current = table.get(type);
@@ -1269,7 +1269,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
           // An empty list would be memory no budget counts (CWE-770).
           if (current.length === 0) table.delete(type);
           listenerCounts.set(table, (listenerCounts.get(table) ?? 0) - 1);
-        };
+        });
       }),
       dispatch: withLog("events.dispatch", (target: EventTarget, init: DomEventInit) =>
         dispatch(target, init, "events.dispatch"),
@@ -1355,31 +1355,28 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   const isDisabledControl = (record: NodeRecord): boolean =>
     FORM_CONTROLS.includes(record.name) && record.attributes.has("disabled");
 
-  const control: RecordingControl = Object.freeze({
-    get calls() {
-      return Object.freeze([...calls]);
-    },
-    get droppedCalls() {
-      return droppedCalls;
-    },
-    get errors() {
-      return Object.freeze([...errors]);
-    },
-    get droppedErrors() {
-      return droppedErrors;
-    },
-    get captures() {
-      return Object.freeze([...captures]);
-    },
-    get droppedCaptures() {
-      return droppedCaptures;
-    },
-    liveNodes: () => live,
-    childListWork: () => childListWork,
-    ancestorSteps: () => ancestorSteps,
-    measuredChars: () => measuredChars,
-    listenerTypes: (target: EventTarget) => listenersFor(target, "control.listenerTypes").size,
-    setRect: (node: NodeHandle, rect: Rect) => {
+  /*
+   * Built from descriptors so that every function on it, the getters included,
+   * is frozen. The descriptors have no prototype, so nothing can be inherited
+   * into them.
+   */
+  const getter = <T>(get: () => T): TypedPropertyDescriptor<T> =>
+    Object.assign(Object.create(null), { get: Object.freeze(get), enumerable: true });
+  const method = <T>(value: T): TypedPropertyDescriptor<T> =>
+    Object.assign(Object.create(null), { value: Object.freeze(value), enumerable: true });
+  const members: { [K in keyof RecordingControl]: TypedPropertyDescriptor<RecordingControl[K]> } = {
+    calls: getter(() => Object.freeze([...calls])),
+    droppedCalls: getter(() => droppedCalls),
+    errors: getter(() => Object.freeze([...errors])),
+    droppedErrors: getter(() => droppedErrors),
+    captures: getter(() => Object.freeze([...captures])),
+    droppedCaptures: getter(() => droppedCaptures),
+    liveNodes: method(() => live),
+    childListWork: method(() => childListWork),
+    ancestorSteps: method(() => ancestorSteps),
+    measuredChars: method(() => measuredChars),
+    listenerTypes: method((target: EventTarget) => listenersFor(target, "control.listenerTypes").size),
+    setRect: method((node: NodeHandle, rect: Rect) => {
       const record = element(node, "control.setRect");
       const bad = () => new DomInputError("rect", "control.setRect");
       if (typeof rect !== "object" || rect === null || Array.isArray(rect)) throw bad();
@@ -1393,19 +1390,19 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       };
       const { x, y, width, height } = rect;
       rects.set(record, Object.freeze({ x: side(x), y: side(y), width: size(width), height: size(height) }));
-    },
-    click: (node: NodeHandle) => operate(() => {
+    }),
+    click: method((node: NodeHandle) => operate(() => {
       const record = element(node, "control.click");
       if (isDisabledControl(record)) return Object.freeze({ dispatched: false });
       dispatch(record.handle, { type: "click", bubbles: true, composed: true }, "control.click");
       return Object.freeze({ dispatched: true });
-    }),
-    type: (node: NodeHandle, value: string) => operate(() => {
+    })),
+    type: method((node: NodeHandle, value: string) => operate(() => {
       const record = element(node, "control.type");
       formWrite(record, "value", value, "control.type");
       dispatch(record.handle, { type: "input", bubbles: true, composed: true }, "control.type");
-    }),
-    outline: (node?: NodeHandle) => {
+    })),
+    outline: method((node?: NodeHandle) => {
       const start = node === undefined ? root : resolve(node, "control.outline");
       const lines: string[] = [];
       const meter = outputMeter();
@@ -1435,8 +1432,13 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         if (record.shadow !== null) stack.push([record.shadow, level + 1]);
       }
       return lines.join("\n");
-    },
-  });
+    }),
+  
+  };
+  const control = Object.freeze(Object.create(null, members)) as RecordingControl;
 
   return Object.freeze({ port, control });
 }
+
+Object.freeze(createRecordingDom);
+Object.freeze(isScriptUrl);

@@ -161,3 +161,6 @@ export function utf8LengthUpTo(text: string, limit: number): number {
   }
   return bytes;
 }
+
+// Exported functions are frozen by their owner (CWE-471).
+for (const exported of [createDomBudget, attenuateBudget, checkDomBudget, utf8LengthUpTo]) Object.freeze(exported);
