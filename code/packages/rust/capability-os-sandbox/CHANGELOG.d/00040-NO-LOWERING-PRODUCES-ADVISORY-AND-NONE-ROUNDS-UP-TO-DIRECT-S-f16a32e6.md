@@ -20,7 +20,8 @@
       path on Windows, and a backslash inside a Unix path;
     - on Windows, a component ending in a dot or a space (Windows strips
       them) or containing `:` (an alternate data stream).
-  - Time grants are brokered on every platform.
+  - Time grants are brokered on every platform (superseded by #22161: now
+    `ambient`, not enforced).
   - Primitive names follow `<os>.host_broker.<category>`. The Linux resolver
     is `linux.host_broker.resolver` (it was `linux.seccomp.brokered_resolver`).
   - `SandboxRule::is_native` and the summary's `native_rules` no longer count
