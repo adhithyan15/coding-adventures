@@ -411,3 +411,35 @@ fn floats_keep_a_decimal_point_and_big_unsigned_integers_print_whole() {
     assert!(out.contains("false,\n"), "{out}");
     assert!(out.contains("\"a\": [],\n"), "{out}");
 }
+
+#[test]
+fn every_level_and_direction_spelling_round_trips() {
+    for (level, word) in [
+        (Level::Generic, "generic"),
+        (Level::Stdcell, "stdcell"),
+        (Level::Mixed, "mixed"),
+    ] {
+        let text = format!(r#"{{"level":"{word}","top":"t","modules":{{}}}}"#);
+        let nl = Netlist::from_json(&text).unwrap();
+        assert_eq!(nl.level, level);
+        assert!(nl
+            .to_json()
+            .unwrap()
+            .contains(&format!(r#""level":"{word}""#)));
+    }
+    for (dir, word) in [
+        (Direction::Input, "input"),
+        (Direction::Output, "output"),
+        (Direction::Inout, "inout"),
+    ] {
+        let text = doc(&format!(
+            r#"{{"t":{{"ports":[{{"name":"p","dir":"{word}","width":1}}]}}}}"#
+        ));
+        let nl = Netlist::from_json(&text).unwrap();
+        assert_eq!(nl.modules["t"].ports[0].direction, dir);
+        assert!(nl
+            .to_json()
+            .unwrap()
+            .contains(&format!(r#""dir":"{word}""#)));
+    }
+}
