@@ -78,7 +78,7 @@ const hostile = createHostileDom(port, { throwOn: { operation: "tree.append", ca
 | `replaceChildren` or `observedAttributes` given anything but a plain array; the array's own methods are never called | `DomInputError("children")`, `("observed-attributes")` | 20, 843 |
 | cycles, removing the root | `DomInputError("hierarchy")` | 835 |
 | trees deeper than `maxDepth`, more than `maxNodes`, oversize text/values | `DomBudgetError` | 674, 770, 400 |
-| re-entrant dispatch past `maxDispatchDepth` | recorded in `control.errors` | 674 |
+| listeners and lifecycle callbacks nested past `maxDispatchDepth` (one shared count); the refused operation changes nothing | `DomBudgetError`, thrown inside the callback and recorded in `control.errors` | 674 |
 | selectors longer or with more parts than the budget | `DomBudgetError` | 400, 1333 |
 | one query needing more than `maxSelectorSteps` compound tests | `DomBudgetError` | 400, 407 |
 | `__proto__` and other non-camelCase `data` keys | `DomInputError("data-key")` | 1321 |
