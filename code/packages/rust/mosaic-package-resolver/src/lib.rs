@@ -106,7 +106,6 @@
 //!
 //! Resolving a *tag* never errors — unknown is `None`.
 
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -2051,7 +2050,7 @@ impl LayoutPackageResolver {
         growth
             .fits()
             .and_then(|()| {
-                rewrite_bindings(target, &bindings, &one_of, &HashSet::new(), &mut growth)
+                rewrite_bindings(target, &bindings, &one_of, &mut HashSet::new(), &mut growth)
             })
             .map_err(|overrun| fit.spent.overran(overrun, fit.chain))?;
         fit.spent.bytes += growth.size;
@@ -2285,8 +2284,7 @@ impl LayoutPackageResolver {
         bindings: &HashMap<String, LayoutPropValue>,
         children_names: &HashSet<String>,
     ) -> Result<(), LayoutResolveError> {
-        let no_loops = HashSet::new();
-        if !any_capture(root, &no_loops, bindings, children_names) {
+        if !any_capture(root, &mut HashSet::new(), bindings, children_names) {
             return Ok(());
         }
         let nested = self.nested_interfaces(pkg, comp, root)?;
@@ -2303,7 +2301,7 @@ impl LayoutPackageResolver {
             taken,
             next: HashMap::new(),
         };
-        hygiene.visit(root, &no_loops);
+        hygiene.visit(root, &mut HashSet::new());
         Ok(())
     }
 
@@ -3349,7 +3347,7 @@ fn rewrite_bindings(
     node: &mut LayoutNode,
     bindings: &HashMap<String, LayoutPropValue>,
     one_of: &HashMap<String, String>,
-    shadowed: &HashSet<String>,
+    shadowed: &mut HashSet<String>,
     growth: &mut Growth,
 ) -> Result<(), Overrun> {
     // Dependency events are private unless the call site forwards them. Leaving
@@ -3395,11 +3393,13 @@ fn rewrite_bindings(
             _ => {}
         }
     }
-    let inner = for_scope(node, shadowed);
-    for child in &mut node.children {
-        rewrite_bindings(child, bindings, one_of, &inner, growth)?;
-    }
-    Ok(())
+    let added = bind_loop(node, shadowed);
+    let rewritten = node
+        .children
+        .iter_mut()
+        .try_for_each(|child| rewrite_bindings(child, bindings, one_of, shadowed, growth));
+    unbind_loop(shadowed, added);
+    rewritten
 }
 
 // ---------------------------------------------------------------------------
@@ -3708,28 +3708,42 @@ fn one_of_literals(
     literals
 }
 
-/// The names in scope for `node`'s children: `scope`, plus the `as:` and
-/// `index:` names when `node` is a `For`. A `For`'s own props (`each:`) are
-/// evaluated outside it, so only its children see them.
+/// Bring `node`'s `as:` and `index:` names into `scope` for its children,
+/// when `node` is a `For`, and return the names that were not there yet;
+/// [`unbind_loop`] takes them out again after the children. A `For`'s own
+/// props (`each:`) are evaluated outside it, so only its children see them.
 ///
-/// Only a `For` copies the scope; any other node lends it to its children.
-/// Copying it at every node cost O(scope × nodes) in each of the six walks
-/// that use it: a loop whose binders filled the scope with 20,000 names
-/// over 20,000 nodes took 37 s (#22375 review). With one `as:` and one
-/// `index:` per loop (#22424), a copy holds at most two names per
-/// enclosing loop.
-fn for_scope<'a>(node: &LayoutNode, scope: &'a HashSet<String>) -> Cow<'a, HashSet<String>> {
+/// One set per walk, changed in place along the path from the root. Six
+/// walks keep the names in scope (binding, three of hygiene's, the callee
+/// scope check). Each used to copy the scope for every node's children:
+/// O(scope × nodes), 37 s for one mount once 20,000 repeated binders were
+/// renamed apart (#22375 review). Copying only at a `For` still cost
+/// O(depth² × loops): 61 nested loops around 50,000 sibling loops took 22 s
+/// (its review). Now a node costs at most two inserts and two removes.
+fn bind_loop(node: &LayoutNode, scope: &mut HashSet<String>) -> Vec<String> {
+    let mut added = Vec::new();
     if node.tag != "For" {
-        return Cow::Borrowed(scope);
+        return added;
     }
-    let mut inner = scope.clone();
     for prop in &node.props {
         if let ("as" | "index", LayoutPropValue::Keyword(name)) = (prop.name.as_str(), &prop.value)
         {
-            inner.insert(name.clone());
+            // A name an enclosing loop already binds stays bound after this
+            // loop: only what this loop added is taken out again.
+            if !scope.contains(name) {
+                scope.insert(name.clone());
+                added.push(name.clone());
+            }
         }
     }
-    Cow::Owned(inner)
+    added
+}
+
+/// Take out of `scope` the names [`bind_loop`] added.
+fn unbind_loop(scope: &mut HashSet<String>, added: Vec<String>) {
+    for name in added {
+        scope.remove(&name);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3822,7 +3836,7 @@ fn names_in_tree(node: &LayoutNode, out: &mut HashSet<String>) {
 fn substituted_names(
     node: &LayoutNode,
     bindings: &HashMap<String, LayoutPropValue>,
-    scope: &HashSet<String>,
+    scope: &mut HashSet<String>,
     out: &mut HashSet<String>,
 ) {
     let mut read = |name: &str| {
@@ -3847,10 +3861,11 @@ fn substituted_names(
             _ => {}
         }
     }
-    let inner = for_scope(node, scope);
+    let added = bind_loop(node, scope);
     for child in &node.children {
-        substituted_names(child, bindings, &inner, out);
+        substituted_names(child, bindings, scope, out);
     }
+    unbind_loop(scope, added);
 }
 
 /// Whether `node`'s subtree holds the child mount (`slot: children`), where
@@ -3864,7 +3879,7 @@ fn contains_child_mount(node: &LayoutNode) -> bool {
 /// Empty unless `node` is a `For`.
 fn capturing_binders(
     node: &LayoutNode,
-    scope: &HashSet<String>,
+    scope: &mut HashSet<String>,
     bindings: &HashMap<String, LayoutPropValue>,
     children_names: &HashSet<String>,
 ) -> Vec<usize> {
@@ -3873,11 +3888,12 @@ fn capturing_binders(
     }
     // The body sees this loop's own bindings: a bare `row` in the body of
     // `For ( as: row )` is the loop variable, never substituted.
-    let body_scope = for_scope(node, scope);
+    let added = bind_loop(node, scope);
     let mut brought = HashSet::new();
     for child in &node.children {
-        substituted_names(child, bindings, &body_scope, &mut brought);
+        substituted_names(child, bindings, scope, &mut brought);
     }
+    unbind_loop(scope, added);
     if node.children.iter().any(contains_child_mount) {
         brought.extend(children_names.iter().cloned());
     }
@@ -3898,17 +3914,20 @@ fn capturing_binders(
 /// Whether any `For` in `node`'s subtree captures a consumer name.
 fn any_capture(
     node: &LayoutNode,
-    scope: &HashSet<String>,
+    scope: &mut HashSet<String>,
     bindings: &HashMap<String, LayoutPropValue>,
     children_names: &HashSet<String>,
 ) -> bool {
     if !capturing_binders(node, scope, bindings, children_names).is_empty() {
         return true;
     }
-    let inner = for_scope(node, scope);
-    node.children
+    let added = bind_loop(node, scope);
+    let found = node
+        .children
         .iter()
-        .any(|child| any_capture(child, &inner, bindings, children_names))
+        .any(|child| any_capture(child, scope, bindings, children_names));
+    unbind_loop(scope, added);
+    found
 }
 
 /// The renaming pass of `LayoutPackageResolver::rename_capturing_binders`.
@@ -3934,7 +3953,7 @@ impl Hygiene<'_> {
     /// one mount (#22375 review). A name bound twice keeps its first fresh
     /// name for its uses, as renaming the binders one by one did: the
     /// second rename found every use already renamed.
-    fn visit(&mut self, node: &mut LayoutNode, scope: &HashSet<String>) {
+    fn visit(&mut self, node: &mut LayoutNode, scope: &mut HashSet<String>) {
         let mut renames: HashMap<String, String> = HashMap::new();
         for i in capturing_binders(node, scope, self.bindings, self.children_names) {
             let LayoutPropValue::Keyword(binder) = &node.props[i].value else {
@@ -3951,10 +3970,11 @@ impl Hygiene<'_> {
                 rename_loop_variables(child, &renames, &mut shadowed, self.nested);
             }
         }
-        let inner = for_scope(node, scope);
+        let added = bind_loop(node, scope);
         for child in &mut node.children {
-            self.visit(child, &inner);
+            self.visit(child, scope);
         }
+        unbind_loop(scope, added);
     }
 
     /// `<binder>-in<n>`, with the smallest `n` whose camelCase spelling is
@@ -4844,7 +4864,7 @@ fn check_callee_scope(
         omitted: 0,
         reported: HashSet::new(),
     };
-    scope.visit(root, &HashSet::new());
+    scope.visit(root, &mut HashSet::new());
     (scope.errors, scope.omitted)
 }
 
@@ -4914,7 +4934,7 @@ impl CalleeScope<'_> {
         }
     }
 
-    fn visit(&mut self, node: &mut LayoutNode, loops: &HashSet<String>) {
+    fn visit(&mut self, node: &mut LayoutNode, loops: &mut HashSet<String>) {
         let is_mount = node.is_child_slot_mount();
         let target = self.nested.target(node);
         let tag = node.tag.clone();
@@ -4953,10 +4973,11 @@ impl CalleeScope<'_> {
                 _ => {}
             }
         }
-        let inner = for_scope(node, loops);
+        let added = bind_loop(node, loops);
         for child in &mut node.children {
-            self.visit(child, &inner);
+            self.visit(child, loops);
         }
+        unbind_loop(loops, added);
     }
 
     fn visit_expression(&mut self, text: &str, loops: &HashSet<String>) {

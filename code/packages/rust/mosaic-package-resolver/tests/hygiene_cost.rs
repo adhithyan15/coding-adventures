@@ -404,3 +404,37 @@ fn a_deep_loop_nest_does_not_copy_its_scope_at_every_node() {
         "60 nested loops took {deep:?}; one took {shallow:?} (bound {bound:?})"
     );
 }
+
+/// 59 nested loops around 30,000 sibling loops, each reading the outermost
+/// binder, against one loop around the same siblings. Copying the scope
+/// at every loop, and walking each loop's body once per enclosing loop,
+/// cost O(depth² × loops): 13 s for one mount at 61 levels (#22375
+/// re-review). One set per walk, changed in place, makes each visit O(1)
+/// in the scope. (59, not 61: the debug build's walks need more than this
+/// test's 1 MB stack at 64 levels, on the old code as on the new.)
+#[test]
+fn sibling_loops_under_a_deep_nest_do_not_copy_the_scope() {
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let nest = |depth: usize| {
+        let open: String = (0..depth)
+            .map(|level| format!("For(each:slot:rows,as:r{level},index:i{level}){{\n"))
+            .collect();
+        let siblings = "For(each:r0,as:q){Box}\n".repeat(30_000);
+        format!("{open}{siblings}{}", "}\n".repeat(depth))
+    };
+    let time = |depth: usize| {
+        let loops = nest(depth);
+        let started = Instant::now();
+        resolve(&loops, "\"x\"").expect("resolves");
+        started.elapsed()
+    };
+    let shallow = time(1);
+    let deep = time(59);
+    let bound = shallow * 2 + Duration::from_millis(1_500);
+    assert!(
+        deep <= bound,
+        "59 nested loops took {deep:?}; one took {shallow:?} (bound {bound:?})"
+    );
+}

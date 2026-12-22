@@ -313,9 +313,11 @@ Bookkeeping is bounded as well:
   renames all of a loop's capturing binders in one walk of its body
   (#22375, `tests/hygiene_cost.rs`). The analyzer refuses a `For` that
   repeats `each:`, `as:` or `index:` (#22424).
-- a walk that tracks the names in scope copies them only at a `For`;
-  every other node lends its scope to its children, so 60 nested loops
-  over 50,000 nodes cost about one loop (`tests/hygiene_cost.rs`).
+- a walk that tracks the names in scope keeps them in one set, changed
+  in place: a `For` adds what it binds and takes it out after its body.
+  Nothing copies a scope, so 60 nested loops over 50,000 nodes, or 59
+  around 30,000 sibling loops, cost about one loop
+  (`tests/hygiene_cost.rs`).
 - every name an error holds is at most 128 bytes
   (`MAX_ERROR_NAME_BYTES`), and a call site keeps its last 8 segments
   (`MAX_CALL_SITE_SEGMENTS`), so one error is a few KiB however long the
