@@ -65,14 +65,16 @@ function checkPlan(plan: FaultPlan): FaultPlan {
     fault = Object.freeze({ operation, call });
   }
   if (rewriteText !== undefined && typeof rewriteText !== "function") throw bad();
+  let lie: Rect | undefined;
   if (lieAboutGeometry !== undefined) {
-    // Any number at all, NaN included: lying is what it is for.
+    // Any number at all, NaN included: lying is what it is for. But the port
+    // hands out this copy, so what is returned is what was checked (CWE-367).
     if (!isRecord(lieAboutGeometry)) throw bad();
-    for (const side of [lieAboutGeometry.x, lieAboutGeometry.y, lieAboutGeometry.width, lieAboutGeometry.height]) {
-      if (typeof side !== "number") throw bad();
-    }
+    const { x, y, width, height } = lieAboutGeometry;
+    for (const side of [x, y, width, height]) if (typeof side !== "number") throw bad();
+    lie = Object.freeze({ x, y, width, height });
   }
-  return Object.freeze({ throwOn: fault, rewriteText, lieAboutGeometry });
+  return Object.freeze({ throwOn: fault, rewriteText, lieAboutGeometry: lie });
 }
 
 export function createHostileDom(inner: DomPort, faultPlan: FaultPlan): DomPort {
@@ -87,7 +89,9 @@ export function createHostileDom(inner: DomPort, faultPlan: FaultPlan): DomPort 
     if (!isRecord(sub)) throw badPort();
     const out: Record<string, unknown> = Object.create(null);
     for (const method of METHODS[portName]) {
-      if (typeof sub[method] !== "function") throw badPort();
+      // Read once: the port given now is the port wrapped.
+      const real = sub[method];
+      if (typeof real !== "function") throw badPort();
       const operation = `${portName}.${method}`;
       out[method] = (...args: unknown[]): unknown => {
         const call = (counts.get(operation) ?? 0) + 1;
@@ -99,7 +103,7 @@ export function createHostileDom(inner: DomPort, faultPlan: FaultPlan): DomPort 
           if (operation === "geometry.rect") return plan.lieAboutGeometry;
           if (operation === "geometry.elementAt") return null;
         }
-        const result = sub[method](...args);
+        const result = real.apply(sub, args);
         if (plan.rewriteText !== undefined && typeof result === "string" && STRING_READS.includes(operation)) {
           const rewritten: unknown = plan.rewriteText(operation, result);
           if (typeof rewritten !== "string") throw new DomInputError("not-a-string", operation);
