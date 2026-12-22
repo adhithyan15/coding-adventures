@@ -17,6 +17,11 @@ memory in 52 s, while only 60 KB was charged (HIGH, CWE-770/CWE-789).
   is reported as `PackageNotFound`.
 - `PartRename` records are not charged. Each copies a part name already
   charged in the tree, plus names now bounded at 214 and 255 bytes.
+- A mount's room in the tree (height and node count) is now checked
+  before it qualifies or renames anything. Its review found that a
+  mount refused by that check had already pushed its renames: 110,000
+  of them, past `max_nodes`. The shape does not depend on names, so
+  moving the check changes no result.
 
 Two exact boundaries in `tests/bytes.rs` move by exactly the new charge:
 - `Pair`'s two `Leaf` references, 2 × (7 + 16) bytes;

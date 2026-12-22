@@ -1849,6 +1849,14 @@ impl LayoutPackageResolver {
         fold_constant_expressions(target);
         fold_constant_conditionals(target);
 
+        // Whether the splice fits the tree is asked before any name is
+        // written: a mount refused here has qualified nothing and recorded
+        // no `PartRename`, so the records stay within `max_nodes` (#22373
+        // review). The shape does not depend on names.
+        let (height, nodes) =
+            Shape::of(&target.children, true).with_carried(Shape::of(&call_children, false));
+        fit.spent.room(fit.depth, height, nodes, fit.chain)?;
+
         let exports = self.package_exports(pkg)?;
         // `-m2`, not `-2`: a Mosaic identifier segment cannot start with a
         // digit, and a consumer `.msl` must be able to name the renamed part.
@@ -1891,10 +1899,6 @@ impl LayoutPackageResolver {
                 visit_nodes_mut(child, &mut rename);
             }
         }
-
-        let (height, nodes) =
-            Shape::of(&target.children, true).with_carried(Shape::of(&call_children, false));
-        fit.spent.room(fit.depth, height, nodes, fit.chain)?;
 
         let child_count = call_children.len();
         let accepted = splice_default_children(target, call_children);
