@@ -7,8 +7,11 @@
 #     opcodes are one byte", a tier C/D opcode that is two bytes on the 4004 (ISZ, SRC) "decodes
 #     as a one-byte NOP. Its second byte is fetched as a new instruction".
 #     The 4004 oracles implement some of these bytes and reject others (PF46d 10.2), so a
-#     vector lists them only where they happen to agree with the one-byte NOP; the netlist
-#     executes every undefined byte as a one-byte NOP and votes on all of them.
+#     vector lists them only where they agree with the one-byte NOP *and* the agreement is not
+#     vacuous.  A byte the oracles implement through state outside ArchState (the RAM address
+#     latch, the bank, a RAM cell, program RAM) is excluded with the cause `unobservable`;
+#     one whose implementation changes ArchState (INC, RDM, ...) is excluded as `implement`.
+#     The netlist executes every undefined byte as a one-byte NOP and votes on all of them.
 #   * a HALTED machine: PF46 5 "HALTED ... freezes the machine until reset", PF46d 5.
 #     Every HALTED vector states consumed 0 (ISA-ingot4-step-model.md 3, Halted) and clocks 1
 #     (the same section, Clocks: a halted machine ticks exactly one idle clock).  The 4004
@@ -42,6 +45,8 @@ vector UNDEF.SRC-p0
   after    pc=0x101
   consumed 1
   clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles implement SRC (the RAM address latch); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
 
 vector UNDEF.SRC-p7
   spec     PF46 6.4: SRC P7 (0x2F), the highest odd 0x2_ byte
@@ -50,6 +55,8 @@ vector UNDEF.SRC-p7
   after    pc=0x101
   consumed 1
   clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles implement SRC (the RAM address latch); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
 
 vector UNDEF.FIN
   spec     PF46 4.3 tier D (FIN, 0x30)
@@ -118,6 +125,8 @@ vector UNDEF.DCL
   after    pc=0x101
   consumed 1
   clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles implement DCL (the RAM bank); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
 
 vector UNDEF.RAM-and-io-row-E
   spec     PF46 4.3 tier C (WRM, 0xE0; "Not in v1"): PF46d 11 D7 and ISA-ingot4-step-model.md 3 (Undefined opcode): a one-byte NOP, ACC unchanged
@@ -126,6 +135,8 @@ vector UNDEF.RAM-and-io-row-E
   after    pc=0x101
   consumed 1
   clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles implement WRM (a RAM cell); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
 
 vector UNDEF.RDM
   spec     PF46 4.3 tier C (RDM, 0xE9; "Not in v1"): PF46d 11 D7 and ISA-ingot4-step-model.md 3 (Undefined opcode): a one-byte NOP, ACC is not loaded
@@ -134,8 +145,8 @@ vector UNDEF.RDM
   after    pc=0x101
   consumed 1
   clocks   1
-  oracles  model sim net
-  why      the gate-level 4004 oracle implements RDM (ACC <- its RAM, 0 here) and so differs from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist and the behavioural oracle vote
+  oracles  model net
+  why      the 4004 oracles implement RDM (ACC <- their RAM, 0 on a fresh machine) and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
 
 vector UNDEF.RD3
   spec     PF46 4.3 tier D (RD3, 0xEF)
@@ -204,6 +215,8 @@ vector UNDEF.WPM
   after    pc=0x101
   consumed 1
   clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles decode WPM (a program-RAM write on the part, a no-op in both oracles); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
 
 # ------------------------------------------------------------ PC width and wrap
 vector WRAP.nop-at-top-of-12-bit-rom

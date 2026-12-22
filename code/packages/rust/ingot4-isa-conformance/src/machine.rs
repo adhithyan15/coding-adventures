@@ -16,6 +16,10 @@
 //! netlist genuinely cannot be put in is [`Outcome::Refused`] with the reason (`sp = 3`: the
 //! pointer value is unreachable from reset, PF46 6.4).
 //!
+//! After the driver, the netlist's instruction-register flop holds the first byte of the
+//! driver's final `JUN` (`0x4X`), which lies outside [`ArchState`]; that residue is exercised
+//! only by the whole-program tests, not by the per-vector comparison.
+//!
 //! None of the outside machines is asked about things PF46 / the step-model spec say they
 //! cannot vote on: the two 4004 oracles reject undefined opcodes, tie `TEST` low, refuse to
 //! step a halted machine and reject `sp = 3` ([`oracle_domain`]); they answer
@@ -177,8 +181,12 @@ fn finish(raw: ArchState, width: usize, masking: bool) -> Outcome {
 // ---- the behavioural oracle --------------------------------------------------------------
 
 /// `intel4004-simulator`, put in a state field by field.
+///
+/// Every case runs on a **freshly constructed** simulator: only the [`ArchState`] fields are
+/// injected, so RAM, the RAM bank / register / character latches, the ports and the status
+/// characters would otherwise leak from one vector into the next (a vote could then depend
+/// on which vectors ran before it).
 pub struct SimMachine {
-    cpu: Intel4004Simulator,
     /// Apply [`mask_to_width`] to the answer (PF46d 10.1).  Off only to show which answers
     /// are right *only because of* the mask.
     masking: bool,
@@ -193,18 +201,12 @@ impl Default for SimMachine {
 impl SimMachine {
     /// A fresh simulator with the full 4 KiB ROM.
     pub fn new() -> Self {
-        SimMachine {
-            cpu: Intel4004Simulator::new(4096),
-            masking: true,
-        }
+        SimMachine { masking: true }
     }
 
     /// The same machine without the PF46d 10.1 normalisation: its raw 12-bit answer.
     pub fn unmasked() -> Self {
-        SimMachine {
-            masking: false,
-            ..Self::new()
-        }
+        SimMachine { masking: false }
     }
 }
 
@@ -220,7 +222,8 @@ impl Machine for SimMachine {
         if let Some(why) = oracle_domain(case, rom_len) {
             return Outcome::Refused(why);
         }
-        let cpu = &mut self.cpu;
+        let mut sim = Intel4004Simulator::new(4096);
+        let cpu = &mut sim;
         let s = &case.state;
         cpu.accumulator = s.acc;
         cpu.registers.copy_from_slice(&s.regs);
@@ -235,10 +238,6 @@ impl Machine for SimMachine {
             cpu.memory[pc + 1] = case.byte1;
         }
         let r = cpu.step();
-        cpu.memory[pc] = 0;
-        if pc + 1 < 4096 {
-            cpu.memory[pc + 1] = 0;
-        }
         if let Err(e) = r {
             return Outcome::Refused(format!("{e:?}"));
         }

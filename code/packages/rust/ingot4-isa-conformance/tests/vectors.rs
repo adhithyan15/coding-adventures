@@ -5,7 +5,7 @@
 //! from PF46.  A disagreement is reported with the machine, the vector and the spec line the
 //! expectation came from; nothing here adjusts an expected value to match a machine.
 
-use ingot4_isa_conformance::runner::{observe, run_all, Excluded, Machines};
+use ingot4_isa_conformance::runner::{observe, run_all, run_vector, Excluded, Machines};
 use ingot4_isa_conformance::spec_table::{parse_opcodes, SpecOpcode, PF46};
 use ingot4_isa_conformance::vector::{Vector, Who};
 use ingot4_isa_conformance::{load_vectors, VECTOR_FILES};
@@ -53,8 +53,9 @@ fn every_machine_reproduces_every_vector_it_is_asked_to_vote_on() {
     assert_eq!(count(Who::Model), n);
     assert_eq!(count(Who::Net), n - 2);
     assert!(count(Who::Sim) >= 100 && count(Who::Gate) >= 100);
-    // The behavioural oracle also votes on UNDEF.RDM; the gate-level one reads its RAM there.
-    assert_eq!(count(Who::Sim), count(Who::Gate) + 1);
+    // Both 4004 oracles are excluded from exactly the same vectors (UNDEF.RDM is out for both:
+    // each implements RDM, and a fresh simulator reads RAM 0 where the NOP keeps ACC).
+    assert_eq!(count(Who::Sim), count(Who::Gate));
 }
 
 /// The vectors that *execute* an instruction of `op`: the first byte is in the opcode's row
@@ -221,7 +222,21 @@ fn every_halted_vector_states_zero_bytes_one_clock_and_cites_the_step_model() {
 ///   11 D7 makes a one-byte NOP (`implement`), or its 12-bit PC differs from the W=8 vector
 ///   and agrees only through the PF46d 10.1 mask (`masked`).
 ///
-/// An excluded machine that reproduces the vector could have voted, so it fails the test.
+/// * agree, only when `why` says `unobservable`: the oracle implements a byte PF46 does not
+///   define, but the effect (RAM address latch, bank, RAM cell, port, program RAM) is outside
+///   the compared `ArchState`, so its agreement with the NOP would be vacuous.  That is
+///   accepted only when the raw oracle does agree and the byte is outside the PF46 opcode
+///   table.
+///
+/// An excluded machine that reproduces the vector could have voted, so it fails the test
+/// unless it is `unobservable` as above.
+///
+/// Be plain about which arms bite: the TEST / halted / `sp = 3` / 4 KiB refusals come from
+/// `oracle_domain`, which is the same function that decided the refusal, so those arms are
+/// close to circular (and `SimMachine` forces `halted = false` before stepping).  The
+/// genuine arms are `UnknownOpcode` (the oracle's own rejection), `masked`, `implement`
+/// (both need the oracle's real answer to differ) and `unobservable` (it must agree on a
+/// byte outside the PF46 table).
 /// `masked` is held to its meaning: the masked oracle must agree where the raw one disagrees,
 /// and `implement` must disagree even after masking.
 #[test]
@@ -229,6 +244,7 @@ fn restricted_vectors_are_excluded_for_a_reason_the_excluded_machine_actually_sh
     let vectors = load_vectors().unwrap();
     let mut raw = Machines::unmasked();
     let mut masked = Machines::new();
+    let spec_ops = parse_opcodes(PF46).unwrap();
     let mut restricted = 0;
     for v in &vectors {
         for who in Who::ALL.into_iter().filter(|w| !v.oracles.contains(w)) {
@@ -238,7 +254,20 @@ fn restricted_vectors_are_excluded_for_a_reason_the_excluded_machine_actually_sh
             assert!(!why.is_empty(), "{id}");
             match observe(v, who, &mut raw) {
                 Excluded::Agrees => {
-                    panic!("{id}: {} reproduces the vector but is excluded", who.word())
+                    assert!(
+                        why.contains("unobservable"),
+                        "{id}: {} reproduces the vector but is excluded",
+                        who.word()
+                    );
+                    assert!(
+                        matches!(who, Who::Sim | Who::Gate),
+                        "{id}: only a 4004 oracle can be unobservable"
+                    );
+                    assert!(
+                        spec_ops.iter().all(|o| !o.first_bytes().contains(&v.byte0)),
+                        "{id}: `unobservable` but {:#04x} is in the PF46 opcode table",
+                        v.byte0
+                    );
                 }
                 Excluded::Refused(r) => {
                     let need = if r.contains("TEST") {
@@ -363,4 +392,31 @@ fn every_deliberately_broken_model_rule_fails_some_vector() {
         survivors.is_empty(),
         "vectors cannot see these broken rules: {survivors:?}"
     );
+}
+
+/// Order independence: a vote must not depend on which vectors ran before it.  Every
+/// sim / gate vote listed in the files must also hold on a machine set constructed afresh for
+/// that one vector (state such as RAM, bank and ports in an oracle must not leak between
+/// vectors).
+#[test]
+fn every_listed_vote_holds_on_freshly_constructed_machines() {
+    let vectors = load_vectors().unwrap();
+    let mut checked = 0;
+    for v in &vectors {
+        for who in [Who::Sim, Who::Gate]
+            .into_iter()
+            .filter(|w| v.oracles.contains(w))
+        {
+            let mut fresh = Machines::new();
+            let failures = run_vector(v, &mut fresh);
+            assert!(
+                failures.iter().all(|f| f.who != who),
+                "{} fails on a fresh {}: {failures:?}",
+                v.id,
+                who.word()
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked >= 200, "{checked} votes checked");
 }

@@ -344,13 +344,6 @@ fn finish(file: &str, d: Draft) -> Result<Vector, ParseError> {
         return Err(err("`test` is an input and belongs in `before`".into()));
     }
     let oracles = d.oracles.clone().unwrap_or_else(|| Who::ALL.to_vec());
-    if oracles
-        .iter()
-        .enumerate()
-        .any(|(i, w)| oracles[..i].contains(w))
-    {
-        return Err(err("an oracle is listed twice".into()));
-    }
     let why = d.why.clone().unwrap_or_default();
     if oracles.len() != Who::ALL.len() && why.is_empty() {
         return Err(err("a restricted `oracles` list needs a `why`".into()));
