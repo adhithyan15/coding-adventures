@@ -445,7 +445,12 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
     if (length > budget[limit]) throw new DomBudgetError(limit, budget[limit]);
     const copy: unknown[] = [];
-    for (let i = 0; i < length; i++) copy.push(value[i]);
+    for (let i = 0; i < length; i++) {
+      // A hole is not an element: reading it would ask the prototype chain,
+      // which any code in the program may have written to (CWE-1321).
+      if (!Object.hasOwn(value, i)) throw new DomInputError(code, operation);
+      copy.push(value[i]);
+    }
     return copy;
   };
 

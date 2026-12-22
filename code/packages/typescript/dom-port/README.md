@@ -76,7 +76,7 @@ const hostile = createHostileDom(port, { throwOn: { operation: "tree.append", ca
 | `javascript:`, `vbscript:`, `data:` in URL attributes, even split by tabs or control characters | `DomInputError("script-url")` | 79 |
 | the same in `to`, `from`, `by` or any entry of `values` on `set` and `animate*` elements | `DomInputError("script-url")` | 79 |
 | handles from another port, forged objects, retired nodes | `DomHandleError` | 20 |
-| `replaceChildren` or `observedAttributes` given anything but a plain array; the array's own methods are never called | `DomInputError("children")`, `("observed-attributes")` | 20, 843 |
+| `replaceChildren` or `observedAttributes` given anything but a plain array without holes; the array's own methods are never called | `DomInputError("children")`, `("observed-attributes")` | 20, 843 |
 | cycles; removing or moving the document root; moving a shadow root | `DomInputError("hierarchy")` | 835 |
 | trees deeper than `maxDepth`, more than `maxNodes`, oversize text/values | `DomBudgetError` | 674, 770, 400 |
 | a `tree.text` or `control.outline` result over `maxTextOutputBytes` (16 MiB) of UTF-8, however many nodes share a stored string | `DomBudgetError` | 400, 770 |
