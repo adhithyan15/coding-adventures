@@ -87,18 +87,25 @@
 
 use std::fmt;
 
-/// The sealed capability witness generated from `required_capabilities.json`
-/// (no capabilities: the library is pure).
+/// The capability witness generated from `required_capabilities.json` (no
+/// capabilities: the library is pure). It is a public unit type that
+/// carries no authority: anyone can build one, and it has no methods.
 pub mod capabilities;
 
 /// How many levels of elements `{:?}` prints before eliding the rest.
 ///
 /// The formatter does not recurse, so the limit is not about the call stack.
-/// It bounds the *output*: pretty printing indents each level further, so a
-/// chain `n` deep would otherwise print on the order of `n²` characters.
+/// It bounds the *indentation*: pretty printing indents each level further,
+/// so a chain `n` deep would otherwise print on the order of `n²` characters.
 /// Below the limit, an element's children are replaced by a marker that says
 /// how many there were. A tree shallower than this prints exactly what
 /// `#[derive(Debug)]` would have printed.
+///
+/// It does not bound the output's total size. Output stays linear in the
+/// number of nodes, but `{:#?}` writes up to 4 × 128 spaces of indent per
+/// line: 10,000 empty comments 127 levels deep (about 71 KB of HTML) print
+/// 77.6 MB pretty and about 4× their size compact, as derived `Debug` would.
+/// Do not pretty-print an untrusted tree into a log.
 ///
 /// 128 levels are deeper than any tree a human reads in a failed assertion.
 pub const MAX_DEBUG_DEPTH: usize = 128;
