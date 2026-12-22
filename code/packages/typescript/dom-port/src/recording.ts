@@ -353,9 +353,21 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
   };
 
+  /**
+   * May this node be moved at all? Not the document, not a shadow root (it
+   * belongs to its host), and not the root element: moved under a detached
+   * element it would be retired with that element, and the port would have
+   * no root (CWE-664).
+   */
+  const movable = (child: NodeRecord, operation: string) => {
+    if (child === root || child.kind === "document" || child.kind === "shadow") {
+      throw new DomInputError("hierarchy", operation);
+    }
+  };
+
   /** Check that `child` may go under `parent`, then move it there. */
   const insert = (parent: NodeRecord, child: NodeRecord, operation: string) => {
-    if (child.kind === "document" || child.kind === "shadow") throw new DomInputError("hierarchy", operation);
+    movable(child, operation);
     for (let cursor: NodeRecord | null = parent; cursor !== null; cursor = cursor.parent ?? cursor.host) {
       if (cursor === child) throw new DomInputError("hierarchy", operation);
     }
@@ -710,7 +722,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         for (let i = 0; i < handles.length; i++) incoming.push(resolve(handles[i], "tree.replaceChildren"));
         if (new Set(incoming).size !== incoming.length) throw new DomInputError("hierarchy", "tree.replaceChildren");
         for (const child of incoming) {
-          if (child.kind === "document" || child.kind === "shadow") throw new DomInputError("hierarchy", "tree.replaceChildren");
+          movable(child, "tree.replaceChildren");
           for (let cursor: NodeRecord | null = parentRecord; cursor !== null; cursor = cursor.parent ?? cursor.host) {
             if (cursor === child) throw new DomInputError("hierarchy", "tree.replaceChildren");
           }
