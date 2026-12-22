@@ -200,6 +200,10 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   let focused: NodeRecord | null = null;
   /** How deeply listeners and lifecycle callbacks are nested right now. */
   let nesting = 0;
+  /** How many public operations are running, one inside another. */
+  let running = 0;
+  /** Callbacks and listeners called since the outermost operation began. */
+  let spent = 0;
 
   const log = (operation: string) => {
     if (calls.length < maxLog) calls.push(Object.freeze({ operation }));
@@ -398,7 +402,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     if (depthOf(parent) + heightOf(child) > budget.maxDepth) {
       throw new DomBudgetError("maxDepth", budget.maxDepth);
     }
-    if (wouldConnect(parent, child)) requireRoom();
+    const connecting = wouldConnect(parent, child);
+    if (connecting > 0) requireRoom(connecting);
     detach(child);
     child.parent = parent;
     parent.children.push(child);
@@ -420,28 +425,70 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
    * unless that callback catches it.
    */
 
-  /** Throw unless one more level of callbacks fits. Call before mutating. */
-  const requireRoom = () => {
+  /*
+   * Depth alone does not bound work (CWE-834): a callback that makes two
+   * re-entrant changes each time makes 2^depth calls. So every callback and
+   * listener is also counted against `maxCallbacksPerOperation`, from the
+   * outermost public operation until it returns. Operations made by
+   * callbacks share that count.
+   *
+   * ```text
+   *   dispatch            running 1   spent reset to 0
+   *     listener                      spent 1
+   *       dispatch        running 2   no reset
+   *         listener                  spent 2
+   * ```
+   */
+
+  /** Run one public operation; the outermost starts a fresh count. */
+  const operate = <R>(body: () => R): R => {
+    if (running === 0) spent = 0;
+    running += 1;
+    try {
+      return body();
+    } finally {
+      running -= 1;
+    }
+  };
+
+  /** Throw unless `calls` more fit in the operation's total. */
+  const requireCalls = (calls: number) => {
+    if (spent + calls > budget.maxCallbacksPerOperation) {
+      throw new DomBudgetError("maxCallbacksPerOperation", budget.maxCallbacksPerOperation);
+    }
+  };
+
+  /** Count one call, then make it, recording what it throws. */
+  const invoke = (work: () => void) => {
+    requireCalls(1);
+    spent += 1;
+    guard(work);
+  };
+
+  /** Throw unless `calls` more, one level deeper, fit. Call before mutating. */
+  const requireRoom = (calls = 1) => {
     if (nesting + 1 > budget.maxDispatchDepth) {
       throw new DomBudgetError("maxDispatchDepth", budget.maxDispatchDepth);
     }
+    requireCalls(calls);
   };
 
   /** Run one lifecycle callback, one level deeper. */
   const callback = (work: () => void) => {
     nesting += 1;
     try {
-      guard(work);
+      invoke(work);
     } finally {
       nesting -= 1;
     }
   };
 
-  /** Would moving `start` under `parent` call any `connected`? */
-  const wouldConnect = (parent: NodeRecord, start: NodeRecord): boolean =>
-    components.size > 0 &&
-    isConnected(parent) &&
-    subtree(start, false).some((record) => record.kind === "element" && components.get(record.name)?.connected);
+  /** How many `connected` calls would moving `start` under `parent` make? */
+  const wouldConnect = (parent: NodeRecord, start: NodeRecord): number =>
+    components.size > 0 && isConnected(parent)
+      ? subtree(start, false).filter((record) => record.kind === "element" && components.get(record.name)?.connected)
+          .length
+      : 0;
 
   /** The callback a change of `name` on `record` would call, if any. */
   const observer = (record: NodeRecord, name: string): ComponentLifecycle | undefined => {
@@ -667,7 +714,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     checkBytes(type, "maxNameBytes");
     if (!EVENT_TYPE.test(type)) throw new DomInputError("event-type", operation);
     const targetRecord = target === "host" ? null : resolve(target, operation);
-    requireRoom();
+    requireRoom(0);
 
     // The path is fixed before any listener runs, as in the DOM: a listener
     // that moves or removes nodes does not change who hears this event.
@@ -711,7 +758,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
             },
           }),
         );
-        for (const listener of listeners) guard(() => listener(event));
+        for (const listener of listeners) invoke(() => listener(event));
       }
     } finally {
       nesting -= 1;
@@ -725,7 +772,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     <A extends unknown[], R>(operation: string, body: (...args: A) => R) =>
     (...args: A): R => {
       log(operation);
-      return body(...args);
+      return operate(() => body(...args));
     };
 
   const port: DomPort = Object.freeze({
@@ -767,7 +814,9 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
             throw new DomBudgetError("maxDepth", budget.maxDepth);
           }
         }
-        if (incoming.some((child) => wouldConnect(parentRecord, child))) requireRoom();
+        let connecting = 0;
+        for (const child of incoming) connecting += wouldConnect(parentRecord, child);
+        if (connecting > 0) requireRoom(connecting);
         // Every check passed, so nothing below can fail half way.
         for (const child of incoming) detach(child);
         for (const old of [...parentRecord.children]) retire(old);
@@ -961,7 +1010,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         const upgrading = subtree(documentRecord, true).filter(
           (record) => record.kind === "element" && record.name === tag && frozen.connected,
         );
-        if (upgrading.length > 0) requireRoom();
+        if (upgrading.length > 0) requireRoom(upgrading.length);
         components.set(tag, frozen);
         // Upgrade elements already in the document: each matching element
         // once, not once per matching ancestor.
@@ -1014,17 +1063,17 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     setRect: (node: NodeHandle, rect: Rect) => {
       rects.set(element(node, "control.setRect"), Object.freeze({ ...rect }));
     },
-    click: (node: NodeHandle) => {
+    click: (node: NodeHandle) => operate(() => {
       const record = element(node, "control.click");
       if (isDisabledControl(record)) return Object.freeze({ dispatched: false });
       dispatch(record.handle, { type: "click", bubbles: true, composed: true }, "control.click");
       return Object.freeze({ dispatched: true });
-    },
-    type: (node: NodeHandle, value: string) => {
+    }),
+    type: (node: NodeHandle, value: string) => operate(() => {
       const record = element(node, "control.type");
       formWrite(record, "value", value, "control.type");
       dispatch(record.handle, { type: "input", bubbles: true, composed: true }, "control.type");
-    },
+    }),
     outline: (node?: NodeHandle) => {
       const start = node === undefined ? root : resolve(node, "control.outline");
       const lines: string[] = [];
