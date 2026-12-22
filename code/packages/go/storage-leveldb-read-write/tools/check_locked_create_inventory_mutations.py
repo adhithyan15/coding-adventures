@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Kill bounded locked-create inventory regressions through focused tests."""
+
 from __future__ import annotations
 
 import json
@@ -12,7 +13,15 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[1]
 GO = os.environ.get("GO", "go")
 ENV = os.environ.copy()
-ENV.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS": "-p=1 -mod=readonly", "GOMAXPROCS": "2"})
+ENV.update(
+    {
+        "GOWORK": "off",
+        "GOTOOLCHAIN": "local",
+        "GOPROXY": "off",
+        "GOFLAGS": "-p=1 -mod=readonly",
+        "GOMAXPROCS": "2",
+    }
+)
 MUTATIONS = [
     {
         "name": "budgeted-api-uses-bounded-freshness",
@@ -60,13 +69,27 @@ for mutation in MUTATIONS:
     original = source.read_text(encoding="utf-8")
     if original.count(mutation["old"]) != 1:
         raise SystemExit(f"{mutation['name']}: source anchor count changed")
-    with tempfile.TemporaryDirectory(prefix="locked-create-inventory-mutant-") as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix="locked-create-inventory-mutant-"
+    ) as temporary:
         root = Path(temporary)
         mutant, overlay = root / source.name, root / "overlay.json"
-        mutant.write_text(original.replace(mutation["old"], mutation["new"], 1), encoding="utf-8")
-        overlay.write_text(json.dumps({"Replace": {str(source): str(mutant)}}), encoding="utf-8")
+        mutant.write_text(
+            original.replace(mutation["old"], mutation["new"], 1), encoding="utf-8"
+        )
+        overlay.write_text(
+            json.dumps({"Replace": {str(source): str(mutant)}}), encoding="utf-8"
+        )
         result = subprocess.run(
-            [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{mutation['test']}$", "."],
+            [
+                GO,
+                "test",
+                f"-overlay={overlay}",
+                "-count=1",
+                "-run",
+                f"^{mutation['test']}$",
+                ".",
+            ],
             cwd=PACKAGE,
             env=ENV,
             text=True,
@@ -74,7 +97,11 @@ for mutation in MUTATIONS:
             stderr=subprocess.STDOUT,
             check=False,
         )
-        if result.returncode == 0 or mutation["witness"] not in result.stdout or "build failed" in result.stdout:
+        if (
+            result.returncode == 0
+            or mutation["witness"] not in result.stdout
+            or "build failed" in result.stdout
+        ):
             print(result.stdout, file=sys.stderr)
             raise SystemExit(f"{mutation['name']}: expected inventory witness missing")
     print(f"PASS {mutation['name']}")
