@@ -1,0 +1,515 @@
+# SAFEX23: snippets, composition and modules
+
+## 0. Status and scope
+
+**Status: proposed.** This is a specification, written before
+implementation. Nothing in it is implemented yet. It extends:
+- [SAFEX20](SAFEX20-readable-pattern-language.md), the readable SafeX
+  language;
+- [SAFEX21](SAFEX21-pattern-vm.md), the pattern IR and VM.
+
+It relaxes nothing in [SAFEX00](SAFEX00-checked-pattern-language.md). Every
+guarantee here is a **design requirement**, not an established fact. §12 gives
+the evidence status of each one, in the same form as SAFEX21 §12.
+
+**The goal.** People should build patterns from named pieces that someone
+wrote, tested and documented once, the way programs are built from functions.
+Nobody should have to copy a date pattern into an address pattern by hand.
+You write `date`, and the compiler does the rest.
+
+This spec defines three things:
+1. **Snippets:** named, reusable pattern fragments.
+2. **Composition:** how a snippet is used inside another snippet or pattern,
+   including snippets that take other snippets as arguments.
+3. **Modules and imports:** how snippets are shared between files and
+   packages, and how the standard library (SAFEX22, planned) is delivered.
+
+## 1. Commitments
+
+These are design requirements:
+- **SFX-C1: composition never weakens a check.** A composed pattern is
+  checked as a whole, under every check SAFEX20 and SAFEX21 define, including
+  ambiguity, budgets, placement and the primitive preconditions. A snippet
+  that passed its own checks is never assumed to be fine inside another,
+  because new problems appear at the seams (§5).
+- **SFX-C2: composition adds no power.** A composed pattern means exactly
+  what the same pattern written out by hand means (§3), so it has the same
+  class and the same SAFEX21 cost model. Composition adds no recursion
+  (§6.1).
+- **SFX-C3: names are explicit.** Every name a file uses is either declared
+  in that file or imported by name. Only the built-in vocabulary of SAFEX20
+  §4 is implicitly available.
+- **SFX-C4: loading is a capability.** The core never touches a file system
+  or network itself. The host supplies modules through an injected loader
+  with the narrowest authority possible (§7.3).
+
+## 2. Snippets
+
+```ebnf
+file          = [ version_line ] , { import | parameter_decl
+                                     | snippet_decl | pattern_decl } ;
+snippet_decl  = [ "private" ] , "snippet" , name , [ formals ] , ":" ,
+                NEWLINE , INDENT , steps , DEDENT ;
+formals       = "(" , name , { "," , name } , ")" ;
+```
+
+Names follow SAFEX20 §3: `[a-z][a-z0-9_]*`. A name can never be a keyword.
+Readable multi-word names use underscores, such as `clock_time`.
+
+A **snippet** is a named sequence of steps **without a scope line**. It is a
+fragment, not a runnable pattern: it says *what* the text looks like, not
+*where* it must appear. A **pattern** (SAFEX20 §4.1) is the only runnable
+unit, because only a pattern has a scope.
+
+```text
+snippet clock_time:
+    capture hour: exactly 2 digits
+    ":"
+    capture minute: exactly 2 digits
+```
+
+A pattern cannot be used inside another pattern, because its scope would
+contradict the scope of the pattern using it. To share a pattern's body,
+declare it as a snippet and use that snippet in each pattern.
+
+Snippets in a file are public unless marked `private`. A private snippet can
+be used only in its own file.
+
+## 3. Using a snippet
+
+A snippet's name is a step, so it can go anywhere a step can: in a sequence,
+in a choice, under a repetition, or as the thing a capture captures.
+
+```text
+use date from "std/datetime"
+
+pattern meeting_slot:
+    whole text
+    capture day: date
+    ", "
+    capture start: clock_time
+    " to "
+    capture finish: clock_time
+```
+
+**The meaning is substitution.** Using a snippet means exactly the same as
+writing its steps at that point, with the scoping rules of §4. The compiler
+may share work internally (§6.2). Even so, the result of every operation must
+equal the result of the hand-inlined pattern. That equality is a test
+requirement (§11).
+
+**Names.**
+- No name may be a SAFEX20 keyword or built-in word (`SFX-COMP-005`). This
+  applies to snippet names, formal parameter names, `as` aliases and module
+  prefixes. Names are single tokens and built-in phrases are keyword
+  sequences, so a name can never extend or shadow a built-in phrase.
+- An imported name must not equal a local name or another import
+  (`SFX-MOD-003`). Use `as` (§7.1) to rename it.
+- A file may use a snippet before declaring it, because the graph is
+  resolved as a whole.
+
+## 4. Captures and scope inside snippets
+
+**Lexical scope.** A reference resolves where it is written:
+- A capture name inside a snippet body refers to that body's captures.
+- A capture written inside an *argument* (§6) belongs to the **caller's**
+  scope, and is qualified as the caller's captures are.
+- Every use of a snippet is a separate **instance** with fresh internal
+  capture identities. Two uses of the same snippet never share a capture,
+  even when neither is captured.
+
+**Qualified results.** Captured uses are what let one snippet be used twice
+without its capture names colliding.
+1. **Inside a captured use**, the snippet's own captures become sub-captures
+   of the outer capture. In `meeting_slot` above, the result has:
+   - `day`, `day.year`, `day.month` and `day.day`;
+   - `start`, `start.hour` and `start.minute`;
+   - `finish`, `finish.hour` and `finish.minute`.
+2. **Inside an uncaptured use**, the snippet's own captures are left out of
+   the **returned result**. A snippet used only for its shape never adds
+   names to the result by surprise.
+3. **Equality makes a capture count, even when hidden.** A capture that an
+   equality primitive refers to (`the same text as`, `the same NAME`,
+   `the same count of`, `at least as many … as`) is **result-bearing** for
+   every check: the SAFEX20 §7 ambiguity check and all the conditions of
+   SAFEX20 §7.3. This holds whether or not it is returned, and it applies
+   under a hidden per-instance name. Without this rule, a hidden capture's
+   ambiguity would go unchecked, and the VM could keep the wrong thread and
+   lose a match. Example: `snippet s: capture a: between 1 and 2 of "x",
+   optional "x", the same text as a, "!"`, used uncaptured, on `"xxxx!"`.
+   Here the rule makes the ambiguity in `a` an error.
+4. **All SAFEX20 and SAFEX21 capture and placement rules apply to the linked
+   pattern.**
+   - `SFX-CAP-001` rejects duplicate qualified names.
+   - `SFX-CAP-002` and SAFEX21 `SFX-IR-004` reject a capturing snippet used
+     under any repetition that can match more than once.
+   - The SAFEX21 §3.4 placement rules reject a snippet whose body contains a
+     capture or an equality node, if it is used inside `before`/`after`,
+     `all of` or `except`.
+5. **Qualified names are structured.** In the IR, a capture name is a path
+   of segments, and each segment is checked against the name grammar. A dot
+   inside a segment is impossible, so `day.year` can never be confused with a
+   capture literally named `day.year`.
+6. **Equality primitives may refer to qualified names**, as in
+   `the same text as start.hour`. Every SAFEX20 §7.3 restriction applies,
+   checked on the linked pattern.
+
+## 5. Ambiguity at the seams
+
+Two snippets that are each unambiguous can be ambiguous together. For
+example, a snippet that ends in `digits`, followed by one that starts with
+`optional digits`, can split `"123"` in several ways. So:
+- The SAFEX20 §7 ambiguity check runs on the **linked** pattern, never on
+  snippets one at a time (SFX-C1).
+- The diagnostic names the seam: the two snippets involved, the path of uses
+  that led there (for example `meeting_slot › start › clock_time`), and the
+  shortest witness, using each front end's spans (SAFEX21 §9).
+- `check snippet NAME` runs the same check on a snippet alone, as if it were
+  a `whole text` pattern. It is a lint for library authors and is required
+  for the standard library. It never replaces checking the linked pattern.
+
+## 6. Snippets that take snippets: compile-time arguments
+
+A snippet may declare formal parameters. Each argument is a step: a literal,
+a named set, a snippet name, or a parenthesized step sequence.
+
+```text
+snippet list_of (item, separator):
+    item, repeated, separated by separator
+
+pattern version_list:
+    whole text
+    list_of (version, ", ")
+```
+
+- **Hygienic substitution.** Arguments are substituted as whole steps, never
+  as text. A formal name inside the snippet refers only to its argument
+  (`SFX-COMP-003` for a wrong number of arguments).
+- **A formal is a step, never a function.** In v1 a formal cannot itself be
+  applied to arguments: `item (x)` is rejected (`SFX-COMP-006`).
+- **Compile time only.** Snippet arguments are fixed in source. They are
+  unrelated to SAFEX20 §4.10 run-time parameters, whose values are always
+  literal text supplied at instantiation.
+
+### 6.1 No recursion, checked before any substitution
+
+The compiler first builds the finite graph of snippet **names**. It has an
+edge from `s` to every snippet name that appears in `s`'s body *or* in any
+argument written in `s`'s body. It rejects any cycle (`SFX-COMP-001`), with
+the cycle in the diagnostic. This happens **before any argument is
+substituted**, so the check always terminates and costs at most the size of
+the source. It is conservative: a cycle through an argument position is
+rejected even if substitution would never reach it.
+
+Recursion would let a snippet describe arbitrarily deep nesting, which is
+beyond SafeX's cost model. The bounded job people want recursion for, such as
+balanced brackets to a fixed depth, is `nested … at most D deep` (SAFEX20
+§4.9).
+
+### 6.2 Size is computed symbolically, before anything is built
+
+An acyclic graph can still expand exponentially. This can happen through
+bodies: `a` uses `b` twice, `b` uses `c` twice, and so on. It can also happen
+through arguments: `s1 (x)` uses `s2 ((x, x))`, which uses `s3 ((x, x))`, and
+so on. Thirty levels of either give more than a billion nodes. So:
+- **Symbolic sizes.** For each snippet `s`, the compiler computes, bottom-up
+  over the name graph, a symbolic size
+  `size(s) = c_s + Σ_f occ_s(f) × size(arg_f)`. Here `c_s` is the size of
+  `s`'s own steps, and `occ_s(f)` is the number of occurrences of formal `f`,
+  each a checked integer.
+- **Top-down evaluation.** It then evaluates the size of each use top-down,
+  from the patterns, with checked arithmetic. Argument terms are hash-consed,
+  so no argument is ever copied in order to be measured.
+- **The budget comes first.** The total is compared with
+  `max_inline_expansion` (§9) **before** any linked IR is materialized.
+  Overflow, or a total over the budget, is a typed `CompileLimit`
+  (`SFX-COMP-004`), and nothing is allocated for it.
+- **All linking work is charged** to `max_compile_steps`.
+
+Linking then produces one SAFEX21 IR tree, so the VM sees an ordinary
+program. Composition needs no new VM instruction and no change to the VM's
+cost argument.
+
+**Sharing at run time is a later option.** A VM could run a shared
+sub-program with a call instruction and a bounded return stack. But a Pike VM
+merges threads by program position, and the same position with different
+return addresses cannot be merged. Making that correct and linear is an open
+proof obligation (§13).
+
+## 7. Modules and imports
+
+### 7.1 Syntax
+
+```ebnf
+version_line = "safex" , integer , NEWLINE ;
+import       = "use" , import_names , "from" , module_id , NEWLINE
+             | "use" , module_id , "as" , name , NEWLINE ;
+import_names = import_name , { "," , import_name } ;
+import_name  = name , [ "as" , name ] ;
+module_id    = QUOTED ;   (* grammar in §7.2 *)
+```
+
+```text
+safex 1
+use date, time from "std/datetime"
+use "acme/identifiers" as ids
+use order_number as order_ref from "acme/orders"
+
+pattern shipment_line:
+    each line
+    capture id: ids.tracking_number
+    spaces
+    capture placed: date
+```
+
+- Every `.safex` file is a **module**, and its public snippets are its
+  exports.
+- `use NAMES from MODULE` brings in named snippets.
+- `use MODULE as PREFIX` brings in every public snippet, reachable only as
+  `PREFIX.name`.
+- Patterns are not exported. A module that wants a reusable runnable pattern
+  exports its body as a snippet.
+- **Version line.** It pins the module's language version.
+  - A module with no version line is read as **version 1, permanently**.
+  - A module written for a version the core does not support is rejected
+    before it is parsed further (`SFX-MOD-007`).
+
+### 7.2 Module identifiers are names, not paths
+
+A module ID is a logical name:
+- it is made of segments of lowercase ASCII `a`–`z`, `0`–`9`, `-` and `_`,
+  separated by `/`;
+- each segment is at most 64 bytes, and there are at most 8 segments.
+
+The grammar rejects (`SFX-MOD-001`):
+- empty segments, `.`, `..` and a leading `/`;
+- backslashes, `:`, `%`, URLs and drive letters;
+- **Windows reserved device names** as a segment, with or without an
+  extension: `con`, `prn`, `aux`, `nul`, `com1`–`com9` and `lpt1`–`lpt9`.
+
+IDs are lowercase ASCII only, so case-insensitive file systems and Unicode
+normalization cannot make two IDs refer to the same module. A module ID never
+becomes a native path inside the core.
+
+**`std/` is reserved, and enforced.** Standard modules are compiled into the
+core as data. The core **never** passes a `std/…` ID to a host loader. An
+unknown `std/…` ID fails (`SFX-MOD-001`) without consulting the loader, so no
+host loader can shadow the standard library.
+
+### 7.3 Loading is an injected, bounded capability
+
+The core declares one capability in `required_capabilities.json`:
+
+```text
+ModuleLoader.load(module_id, max_bytes) -> bytes | NotFound | TooLarge
+```
+
+- **The core never acquires a loader itself.** The host injects one at the
+  application boundary. The core never constructs a loader and has no
+  default (repo rules 16–18, VER00 §8.6.4).
+- **Bounded reads.** The core passes `max_bytes`: the remainder of
+  `max_total_source_bytes`, capped by the per-module source limit. A loader
+  reads **at most `max_bytes + 1` bytes** and returns `TooLarge` if there is
+  more. It never reads a whole file first and checks it afterwards.
+- **The reference directory loader** is bound to one root and must:
+  - resolve every ID **relative to a root handle opened once**. Acceptable
+    mechanisms are `openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`,
+    a component-by-component walk with `O_NOFOLLOW`, or an equivalent
+    capability-handle library. It must never canonicalize a path, check a
+    prefix, and then open it, because that sequence can be raced;
+  - refuse **every** symlink, junction and reparse point, not only those that
+    point outside the root;
+  - open without blocking. It then checks, **through the opened handle**,
+    that the target is a regular file, and refuses FIFOs, sockets and
+    devices;
+  - map an ID to `<root>/<id>.safex` and nothing else.
+- **The reference in-memory loader** serves tests and bindings that embed
+  their modules.
+- **No fetching.** There is no network loader, and no core feature fetches
+  anything.
+- **Fail closed.** Loader failure fails closed (`SFX-MOD-006`). The compiler
+  never falls back to another source for the same ID.
+
+### 7.4 Resolution and pinning
+
+- **Loading.** The compiler loads modules breadth-first under the budgets of
+  §9, builds the import graph and rejects import cycles (`SFX-MOD-002`). Only
+  then does it resolve names and build the snippet graph (§6.1).
+- **Diamonds are shared.** A module imported along two paths is loaded and
+  parsed once.
+- **Pinning with a lock.** A host may supply a **lock**, which records:
+  - the core version;
+  - the standard-library version;
+  - a map from each module ID to the SHA-256 of its source bytes.
+
+  With a lock:
+  - the compiler hashes **the exact buffer it will parse**, and compares
+    the hash **before parsing or echoing any of it**;
+  - a mismatch, an unlisted module, or a different core or standard-library
+    version is an error (`SFX-MOD-004`), and nothing from the module reaches
+    a diagnostic.
+
+  Without a lock, `explain` reports that the module set is unpinned. Release
+  builds of consumers should always pass a lock.
+- **`explain` prints the resolved set:** each module ID, its hash, and the
+  names taken from it.
+
+### 7.5 Untrusted modules
+
+A module's text is untrusted compiler input, like any SafeX source
+(SAFEX00):
+- Each module counts toward the source, parse and AST budgets, cumulatively
+  across the module set.
+- SAFEX20 §3's lexical rules apply, including the rejection of raw bidi and
+  invisible characters.
+- Importing a module grants it nothing. A module contains no code. The worst
+  a malicious module can do is:
+  - consume compile budgets until the compile fails with a typed error;
+  - be rejected by a check;
+  - describe the wrong text, which a lock protects against.
+
+## 8. Composing across front ends
+
+The native extensions (SAFEX21 §11) expose snippets as values, so a team can
+compose without writing SafeX source:
+
+```text
+date  = std.datetime.date
+clock = safex.snippet("clock_time", source)
+slot  = safex.pattern("whole text", capture("day", date), ", ", capture("start", clock))
+```
+
+- A snippet value carries SAFEX21 IR, not a compiled program. Building a
+  pattern from snippet values runs the full compile and every check.
+- **Provenance is recorded.** Every IR node records which front end produced
+  it. `explain` prints the provenance, and so does the `CheckedPattern`.
+- **Mixing front ends is rejected by default** (`SFX-COMP-007`). This covers
+  composing a fragment from a front end whose declared policies (SAFEX21
+  §4.2) differ from the outer pattern's. It also covers a fragment that
+  contains anything outside the `safex` vocabulary: a non-`safex` line
+  family, a dialect case mode or a dialect word table.
+  - Without this rule, a Ruby `\d+$` fragment would keep `end-of-line(lf)`
+    inside a SafeX pattern and accept `"123\n<script>"`.
+  - A leftmost-first `a|ab` would also silently change meaning under
+    leftmost-longest.
+- **Explicit mixing.** An outer pattern can allow mixing only by declaring
+  `mixed provenance`. Even then, every fragment keeps its own assertion
+  families, case modes and word tables. `explain` lists every place where
+  the meaning under the outer policies differs from the fragment's own
+  front end.
+- **CI checks provenance, not just policies.** The CI rule (SAFEX20 §13)
+  checks provenance as well as policies. A pattern with `mixed provenance`
+  never counts as SafeX-only.
+
+## 9. Budgets
+
+All SAFEX00, SAFEX20 §9 and SAFEX21 budgets apply to the linked pattern. This
+spec adds:
+
+| Budget | Counts | Error |
+|---|---|---|
+| `max_inline_expansion` | Total IR nodes after linking, computed symbolically before materialization (§6.2) | `CompileLimit` (`SFX-COMP-004`) |
+| `max_use_depth` | Longest chain of snippet uses | `CompileLimit` |
+| `max_modules` | Distinct modules loaded | `CompileLimit` (`SFX-MOD-005`) |
+| `max_import_depth` | Longest import chain | `CompileLimit` (`SFX-MOD-005`) |
+| `max_total_source_bytes` | Source bytes across all loaded modules, enforced through the loader's `max_bytes` (§7.3) | `InputLimit` |
+
+Linking work is charged to the existing `max_compile_steps`.
+
+## 10. Diagnostics
+
+| ID | Meaning |
+|---|---|
+| `SFX-COMP-001` | A cycle in the snippet-name graph |
+| `SFX-COMP-003` | Wrong number of snippet arguments |
+| `SFX-COMP-004` | Linked size over `max_inline_expansion`, or arithmetic overflow |
+| `SFX-COMP-005` | A name that is a keyword or built-in word |
+| `SFX-COMP-006` | A formal applied to arguments |
+| `SFX-COMP-007` | Mixed front-end provenance without `mixed provenance` |
+| `SFX-MOD-001` | An invalid or reserved module ID, or an unknown `std/` module |
+| `SFX-MOD-002` | An import cycle |
+| `SFX-MOD-003` | A name collision between imports or with a local name |
+| `SFX-MOD-004` | A lock mismatch, an unlisted module, or a version mismatch |
+| `SFX-MOD-005` | Too many modules, or imports too deep |
+| `SFX-MOD-006` | Loader failure, including `TooLarge` |
+| `SFX-MOD-007` | An unsupported language version |
+
+## 11. Acceptance evidence
+
+1. **Substitution equivalence.** For generated snippet graphs, including
+   ones with arguments, the linked IR equals the hand-inlined IR apart from
+   spans. Both give identical results on generated inputs.
+2. **Exponential growth.** Each case is rejected with `SFX-COMP-004`:
+   - a 30-level body-doubling graph;
+   - a 30-level argument-doubling graph.
+
+   A metering test shows that rejection happens before any allocation
+   proportional to the expansion.
+3. **Cycles.** Each is rejected with the cycle in the diagnostic:
+   - direct, indirect and argument-position snippet cycles;
+   - import cycles.
+4. **Captures.** The tests cover:
+   - qualified names for captured uses;
+   - hidden captures for uncaptured uses;
+   - `SFX-CAP-001` on a qualified collision;
+   - `SFX-CAP-002` through a snippet and through a parenthesized argument;
+   - lexical scoping of captures written in arguments;
+   - two uncaptured uses of one snippet;
+   - **the hidden equality capture of §4.3**, which must be rejected as
+     ambiguous on `"xxxx!"`;
+   - a mutation control: a checker that ignores hidden equality captures,
+     which this test must catch.
+5. **Seams.** Each `SFX-AMBIG-*` kind arising only at a seam, with the use
+   path in the diagnostic.
+6. **Module IDs and loaders.** The tests cover:
+   - every forbidden ID form, including Windows device names;
+   - an oversized module, which must read at most `max_bytes + 1` bytes;
+   - a FIFO, a device and a socket under the root;
+   - a symlink inside the root and a junction;
+   - a symlink-swap race against the directory loader;
+   - loader failure with no fallback;
+   - a lock mismatch, an unlisted module, and a core or standard-library
+     version mismatch, each detected before any byte is parsed or echoed;
+   - a diamond import loaded once;
+   - a `std/` ID never reaching the loader;
+   - budgets at the limit and one past it.
+7. **Placement through snippets.** A snippet with a capture or equality node,
+   used inside `before`/`after`, `all of` or `except`, is rejected after
+   linking.
+8. **Provenance.** The tests cover:
+   - a Ruby fragment inside a SafeX pattern, rejected with `SFX-COMP-007`;
+   - the same fragment under `mixed provenance`, accepted, with the
+     difference listed by `explain`;
+   - provenance printed on the `CheckedPattern`.
+
+## 12. Evidence status
+
+Every claim here is held to the VER ladder exactly as SAFEX21 §12 describes.
+On 22 December 2026, nothing is implemented, so every row is `not-live`.
+
+| Claim | Required evidence (VER rung) | Status |
+|---|---|---|
+| Linking equals hand-inlining | Property tests against an independent inliner; proof | `not-live` |
+| Expansion is rejected before allocation (CWE-400, CWE-770) | Metering tests; fuzzing of snippet graphs; `heap` bound proof | `not-live` |
+| Every snippet and import cycle is rejected, and the check terminates | Unit and property tests; proof | `not-live` |
+| Hidden equality captures are checked | Oracle with a mutation control; proof | `not-live` |
+| Module IDs never become unsafe paths, and the loader stays beneath its root (CWE-22, CWE-59, CWE-367) | Capability audit (E0); attack tests (§11.6); locked-box observation | `not-live` |
+| The loader never over-reads or blocks (CWE-400) | Attack tests; fuzzing | `not-live` |
+| The lock is checked before parsing | Unit tests; fuzzing | `not-live` |
+| Mixed provenance is rejected unless declared | Unit and property tests | `not-live` |
+
+No README, product page or paper may describe these claims as safe or
+verified until their evidence has passed.
+
+## 13. Open questions
+
+- **Run-time sharing.** Can a call instruction with a bounded return stack
+  keep Pike-VM thread merging and the linear bound? If so, large libraries
+  could share code instead of inlining it. This needs a proof before it is
+  specified.
+- **Keyword spelling.** `use … from`, `snippet`, `private`, `as` and
+  `mixed provenance` are proposals. The SAFEX20 §14 readability study should
+  test them.
+- **Package distribution.** This spec does not cover how third-party SafeX
+  modules are published and versioned, for example inside npm, PyPI or crates
+  packages with a lock generated at install time.

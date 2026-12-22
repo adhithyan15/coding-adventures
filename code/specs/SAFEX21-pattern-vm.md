@@ -15,7 +15,7 @@ VM instruction set, and their validators. Any number of front-end languages
 can compile to it:
 - [SAFEX20](SAFEX20-readable-pattern-language.md), the readable SafeX
   language, is the reference front end;
-- SAFEX23 (planned) will add composition and modules.
+- [SAFEX23](SAFEX23-snippets-and-modules.md) adds composition and modules.
 
 §12 states the evidence status of every claim made here. Until that evidence
 exists, each guarantee below is a **design requirement**, not an established
@@ -171,7 +171,7 @@ core through a native extension. The core treats it as **untrusted input**:
 
 ### 4.1 Checks every front end gets, and cannot turn off
 
-- the SAFEX00 budgets, and the v1 budgets of SAFEX20 §9;
+- the SAFEX00 budgets, and the v1 budgets of SAFEX20 §9 and SAFEX23 §9;
 - the placement rules of §3.4;
 - the preconditions of every non-regular or windowed node:
   - `SameText`: SAFEX20 §7.3 in full. That means a derived length bound,
