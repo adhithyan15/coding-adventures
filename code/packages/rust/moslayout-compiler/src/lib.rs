@@ -833,7 +833,7 @@ pub fn validate(
     // `index:`) bindings onto the stack for the duration of its
     // children walk. The stack is per-call rather than per-tree-level
     // — siblings never see each other's bindings, only ancestors'.
-    let loop_bindings: HashSet<String> = HashSet::new();
+    let mut loop_bindings: HashSet<String> = HashSet::new();
     let mut child_mount_count = 0;
 
     if def.root.is_child_slot_mount() {
@@ -850,7 +850,7 @@ pub fn validate(
         &known_emits,
         &slot_kinds,
         has_interface,
-        &loop_bindings,
+        &mut loop_bindings,
         &mut child_mount_count,
         &mut parts,
         &mut part_names,
@@ -878,7 +878,7 @@ fn validate_node(
     known_emits: &HashSet<String>,
     slot_kinds: &HashMap<String, InterfaceSlotKind>,
     has_interface: bool,
-    loop_bindings: &HashSet<String>,
+    loop_bindings: &mut HashSet<String>,
     child_mount_count: &mut usize,
     parts: &mut Vec<PartEntry>,
     part_names: &mut HashSet<String>,
@@ -1071,34 +1071,23 @@ fn validate_node(
     // wins?") — defaulting to "For wins" by construction since the
     // loop_bindings scope is checked before the slot-known set in any
     // emitter's name-resolution.
-    let child_loop_bindings: HashSet<String> = if node.tag == "For" {
-        let mut extended = loop_bindings.clone();
-        if let Some(as_name) =
-            node.props
-                .iter()
-                .find(|p| p.name == "as")
-                .and_then(|p| match &p.value {
-                    LayoutPropValue::Keyword(s) => Some(s.clone()),
-                    _ => None,
-                })
-        {
-            extended.insert(as_name);
+    //
+    // The scope is one set for the whole walk, changed in place: a `For`
+    // adds its first `as:` and `index:` for its children and takes out
+    // again what it added. Copying it for every node's children cost
+    // O(scope × nodes), and binder names can be long (#22424 review).
+    let mut added: Vec<String> = Vec::new();
+    if node.tag == "For" {
+        for binder in ["as", "index"] {
+            let first = node.props.iter().find(|p| p.name == binder);
+            if let Some(LayoutPropValue::Keyword(name)) = first.map(|p| &p.value) {
+                if !loop_bindings.contains(name) {
+                    loop_bindings.insert(name.clone());
+                    added.push(name.clone());
+                }
+            }
         }
-        if let Some(idx_name) = node
-            .props
-            .iter()
-            .find(|p| p.name == "index")
-            .and_then(|p| match &p.value {
-                LayoutPropValue::Keyword(s) => Some(s.clone()),
-                _ => None,
-            })
-        {
-            extended.insert(idx_name);
-        }
-        extended
-    } else {
-        loop_bindings.clone()
-    };
+    }
 
     // Recurse into children.
     for child in &node.children {
@@ -1108,12 +1097,15 @@ fn validate_node(
             known_emits,
             slot_kinds,
             has_interface,
-            &child_loop_bindings,
+            loop_bindings,
             child_mount_count,
             parts,
             part_names,
             errors,
         );
+    }
+    for name in added {
+        loop_bindings.remove(&name);
     }
 }
 
@@ -1387,7 +1379,7 @@ fn check_bare_names(
         omitted: 0,
         errors,
     };
-    walk.visit(&def.root, None, &HashSet::new());
+    walk.visit(&def.root, None, &mut HashSet::new());
     if walk.omitted > 0 {
         let component = echo(&def.component_name);
         walk.errors.push(CompileError {
@@ -1423,7 +1415,7 @@ impl BareNameCheck<'_> {
 
     /// Visit `node`, the `position`-th child of its parent (`None` for the
     /// root), with `loops` the `For` bindings in scope.
-    fn visit(&mut self, node: &LayoutNode, position: Option<usize>, loops: &HashSet<String>) {
+    fn visit(&mut self, node: &LayoutNode, position: Option<usize>, loops: &mut HashSet<String>) {
         let tag = echo(&node.tag);
         self.path.push(match (&node.part_name, position) {
             (Some(part), _) => format!("{tag}[{}]", echo(part)),
@@ -1449,25 +1441,29 @@ impl BareNameCheck<'_> {
         }
 
         // A `For`'s own props are evaluated outside it; only its children
-        // see its `as:` and `index:`. Only a `For` adds bindings, so only a
-        // `For` pays for a copy of the scope; every other node passes its
-        // own scope down unchanged.
+        // see its `as:` and `index:`. The scope is one set for the whole
+        // walk, changed in place: a `For` adds the names it binds that are
+        // not bound yet, and takes them out after its children. Copying it
+        // at every `For` cost O(depth × loops × scope); with 20,000 repeated
+        // `as:` over 20,000 nested loops, 18 s (#22424 review).
+        let mut added = Vec::new();
         if node.tag == "For" {
-            let mut inner = loops.clone();
             for prop in &node.props {
                 if let ("as" | "index", LayoutPropValue::Keyword(name)) =
                     (prop.name.as_str(), &prop.value)
                 {
-                    inner.insert(name.clone());
+                    if !loops.contains(name) {
+                        loops.insert(name.clone());
+                        added.push(name.clone());
+                    }
                 }
             }
-            for (index, child) in node.children.iter().enumerate() {
-                self.visit(child, Some(index), &inner);
-            }
-        } else {
-            for (index, child) in node.children.iter().enumerate() {
-                self.visit(child, Some(index), loops);
-            }
+        }
+        for (index, child) in node.children.iter().enumerate() {
+            self.visit(child, Some(index), loops);
+        }
+        for name in added {
+            loops.remove(&name);
         }
         self.path.pop();
     }
@@ -2566,7 +2562,7 @@ mod tests {
         let mut parts: Vec<PartEntry> = Vec::new();
         let mut part_names: HashSet<String> = HashSet::new();
         let mut mounts = 0;
-        let bindings: HashSet<String> = HashSet::new();
+        let mut bindings: HashSet<String> = HashSet::new();
 
         let mut check = |node: &LayoutNode| {
             let mut errs = Vec::new();
@@ -2576,7 +2572,7 @@ mod tests {
                 &HashSet::new(),
                 &HashMap::new(),
                 false,
-                &bindings,
+                &mut bindings,
                 &mut mounts,
                 &mut parts,
                 &mut part_names,
@@ -2620,7 +2616,7 @@ mod tests {
             &HashSet::new(),
             &HashMap::new(),
             false,
-            &HashSet::new(),
+            &mut HashSet::new(),
             &mut mounts,
             &mut parts,
             &mut part_names,
@@ -2645,7 +2641,7 @@ mod tests {
             &HashSet::new(),
             &HashMap::new(),
             false,
-            &HashSet::new(),
+            &mut HashSet::new(),
             &mut mounts,
             &mut parts,
             &mut part_names,
