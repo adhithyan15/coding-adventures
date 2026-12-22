@@ -104,10 +104,14 @@ export interface RecordingControl {
   readonly calls: readonly RecordedCall[];
   /** How many calls were not logged because the log was full. */
   readonly droppedCalls: number;
-  /** Errors thrown by listeners and lifecycle callbacks. */
+  /** Errors thrown by listeners and lifecycle callbacks (capped at `maxLog`). */
   readonly errors: readonly unknown[];
-  /** Pointer captures requested through `geometry.capturePointer`. */
+  /** How many errors were not kept because `errors` was full. */
+  readonly droppedErrors: number;
+  /** Pointer captures requested through `geometry.capturePointer` (capped at `maxLog`). */
   readonly captures: readonly { node: NodeHandle; pointerId: number }[];
+  /** How many captures were not kept because `captures` was full. */
+  readonly droppedCaptures: number;
   /** Live (not retired) nodes, including the document root. */
   liveNodes(): number;
   /** Script the rectangle `geometry.rect` and `elementAt` report for a node. */
@@ -127,7 +131,10 @@ export interface RecordingDom {
 
 export interface RecordingOptions {
   readonly budget: DomBudget;
-  /** How many calls `control.calls` keeps: a safe integer, 0 or more. Default 10,000. */
+  /**
+   * How many entries `control.calls`, `control.errors` and `control.captures`
+   * each keep: a safe integer, 0 or more. Default 10,000.
+   */
   readonly maxLog?: number;
 }
 
@@ -169,6 +176,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   let droppedCalls = 0;
   const errors: unknown[] = [];
   const captures: { node: NodeHandle; pointerId: number }[] = [];
+  let droppedErrors = 0;
+  let droppedCaptures = 0;
   const rects = new WeakMap<NodeRecord, Rect>();
   const components = new Map<string, ComponentLifecycle>();
   const hostListeners = new Map<string, DomListener[]>();
@@ -439,7 +448,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     try {
       work();
     } catch (error) {
-      errors.push(error);
+      if (errors.length < maxLog) errors.push(error);
+      else droppedErrors += 1;
     }
   };
 
@@ -850,6 +860,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       listen: withLog("events.listen", (target: EventTarget, type: string, listener: DomListener) => {
         const table = listenersFor(target, "events.listen");
         string(type, "events.listen");
+        checkBytes(type, "maxNameBytes");
         if (!EVENT_TYPE.test(type)) throw new DomInputError("event-type", "events.listen");
         if (typeof listener !== "function") throw new DomInputError("listener", "events.listen");
         let total = 0;
@@ -891,13 +902,15 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       capturePointer: withLog("geometry.capturePointer", (node: NodeHandle, pointerId: number) => {
         const record = element(node, "geometry.capturePointer");
         if (!Number.isSafeInteger(pointerId)) throw new DomInputError("pointer-id", "geometry.capturePointer");
-        captures.push(Object.freeze({ node: record.handle, pointerId }));
+        if (captures.length < maxLog) captures.push(Object.freeze({ node: record.handle, pointerId }));
+        else droppedCaptures += 1;
       }),
     }),
 
     components: Object.freeze({
       define: withLog("components.define", (tag: string, lifecycle: ComponentLifecycle) => {
         string(tag, "components.define");
+        checkBytes(tag, "maxNameBytes");
         if (!ELEMENT_NAME.test(tag) || !tag.includes("-")) throw new DomInputError("custom-element-name", "components.define");
         if (typeof lifecycle !== "object" || lifecycle === null) throw new DomInputError("lifecycle", "components.define");
         // One read of each property: a getter cannot answer twice.
@@ -910,6 +923,9 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         const frozen: ComponentLifecycle = Object.freeze(snapshot);
         // Checked after the reads above, which may have run caller code.
         if (components.has(tag)) throw new DomInputError("already-defined", "components.define");
+        if (components.size + 1 > budget.maxComponents) {
+          throw new DomBudgetError("maxComponents", budget.maxComponents);
+        }
         // An upgrade calls `connected`, so it needs room before it defines.
         const upgrading = subtree(documentRecord, true).filter(
           (record) => record.kind === "element" && record.name === tag && frozen.connected,
@@ -951,8 +967,14 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     get errors() {
       return Object.freeze([...errors]);
     },
+    get droppedErrors() {
+      return droppedErrors;
+    },
     get captures() {
       return Object.freeze([...captures]);
+    },
+    get droppedCaptures() {
+      return droppedCaptures;
     },
     liveNodes: () => live,
     setRect: (node: NodeHandle, rect: Rect) => {

@@ -15,6 +15,7 @@
  * | `maxValueBytes` | 1 MiB | huge attribute and form values | 770 |
  * | `maxTextBytes` | 4 MiB | huge text nodes | 770 |
  * | `maxListenersPerTarget` | 64 | listener leaks | 770, 1050 |
+ * | `maxComponents` | 1,024 | endless custom element definitions | 770 |
  * | `maxDispatchDepth` | 16 | listeners and lifecycle callbacks that re-enter, forever | 674, 835 |
  * | `maxSelectorLength` | 1,024 | huge selectors | 400 |
  * | `maxSelectorParts` | 32 | selectors whose matching cost multiplies | 400, 407 |
@@ -41,6 +42,7 @@ export interface DomBudget {
   readonly maxSelectorLength: number;
   readonly maxSelectorParts: number;
   readonly maxSelectorSteps: number;
+  readonly maxComponents: number;
 }
 
 /** The defaults in the table above. Frozen. */
@@ -56,6 +58,7 @@ export const DEFAULT_DOM_BUDGET: DomBudget = Object.freeze({
   maxSelectorLength: 1024,
   maxSelectorParts: 32,
   maxSelectorSteps: 10_000_000,
+  maxComponents: 1024,
 });
 
 const KEYS = Object.freeze(Object.keys(DEFAULT_DOM_BUDGET) as (keyof DomBudget)[]);
