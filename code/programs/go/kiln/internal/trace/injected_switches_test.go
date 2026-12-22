@@ -38,6 +38,7 @@ func ambientUses(f *ast.File) []string {
 		"fmt": {"Print": true, "Printf": true, "Println": true},
 	}
 	banned["os"]["Args"] = true
+	banned["os"]["Getpid"] = true     // /proc/<pid>/environ, built at run time
 	banned["syscall"]["Write"] = true // a numeric fd: Write(2, ...)
 	banned["syscall"]["Read"] = true
 	var found []string
@@ -71,7 +72,7 @@ func ambientUses(f *ast.File) []string {
 				found = append(found, "builtin "+id.Name)
 			}
 		case *ast.BasicLit:
-			for _, p := range []string{"/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/fd/", "/dev/tty", "/proc/self/environ", "/proc/self/cmdline", "/proc/self/fd/", "/proc/self/fdinfo/"} {
+			for _, p := range []string{"/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/fd", "/dev/tty", "/proc/self/environ", "/proc/self/cmdline", "/proc/self/fd", "/proc/thread-self"} {
 				if n.Kind == token.STRING && strings.Contains(n.Value, p) {
 					found = append(found, "literal "+p)
 				}
@@ -112,22 +113,27 @@ func TestTraceReadsNoAmbientProcessState(t *testing.T) {
 // checker): each source below must be flagged, and the clean one must not.
 func TestTheAmbientGuardCatchesEachRoute(t *testing.T) {
 	bad := map[string]string{
-		"os.Getenv":      `import "os"; var v = os.Getenv("KILN_TRACE_DIFF")`,
-		"aliased os":     `import o "os"; var w = o.Stderr`,
-		"dot import os":  `import . "os"; var v = Getenv("X")`,
-		"os.LookupEnv":   `import "os"; func f() { os.LookupEnv("X") }`,
-		"os.Environ":     `import "os"; var e = os.Environ()`,
-		"os.NewFile":     `import "os"; var w = os.NewFile(2, "e")`,
-		"syscall":        `import "syscall"; var v, _ = syscall.Getenv("X")`,
-		"log":            `import "log"; func f() { log.Print("x") }`,
-		"fmt.Println":    `import "fmt"; func f() { fmt.Println("x") }`,
-		"builtin print":  `func f() { println("x") }`,
-		"/dev/stderr":    `import "os"; var f, _ = os.OpenFile("/dev/stderr", 1, 0)`,
-		"/proc environ":  `import "os"; var b, _ = os.ReadFile("/proc/self/environ")`,
-		"dot import fmt": `import . "fmt"; func f() { Println("x") }`,
-		"syscall.Write":  `import "syscall"; func f() { syscall.Write(2, nil) }`,
-		"os.Args":        `import "os"; var a = os.Args`,
-		"/dev/tty":       `import "os"; var f, _ = os.Open("/dev/tty")`,
+		"os.Getenv":          `import "os"; var v = os.Getenv("KILN_TRACE_DIFF")`,
+		"aliased os":         `import o "os"; var w = o.Stderr`,
+		"dot import os":      `import . "os"; var v = Getenv("X")`,
+		"os.LookupEnv":       `import "os"; func f() { os.LookupEnv("X") }`,
+		"os.Environ":         `import "os"; var e = os.Environ()`,
+		"os.NewFile":         `import "os"; var w = os.NewFile(2, "e")`,
+		"syscall":            `import "syscall"; var v, _ = syscall.Getenv("X")`,
+		"log":                `import "log"; func f() { log.Print("x") }`,
+		"fmt.Println":        `import "fmt"; func f() { fmt.Println("x") }`,
+		"builtin print":      `func f() { println("x") }`,
+		"/dev/stderr":        `import "os"; var f, _ = os.OpenFile("/dev/stderr", 1, 0)`,
+		"/proc environ":      `import "os"; var b, _ = os.ReadFile("/proc/self/environ")`,
+		"dot import fmt":     `import . "fmt"; func f() { Println("x") }`,
+		"syscall.Write":      `import "syscall"; func f() { syscall.Write(2, nil) }`,
+		"os.Args":            `import "os"; var a = os.Args`,
+		"/dev/tty":           `import "os"; var f, _ = os.Open("/dev/tty")`,
+		"bare /proc/self/fd": `import "os"; var d, _ = os.ReadDir("/proc/self/fd")`,
+		"bare /dev/fd":       `import "os"; var d, _ = os.ReadDir("/dev/fd")`,
+		"fdinfo dir":         `import "os"; var d, _ = os.ReadDir("/proc/self/fdinfo")`,
+		"thread-self":        `import "os"; var b, _ = os.ReadFile("/proc/thread-self/environ")`,
+		"os.Getpid":          `import "os"; var p = os.Getpid()`,
 	}
 	for name, body := range bad {
 		f, err := parser.ParseFile(token.NewFileSet(), "x.go", "package trace\n"+body+"\n", 0)
