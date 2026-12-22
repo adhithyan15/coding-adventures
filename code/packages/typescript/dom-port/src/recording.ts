@@ -49,7 +49,7 @@
  */
 
 import { DomBudgetError, DomHandleError, DomInputError } from "./errors.js";
-import { type DomBudget, utf8LengthUpTo } from "./budget.js";
+import { type DomBudget, checkDomBudget, utf8LengthUpTo } from "./budget.js";
 import {
   type Charge,
   type Matchable,
@@ -127,7 +127,7 @@ export interface RecordingDom {
 
 export interface RecordingOptions {
   readonly budget: DomBudget;
-  /** How many calls `control.calls` keeps. Default 10,000. */
+  /** How many calls `control.calls` keeps: a safe integer, 0 or more. Default 10,000. */
   readonly maxLog?: number;
 }
 
@@ -157,8 +157,13 @@ export function isScriptUrl(value: string): boolean {
 }
 
 export function createRecordingDom(options: RecordingOptions): RecordingDom {
-  const budget = options.budget;
-  const maxLog = options.maxLog ?? 10_000;
+  if (typeof options !== "object" || options === null) throw new DomInputError("options", "createRecordingDom");
+  // A checked, frozen copy: the caller keeps no hold on the limits (CWE-1284).
+  const budget = checkDomBudget(options.budget);
+  const { maxLog = 10_000 } = options;
+  if (typeof maxLog !== "number" || !Number.isSafeInteger(maxLog) || maxLog < 0) {
+    throw new DomInputError("max-log", "createRecordingDom");
+  }
   const records = new WeakMap<object, NodeRecord>();
   const calls: RecordedCall[] = [];
   let droppedCalls = 0;
