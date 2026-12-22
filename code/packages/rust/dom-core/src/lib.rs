@@ -75,6 +75,15 @@
 //!    the generated [`capabilities`] module matches that list.
 
 #![forbid(unsafe_code)]
+// An `as` cast can drop high bits, lose a sign or round, silently. None is
+// needed here; these lints make `cargo clippy -- -D warnings` (and a plain
+// `cargo clippy`) reject one.
+#![deny(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::cast_lossless
+)]
 
 use std::fmt;
 
@@ -279,17 +288,20 @@ impl Drop for Element {
 /// parent. The same order, with the "call stack" made explicit:
 ///
 /// ```text
-///   frames: [(source element, copy under construction, next child index)]
+///   current: (source element, copy under construction, next child index)
+///   parents: the same, for every element above it, on the heap
 ///
-///   top frame has another child?
-///     element child → push a new frame for it (its copy starts empty)
-///     leaf child    → clone it straight into the top copy
-///   top frame finished?
-///     pop it, and push its finished copy into the frame below
-///     (or return it, if it was the root)
+///   current has another child?
+///     element child → park current on parents; the child becomes current
+///     leaf child    → clone it straight into current's copy
+///   current finished?
+///     take the parent back as current and push the finished copy into it
+///     (or return the finished copy, if it was the root)
 /// ```
 ///
-/// `frames` grows to the tree's depth, on the heap.
+/// `parents` grows to the tree's depth. Because the element being worked on is
+/// a plain variable, not "the last entry of a stack", there is no empty-stack
+/// case to rule out and nothing here can panic on one.
 impl Clone for Element {
     fn clone(&self) -> Self {
         struct Frame<'a> {
@@ -298,33 +310,35 @@ impl Clone for Element {
             next_child: usize,
         }
 
-        let mut frames = vec![Frame {
-            source: self,
-            copy: self.shallow_copy(),
-            next_child: 0,
-        }];
+        impl<'a> Frame<'a> {
+            fn new(source: &'a Element) -> Self {
+                Frame {
+                    source,
+                    copy: source.shallow_copy(),
+                    next_child: 0,
+                }
+            }
+        }
+
+        let mut current = Frame::new(self);
+        let mut parents: Vec<Frame<'_>> = Vec::new();
 
         loop {
-            let top = frames.last_mut().expect("the root frame is popped last");
-            if let Some(child) = top.source.children.get(top.next_child) {
-                top.next_child += 1;
+            if let Some(child) = current.source.children.get(current.next_child) {
+                // Bounded by the list's length, so it never saturates.
+                current.next_child = current.next_child.saturating_add(1);
                 match child {
                     Node::Element(element) => {
-                        let copy = element.shallow_copy();
-                        frames.push(Frame {
-                            source: element,
-                            copy,
-                            next_child: 0,
-                        });
+                        parents.push(std::mem::replace(&mut current, Frame::new(element)));
                     }
                     // Each leaf struct is cloned directly, not through
                     // `Node::clone`, which calls back into this function.
                     Node::DocumentType(leaf) => {
-                        top.copy.children.push(Node::DocumentType(leaf.clone()))
+                        current.copy.children.push(Node::DocumentType(leaf.clone()))
                     }
-                    Node::Text(leaf) => top.copy.children.push(Node::Text(leaf.clone())),
-                    Node::Comment(leaf) => top.copy.children.push(Node::Comment(leaf.clone())),
-                    Node::ProcessingInstruction(leaf) => top
+                    Node::Text(leaf) => current.copy.children.push(Node::Text(leaf.clone())),
+                    Node::Comment(leaf) => current.copy.children.push(Node::Comment(leaf.clone())),
+                    Node::ProcessingInstruction(leaf) => current
                         .copy
                         .children
                         .push(Node::ProcessingInstruction(leaf.clone())),
@@ -332,11 +346,11 @@ impl Clone for Element {
                 continue;
             }
 
-            let finished = frames.pop().expect("loop runs while frames remain");
-            match frames.last_mut() {
-                Some(parent) => parent.copy.children.push(Node::Element(finished.copy)),
-                None => return finished.copy,
-            }
+            let Some(parent) = parents.pop() else {
+                return current.copy;
+            };
+            let finished = std::mem::replace(&mut current, parent);
+            current.copy.children.push(Node::Element(finished.copy));
         }
     }
 }
