@@ -383,6 +383,15 @@ fn numbers_no_reader_can_hold_are_refused() {
     }
 }
 
+/// `serde` read these as floats; as literal values they are refused too.
+#[test]
+fn a_literal_outside_the_64_bit_range_is_refused() {
+    for n in ["18446744073709551616", "-9223372036854775809"] {
+        let lit = format!(r#"{{"kind":"lit","value":{n},"type":{{"kind":"bit"}}}}"#);
+        assert!(refusal(&with_expr(&lit)).contains("InvalidNumber"), "{n}");
+    }
+}
+
 #[test]
 fn a_non_finite_float_is_written_as_null_and_not_read_back() {
     for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
