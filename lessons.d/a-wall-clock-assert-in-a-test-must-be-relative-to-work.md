@@ -68,3 +68,29 @@ through the same seam, in a test that runs on every build.
 - Tests that share a counting allocator must all take the file's lock, the
   new ones included. A new unlocked test pushed a neighbour's heap peak 2.4
   MB over its bound in a debug run.
+
+### The same fix where the work is not yours to meter: `hnl-bricks-mem`
+
+`hnl-bricks-mem/tests/hostile_release.rs` asserted 2 s per worst-case shape.
+It failed 6 of 13 scheduled runs, each time while `hnl-aig`'s 1.6 GB ceiling
+test ran in the same shard. A test's own `ONE_AT_A_TIME` mutex serializes
+nothing against other packages. The expensive code lives in `hnl-builder`
+and `gate-netlist-format`, so a meter in the library under test would not
+have seen it. Two counts that already exist replaced the stopwatch:
+
+- **The library's ledgers** (`usage()` just before `finish()`: the flat-work
+  units and the storage peak). They are the cost model's charge, so they
+  catch a bigger design or a changed model. They are blind to an
+  implementation that does more work for the same design.
+- **A counting allocator in the example**: allocation calls and bytes
+  requested. These see that waste. A shape built twice has the same
+  ledgers and 2.00 times the allocations. A builder mutated to copy its
+  instance list every 4,096 cells comes in at 3.17 times. Allocation counts
+  do not depend on hash seeds, because a collection grows by count, so all
+  58 runs of three suites printed identical numbers.
+
+**Do differently.** Give in-repo ledgers a tight margin (2%), and allocation
+counts a wider one (10%) for the standard library's collections changing
+between toolchains. Write down what neither count sees, such as a loop that
+slows down without allocating, instead of implying the counts cover
+everything the stopwatch did.
