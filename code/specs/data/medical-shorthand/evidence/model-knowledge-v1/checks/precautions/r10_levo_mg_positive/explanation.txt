@@ -1,0 +1,21 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+  premise finding(patient, medication, levofloxacin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"levofloxacin\"}" @139]
+  premise finding(patient, condition, myasthenia_gravis, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"myasthenia_gravis\"}" @284]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__review_flag(Rule, Drug):
+  abx_precautions__review_flag(r10_levo_mg, levofloxacin)  <= inference [source "abx_precautions:model_draft" trust inferred quote "{\"id\":\"r10_levo_mg\",\"group\":\"precautions\",\"title\":\"Levofloxacin and myasthenia gravis\",\"drug\":\"levofloxacin\",\"risks\":[{\"predicate\":\"condition\",\"value\":\"myasthenia_gravis\",\"times\":[\"current\"]}],\"claim\":\"Proposed levofloxacin in an adult with established current myasthenia gravis warrants review for possible exacerbation of weakness.\",\"review_focus\":\"Check the current boxed warning and local alternative-treatment or exceptional-use workflow.\",\"exceptions\":\"This asset does not choose therapy or judge a patient's respiratory status. It represents levofloxacin only, not the entire fluoroquinolone class.\",\"source_status\":\"model_draft_unverified\"}" @6268]
+    premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+    premise finding(patient, medication, levofloxacin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"levofloxacin\"}" @139]
+    premise finding(patient, condition, myasthenia_gravis, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"myasthenia_gravis\"}" @284]
+Argument for abx_precautions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

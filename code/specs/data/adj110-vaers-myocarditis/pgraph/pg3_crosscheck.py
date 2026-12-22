@@ -26,7 +26,13 @@ Documents are synthetic: filler words, a few invented mention words, numbers wit
 units, dates and durations, and some non-ASCII words so that UTF-8 boundaries are
 exercised. **No VAERS text is used or read.** Each document gets a valid graph under one
 of the two task schemas (ADJ109's and ADJ110's, read from ``schemas/*.json``, the same
-files the Rust executable reads). Half the corpus is those valid graphs; the other half
+files the Rust executable reads). Under ADJ110's schema half the documents are
+*sectioned* (PG-1.1): four fields under the header lines of ADJ110 5.3, each non-empty
+field a ``Section`` node holding its Sentences, so the corpus has flat and sectioned
+graphs side by side, and the Section mutation classes (a Section outside its
+Document, a Sentence across two Sections, sectioned and unsectioned Sentences mixed,
+overlapping Sections, a Section type outside the schema, a Section in a Section) have
+graphs to break. Half the corpus is those valid graphs; the other half
 is valid graphs with one mutation each, aimed at one check. Every check V0 to V10 has
 several mutation classes (V9 is a measure, so its mutations keep the graph valid and
 move the measure). The label is only for the report: the expected answer is whatever
@@ -63,6 +69,7 @@ import tempfile
 import time
 from collections import Counter
 from dataclasses import dataclass
+from dataclasses import field as dc_field
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -114,49 +121,80 @@ class Doc:
     data: bytes
     sentences: list[tuple[int, int, list[Token]]]   # (start, end, tokens)
     boilerplate: tuple[int, int] | None
+    #: (type, start, end, indices into ``sentences``) for each non-empty field of a
+    #: sectioned document (PG-1.1); empty for a flat one.
+    sections: list[tuple[str, int, int, list[int]]] = dc_field(default_factory=list)
 
 
-def make_document(rng: random.Random) -> Doc:
-    """A few sentences of synthetic tokens, with byte offsets recorded as they are written."""
+#: The ADJ110 5.3 layout: each field under an ASCII header line, in this order, an empty
+#: field kept as its header. The second item is the field's Section type, which must be
+#: in the schema's Section vocabulary (``can_section``).
+SECTION_FIELDS = (("SYMPTOM_TEXT", "symptom_text"), ("LAB_DATA", "lab_data"), ("HISTORY", "history"),
+                  ("CUR_ILL", "cur_ill"))
+
+
+def can_section(schema: P.Schema) -> bool:
+    """Sectioned documents are drawn only for a schema whose Section vocabulary holds the
+    four field types (ADJ110's; ADJ109's has no Sections)."""
+    return {t for _, t in SECTION_FIELDS} <= schema.types.get("Section", frozenset())
+
+
+def _sentence(rng: random.Random, out: bytearray) -> tuple[int, int, list[Token]]:
+    """One synthetic sentence appended to ``out``, with its token offsets."""
+    s_start = len(out)
+    tokens = []
+    for ti in range(rng.randint(2, 10)):
+        if ti:
+            out += b" "
+        r = rng.random()
+        if r < 0.35:
+            kind, text = "word", rng.choice(FILLER)
+        elif r < 0.62:
+            kind, text = "mention", " ".join(rng.choice(MENTION_WORDS) for _ in range(rng.randint(1, 2)))
+        elif r < 0.74:
+            kind = "quantity"
+            text = rng.choice(MAGNITUDES) + rng.choice(("", " ")) + rng.choice(UNIT_SURFACES)
+        elif r < 0.82:
+            kind, text = "date", rng.choice(DATES)
+        elif r < 0.90:
+            kind, text = "duration", rng.choice(DURATIONS)
+        else:
+            kind, text = "foreign", rng.choice(NON_ASCII)
+        b = text.encode("utf-8")
+        tokens.append(Token(kind, len(out), len(out) + len(b)))
+        out += b
+    if rng.random() < 0.25:                      # a lab pair: a result and its limit, one unit
+        unit = rng.choice(UNIT_SURFACES)
+        for ti, kind in enumerate(("lab_result", "lab_limit")):
+            out += b" "
+            if ti:                                # the cue word "ref" between them
+                tokens.append(Token("word", len(out), len(out) + 3))
+                out += b"ref "
+            text = (rng.choice(MAGNITUDES) + rng.choice(("", " ")) + unit).encode("utf-8")
+            tokens.append(Token(kind, len(out), len(out) + len(text)))
+            out += text
+    out += b"."
+    return (s_start, len(out), tokens)
+
+
+def make_document(rng: random.Random, sectioned: bool = False) -> Doc:
+    """A few sentences of synthetic tokens, with byte offsets recorded as they are written.
+
+    A flat document is one to four sentences, then maybe a boilerplate line. A sectioned
+    document (PG-1.1) has the ADJ110 5.3 layout, each field holding zero to three
+    sentences and maybe the boilerplate line::
+
+        SYMPTOM_TEXT:\n<sentences>\n\nLAB_DATA:\n<sentences>\n\nHISTORY:\n\n\nCUR_ILL:\n<sentences>\n
+                                                          (an empty field: its header only)
+    """
+    if sectioned:
+        return _sectioned_document(rng)
     out = bytearray()
     sentences = []
     for si in range(rng.randint(1, 4)):
         if si:
             out += b" "
-        s_start = len(out)
-        tokens = []
-        for ti in range(rng.randint(2, 10)):
-            if ti:
-                out += b" "
-            r = rng.random()
-            if r < 0.35:
-                kind, text = "word", rng.choice(FILLER)
-            elif r < 0.62:
-                kind, text = "mention", " ".join(rng.choice(MENTION_WORDS) for _ in range(rng.randint(1, 2)))
-            elif r < 0.74:
-                kind = "quantity"
-                text = rng.choice(MAGNITUDES) + rng.choice(("", " ")) + rng.choice(UNIT_SURFACES)
-            elif r < 0.82:
-                kind, text = "date", rng.choice(DATES)
-            elif r < 0.90:
-                kind, text = "duration", rng.choice(DURATIONS)
-            else:
-                kind, text = "foreign", rng.choice(NON_ASCII)
-            b = text.encode("utf-8")
-            tokens.append(Token(kind, len(out), len(out) + len(b)))
-            out += b
-        if rng.random() < 0.25:                      # a lab pair: a result and its limit, one unit
-            unit = rng.choice(UNIT_SURFACES)
-            for ti, kind in enumerate(("lab_result", "lab_limit")):
-                out += b" "
-                if ti:                                # the cue word "ref" between them
-                    tokens.append(Token("word", len(out), len(out) + 3))
-                    out += b"ref "
-                text = (rng.choice(MAGNITUDES) + rng.choice(("", " ")) + unit).encode("utf-8")
-                tokens.append(Token(kind, len(out), len(out) + len(text)))
-                out += text
-        out += b"."
-        sentences.append((s_start, len(out), tokens))
+        sentences.append(_sentence(rng, out))
     boilerplate = None
     if rng.random() < 0.3:
         out += b" "
@@ -164,6 +202,31 @@ def make_document(rng: random.Random) -> Doc:
         out += b"Sent by fax."
         boilerplate = (start, len(out))
     return Doc(bytes(out), sentences, boilerplate)
+
+
+def _sectioned_document(rng: random.Random) -> Doc:
+    out = bytearray()
+    sentences: list[tuple[int, int, list[Token]]] = []
+    sections: list[tuple[str, int, int, list[int]]] = []
+    boilerplate = None
+    for fi, (header, type_) in enumerate(SECTION_FIELDS):
+        out += (b"\n" if fi else b"") + header.encode("ascii") + b":\n"
+        start = len(out)
+        idx = []
+        for si in range(rng.randint(0, 3)):
+            if si:
+                out += b" "
+            idx.append(len(sentences))
+            sentences.append(_sentence(rng, out))
+        if idx and boilerplate is None and rng.random() < 0.2:   # inside the field, off the Document
+            out += b" "
+            b_start = len(out)
+            out += b"Sent by fax."
+            boilerplate = (b_start, len(out))
+        if len(out) > start:
+            sections.append((type_, start, len(out), idx))
+        out += b"\n"
+    return Doc(bytes(out), sentences, boilerplate, sections)
 
 
 # ---------------------------------------------------------------------------------------
@@ -213,9 +276,14 @@ def make_graph(rng: random.Random, doc: Doc, schema: P.Schema) -> P.Graph:
 
     limit_of: list[tuple[P.Node, P.Node]] = []        # (reference_limit, result_value) pairs to link
     root = node("Document", "document", ())
-    for s_start, s_end, toks in doc.sentences:
+    home: dict[int, P.Node] = {}                       # sentence index -> its Section (PG-1.1)
+    for type_, start, end, idx in doc.sections:
+        sec = node("Section", type_, [(start, end)])
+        contains(root, sec)
+        home.update((i, sec) for i in idx)
+    for si, (s_start, s_end, toks) in enumerate(doc.sentences):
         sent = node("Sentence", "sentence", [(s_start, s_end)])
-        contains(root, sent)
+        contains(home.get(si, root), sent)
         mention_spans = [(t.start, t.end) for t in toks if t.kind == "mention"]
         result = None
         for t in toks:
@@ -302,6 +370,17 @@ class Case:
 
     def obj(self) -> dict:
         return json.loads(self.raw)
+
+
+def make_case(rng: random.Random, schema: P.Schema) -> Case:
+    """A synthetic document and its valid graph. Under a schema with the four Section
+    types (ADJ110's), half the documents are sectioned (PG-1.1); the draw is made only
+    for such a schema, so ADJ109 documents come from the same stream as before."""
+    sectioned = can_section(schema) and rng.random() < 0.5
+    doc = make_document(rng, sectioned)
+    g = make_graph(rng, doc, schema)
+    return Case(doc.data, g, P.dumps(g), schema, [n.id for n in g.nodes if n.kind == "Sentence"],
+                [(t.start, t.end) for _, _, ts in doc.sentences for t in ts if t.kind in ("word", "foreign")])
 
 
 def node_key(o: dict):
@@ -556,6 +635,142 @@ def m_v4_self_loop(o, rng):
     if e is None:
         return False
     e["from"] = e["to"]
+
+
+# Sections (PG-1.1). These apply to sectioned graphs (ADJ110 only), except that
+# ``mixed_sections`` can also put one Section into a flat ADJ110 graph.
+
+def sections_of(o) -> list[dict]:
+    """The Section nodes, in document order."""
+    return sorted(nodes_where(o, lambda n: n["kind"] == "Section" and n["spans"]), key=lambda n: n["spans"][0])
+
+
+def contains_edge_to(o, nid: str) -> dict | None:
+    return next((e for e in o["edges"] if e["rel"] == "Contains" and e["to"] == nid), None)
+
+
+def sentences_in(o, sec: dict) -> list[dict]:
+    ids = {e["to"] for e in o["edges"] if e["rel"] == "Contains" and e["from"] == sec["id"]}
+    return [n for n in o["nodes"] if n["id"] in ids and n["kind"] == "Sentence"]
+
+
+def section_node(nid: str, type_: str, span) -> dict:
+    return {"id": nid, "kind": "Section", "type": type_, "spans": [list(span)], "polarity": "Affirmed",
+            "modality": "Present", "origin": "structural"}
+
+
+def contains_obj(eid: str, src: str, dst: str) -> dict:
+    return {"id": eid, "rel": "Contains", "from": src, "to": dst, "cue_spans": [], "polarity": "Affirmed",
+            "modality": "Present", "origin": "structural"}
+
+
+def m_v4_section_outside_document(o, rng):
+    """A Section outside its Document's tree: its Contains edge dropped, or moved to come
+    from a Sentence or a mention."""
+    sec = pick(rng, sections_of(o))
+    if sec is None:
+        return False
+    e = contains_edge_to(o, sec["id"])
+    hosts = [n["id"] for n in o["nodes"] if n["kind"] not in ("Document", "Section")]
+    if rng.random() < 0.4 or not hosts:
+        o["edges"].remove(e)
+    else:
+        e["from"] = rng.choice(hosts)
+
+
+def m_v1_section_past_end(rng, case):
+    """A Section whose span runs past the end of D (V1; its Sentences stay inside it)."""
+    o = case.obj()
+    sec = pick(rng, sections_of(o))
+    if sec is None:
+        return None
+    sec["spans"][0] = [sec["spans"][0][0], len(case.doc) + rng.randint(1, 9)]
+    return case.doc, canon(o)
+
+
+def m_v4_sentence_across_sections(o, rng):
+    """A Sentence that runs on into the next Section, or back into the previous one."""
+    secs = sections_of(o)
+    moves = [(sent, "end", b["spans"][0][1]) for a, b in zip(secs, secs[1:], strict=False) for sent in sentences_in(o, a)]
+    moves += [(sent, "start", a["spans"][0][0]) for a, b in zip(secs, secs[1:], strict=False)
+              for sent in sentences_in(o, b)]
+    if not moves:
+        return False
+    sent, side, at = rng.choice(moves)
+    sent["spans"][0][1 if side == "end" else 0] = at
+
+
+def m_v4_mixed_sections(rng, case):
+    """Some Sentences in Sections and some not: a Sentence of a sectioned graph moved up to
+    the Document, or a flat graph given one Section around one of its Sentences."""
+    o = case.obj()
+    secs = sections_of(o)
+    if secs:
+        sent = pick(rng, [n for sec in secs for n in sentences_in(o, sec)])
+        if sent is None:
+            return None
+        contains_edge_to(o, sent["id"])["from"] = doc_id(o)
+        return case.doc, canon(o)
+    sents = nodes_where(o, lambda n: n["kind"] == "Sentence" and n["spans"])
+    if not can_section(case.schema) or len(sents) < 2:
+        return None
+    sent = rng.choice(sents)
+    o["nodes"].append(section_node("n9999994", rng.choice(sorted(case.schema.types["Section"])), sent["spans"][0]))
+    o["edges"].append(contains_obj("e9999994", doc_id(o), "n9999994"))
+    contains_edge_to(o, sent["id"])["from"] = "n9999994"
+    return case.doc, canon(o)
+
+
+def m_v4_overlapping_sections(o, rng):
+    """Two Sections over some of the same bytes: one stretched over its neighbour, or a
+    second Section over a field's exact bytes."""
+    secs = sections_of(o)
+    r = rng.random()
+    if r < 0.3 and secs:
+        twin = rng.choice(secs)
+        types = sorted({t for _, t in SECTION_FIELDS} - {twin["type"]})
+        o["nodes"].append(section_node("n9999993", rng.choice(types), twin["spans"][0]))
+        o["edges"].append(contains_obj("e9999993", doc_id(o), "n9999993"))
+        return None
+    if len(secs) < 2:
+        return False
+    i = rng.randrange(len(secs) - 1)
+    a, b = secs[i], secs[i + 1]
+    if r < 0.65:
+        a["spans"][0][1] = b["spans"][0][1]          # a swallows b
+    else:
+        b["spans"][0][0] = a["spans"][0][0]          # b starts where a does
+
+
+def m_v5_section_type(rng, case):
+    """A Section type outside the schema's Section vocabulary."""
+    o = case.obj()
+    sec = pick(rng, sections_of(o))
+    if sec is None:
+        return None
+    allowed = case.schema.types.get("Section", frozenset())
+    sec["type"] = rng.choice([t for t in ("labs", "symptoms", "zzz_section", "sentence", "document", "untyped",
+                                          "chest_pain", "lab_data_2") if t not in allowed])
+    return case.doc, canon(o)
+
+
+def m_v4_section_under_section(o, rng):
+    """A Section inside a Section: a neighbour moved under it, or a new Section nested over
+    one of its Sentences (with that Sentence moved into it)."""
+    secs = sections_of(o)
+    if not secs:
+        return False
+    if len(secs) >= 2 and rng.random() < 0.5:
+        a, b = rng.sample(secs, 2)
+        contains_edge_to(o, b["id"])["from"] = a["id"]
+        return None
+    a = rng.choice(secs)
+    sent = pick(rng, sentences_in(o, a))
+    if sent is None:
+        return False
+    o["nodes"].append(section_node("n9999992", a["type"], sent["spans"][0]))
+    o["edges"].append(contains_obj("e9999992", a["id"], "n9999992"))
+    contains_edge_to(o, sent["id"])["from"] = "n9999992"
 
 
 def m_v5_field(field, values, where=None):
@@ -877,6 +1092,7 @@ MUTATIONS: dict[str, dict] = {
         "split_char": m_v1_split_char,
         "cue_past_end": m_v1_cue(lambda n: [n - 1, n + 2]),
         "cue_extremes": m_v1_cue(lambda n: [-(1 << 63), (1 << 63) - 1]),
+        "section_past_end": m_v1_section_past_end,
     },
     "V2": {"cut_start": m_v2("start"), "cut_end": m_v2("end")},
     "V3": {
@@ -889,6 +1105,11 @@ MUTATIONS: dict[str, dict] = {
         "cycle": edit(m_v4_cycle), "document_spans": edit(m_v4_document_spans), "spanless": edit(m_v4_spanless),
         "outside_parent": m_v4_outside_parent, "entity_under_sentence": edit(m_v4_entity_under_sentence),
         "self_loop": edit(m_v4_self_loop),
+        "section_outside_document": edit(m_v4_section_outside_document),
+        "sentence_across_sections": edit(m_v4_sentence_across_sections),
+        "mixed_sections": m_v4_mixed_sections,
+        "overlapping_sections": edit(m_v4_overlapping_sections),
+        "section_under_section": edit(m_v4_section_under_section),
     },
     "V5": {
         "unknown_type": m_v5_unknown_type,
@@ -899,6 +1120,7 @@ MUTATIONS: dict[str, dict] = {
         "rel": m_v5_rel,
         "swap": edit(m_v5_swap),
         "functional": m_v5_functional,
+        "section_type": m_v5_section_type,
         **ESCAPED_TYPES,
     },
     "V6": {"extracted_no_cue": edit(m_v6("extracted")), "inferred_with_cue": edit(m_v6("inferred"))},
@@ -946,13 +1168,9 @@ def make_corpus(seed: int, per_schema: int, heavy: int = 1) -> list[Item]:
         schema = load_schema(name)
         i = 0
         for k in range(per_schema):
-            doc = make_document(rng)
-            g = make_graph(rng, doc, schema)
-            raw = P.dumps(g)
-            case = Case(doc.data, g, raw, schema, [n.id for n in g.nodes if n.kind == "Sentence"],
-                        [(t.start, t.end) for _, _, ts in doc.sentences for t in ts if t.kind in ("word", "foreign")])
+            case = make_case(rng, schema)
             if k % 2 == 0:
-                items.append(Item(name, "valid", doc.data, raw, atom_for(rng, i)))
+                items.append(Item(name, "valid", case.doc, case.raw, atom_for(rng, i)))
             else:
                 for attempt in range(50):             # draw until a class applies to this graph
                     check = checks[(k // 2 + attempt // 4) % len(checks)]

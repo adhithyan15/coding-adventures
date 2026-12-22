@@ -1,0 +1,1 @@
+- Add explicit package inspection and stable `.agent` directory scans.

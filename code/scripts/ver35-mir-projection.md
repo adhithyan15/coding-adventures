@@ -49,3 +49,15 @@ This first receiver slice implements none of that native/installed capture.
 F13 unavailable; no registry, hardware/key/account operation. #21245.
 
     python3 -S -m unittest discover -s code/scripts/tests -p test_ver35_mir_projection.py
+
+[VER35ep](../specs/VER35ep-direct-mir-structure-controls.md) replaces lowered
+limits and cold-import/host/sys.modules substitutions with direct original
+bytes. Both profiles admit2048 actual blocks per body and in aggregate,
+reported statement_count totals65536, and1024 actual external-crate rows with
+complete typed call references; each relevant +1 reaches its fixed guard.
+Reported counts are not projected statement/effect records. Real JSON depth/
+node arrays and padded transport witnesses retain their field/JSON/canonical
+refusal scopes, distinct from full data admission. Empty invented data stays
+unqualified; closed provider/callback-object controls are not host isolation.
+All original terminator/operand/function-partition assertions and production
+APIs/limits remain unchanged; no compiler or dispatch/effect proof follows.

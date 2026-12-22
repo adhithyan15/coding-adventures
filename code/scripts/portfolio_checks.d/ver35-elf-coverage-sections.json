@@ -1,0 +1,6 @@
+{
+  "description": "VER35dx bounded raw ELF coverage-section table data: unchanged loader profile, complete declared headers, exact known payload identities, NOBITS/name/overlap/encoding controls and real allocation boundaries; no record/source/effect/origin/eligibility authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_elf_coverage_sections.py"]
+  ]
+}

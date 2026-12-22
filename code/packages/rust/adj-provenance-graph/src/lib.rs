@@ -1,7 +1,8 @@
 //! # adj-provenance-graph: byte-provenance graphs (ADJ-PROVENANCE-GRAPH, PG-3)
 //!
 //! A **provenance graph** (PG) is a graph over one document's bytes. Each node
-//! is a mention, a value or a sentence; each edge is a relation between them.
+//! is a mention, a value, a sentence or (PG-1.1) a section, one field of a
+//! multi-field document; each edge is a relation between them.
 //! Every node and edge points back into the document by byte offsets, so
 //! every step of an answer can cite the bytes it came from.
 //!
@@ -16,6 +17,11 @@
 //!   n3 ──result_of──▶ n2   (cue "was")
 //!   n4 ──limit_of───▶ n3   (cue "ref <")
 //! ```
+//!
+//! A document of several fields (a VAERS report's narrative, lab data,
+//! history and current illness, each under a header line) adds one level,
+//! `Document → Section → Sentence → mention`. A Section's span is its field's
+//! bytes; the header lines belong to no node (PG-1.1).
 //!
 //! This crate is the **primary implementation** (PG-3). The Python reference
 //! in ADJ110's `pgraph/` defines the semantics and stays as the independent

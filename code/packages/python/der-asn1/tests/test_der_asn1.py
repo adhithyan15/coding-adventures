@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 from der_tlv import DerLimits
 
 from der_asn1 import (
@@ -273,8 +281,7 @@ DOCUMENT = load(ASN1_FIXTURE)
 UPSTREAM = load(TLV_FIXTURE)
 
 
-@pytest.mark.parametrize("case", DOCUMENT["cases"], ids=lambda case: case["id"])
-def test_portable_conformance(case: dict[str, Any]) -> None:
+def check_portable_case(case: dict[str, Any]) -> None:
     actual = run_case(DOCUMENT, UPSTREAM, case)
     assert actual == case["expected"]
     if redacted := case.get("redacted_input_hex"):
@@ -282,8 +289,7 @@ def test_portable_conformance(case: dict[str, Any]) -> None:
 
 
 def test_limit_validation_and_oid_equality() -> None:
-    with pytest.raises(ValueError):
-        Asn1Limits(max_depth=-1)
+    expect(lambda: Asn1Limits(max_depth=-1)).to_raise(ValueError)
     decoder = Asn1Decoder()
     oid = decode_object_identifier(decoder.decode_exact(bytes.fromhex("06032a0304")))
     assert oid.equals([1, 2, 3, 4])
@@ -297,5 +303,42 @@ def test_oid_is_private_detached_and_immutable() -> None:
     source[-1] = 0x2A
     assert oid.encoded == bytes.fromhex("551d11")
     assert isinstance(oid.encoded, bytes)
-    with pytest.raises(TypeError, match="created by DER decoding"):
-        ObjectIdentifier(b"\x55\x1d\x11", (2, 5, 29, 17))  # type: ignore[call-arg]
+    expect(
+        lambda: ObjectIdentifier(b"\x55\x1d\x11", (2, 5, 29, 17))  # type: ignore[call-arg]
+    ).to_raise(TypeError, "created by DER decoding")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all DER ASN.1 tests into a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for case in DOCUMENT["cases"]:
+        case_id = str(case["id"])
+
+        def _make_case(c: dict[str, Any] = case) -> Callable[[], None]:
+            return lambda: check_portable_case(c)
+
+        suite.add(f"portable/{case_id}", _wrap(_make_case()))
+    suite.add(
+        "api/test_limit_validation_and_oid_equality",
+        _wrap(test_limit_validation_and_oid_equality),
+    )
+    suite.add(
+        "api/test_oid_is_private_detached_and_immutable",
+        _wrap(test_oid_is_private_detached_and_immutable),
+    )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

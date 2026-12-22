@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 737,
+    "tracked-follow-up": 728,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -856,7 +856,7 @@
     },
     {
       "key": "code/packages/python/board-vm-native/tests/test_board_vm_native.py::PY2",
-      "count": 20,
+      "count": 12,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
@@ -1450,13 +1450,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/python/window-native/tests/test_window_native.py::PY2",
-      "count": 12,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/python/zip/tests/test_portable_conformance.py::PY1",
       "count": 2,
       "category": "tracked-follow-up",
@@ -1744,13 +1737,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/fixed-point/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/rust/flash-audio-bridge/tests/runtime_capability.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -1947,13 +1933,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/lzw/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/rust/macsyma-runtime/tests/test_load.rs::RS1",
       "count": 3,
       "category": "tracked-follow-up",
@@ -1969,13 +1948,6 @@
     },
     {
       "key": "code/packages/rust/math3d/tests/runtime_capability.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/midi-core/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
@@ -2242,48 +2214,6 @@
     },
     {
       "key": "code/packages/rust/tilemap2d/tests/runtime_capability.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/vos-pool-any/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/vos-pool-bitmap/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/vos-probe-ready/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/vos-sched-any/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/vos-sched-fp-bitmap/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/vos-sched-rr/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
@@ -5041,13 +4971,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/scripts/tests/test_release_artifact_inspection.py::PY2",
-      "count": 7,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/scripts/tests/test_release_gate.py::PY2",
       "count": 4,
       "category": "tracked-follow-up",
@@ -5146,45 +5069,10 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/scripts/tests/test_ver35_callee_import_context.py::PY2",
-      "count": 3,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_callee_import_context.py::PY3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/scripts/tests/test_ver35_candidate.py::PY2",
       "count": 12,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_core_import_policy.py::PY2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_definitions.py::PY2",
-      "count": 6,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_definitions.py::PY3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
       "reference": "unfiled"
     },
     {
@@ -5196,69 +5084,6 @@
     },
     {
       "key": "code/scripts/tests/test_ver35_export_judge.py::PY2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_extern_projection.py::PY2",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_json.py::PY2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_llvm_json.py::PY2",
-      "count": 5,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_loader_journal.py::PY2",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_mir_callees.py::PY2",
-      "count": 5,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_mir_callees.py::PY3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_mir_projection.py::PY2",
-      "count": 3,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_mir_projection.py::PY3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_module_projection.py::PY2",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
@@ -5281,20 +5106,6 @@
     {
       "key": "code/scripts/tests/test_ver35_source.py::PY2",
       "count": 8,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_source_map.py::PY2",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_use_projection.py::PY2",
-      "count": 1,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"

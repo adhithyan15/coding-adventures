@@ -1,0 +1,74 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/venture-browser-macos",
+  "capabilities": [
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Navigation/paint failure diagnostics to stderr (no stderr category exists in schema v1). No stdout writes."
+    },
+    {
+      "category": "net",
+      "action": "dns",
+      "target": "*",
+      "justification": "The default host fetches pages and form targets with venture-browser-core's HttpBrowserFetcher, which resolves the user-named origin through the tcp-client. A browser resolves whatever origin the user navigates to."
+    },
+    {
+      "category": "net",
+      "action": "connect",
+      "target": "*",
+      "justification": "The default host's HttpBrowserFetcher opens TCP connections to user-named origins for page loads and form submissions."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "VENTURE_BOOKMARKS_PATH",
+      "justification": "browser-bookmarks-file's default_bookmark_path reads this variable to locate the bookmarks profile file when this shell builds its default host."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "HOME",
+      "justification": "browser-bookmarks-file's default_bookmark_path reads this variable to locate the bookmarks profile file when this shell builds its default host."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "XDG_DATA_HOME",
+      "justification": "browser-bookmarks-file's default_bookmark_path reads this variable to locate the bookmarks profile file when this shell builds its default host."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "LOCALAPPDATA",
+      "justification": "browser-bookmarks-file's default_bookmark_path reads this variable to locate the bookmarks profile file when this shell builds its default host."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "bookmarks-file",
+      "justification": "The default host loads bookmarks from the profile file through FileBookmarkRepository."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "bookmarks-file",
+      "justification": "Bookmark add/remove events save through FileBookmarkRepository (atomic replace of the profile file)."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "bookmarks-file",
+      "justification": "FileBookmarkRepository creates the profile file (and its temp sibling) on first save."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "bookmarks-file",
+      "justification": "FileBookmarkRepository's atomic save renames over and removes its temp file."
+    }
+  ],
+  "justification": "macOS browser shell (lib + CLI): argv carries the start URL and --smoke-seconds (no argv category exists); the AppKit host drives the browser through exported C ABI entry points (closed taxonomy has no export action; the crate requires no OS access to expose symbols). Non-Apple targets fail closed (UnsupportedPlatform). The default host fetches over the network and loads/saves the bookmarks profile file, declared above. No process spawning (std::process::exit(1) on fatal CLI error only), clock, randomness, or thread access. Windowing and Metal rendering execute in the window-appkit/paint-metal dependencies (manifest-less, X3 scope)."
+}

@@ -11,7 +11,8 @@
 //!   V1     every span is inside D, non-empty, and on UTF-8 character boundaries
 //!   V2     Fact / Quantity / TimeRef spans start and end on word boundaries
 //!   V3     ids are unique and every edge endpoint exists
-//!   V4     Contains is one tree rooted at the Document; children lie inside parents
+//!   V4     Contains is one tree rooted at the Document; children lie inside parents;
+//!          Sections (PG-1.1) are used throughout or not at all and do not overlap
 //!   V5     every type, rel, enum and endpoint-type pair is in the task schema
 //!   V6     extracted edges cite cue bytes; inferred edges cite none
 //!   V7     re-reading each value node's bytes gives its recorded value
@@ -312,6 +313,76 @@ fn reaches_document<'a>(
     ok
 }
 
+/// V4's containment table (PG-1.1 added the Section level): may a node of
+/// kind `parent` contain one of kind `child`?
+///
+/// ```text
+///   parent     may contain
+///   ---------  -----------------------------------------------------------
+///   Document   Section, Sentence, Entity, Discarded
+///   Section    Sentence
+///   Sentence   Fact, Quantity, TimeRef, Entity, Uncertainty, Discarded
+/// ```
+pub fn may_contain(parent: &str, child: &str) -> bool {
+    match parent {
+        "Document" => matches!(child, "Section" | "Sentence" | "Entity" | "Discarded"),
+        "Section" => child == "Sentence",
+        "Sentence" => is_mention_kind(child),
+        _ => false,
+    }
+}
+
+/// Section spans that overlap a span of another Section (V4, PG-1.1).
+///
+/// Sections are the fields of one document, so no byte belongs to two of
+/// them. Every non-empty span of every Section node is sorted by
+/// `(start, end, node index)` and swept once, remembering the furthest end
+/// seen so far and the node it belongs to:
+///
+/// ```text
+///   Section spans (sorted)     furthest end so far    found
+///   -------------------------  ---------------------  ---------------------
+///   n1 [0, 10)                 10 (n1)
+///   n4 [12, 30)                30 (n4)                -       (12 >= 10)
+///   n7 [25, 40)                40 (n7)                n7 overlaps n4 (25 < 30)
+/// ```
+///
+/// A span starting before that end, on a different node, overlaps it. The
+/// sweep finds at least one overlap whenever any exists (the first span, in
+/// sorted order, that overlaps an earlier span of another node is always
+/// reported), so the V4 verdict is exact; which pairs are named is a matter
+/// for the message only. O(S log S) in the number of Section spans. Two spans
+/// of the same Section may overlap each other: that is untidy but names no
+/// byte twice across fields. Each item is `(i, j, start, end)`: the span
+/// `[start, end)` of `nodes[j]` overlaps a span of `nodes[i]`. Node indices,
+/// not ids, tell nodes apart, so a duplicated id (V3) cannot hide an overlap.
+/// The Python reference (`verify.overlapping_sections`) sweeps the same way
+/// and returns the same items.
+pub fn overlapping_sections(nodes: &[Node]) -> Vec<(usize, usize, i64, i64)> {
+    let mut spans: Vec<(i64, i64, usize)> = nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.kind == "Section")
+        .flat_map(|(k, n)| n.spans.iter().map(move |&(s, e)| (s, e, k)))
+        .filter(|&(s, e, _)| s < e)
+        .collect();
+    spans.sort_unstable();
+    let mut found = Vec::new();
+    let mut furthest: Option<(i64, usize)> = None;
+    for (s, e, k) in spans {
+        if let Some((end, owner)) = furthest {
+            if s < end && k != owner {
+                found.push((owner, k, s, e));
+            }
+            if e <= end {
+                continue;
+            }
+        }
+        furthest = Some((e, k));
+    }
+    found
+}
+
 fn inside(child: Span, parent_spans: &[Span]) -> bool {
     parent_spans
         .iter()
@@ -582,12 +653,7 @@ pub fn check_graph(
             continue;
         }
         parent.insert(&e.to, &e.from);
-        let allowed = match src.kind.as_str() {
-            "Document" => matches!(dst.kind.as_str(), "Sentence" | "Entity" | "Discarded"),
-            "Sentence" => is_mention_kind(&dst.kind),
-            _ => false,
-        };
-        if !allowed {
+        if !may_contain(&src.kind, &dst.kind) {
             fail(
                 Check::V4,
                 format!(
@@ -597,6 +663,13 @@ pub fn check_graph(
             );
         }
     }
+    // Sections throughout or not at all: once a graph has a Section, a
+    // Sentence hanging straight off the Document is an error, so every
+    // mention of a sectioned graph sits in some Section. (A document-level
+    // Entity or Discarded node may not, and nothing here checks that a
+    // Section's type names the field its bytes really are: PG-1.2 adds that
+    // layout check before any rule may read Section membership.)
+    let sectioned = g.nodes.iter().any(|n| n.kind == "Section");
     let mut memo: HashMap<&str, bool> = HashMap::new();
     for n in &g.nodes {
         if n.kind == "Document" {
@@ -652,6 +725,15 @@ pub fn check_graph(
                 ),
             );
         }
+        if sectioned && n.kind == "Sentence" && p.kind == "Document" {
+            fail(
+                Check::V4,
+                format!(
+                    "node {}: a Sentence outside every Section, in a document that has Sections",
+                    n.id
+                ),
+            );
+        }
         if p.kind != "Document" {
             for &sp in &n.spans {
                 if !inside(sp, &p.spans) {
@@ -665,6 +747,15 @@ pub fn check_graph(
                 }
             }
         }
+    }
+    for (i, j, s, e) in overlapping_sections(&g.nodes) {
+        fail(
+            Check::V4,
+            format!(
+                "node {}: its span [{s}, {e}) overlaps Section {}",
+                g.nodes[j].id, g.nodes[i].id
+            ),
+        );
     }
 
     // V6: edge origins against cue spans.

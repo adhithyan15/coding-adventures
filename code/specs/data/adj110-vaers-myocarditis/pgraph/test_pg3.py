@@ -37,11 +37,16 @@ import pg as P  # noqa: E402
 import pg3_crosscheck as X  # noqa: E402
 import verify as V  # noqa: E402
 
+#: The Section classes (PG-1.1). ADJ109's schema has no Section types, so its graphs are
+#: never sectioned and these never apply to them.
+SECTION_CLASSES = {("V1", "section_past_end"), ("V4", "section_outside_document"),
+                   ("V4", "sentence_across_sections"), ("V4", "mixed_sections"), ("V4", "overlapping_sections"),
+                   ("V4", "section_under_section"), ("V5", "section_type")}
 #: Mutation classes that cannot apply to ADJ109 graphs: its schema has no value types
 #: (so no Quantity or TimeRef node and no value object to edit) and no Discarded type.
 #: (``V7:value_on_fact`` does apply: it puts a value on a Fact.)
 NOT_FOR_ADJ109 = {("V7", c) for c in X.MUTATIONS["V7"] if c != "value_on_fact"} \
-    | {("V8", "dup_key_nested"), ("V9", "add_discarded")}
+    | {("V8", "dup_key_nested"), ("V9", "add_discarded")} | SECTION_CLASSES
 
 
 @pytest.fixture(scope="module")
@@ -121,11 +126,7 @@ def _apply(name: str, schema: P.Schema, check: str, cls: str, n: int):
     rng = random.Random(f"{name}/{check}/{cls}")
     out = []
     for _ in range(400):
-        doc = X.make_document(rng)
-        g = X.make_graph(rng, doc, schema)
-        raw = P.dumps(g)
-        case = X.Case(doc.data, g, raw, schema, [m.id for m in g.nodes if m.kind == "Sentence"],
-                      [(t.start, t.end) for _, _, ts in doc.sentences for t in ts if t.kind in ("word", "foreign")])
+        case = X.make_case(rng, schema)
         got = X.MUTATIONS[check][cls](rng, case)
         if got is not None:
             out.append((case, got))
@@ -172,6 +173,39 @@ def test_valid_graphs_carry_every_value_shape_and_comparison(corpus, results):
     assert shapes["quantity"] and shapes["date"] and shapes["duration"] and shapes["score"]
     rels = Counter(line.rsplit(", ", 1)[1] for r in results for line in (r["cmp"] or ()))
     assert set(rels) == {"lt)", "eq)", "gt)"}
+
+
+def test_adj110_documents_are_flat_or_sectioned_with_the_header_layout(corpus, results):
+    sectioned = flat = 0
+    for item, r in zip(corpus, results, strict=True):
+        if item.label != "valid":
+            continue
+        kinds = Counter(n["kind"] for n in json.loads(item.raw)["nodes"])
+        if item.schema == "adj109" or not kinds["Section"]:
+            flat += 1
+            assert not item.doc.startswith(b"SYMPTOM_TEXT:\n")
+            continue
+        sectioned += 1
+        assert r["ok"]
+        headers = [b"SYMPTOM_TEXT:\n", b"\n\nLAB_DATA:\n", b"\n\nHISTORY:\n", b"\n\nCUR_ILL:\n"]
+        at = [item.doc.find(h) for h in headers]
+        assert at[0] == 0 and at == sorted(at) and item.doc.endswith(b"\n")
+        assert kinds["Section"] <= 4
+        section_types = {line.split(", ")[2] for line in r["lowered"] if line.startswith("relate node(")} \
+            & {"symptom_text", "lab_data", "history", "cur_ill"}
+        assert len(section_types) == kinds["Section"]            # each Section lowers as a node/6 fact
+    assert sectioned > 20 and flat > 20
+
+
+def test_a_sectioned_case_is_drawn_only_for_a_schema_with_sections(schemas):
+    assert X.can_section(schemas["adj110"]) and not X.can_section(schemas["adj109"])
+    rng = random.Random(5)
+    doc = X.make_document(rng, sectioned=True)
+    for t, s, e, idx in doc.sections:                     # each Section holds its Sentences
+        assert t in schemas["adj110"].types["Section"] and idx
+        assert all(s <= doc.sentences[i][0] and doc.sentences[i][1] <= e for i in idx)
+    case = X.make_case(random.Random(5), schemas["adj109"])
+    assert all(n.kind != "Section" for n in case.graph.nodes)
 
 
 def test_bad_atoms_are_drawn_and_refused(corpus, results):

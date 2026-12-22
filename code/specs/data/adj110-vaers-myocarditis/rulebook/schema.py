@@ -1,4 +1,4 @@
-"""schema.py -- ADJ110's graph vocabulary and relation schema (README 5.1, 5.2).
+"""schema.py -- ADJ110's graph vocabulary and relation schema (README 5.1, 5.2, 5.3).
 
 The verifier (pgraph/verify.py, check V5) rejects any graph that uses a type or a relation
 outside these tables, or links two types the schema does not allow. The rulebook can
@@ -31,6 +31,9 @@ MENTIONS = SYMPTOMS + CHILD_SYMPTOMS + TESTS + FINDINGS + EVENTS + STATEMENTS + 
 VALUES = ("result_value", "reference_limit")
 TIMES = ("date", "relative_time")
 SUBJECTS = ("patient", "other_person")
+#: The four free-text fields of a VAERS report, one ``Section`` each (README 5.3,
+#: PG-1.1). A Section's type is its field name in snake case.
+SECTIONS = ("symptom_text", "lab_data", "history", "cur_ill")
 
 
 def _pairs(srcs, dsts) -> frozenset[tuple[str, str]]:
@@ -39,7 +42,7 @@ def _pairs(srcs, dsts) -> frozenset[tuple[str, str]]:
 
 SCHEMA = P.Schema(
     name="adj110",
-    types={"Document": frozenset({"document"}), "Sentence": frozenset({"sentence"}),
+    types={"Document": frozenset({"document"}), "Section": frozenset(SECTIONS), "Sentence": frozenset({"sentence"}),
            "Fact": frozenset(MENTIONS), "Quantity": frozenset(VALUES), "TimeRef": frozenset(TIMES),
            "Entity": frozenset(SUBJECTS), "Uncertainty": frozenset({"untyped"}),
            "Discarded": frozenset({"boilerplate"})},

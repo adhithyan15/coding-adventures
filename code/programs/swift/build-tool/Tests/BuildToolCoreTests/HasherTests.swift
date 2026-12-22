@@ -317,12 +317,12 @@ struct HasherTests {
         )
 
         #expect(checkedObject.isEqual(productionObject))
-        #expect(checked.boundaries.count == 47)
-        #expect(checked.boundaries.flatMap(\.inputs).count == 62)
-        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 53)
+        #expect(checked.boundaries.count == 48)
+        #expect(checked.boundaries.flatMap(\.inputs).count == 64)
+        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 55)
         #expect(
             Hasher.repositorySourceInputBoundaryDigest
-                == "f55b74d4ff438c00b6c62a90af6acd919c4406264a04269dcd53310f28940333"
+                == "c1a13a263432b4e86e2a0c8e4dcf8f8b08764555db45276b592f3f077951a2de"
         )
         #expect(
             try Hasher.canonicalRepositorySourceInputBoundaryDigest(from: checkedData)
@@ -348,6 +348,7 @@ struct HasherTests {
         "source-collection-repository-typescript-program-shared.json",
         "source-collection-repository-typescript-shared.json",
         "source-collection-repository-typescript-game-input-frame-proof-inputs.json",
+        "source-collection-repository-typescript-snapshot-catalog-inputs.json",
         "source-collection-repository-visicalc-deno-cross-package.json",
     ])
     func consumesNeutralRepositoryBoundaryFixture(_ name: String) throws {

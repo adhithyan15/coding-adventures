@@ -5,7 +5,8 @@ Provenance graphs over document bytes: stage PG-3 of
 implementation of the graph layer.
 
 A **provenance graph** (PG) is a graph over one document's bytes. Each node is
-a mention, a value or a sentence. Each edge is a relation between them. Every
+a mention, a value, a sentence or a section. Each edge is a relation between
+them. Every
 node and edge points back into the document by byte offsets, so every step of
 an answer can cite the bytes it came from.
 
@@ -20,6 +21,24 @@ an answer can cite the bytes it came from.
   n3 ──result_of──▶ n2   (cue "was")
   n4 ──limit_of───▶ n3   (cue "ref <")
 ```
+
+A document of several fields adds one level (PG-1.1). ADJ110 lays out a VAERS
+report as four fields, each under a header line:
+
+```text
+  "SYMPTOM_TEXT:\n" "Chest pain began."  "\n\nLAB_DATA:\n" "Troponin was 0.04 ng/mL."  "\n..."
+   header           field                header             field
+
+  n0 Document ─▶ n1 Section symptom_text ─▶ n2 Sentence ─▶ n3 Fact chest_pain
+             └─▶ n4 Section lab_data     ─▶ n5 Sentence ─▶ n6 Fact troponin_test ...
+```
+
+A Section's span is its field's bytes; the headers belong to no node, so V9
+counts them. V4 checks the containment table (Document → Section, Sentence,
+Entity, Discarded; Section → Sentence; Sentence → mentions), that a graph
+uses Sections throughout or not at all, and that no two Sections overlap
+(`verify::overlapping_sections`, one sweep over the sorted spans). A Section
+lowers as `node/6` with its type, like a Sentence.
 
 The Python reference in ADJ110's
 [`pgraph/`](../../../specs/data/adj110-vaers-myocarditis/pgraph/) defines the
@@ -147,6 +166,9 @@ cargo test -p adj-provenance-graph --features control-skip-v5 --test control --t
 
 * `tests/fixture.rs` ports the Python fixture: one negative control per check,
   the canonical round trip, hostile input, lowering and comparison.
+* `tests/sections.rs` ports the Python Section tests (PG-1.1): a sectioned
+  fixture in the ADJ110 5.3 layout, one negative control per Section rule,
+  the overlap sweep, and 20,000 overlapping Sections checked in one sort.
 * `tests/cli.rs` runs the executable: every subcommand, exit statuses, usage
   errors, an oversize schema and the batch protocol.
 * `tests/control.rs` is the negative control above.
@@ -154,7 +176,7 @@ cargo test -p adj-provenance-graph --features control-skip-v5 --test control --t
   checks that an oversize batch line is not decoded or copied.
 
 Line coverage is 98.5% (`-C instrument-coverage`, the default and control
-builds merged).
+builds merged; 2,465 lines, 38 missed, after PG-1.1).
 
 ## Dependencies
 

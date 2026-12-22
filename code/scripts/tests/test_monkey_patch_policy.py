@@ -537,6 +537,45 @@ class RatchetTests(unittest.TestCase):
         self.assertIn("stale", verdict.problems[0])
         self.assertIn("Delete this entry", verdict.problems[0])
 
+    def test_scoped_run_ignores_entries_outside_its_package(self) -> None:
+        # Package-level form (issue #21974): a stale entry in another
+        # package must not fail this package's scoped run, and a new key
+        # outside the scope is not this run's growth to judge.
+        allow = allowlist([entry("pkg/a.rs::RS1", 1), entry("other/b.rs::RS1", 1)])
+        scoped = policy.evaluate([finding("pkg/a.rs", "RS1")], allow, allow,
+                                 only=("pkg",))
+        self.assertTrue(scoped.ok, scoped.problems)
+
+    def test_scoped_run_still_fails_inside_its_package(self) -> None:
+        allow = allowlist([entry("pkg/a.rs::RS1", 1), entry("other/b.rs::RS1", 1)])
+        # Unlisted finding inside the scope fails.
+        verdict = policy.evaluate([finding("pkg/new.rs", "RS1")], allow, None,
+                                    only=("pkg",))
+        self.assertFalse(verdict.ok)
+        # Stale entry inside the scope fails.
+        verdict = policy.evaluate([], allow, None, only=("pkg",))
+        self.assertFalse(verdict.ok)
+        self.assertIn("pkg/a.rs::RS1", "\n".join(verdict.problems))
+        self.assertNotIn("other/b.rs::RS1", "\n".join(verdict.problems))
+
+    def test_in_scope_prefix_boundaries(self) -> None:
+        self.assertTrue(policy._in_scope("pkg/a.rs", ("pkg",)))
+        self.assertTrue(policy._in_scope("pkg", ("pkg",)))
+        self.assertFalse(policy._in_scope("pkg2/a.rs", ("pkg",)))
+        self.assertTrue(policy._in_scope("anything", ()))
+
+    def test_scan_records_prefixes_that_matched_nothing(self) -> None:
+        # A mistyped or stale --only prefix must be visible to the caller:
+        # otherwise a renamed package silently disarms its package-level
+        # gate while the run still exits 0 (issue #22094).
+        files = {"pkg/a.rs": b"pub fn a() {}\n", "other/b.rs": b"pub fn b() {}\n"}
+        result = policy.scan_source(FakeSource(files), only=("pkg", "typo-pkg"))
+        self.assertEqual(result.empty_prefixes, ["typo-pkg"])
+        result = policy.scan_source(FakeSource(files), only=("pkg",))
+        self.assertEqual(result.empty_prefixes, [])
+        result = policy.scan_source(FakeSource(files))
+        self.assertEqual(result.empty_prefixes, [])
+
     def test_other_detector_in_same_file_is_a_different_key(self) -> None:
         verdict = self.verdict([finding("a.ts", "JS2")], allowlist([entry("a.ts::JS1", 1)]))
         self.assertEqual(len(verdict.problems), 2)
@@ -796,6 +835,32 @@ class GitTests(unittest.TestCase):
         code, out, err = run("check", "--base-ref", "bare")
         self.assertEqual(code, 0, err)
         self.assertIn("growth check skipped", out)
+
+    def test_cli_check_with_a_prefix_that_matches_nothing_fails(self) -> None:
+        # Issue #22094: a package gate whose --only prefix matches no files
+        # must fail closed, not pass on an empty scan.
+        root = self.make_repo()
+        self.commit(root, {"pkg/a.test.ts": b"vi.mock('x');\n"})
+        allow_dir = root / "code/specs/data/monkey-patching"
+        allow_dir.mkdir(parents=True)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(policy.main(["seed", "--root", str(root)]), 0, err.getvalue())
+        (allow_dir / "allowlist.json").write_text(out.getvalue())
+
+        def run(*argv: str) -> tuple[int, str]:
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = policy.main([*argv, "--root", str(root)])
+            return code, err.getvalue()
+
+        self.assertEqual(run("check", "--only", "pkg")[0], 0)
+        code, err = run("check", "--only", "typo-pkg")
+        self.assertEqual(code, 2)
+        self.assertIn("typo-pkg", err)
+        code, err = run("check", "--only", "pkg", "--only", "typo-pkg")
+        self.assertEqual(code, 2)
+        self.assertIn("typo-pkg", err)
 
     def test_cli_malformed_allowlist_is_a_policy_failure(self) -> None:
         root = self.make_repo()

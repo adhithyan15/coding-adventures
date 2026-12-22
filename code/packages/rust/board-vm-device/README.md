@@ -50,3 +50,11 @@ the existing fallible runtime reset while retaining the device and failed HAL
 resources in place for an explicit retry. This helper does not add a hardware
 cleanup guarantee; external obligations remain the HAL owner's responsibility
 after device destruction.
+
+## PING endpoint behavior
+
+The device answers both legacy empty PING requests and four-byte nonce-bearing
+requests. It echoes the accepted payload exactly in PONG. Other admitted PING
+payload lengths return the existing InvalidFrame error response with
+program-independent sentinels; PING leaves the loaded program, board state, and
+HAL unchanged. Envelope admission still occurs before command payload parsing.

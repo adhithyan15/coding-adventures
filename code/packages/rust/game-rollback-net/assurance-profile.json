@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "game-rollback-net",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no encryption keys, symmetric ciphers, or key-exchange material; SHA-256 is used solely as an unkeyed integrity digest over GRB1 desync packets and CheckpointStore state snapshots"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "integrity checksums only: the package performs no encryption or legacy cipher operations; it uses FIPS 180-4 SHA-256 solely for tamper-evident GRB1 desync packets and CheckpointStore state snapshot verification"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: player_count is capped at MAX_PLAYERS (4), rollback window at MAX_ROLLBACK_WINDOW (16), input delay at MAX_INPUT_DELAY (8), state snapshots at MAX_STATE_BYTES (65536), per-tick resimulation at max_resim_steps_per_tick <= max_rollback_frames, and GRB1 wire packets at 79 bytes"
+    }
+  }
+}

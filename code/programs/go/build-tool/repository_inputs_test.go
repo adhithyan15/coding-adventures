@@ -1109,6 +1109,7 @@ func TestPbtV1CorpusSelectsTheCSharpEngine(t *testing.T) {
 		{Name: "haskell/test-bootstrap", Language: "haskell"},
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "dart/pbt", Language: "dart"},
+		{Name: "csharp/board-vm-protocol", Language: "csharp"},
 	}
 	corpus := []string{"code/specs/fixtures/pbt-v1/cases.json"}
 	got, err := repositoryInputConsumersForChange(corpus, packages, "all")
@@ -1129,13 +1130,18 @@ func TestPbtV1CorpusSelectsTheCSharpEngine(t *testing.T) {
 	if _, err := repositoryInputConsumersForChange(corpus, packages[1:], "csharp"); err == nil {
 		t.Fatal("a corpus change with the C# engine package missing must fail closed")
 	}
-	// A change to the C# package's own tests or sources is not a corpus change.
-	for _, own := range []string{
-		"code/packages/csharp/test-bootstrap/tests/CodingAdventures.TestBootstrap.Tests/CorpusConformanceTests.cs",
-		"code/packages/csharp/test-bootstrap/Pbt/Corpus.cs",
+	// Root tests are excluded from the shared source glob, while Pbt/Corpus.cs is
+	// a declared source input for the C# protocol package.
+	for _, tc := range []struct {
+		path string
+		want map[string]bool
+	}{
+		{"code/packages/csharp/test-bootstrap/tests/CodingAdventures.TestBootstrap.Tests/CorpusConformanceTests.cs", map[string]bool{}},
+		{"code/packages/csharp/test-bootstrap/Pbt/Corpus.cs", map[string]bool{"csharp/board-vm-protocol": true}},
 	} {
-		if got, err := repositoryInputConsumersForChange([]string{own}, packages, "all"); err != nil || len(got) != 0 {
-			t.Fatalf("an engine-source change is selected by its package, not the corpus row: %v %v", got, err)
+		got, err := repositoryInputConsumersForChange([]string{tc.path}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s selected %v, err %v; want %v", tc.path, got, err, tc.want)
 		}
 	}
 }
@@ -3957,6 +3963,7 @@ func TestFuzzV1CorpusAndGoVectorsSelectTheCSharpEngine(t *testing.T) {
 		{Name: "python/test-bootstrap", Language: "python"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "c/test-bootstrap", Language: "c"},
+		{Name: "csharp/board-vm-protocol", Language: "csharp"},
 	}
 	for _, change := range []string{
 		"code/specs/fixtures/fuzz-v1/cases.json",
@@ -3975,14 +3982,19 @@ func TestFuzzV1CorpusAndGoVectorsSelectTheCSharpEngine(t *testing.T) {
 			t.Fatalf("%s with the C# engine package missing must fail closed", change)
 		}
 	}
-	// The C# package's own sources are selected by the package, not by a corpus row.
-	for _, other := range []string{
-		"code/packages/csharp/test-bootstrap/Fuzz/FuzzEngine.cs",
-		"code/packages/csharp/test-bootstrap/tests/CodingAdventures.TestBootstrap.Tests/FuzzReferenceVectorsTests.cs",
-		"code/specs/fixtures/fuzz-v10/cases.json",
+	// The shared source glob selects the protocol package for FuzzEngine.cs;
+	// root tests and the neighboring fuzz-v10 corpus remain excluded.
+	for _, tc := range []struct {
+		path string
+		want map[string]bool
+	}{
+		{"code/packages/csharp/test-bootstrap/Fuzz/FuzzEngine.cs", map[string]bool{"csharp/board-vm-protocol": true}},
+		{"code/packages/csharp/test-bootstrap/tests/CodingAdventures.TestBootstrap.Tests/FuzzReferenceVectorsTests.cs", map[string]bool{}},
+		{"code/specs/fixtures/fuzz-v10/cases.json", map[string]bool{}},
 	} {
-		if got, err := repositoryInputConsumersForChange([]string{other}, packages, "all"); err != nil || len(got) != 0 {
-			t.Fatalf("%s must not select a corpus row: %v %v", other, got, err)
+		got, err := repositoryInputConsumersForChange([]string{tc.path}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s selected %v, err %v; want %v", tc.path, got, err, tc.want)
 		}
 	}
 }

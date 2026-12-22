@@ -1,0 +1,662 @@
+{
+  "weights_sha256": "9fca0c326e652e058c1ad152f0d3f37a5d00e60ea25a61959a169b893d19a3e5",
+  "input_sha256": "d0f062eabcd777d83f2a30f4b621f05240fe1648b4dde3e299a7714b5cbe8c3e",
+  "driver_sha256": "b3051025bc56c789c002619967ee92efc14598755e2dbc503c02bf082248b6d5",
+  "selection": "all six fixed diagnostics; not a blind benchmark",
+  "results": [
+    {
+      "record": {
+        "id": "original_known_demo",
+        "text": "adult; on MTX qwk; Bactrim?",
+        "reference_items": [
+          {
+            "quote": "adult",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "on MTX qwk",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "Bactrim?",
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified"
+          }
+        ],
+        "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+        "prior_exposure": true
+      },
+      "completion": {
+        "items": [
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "a",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "dult",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": " ",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "on MTX qwk",
+            "occurrence": 0
+          },
+          {
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "current",
+            "quote": "Bactrim?",
+            "occurrence": 0
+          }
+        ],
+        "discards": []
+      },
+      "withheld": [],
+      "score": {
+        "gold": 3,
+        "predicted": 5,
+        "correct": 1,
+        "exact": false,
+        "complete": true,
+        "byte_valid": true
+      }
+    },
+    {
+      "record": {
+        "id": "current_medication",
+        "text": "adult; on MTX; Bactrim?",
+        "reference_items": [
+          {
+            "quote": "adult",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "on MTX",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "Bactrim?",
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified"
+          }
+        ],
+        "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+        "prior_exposure": false
+      },
+      "completion": {
+        "items": [
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "a",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "dult",
+            "occurrence": 0
+          },
+          {
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified",
+            "quote": " ",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "on ",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "MTX",
+            "occurrence": 0
+          },
+          {
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified",
+            "quote": "Bactrim?",
+            "occurrence": 0
+          }
+        ],
+        "discards": []
+      },
+      "withheld": [],
+      "score": {
+        "gold": 3,
+        "predicted": 6,
+        "correct": 1,
+        "exact": false,
+        "complete": true,
+        "byte_valid": true
+      }
+    },
+    {
+      "record": {
+        "id": "denied_medication",
+        "text": "adult; not on MTX; Bactrim?",
+        "reference_items": [
+          {
+            "quote": "adult",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "not on MTX",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "denied",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "Bactrim?",
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified"
+          }
+        ],
+        "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+        "prior_exposure": false
+      },
+      "completion": {
+        "items": [
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "denied",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "a",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "methotrexate",
+            "polarity": "denied",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "dult",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "denied",
+            "certainty": "certain",
+            "time": "current",
+            "quote": " ",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "denied",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "not on MTX",
+            "occurrence": 0
+          },
+          {
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "current",
+            "quote": "Bactrim?",
+            "occurrence": 0
+          }
+        ],
+        "discards": []
+      },
+      "withheld": [],
+      "score": {
+        "gold": 3,
+        "predicted": 5,
+        "correct": 1,
+        "exact": false,
+        "complete": true,
+        "byte_valid": true
+      }
+    },
+    {
+      "record": {
+        "id": "family_medication",
+        "text": "adult; mother on MTX; Bactrim?",
+        "reference_items": [
+          {
+            "quote": "adult",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "mother on MTX",
+            "kind": "fact",
+            "subject": "mother",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "Bactrim?",
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified"
+          }
+        ],
+        "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+        "prior_exposure": false
+      },
+      "completion": {
+        "items": [
+          {
+            "kind": "fact",
+            "subject": "mother",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "a",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "mother",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "dult",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "mother",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": " ",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "mother",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current",
+            "quote": "mother on MTX",
+            "occurrence": 0
+          },
+          {
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified",
+            "quote": "Bactrim?",
+            "occurrence": 0
+          }
+        ],
+        "discards": []
+      },
+      "withheld": [],
+      "score": {
+        "gold": 3,
+        "predicted": 5,
+        "correct": 2,
+        "exact": false,
+        "complete": true,
+        "byte_valid": true
+      }
+    },
+    {
+      "record": {
+        "id": "historical_medication",
+        "text": "adult; prior on MTX; Bactrim?",
+        "reference_items": [
+          {
+            "quote": "adult",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "prior on MTX",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "historical"
+          },
+          {
+            "quote": "Bactrim?",
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified"
+          }
+        ],
+        "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+        "prior_exposure": false
+      },
+      "completion": {
+        "items": [
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "historical",
+            "quote": "a",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "historical",
+            "quote": "dult",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "unspecified",
+            "quote": " ",
+            "occurrence": 0
+          },
+          {
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "historical",
+            "quote": "prior on MTX",
+            "occurrence": 0
+          },
+          {
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified",
+            "quote": "Bactrim?",
+            "occurrence": 0
+          }
+        ],
+        "discards": []
+      },
+      "withheld": [],
+      "score": {
+        "gold": 3,
+        "predicted": 5,
+        "correct": 2,
+        "exact": false,
+        "complete": true,
+        "byte_valid": true
+      }
+    },
+    {
+      "record": {
+        "id": "uncertain_medication",
+        "text": "adult; possible on MTX; Bactrim?",
+        "reference_items": [
+          {
+            "quote": "adult",
+            "kind": "fact",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "certain",
+            "time": "current"
+          },
+          {
+            "quote": "possible on MTX",
+            "kind": "uncertainty",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "possible",
+            "time": "current"
+          },
+          {
+            "quote": "Bactrim?",
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "unspecified"
+          }
+        ],
+        "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+        "prior_exposure": false
+      },
+      "completion": {
+        "items": [
+          {
+            "kind": "uncertainty",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "possible",
+            "time": "current",
+            "quote": "a",
+            "occurrence": 0
+          },
+          {
+            "kind": "uncertainty",
+            "subject": "patient",
+            "predicate": "demographic",
+            "value": "adult",
+            "polarity": "affirmed",
+            "certainty": "possible",
+            "time": "current",
+            "quote": "dult",
+            "occurrence": 0
+          },
+          {
+            "kind": "uncertainty",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "methotrexate",
+            "polarity": "affirmed",
+            "certainty": "possible",
+            "time": "current",
+            "quote": "possible on MTX",
+            "occurrence": 0
+          },
+          {
+            "kind": "query",
+            "subject": "patient",
+            "predicate": "medication",
+            "value": "trimethoprim_sulfamethoxazole",
+            "polarity": "unknown",
+            "certainty": "unknown",
+            "time": "current",
+            "quote": "Bactrim?",
+            "occurrence": 0
+          }
+        ],
+        "discards": []
+      },
+      "withheld": [],
+      "score": {
+        "gold": 3,
+        "predicted": 4,
+        "correct": 1,
+        "exact": false,
+        "complete": true,
+        "byte_valid": true
+      }
+    }
+  ]
+}

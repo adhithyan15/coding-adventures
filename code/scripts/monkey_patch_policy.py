@@ -192,6 +192,7 @@ class ScanResult:
     skipped_large: list[str] = field(default_factory=list)  # each is also an XX0 finding
     nul_replaced: int = 0  # files that contained NUL bytes and were scanned anyway
     unreadable: int = 0  # each is also an XX0 finding
+    empty_prefixes: list[str] = field(default_factory=list)  # --only prefixes matching no candidate file
 
 
 @dataclass(frozen=True)
@@ -1332,16 +1333,36 @@ def decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def scan_source(source: Source) -> ScanResult:
-    """Scan everything a ``Source`` offers.
+def _in_scope(path: str, only: tuple[str, ...]) -> bool:
+    """True when ``path`` is under one of the ``--only`` prefixes (or no scope)."""
+    if not only:
+        return True
+    return any(path == prefix or path.startswith(prefix.rstrip("/") + "/")
+               for prefix in only)
+
+
+def scan_source(source: Source, only: tuple[str, ...] = ()) -> ScanResult:
+    """Scan what a ``Source`` offers, optionally scoped to path prefixes.
+
+    Scoping is the package-level form of the check (issue #21974): a package
+    BUILD runs it with ``--only code/packages/<lang>/<pkg>`` so enforcement
+    travels with the package instead of one repo-wide step. Unscoped stays
+    the whole-tree default.
 
     Non-test Go files are processed first so that every ``_test.go`` file can
     be checked against the package variables its directory declares (GO2).
+    Scoping by directory keeps a Go package's files together for that.
     """
 
     result = ScanResult()
     ctx = ScanContext()
-    candidates = [p for p in source.paths() if not is_excluded(p) and detectors_for(p)]
+    candidates = [p for p in source.paths()
+                  if _in_scope(p, only) and not is_excluded(p) and detectors_for(p)]
+    # A prefix that matches no candidate is almost always a typo or a stale
+    # path after a rename. Record it so the gate can fail closed instead of
+    # passing on a scan that covered nothing (issue #22094).
+    result.empty_prefixes = [prefix for prefix in only
+                              if not any(_in_scope(p, (prefix,)) for p in candidates)]
     candidates.sort(key=lambda p: (p.lower().endswith("_test.go"), p))
     go_vars: dict[str, set[str]] = defaultdict(set)
     ctx.go_package_vars = {}  # filled lazily below, before the first _test.go file
@@ -1515,8 +1536,18 @@ def evaluate(
     allow: Allowlist,
     base: Allowlist | None,
     allowlist_path: str = DEFAULT_ALLOWLIST.as_posix(),
+    only: tuple[str, ...] = (),
 ) -> Verdict:
-    """Compare findings with the allowlist, and the allowlist with its base."""
+    """Compare findings with the allowlist, and the allowlist with its base.
+
+    With ``only`` prefixes, allowlist entries outside the scope are ignored
+    entirely (never stale, never growth), so a package-scoped run judges
+    only its own files. Cap-vs-base stays global: caps live in the shared
+    file every scoped run reads.
+    """
+
+    def scoped(key: str) -> bool:
+        return _in_scope(key.rsplit("::", 1)[0], only)
 
     verdict = Verdict()
     grouped: dict[str, list[Finding]] = defaultdict(list)
@@ -1544,11 +1575,13 @@ def evaluate(
                 f"Lower the count to {len(found)} in {allowlist_path} in this same change."
             )
     for key in sorted(set(allow.entries) - set(grouped)):
+        if not scoped(key):
+            continue
         verdict.problems.append(
             f"{key}: listed but no findings (stale). Delete this entry from {allowlist_path}."
         )
     if base is not None:
-        for key in sorted(allow.entries):
+        for key in sorted(k for k in allow.entries if scoped(k)):
             entry = allow.entries[key]
             old = base.entries.get(key)
             if old is None:
@@ -1734,13 +1767,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         if name == "check":
             p.add_argument("--allowlist", type=Path)
             p.add_argument("--base-ref", help="compare the allowlist with its content at this git ref")
+            p.add_argument("--only", action="append", default=[], metavar="PREFIX",
+                           help="scope the check to paths under this prefix (repeatable); "
+                                "the package-level form a package BUILD runs")
     return parser.parse_args(argv)
 
 
-def _scan(root: Path, rev: str | None) -> ScanResult:
+def _scan(root: Path, rev: str | None, only: tuple[str, ...] = ()) -> ScanResult:
     source = make_source(root, rev)
     try:
-        return scan_source(source)
+        return scan_source(source, only)
     finally:
         if isinstance(source, GitRevision):
             source.close()
@@ -1786,7 +1822,15 @@ def _run(args: argparse.Namespace, root: Path) -> int:
                 print(f"note: {relative} does not exist at {args.base_ref}; growth check skipped.")
             else:
                 base = parse_allowlist(base_text, f"{args.base_ref}:{relative}")
-    result = _scan(root, args.rev)
+    only = tuple(getattr(args, "only", None) or ())
+    result = _scan(root, args.rev, only)
+    if args.command == "check" and result.empty_prefixes:
+        raise UsageError(
+            "--only prefix(es) matched no scannable files: "
+            + ", ".join(repr(p) for p in result.empty_prefixes)
+            + "; a scoped check that scans nothing proves nothing "
+            "(check for a typo or a renamed package)"
+        )
     for note in summary_notes(result)[1:]:
         print(f"note: {note}", file=sys.stderr)
     if args.command == "inventory":
@@ -1802,7 +1846,7 @@ def _run(args: argparse.Namespace, root: Path) -> int:
         print("seed: " + ", ".join(f"{c}={by_cat[c]}" for c in CATEGORIES)
               + f"; entries={len(seed['entries'])}", file=sys.stderr)  # type: ignore[arg-type]
         return 0
-    verdict = evaluate(result.findings, allow, base, relative_path_for_message(allow_path, root))
+    verdict = evaluate(result.findings, allow, base, relative_path_for_message(allow_path, root), only)
     if not verdict.ok:
         print(render_failure(verdict), file=sys.stderr)
         return 1

@@ -2,6 +2,41 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased] - 2026-12-18
+
+ADJ-PROVENANCE-GRAPH PG-1.1: Section nodes, made with the Python reference in
+the same change (spec 10.2).
+
+### Added
+
+- `model::PG_KINDS` gains `NodeKind::Section`, after `Document` (as in
+  `pg.KINDS`). A Section is structural, like a Sentence: it carries a span
+  (its field's bytes, not the header line) but is not a mention, word or
+  value kind, so V2 does not test it and V9 does not count it as covering
+  bytes. A PG Section's span covers the field's content, where the IR's own
+  docs describe `Section` spans as covering meta-text.
+- `verify::may_contain`, V4's containment table: Document → Section,
+  Sentence, Entity, Discarded; Section → Sentence; Sentence → mentions.
+- V4: a graph with any Section fails for each Sentence directly under the
+  Document (sections throughout or not at all).
+- V4: `verify::overlapping_sections` refuses Section spans that overlap a
+  span of another Section. One sort by `(start, end, node index)` and one
+  sweep, O(S log S), exact on whether an overlap exists; the per-check
+  message cap bounds the report. The Python reference returns the same
+  items.
+- `tests/sections.rs` (12 tests): a sectioned fixture in the ADJ110 5.3
+  layout, one negative control per Section rule, the sweep table and 20,000
+  overlapping Sections in one sort.
+
+### Unchanged
+
+- Lowering: a Section is a `node/6` fact with its type and its `Contains`
+  edges are `edge/6` facts, as for a Sentence. Graphs without Sections verify,
+  serialize and lower exactly as before.
+- The PG-3 cross-check, rerun with sectioned documents and seven Section
+  mutation classes: Rust agrees with Python on 24,012 of 24,012 graphs, and
+  the `control-skip-v5` build disagrees on 1,242. Line coverage stays 98.5%.
+
 ## [0.1.0] - 2026-12-18
 
 ADJ-PROVENANCE-GRAPH PG-3: the Rust implementation becomes the primary one.

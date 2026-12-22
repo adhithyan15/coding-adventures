@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 import sys
 import unittest
 from dataclasses import FrozenInstanceError
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_definitions as definitions
@@ -39,6 +37,19 @@ def fixture():
                               {"index": 0, "statement_count": 0, "terminator": "tail-call", "successors": [],
                                "callee": callee | {"crate": 3, "index": 1}}]}],
                           "unavailable_functions": [3], "unprojected_mir_keys": [4, 6]}
+
+
+def return_block(index, count=0):
+    return {"index": index, "statement_count": count, "terminator": "return", "successors": [], "callee": None}
+
+
+def minimal(profile="fixed-fixture"):
+    value = fixture()
+    crate = {"fixed-fixture": "ver35_definition_fixture", "installed-codec": "wasm_leb128"}[profile]
+    value["crate_name"] = value["inventory"]["crate_name"] = crate
+    value["external_crates"] = []
+    value["bodies"] = [{"owner": 1, "blocks": [return_block(0)]}, {"owner": 2, "blocks": [return_block(0)]}]
+    return value
 
 
 class ProjectionTests(unittest.TestCase):
@@ -141,16 +152,89 @@ class ProjectionTests(unittest.TestCase):
             self.refuse(self.value | {"external_crates": table})
 
     def test_aggregate_json_canonical_and_resource_budgets_refuse(self):
-        for field in ("MAX_BYTES", "MAX_DEPTH", "MAX_NODES", "MAX_BLOCKS", "MAX_STATEMENTS", "MAX_EXTERNAL_CRATES"):
-            with patch.object(mir, field, 1), self.assertRaises(mir.ProjectionError):
-                self.capture()
+        self.assertEqual((mir.MAX_BYTES, mir.MAX_DEPTH, mir.MAX_NODES), (512*1024, 12, 100000))
+        depth = b"["*12+b"0"+b"]"*12
+        nodes = b"["+b",".join([b"0"]*100000)+b"]"
+        for at_cap, over in ((depth, b"["+depth+b"]"), (nodes, nodes[:-1]+b",0]")):
+            self.assertLess(len(over), 512*1024)
+            with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR fields are unsupported$"):
+                self.capture(payload=at_cap)
+            with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR JSON refused$"):
+                self.capture(payload=over)
+        padded = self.payload[:-1]+b" "*(512*1024-len(self.payload))+b"\n"
+        self.assertEqual(len(padded), 512*1024)
+        with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR encoding is noncanonical$"):
+            self.capture(payload=padded)
+        with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR JSON refused$"):
+            self.capture(payload=padded+b" ")
         for payload in (b"", b"\xff", b"[" * 13 + b"]" * 13, b'{"x":NaN}', b'{"x":1.0}', b'{"x":1e2}',
                         b" " + self.payload, self.payload[:-1], self.payload + b"\n", bytearray(self.payload),
                         self.payload.replace(b'"bodies":', b'"bodies":[],"bodies":', 1)):
             with self.assertRaises(mir.ProjectionError):
                 self.capture(payload=payload)
 
-    def test_fabricated_empty_projection_stays_unqualified_and_host_free(self):
+    def test_actual_per_body_aggregate_blocks_and_reported_statement_counts(self):
+        self.assertEqual((mir.MAX_BLOCKS, mir.MAX_STATEMENTS), (2048, 65536))
+        for profile in ("fixed-fixture", "installed-codec"):
+            value = minimal(profile)
+            value["bodies"] = [{"owner": 1, "blocks": [return_block(index) for index in range(2048)]}]
+            value["unavailable_functions"] = [2, 3]
+            self.assertLess(len(encode(value)), 512*1024)
+            result = self.capture(value, profile=profile)
+            self.assertEqual(result.describe()["block_count"], 2048)
+            self.assertEqual(result.unavailable_functions, (2, 3))
+            value["bodies"][0]["blocks"].append(return_block(2048))
+            self.assertLess(len(encode(value)), 512*1024)
+            with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR block count is unsupported$"):
+                self.capture(value, profile=profile)
+            value = minimal(profile)
+            for body in value["bodies"]:
+                body["blocks"] = [return_block(index) for index in range(1024)]
+            self.assertEqual(self.capture(value, profile=profile).describe()["block_count"], 2048)
+            value["bodies"][0]["blocks"].append(return_block(1024))
+            self.assertLess(len(encode(value)), 512*1024)
+            with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR aggregate budget exceeded$"):
+                self.capture(value, profile=profile)
+            # These are reported counts, NOT projected statement/effect rows.
+            value = minimal(profile)
+            value["bodies"][0]["blocks"][0]["statement_count"] = 65536
+            result = self.capture(value, profile=profile)
+            self.assertEqual(result.bodies[0].blocks[0].statement_count, 65536)
+            self.assertEqual(result.describe()["eligibility"], "not-evaluated")
+            value["bodies"][0]["blocks"][0]["statement_count"] = 65537
+            with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR integer is unsupported$"):
+                self.capture(value, profile=profile)
+            for body in value["bodies"]:
+                body["blocks"][0]["statement_count"] = 32768
+            self.assertEqual(sum(body.blocks[0].statement_count for body in self.capture(value, profile=profile).bodies), 65536)
+            value["bodies"][1]["blocks"][0]["statement_count"] += 1
+            with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR aggregate budget exceeded$"):
+                self.capture(value, profile=profile)
+
+    def test_actual_external_crate_cap_has_complete_typed_reference_premises(self):
+        self.assertEqual(mir.MAX_EXTERNAL_CRATES, 1024)
+        for profile in ("fixed-fixture", "installed-codec"):
+            value = minimal(profile)
+            value["bodies"] = [{"owner": 1, "blocks": []}]
+            value["unavailable_functions"] = [2, 3]
+            for count in (1024, 1025):
+                value["external_crates"] = [{"index": index, "stable_crate_id": f"{index:016x}"} for index in range(1, count+1)]
+                value["bodies"][0]["blocks"] = [
+                    {"index": index-1, "statement_count": 0, "terminator": "tail-call", "successors": [],
+                     "callee": {"kind": "definition", "crate": index, "index": 42,
+                                "generic_arguments": "not-projected", "instance": "not-resolved"}}
+                    for index in range(1, count+1)]
+                self.assertLess(len(encode(value)), 512*1024)
+                if count == 1024:
+                    result = self.capture(value, profile=profile)
+                    self.assertEqual(tuple(row.index for row in result.external_crates), tuple(range(1, 1025)))
+                    self.assertEqual(tuple(block.callee.crate for block in result.bodies[0].blocks), tuple(range(1, 1025)))
+                    self.assertEqual(result.describe()["external_crate_count"], 1024)
+                else:
+                    with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR external crate count is unsupported$"):
+                        self.capture(value, profile=profile)
+
+    def test_fabricated_empty_projection_stays_unqualified_and_api_closed(self):
         value = copy.deepcopy(self.value)
         value["inventory"]["definitions"] = value["inventory"]["definitions"][:1]
         for key in ("bodies", "external_crates", "unavailable_functions", "unprojected_mir_keys"):
@@ -158,16 +242,20 @@ class ProjectionTests(unittest.TestCase):
         result = self.capture(value)
         self.assertEqual(result.describe()["body_count"], 0)
         self.assertEqual(result.describe()["semantic_completeness"], "not-established")
-        name = "ver35_projection_pure_import"
-        specification = importlib.util.spec_from_file_location(name, mir.__file__)
-        module = importlib.util.module_from_spec(specification)
-        sys.modules[name] = module
-        self.addCleanup(sys.modules.pop, name, None)
-        with patch("pathlib.Path.resolve", side_effect=AssertionError("no host resolve")), patch(
-            "os.open", side_effect=AssertionError("no file")
-        ), patch("builtins.open", side_effect=AssertionError("no file")), patch("subprocess.Popen", side_effect=AssertionError("no process")):
-            specification.loader.exec_module(module)
-            self.assertEqual(module.decode_projection(encode(value), profile="fixed-fixture").describe()["eligibility"], "not-evaluated")
+        self.assertEqual(result.describe()["eligibility"], "not-evaluated")
+        class Trap:
+            def __len__(self):
+                raise AssertionError("caller length callback")
+
+            def __bytes__(self):
+                raise AssertionError("caller bytes callback")
+
+        for raw in (Trap(), memoryview(self.payload), True):
+            with self.assertRaisesRegex(mir.ProjectionError, "^typed MIR JSON refused$"):
+                mir.decode_projection(raw, profile="fixed-fixture")
+        for key in ("provider", "backend", "parser", "source", "environment", "max_bytes", "max_blocks", "metadata_override"):
+            with self.assertRaises(TypeError):
+                mir.decode_projection(self.payload, profile="fixed-fixture", **{key: object()})
 
 
 if __name__ == "__main__":

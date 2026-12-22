@@ -1,0 +1,227 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/game-rollback-net",
+  "source_digest": "4f329c0c7c978d0a2d3c69409549a1c7177ea12f9bd987b05d0a8c382725fbe1",
+  "manifest_digest": "7083e75c0af93849055e6efd9f1cb75dcdba12f7cd2abe33abc89fcf7c3bec67",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_player_count",
+      "signature": "pub fn validate_player_count(player_count: u8) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "validate_rollback_window",
+      "signature": "pub fn validate_rollback_window(max_rollback_frames: usize) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "validate_input_delay",
+      "signature": "pub fn validate_input_delay(input_delay_frames: usize) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "validate_state_size",
+      "signature": "pub fn validate_state_size(max_state_bytes: usize) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "validate_resim_limit",
+      "signature": "pub fn validate_resim_limit( max_resim_steps_per_tick: usize, max_rollback_frames: usize, ) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "validate_receive_tick",
+      "signature": "pub fn validate_receive_tick( tick: u64, current_tick: u64, max_rollback_frames: usize, ) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "validate_player_mask",
+      "signature": "pub fn validate_player_mask(player_mask: u8) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "validate_sync_packet_len",
+      "signature": "pub fn validate_sync_packet_len(byte_len: usize) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "neutral",
+      "signature": "pub const fn neutral() -> Self",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(buttons_mask: u64, axes: [i16; AXIS_COUNT]) -> Result<Self, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub fn validate(&self) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "from_action_frame",
+      "signature": "pub fn from_action_frame(frame: &ActionFrame) -> Result<Self, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "from_replay_frame",
+      "signature": "pub fn from_replay_frame(frame: &ReplayFrame) -> Result<Self, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "to_action_frame",
+      "signature": "pub fn to_action_frame( &self, player_id: PlayerId, tick: u64, pressed_buttons: u64, released_buttons: u64, ) -> Result<ActionFrame, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "to_replay_frame",
+      "signature": "pub fn to_replay_frame( &self, tick: u64, player_id: u32, state_digest_sha256: Option<[u8; DIGEST_BYTES]>, ) -> Result<ReplayFrame, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new( player_count: u8, max_rollback_frames: usize, input_delay_frames: usize, max_state_bytes: usize, max_resim_steps_per_tick: usize, ) -> Result<Self, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub fn validate(&self) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "active_player_mask",
+      "signature": "pub const fn active_player_mask(&self) -> u8",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(config: RollbackConfig) -> Result<Self, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "config",
+      "signature": "pub const fn config(&self) -> &RollbackConfig",
+      "effects": []
+    },
+    {
+      "name": "current_tick",
+      "signature": "pub const fn current_tick(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "confirmed_tick",
+      "signature": "pub const fn confirmed_tick(&self) -> Option<u64>",
+      "effects": []
+    },
+    {
+      "name": "pending_rollback_tick",
+      "signature": "pub const fn pending_rollback_tick(&self) -> Option<u64>",
+      "effects": []
+    },
+    {
+      "name": "telemetry",
+      "signature": "pub const fn telemetry(&self) -> RollbackTelemetry",
+      "effects": []
+    },
+    {
+      "name": "seed_initial_state",
+      "signature": "pub fn seed_initial_state(&mut self, state_bytes: &[u8]) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "submit_local_input",
+      "signature": "pub fn submit_local_input( &mut self, player: u8, frame: InputFrame, ) -> Result<u64, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "receive_remote_input",
+      "signature": "pub fn receive_remote_input( &mut self, player: u8, tick: u64, frame: InputFrame, ) -> Result<ReceiveOutcome, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "predict_input",
+      "signature": "pub fn predict_input(&self, player: u8, tick: u64) -> Result<InputFrame, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "resolve_inputs_for_tick",
+      "signature": "pub fn resolve_inputs_for_tick( &mut self, tick: u64, out: &mut [InputFrame], ) -> Result<(), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "plan_resimulation",
+      "signature": "pub fn plan_resimulation(&self) -> RollbackAction",
+      "effects": []
+    },
+    {
+      "name": "load_checkpoint_into",
+      "signature": "pub fn load_checkpoint_into( &self, tick: u64, out_buf: &mut [u8], ) -> Result<(usize, [u8; DIGEST_BYTES]), RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "advance_frame",
+      "signature": "pub fn advance_frame(&mut self, post_state: &[u8]) -> Result<u64, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "commit_resim_step",
+      "signature": "pub fn commit_resim_step( &mut self, tick: u64, post_state: &[u8], ) -> Result<RollbackAction, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "step_with_sim",
+      "signature": "pub fn step_with_sim<S: RollbackSim>( &mut self, sim: &mut S, ) -> Result<StepOutcome, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "build_sync_checksum",
+      "signature": "pub fn build_sync_checksum(&self) -> Result<SyncChecksum, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "verify_session_peer_checksum",
+      "signature": "pub fn verify_session_peer_checksum( &self, peer_packet: &[u8], ) -> Result<SyncChecksum, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new( tick: u64, player_mask: u8, state_sha256: [u8; DIGEST_BYTES], ) -> Result<Self, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "encode_into",
+      "signature": "pub fn encode_into(&self, out: &mut [u8]) -> Result<usize, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "encode_array",
+      "signature": "pub fn encode_array(&self) -> Result<[u8; SYNC_PACKET_WIRE_BYTES], RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "decode",
+      "signature": "pub fn decode(bytes: &[u8]) -> Result<Self, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "encode_sync_checksum",
+      "signature": "pub fn encode_sync_checksum(packet: &SyncChecksum, out: &mut [u8]) -> Result<usize, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "decode_sync_checksum",
+      "signature": "pub fn decode_sync_checksum(bytes: &[u8]) -> Result<SyncChecksum, RollbackError>",
+      "effects": []
+    },
+    {
+      "name": "verify_peer_checksum",
+      "signature": "pub fn verify_peer_checksum( local_digest: &[u8; DIGEST_BYTES], peer_packet: &[u8], ) -> Result<SyncChecksum, RollbackError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

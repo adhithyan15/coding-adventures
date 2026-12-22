@@ -453,6 +453,12 @@ bvm_error_t bvm_decoder_read_u16(bvm_decoder_t *dec, uint16_t *out);
 bvm_error_t bvm_decoder_read_u32(bvm_decoder_t *dec, uint32_t *out);
 bvm_error_t bvm_decoder_read_i16(bvm_decoder_t *dec, int16_t *out);
 bvm_error_t bvm_decoder_read_uleb128(bvm_decoder_t *dec, uint32_t *out);
+/* Decoder input is borrowed: a nonnull pointer designates a valid readable
+ * extent, and the storage outlives every returned view. NULL is permitted only
+ * with a zero input length. A read_slice output pointer must be valid, writable,
+ * and not alias decoder state. read_slice(0) preserves the cursor; for NULL input
+ * it writes NULL, and for nonnull input it returns a zero-width pointer at the
+ * cursor, including one-past the input end. */
 /* read_string/read_bytes/read_slice yield a borrowed pointer + length. */
 bvm_error_t bvm_decoder_read_string(bvm_decoder_t *dec, const char **out, size_t *out_len);
 bvm_error_t bvm_decoder_read_bytes(bvm_decoder_t *dec, const uint8_t **out, size_t *out_len);

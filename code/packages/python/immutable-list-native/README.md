@@ -89,16 +89,12 @@ for item in lst:
 ## Building
 
 ```bash
-# Create venv and install test deps
-uv venv --quiet --clear
-uv pip install pytest --quiet
-
 # Build the Rust extension
 cargo build --release
 
 # Copy the shared library into the Python package
 # (platform-specific -- see BUILD file)
 
-# Run tests
-PYTHONPATH=src python -m pytest tests/ -v
+# Run tests (zero-dependency test-bootstrap harness, no pytest)
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_list.py
 ```

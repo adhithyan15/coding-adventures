@@ -6,6 +6,7 @@
   "Entity": ["other_person", "patient"],
   "Fact": ["admission", "arrhythmia", "autoimmune", "autopsy", "biopsy", "bnp", "cardiac_mri", "chest_pain", "chest_pressure", "conduction_delay", "coronary_disease", "covid_infection", "crp", "drug_cause", "dx_myocarditis", "dx_myopericarditis", "dx_pericarditis", "dyspnea", "ecg", "echo", "elevated_word", "esr", "histology_myocarditis", "irritability", "ischemia", "lethargy", "lge", "mri_consistent", "myocardial_edema", "normal_result", "other_cause", "other_viral", "palpitations", "pericardial_effusion", "pericardial_rub", "pleuritic_pain", "poor_feeding", "pr_depression", "reduced_function", "st_elevation", "st_t_abnormality", "symptom_onset", "syncope", "tachypnea", "troponin_test", "vaccine_dose", "vomiting", "wall_motion_abnormality"],
   "Quantity": ["reference_limit", "result_value"],
+  "Section": ["cur_ill", "history", "lab_data", "symptom_text"],
   "Sentence": ["sentence"],
   "TimeRef": ["date", "relative_time"],
   "Uncertainty": ["untyped"]

@@ -119,9 +119,17 @@ type GrammarRule struct {
 // Magic comments at the top configure the grammar:
 //
 //	# @version 1  — pins to format version 1 (default: 0, meaning latest)
+//
+// Relex holds the F12 relex rules of a `relex:` section, in file order (see
+// relex.go). It is nil when the file has no such section, so a grammar
+// without one parses, compares and compiles exactly as before; an empty
+// section gives an empty, non-nil slice. Only the parser package's lazy
+// GrammarParser (built over a resumable lexer) applies the rules; a parser
+// over a token slice has nothing to re-read and ignores them.
 type ParserGrammar struct {
 	Version int // From # @version N magic comment (0 = latest)
 	Rules   []GrammarRule
+	Relex   []RelexRule // F12 `relex:` section; nil when absent
 }
 
 // parserMagicCommentRe matches magic comment lines: # @key value
@@ -456,7 +464,14 @@ func parseParserGrammarImpl(source string) (*ParserGrammar, error) {
 		}
 	}
 
-	tokens, err := tokenizeGrammar(source)
+	// F12: the relex: section is not EBNF; take it out first. Its lines are
+	// blanked, so the rule parser still reports the right line numbers.
+	rest, relex, err := extractRelexSection(source)
+	if err != nil {
+		return nil, err
+	}
+
+	tokens, err := tokenizeGrammar(rest)
 	if err != nil {
 		return nil, err
 	}
@@ -466,6 +481,7 @@ func parseParserGrammarImpl(source string) (*ParserGrammar, error) {
 		return nil, err
 	}
 	grammar.Rules = rules
+	grammar.Relex = relex
 	return grammar, nil
 }
 
@@ -666,6 +682,14 @@ func validateParserGrammarImpl(grammar *ParserGrammar, tokenNames map[string]boo
 				issues = append(issues, fmt.Sprintf("Undefined token reference: '%s'", ref))
 			}
 		}
+	}
+
+	// --- F12 relex rules: every terminal must be a token ---
+	// Unlike rule references, the synthetic tokens are not exempt: a relex
+	// rule re-reads a token the lexer produced from a pattern, and EOF can
+	// never take part (the parser refuses that already).
+	if tokenNames != nil {
+		issues = append(issues, validateRelexRules(grammar.Relex, tokenNames)...)
 	}
 
 	// --- Unreachable rules ---

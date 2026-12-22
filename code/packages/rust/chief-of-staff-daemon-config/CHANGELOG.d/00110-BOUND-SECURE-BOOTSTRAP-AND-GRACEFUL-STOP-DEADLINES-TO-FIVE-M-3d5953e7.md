@@ -1,0 +1,1 @@
+- Bound secure-bootstrap and graceful-stop deadlines to five minutes.

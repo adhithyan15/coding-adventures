@@ -80,11 +80,10 @@ packet = nic_b.receive_packet()  # b"Hello from NIC A!"
 ## Running Tests
 
 ```bash
-uv venv && uv pip install -e ".[dev]"
-python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/run_tests.py
 ```
 
 ## Dependencies
 
 - No external runtime dependencies
-- Dev: pytest, pytest-cov, ruff, mypy
+- Dev: coding-adventures-test-bootstrap (on `PYTHONPATH`), ruff, mypy
