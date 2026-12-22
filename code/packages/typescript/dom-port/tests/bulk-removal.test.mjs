@@ -198,3 +198,42 @@ describe("negative control: the child lists agree with an array model", () => {
     assert.ok(control.liveNodes() >= 2 + 3 + listed);
   });
 });
+
+// CWE-407: whether each incoming child is an ancestor of the target, and how
+// deep it would sit, needs the target's ancestors once, not once a child.
+describe("CWE-407: replaceChildren walks the target's ancestors once", () => {
+  const DEPTH = 200;
+  const deep = () => {
+    const { port, control } = createRecordingDom({ budget: createDomBudget({ maxDepth: DEPTH + 1 }) });
+    const chain = [port.tree.documentRoot()];
+    for (let i = 1; i < DEPTH; i++) {
+      const node = port.tree.create("div");
+      port.tree.append(chain.at(-1), node);
+      chain.push(node);
+    }
+    return { port, control, chain, target: chain.at(-1) };
+  };
+
+  it("1,000 children at depth 200 cost the depth, not the product", () => {
+    const { port, control, target } = deep();
+    const kids = Array.from({ length: 1_000 }, () => port.tree.create("p"));
+    const before = control.ancestorSteps();
+    port.tree.replaceChildren(target, kids);
+    const steps = control.ancestorSteps() - before;
+    assert.ok(steps >= DEPTH && steps <= 3 * DEPTH, String(steps));
+    sameNodes(port.tree.children(target), kids);
+  });
+
+  it("negative control: an ancestor, the target itself and a too tall child are still refused", () => {
+    const { port, chain, target } = deep();
+    const fine = port.tree.create("p");
+    for (const ancestor of [chain[1], chain[DEPTH - 2], target]) {
+      assert.throws(() => port.tree.replaceChildren(target, [fine, ancestor]), { code: "hierarchy" });
+    }
+    const tall = port.tree.create("div");
+    port.tree.append(tall, port.tree.create("div"));
+    assert.throws(() => port.tree.replaceChildren(target, [fine, tall]), { limit: "maxDepth" });
+    port.tree.replaceChildren(target, [fine]);
+    sameNodes(port.tree.children(target), [fine]);
+  });
+});

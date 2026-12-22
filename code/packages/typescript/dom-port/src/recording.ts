@@ -172,6 +172,8 @@ export interface RecordingControl {
   liveNodes(): number;
   /** Code units whose UTF-8 length has been measured, so tests can count work. */
   measuredChars(): number;
+  /** Steps taken up ancestor chains by depth and cycle checks, so tests can count work. */
+  ancestorSteps(): number;
   /** Nodes taken out of child lists, one each, so tests can count work. */
   childListWork(): number;
   /** How many event types on `target` have a live listener. */
@@ -292,6 +294,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   /** Callbacks and listeners called since the outermost operation began. */
   let spent = 0;
   let childListWork = 0;
+  let ancestorSteps = 0;
   let measuredChars = 0;
 
   const log = (operation: string) => {
@@ -465,6 +468,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     for (let cursor: NodeRecord | null = record; cursor !== null; cursor = cursor.parent ?? cursor.host) {
       if (cursor.kind === "document") break;
       depth += 1;
+      ancestorSteps += 1;
       if (depth > budget.maxDepth + 2) break; // the tree is already bounded; this is belt and braces
     }
     return depth;
@@ -1109,14 +1113,17 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         const incoming: NodeRecord[] = [];
         for (let i = 0; i < handles.length; i++) incoming.push(resolve(handles[i], "tree.replaceChildren"));
         if (new Set(incoming).size !== incoming.length) throw new DomInputError("hierarchy", "tree.replaceChildren");
+        // The target's ancestors and depth, found once for all children.
+        const above = new Set<NodeRecord>();
+        for (let cursor: NodeRecord | null = parentRecord; cursor !== null; cursor = cursor.parent ?? cursor.host) {
+          ancestorSteps += 1;
+          above.add(cursor);
+        }
+        const depth = depthOf(parentRecord);
         for (const child of incoming) {
           movable(child, "tree.replaceChildren");
-          for (let cursor: NodeRecord | null = parentRecord; cursor !== null; cursor = cursor.parent ?? cursor.host) {
-            if (cursor === child) throw new DomInputError("hierarchy", "tree.replaceChildren");
-          }
-          if (depthOf(parentRecord) + heightOf(child) > budget.maxDepth) {
-            throw new DomBudgetError("maxDepth", budget.maxDepth);
-          }
+          if (above.has(child)) throw new DomInputError("hierarchy", "tree.replaceChildren");
+          if (depth + heightOf(child) > budget.maxDepth) throw new DomBudgetError("maxDepth", budget.maxDepth);
         }
         const plan = planConnect(parentRecord, incoming);
         reserve(plan.length);
@@ -1366,6 +1373,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     },
     liveNodes: () => live,
     childListWork: () => childListWork,
+    ancestorSteps: () => ancestorSteps,
     measuredChars: () => measuredChars,
     listenerTypes: (target: EventTarget) => listenersFor(target, "control.listenerTypes").size,
     setRect: (node: NodeHandle, rect: Rect) => {
