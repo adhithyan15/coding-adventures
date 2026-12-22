@@ -6,7 +6,7 @@
 
 - README: pointer to `ingot4-isa-conformance`, the independent spec-derived vectors and properties
   (assurance slice A7 part 1, #22230) that back `gate.isa-model.matches-oracles` at rung `tested`,
-  with the exact vote counts (183 vectors: model 183, simulator 131, gate-level 130, netlist 181).
+  with the exact vote counts (183 vectors: model 183, simulator 125, gate-level 125, netlist 181; revised in the second fix round).
 
 ### Added
 

@@ -53,7 +53,12 @@ a machine cannot take lists the machines that can (`oracles model sim`) and must
 and must refuse or disagree for the stated cause (TEST = 1 and halted starts for the 4004
 oracles, an undefined opcode they implement or reject, `sp = 3` for everyone but the model, and
 `masked` for W = 8 vectors that a 4004 oracle passes only after PF46d 10.1's `mask_to_width`).
-A machine that reproduces a vector it is excluded from fails the test.  The full grammar is in
+A machine that reproduces a vector it is excluded from fails the test, except with the cause
+`unobservable`: the 4004 oracles implement `SRC`, `DCL`, `WRM` or `WPM` on an undefined byte, but
+the effect (RAM address latch, bank, RAM cell, program RAM) is outside the compared `ArchState`,
+so their agreement with the one-byte NOP would be vacuous; the test accepts that only when the raw
+oracle agrees and the byte is outside the PF46 opcode table.  `RDM` is `implement` for both
+oracles (each runs on a freshly constructed simulator per case, so no vote depends on vector order).  The full grammar is in
 `src/vector.rs`.
 
 ### Who votes on the 183 vectors
@@ -61,8 +66,8 @@ A machine that reproduces a vector it is excluded from fails the test.  The full
 | machine | votes | not asked about |
 |---|---|---|
 | model (`ingot4-isa`) | 183 | nothing |
-| `intel4004-simulator` | 131 | TEST = 1, halted starts, `sp = 3`, undefined bytes it implements or rejects, W = 8 vectors it passes only through the mask |
-| `intel4004-gatelevel` | 130 | as the simulator, plus `RDM` (it reads its RAM) |
+| `intel4004-simulator` | 125 | TEST = 1, halted starts, `sp = 3`, undefined bytes it implements or rejects, W = 8 vectors it passes only through the mask, and six undefined bytes whose agreement would be vacuous (see below) |
+| `intel4004-gatelevel` | 125 | the same vectors as the simulator |
 | netlist (`TopCpu`) | 181 | only the two `sp = 3` vectors: the 2-bit pointer value 3 is unreachable from reset (PF46 6.4) |
 
 ### The rules the property tests cover
