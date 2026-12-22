@@ -56,8 +56,27 @@
 //!
 //! Every operation here uses heap memory proportional to the tree's size and
 //! a constant amount of native stack, whatever the tree's shape.
+//!
+//! ## No `unsafe`, no capabilities
+//!
+//! The crate is a plain data model, and two independent checks keep it that
+//! way (rule 19, defence in depth):
+//!
+//! 1. `#![forbid(unsafe_code)]` below makes the compiler reject any `unsafe`
+//!    block, function or impl in this crate. `forbid`, unlike `deny`, cannot
+//!    be switched back on by an inner `#[allow]`.
+//! 2. `BUILD` runs the repository's capability analyzer, which reads the
+//!    source against `required_capabilities.json` (an empty list: no files,
+//!    network, processes, threads, environment or console) and checks that
+//!    the generated [`capabilities`] module matches that list.
+
+#![forbid(unsafe_code)]
 
 use std::fmt;
+
+/// The sealed capability witness generated from `required_capabilities.json`
+/// (no capabilities: the library is pure).
+pub mod capabilities;
 
 /// How many levels of elements `{:?}` prints before eliding the rest.
 ///
