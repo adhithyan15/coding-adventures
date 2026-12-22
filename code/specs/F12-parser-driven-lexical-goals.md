@@ -200,6 +200,12 @@ is no longer trusted. The parser is the authority.
   whitespace before the token, a pattern that scans to the end and fails)
   is done once. (Fifth security review: without it, the grow loop's retry at
   one position redid that work each time; 1 MB took 24 s.)
+- **A source that failed stays failed** (#22384). An error part-way through
+  an operation can leave the lexer, the buffer and the overrides out of
+  step: a peek whose lexer raised left the lexer at the peeked token, and
+  the next read repeated part of the input. `peek_at` puts the lexer back in
+  a `finally`, and after any error every later call on the source raises
+  (the first error again, or one naming it).
 - Positions stay token indices. AST positions come from token line and column
   as today.
 
