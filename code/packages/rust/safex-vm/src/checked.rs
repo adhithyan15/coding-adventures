@@ -1,0 +1,405 @@
+//! # `CheckedPattern`: the only way to run anything
+//!
+//! A [`CheckedPattern`] has private fields and one constructor,
+//! [`CheckedPattern::compile`], which runs
+//!
+//! ```text
+//! IR validator -> lowering -> program validator
+//! ```
+//!
+//! So holding one is evidence that all three accepted the pattern. It carries
+//! its budgets and the set of operations it permits.
+//!
+//! ## Operations
+//!
+//! | Operation | whole text, at start | search, each line |
+//! |---|---|---|
+//! | `is_match`, `find` | yes | yes |
+//! | `find_all`, `split`, `replace` | `SFX-OP-001` | yes |
+//!
+//! A pattern pinned to offset 0 has at most one match, so iterating over it is
+//! refused and `find` is the operation to use.
+//!
+//! ## Iteration rules
+//!
+//! - Matches do not overlap and come left to right.
+//! - After an empty match the next search starts one scalar later.
+//! - An empty match that starts exactly where the previous match ended is
+//!   skipped. So `a*` on `"baaac"` yields `""` at 0, `"aaa"`, `""` at 5.
+//!
+//! ## Each line
+//!
+//! Lines are what lies between breaks (CR LF, LF, CR). Text ending in a break
+//! therefore has a final empty line, and empty input is one empty line.
+//! `is_match` asks whether **some** line matches; `find` returns the first
+//! matching line; `find_all` returns every matching line.
+
+use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
+use crate::ir::{CapturePath, Extent, Pattern, Policies};
+use crate::limits::Limits;
+use crate::lower::lower;
+use crate::program::Program;
+use crate::validate::validate;
+use crate::vm::{Found, Meters, Usage, Vm, Window};
+use std::ops::{ControlFlow, Range};
+
+/// The operations a pattern permits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AllowedOperations(u8);
+
+impl AllowedOperations {
+    fn for_extent(extent: Extent) -> Self {
+        let bit = |o: Operation| 1_u8 << o as u8;
+        let single = bit(Operation::Matches) | bit(Operation::Find);
+        match extent {
+            Extent::WholeText | Extent::AtStart => Self(single),
+            Extent::Search | Extent::EachLine(_) => Self(
+                single | bit(Operation::FindAll) | bit(Operation::Split) | bit(Operation::Replace),
+            ),
+        }
+    }
+
+    /// Is `operation` permitted?
+    pub fn allows(self, operation: Operation) -> bool {
+        self.0 & (1 << operation as u8) != 0
+    }
+}
+
+/// Whether the pattern was analysed for ambiguity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AmbiguityAnalysis {
+    /// No analysis ran. This is not the same as "no ambiguity found".
+    NotAnalysed,
+}
+
+/// One match. Offsets are half-open UTF-8 byte ranges into the input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Match {
+    /// The whole match.
+    pub span: Range<usize>,
+    /// One entry per capture, in [`CheckedPattern::capture_names`] order;
+    /// `None` if it did not take part.
+    pub captures: Vec<Option<Range<usize>>>,
+}
+
+/// A piece of a replacement. There is no template syntax here: parsing one is
+/// a front end's job.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TemplatePart {
+    /// Copied as it is.
+    Literal(String),
+    /// The text of a capture; empty if it did not take part.
+    Capture(CapturePath),
+}
+
+/// A template part with its capture name already resolved to an index.
+enum Resolved<'a> {
+    Text(&'a str),
+    Group(usize),
+}
+
+/// A validated, lowered pattern with its budgets.
+#[derive(Debug)]
+pub struct CheckedPattern {
+    program: Program,
+    capture_names: Vec<CapturePath>,
+    limits: Limits,
+    allowed: AllowedOperations,
+}
+
+impl CheckedPattern {
+    /// Validate, lower and validate again.
+    pub fn compile(pattern: &Pattern, limits: Limits) -> Result<Self, CompileError> {
+        let facts = validate(pattern, &limits)?;
+        let program = lower(pattern, &facts).ok_or_else(|| {
+            CompileError::global(DiagnosticId::CompilerInvariant, "lowering failed")
+        })?;
+        program.validate(&limits)?;
+        Ok(Self {
+            allowed: AllowedOperations::for_extent(program.extent),
+            program,
+            capture_names: facts.capture_names,
+            limits,
+        })
+    }
+
+    /// The pattern's extent.
+    pub fn extent(&self) -> Extent {
+        self.program.extent
+    }
+
+    /// The policies it was compiled under.
+    pub fn policies(&self) -> Policies {
+        self.program.policies
+    }
+
+    /// The budgets every call is held to.
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// Which operations may be called.
+    pub fn allowed_operations(&self) -> AllowedOperations {
+        self.allowed
+    }
+
+    /// M1 has no ambiguity checker.
+    pub fn ambiguity_analysis(&self) -> AmbiguityAnalysis {
+        AmbiguityAnalysis::NotAnalysed
+    }
+
+    /// Capture names; a capture's index here is its index in
+    /// [`Match::captures`].
+    pub fn capture_names(&self) -> &[CapturePath] {
+        &self.capture_names
+    }
+
+    /// `P`, the weighted program size used by [`crate::modelled_step_bound`].
+    pub fn weighted_size(&self) -> u64 {
+        self.program.weighted_size()
+    }
+
+    fn admit(&self, operation: Operation, text: &str) -> Result<(), MatchError> {
+        if !self.allowed.allows(operation) {
+            return Err(MatchError::OperationNotAllowed { operation });
+        }
+        if text.len() > self.limits.max_input_bytes {
+            return Err(MatchError::LimitExceeded {
+                resource: MatchResource::InputBytes,
+                limit: self.limits.max_input_bytes as u64,
+            });
+        }
+        Ok(())
+    }
+
+    /// Visit matches left to right until the visitor says stop. This is the
+    /// one place that knows about extents and iteration.
+    fn scan(
+        &self,
+        text: &str,
+        meters: &mut Meters,
+        first_is_enough: bool,
+        visit: &mut dyn FnMut(Found) -> Result<ControlFlow<()>, MatchError>,
+    ) -> Result<(), MatchError> {
+        let mut vm = Vm::new(&self.program, text, &self.limits, meters)?;
+        if matches!(self.program.extent, Extent::EachLine(_)) {
+            let mut from = 0;
+            loop {
+                // Find this line's end; reading is charged like any other.
+                let mut to = text.len();
+                let mut following = None;
+                for (i, c) in text[from..].char_indices() {
+                    meters.decode()?;
+                    if c == '\r' || c == '\n' {
+                        to = from + i;
+                        let crlf = text[to..].starts_with("\r\n");
+                        following = Some(to + if crlf { 2 } else { 1 });
+                        break;
+                    }
+                }
+                let window = Window {
+                    from,
+                    to,
+                    unanchored: false,
+                    first_is_enough: false,
+                };
+                if let Some(found) = vm.search(meters, &window)? {
+                    if visit(found)?.is_break() {
+                        return Ok(());
+                    }
+                }
+                match following {
+                    Some(next) => from = next,
+                    None => return Ok(()),
+                }
+            }
+        }
+
+        let unanchored = self.program.extent == Extent::Search;
+        let mut from = 0;
+        let mut previous_end = None;
+        loop {
+            let window = Window {
+                from,
+                to: text.len(),
+                unanchored,
+                first_is_enough,
+            };
+            let Some(found) = vm.search(meters, &window)? else {
+                return Ok(());
+            };
+            let (start, end) = (found.start, found.end);
+            let empty = start == end;
+            // One scalar past `end`, or past the text to finish.
+            let step = text[end..].chars().next().map(char::len_utf8);
+            if !(empty && previous_end == Some(end)) {
+                if visit(found)?.is_break() {
+                    return Ok(());
+                }
+                previous_end = Some(end);
+            }
+            if !unanchored {
+                return Ok(());
+            }
+            from = match (empty, step) {
+                (false, _) => end,
+                (true, Some(width)) => end + width,
+                (true, None) => return Ok(()),
+            };
+        }
+    }
+
+    fn to_match(&self, found: &Found) -> Match {
+        Match {
+            span: found.start..found.end,
+            captures: (0..self.capture_names.len())
+                .map(|i| found.capture(i).map(|(a, b)| a..b))
+                .collect(),
+        }
+    }
+
+    /// Does the pattern match?
+    pub fn is_match(&self, text: &str) -> Result<bool, MatchError> {
+        self.is_match_with_usage(text).map(|(answer, _)| answer)
+    }
+
+    /// [`Self::is_match`], also reporting what it consumed.
+    pub fn is_match_with_usage(&self, text: &str) -> Result<(bool, Usage), MatchError> {
+        self.admit(Operation::Matches, text)?;
+        let mut meters = Meters::new(&self.limits, false);
+        let mut answer = false;
+        self.scan(text, &mut meters, true, &mut |_| {
+            answer = true;
+            Ok(ControlFlow::Break(()))
+        })?;
+        Ok((answer, meters.usage))
+    }
+
+    /// The leftmost-longest match.
+    pub fn find(&self, text: &str) -> Result<Option<Match>, MatchError> {
+        self.find_with_usage(text).map(|(found, _)| found)
+    }
+
+    /// [`Self::find`], also reporting what it consumed.
+    pub fn find_with_usage(&self, text: &str) -> Result<(Option<Match>, Usage), MatchError> {
+        self.admit(Operation::Find, text)?;
+        let mut meters = Meters::new(&self.limits, false);
+        let mut first = None;
+        self.scan(text, &mut meters, false, &mut |found| {
+            first = Some(self.to_match(&found));
+            Ok(ControlFlow::Break(()))
+        })?;
+        Ok((first, meters.usage))
+    }
+
+    /// Visit every match, holding the call to `max_matches`.
+    fn each_match(
+        &self,
+        text: &str,
+        meters: &mut Meters,
+        visit: &mut dyn FnMut(Found) -> Result<(), MatchError>,
+    ) -> Result<(), MatchError> {
+        let mut count = 0_usize;
+        self.scan(text, meters, false, &mut |found| {
+            if count >= self.limits.max_matches {
+                return Err(MatchError::LimitExceeded {
+                    resource: MatchResource::Matches,
+                    limit: self.limits.max_matches as u64,
+                });
+            }
+            count += 1;
+            visit(found)?;
+            Ok(ControlFlow::Continue(()))
+        })
+    }
+
+    /// Every non-overlapping match.
+    pub fn find_all(&self, text: &str) -> Result<Vec<Match>, MatchError> {
+        self.find_all_with_usage(text).map(|(all, _)| all)
+    }
+
+    /// [`Self::find_all`], also reporting what it consumed.
+    pub fn find_all_with_usage(&self, text: &str) -> Result<(Vec<Match>, Usage), MatchError> {
+        self.admit(Operation::FindAll, text)?;
+        let mut meters = Meters::new(&self.limits, true);
+        let mut all = Vec::new();
+        self.each_match(text, &mut meters, &mut |found| {
+            all.push(self.to_match(&found));
+            Ok(())
+        })?;
+        Ok((all, meters.usage))
+    }
+
+    /// Fail before `total + more` would pass the output budget.
+    fn output(&self, total: &mut usize, more: usize) -> Result<(), MatchError> {
+        match total.checked_add(more) {
+            Some(next) if next <= self.limits.max_output_bytes => {
+                *total = next;
+                Ok(())
+            }
+            _ => Err(MatchError::LimitExceeded {
+                resource: MatchResource::OutputBytes,
+                limit: self.limits.max_output_bytes as u64,
+            }),
+        }
+    }
+
+    /// The text between matches: always one more piece than there are matches.
+    pub fn split<'t>(&self, text: &'t str) -> Result<Vec<&'t str>, MatchError> {
+        self.admit(Operation::Split, text)?;
+        let mut meters = Meters::new(&self.limits, true);
+        let mut pieces = Vec::new();
+        let (mut last, mut total) = (0, 0);
+        self.each_match(text, &mut meters, &mut |found| {
+            let piece = &text[last..found.start];
+            self.output(&mut total, piece.len())?;
+            pieces.push(piece);
+            last = found.end;
+            Ok(())
+        })?;
+        self.output(&mut total, text.len() - last)?;
+        pieces.push(&text[last..]);
+        Ok(pieces)
+    }
+
+    /// Replace every match. On any error there is no partial output.
+    pub fn replace(&self, text: &str, template: &[TemplatePart]) -> Result<String, MatchError> {
+        self.admit(Operation::Replace, text)?;
+        // Resolve names before doing any matching.
+        let mut parts = Vec::with_capacity(template.len());
+        for (part, piece) in template.iter().enumerate() {
+            parts.push(match piece {
+                TemplatePart::Literal(s) => Resolved::Text(s),
+                TemplatePart::Capture(name) => Resolved::Group(
+                    self.capture_names
+                    .iter()
+                    .position(|n| n == name)
+                        .ok_or(MatchError::UnknownCapture { part })?,
+                ),
+            });
+        }
+        let mut meters = Meters::new(&self.limits, true);
+        let mut out = String::new();
+        let (mut last, mut total) = (0, 0);
+        self.each_match(text, &mut meters, &mut |found| {
+            let kept = &text[last..found.start];
+            self.output(&mut total, kept.len())?;
+            out.push_str(kept);
+            for part in &parts {
+                let s = match *part {
+                    Resolved::Text(literal) => literal,
+                    Resolved::Group(index) => {
+                        found.capture(index).map_or("", |(a, b)| &text[a..b])
+                    }
+                };
+                self.output(&mut total, s.len())?;
+                out.push_str(s);
+            }
+            last = found.end;
+            Ok(())
+        })?;
+        self.output(&mut total, text.len() - last)?;
+        out.push_str(&text[last..]);
+        Ok(out)
+    }
+}

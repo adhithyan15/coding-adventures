@@ -1,11 +1,33 @@
-//! safex-vm: the SafeX pattern VM (SAFEX21), milestone M1.
-#![forbid(unsafe_code)]
+//! # safex-vm: the SafeX pattern VM, milestone M1
+//!
+//! A front end describes a pattern as a tree (the **IR**). This crate checks
+//! the tree, lowers it to a small program and runs that program on a Pike VM
+//! that never backtracks, under explicit budgets.
+//!
+//! ```text
+//! Pattern (ir) -> validate -> lower -> program check -> CheckedPattern -> VM
+//! ```
+//!
+//! The authority is `code/specs/SAFEX21-pattern-vm.md`. Every safety claim in
+//! it is `not-live` until its evidence passes (§12); the cost formula here is
+//! **modelled**.
 
-pub mod ir;
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod checked;
+mod cost;
 mod error;
+pub mod ir;
 mod limits;
+mod lower;
 mod program;
 mod validate;
-mod cost;
-mod lower;
 mod vm;
+
+pub use checked::{AllowedOperations, AmbiguityAnalysis, CheckedPattern, Match, TemplatePart};
+pub use cost::{modelled_iteration_step_bound, modelled_step_bound};
+pub use error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
+pub use ir::{Extent, Ir, NodeId, NodeKind, Pattern};
+pub use limits::Limits;
+pub use vm::Usage;
