@@ -320,3 +320,16 @@ expected-head CI/conflicts/actual merge, maximum two own main PRs. Current #2234
 head050443 and any current CI failure/actual merge interrupt lower-priority
 warehouse work. All provider/failed-close/ABA/source/effects/origin/consumer and
 release-qualification gaps remain open; required interfaces are not authority.
+
+
+## Preserve newer main policy shrinks in the pending delivery
+
+Main tightened its tracked-follow-up cap while this delivery was in CI. A
+narrow actual policy comparison correctly rejects the older branch cap as
+growth. Preserve this entire specification before integrating fresh actual
+main 8ac0dd1a280a5c3bdf743af0600eed7ba30673d3 normally. Retain every incoming
+shrink/deletion/cap and unrelated main path; only this delivery's resolved
+archive-three record remains removed. Change no ratchet logic or executable
+input, and manufacture no API red. Carry earlier runtime/coverage only through
+exact source/test identities. Renew policy, documentation, preservation and
+independent exact-head review before a normal push to the existing PR.
