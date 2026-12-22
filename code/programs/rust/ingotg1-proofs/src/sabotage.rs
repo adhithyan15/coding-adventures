@@ -38,6 +38,7 @@
 
 use crate::blocks::{fail, module_as_top, top_net, PipeIo, LANES, WIDTH};
 use crate::cutnet::{flop_index_of, output_bits};
+use gate_netlist_format::Netlist;
 use hnl_bricks_comb::{equals_const, half_adder, mux_tree};
 use hnl_bricks_io::{vga_timing_inst, VgaTimingCfg};
 use hnl_builder::{Bus, NetlistBuilder, Sig};
@@ -219,6 +220,49 @@ pub enum WiringFault {
     LaneGetsAnotherX,
     /// The `lane_id` constant of lane `k` is `k + 1` (modulo 256), not `k`.
     LaneIdOffByOne,
+    /// The write enable of lane `k` is `we OR moff` of lane `k - 1` (a lane's mask feeds another
+    /// lane's write enable): a wire between two lanes. Only for `k >= 1`.
+    WriteEnableFromPreviousLaneMoff,
+}
+
+/// Which counter bits select the lane whose register the display shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Select {
+    /// `h[3:2]`: the chip.
+    Normal,
+    /// `h[1:0]`: the fault of the G1-09 review (the pixel's low bits pick the lane).
+    LowBits,
+    /// `{h[2], h[3]}`: the right bits in the wrong order.
+    Reversed,
+}
+
+/// The whole chip as `build_top` wires it, with the choices a planted fault can change. The
+/// default ([`TopPlan::real`]) is the chip. Everything else is a fault; see [`top_plan_netlist`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TopPlan {
+    /// A wiring fault of one lane's instance (see [`WiringFault`]).
+    pub wiring: Option<(WiringFault, usize)>,
+    /// The timing brick's parameters (`vga_640x480` in the chip).
+    pub brick: VgaTimingCfg,
+    /// The display select.
+    pub select: Select,
+    /// The `uio_in` bit read as `hold` (6 in the chip).
+    pub hold_pin: usize,
+    /// `hs` is stored as the brick gives it (active-low) and the `hsync_n` pin reads the flop.
+    pub hs_stored_active_low: bool,
+}
+
+impl TopPlan {
+    /// The chip.
+    pub fn real() -> TopPlan {
+        TopPlan {
+            wiring: None,
+            brick: VgaTimingCfg::vga_640x480(),
+            select: Select::Normal,
+            hold_pin: 6,
+            hs_stored_active_low: false,
+        }
+    }
 }
 
 /// The wiring of `ingotg1_netlist::build_top(4, 8)`, re-typed from its source, with the
@@ -231,6 +275,18 @@ pub enum WiringFault {
 /// planted in a netlist that is known to be the chip's. The rebuild exists for the planted
 /// faults: the claims are made on [`top_net`], never on this.
 pub fn top_wiring_with(fault: Option<(WiringFault, usize)>) -> Result<FlatNetlist, String> {
+    let nl = top_plan_netlist(&TopPlan {
+        wiring: fault,
+        ..TopPlan::real()
+    })?;
+    from_netlist(&nl).map_err(fail("wiring rebuild"))
+}
+
+/// [`top_wiring_with`] for a whole [`TopPlan`], as the netlist the simulator takes. With
+/// [`TopPlan::real`] it is `build_top(4, 8)` (the test `the_unfaulted_wiring_rebuild_is_the_real_chip`
+/// asserts that the flat forms are equal).
+pub fn top_plan_netlist(plan: &TopPlan) -> Result<Netlist, String> {
+    let fault = plan.wiring;
     let mut b = NetlistBuilder::new("tt_um_ingot_g1");
     let (lane_cfg, lead_cfg) = (
         LaneCfg {
@@ -248,10 +304,12 @@ pub fn top_wiring_with(fault: Option<(WiringFault, usize)>) -> Result<FlatNetlis
     let rst_n = b.input_bit("rst_n");
     let _ena = b.input_bit("ena");
     let rst = b.not(rst_n);
-    let vga = vga_timing_inst(&mut b, "u_vga", &VgaTimingCfg::vga_640x480(), clk, rst)
+    let vga = vga_timing_inst(&mut b, "u_vga", &plan.brick, clk, rst)
         .ok_or("the timing brick did not build")?;
     let lead_name = lead_module(&mut b, &lead_cfg);
-    let hold = uio_in[6];
+    let hold = *uio_in
+        .get(plan.hold_pin)
+        .ok_or("the hold pin is not a uio_in bit")?;
     let lead = b.instance(
         "u_lead",
         &lead_name,
@@ -300,8 +358,15 @@ pub fn top_wiring_with(fault: Option<(WiringFault, usize)>) -> Result<FlatNetlis
         .collect();
     let lane_name = lane_module(&mut b, &lane_cfg);
     let mut d_buses: Vec<Bus> = Vec::new();
+    let mut moffs: Vec<Sig> = Vec::new();
     for k in 0..LANES {
         let planted = |what: WiringFault| fault == Some((what, k));
+        let we = match moffs.last() {
+            Some(&prev) if planted(WiringFault::WriteEnableFromPreviousLaneMoff) => {
+                vec![b.or(line("we")[0], prev)]
+            }
+            _ => line("we"),
+        };
         let (mset, mnot) = if planted(WiringFault::CrossedMaskLines) {
             (line("mnot"), line("mset"))
         } else {
@@ -327,7 +392,7 @@ pub fn top_wiring_with(fault: Option<(WiringFault, usize)>) -> Result<FlatNetlis
                 ("h_unary", &line("h_unary")),
                 ("h_ldi", &line("h_ldi")),
                 ("h_rds", &line("h_rds")),
-                ("we", &line("we")),
+                ("we", &we),
                 ("out", &line("out")),
                 ("cmp", &line("cmp")),
                 ("mset", &mset),
@@ -344,9 +409,15 @@ pub fn top_wiring_with(fault: Option<(WiringFault, usize)>) -> Result<FlatNetlis
             ],
         );
         d_buses.push(b.out_bus(&o, "d"));
+        moffs.push(b.out_sig(&o, "moff"));
     }
     // ---- the display, the output registers and the pins, as in `build_top`
-    let sel: Bus = vga.h[4 - lead_cfg.lane_bits()..4].to_vec();
+    let lane_bits = lead_cfg.lane_bits();
+    let sel: Bus = match plan.select {
+        Select::Normal => vga.h[4 - lane_bits..4].to_vec(),
+        Select::LowBits => vga.h[..lane_bits].to_vec(),
+        Select::Reversed => vga.h[4 - lane_bits..4].iter().rev().copied().collect(),
+    };
     let shown = mux_tree(&mut b, &d_buses, &sel);
     let zero = b.konst(false);
     let colour: Vec<_> = (0..COLOUR_BITS)
@@ -356,11 +427,19 @@ pub fn top_wiring_with(fault: Option<(WiringFault, usize)>) -> Result<FlatNetlis
         })
         .collect();
     let colour_q: Vec<_> = colour.iter().map(|&c| b.dff_r(c, clk, rst)).collect();
-    let hs_in = b.not(vga.hsync);
+    let hs_in = if plan.hs_stored_active_low {
+        vga.hsync
+    } else {
+        b.not(vga.hsync)
+    };
     let vs_in = b.not(vga.vsync);
     let hs = b.dff_r(hs_in, clk, rst);
     let vs = b.dff_r(vs_in, clk, rst);
-    let hsync_n = b.not(hs);
+    let hsync_n = if plan.hs_stored_active_low {
+        hs
+    } else {
+        b.not(hs)
+    };
     let vsync_n = b.not(vs);
     let uo: Bus = UO_COLOUR_BIT
         .iter()
@@ -380,8 +459,85 @@ pub fn top_wiring_with(fault: Option<(WiringFault, usize)>) -> Result<FlatNetlis
     b.output_bus("uio_out", &uio);
     let oe = b.konst_bus(0x3F, 8);
     b.output_bus("uio_oe", &oe);
-    let nl = b.finish().map_err(fail("wiring rebuild"))?;
-    from_netlist(&nl).map_err(fail("wiring rebuild"))
+    b.finish().map_err(fail("wiring rebuild"))
+}
+
+// ------------------------------------------------------------------ P5, P5s, P7 --
+
+/// A wire that should not exist, or a counter that should not wrap where it does, planted in the
+/// flat netlist of the real chip (see [`crate::flatedit`]). The first four are the controls of
+/// GPU00 section 7.2's rows P5 and P5s; the last is that of P7.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NiFault {
+    /// Lane 1's `rs` read-port mux reads lane 0's `r1` in place of its own (P5, P5s (a)):
+    /// "cross-wire lane 0's `r1` read port to lane 1's `rs` mux".
+    Lane1RsReadsLane0R1,
+    /// The `moff` of lane `k` is fed into the next value of `done` (P5s (b), P5): a lane
+    /// perturbs the shared side.
+    MoffIntoDone(usize),
+    /// The `d` of lane `k` is fed into the next value of the `grp` strobe (P5s (b), P5).
+    DIntoGrp(usize),
+    /// The group wraps at 15 slots: after nibble 14 the low nibble of `h` is 0 and the
+    /// upper bits do not advance (P7: B1 fails).
+    GroupWrapsAt15,
+}
+
+/// The real chip with `fault` planted in its flat netlist.
+pub fn top_flat_with(fault: NiFault) -> Result<FlatNetlist, String> {
+    use crate::blocks::symbol_flop;
+    use crate::flatedit::{add_cell, feed_flop_d, flop_q, retarget_cell_input, validated};
+    use hnl_flat::CellKind;
+    let mut net = top_net()?;
+    match fault {
+        NiFault::Lane1RsReadsLane0R1 => {
+            let d_pins: Vec<u32> = net.flops.iter().map(|f| f.d).collect();
+            let c0 = net.first_cell_id() as u32;
+            for bit in 0..WIDTH {
+                let own = flop_q(&net, symbol_flop(&net, &format!("u_lane1_r1_q_{bit}"), 0)?);
+                let other = flop_q(&net, symbol_flop(&net, &format!("u_lane0_r1_q_{bit}"), 0)?);
+                // The read ports are the first multiplexers that read the register and do not
+                // drive a flop's D pin themselves (the write-back mux does).
+                let (cell, pin) = net
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, c)| {
+                        c.kind == CellKind::Mux2 && !d_pins.contains(&(c0 + *j as u32))
+                    })
+                    .find_map(|(j, c)| c.ins.iter().position(|&i| i == own).map(|p| (j, p)))
+                    .ok_or("lane 1's r1 has no read-port multiplexer")?;
+                retarget_cell_input(&mut net, cell, pin, other)?;
+            }
+        }
+        NiFault::MoffIntoDone(lane) => {
+            let done = symbol_flop(&net, "u_front_done_0", 0)?;
+            let moff = symbol_flop(&net, &format!("u_lane{lane}_moff_0"), 0)?;
+            let q = flop_q(&net, moff);
+            feed_flop_d(&mut net, done, q)?;
+        }
+        NiFault::DIntoGrp(lane) => {
+            let uio = output_bits(&net, "uio_out")?;
+            let grp = flop_index_of(&net, uio[4]).ok_or("uio_out[4] is not the grp flop")?;
+            let d = symbol_flop(&net, &format!("u_lane{lane}_d_0"), 0)?;
+            let q = flop_q(&net, d);
+            feed_flop_d(&mut net, grp, q)?;
+        }
+        NiFault::GroupWrapsAt15 => {
+            let h: Vec<usize> = (0..4)
+                .map(|b| symbol_flop(&net, "u_vga_h_0", b))
+                .collect::<Result<_, _>>()?;
+            let q: Vec<u32> = h.iter().map(|&k| flop_q(&net, k)).collect();
+            // is14 = (h[3:0] == 14) = AND4(NOT h0, h1, h2, h3)
+            let n0 = add_cell(&mut net, CellKind::Not, &[q[0]]);
+            let is14 = add_cell(&mut net, CellKind::And4, &[n0, q[1], q[2], q[3]]);
+            let not14 = add_cell(&mut net, CellKind::Not, &[is14]);
+            for &k in &h {
+                let d = net.flops[k].d;
+                net.flops[k].d = add_cell(&mut net, CellKind::And2, &[d, not14]);
+            }
+        }
+    }
+    validated(net, "sabotaged chip")
 }
 
 // ------------------------------------------------------------------ P6b --
