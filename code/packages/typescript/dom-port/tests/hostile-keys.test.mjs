@@ -29,9 +29,10 @@ const KEYS = ["__proto__", "constructor", "prototype"];
 const own = (key, value, base = {}) =>
   Object.defineProperty({ ...base }, key, { value, enumerable: true, configurable: true });
 
+const SHARED = Object.freeze([Object.prototype, Function.prototype, Array.prototype, Map.prototype]);
+
 /** Run `work` and check no shared prototype gained or changed a property. */
-function untouched(work) {
-  const shared = [Object.prototype, Function.prototype, Array.prototype, Map.prototype];
+function untouched(work, shared = SHARED) {
   const shape = () => shared.map((o) => Reflect.ownKeys(o).map((k) => [k, Object.getOwnPropertyDescriptor(o, k).value]));
   const before = shape();
   work();
@@ -138,12 +139,13 @@ describe("CWE-1321: form fields, names, keys, types and tags", () => {
     });
   }
 
-  it("negative control: the check does notice a shared write", () => {
+  it("negative control: the check does notice a write to what it watches", () => {
+    // A stand-in for a shared prototype: the real ones are never written to.
+    const watched = Object.create(null);
     assert.throws(() =>
       untouched(() => {
-        Object.defineProperty(Object.prototype, "polluted", { value: 1, configurable: true });
-      }),
+        Object.defineProperty(watched, "polluted", { value: 1, configurable: true });
+      }, [watched]),
     );
-    delete Object.prototype.polluted;
   });
 });

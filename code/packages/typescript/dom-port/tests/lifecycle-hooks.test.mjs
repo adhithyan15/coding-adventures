@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { DomInputError, createRecordingDom, createDomBudget } from "../dist/index.js";
+import { pollutedRealm } from "./polluted-realm.mjs";
 
 /** Define `tag`, mount one element, change its class, and return the port parts. */
 function mount(lifecycle) {
@@ -17,42 +18,41 @@ function mount(lifecycle) {
   return { port, control, host };
 }
 
-/** Run `work` with `properties` on Object.prototype, then take them off again. */
-function polluted(properties, work) {
-  for (const [name, value] of Object.entries(properties)) {
-    Object.defineProperty(Object.prototype, name, { value, writable: true, configurable: true });
-  }
-  try {
-    work();
-  } finally {
-    for (const name of Object.keys(properties)) delete Object.prototype[name];
-  }
-}
+describe("CWE-1321: hooks are never taken from a root prototype", () => {
+  /** A realm with hooks written to its root prototype, and the calls they make. */
+  const planted = () => {
+    const calls = [];
+    const realm = pollutedRealm({
+      connected: () => calls.push("connected"),
+      attributeChanged: () => calls.push("attributeChanged"),
+      observedAttributes: ["class"],
+    });
+    return { calls, realm };
+  };
 
-describe("CWE-1321: hooks are never taken from Object.prototype", () => {
   for (const [label, make] of [
-    ["an empty record", () => ({})],
-    ["a class with no hooks", () => new (class {})()],
-    ["a record made from a null-prototype object", () => Object.create(null)],
+    ["an empty record", (realm) => realm.plain()],
+    ["a class with no hooks", (realm) => realm.run("new (class {})()")],
+    ["a record made from a null-prototype object", (realm) => realm.run("Object.create(Object.create(null))")],
   ]) {
-    it(`polluted connected, attributeChanged and observedAttributes are ignored: ${label}`, () => {
-      const calls = [];
-      polluted(
-        {
-          connected: () => calls.push("connected"),
-          attributeChanged: () => calls.push("attributeChanged"),
-          observedAttributes: ["class"],
-        },
-        () => mount(make()),
-      );
+    it(`planted connected, attributeChanged and observedAttributes are ignored: ${label}`, () => {
+      const { calls, realm } = planted();
+      mount(make(realm));
       assert.deepEqual(calls, []);
     });
   }
 
-  it("a polluted observedAttributes does not widen an own attributeChanged", () => {
+  it("a planted observedAttributes does not widen an own attributeChanged", () => {
+    const { realm } = planted();
     const calls = [];
-    polluted({ observedAttributes: ["class"] }, () => mount({ attributeChanged: () => calls.push(1) }));
+    mount(realm.plain({ attributeChanged: () => calls.push(1) }));
     assert.deepEqual(calls, []);
+  });
+
+  it("negative control: the records really do inherit what was planted", () => {
+    const { realm } = planted();
+    assert.equal(typeof realm.plain().connected, "function");
+    assert.equal(typeof realm.run("new (class {})()").attributeChanged, "function");
   });
 });
 
