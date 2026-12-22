@@ -796,6 +796,22 @@ How it behaves:
   names are a stack along the walk, not a copy of the renaming per loop.
   So the rename walks of one mount cost O(N) for each enclosing renamed
   loop, at most `max_depth` of them.
+
+  **A loop binds at most two names, and only a loop copies the scope.**
+  Its review found the same cost in another place. Once renamed, P
+  repeated binders are P distinct names. Every walk that tracks the
+  names in scope (binding, hygiene, the callee scope check) copied the
+  whole scope at every node, so that was O(P × N) too: 37.7 s at
+  P = N = 20,000. A legal layout paid a smaller version of it, with 60
+  nested loops over 50,000 nodes taking 26 s.
+
+  - The analyzer now refuses a repeated `each:`, `as:` or `index:`
+    (UI29 §3.1, #22424).
+  - A node that is not a `For` lends its scope to its children instead
+    of copying it.
+
+  A copy then happens once per loop and holds at most two names per
+  enclosing loop.
 - **The message.** It names the package and component, and gives the fix.
   The "give it a default" half is offered only for `text`, `number` and
   `bool`, the types that can have one today.
