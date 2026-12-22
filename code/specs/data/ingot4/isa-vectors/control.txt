@@ -5,9 +5,44 @@
 #   target = {page of the NEXT instruction, 0x55} = {(0x100 + 2) >> 8, 0x55} = 0x155.
 #
 # JCN condition field C = C3 C2 C1 C0:  taken = C3 XOR ( C2&(ACC==0) | C1&(CY==1) | C0&TEST )
-# The 4004 oracles tie TEST low, so every vector with TEST=1 lists the model only (PF46 4.2).
+# The 4004 oracles tie TEST low, so every vector with TEST=1 lists `model net` (PF46 4.2): the
+# netlist has a TEST pin and is driven with it.
 
 # ------------------------------------------------------------ JCN, one test bit at a time
+# ACC == 0 is the NOR of all four accumulator bits: one vector per single high bit, so a
+# condition that looked at fewer than four bits would be seen (the properties sweep all 16).
+vector JCN.acc-zero-not-taken-acc8
+  spec     PF46 4.2 truth table: C=0100, ACC=8 (only bit 3 set) is nonzero, so it falls through
+  rom      14 55
+  before   pc=0x100 acc=8
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.acc-zero-not-taken-acc4
+  spec     PF46 4.2 truth table: C=0100, ACC=4 (only bit 2 set) is nonzero, so it falls through
+  rom      14 55
+  before   pc=0x100 acc=4
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.acc-nonzero-taken-acc8
+  spec     PF46 4.2 truth table: C=1100, ACC=8 is nonzero, so the inverted zero test jumps
+  rom      1C 55
+  before   pc=0x100 acc=8
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.acc-nonzero-taken-acc4
+  spec     PF46 4.2 truth table: C=1100, ACC=4 is nonzero, so the inverted zero test jumps
+  rom      1C 55
+  before   pc=0x100 acc=4
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
 vector JCN.acc-zero-taken
   spec     PF46 4.2 truth table: C=0100 (0x4), jump when ACC == 0
   rom      14 55
@@ -79,8 +114,8 @@ vector JCN.test-asserted-taken
   after    pc=0x155
   consumed 2
   clocks   2
-  oracles  model
-  why      the 4004 oracles hard-wire TEST low and cannot vote on TEST=1 (PF46 4.2); the netlist adapter ties it low
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
 
 vector JCN.test-low-not-taken
   spec     PF46 4.2 TEST polarity: active high, so TEST=0 leaves C=0001 false
@@ -105,8 +140,8 @@ vector JCN.test-inverted-with-test-high-not-taken
   after    pc=0x102
   consumed 2
   clocks   2
-  oracles  model
-  why      TEST=1 is outside what the 4004 oracles and the netlist adapter can drive (PF46 4.2)
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
 
 # ------------------------------------------------------------ combinations
 vector JCN.no-condition-never-taken
@@ -124,8 +159,8 @@ vector JCN.no-condition-ignores-test-high
   after    pc=0x102
   consumed 2
   clocks   2
-  oracles  model
-  why      TEST=1 is outside what the 4004 oracles and the netlist adapter can drive (PF46 4.2)
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
 
 vector JCN.always-taken
   spec     PF46 4.2 truth table: C=1000: OR of nothing = 0, inverted = 1, so always taken
@@ -190,8 +225,8 @@ vector JCN.all-three-selected-taken-by-test
   after    pc=0x155
   consumed 2
   clocks   2
-  oracles  model
-  why      TEST=1 is outside what the 4004 oracles and the netlist adapter can drive (PF46 4.2)
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
 
 vector JCN.all-three-selected-none-true
   spec     PF46 4.2 truth table: C=0111 with ACC != 0, CY == 0, TEST == 0
@@ -216,8 +251,8 @@ vector JCN.all-three-inverted-test-high-not-taken
   after    pc=0x102
   consumed 2
   clocks   2
-  oracles  model
-  why      TEST=1 is outside what the 4004 oracles and the netlist adapter can drive (PF46 4.2)
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
 
 vector JCN.preserves-acc-carry-registers
   spec     PF46 4.2 row 10: JCN only changes PC
@@ -277,6 +312,8 @@ vector JCN.w8-not-taken-wraps
   after    pc=0x00
   consumed 2
   clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
 
 # ---------------------------------------------------------------- JUN  (PF46 4.2 row 11)
 # JUN A12 : PC <- A12   (0100 AAAA | AAAA AAAA)
@@ -312,8 +349,6 @@ vector JUN.changes-only-pc
   after    pc=0xABC
   consumed 2
   clocks   2
-  oracles  model sim gate
-  why      stack contents cannot be loaded into the netlist by a prologue (machine.rs)
 
 vector JUN.w8-drops-high-address-bits
   spec     PF46d 11 D6: at W=8 the target is the operand byte alone, bits above W are dropped
@@ -323,6 +358,8 @@ vector JUN.w8-drops-high-address-bits
   after    pc=0x23
   consumed 2
   clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
 
 vector JUN.w8-highest
   spec     PF46d 11 D6
@@ -332,6 +369,8 @@ vector JUN.w8-highest
   after    pc=0xFF
   consumed 2
   clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
 
 vector JUN.from-reset
   spec     PF46 5 (reset PC=0) and 4.2 row 11
@@ -359,8 +398,6 @@ vector HLT.keeps-the-rest-of-the-state
   after    pc=0x101 halted=1
   consumed 1
   clocks   1
-  oracles  model sim gate
-  why      stack contents cannot be loaded into the netlist by a prologue (machine.rs)
 
 vector HLT.at-address-two
   spec     PF46d 5: HLT at address 2 leaves PC = 3

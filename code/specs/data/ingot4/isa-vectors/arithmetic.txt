@@ -223,3 +223,11 @@ vector IAC.wrap-with-old-carry
   after    pc=0x101 acc=0 cy=1
   consumed 1
   clocks   1
+
+vector IAC.nine
+  spec     PF46 4.2 row 6: ACC <- ACC + 1, CY <- (ACC was 15) = 0 for ACC = 9
+  rom      F2
+  before   pc=0x100 acc=9
+  after    pc=0x101 acc=0xA
+  consumed 1
+  clocks   1

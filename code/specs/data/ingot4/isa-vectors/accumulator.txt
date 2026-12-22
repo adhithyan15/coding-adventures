@@ -293,8 +293,6 @@ vector NOP.changes-only-pc
   after    pc=0x101
   consumed 1
   clocks   1
-  oracles  model sim gate
-  why      stack contents cannot be loaded into the netlist by a prologue (machine.rs)
 
 vector NOP.from-reset
   spec     PF46 5 (reset state: everything 0) and 4.3 B; also PF46d 2: an unprogrammed ROM reads 0x00
