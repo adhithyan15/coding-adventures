@@ -8863,6 +8863,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot4-isa-conformance"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "ingot4-isa",
+ "ingot4-oracles",
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+]
+
+[[package]]
 name = "ingot4-netlist"
 version = "0.2.0"
 dependencies = [

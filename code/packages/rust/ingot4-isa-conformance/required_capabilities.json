@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/ingot4-isa-conformance",
+  "capabilities": [],
+  "justification": "Pure computation over in-memory values: a vector parser and runner, drivers that put the in-memory models and simulators in a state and step them. The vector files and the PF46 spec text are embedded at compile time with include_str!, so the library performs no filesystem, network, process, or environment access."
+}
