@@ -28,6 +28,10 @@ The [layout-repair follow-up](layout_repair/README.md) targets the measured
 metadata segmentation and scope/time weaknesses while preserving v1 evidence.
 It adds independently checked synthetic clauses, exact target TRAIN rehearsal,
 fresh stratified holdouts and explicitly exposed old regression endpoints.
+Its [completed v2 evidence](evidence/layout-repair-v2/README.md) records 43,750
+CPU updates, 200,000 new repair notes, complete 1.3-million-example coverage,
+matched-threshold layout repair, fresh synthetic results and raw-reader
+regressions alongside actual offline inference and zero-model replay.
 
 The first case preserves a complaint, explicit denial, possible condition,
 question and family history. CPU rules derive clarification needs and leave a

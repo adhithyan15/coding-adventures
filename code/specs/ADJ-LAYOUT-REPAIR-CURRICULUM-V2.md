@@ -99,3 +99,14 @@ Generated scoped capability interfaces and complete transitive effect analysis
 remain gaps; adapters declare host effects rather than claiming OS confinement.
 Preserve the dependency-admission blocker and required tests; this experiment
 does not approve numerical packages or establish clinical or frontier accuracy.
+
+## Completed execution
+
+The frozen implementation completed 43,750 CPU updates with all 1,300,000 unique
+training notes covered. Fresh development selected the final checkpoint;
+threshold 0.0 and test evaluation followed the method above. The
+[completed evidence](data/medical-shorthand/evidence/layout-repair-v2/README.md)
+retains matched-threshold repairs, all raw/grounded comparisons, fresh strata,
+raw original-grammar regressions, CPU resources and offline replay. Its interim
+step-20,000 development diagnostic changed neither training nor selection.
+No architecture, decoder, CPU normalizer or clinical rule changes were made.

@@ -5,6 +5,9 @@ byte reader. The renderer varies complete scope/time/phrase field order and
 internal versus inter-clause separators, checks intended labels independently
 from finished clause text, and retains exact whole-clause byte evidence.
 See [the specification](../../../ADJ-LAYOUT-REPAIR-CURRICULUM-V2.md).
+The [completed experiment](../evidence/layout-repair-v2/README.md) retains actual
+CPU training, all final predictions, reader bytes, native replay and remaining
+unfamiliar-layout errors. Raw and CPU-grounded results are reported separately.
 
 The adapter preserves original-million data and all prior target TRAIN bytes.
 Prior dev/test remain exclusions and exposed regression endpoints. New dev/test

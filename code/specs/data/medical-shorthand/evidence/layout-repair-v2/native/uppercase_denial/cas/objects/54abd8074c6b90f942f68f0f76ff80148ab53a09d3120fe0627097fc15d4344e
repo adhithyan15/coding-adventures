@@ -1,0 +1,1 @@
+{"discards":[],"items":[{"certainty":"certain","kind":"fact","occurrence":0,"polarity":"denied","predicate":"mycin_observation","quote":"patient now: no FEVER","subject":"patient","time":"current","value":"obs_fever_present"}]}
