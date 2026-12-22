@@ -199,6 +199,51 @@ is. Operator intent is unaffected: a host whose desired state is Stopped is
 drained, never relaunched, whatever its status. Under `never` a stale host is
 drained to `Stopping` and is not relaunched, as before.
 
+**R2c — a failure that does not stop the daemon is still reported, and a
+repeating one is slowed down.** R2 and R2a turn one host's failure into data so
+that it cannot stop the walk. Data that nobody reads is silence: a host whose
+`inspect` or `stop` fails was retried every tick for ever, and a partial storage
+outage failed every host with no signal at all. So:
+
+- **Reporting.** The scheduler reads every report it produces and emits events
+  to an observer that is injected at construction; the daemon's sink writes one
+  line per event to standard error. An event carries the host name, a failure
+  class (`inspect`, `start`, `stop`, `future-observation`, `registry`,
+  `corrupt-record`) and a diagnostic of at most `MAX_DIAGNOSTIC_BYTES` with no
+  control characters. Record bytes and unusable keys are never included.
+- **Deduplication.** A host is reported when it starts failing, when its failure
+  class changes, and when it recovers. Every 720 scheduled ticks (one hour at
+  5 s) each host still failing is reported again with the number of failed
+  attempts. In one such window a host gets at most 6 transition events; further
+  ones are counted and the count is carried by the summary, so a host that
+  flaps cannot flood the log. Unreadable records have no name, so they are
+  reported when the set of their diagnostics changes, when it becomes empty,
+  and by count in the periodic summary.
+- **Whole-store failure.** When a tick has at least two failing hosts or
+  records, at least one of them attempted in that tick, and no host succeeded,
+  one `storage unhealthy` event replaces the per-host ones. It carries the
+  number failing and one sample class and diagnostic (the cause may be the
+  process authority rather than storage, and the class says which). The first
+  successful host ends the state; hosts still failing are then reported
+  individually. A tick that fails as a whole (the registry cannot be listed)
+  emits the same event before the daemon stops, as it already did.
+- **Backoff.** After 3 consecutive failures the scheduled tick skips that host
+  for 1, 2, 4, ... scheduled ticks, up to 60. A skipped host is not inspected,
+  started or stopped, and is listed in the report as backed off, so it is not
+  mistaken for recovered or removed. A success resets it. Backoff counts
+  scheduled ticks, not wall time.
+- **What backoff never delays.** (1) A host whose desired state is `Stopped`:
+  a stop the operator asked for is attempted every tick. (2) A quarantined
+  host: its stop is containment. (3) A `start` failure: starts are already
+  charged to the R2 ledger, and spacing them out would keep R2 from ever
+  tripping. (4) Anything after an operator action: registering, reloading,
+  deregistering, changing desired state (even to the current value) or wiring
+  a pipeline forgets that host's history, a changed registration does the same,
+  and an operator's `reconcile_once` forgets all history and attempts every
+  host.
+- **Residual risk.** While a host is backed off, an exit or a fault in it is
+  noticed only at the next attempt, at most 60 ticks later.
+
 **R3 — restarting an agent host re-verifies the package.** `spawn_verified`
 already checks the signature and re-checks `package.digest()` against
 `registration.package_hash()`. A restart is a spawn and takes the same path. A
