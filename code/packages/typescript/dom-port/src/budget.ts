@@ -106,7 +106,9 @@ export function checkDomBudget(budget: unknown): DomBudget {
 }
 
 function freezeChecked(base: DomBudget, changes: Partial<DomBudget>, lowerOnly: boolean): DomBudget {
-  if (typeof changes !== "object" || changes === null) throw new DomInputError("budget-value", "budget");
+  if (typeof changes !== "object" || changes === null || Array.isArray(changes)) {
+    throw new DomInputError("budget-value", "budget");
+  }
   const result: Record<string, number> = Object.create(null);
   for (const key of KEYS) result[key] = base[key];
   for (const key of Object.keys(changes)) {
@@ -139,6 +141,8 @@ function freezeChecked(base: DomBudget, changes: Partial<DomBudget>, lowerOnly: 
  * "over or not", so a 100 MB hostile string costs at most `limit` steps.
  */
 export function utf8LengthUpTo(text: string, limit: number): number {
+  if (typeof text !== "string") throw new DomInputError("not-a-string", "utf8LengthUpTo");
+  if (typeof limit !== "number" || !(limit >= 0)) throw new DomInputError("limit", "utf8LengthUpTo");
   let bytes = 0;
   for (let i = 0; i < text.length && bytes <= limit; i++) {
     const unit = text.charCodeAt(i);

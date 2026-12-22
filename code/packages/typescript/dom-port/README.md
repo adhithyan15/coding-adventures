@@ -93,6 +93,9 @@ keep `maxLog` entries and count the rest (`droppedCalls`, `droppedErrors`,
 A query over `n` elements with `p` selector parts costs O(n × p): the tree is
 walked once, top down, and each class list is split once.
 
+Every argument that takes a caller's value is type-checked at run time, and a
+wrong one is refused with a `Dom*Error`.
+
 Numbers: nothing non-finite is stored and `-0` is stored as `0`.
 `scrollTop` and `selection*` take safe integers of 0 or more; `pointerId` and
 `button` safe integers; `clientX`, `clientY` and rect `x`, `y` finite numbers;
