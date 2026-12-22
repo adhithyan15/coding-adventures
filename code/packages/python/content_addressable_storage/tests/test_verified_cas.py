@@ -11,6 +11,7 @@ import hashlib
 import os
 import pathlib
 import pickle
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,210 @@ from coding_adventures_content_addressable_storage import (
 
 SHA256 = HashAlgorithm("sha256", 32, lambda data: hashlib.sha256(data).digest())
 SHA1 = HashAlgorithm("sha1", 20, lambda data: hashlib.sha1(data).digest())
+
+
+# ---------------------------------------------------------------------------
+# The guarded file-like consumer
+# ---------------------------------------------------------------------------
+#
+# The pure CAS path must work for a consumer whose only storage is a
+# file-like object it supplies (a browser/OPFS handle, an in-memory stream),
+# so the package itself must never reach for a native resource provider.
+# The test proves that by running a small consumer in a fresh ``python -I
+# -S`` interpreter with ``builtins.__import__`` replaced by a guard.
+#
+# The guard judges an import by WHO asked for it, found from the calling
+# frame's globals (and, independently, the globals the caller passed in --
+# whichever of the two names the package wins, so spoofing either is not
+# enough). That gives three kinds of importer, plus one rule for all:
+#
+#   importer                        rule
+#   ------------------------------  ------------------------------------------
+#   the package's own modules       only an explicit allowlist (__future__,
+#                                   re, collections.abc, dataclasses, typing)
+#                                   or the package's own non-adapter modules
+#   the consumer script (__main__)  nothing from the denied native set
+#   anyone else (the stdlib)        allowed, and recorded if it asks for a
+#                                   denied module
+#   any importer at all             never a filesystem/legacy/backend adapter
+#
+# Why attribute instead of refusing every ``import os``? Because the
+# standard library's internals are not the package's choice. Python 3.15
+# moved ``import inspect`` (which runs ``import os``) inside
+# ``dataclasses._add_slots``, so merely declaring ``@dataclass(slots=True)``
+# made the old, unattributed guard report the package as selecting ``os``.
+# Preloading the module that happened to do that this release would only
+# move the problem to the next one.
+#
+# Why an allowlist for the package, not a denylist? A denylist of ``os``
+# alone is bypassed by importing a module that holds ``os`` (``inspect.os``),
+# or one that fetches it (``importlib.import_module``, ``sys.modules``). An
+# allowlist refuses all of those without having to enumerate them. Adding an
+# import to the pure core is therefore a deliberate, reviewed change here.
+#
+# What this guard does NOT prove: it watches the import statement, not
+# object references. Package code could still walk an allowed module's
+# attributes (``typing.sys.modules['os']``) or ``exec`` code under foreign
+# globals; that is the static capability analysis' job (Spec 13), one more
+# independent layer rather than something this runtime check claims.
+
+# The consumer loads what it needs itself before the guard goes up. Under the
+# attributed guard these preloads are no longer load-bearing for the
+# standard library's own imports; they are simply the consumer's tools.
+_GUARDED_CONSUMER_PRELOAD = textwrap.dedent("""
+    import builtins
+    import dataclasses
+    import hashlib
+    import io
+    import os
+    import re
+    import sys
+    from typing import Protocol
+
+    sys.path.insert(0, __CAS_SOURCE__)
+""")
+
+_GUARDED_CONSUMER_GUARD = textwrap.dedent("""
+    original_import = builtins.__import__
+    PACKAGE = 'coding_adventures_content_addressable_storage'
+    denied = frozenset({'os', 'pathlib', 'tempfile', 'socket', 'subprocess'})
+    package_may_import = frozenset(
+        {'__future__', 're', 'collections.abc', 'dataclasses', 'typing'})
+    adapter_modules = frozenset({'filesystem', '_legacy', 'backends', 'macos'})
+    adapter_names = adapter_modules | {
+        'LinuxFileBackend', 'FileBackend', 'MacFileBackend', 'LocalDiskStore',
+        'open_backend'}
+    trusted_runtime_requests = []
+
+    def module_of(namespace):
+        if isinstance(namespace, dict):
+            name = namespace.get('__name__')
+            if isinstance(name, str):
+                return name
+        return None
+
+    def in_package(module):
+        return module is not None and (
+            module == PACKAGE or module.startswith(PACKAGE + '.'))
+
+    def resolve(name, namespace, level):
+        # Mirror importlib's own resolution so a relative import is judged
+        # by the module it would really load.
+        if not level:
+            return name
+        namespace = namespace if isinstance(namespace, dict) else {}
+        anchor = namespace.get('__package__')
+        if anchor is None:
+            anchor = getattr(namespace.get('__spec__'), 'parent', None)
+        if anchor is None:
+            anchor = namespace.get('__name__') or ''
+            if '__path__' not in namespace:
+                anchor = anchor.rpartition('.')[0]
+        base = anchor.rsplit('.', level - 1)[0]
+        return base + '.' + name if name else base
+
+    def refuse():
+        raise AssertionError('native resource provider selected')
+
+    def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+        requested = tuple(fromlist or ())
+        caller = module_of(sys._getframe(1).f_globals)
+        claimed = module_of(globals)
+        try:
+            module = resolve(name, globals, level)
+        except Exception:
+            module = ''
+        if not module:
+            refuse()
+        root = module.partition('.')[0]
+        if module == PACKAGE and any(item in adapter_names for item in requested):
+            refuse()
+        if in_package(module) and module.rpartition('.')[2] in adapter_modules:
+            refuse()
+        if in_package(caller) or in_package(claimed):
+            if module not in package_may_import and not in_package(module):
+                refuse()
+        elif '__main__' in (caller, claimed):
+            if root in denied:
+                refuse()
+        elif root in denied:
+            trusted_runtime_requests.append((caller, module))
+        return original_import(name, globals, locals, fromlist, level)
+""")
+
+_GUARDED_CONSUMER_BODY = textwrap.dedent("""
+    builtins.__import__ = guarded_import
+    from coding_adventures_content_addressable_storage import (
+        CorruptObject, Digest, HashAlgorithm, MissingObject,
+        ObjectBackend, VerifiedCAS,
+    )
+
+    class ByteFile(Protocol):
+        def getvalue(self) -> bytes: ...
+
+    class FileContainer(Protocol):
+        def lookup(self, address: Digest) -> ByteFile: ...
+        def insert_once(self, address: Digest, data: bytes) -> ByteFile: ...
+
+    class StreamFiles:
+        def __init__(self):
+            self.files = dict()
+        def lookup(self, address):
+            return self.files[address]
+        def insert_once(self, address, data):
+            # The supplied synchronous container owns the atomic
+            # insert-if-absent primitive. This in-process test does
+            # not qualify browser/OPFS transaction semantics.
+            return self.files.setdefault(address, io.BytesIO(data))
+
+    class FileLikeBackend(ObjectBackend):
+        def __init__(self, files: FileContainer):
+            self.files = files
+        def read(self, address: Digest) -> bytes:
+            return self.files.lookup(address).getvalue()
+        def put_if_absent(self, address: Digest, data: bytes) -> bytes:
+            return self.files.insert_once(address, data).getvalue()
+
+    def forbidden_io(*args, **kwargs):
+        raise AssertionError('native resource operation attempted')
+
+    builtins.open = forbidden_io
+    builtins.input = forbidden_io
+    for operation in ('open', 'read', 'write', 'stat', 'lstat', 'fstat',
+                      'mkdir', 'link', 'unlink', 'listdir', 'scandir',
+                      'rename', 'replace', 'remove', 'rmdir', 'chdir'):
+        setattr(os, operation, forbidden_io)
+
+    files = StreamFiles()
+    algorithm = HashAlgorithm('sha256', 32,
+                              lambda data: hashlib.sha256(data).digest())
+    cas = VerifiedCAS(FileLikeBackend(files), algorithm)
+    data = b'filelike opaque bytes'
+    address = cas.put(data)
+    assert cas.get(address) == data
+    assert cas.put(data) == address and len(files.files) == 1
+    assert isinstance(files.files[address], io.BytesIO)
+    try:
+        cas.get(algorithm.digest(b'absent'))
+    except MissingObject:
+        pass
+    else:
+        raise AssertionError('missing virtual file accepted')
+    stream = files.files[address]
+    stream.seek(0)
+    stream.write(b'corrupt')
+    stream.truncate()
+    for operation in (lambda: cas.get(address), lambda: cas.put(data)):
+        try:
+            operation()
+        except CorruptObject:
+            pass
+        else:
+            raise AssertionError('corrupt virtual file accepted')
+    prefix = 'coding_adventures_content_addressable_storage.'
+    assert prefix + 'filesystem' not in sys.modules
+    assert prefix + '_legacy' not in sys.modules
+""")
 
 
 class PureStoreTests(unittest.TestCase):
@@ -188,114 +393,133 @@ class PureStoreTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr.decode())
 
-    def test_consumer_filelike_backend_needs_no_native_resource_provider(self) -> None:
-        source = pathlib.Path(__file__).resolve().parents[1] / "src"
-        # Preload Python's pure data/type infrastructure before guarding the
-        # CAS import. Module loading itself uses the interpreter's loader;
-        # CAS operations below cannot select an OS/native backend or handles.
-        script = textwrap.dedent("""
-            import builtins
-            import dataclasses
-            import hashlib
-            import io
-            import os
-            import re
-            import sys
-            from typing import Protocol
+    def _run_guarded_consumer(
+        self, source: pathlib.Path, prelude: str = "", postlude: str = ""
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Run the guarded file-like consumer in a fresh isolated interpreter.
 
-            sys.path.insert(0, __CAS_SOURCE__)
-            original_import = builtins.__import__
-            denied = {'os', 'pathlib', 'tempfile', 'socket', 'subprocess'}
-
-            def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
-                requested = fromlist or ()
-                if (name in denied or name.endswith('.filesystem')
-                        or name.endswith('._legacy')
-                        or name in {'filesystem', '_legacy'}
-                        or any(item in {'filesystem', '_legacy', 'LinuxFileBackend',
-                                        'FileBackend', 'LocalDiskStore'}
-                               for item in requested)):
-                    raise AssertionError('native resource provider selected')
-                return original_import(name, globals, locals, fromlist, level)
-
-            builtins.__import__ = guarded_import
-            from coding_adventures_content_addressable_storage import (
-                CorruptObject, Digest, HashAlgorithm, MissingObject,
-                ObjectBackend, VerifiedCAS,
-            )
-
-            class ByteFile(Protocol):
-                def getvalue(self) -> bytes: ...
-
-            class FileContainer(Protocol):
-                def lookup(self, address: Digest) -> ByteFile: ...
-                def insert_once(self, address: Digest, data: bytes) -> ByteFile: ...
-
-            class StreamFiles:
-                def __init__(self):
-                    self.files = dict()
-                def lookup(self, address):
-                    return self.files[address]
-                def insert_once(self, address, data):
-                    # The supplied synchronous container owns the atomic
-                    # insert-if-absent primitive. This in-process test does
-                    # not qualify browser/OPFS transaction semantics.
-                    return self.files.setdefault(address, io.BytesIO(data))
-
-            class FileLikeBackend(ObjectBackend):
-                def __init__(self, files: FileContainer):
-                    self.files = files
-                def read(self, address: Digest) -> bytes:
-                    return self.files.lookup(address).getvalue()
-                def put_if_absent(self, address: Digest, data: bytes) -> bytes:
-                    return self.files.insert_once(address, data).getvalue()
-
-            def forbidden_io(*args, **kwargs):
-                raise AssertionError('native resource operation attempted')
-
-            builtins.open = forbidden_io
-            builtins.input = forbidden_io
-            for operation in ('open', 'read', 'write', 'stat', 'lstat', 'fstat',
-                              'mkdir', 'link', 'unlink', 'listdir', 'scandir',
-                              'rename', 'replace', 'remove', 'rmdir', 'chdir'):
-                setattr(os, operation, forbidden_io)
-
-            files = StreamFiles()
-            algorithm = HashAlgorithm('sha256', 32,
-                                      lambda data: hashlib.sha256(data).digest())
-            cas = VerifiedCAS(FileLikeBackend(files), algorithm)
-            data = b'filelike opaque bytes'
-            address = cas.put(data)
-            assert cas.get(address) == data
-            assert cas.put(data) == address and len(files.files) == 1
-            assert isinstance(files.files[address], io.BytesIO)
-            try:
-                cas.get(algorithm.digest(b'absent'))
-            except MissingObject:
-                pass
-            else:
-                raise AssertionError('missing virtual file accepted')
-            stream = files.files[address]
-            stream.seek(0)
-            stream.write(b'corrupt')
-            stream.truncate()
-            for operation in (lambda: cas.get(address), lambda: cas.put(data)):
-                try:
-                    operation()
-                except CorruptObject:
-                    pass
-                else:
-                    raise AssertionError('corrupt virtual file accepted')
-            prefix = 'coding_adventures_content_addressable_storage.'
-            assert prefix + 'filesystem' not in sys.modules
-            assert prefix + '_legacy' not in sys.modules
-        """).replace("__CAS_SOURCE__", repr(str(source)))
-        result = subprocess.run(
+        ``prelude`` runs after the preloads but before the guard is
+        installed; ``postlude`` runs after the consumer finished. Both are
+        how the regression tests below reshape the interpreter around the
+        same unchanged consumer.
+        """
+        script = "\n".join(
+            [
+                _GUARDED_CONSUMER_PRELOAD.replace("__CAS_SOURCE__", repr(str(source))),
+                textwrap.dedent(prelude),
+                _GUARDED_CONSUMER_GUARD,
+                _GUARDED_CONSUMER_BODY,
+                textwrap.dedent(postlude),
+            ]
+        )
+        return subprocess.run(
             [sys.executable, "-I", "-S", "-c", script],
             capture_output=True,
             check=False,
         )
+
+    def test_consumer_filelike_backend_needs_no_native_resource_provider(self) -> None:
+        source = pathlib.Path(__file__).resolve().parents[1] / "src"
+        result = self._run_guarded_consumer(source)
         self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def test_guard_permits_stdlib_lazy_imports_like_python_315_dataclasses(
+        self,
+    ) -> None:
+        # Regression for main's scheduled build on Python 3.15. There,
+        # dataclasses._add_slots runs ``import inspect`` lazily, and
+        # inspect.py runs ``import os`` -- while the package's
+        # ``@dataclass(slots=True)`` is being evaluated. The old guard
+        # judged every ``import os`` the same way, whoever asked, so it
+        # blamed the package for the standard library's own import.
+        #
+        # This rebuilds that exact shape on any Python version: forget the
+        # loaded ``inspect`` and wrap ``_add_slots`` in a function whose
+        # globals ARE the dataclasses module, so the lazy import is
+        # attributed to ``dataclasses`` and the re-executed inspect.py
+        # issues its own ``import os``. Under the old guard this test fails
+        # with "native resource provider selected" on 3.13 as well.
+        source = pathlib.Path(__file__).resolve().parents[1] / "src"
+        prelude = """
+            sys.modules.pop('inspect', None)
+            dataclasses._cas_original_add_slots = dataclasses._add_slots
+            dataclasses._cas_lazy_inspect_calls = [0]
+            exec(
+                "def _add_slots(*args, **kwargs):\\n"
+                "    import inspect\\n"
+                "    _cas_lazy_inspect_calls[0] += 1\\n"
+                "    return _cas_original_add_slots(*args, **kwargs)\\n",
+                dataclasses.__dict__,
+            )
+        """
+        # The postlude proves the simulation was not vacuous: the slotted
+        # Digest and HashAlgorithm both went through the lazy path, and the
+        # guard actually saw inspect (not the package) ask for ``os``.
+        postlude = """
+            assert dataclasses._cas_lazy_inspect_calls[0] >= 2, 'not exercised'
+            assert ('inspect', 'os') in trusted_runtime_requests, (
+                trusted_runtime_requests)
+        """
+        result = self._run_guarded_consumer(source, prelude, postlude)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def test_guard_still_refuses_package_acquired_native_providers(self) -> None:
+        # Negative controls: allowing the standard library's own imports
+        # must not let the PACKAGE acquire a native provider. Each case
+        # plants hostile code in a private copy of the package and must
+        # fail with the guard's message (not some unrelated crash). The
+        # "control" case is the untouched copy, which must still pass, so a
+        # broken copy cannot make every hostile case pass vacuously.
+        package = "coding_adventures_content_addressable_storage"
+        cases: dict[str, tuple[dict[str, str], bool]] = {
+            "control: unmodified copy": ({}, True),
+            "direct import os in core": ({"core.py": "import os\n"}, False),
+            "denied module via package-local helper": (
+                {"core.py": "from . import _helper\n", "_helper.py": "import os\n"},
+                False,
+            ),
+            "inspect imported only to reach inspect.os": (
+                {"core.py": "import inspect\n_os = inspect.os\n"},
+                False,
+            ),
+            "importlib.import_module side door": (
+                {"core.py": "import importlib\n_os = importlib.import_module('os')\n"},
+                False,
+            ),
+            "__import__ with spoofed stdlib importer": (
+                {"core.py": "_os = __import__('os', {'__name__': 'inspect'})\n"},
+                False,
+            ),
+            "relative import anchored on a spoofed package": (
+                {
+                    "core.py": "_os = __import__('', {'__package__': 'os', "
+                    "'__name__': 'inspect'}, None, (), 1)\n"
+                },
+                False,
+            ),
+            "eager backend selection from the package root": (
+                {"__init__.py": "from . import backends\n"},
+                False,
+            ),
+        }
+        original = pathlib.Path(__file__).resolve().parents[1] / "src" / package
+        for label, (plants, should_pass) in cases.items():
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                copy = pathlib.Path(tmp) / package
+                shutil.copytree(
+                    original, copy, ignore=shutil.ignore_patterns("__pycache__")
+                )
+                for filename, code in plants.items():
+                    target = copy / filename
+                    existing = target.read_text() if target.exists() else ""
+                    target.write_text(existing + "\n" + code)
+                result = self._run_guarded_consumer(pathlib.Path(tmp))
+                stderr = result.stderr.decode()
+                if should_pass:
+                    self.assertEqual(result.returncode, 0, stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0, label)
+                    self.assertIn("native resource provider selected", stderr)
 
     def test_legacy_type_identity_and_pickle_paths_stay_stable(self) -> None:
         from coding_adventures_content_addressable_storage import (

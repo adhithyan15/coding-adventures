@@ -7,6 +7,27 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Fix `test_consumer_filelike_backend_needs_no_native_resource_provider`
+  on Python 3.15, which broke main's scheduled full build. On 3.15
+  `dataclasses._add_slots` lazily imports `inspect`, and `inspect.py`
+  imports `os`. The test's import guard refused every `import os` whoever
+  asked, so it blamed the package's `@dataclass(slots=True)`. The guard now
+  attributes each import to its requester using the calling frame's globals
+  and the `globals` argument. The package's own modules get an explicit
+  allowlist (`__future__`, `re`, `collections.abc`, `dataclasses`, `typing`,
+  and their own non-adapter modules). The consumer script may not import the
+  native denylist. Standard-library internals are allowed, and their
+  requests are recorded. Adapter selection stays refused for every importer.
+  Package code is unchanged.
+- The guard is now stricter for package code. It refuses `import inspect`
+  to reach `inspect.os`, `importlib.import_module('os')`, and relative
+  `__import__` calls anchored on a spoofed `__package__`. The old denylist
+  guard let all three through.
+- Add a regression test that rebuilds the 3.15 lazy-`inspect` shape on any
+  Python version and asserts that it was exercised. Add negative controls
+  that plant hostile imports in a temporary package copy, with an unmodified
+  copy as a control.
+
 - Rename the descriptor-held filesystem backend to `LinuxFileBackend`,
   keeping `FileBackend` as a backwards-compatible alias.
 - Add the Mac-specific `MacFileBackend` profile (same layout and
