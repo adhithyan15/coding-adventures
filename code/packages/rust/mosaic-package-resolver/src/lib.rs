@@ -2365,7 +2365,8 @@ impl LayoutPackageResolver {
         bindings: &HashMap<String, LayoutPropValue>,
         children_names: &HashSet<String>,
     ) -> Result<(), LayoutResolveError> {
-        if !any_capture(root, &mut HashSet::new(), bindings, children_names) {
+        let mut brought = Brought::new(bindings, children_names);
+        if !any_capture(root, &mut HashSet::new(), &mut brought) {
             return Ok(());
         }
         let nested = self.nested_interfaces(pkg, comp, root)?;
@@ -2376,8 +2377,7 @@ impl LayoutPackageResolver {
         }
         taken.extend(children_names.iter().cloned());
         let mut hygiene = Hygiene {
-            bindings,
-            children_names,
+            brought,
             nested: &nested,
             taken,
             next: HashMap::new(),
@@ -3907,19 +3907,65 @@ fn names_in_tree(node: &LayoutNode, out: &mut HashSet<String>) {
     }
 }
 
-/// The names that substituting `bindings` brings into `node`'s subtree,
+/// What substitution can bring into a callee mount, for the capture check:
+/// the bound values and the caller's children (#22434).
+///
+/// A loop's body used to be asked for the *names* it brought in, and each
+/// read of a binding re-scanned that binding's whole value: K reads of a
+/// V-name value cost K × V, once more for every enclosing loop, before the
+/// byte budget could charge anything. 36.7 s for one mount at K = V =
+/// 16,000. Now a body is asked only *which bindings* it reads, each at most
+/// once, and a binding's names are found the first time a loop needs them
+/// and kept for the rest of the mount. The names each loop is judged
+/// against are the same as before, so every rename is too.
+struct Brought<'a> {
+    /// The values bound at the call site, by slot name.
+    bindings: &'a HashMap<String, LayoutPropValue>,
+    /// Every name in the caller's children, camelCase.
+    children: &'a HashSet<String>,
+    /// Each binding's names, camelCase, once some loop has read it.
+    names: HashMap<&'a str, HashSet<String>>,
+}
+
+impl<'a> Brought<'a> {
+    fn new(bindings: &'a HashMap<String, LayoutPropValue>, children: &'a HashSet<String>) -> Self {
+        Self {
+            bindings,
+            children,
+            names: HashMap::new(),
+        }
+    }
+
+    /// Whether the value bound to `binding` brings `name` (camelCase).
+    /// The value is scanned the first time any loop asks about it.
+    fn brings(&mut self, binding: &'a str, name: &str) -> bool {
+        let bindings = self.bindings;
+        self.names
+            .entry(binding)
+            .or_insert_with(|| {
+                let mut names = HashSet::new();
+                if let Some(value) = bindings.get(binding) {
+                    names_in_value(value, &mut names);
+                }
+                names
+            })
+            .contains(name)
+    }
+}
+
+/// The bindings that substitution reads in `node`'s subtree, each once,
 /// where `scope` holds the `For` bindings in scope. This mirrors what
 /// `rewrite_bindings` rewrites: `slot:` and `emit:` props, and bare or
 /// `slot:` names in expressions, except a bare name a loop binds.
-fn substituted_names(
+fn bindings_read<'a>(
     node: &LayoutNode,
-    bindings: &HashMap<String, LayoutPropValue>,
+    bindings: &'a HashMap<String, LayoutPropValue>,
     scope: &mut HashSet<String>,
-    out: &mut HashSet<String>,
+    out: &mut HashSet<&'a str>,
 ) {
     let mut read = |name: &str| {
-        if let Some(value) = bindings.get(name) {
-            names_in_value(value, out);
+        if let Some((binding, _)) = bindings.get_key_value(name) {
+            out.insert(binding.as_str());
         }
     };
     for prop in &node.props {
@@ -3941,7 +3987,7 @@ fn substituted_names(
     }
     let added = bind_loop(node, scope);
     for child in &node.children {
-        substituted_names(child, bindings, scope, out);
+        bindings_read(child, bindings, scope, out);
     }
     unbind_loop(scope, added);
 }
@@ -3955,11 +4001,16 @@ fn contains_child_mount(node: &LayoutNode) -> bool {
 /// The indices of `node`'s props that are `For` bindings capturing a
 /// consumer name, with `scope` the bindings of the loops around `node`.
 /// Empty unless `node` is a `For`.
-fn capturing_binders(
+///
+/// The body is walked once for the set of bindings it reads; each binder
+/// (at most two, UI29 §3.1) is then looked up in those bindings' names and,
+/// when the caller's children splice into the body, in theirs, where they
+/// are. Copying the children's names into a set per loop cost O(children)
+/// for every enclosing loop (#22434).
+fn capturing_binders<'a>(
     node: &LayoutNode,
     scope: &mut HashSet<String>,
-    bindings: &HashMap<String, LayoutPropValue>,
-    children_names: &HashSet<String>,
+    brought: &mut Brought<'a>,
 ) -> Vec<usize> {
     if node.tag != "For" {
         return Vec::new();
@@ -3967,51 +4018,51 @@ fn capturing_binders(
     // The body sees this loop's own bindings: a bare `row` in the body of
     // `For ( as: row )` is the loop variable, never substituted.
     let added = bind_loop(node, scope);
-    let mut brought = HashSet::new();
+    let mut read = HashSet::new();
     for child in &node.children {
-        substituted_names(child, bindings, scope, &mut brought);
+        bindings_read(child, brought.bindings, scope, &mut read);
     }
     unbind_loop(scope, added);
-    if node.children.iter().any(contains_child_mount) {
-        brought.extend(children_names.iter().cloned());
+    let splices = node.children.iter().any(contains_child_mount);
+    let mut capturing = Vec::new();
+    for (i, prop) in node.props.iter().enumerate() {
+        let ("as" | "index", LayoutPropValue::Keyword(binder)) = (prop.name.as_str(), &prop.value)
+        else {
+            continue;
+        };
+        let binder = to_camel_case_first_lower(binder);
+        let captures = (splices && brought.children.contains(&binder))
+            || read.iter().any(|binding| brought.brings(binding, &binder));
+        if captures {
+            capturing.push(i);
+        }
     }
-    node.props
-        .iter()
-        .enumerate()
-        .filter_map(|(i, prop)| match (prop.name.as_str(), &prop.value) {
-            ("as" | "index", LayoutPropValue::Keyword(binder))
-                if brought.contains(&to_camel_case_first_lower(binder)) =>
-            {
-                Some(i)
-            }
-            _ => None,
-        })
-        .collect()
+    capturing
 }
 
 /// Whether any `For` in `node`'s subtree captures a consumer name.
-fn any_capture(
+fn any_capture<'a>(
     node: &LayoutNode,
     scope: &mut HashSet<String>,
-    bindings: &HashMap<String, LayoutPropValue>,
-    children_names: &HashSet<String>,
+    brought: &mut Brought<'a>,
 ) -> bool {
-    if !capturing_binders(node, scope, bindings, children_names).is_empty() {
+    if !capturing_binders(node, scope, brought).is_empty() {
         return true;
     }
     let added = bind_loop(node, scope);
     let found = node
         .children
         .iter()
-        .any(|child| any_capture(child, scope, bindings, children_names));
+        .any(|child| any_capture(child, scope, brought));
     unbind_loop(scope, added);
     found
 }
 
 /// The renaming pass of `LayoutPackageResolver::rename_capturing_binders`.
 struct Hygiene<'a> {
-    bindings: &'a HashMap<String, LayoutPropValue>,
-    children_names: &'a HashSet<String>,
+    /// What the mount brings in, with the bindings' names already found
+    /// by the capture check that decided a rename was needed.
+    brought: Brought<'a>,
     nested: &'a NestedInterfaces,
     /// Every name in use, camelCase; a fresh name must not be one of them.
     taken: HashSet<String>,
@@ -4033,7 +4084,7 @@ impl Hygiene<'_> {
     /// second rename found every use already renamed.
     fn visit(&mut self, node: &mut LayoutNode, scope: &mut HashSet<String>) {
         let mut renames: HashMap<String, String> = HashMap::new();
-        for i in capturing_binders(node, scope, self.bindings, self.children_names) {
+        for i in capturing_binders(node, scope, &mut self.brought) {
             let LayoutPropValue::Keyword(binder) = &node.props[i].value else {
                 continue;
             };

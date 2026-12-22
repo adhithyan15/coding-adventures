@@ -319,6 +319,12 @@ Bookkeeping is bounded as well:
   Nothing copies a scope, so 60 nested loops over 50,000 nodes, or 59
   around 30,000 sibling loops, cost about one loop
   (`tests/hygiene_cost.rs`).
+- the capture check finds each bound value's names once per mount. A
+  loop's body yields the set of bindings it reads, each once however
+  often it is read, and the loop's binders are looked up in those
+  bindings' names and, in place, in the caller's child names. K reads of
+  a V-name value under D loops cost O(K + V) per loop, not
+  O(K × V × D) (#22434, `tests/read_cost.rs`).
 - every name an error holds is at most 128 bytes
   (`MAX_ERROR_NAME_BYTES`), and a call site keeps its last 8 segments
   (`MAX_CALL_SITE_SEGMENTS`), so one error is a few KiB however long the
