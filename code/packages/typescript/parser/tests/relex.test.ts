@@ -194,6 +194,7 @@ describe("memo invalidation", () => {
         return lexer.nextToken(mode);
       },
       offset: () => lexer.offset(),
+      claim: () => lexer.claim(),
     };
     const parser = GrammarParser.withLexer(counting, grammar);
     expect(leaves(parser.parse())).toEqual(["REGEX:/b/"]);
@@ -497,6 +498,7 @@ describe("cost", () => {
           return lexer.nextToken(mode);
         },
         offset: () => lexer.offset(),
+        claim: () => lexer.claim(),
       };
       return { wrapped, calls };
     };
@@ -705,6 +707,7 @@ describe("LexerTokenSource", () => {
       },
       nextToken: () => script[Math.min(at++, script.length - 1)],
       offset: () => at,
+      claim: () => true,
     };
     const s = new LexerTokenSource(lexer, []);
     expect(s.tokenAt(0).type).toBe("A");
@@ -719,17 +722,25 @@ describe("LexerTokenSource", () => {
         restore: () => {},
         nextToken: () => ({ type: "EOF", value: "", line: 1, column: 1 }),
         offset: () => bad,
+        claim: () => true,
       };
       expect(() => new LexerTokenSource(lexer, []).tokenAt(0)).toThrow(/offset\(\) returned/);
     }
-    let calls = 0;
+    // Offsets read: construction (0), the state before token 0 and the
+    // start of its lex (0, 0), its end (5); the state before token 1 and
+    // the start of its lex (5, 5), its end: 2, backwards.
+    const offsets = [0, 0, 0, 5, 5, 5, 2];
+    let lexes = 0;
     const backwards: ResumableLexer<number> = {
       snapshot: () => 0,
       restore: () => {},
-      nextToken: () => ({ type: "EOF", value: "", line: 1, column: 1 }),
-      offset: () => (calls++ === 0 ? 5 : 2),
+      nextToken: () => (lexes++ === 0
+        ? { type: "A", value: "a", line: 1, column: 1 }
+        : { type: "EOF", value: "", line: 1, column: 2 }),
+      offset: () => offsets.shift() ?? 2,
+      claim: () => true,
     };
-    expect(() => new LexerTokenSource(backwards, []).tokenAt(0)).toThrow(/moved backwards/);
+    expect(() => new LexerTokenSource(backwards, []).tokenAt(1)).toThrow(/moved backwards/);
   });
 
   it("reuses a reading instead of lexing it again", () => {

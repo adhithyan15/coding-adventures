@@ -1,7 +1,6 @@
 package source
 
 import (
-	"fmt"
 	"io"
 	"sort"
 	"strings"
@@ -45,11 +44,11 @@ func checkSourcePath(p string) error {
 		return err
 	}
 	if strings.ContainsAny(p, "\\:") {
-		return fmt.Errorf("path %q: backslash and colon are not portable", short(p))
+		return errNotPortable(short(p))
 	}
 	for _, seg := range strings.Split(p, "/") {
 		if reservedName(seg) {
-			return fmt.Errorf("path %q: reserved Windows device name %q", short(p), short(seg))
+			return errReservedName(short(p), short(seg))
 		}
 	}
 	return nil
@@ -79,7 +78,7 @@ func normRoot(root string) (string, error) {
 		return "", nil
 	}
 	if err := checkSourcePath(root); err != nil {
-		return "", fmt.Errorf("root: %w", err)
+		return "", wrapRoot(err)
 	}
 	return root, nil
 }

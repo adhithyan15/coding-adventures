@@ -3,7 +3,7 @@
 package source
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"strconv"
 	"syscall"
@@ -25,7 +25,7 @@ func openNativeLeafPinAt(parent int, name string) (*os.File, error) {
 	f := os.NewFile(uintptr(fd), "native source pin")
 	if f == nil {
 		syscall.Close(fd)
-		return nil, fmt.Errorf("invalid native source pin")
+		return nil, errors.New(msgInvalidNativePin)
 	}
 	return f, nil
 }
@@ -33,13 +33,13 @@ func openNativeLeafPinAt(parent int, name string) (*os.File, error) {
 func nativeRegularPinStat(pin *os.File) (syscall.Stat_t, error) {
 	var st syscall.Stat_t
 	if pin == nil {
-		return st, fmt.Errorf("native source pin is unavailable")
+		return st, errors.New(msgNativePinUnavailable)
 	}
 	if err := syscall.Fstat(int(pin.Fd()), &st); err != nil {
 		return st, err
 	}
 	if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
-		return st, fmt.Errorf("native source is not a regular file")
+		return st, errors.New(msgNativeNotRegular)
 	}
 	return st, nil
 }
@@ -54,11 +54,11 @@ func sameNativePinSnapshot(a, b syscall.Stat_t) bool {
 // this call. It owns the pin; the returned readable file is separately owned.
 func openNativeReadablePin(pin *os.File, first syscall.Stat_t) (*os.File, error) {
 	if first.Mode&syscall.S_IFMT != syscall.S_IFREG {
-		return nil, fmt.Errorf("native pin is not regular")
+		return nil, errors.New(msgNativePinNotRegular)
 	}
 	now, err := nativeRegularPinStat(pin)
 	if err != nil || !sameNativePinSnapshot(first, now) {
-		return nil, fmt.Errorf("native source changed before readable acquisition")
+		return nil, errors.New(msgNativeChangedBefore)
 	}
 	// The host must provide trusted kernel CURRENT-PROCESS procfs. Type alone
 	// does not establish that identity. This fixed internal path does not grant
@@ -66,31 +66,31 @@ func openNativeReadablePin(pin *os.File, first syscall.Stat_t) (*os.File, error)
 	// host root to sandbox children. No path-based fallback is permitted.
 	proc, err := syscall.Open("/proc/self/fd", nativeOPath|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, fmt.Errorf("open trusted procfs descriptor directory: %w", err)
+		return nil, wrap(msgOpenProcfsFdDir, err)
 	}
 	defer syscall.Close(proc)
 	var fs syscall.Statfs_t
 	if err := syscall.Fstatfs(proc, &fs); err != nil {
-		return nil, fmt.Errorf("stat trusted procfs: %w", err)
+		return nil, wrap(msgStatProcfs, err)
 	}
 	if fs.Type != 0x9fa0 {
-		return nil, fmt.Errorf("native admission requires trusted current-process procfs")
+		return nil, errors.New(msgNeedsTrustedProcfs)
 	}
 	// Only this owned descriptor magic-link is intentionally followed. The
 	// pin stays live, so replacing the untrusted name cannot redirect this open.
 	fd, err := syscall.Openat(proc, strconv.Itoa(int(pin.Fd())), syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, fmt.Errorf("open exact native regular inode: %w", err)
+		return nil, wrap(msgOpenExactInode, err)
 	}
 	f := os.NewFile(uintptr(fd), "native readable source")
 	if f == nil {
 		syscall.Close(fd)
-		return nil, fmt.Errorf("invalid native readable handle")
+		return nil, errors.New(msgInvalidReadableHandle)
 	}
 	var after syscall.Stat_t
 	if syscall.Fstat(fd, &after) != nil || !sameNativePinSnapshot(first, after) {
 		f.Close()
-		return nil, fmt.Errorf("native source changed during readable acquisition")
+		return nil, errors.New(msgNativeChangedDuring)
 	}
 	return f, nil
 }

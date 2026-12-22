@@ -6,6 +6,19 @@ All notable changes to the `coding-adventures-typescript-parser` crate will be d
 
 ### Fixed
 
+- ts5.8 parses six forms it used to reject (#21879). The `v_ts5_8` module
+  of `_grammar.rs` is regenerated from the fixed `ts5.8.grammar` (again
+  taking only the `v_ts*` modules from `grammar-tools
+  generate-rust-compiled-grammars typescript`; the other five are
+  unchanged): type operators (`keyof T`, `readonly T[]`, `infer U`) are
+  tried before `type_reference`, the `extends` form of `conditional_type`
+  comes first, type-only import/export specifiers (`{ type X }`,
+  `{ type X as Y }`), a trailing comma after the last typed parameter,
+  `super(...)` calls, and `x as const` / `x as unknown as T`. New
+  `ts58_grammar_gaps_tests` cover each form, and that `{ type }` and
+  `{ type as t }` still import a binding named `type`, `f(a, ...r)`,
+  `Foo<Bar>[]` and unions still parse. Parenthesised nesting under
+  `MAX_RULE_DEPTH` still parses to 28 levels under ts5.8 (29 trips).
 - Assignments now parse under every versioned grammar (#22207). The six
   `v_ts*` modules of `_grammar.rs` are regenerated from `.grammar` files
   whose `assignment_expression` lists the assignment form first and

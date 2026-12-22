@@ -1345,6 +1345,30 @@ ts1.0/ts2.0), then the conditional. ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8 once
 listed the conditional first, so no assignment parsed under them, and ts3.0-ts5.8
 could not parse arrows, `as` or `satisfies` (#22207).
 
+### Ordered Choice in the TS 5.8 Type and Module Rules
+
+The same rule applies elsewhere in `ts5.8.grammar` (#21879). Contextual words
+such as `keyof`, `readonly`, `infer`, `unique`, `type` and `as` lex as `NAME`,
+so a rule that accepts a bare `NAME` matches a prefix of the form that starts
+with the word:
+
+| Rule | Prefix-matching alternative | Source it hid | Order now |
+|------|-----------------------------|---------------|-----------|
+| `primary_type` | `type_reference` | `keyof T`, `readonly T[]`, `infer U` | type operators before `type_reference` |
+| `conditional_type` | `union_type` | `T extends U ? X : Y` | `extends` form first |
+| `import_specifier`, `export_specifier` | `NAME` | `type X`, `type X as Y` | `type NAME as NAME`, `NAME as NAME`, `type NAME`, `NAME` |
+| `typed_parameter_list` (optional tail) | `COMMA rest_typed_parameter` | `f(a, b,)` | rest parameter, then a bare trailing comma |
+
+The specifier order keeps `{ type }` and `{ type as t }`, which import a
+binding named `type`, working. The same edit adds `super(...)` calls
+(`call_expression`), `x as const` and chains such as `x as unknown as T`
+(`ts_as_expression`). Each change was checked with the Python parser, which
+reads the grammar at run time: across 301 statements from every port's parser
+tests and 250 real `.ts` files from the repo, every source that parsed before
+parses to an identical tree, and 53 files that did not parse now do. Only
+ts5.8 changed; the older versions keep their gaps until each is checked
+against its own release.
+
 ### Automatic Semicolon Insertion (ASI)
 
 ASI is one of JavaScript's most complex features. It applies to all versions from ES1 onward.

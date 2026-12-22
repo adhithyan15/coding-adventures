@@ -6,6 +6,7 @@ go 1.26
 // third-party module.  TestNoThirdPartyDependencies enforces it.
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/action-key v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/diagnostics v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/grammar-tools v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/lexer v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/parser v0.0.0
@@ -33,3 +34,5 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/strace-lexer =
 replace github.com/adhithyan15/coding-adventures/code/packages/go/strace-parser => ../../../packages/go/strace-parser
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/action-key => ../../../packages/go/action-key
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/diagnostics => ../../../packages/go/diagnostics

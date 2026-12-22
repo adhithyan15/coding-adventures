@@ -6,6 +6,16 @@ All notable changes to the TypeScript Parser package will be documented in this 
 
 ### Fixed
 
+- ts5.8 parses six forms it used to reject (#21879). This package reads
+  `code/grammars/typescript/ts5.8.grammar` at run time, which now tries
+  type operators (`keyof T`, `readonly T[]`, `infer U`) before
+  `type_reference`, lists the `extends` form of `conditional_type` first,
+  and accepts type-only import/export specifiers (`{ type X }`,
+  `{ type X as Y }`), a trailing comma after the last typed parameter,
+  `super(...)` calls, and `x as const` / `x as unknown as T`.
+  `TestTs58GrammarGaps` covers each form, and that `{ type }` and
+  `{ type as t }` still import a binding named `type`, `f(a, ...r)`,
+  `Foo<Bar>[]` and unions still parse.
 - Assignments now parse under every versioned grammar (#22207). This
   package reads `code/grammars/typescript/*.grammar` at run time, whose
   `assignment_expression` now lists the assignment form first and
