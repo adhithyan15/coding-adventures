@@ -490,7 +490,10 @@ mod tests {
     use super::*;
     use crate::SystemUnixTimeClock;
     use chief_of_staff_channel_endpoints::AgentId as ChannelAgentId;
-    use chief_of_staff_host_control_protocol::{LaunchBindings, LevelOneModelBinding};
+    use chief_of_staff_host_control_protocol::{
+        validate_data_plane_response, DataPlaneResponse, LaunchBindings, LevelOneModelBinding,
+        RequestId,
+    };
     use chief_of_staff_host_runtime::{sign_agent_package, PackageKeyType, TrustedPackageKey};
     use chief_of_staff_net_fetch::{read_limited, Limits, NetFetch, Resolver, Transport};
     use chief_of_staff_pipeline_bindings::PipelineId;
@@ -678,6 +681,20 @@ mod tests {
             }
         }
 
+        /// Answers every request with a 200 whose body is exactly `body`.
+        fn with_body(body: &str) -> Self {
+            let mut response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\n\r\n",
+                body.len()
+            )
+            .into_bytes();
+            response.extend_from_slice(body.as_bytes());
+            Self {
+                response: Arc::new(response),
+                sent: Arc::new(Mutex::new(Vec::new())),
+            }
+        }
+
         fn requests(&self) -> Vec<String> {
             self.sent
                 .lock()
@@ -791,6 +808,34 @@ mod tests {
             offered(&tools, &binding("weather", &package)),
             [NET_FETCH_TOOL_ID]
         );
+    }
+
+    /// The data plane's codec refuses a tool result over 64 KiB, after the
+    /// fetch has already been made and any lease redeemed. `net.fetch` must
+    /// therefore return something the codec accepts, whatever the server sent
+    /// (D18V V-R5a, issue #22146).
+    #[test]
+    fn a_large_fetched_body_is_truncated_to_a_result_the_data_plane_can_carry() {
+        let package = fetch_only();
+        let binding = binding("weather", &package);
+        for (label, body) in [
+            ("plain", "a".repeat(100 * 1024)),
+            ("control characters", "\u{1}".repeat(100 * 1024)),
+            ("quotes", "\"".repeat(100 * 1024)),
+        ] {
+            let recorder = Recorder::with_body(&body);
+            let tools = tools(None, &recorder);
+            let result = tools.execute(&binding, &fetch(None)).unwrap();
+            assert!(!result.is_error, "{label}: {:?}", result.output);
+            assert_eq!(result.output["truncated"], true, "{label}");
+            // The exact check the production service applies.
+            let response = DataPlaneResponse::ToolExecuted {
+                id: RequestId::new(1).unwrap(),
+                result: Box::new(result),
+            };
+            validate_data_plane_response(&response)
+                .unwrap_or_else(|error| panic!("{label}: {error:?}"));
+        }
     }
 
     #[test]
