@@ -460,7 +460,7 @@ subtest 'a git inside the repository is refused, not skipped' => sub {
     fake_git("$repo/tools");
     fake_git($outside);
     is(resolve($repo, "$repo/tools", $outside), undef, 'first on the search list, inside: refused');
-    is(resolve($repo, $outside), $outside . "/$GIT_NAME", 'control: outside alone is found');
+    is(resolve($repo, $outside), File::Spec->catfile($outside, $GIT_NAME), 'control: outside alone is found');
     fake_git($repo);
     is(resolve($repo, $repo), undef, 'the root itself');
 };
@@ -658,7 +658,7 @@ subtest 'on Windows the resolved file must be an .exe' => sub {
     is(resolve($repo, $outside), undef, 'git.exe resolving to git.cmd is refused');
     unlink("$outside/git.exe");
     symlink("$dir/real/git.exe", "$outside/git.exe") or die $!;
-    is(resolve($repo, $outside), "$dir/real/git.exe", 'control: an .exe is accepted');
+    is(resolve($repo, $outside), File::Spec->catfile($dir, 'real', 'git.exe'), 'control: an .exe is accepted');
 };
 
 subtest 'no trustworthy git is a failed result' => sub {
