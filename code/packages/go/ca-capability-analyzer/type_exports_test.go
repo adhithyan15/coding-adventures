@@ -1379,11 +1379,28 @@ func writeFixture(t *testing.T, root, name, text string) {
 }
 
 func hostGoTool() string {
-	name := "go"
+	return filepath.Join(runtime.GOROOT(), "bin", hostExecutableName("go"))
+}
+
+// hostExecutableName spells a program name the way the host can execute it.
+//
+// `go build -o <path>` writes exactly the path it is given, and on Windows
+// os/exec only starts an extensionless path by trying the PATHEXT suffixes
+// (".exe", ".com", ...) — none of which exist beside a binary named "tool".
+// Starting such a binary fails before the program runs, which the CLI tests
+// would observe as exit -1 with empty output rather than as a missing file.
+//
+//	host     base                     result
+//	linux    ca-capability-analyzer   ca-capability-analyzer
+//	darwin   ca-capability-analyzer   ca-capability-analyzer
+//	windows  ca-capability-analyzer   ca-capability-analyzer.exe
+//
+// Every test that builds a binary and then executes it names it through here.
+func hostExecutableName(base string) string {
 	if runtime.GOOS == "windows" {
-		name += ".exe"
+		return base + ".exe"
 	}
-	return filepath.Join(runtime.GOROOT(), "bin", name)
+	return base
 }
 
 func hasDetection(detections []DetectedCapability, want string) bool {
