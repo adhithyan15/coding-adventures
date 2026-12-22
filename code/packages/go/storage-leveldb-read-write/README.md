@@ -31,6 +31,17 @@ numbers. Referenced tables are admitted before selected WAL recovery begins.
 On success, the returned DB owns the lease and keeps the same rotation, flush,
 and close behavior as the other locked opens.
 
+`OpenLockedRootWithRecoveryBudgetReceipt` returns the same WAL recovery receipt
+plus separate observations for the helper's rotation-adapter and directory
+lease closes when discovery or recovery refuses. Each observation reports
+whether the helper acquired and transferred that resource, whether it called
+`Close`, and the exact error returned by that call. A nil close error records
+the API acknowledgement only; it does not establish native descriptor state.
+Cleanup errors remain separate from the original open error, and the legacy
+`OpenLockedRootWithRecoveryBudget` signature and error behavior stay intact.
+The receipt covers only helper-owned pre-return cleanup, not lower adapter or
+lease acquisition cleanup and not later `DB.Close` results.
+
 `RetryLockedRoot` resumes an admitted initial bootstrap projection under the
 same LOCK lease, then opens the writable DB and transfers that retained
 assessment session into DB ownership. Its `RetryReceipt` keeps both the

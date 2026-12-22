@@ -203,22 +203,39 @@ func openLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 // every locked existing-directory open. The callback runs only after the
 // lease and legacy rotation adapter have been established.
 func openLockedRootWithDiscovery(root *os.Root, open func() (DB, storageleveldbwaltailrestore.Receipt, error)) (DB, storageleveldbwaltailrestore.Receipt, error) {
-	lease, err := storageleveldbdirectorylock.Acquire(root)
+	db, receipt, err := openLockedRootWithDiscoveryReceipt(root, open, productionLockedOpenLifecycle())
+	return db, receipt.Recovery, err
+}
+
+func openLockedRootWithDiscoveryReceipt(root *os.Root, open func() (DB, storageleveldbwaltailrestore.Receipt, error), lifecycle lockedOpenLifecycle) (DB, LockedOpenReceipt, error) {
+	lease, err := lifecycle.acquireLease(root)
 	if err != nil {
-		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
+		return DB{}, LockedOpenReceipt{}, err
 	}
-	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
-	db, receipt, err := open()
+	if nilCloser(lease) {
+		return DB{}, LockedOpenReceipt{}, errLockedOpenLeaseMissing
+	}
+	receipt := LockedOpenReceipt{DirectoryLease: LockedOpenResourceReceipt{Acquired: true}}
+	rotationDir, rotationErr := lifecycle.openRotation(root)
+	if rotationDir != nil {
+		receipt.RotationAdapter.Acquired = true
+	}
+	db, recoveryReceipt, err := open()
+	receipt.Recovery = recoveryReceipt
 	if err != nil {
 		if rotationDir != nil {
-			_ = rotationDir.Close()
+			receipt.RotationAdapter.CloseAttempted = true
+			receipt.RotationAdapter.CloseError = rotationDir.Close()
 		}
-		_ = lease.Close()
+		receipt.DirectoryLease.CloseAttempted = true
+		receipt.DirectoryLease.CloseError = lease.Close()
 		return DB{}, receipt, err
 	}
 	db.state.directoryLease = lease
 	db.state.rotationDir = rotationDir
 	db.state.rotationErr = rotationErr
+	receipt.DirectoryLease.Transferred = true
+	receipt.RotationAdapter.Transferred = rotationDir != nil
 	if ownedRoot, rootErr := root.OpenRoot("."); rootErr != nil {
 		db.state.flushUnavailable = rootErr
 	} else {
@@ -232,7 +249,16 @@ func openLockedRootWithDiscovery(root *os.Root, open func() (DB, storageleveldbw
 // cursor allocation, and WAL selection. LOCK itself counts toward the cap.
 // The root is borrowed during this call; a successful DB owns the lease.
 func OpenLockedRootWithRecoveryBudget(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, maxDirectoryEntries uint64, budget storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
-	return openLockedRootWithDiscovery(root, func() (DB, storageleveldbwaltailrestore.Receipt, error) {
+	db, receipt, err := OpenLockedRootWithRecoveryBudgetReceipt(root, limits, maxDirectoryEntries, budget)
+	return db, receipt.Recovery, err
+}
+
+// OpenLockedRootWithRecoveryBudgetReceipt is OpenLockedRootWithRecoveryBudget
+// with additive evidence for helper-owned rotation-adapter and directory-lease
+// cleanup when discovery or recovery refuses. Close errors remain separate
+// from the returned primary error.
+func OpenLockedRootWithRecoveryBudgetReceipt(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, maxDirectoryEntries uint64, budget storageleveldbwalcatalogrecovery.Budget) (DB, LockedOpenReceipt, error) {
+	return openLockedRootWithDiscoveryReceipt(root, func() (DB, storageleveldbwaltailrestore.Receipt, error) {
 		directory := rootDirectory{root: root}
 		discovery, names, err := storageleveldbdirectoryrecovery.DiscoverBounded(directory, "leveldb.BytewiseComparator", limits.Manifest, func() (storageboundeddirectorylisting.Stream, error) {
 			return root.Open(".")
@@ -242,7 +268,7 @@ func OpenLockedRootWithRecoveryBudget(root *os.Root, limits storageleveldbdirect
 		}
 		openWAL := func(name string) (fs.File, error) { return root.OpenFile(name, os.O_RDWR, 0) }
 		return openDiscoveredDirectory(directory, openWAL, limits, &budget, discovery, names)
-	})
+	}, productionLockedOpenLifecycle())
 }
 
 // OpenLockedRootWithWALBudget acquires the existing kernel LOCK before
