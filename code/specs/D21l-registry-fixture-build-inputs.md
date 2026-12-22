@@ -515,3 +515,16 @@ for the final exact head and verify plan/graph/steps without dispatching BUILD.
 Require renewed independent exact-head security review before normal push;
 verify remote head and protected squash auto-merge/current native CI. Keep
 all source/effect/origin/consumer/F8/F13/private advisory qualification gaps.
+
+
+## Retain the newer shrink-only policy baseline during pending CI
+
+Main reduced a shared policy cap while this delivery was in CI. The actual
+policy comparison rejects the older branch cap as growth against current main.
+Preserve this complete specification before normally integrating fresh main
+bc1108f03891200f1cd9bd9b552b07ce7bf72a09. Keep the entire current policy
+ledger byte-identical, including every newer cap and upstream record deletion.
+Retain all unrelated incoming sources and approved dependency shrinks exactly.
+No allowance, waiver, ratchet logic, generator interface or runtime test changes
+belong to this repair. Renew focused metadata/source/documentation verification
+and independent exact-head review before normally pushing this existing PR.
