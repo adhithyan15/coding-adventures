@@ -13,3 +13,5 @@ new generator, C# and Swift histories refuse shard deletion and aggregate
 re-tracking. The guard repair preserves the existing entries, mutable-plan
 exclusions and shell argument continuations; focused regression checks cover
 all current plans and detect removed/commented entries and broken continuations.
+
+- Preserve all newer main policy shrinks during pending CI, including the reduced global cap; keep generator and registry runtime inputs unchanged and renew metadata validation.
