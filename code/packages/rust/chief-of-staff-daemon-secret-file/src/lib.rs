@@ -23,6 +23,13 @@ pub fn effective_user_id() -> u32 {
     unix::effective_user_id()
 }
 
+/// The `O_NOFOLLOW` open flag, for `OpenOptionsExt::custom_flags`, so that a
+/// caller's own open refuses a symlink as the final component.
+#[cfg(unix)]
+pub fn no_follow_flag() -> i32 {
+    unix::no_follow_flag()
+}
+
 /// Open an existing file or directory read-only, refusing a symlink as the
 /// final component.
 ///

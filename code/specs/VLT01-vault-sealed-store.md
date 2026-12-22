@@ -485,11 +485,14 @@ both requirements.
   also compares device and inode numbers, so a symlinked `storage_path` or a
   case-insensitive filesystem cannot hide the anchor inside the storage
   (`ChiefVaultAnchorInsideStorage`).
-- Before reading the Chief vault's KEK, `open_chief_vault` requires the
-  KEK's directory to be owned by the daemon's user with nothing granted to
-  group or others (mode `0700`; on Windows the equivalent ACL), reached
-  without a link (`ChiefVaultKekDirectory`). The pairing openers do not yet
-  check their KEK's directory.
+- Every opener requires its KEK's directory to be owned by the daemon's
+  user with nothing granted to group or others (mode `0700`; on Windows the
+  equivalent ACL), reached without a link (`ChiefVaultKekDirectory`).
+  `open_anchored_vault` checks it before creating the store or the anchor,
+  and `open_chief_vault` also checks before reading the KEK.
+- The directories above the KEK's directory are not checked. They must not
+  be writable by others, who could otherwise rename the whole directory
+  away.
 - It reads the KEK before creating the anchor or touching the store, so a
   bad KEK file leaves nothing on disk.
 - Openers that name the same KEK file share one anchor, which is the

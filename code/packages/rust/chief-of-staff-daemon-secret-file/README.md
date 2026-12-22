@@ -21,8 +21,9 @@ holds secrets: on Unix the user's alone, on Windows owned by and open only to th
 user, SYSTEM and Administrators. All three work on Unix and Windows.
 
 For crates that forbid `unsafe` and apply their own policy, such as the vault's
-freshness anchor, Unix also has `effective_user_id` and
-`open_without_following`, which refuses a symlink as the final component.
+freshness anchor, Unix also has `effective_user_id`,
+`open_without_following`, which refuses a symlink as the final component, and
+`no_follow_flag` for a caller's own open.
 
 The package only reads existing operator-owned files. It never creates, repairs,
 rewrites, logs, or exposes secret content through its errors.

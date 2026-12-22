@@ -34,7 +34,9 @@
 //! vault's, and that an old vault put back in its place is not.
 
 #[cfg(unix)]
-use chief_of_staff_daemon_secret_file::{effective_user_id, open_without_following};
+use chief_of_staff_daemon_secret_file::{
+    effective_user_id, no_follow_flag, open_without_following,
+};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -143,9 +145,11 @@ impl FileFreshnessAnchor {
     /// anchor anyone can lower is worse than none because it reads as
     /// protection.
     ///
-    /// This does not check the directory's parent. Whoever can write the
-    /// parent can rename the anchor away, so the caller must keep it in a
-    /// directory only the owner can write (the Chief daemon checks this).
+    /// This does not check the directory's parent or anything above it.
+    /// Whoever can write the parent can rename the anchor away, so the caller
+    /// must keep it in a directory only the owner can write, under ancestors
+    /// that others cannot write. Every vault opener in the Chief daemon checks
+    /// the parent (the KEK's directory); none checks the ancestors.
     pub fn open(directory: impl Into<PathBuf>) -> Result<Self, AnchorError> {
         let directory = directory.into();
         match fs::symlink_metadata(&directory) {
@@ -191,10 +195,15 @@ impl FileFreshnessAnchor {
     /// read-modify-write. Both are released when the returned guards drop.
     fn exclusive(&self) -> Result<(std::sync::MutexGuard<'_, ()>, File), AnchorError> {
         let guard = self.lock.lock().map_err(|_| AnchorError::Io)?;
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
+        let mut options = OpenOptions::new();
+        options.create(true).truncate(false).write(true);
+        // A link here would have us create, and lock, a file somewhere else.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(no_follow_flag());
+        }
+        let lock = options
             .open(self.directory.join(LOCK_FILE))
             .map_err(|_| AnchorError::Io)?;
         lock.lock().map_err(|_| AnchorError::Io)?;
@@ -377,8 +386,8 @@ fn check_private_dir(path: &Path) -> Result<(), AnchorError> {
 #[cfg(not(unix))]
 fn check_private_dir(_path: &Path) -> Result<(), AnchorError> {
     // Owners, modes and Windows ACLs are not inspected here. The directory
-    // sits next to the owner-only KEK file, and the Chief daemon checks that
-    // parent directory's ACL before opening the vault.
+    // sits next to the owner-only KEK file, and every vault opener in the
+    // Chief daemon checks that parent directory's ACL before opening.
     Ok(())
 }
 
@@ -699,6 +708,25 @@ mod tests {
                 Err(AnchorError::InsecureDirectory)
             ));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_lock_file_is_not_followed() {
+        let dir = TempDir::new("lock-symlink");
+        let anchor = FileFreshnessAnchor::open(&dir.0).unwrap();
+        let elsewhere = dir.0.join("elsewhere");
+        std::os::unix::fs::symlink(&elsewhere, dir.0.join(LOCK_FILE)).unwrap();
+        assert_eq!(anchor.advance("ns", 1), Err(AnchorError::Io));
+        assert_eq!(
+            anchor.bind_vault(&[1; VAULT_ID_BYTES], false),
+            Err(AnchorError::Io)
+        );
+        // Nothing was created through the link.
+        assert!(!elsewhere.exists());
+        // Negative control: without the link, the same calls succeed.
+        fs::remove_file(dir.0.join(LOCK_FILE)).unwrap();
+        anchor.advance("ns", 1).unwrap();
     }
 
     #[test]

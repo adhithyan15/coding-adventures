@@ -108,6 +108,10 @@ pub(super) fn effective_user_id() -> u32 {
     unsafe { libc::geteuid() }
 }
 
+pub(super) fn no_follow_flag() -> i32 {
+    libc::O_NOFOLLOW
+}
+
 pub(super) fn open_without_following(path: &Path, directory: bool) -> std::io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     let kind = if directory { libc::O_DIRECTORY } else { 0 };

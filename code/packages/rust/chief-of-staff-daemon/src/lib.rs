@@ -316,8 +316,9 @@ pub enum ChiefDaemonError {
     SmartHomeSynologyPairingWorkerPanicked,
     /// The configured Chief vault KEK file could not be loaded safely.
     ChiefVaultSecret(SecretFileError),
-    /// The directory holding the Chief vault KEK is not private to this
-    /// user, so someone else could replace the KEK or its freshness anchor.
+    /// The directory holding a vault KEK (the Chief vault's or a pairing
+    /// vault's) is not private to this user, so someone else could replace
+    /// the KEK or its freshness anchor.
     ChiefVaultKekDirectory(SecretFileError),
     /// The Chief vault could not initialize or unseal.
     ChiefVault(SealedStoreError),
@@ -609,14 +610,9 @@ pub fn open_chief_vault(
         .storage_path()
         .resolve(home)
         .map_err(ChiefDaemonError::Config)?;
-    // The KEK's directory also holds the freshness anchor (VLT01 F11), which
-    // is trusted only because of where it is. Whoever can write this
-    // directory can swap either one, so it must be this user's alone. The
-    // KEK reader below checks the file, not the directory around it.
-    let kek_directory = kek_path.parent().ok_or(ChiefDaemonError::ChiefVaultSecret(
-        SecretFileError::InvalidPath,
-    ))?;
-    check_owner_only_directory(kek_directory).map_err(ChiefDaemonError::ChiefVaultKekDirectory)?;
+    // Checked before the KEK is read. `open_anchored_vault` checks again for
+    // every opener; this one is early so nothing is done before refusing.
+    check_kek_directory(&kek_path)?;
     // Read the key before touching the store, so a bad KEK file leaves no
     // trace on disk.
     let kek = read_owner_only_secret(&kek_path, SMART_HOME_PAIRING_KEK_BYTES)
@@ -642,6 +638,22 @@ pub fn open_chief_vault(
     Ok(Some(vault))
 }
 
+/// Require the directory holding `kek_path` to be this user's alone.
+///
+/// It also holds the freshness anchor (VLT01 F11), which is trusted only
+/// because of where it is: whoever can write this directory can swap the KEK,
+/// or rename the anchor away so an empty one is created. The KEK reader
+/// checks the file, not the directory around it. Directories further up are
+/// not checked; they must not be writable by others either.
+fn check_kek_directory(kek_path: &Path) -> Result<(), ChiefDaemonError> {
+    let directory = kek_path
+        .parent()
+        .ok_or(ChiefDaemonError::ChiefVaultKekDirectory(
+            SecretFileError::InvalidPath,
+        ))?;
+    check_owner_only_directory(directory).map_err(ChiefDaemonError::ChiefVaultKekDirectory)
+}
+
 /// Open the sealed store in `vault_dir` under its freshness anchor (VLT01 F11).
 ///
 /// Every vault the daemon opens comes through here: the Chief vault and the
@@ -650,9 +662,9 @@ pub fn open_chief_vault(
 /// pairing namespaces open to F10 (an old index restored together with the
 /// old record it pins) even though the Chief namespaces were anchored.
 ///
-/// The anchor lives next to the KEK, in `<kek_path>.freshness/`. That is
-/// the directory whose owner-only-ness the KEK check already relies on, and
-/// it is outside the storage directory it protects. An index older than the
+/// The anchor lives next to the KEK, in `<kek_path>.freshness/`. The KEK's
+/// directory must be owner-only, which is checked here so that no opener can
+/// skip it, and it is outside the storage directory it protects. An index older than the
 /// anchor, or a missing index the anchor remembers, is then `Tamper` even
 /// across restarts.
 ///
@@ -674,6 +686,8 @@ fn open_anchored_vault(vault_dir: &Path, kek_path: &Path) -> Result<SealedStore,
     if anchor_dir.starts_with(vault_dir) || vault_dir.starts_with(&anchor_dir) {
         return Err(ChiefDaemonError::ChiefVaultAnchorInsideStorage);
     }
+    // Before the store or the anchor is created.
+    check_kek_directory(kek_path)?;
     let backend: Arc<dyn StorageBackend> = Arc::new(FsStorageBackend::new(vault_dir));
     backend.initialize().map_err(ChiefDaemonError::Storage)?;
     // The spellings can differ while the places are the same: a symlinked
