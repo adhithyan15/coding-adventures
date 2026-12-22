@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Documented
+
+- README: pointer to `ingot4-isa-conformance`, the independent spec-derived vectors and properties
+  (assurance slice A7 part 1, #22230) that back `gate.isa-model.matches-oracles` at rung `tested`.
+
 ### Added
 
 - First slice of issue #20805 (Ingot epic #20816): the Ingot-4 ISA step model.

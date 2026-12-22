@@ -156,6 +156,10 @@ The model is **Rust, not Warrant**. VER18 section 9.2 **proposes** two ids for t
   the oracles vote on.** `TEST = 1`, undefined bytes, the halted hold, wrap at `W < 12`, target
   truncation, the clock count and the fetch addresses rest on PF46 plus the netlist check, not on
   the oracles.
+  **Independent evidence (assurance slice A7 part 1, #22230), also `tested`:** `ingot4-isa-conformance`
+  checks the model, both oracles and the netlist against expected values worked out by hand from
+  the PF46 text (conformance vectors under `code/specs/data/ingot4/isa-vectors/` and spec-derived
+  property sweeps), including the rules the oracles cannot vote on. It is more tests, not a proof.
 
 The catalogue (`code/assumptions/`) is not edited here: the owner signs ids.
 
