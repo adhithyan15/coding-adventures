@@ -305,6 +305,10 @@ Bookkeeping is bounded as well:
   not O(its callee's slots): interfaces are shared records with `one-of`
   values as sets, and a component keeps only the defaults its layout
   names (#22374, `tests/mount_cost.rs`).
+- a hygiene rename finds its fresh `<name>-in<n>` from a counter kept per
+  name (by camelCase spelling), not by rescanning every name taken, so
+  one mount's renames cost O(renames + names taken) (#22375,
+  `tests/hygiene_cost.rs`).
 
 Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).
 An error keeps at most 8 of a package's exports plus a count, and at

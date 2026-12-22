@@ -2134,6 +2134,7 @@ impl LayoutPackageResolver {
             children_names,
             nested: &nested,
             taken,
+            next: HashMap::new(),
         };
         hygiene.visit(root, &no_loops);
         Ok(())
@@ -3724,6 +3725,9 @@ struct Hygiene<'a> {
     nested: &'a NestedInterfaces,
     /// Every name in use, camelCase; a fresh name must not be one of them.
     taken: HashSet<String>,
+    /// For each binding name, by its camelCase spelling, the next `n` that
+    /// [`Hygiene::fresh`] tries (#22375).
+    next: HashMap<String, usize>,
 }
 
 impl Hygiene<'_> {
@@ -3752,14 +3756,30 @@ impl Hygiene<'_> {
     /// not taken, and now taken. `-in1`, not `-1`: a Mosaic identifier
     /// segment cannot start with a digit (the `-m2` of a second mount
     /// follows the same rule).
+    ///
+    /// The search starts where the last one for this name stopped, not at
+    /// `n = 1`. Searching from `n = 1` made each rename step past every
+    /// `<binder>-in<k>` already taken: K taken and B renames cost O(B × (K + B)), 148 s for
+    /// one mount at K = B = 12,000 (#22375).
+    ///
+    /// Starting there still finds the smallest free `n`. `taken` only
+    /// grows, so every `n` the last search stepped past is still taken.
+    /// The counter is keyed by the binder's camelCase spelling:
+    /// `to_camel_case_first_lower` reads left to right, so the camelCase
+    /// of `<binder>-in<n>` depends only on the binder's camelCase and `n`.
+    /// Every spelling of one name therefore steps through the same
+    /// candidates, and shares one counter: 4,000 spellings of `a-b-…-m`
+    /// cannot each rescan the names taken.
     fn fresh(&mut self, binder: &str) -> String {
-        let mut n = 1usize;
+        let key = to_camel_case_first_lower(binder);
+        let mut n = self.next.get(&key).copied().unwrap_or(1);
         loop {
             let candidate = format!("{binder}-in{n}");
+            n = n.saturating_add(1);
             if self.taken.insert(to_camel_case_first_lower(&candidate)) {
+                self.next.insert(key, n);
                 return candidate;
             }
-            n += 1;
         }
     }
 }
