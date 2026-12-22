@@ -29,3 +29,42 @@ lengthens a sample.
 - Keep memory bounds exact. They come from a counting allocator and do not
   depend on the machine.
 - Do not skip, ignore or loosen the test to get green.
+
+### Follow-up (2026-12-22): the ratio flaked too; count the work instead
+
+The `max(2 s, 4 x floor)` bar above failed 11 of 18 scheduled main runs (issue
+#22493), at 4.2 to 9.4 times the floor, with the code unchanged. A ratio
+cancels the machine only if both sides see the same load, and they did not.
+The floor was the least of three samples, while the view was one sample taken
+afterwards. The build tool runs other packages beside this one, so a
+neighbour that started between the two (here `hnl-bricks-mem`'s release
+shapes) landed on the view alone. Locally, 12 busy loops started just after
+the floor turned a 1.4 s view into 6.5 s against a 0.52 s floor.
+
+**Fix.** Assert the algorithm's work as counts. `StateSymbols::new_metered`
+takes an injected `SymbolMeter`; production passes `()`, which compiles to
+nothing. The test asserts:
+- name bytes read are exactly twice the name bytes;
+- key comparisons are at most `(N - 1) + 1.25 N ceil(log2 N)` and at least
+  `2 (N - 1)`, the lower bound being what proves the meter is wired in;
+- there are no full-name comparisons.
+
+The counts were the same in every run, including one under 12 busy loops
+(24.1 s of wall clock). An insertion-sort variant breaks the key bound 64
+times over, and a whole-name sort breaks the full-name bound. Both report
+through the same seam, in a test that runs on every build.
+
+**Do differently.**
+- A ratio to a floor is still a stopwatch. When the property is about an
+  algorithm, count the algorithm's units. Seconds belong in the output as
+  information.
+- Give a count budget a lower bound as well as an upper one, so that a meter
+  nobody calls fails the test instead of passing it.
+- Check that "zero cost" really is zero, by instruction count rather than
+  timing (`valgrind --tool=callgrind --toggle-collect=...`). Here the meter
+  calls were free. Restructuring the function was not: the old early-exit
+  byte loop picked up a reloaded table address, one extra instruction per
+  name byte, until it was made branch-free.
+- Tests that share a counting allocator must all take the file's lock, the
+  new ones included. A new unlocked test pushed a neighbour's heap peak 2.4
+  MB over its bound in a debug run.

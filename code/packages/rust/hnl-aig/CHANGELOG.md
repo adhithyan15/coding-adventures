@@ -5,6 +5,61 @@ All notable changes to the `hnl-aig` package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - issues #22493 and #22497
+
+### Added
+
+- `SymbolMeter`, `SymbolCost` and `StateSymbols::new_metered`: building a
+  symbol view reports its work to an injected meter. The units are name bytes
+  read, fingerprint-key comparisons and full `(name, bit)` comparisons. The
+  API is additive: `StateSymbols::new` is unchanged for callers and passes
+  `()`, whose empty methods compile to nothing. Valgrind counts the same
+  instructions for the view with the meter calls in place and with them
+  deleted. The library still reads no clock.
+
+### Changed
+
+- `legal_name` looks up every byte and ANDs the answers, with no early exit.
+  A legal name is read to its end either way. The early-exit loop's machine
+  code depended on where it was inlined: when the restructured view reloaded
+  the table address on every byte, it cost 6 instructions a byte instead of
+  5. The branch-free loop unrolls, so building the view now takes about a
+  third fewer instructions: 427 million down to 291 million for 200,000
+  names of 256 bytes. The same names are accepted and refused. Callers check
+  the length first, so the scan stays bounded by `max_name_len`.
+
+### CI
+
+- `the_ceiling_symbol_view_stays_inside_the_time_bar` is now
+  `the_ceiling_symbol_view_stays_inside_its_work_budget`. It failed 11 of 18
+  scheduled main runs (issue #22493) at 4.2 to 9.4 times its floor, with the
+  code unchanged. The view was timed once, after the floor had been timed
+  three times, under whatever load the shared runner had by then. The test
+  now asserts counts that are the same on every machine:
+  - name bytes read are exactly twice the name bytes;
+  - key comparisons are at least `2 (N - 1)` and at most
+    `(N - 1) + 1.25 N ceil(log2 N)`;
+  - there are no full-name comparisons.
+
+  Measured at the ceiling: 2,684,354,560 bytes, 124,857,438 comparisons
+  (bound 155,975,679), and 0 full-name comparisons. The counts were the
+  same in three runs, one of them under 12 busy loops on 4 cores (24.1 s of
+  wall clock). The 256 MB heap bound is unchanged. Seconds are printed as
+  information only. The floor and `time_bar` are gone.
+- New non-ignored tests, run by every build:
+  `the_symbol_view_stays_inside_its_work_budget` runs the same budget at
+  4,096 symbols and checks the counts are deterministic.
+  `a_quadratic_or_whole_name_view_breaks_the_budget` is the negative
+  control. An insertion-sort view breaks the key budget 64 times over, and
+  a whole-name sort breaks the full-name bound. Both report through the
+  same meter. Mutating the library the same way fails both budget tests: an
+  insertion sort, a sort on the names, and a fingerprint that reads only the
+  first word all fail. The last of these fails with 10,485,758 full-name
+  comparisons at the ceiling.
+- The 1.6 GB ceiling fixture is unchanged. The heap bound and the
+  name-byte count are claims about the ceiling itself; the budget's shape is
+  also checked at 4,096 symbols.
+
 ## [0.1.0] - issue #20799 (review fixes included)
 
 ### CI
