@@ -506,8 +506,10 @@ console.log(prose, nested);
         # +1: forme-style-lattice (FM04 9.7) is another such package.
         # +1: daw-studio-web is a standalone DAW07 studio session & browser host package.
         # +1: capability-ts-generator owns a standalone, isolated compiler config.
-        self.assertEqual(summary.total_projects, 548)
-        self.assertEqual(summary.shared_projects, 311)
+        # +1: dom-port (BR04) is a compiled package extending the shared config
+        # with its own rootDir/outDir, so the inherited counts hold.
+        self.assertEqual(summary.total_projects, 549)
+        self.assertEqual(summary.shared_projects, 312)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
@@ -758,7 +760,8 @@ console.log(prose, nested);
         # +1: forme-style-lattice (FM04 9.7) locks its compiler and test graph.
         # +1: daw-studio-web locks its standalone compiler and test-bootstrap graph.
         # +1: capability-ts-generator pins its standalone compiler and test types.
-        self.assertEqual(summary.locked_compilers, 560)
+        # +1: dom-port (BR04) locks its shared TypeScript compiler.
+        self.assertEqual(summary.locked_compilers, 561)
 
 
 if __name__ == "__main__":
