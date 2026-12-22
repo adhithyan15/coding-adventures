@@ -65,7 +65,8 @@ describe("CWE-407: matching cost is linear", () => {
  * CWE-770 / CWE-400. Caching one split Set per element turned one shared 1 MiB
  * string into about 9 MiB per element (+5.8 GiB for 600 elements). Nothing is
  * cached now: a class value is scanned where it lies, and every 64 characters
- * scanned cost one step. Counted in steps, so no clock and no heap reading.
+ * scanned cost one more, on top of
+ * one for the scan itself. Counted in steps, so no clock and no heap reading.
  */
 describe("CWE-770: class matching keeps nothing and is charged by length", () => {
   const LENGTH = 1024 * 1024;
@@ -89,9 +90,9 @@ describe("CWE-770: class matching keeps nothing and is charged by length", () =>
     assert.throws(() => port.tree.query(host, ".nomatch"), overBudget);
   });
 
-  it("each scan costs one step per 64 characters, every time: nothing is cached", () => {
+  it("each scan costs one step, and one per 64 characters, every time: nothing is cached", () => {
     // One compound test and one scan per element.
-    const exact = 8 * (1 + LENGTH / 64);
+    const exact = 8 * (1 + 1 + LENGTH / 64);
     const enough = elements(8, exact);
     for (let i = 0; i < 3; i++) assert.equal(enough.port.tree.queryAll(enough.host, ".x").length, 8);
     const short = elements(8, exact - 1);
@@ -100,8 +101,23 @@ describe("CWE-770: class matching keeps nothing and is charged by length", () =>
     assert.throws(() => enough.port.tree.queryAll(enough.host, ".x.x"), overBudget);
   });
 
-  it("negative control: ordinary class lists match, at one step an element", () => {
-    const { port } = createRecordingDom({ budget: createDomBudget({ maxSelectorSteps: 1 }) });
+  it("a value under 64 characters is still charged for being scanned", () => {
+    // 63 characters, two class tests: one step for the compound, one a scan.
+    const value = `${"y".repeat(31)} ${"x".repeat(31)}`;
+    const selector = `.${"x".repeat(31)}.${"y".repeat(31)}`;
+    const world = (maxSelectorSteps) => {
+      const { port } = createRecordingDom({ budget: createDomBudget({ maxSelectorSteps }) });
+      const div = port.tree.create("div");
+      port.attributes.set(div, "class", value);
+      port.tree.append(port.tree.documentRoot(), div);
+      return () => port.tree.queryAll(port.tree.documentRoot(), selector).length;
+    };
+    assert.equal(world(3)(), 1);
+    assert.throws(world(2), overBudget);
+  });
+
+  it("negative control: ordinary class lists match", () => {
+    const { port } = createRecordingDom({ budget: createDomBudget({ maxSelectorSteps: 3 }) });
     const div = port.tree.create("div");
     port.attributes.set(div, "class", " btn\tbtn-primary\n active ");
     port.tree.append(port.tree.documentRoot(), div);

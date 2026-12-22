@@ -84,7 +84,7 @@ const hostile = createHostileDom(port, { throwOn: { operation: "tree.append", ca
 | listeners and lifecycle callbacks nested past `maxDispatchDepth` (one shared count); the refused operation changes nothing | `DomBudgetError`, thrown inside the callback and recorded in `control.errors` | 674 |
 | more than `maxComponents` definitions; a tag or event type past `maxNameBytes` | `DomBudgetError` | 770 |
 | selectors longer or with more parts than the budget | `DomBudgetError` | 400, 1333 |
-| one query needing more than `maxSelectorSteps` steps: a compound test is 1, and each 64 characters of `class` scanned is 1 | `DomBudgetError` | 400, 407 |
+| one query needing more than `maxSelectorSteps` steps: a compound test is 1, and a `class` scan is 1 plus 1 per 64 characters | `DomBudgetError` | 400, 407 |
 | `__proto__` and other non-camelCase `data` keys | `DomInputError("data-key")` | 1321 |
 
 The logs behind `control.calls`, `control.errors` and `control.captures` each

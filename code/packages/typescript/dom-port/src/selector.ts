@@ -23,7 +23,8 @@
  *   ancestors already matched ({@link createPathMatcher}), so no element ever
  *   walks back up its ancestors;
  * - a class attribute is scanned in place; nothing is split or cached;
- * - every compound test, and every 64 characters of class scanned, is charged
+ * - every compound test, every class scan and every 64 characters scanned is
+ *   charged
  *   to the budget's `maxSelectorSteps`.
  *
  * The parser is a hand-written scanner: there is no backtracking anywhere,
@@ -178,8 +179,8 @@ export function parseSelector(selector: string, budget: DomBudget, operation: st
 
 /**
  * Charges `steps` (default 1) to the query; throws to stop one that costs too
- * much. A compound test is one step, and scanning a class value adds one for
- * every {@link CLASS_CHARS_PER_STEP} characters.
+ * much. A compound test is one step, and each scan of a class value adds one,
+ * plus one for every {@link CLASS_CHARS_PER_STEP} characters of it.
  */
 export type Charge = (steps?: number) => void;
 
@@ -192,7 +193,7 @@ function compoundMatches(compound: Compound, element: Matchable, charge: Charge)
   for (const id of compound.ids) if (element.attribute("id") !== id) return false;
   for (const wanted of compound.classes) {
     const value = element.attribute("class") ?? "";
-    charge(Math.floor(value.length / CLASS_CHARS_PER_STEP)); // before the work
+    charge(1 + Math.floor(value.length / CLASS_CHARS_PER_STEP)); // before the work
     if (!hasClassToken(value, wanted)) return false;
   }
   for (const test of compound.attributes) {

@@ -232,8 +232,8 @@ DOM port. It is its own injected port, which closes #22286's
   count, attributes per element, attribute name and value bytes, text bytes,
   bytes of one text result (`tree.text`, `outline`),
   markup bytes, component definitions, listeners per node, nested dispatch and lifecycle-callback depth, callbacks per operation, and selector length,
-  complexity and matching steps (a compound test is one step; so is every 64
-  characters of a `class` value scanned). A budget can only be lowered when it
+  complexity and matching steps (a compound test is one step; a scan of a
+  `class` value is one, plus one per 64 characters). A budget can only be lowered when it
   is passed on.
 - A tree change happens whole or not at all, also when the caller's stack is
   nearly exhausted, and its `connected` calls are reserved before it is made.
