@@ -165,6 +165,7 @@ jobs:
               'code/packages/rust/html-parser/CHANGELOG.d/*.md'
               'code/programs/mosaic/engram-app/CHANGELOG.d/*.md'
               'code/programs/mosaic/journal-app/CHANGELOG.d/*.md'
+              'code/programs/mosaic/venture-browser/CHANGELOG.d/*.md'
               'code/sites/products/CHANGELOG.d/*.md'
               'code/sites/landing-page/CHANGELOG.d/*.md'
               'code/sites/blog/CHANGELOG.d/*.md'
@@ -345,6 +346,7 @@ jobs:
             code/packages/rust/html-parser/CHANGELOG.md \
             code/programs/mosaic/engram-app/CHANGELOG.md \
             code/programs/mosaic/journal-app/CHANGELOG.md \
+            code/programs/mosaic/venture-browser/CHANGELOG.md \
             code/sites/products/CHANGELOG.md \
             code/sites/landing-page/CHANGELOG.md \
             code/sites/blog/CHANGELOG.md \
