@@ -15,7 +15,7 @@
  * | `maxValueBytes` | 1 MiB | huge attribute and form values | 770 |
  * | `maxTextBytes` | 4 MiB | huge text nodes | 770 |
  * | `maxListenersPerTarget` | 64 | listener leaks | 770, 1050 |
- * | `maxDispatchDepth` | 16 | a handler that dispatches again, forever | 674, 835 |
+ * | `maxDispatchDepth` | 16 | listeners and lifecycle callbacks that re-enter, forever | 674, 835 |
  * | `maxSelectorLength` | 1,024 | huge selectors | 400 |
  * | `maxSelectorParts` | 32 | selectors whose matching cost multiplies | 400, 407 |
  * | `maxSelectorSteps` | 10,000,000 | one query doing too much matching work | 400, 407 |

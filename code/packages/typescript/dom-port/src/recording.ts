@@ -174,7 +174,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   const hostListeners = new Map<string, DomListener[]>();
   let live = 0;
   let focused: NodeRecord | null = null;
-  let dispatchDepth = 0;
+  /** How deeply listeners and lifecycle callbacks are nested right now. */
+  let nesting = 0;
 
   const log = (operation: string) => {
     if (calls.length < maxLog) calls.push(Object.freeze({ operation }));
@@ -361,9 +362,56 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     if (depthOf(parent) + heightOf(child) > budget.maxDepth) {
       throw new DomBudgetError("maxDepth", budget.maxDepth);
     }
+    if (wouldConnect(parent, child)) requireRoom();
     detach(child);
     child.parent = parent;
     parent.children.push(child);
+  };
+
+  // ── re-entry (CWE-674) ───────────────────────────────────────────────────
+
+  /*
+   * A listener may dispatch, and a lifecycle callback may change the tree,
+   * which may call a callback again:
+   *
+   *   attributeChanged -> set the attribute -> attributeChanged -> …
+   *   connected -> append another one -> connected -> …
+   *
+   * Both count against one bound, `maxDispatchDepth`. An operation that would
+   * call something one level too deep is refused **before** it changes the
+   * tree, so there is never a change whose callback was silently skipped. The
+   * refusal is thrown inside the calling callback, and lands in `errors`
+   * unless that callback catches it.
+   */
+
+  /** Throw unless one more level of callbacks fits. Call before mutating. */
+  const requireRoom = () => {
+    if (nesting + 1 > budget.maxDispatchDepth) {
+      throw new DomBudgetError("maxDispatchDepth", budget.maxDispatchDepth);
+    }
+  };
+
+  /** Run one lifecycle callback, one level deeper. */
+  const callback = (work: () => void) => {
+    nesting += 1;
+    try {
+      guard(work);
+    } finally {
+      nesting -= 1;
+    }
+  };
+
+  /** Would moving `start` under `parent` call any `connected`? */
+  const wouldConnect = (parent: NodeRecord, start: NodeRecord): boolean =>
+    components.size > 0 &&
+    isConnected(parent) &&
+    subtree(start, false).some((record) => record.kind === "element" && components.get(record.name)?.connected);
+
+  /** The callback a change of `name` on `record` would call, if any. */
+  const observer = (record: NodeRecord, name: string): ComponentLifecycle | undefined => {
+    const lifecycle = components.get(record.name);
+    const observes = lifecycle?.attributeChanged && lifecycle.observedAttributes?.includes(name);
+    return observes && isConnected(record) ? lifecycle : undefined;
   };
 
   /** Run `connected` for every defined custom element now in the document. */
@@ -371,7 +419,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     if (components.size === 0 || !isConnected(start)) return;
     for (const record of subtree(start, false)) {
       const lifecycle = record.kind === "element" ? components.get(record.name) : undefined;
-      if (lifecycle?.connected) guard(() => lifecycle.connected?.(record.handle));
+      if (lifecycle?.connected) callback(() => lifecycle.connected?.(record.handle));
     }
   };
 
@@ -481,6 +529,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     if (!record.attributes.has(name) && record.attributes.size + 1 > budget.maxAttributesPerElement) {
       throw new DomBudgetError("maxAttributesPerElement", budget.maxAttributesPerElement);
     }
+    if (observer(record, name)) requireRoom();
     const old = record.attributes.get(name) ?? null;
     record.attributes.set(name, value);
     if (name === "class") record.classes = null;
@@ -488,10 +537,17 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   };
 
   const attributeChanged = (record: NodeRecord, name: string, old: string | null, value: string | null) => {
-    const lifecycle = components.get(record.name);
-    if (lifecycle?.attributeChanged && lifecycle.observedAttributes?.includes(name) && isConnected(record)) {
-      guard(() => lifecycle.attributeChanged?.(record.handle, name, old, value));
-    }
+    const lifecycle = observer(record, name);
+    if (lifecycle) callback(() => lifecycle.attributeChanged?.(record.handle, name, old, value));
+  };
+
+  const removeAttribute = (record: NodeRecord, name: string) => {
+    const old = record.attributes.get(name);
+    if (old === undefined) return;
+    if (observer(record, name)) requireRoom();
+    record.attributes.delete(name);
+    if (name === "class") record.classes = null;
+    attributeChanged(record, name, old, null);
   };
 
   // ── forms ────────────────────────────────────────────────────────────────
@@ -523,7 +579,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         if (typeof value !== "boolean") throw bad();
         const name = field === "disabled" ? "disabled" : "readonly";
         if (value) setAttribute(record, name, "", operation);
-        else if (record.attributes.delete(name)) attributeChanged(record, name, "", null);
+        else removeAttribute(record, name);
         return;
       }
       case "checked":
@@ -562,9 +618,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     checkBytes(type, "maxNameBytes");
     if (!EVENT_TYPE.test(type)) throw new DomInputError("event-type", operation);
     const targetRecord = target === "host" ? null : resolve(target, operation);
-    if (dispatchDepth + 1 > budget.maxDispatchDepth) {
-      throw new DomBudgetError("maxDispatchDepth", budget.maxDispatchDepth);
-    }
+    requireRoom();
 
     // The path is fixed before any listener runs, as in the DOM: a listener
     // that moves or removes nodes does not change who hears this event.
@@ -580,7 +634,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
 
     let prevented = false;
-    dispatchDepth += 1;
+    nesting += 1;
     try {
       for (const current of path) {
         const table = current === null ? hostListeners : current.listeners;
@@ -611,7 +665,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         for (const listener of listeners) guard(() => listener(event));
       }
     } finally {
-      dispatchDepth -= 1;
+      nesting -= 1;
     }
     return Object.freeze({ defaultPrevented: prevented });
   };
@@ -664,6 +718,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
             throw new DomBudgetError("maxDepth", budget.maxDepth);
           }
         }
+        if (incoming.some((child) => wouldConnect(parentRecord, child))) requireRoom();
         // Every check passed, so nothing below can fail half way.
         for (const child of incoming) detach(child);
         for (const old of [...parentRecord.children]) retire(old);
@@ -746,11 +801,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       remove: withLog("attributes.remove", (node: NodeHandle, name: string) => {
         const record = element(node, "attributes.remove");
         const key = string(name, "attributes.remove");
-        const old = record.attributes.get(key) ?? null;
-        if (record.attributes.delete(key)) {
-          if (key === "class") record.classes = null;
-          attributeChanged(record, key, old, null);
-        }
+        removeAttribute(record, key);
       }),
       has: withLog("attributes.has", (node: NodeHandle, name: string) =>
         element(node, "attributes.has").attributes.has(string(name, "attributes.has")),
@@ -847,14 +898,15 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         const frozen: ComponentLifecycle = Object.freeze(snapshot);
         // Checked after the reads above, which may have run caller code.
         if (components.has(tag)) throw new DomInputError("already-defined", "components.define");
+        // An upgrade calls `connected`, so it needs room before it defines.
+        const upgrading = subtree(documentRecord, true).filter(
+          (record) => record.kind === "element" && record.name === tag && frozen.connected,
+        );
+        if (upgrading.length > 0) requireRoom();
         components.set(tag, frozen);
         // Upgrade elements already in the document: each matching element
         // once, not once per matching ancestor.
-        for (const record of subtree(documentRecord, true)) {
-          if (record.kind === "element" && record.name === tag && frozen.connected) {
-            guard(() => frozen.connected?.(record.handle));
-          }
-        }
+        for (const record of upgrading) callback(() => frozen.connected?.(record.handle));
       }),
       attachShadow: withLog("components.attachShadow", (host: NodeHandle) => {
         const record = element(host, "components.attachShadow");
