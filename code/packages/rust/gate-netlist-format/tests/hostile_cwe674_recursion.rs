@@ -10,7 +10,7 @@
 //!   building are iterative.
 //! * JSON nesting: an iterative pre-scan refuses documents nested deeper
 //!   than `MAX_JSON_DEPTH` (12) before the recursive parser runs (see the
-//!   CWE-502 tests); `serde_json`'s own limit of 128 is a second layer.
+//!   CWE-502 tests); the parser's own depth limit is a second layer.
 
 use gate_netlist_format::{
     Direction, Instance, Module, NetSlice, Netlist, NetlistError, Port, MAX_HIER_DEPTH,
@@ -138,9 +138,9 @@ fn cwe674_dropping_and_cloning_scalar_parameters_is_safe() {
 fn cwe674_programmatic_deep_parameter_values_are_refused_before_cloning() {
     // A caller-built (not parsed) value nested 5000 deep: flatten would clone
     // it, validate would walk it. Both refuse it up front, iteratively.
-    let mut v = serde_json::Value::Null;
+    let mut v = gate_netlist_format::JsonValue::Null;
     for _ in 0..5000 {
-        v = serde_json::Value::Array(vec![v]);
+        v = gate_netlist_format::JsonValue::Array(vec![v]);
     }
     let mut m = gate_netlist_format::Module::new("t");
     let mut g = gate_netlist_format::Instance::new("g", "CONST_0");

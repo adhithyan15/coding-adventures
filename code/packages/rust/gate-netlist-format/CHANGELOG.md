@@ -1,5 +1,41 @@
 # Changelog — `gate-netlist-format`
 
+## 0.3.0 — 2026-12-22
+
+### Changed (VER31 F8: zero third-party runtime dependencies)
+
+- **`serde` and `serde_json` are gone**, including as dev-dependencies. The
+  JSON reader and writer are hand-written in the new `src/json.rs` over the
+  in-repo, zero-dependency `coding_adventures_bounded_json` parser.
+- **The wire format is unchanged.** Compact and pretty output are byte-identical
+  to the serde-era output (pinned by `tests/format_stability.rs` against golden
+  files produced by the old code, and cross-checked by an 8-million-case
+  differential run of old against new `from_json` / `to_json` / `validate`).
+- **API changes** (every in-repo user was updated):
+  - `Instance::parameters` is `HashMap<String, JsonValue>` (was
+    `serde_json::Value`); `JsonValue`, `JsonNumber` and `JsonError` are
+    re-exported from the crate root.
+  - `Netlist::to_json` / `to_json_pretty` return `Result<String, NetlistError>`
+    (was `serde_json::Error`); `NetlistError::Json` carries a `JsonError`.
+  - The types no longer implement `Serialize` / `Deserialize`.
+- **Deliberately stricter reader** (spec: gate-netlist-format.md, "The Rust JSON
+  layer"): an integer beyond `u64`, a bare `-0` or a lone surrogate escape is
+  refused anywhere in the document (the serde reader skipped them inside
+  unknown fields), and a struct written as a JSON array is refused.
+
+### Added
+
+- `tests/format_stability.rs`: golden-byte tests (compact and pretty, every
+  escape, sorted maps, extreme integers, hand-built object parameters) and
+  hostile-input tests for the new reader (duplicate fields/keys, defaults vs
+  `null`, wrong types, `u32` range, `-0`, lone surrogates, depth and size
+  bombs, non-finite numbers and over-deep values on the write side).
+
+### Removed
+
+- The `serde_json` feature tripwire test (there is no third-party feature to
+  flip); replaced by `amp_json_layer_keeps_parameter_objects_sorted_and_numbers_exact`.
+
 ## 0.2.0 — 2026-12-07
 
 ### Added

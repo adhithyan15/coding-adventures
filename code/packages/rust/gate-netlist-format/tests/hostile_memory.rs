@@ -154,8 +154,10 @@ fn peak_heap_stays_within_the_stated_bound_at_the_limits() {
         let mut leaf = Module::new("leaf");
         let mut g = Instance::new("g", "CONST_0");
         for k in 0..64 {
-            g.parameters
-                .insert(format!("{k:0>256}"), serde_json::json!("v".repeat(256)));
+            g.parameters.insert(
+                format!("{k:0>256}"),
+                coding_adventures_bounded_json::json!("v".repeat(256)),
+            );
         }
         leaf.instances.push(g);
         let mut t = Module::new("t");

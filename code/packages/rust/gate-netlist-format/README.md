@@ -59,6 +59,22 @@ name. Buses are first-class, so wiring bit 2 of a 4-bit bus to a single-bit cell
 pin is expressible directly instead of requiring the producer to pre-split every
 bus into scalar nets.
 
+## The JSON layer (no third-party crates)
+
+`src/json.rs` holds all of the JSON handling, written out longhand:
+
+```text
+text --prescan (depth, "-0")--> bounded_json::parse --> JsonValue tree
+     --Fields / strict_map (duplicate fields and keys refused)--> Netlist
+Netlist --Emitter (streaming, sorted maps)--> text
+```
+
+`Instance::parameters` values are `JsonValue` (re-exported from
+`coding_adventures_bounded_json`); build them with `JsonValue::from(7)` or the
+`json!` macro of that crate. `Netlist::to_json` / `to_json_pretty` now return
+`Result<String, NetlistError>`; `NetlistError::Json` carries a `JsonError`.
+The output bytes are exactly what the serde-era code wrote.
+
 ## API surface
 
 | Item | Role |
@@ -168,8 +184,8 @@ Warrant track (W1/W2), and the full `assurance_report.json` is pending a Warrant
 document for this crate. Tests marked `OBSERVED:` in the test sources record
 surprising-but-acceptable behaviour (JSON output not HTML-escaped; BOM rejected;
 a cycle longer than `MAX_HIER_DEPTH` reports the
-depth limit before recursion; unknown-field junk is skipped iteratively by
-serde_json).
+depth limit before recursion; unknown-field junk is parsed by the bounded
+in-repo parser, so a number beyond `u64` or a lone surrogate escape is refused even there).
 
 | CWE | Class | Status | Attack test |
 |---|---|---|---|
@@ -188,7 +204,7 @@ serde_json).
 | 117 | Log Injection | attacked: tested (found and fixed: diagnostics now escape control, bidi, line/paragraph-separator, word-joiner, tag, soft-hyphen, Khmer vowel, Mongolian and Ogham, shorthand-format, variation-selector, Hangul/braille filler, no-break and typographic space characters, and other invisible format characters and are length-capped) | `cwe117_diagnostics_never_contain_raw_control_characters`; `cwe117_exact_escaping_of_a_forged_log_line`; `cwe117_overlong_messages_are_truncated`; `hostile_amplifiers::amp_invisible_format_characters_are_escaped_in_diagnostics` |
 | 400 | Uncontrolled Resource Consumption | attacked: tested; every loop and allocation is listed in the audit table below; pending: Warrant W1/W2 bounded-heap and steps proof | `hostile_amplifiers::*`; `hostile_cwe400_770_resources::*`; `hostile_report_caps_and_shadowing::*`; `test_limits::*`; `test_limits_work::*` |
 | 409 | Decompression Bomb | not applicable: nothing is decompressed (amplification via declared sizes is CWE-400/770) | `cwe409_no_decompression_and_a_bomb_shaped_document_is_bounded` |
-| 674 | Uncontrolled Recursion | attacked: tested (`flatten`'s descent is iterative, so native stack use does not depend on `MAX_HIER_DEPTH`; the one remaining recursion, serde_json's, is bounded by `MAX_JSON_DEPTH`); pending: Warrant proof of the depth bound | `hostile_cwe674_recursion::cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack`; `::cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack`; `::cwe674_module_cycles_and_json_nesting_on_a_64k_stack` (all three on a 64 KiB thread stack, debug build); `::cwe674_*` (rest); `hostile_cwe502_deserialization::cwe502_deep_nesting_*` |
+| 674 | Uncontrolled Recursion | attacked: tested (`flatten`'s descent is iterative, so native stack use does not depend on `MAX_HIER_DEPTH`; the one remaining recursion, the JSON parser's, is bounded by `MAX_JSON_DEPTH`); pending: Warrant proof of the depth bound | `hostile_cwe674_recursion::cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack`; `::cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack`; `::cwe674_module_cycles_and_json_nesting_on_a_64k_stack` (all three on a 64 KiB thread stack, debug build); `::cwe674_*` (rest); `hostile_cwe502_deserialization::cwe502_deep_nesting_*` |
 | 1333 | ReDoS | not applicable: no regular expressions | `cwe1333_regex_shaped_names_cost_nothing_special` |
 | 407 | Inefficient Algorithmic Complexity | attacked: tested (per-instance summary and pin-list work is indexed and charged; R3 walks only the cell's input pins; see the audit table); pending: Warrant W1/W2 steps proof | `hostile_cwe407_complexity::*`; `hostile_amplifiers::amp_e1_*` .. `amp_e4_*`, `amp_one_instance_connecting_fifty_thousand_ports_is_linear`, `amp_many_instances_of_a_many_port_module_do_not_copy_its_pins`, `amp_flatten_charges_nets_that_shadow_a_port` |
 | 208 | Observable Timing Discrepancy | not applicable: no secrets are handled | (blank: no secret-dependent operation exists to attack) |
@@ -212,9 +228,9 @@ every port name, `flatten`'s native recursion (a debug build overflowed a
 incomplete set of invisible characters in diagnostics. Found while testing the edge cases: a document that defines
 a module with a built-in's name (say `BUF`) was treated as the built-in by
 validation but as the user module by `flatten`; built-in names now win
-everywhere (and are never child modules for R10/R11). The serde_json feature
-tripwire (`amp_serde_json_features_that_break_our_guarantees_are_off`) fails if
-another crate in the workspace enables `preserve_order` or `arbitrary_precision`.
+everywhere (and are never child modules for R10/R11). The JSON layer is in-repo
+(`src/json.rs`), so there are no third-party cargo features to flip; the old
+feature tripwire became `amp_json_layer_keeps_parameter_objects_sorted_and_numbers_exact`.
 
 Real defects the attack tests found and this change fixed: duplicate map keys
 (modules, connections, parameters) were silently resolved last-wins and are now
@@ -244,7 +260,7 @@ named. `L-` rows are limits, `R-` rows are recursion.
 |---|---|---|
 | `from_json`: document size | `MAX_JSON_BYTES`, checked before anything is read | `test_limits_work::oversized_json_is_refused_before_parsing` |
 | `json_depth_exceeds` (pre-scan) | O(input): one byte pass, iterative; returns at depth `MAX_JSON_DEPTH`+1 | `hostile_cwe674_recursion::cwe674_json_nesting_*` |
-| serde parse (`StrictMapVisitor`, `ParamValue`, `strict_params`, derives) | O(input); recursion depth at most `MAX_JSON_DEPTH` (R-2); duplicate-key `HashMap` holds at most the keys of the input | `hostile_cwe502_deserialization::*`; `hostile_fuzz::*` |
+| JSON read (`json::prescan`, `bounded_json::parse`, `Fields`, `strict_map`, `read_params`) | O(input); recursion depth at most `MAX_JSON_DEPTH` (R-2); the value tree is at most a small multiple of the 4 MiB input and is dropped before validation; duplicate-key `HashMap` holds at most the keys of the input | `hostile_cwe502_deserialization::*`; `hostile_fuzz::*` |
 | `from_json`: restore module names | O(modules x name length) <= input | `cwe400_many_small_modules_validate_in_bounded_time` |
 | `check_limits`: declarations, names, connections | O(declarations + instances + connections); returns at `cap` messages (cap 1 for `from_json` and `flatten`, `MAX_DIAGNOSTICS_PER_RULE`+1 for `validate`); sums use `u64` | `amp_limit_checks_stop_at_the_cap`; `test_limits::*`; `test_limits_work::overlong_names_are_rejected_everywhere` |
 | `check_limits`: parameter shape and counts | O(parameters), at most 64 examined per instance, total capped at `MAX_PARAMS_TOTAL`; refuses non-integer/non-string values, strings or keys over `MAX_NAME_LEN` | `hostile_params::programmatic_*`, `the_document_total_cap_is_enforced`; `hostile_cwe674_recursion::cwe674_programmatic_deep_parameter_values_*` |
@@ -312,7 +328,7 @@ named. `L-` rows are limits, `R-` rows are recursion.
 | # | Where | Status | Test |
 |---|---|---|---|
 | R-1 | `flatten`'s descent | **iterative** since this round: an explicit `Vec` of frames. It was one native stack frame per level, and a debug build overflowed a 256 KiB stack at `MAX_HIER_DEPTH`; a depth cap alone is not a stack bound because the caller picks the stack | `cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack`; `cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack` |
-| R-2 | `serde_json` parse of the document; `Clone`, `Drop`, `PartialEq`, serialisation of a parameter `Value` | still recursive (inside serde_json), **bounded** by `MAX_JSON_DEPTH` = 12: an iterative pre-scan refuses deeper text before parsing. Parameters are scalars (round 5), so no parameter `Value` is ever nested, and `check_limits` refuses a programmatic one that is | `cwe674_module_cycles_and_json_nesting_on_a_64k_stack`; `cwe674_programmatic_deep_parameter_values_*` |
+| R-2 | `bounded_json` parse of the document; `Clone`, `Drop`, `PartialEq`, writing of a parameter `JsonValue` | still recursive (inside the parser, and the writer's own `MAX_WRITE_DEPTH` = 128 guard), **bounded** by `MAX_JSON_DEPTH` = 12: an iterative pre-scan refuses deeper text before parsing. Parameters are scalars (round 5), so no parameter `Value` is ever nested, and `check_limits` refuses a programmatic one that is | `cwe674_module_cycles_and_json_nesting_on_a_64k_stack`; `cwe674_programmatic_deep_parameter_values_*` |
 | R-3 | `post_order`, summary building, cycle search | iterative (explicit stack, Kahn, worklists) | `cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack` (validate at depth 5000) |
 | R-4 | `recursive_modules` | iterative Tarjan | `cwe674_module_cycles_and_json_nesting_on_a_64k_stack` |
 | R-5 | `json_depth_exceeds` | iterative | as R-2 |
@@ -389,7 +405,7 @@ chip is well under 10 000 cells, so this is the intended roughly 10x margin.
 ## Known LOW findings
 
 - `MAX_PARAMS_TOTAL` is checked after the whole document is parsed, not as each parameter arrives. Round-9 review measured the worst shape: about 11,000 instances with 57 one-character parameters each, 4 MiB of JSON. It peaks at 104 MB resident (about 25 times the JSON size) in 0.15 s, then is refused. That is within the 256 MB / 2 s bar. Counting parameters as they arrive, as is already done for modules, would remove it. Similarly, the 4,097th module's value is parsed before the module cap refuses it.
-- `-0` as a parameter is rejected: serde_json reads it as a float. Numbers that are not plain `i64` (floats, exponents, big integers) are rejected, and would stay rejected (fail closed) if `arbitrary_precision` were ever unified on (`numbers_that_are_not_plain_i64_fail_closed`).
+- `-0` is rejected anywhere in a document (it is a float spelling; the pre-scan refuses it so the integer reader never sees it as `0`). Numbers that are not plain `i64` (floats, exponents, big integers) are rejected as parameters (`numbers_that_are_not_plain_i64_fail_closed`). Stricter than the serde reader: an integer beyond `u64`, a bare `-0` or a lone surrogate escape is refused even inside an ignored unknown field, and a struct spelled as a JSON array is refused.
 - `Debug` output and the raw public fields (`Netlist`, `Instance`, ...) are not
   sanitised: only `Display` of errors and validation messages escape control
   and invisible characters. A caller that logs `{:?}` of untrusted data or its
@@ -420,7 +436,7 @@ chip is well under 10 000 cells, so this is the intended roughly 10x margin.
 | Seeded fuzz / hostile-input tests on `from_json`, `validate`, `flatten` | pass (`tests/hostile_fuzz.rs`; `HNL_FUZZ_ITERS` env var runs longer; 20 000 iterations per strategy soaked clean on the final code) |
 | Integration round trip JSON -> validate -> flatten -> validate -> JSON | pass (`tests/test_integration.rs`) |
 | clippy `-D warnings`, rustfmt | pass |
-| Third-party runtime dependencies (VER31 F8: zero) | PENDING: serde and serde_json (the analyzer reports them as unanalyzed dependencies); not addressed here |
+| Third-party runtime dependencies (VER31 F8: zero) | pass for this crate: the only dependency is the in-repo `coding_adventures_bounded_json` (no `serde`, no `serde_json`, not even as a dev-dependency); byte-stable output pinned by `tests/format_stability.rs` against golden files written by the serde-era code |
 | Bounded heap / bounded steps proofs | PENDING: Warrant W1/W2 |
 | `assurance_report.json` | PENDING: needs a Warrant document for this crate |
 | Miri | not applicable: no `unsafe` |

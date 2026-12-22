@@ -8,7 +8,7 @@
 //!
 //! Three strategies:
 //!
-//! 1. **Structured mutation** - parse a valid document into a `serde_json::Value`,
+//! 1. **Structured mutation** - parse a valid document into a `JsonValue`,
 //!    apply 1-4 random edits (replace a number with a nasty one such as 0,
 //!    65537 or 4294967295; swap a string for another name; drop, duplicate or
 //!    null out a node), serialise and feed it in.
@@ -26,8 +26,8 @@
 //! Iterations default to 300 per strategy; set `HNL_FUZZ_ITERS=20000` for a
 //! long soak.
 
+use coding_adventures_bounded_json::{parse, serialize, JsonValue as Value};
 use gate_netlist_format::{Direction, Instance, Module, Net, NetSlice, Netlist, Port};
-use serde_json::Value;
 
 fn iters() -> u64 {
     std::env::var("HNL_FUZZ_ITERS")
@@ -185,8 +185,8 @@ fn mutate_value(v: &mut Value, rng: &mut Rng, depth: u32) {
     if depth < 12 && (depth == 0 || rng.chance(4, 5)) {
         match v {
             Value::Object(m) if !m.is_empty() => {
-                let k = m.keys().nth(rng.below(m.len())).cloned().unwrap();
-                mutate_value(m.get_mut(&k).unwrap(), rng, depth + 1);
+                let i = rng.below(m.len());
+                mutate_value(&mut m[i].1, rng, depth + 1);
                 return;
             }
             Value::Array(a) if !a.is_empty() => {
@@ -224,8 +224,8 @@ fn mutate_value(v: &mut Value, rng: &mut Rng, depth: u32) {
         4 => *v = Value::from(-(rng.below(5) as i64) - 1),
         5 => {
             if let Value::Object(m) = v {
-                if let Some(k) = m.keys().nth(rng.below(m.len().max(1))).cloned() {
-                    m.remove(&k);
+                if !m.is_empty() {
+                    m.remove(rng.below(m.len()));
                 }
             } else if let Value::Array(a) = v {
                 if !a.is_empty() {
@@ -241,10 +241,12 @@ fn mutate_value(v: &mut Value, rng: &mut Rng, depth: u32) {
                 }
             } else if let Value::Object(m) = v {
                 let k = format!("extra{}", rng.below(4));
-                m.insert(
-                    k,
-                    Value::from(NASTY_NUMBERS[rng.below(NASTY_NUMBERS.len())]),
-                );
+                let n = Value::from(NASTY_NUMBERS[rng.below(NASTY_NUMBERS.len())]);
+                // replace on a repeated key, as a map would
+                match m.iter_mut().find(|(name, _)| *name == k) {
+                    Some(slot) => slot.1 = n,
+                    None => m.push((k, n)),
+                }
             }
         }
         7 => {
@@ -266,11 +268,11 @@ fn fuzz_structured_mutation() {
     let mut stages = [0u64; 3];
     for i in 0..iters() {
         let base = CORPUS[rng.below(CORPUS.len())];
-        let mut v: Value = serde_json::from_str(base).unwrap();
+        let mut v: Value = parse(base).unwrap();
         for _ in 0..1 + rng.below(2) {
             mutate_value(&mut v, &mut rng, 0);
         }
-        stages[run_guarded("structured", seed, i, &v.to_string()) as usize] += 1;
+        stages[run_guarded("structured", seed, i, &serialize(&v).unwrap()) as usize] += 1;
     }
     // Guard against a vacuous fuzzer: most mutants must get past the parser,
     // and some must flatten, or the deeper code is never exercised.

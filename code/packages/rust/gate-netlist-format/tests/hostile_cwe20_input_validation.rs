@@ -2,8 +2,37 @@
 //! every way we can think of. Each case must come back as a clean `Err` (from
 //! `from_json`) or as validation/flatten *errors* - never a panic.
 
+use coding_adventures_bounded_json::{json, serialize, JsonValue as Value};
 use gate_netlist_format::{Netlist, NetlistError};
-use serde_json::{json, Value};
+
+/// Text of a document value (compact, as the old `Value::to_string`).
+fn text_of(v: &Value) -> String {
+    serialize(v).unwrap()
+}
+
+/// Walk `path` (object keys / array indices) from `v`, creating a `null`
+/// member for an object key that is not there yet, as `serde_json`'s
+/// `IndexMut` did.
+fn walk<'a>(v: &'a mut Value, path: &[&str]) -> &'a mut Value {
+    let mut cur = v;
+    for p in path {
+        cur = match cur {
+            Value::Array(items) => &mut items[p.parse::<usize>().unwrap()],
+            Value::Object(members) => {
+                let at = match members.iter().position(|(k, _)| k == p) {
+                    Some(i) => i,
+                    None => {
+                        members.push((p.to_string(), Value::Null));
+                        members.len() - 1
+                    }
+                };
+                &mut members[at].1
+            }
+            _ => panic!("path {path:?} leaves the document"),
+        };
+    }
+    cur
+}
 
 fn base() -> Value {
     json!({
@@ -28,20 +57,14 @@ fn base() -> Value {
 /// Replace the value at `path` (object keys / array indices) with `new`.
 fn set(path: &[&str], new: Value) -> String {
     let mut v = base();
-    let mut cur = &mut v;
-    for p in path {
-        cur = match p.parse::<usize>() {
-            Ok(i) if cur.is_array() => &mut cur[i],
-            _ => &mut cur[*p],
-        };
-    }
+    let cur = walk(&mut v, path);
     *cur = new;
-    v.to_string()
+    text_of(&v)
 }
 
 #[test]
 fn the_base_document_is_valid() {
-    let nl = Netlist::from_json(&base().to_string()).unwrap();
+    let nl = Netlist::from_json(&text_of(&base())).unwrap();
     assert!(nl.validate().ok());
     assert!(nl.flatten().is_ok());
 }
@@ -128,7 +151,7 @@ fn cwe20_wrong_types_for_every_field_are_rejected() {
     for (path, v) in bad {
         let text = set(path, v.clone());
         let r = Netlist::from_json(&text);
-        assert!(r.is_err(), "{path:?} = {v} was accepted");
+        assert!(r.is_err(), "{path:?} = {v:?} was accepted");
     }
 }
 
@@ -154,16 +177,13 @@ fn cwe20_missing_required_fields_are_rejected() {
         ),
     ] {
         let mut v = base();
-        let mut cur = &mut v;
-        for p in &path {
-            cur = match p.parse::<usize>() {
-                Ok(i) if cur.is_array() => &mut cur[i],
-                _ => &mut cur[*p],
-            };
-        }
-        cur.as_object_mut().unwrap().remove(key);
+        let cur = walk(&mut v, &path);
+        let Value::Object(members) = cur else {
+            panic!("not an object");
+        };
+        members.retain(|(k, _)| k != key);
         assert!(
-            Netlist::from_json(&v.to_string()).is_err(),
+            Netlist::from_json(&text_of(&v)).is_err(),
             "missing {key} at {path:?}"
         );
     }
@@ -287,7 +307,7 @@ fn cwe20_zero_width_ports_are_rejected_from_json_through_validate_and_flatten() 
     assert!(matches!(e, NetlistError::LimitExceeded(_)), "{e}");
     assert!(e.to_string().contains("width 0"), "{e}");
     // Programmatic route (struct literal, no loader): validate and flatten refuse it too.
-    let mut nl = Netlist::from_json(&base().to_string()).unwrap();
+    let mut nl = Netlist::from_json(&text_of(&base())).unwrap();
     nl.modules.get_mut("t").unwrap().ports[0].width = 0;
     assert!(nl.validate().errors.iter().any(|e| e.contains("width 0")));
     assert!(matches!(

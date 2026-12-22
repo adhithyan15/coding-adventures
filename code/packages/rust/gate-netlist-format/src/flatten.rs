@@ -61,6 +61,7 @@ use std::rc::Rc;
 
 use crate::analysis::CellTable;
 use crate::cells::BUILTIN_CELL_TYPES;
+use crate::json::JsonValue;
 use crate::netlist::{
     Instance, Module, Net, NetSlice, Netlist, NetlistError, MAX_FLAT_BITS, MAX_FLAT_BYTES,
     MAX_FLAT_CELLS, MAX_FLAT_WORK, MAX_HIER_DEPTH,
@@ -182,11 +183,11 @@ fn r16(n: usize) -> u64 {
 
 /// Bytes charged for cloning one parameter. Parameters are integers or short
 /// strings (enforced by `check_limits`, which `flatten` runs first).
-fn param_size(k: &str, v: &serde_json::Value) -> u64 {
+fn param_size(k: &str, v: &JsonValue) -> u64 {
     PARAM_BYTES
         + r16(k.len())
         + match v {
-            serde_json::Value::String(s) => r16(s.len()),
+            JsonValue::String(s) => r16(s.len()),
             _ => 0,
         }
 }

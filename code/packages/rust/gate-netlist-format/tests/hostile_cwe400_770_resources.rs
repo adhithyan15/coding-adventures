@@ -149,7 +149,7 @@ fn cwe770_byte_limit_on_cloned_parameters() {
             .connect("Y", NetSlice::single("y", 0));
         b.parameters.insert(
             "blob".into(),
-            serde_json::Value::String("z".repeat(1 << 20)),
+            gate_netlist_format::JsonValue::String("z".repeat(1 << 20)),
         );
         m.instances.push(b);
     });

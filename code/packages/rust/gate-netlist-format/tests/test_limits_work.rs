@@ -91,7 +91,7 @@ fn cloned_parameters_are_charged_against_the_byte_budget() {
                 .connect("Y", NetSlice::single("y", 0));
             b.parameters.insert(
                 "blob".into(),
-                serde_json::json!({"deep": ["z".repeat(1 << 20)]}),
+                coding_adventures_bounded_json::json!({"deep": ["z".repeat(1 << 20)]}),
             );
             m.instances.push(b);
         }

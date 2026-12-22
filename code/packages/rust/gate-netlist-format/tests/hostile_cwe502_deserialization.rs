@@ -157,7 +157,7 @@ fn cwe502_436_distinct_keys_still_round_trip() {
     assert_eq!(back, nl);
     assert_eq!(
         nl.modules["t"].instances[0].parameters["j"],
-        serde_json::json!(9223372036854775807i64)
+        coding_adventures_bounded_json::json!(9223372036854775807i64)
     );
 }
 

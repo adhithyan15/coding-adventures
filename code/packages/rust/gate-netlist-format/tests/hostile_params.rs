@@ -5,11 +5,11 @@
 //! an integer in the i64 range or a string of at most 256 bytes, at most 64
 //! per instance, at most `MAX_PARAMS_TOTAL` per document.
 
+use coding_adventures_bounded_json::{json, JsonValue};
 use gate_netlist_format::{
     Instance, Module, Netlist, NetlistError, MAX_NAME_LEN, MAX_PARAMS_PER_INSTANCE,
     MAX_PARAMS_TOTAL,
 };
-use serde_json::json;
 
 fn doc(params: &str) -> String {
     format!(
@@ -72,7 +72,7 @@ fn the_per_instance_cap_is_exact() {
     assert!(e.to_string().contains("parameters"), "{e}");
 }
 
-fn programmatic(params: Vec<(String, serde_json::Value)>, copies: usize) -> Netlist {
+fn programmatic(params: Vec<(String, JsonValue)>, copies: usize) -> Netlist {
     let mut m = Module::new("t");
     for c in 0..copies {
         let mut i = Instance::new(format!("g{c}"), "CONST_0");
@@ -165,14 +165,15 @@ fn cloning_parameters_stays_inside_the_byte_budget() {
 
 #[test]
 fn numbers_that_are_not_plain_i64_fail_closed() {
-    // `-0` is read by serde_json as a float, so it is rejected (documented).
-    // The parameter visitor implements only `visit_i64` / `visit_u64` /
-    // `visit_str`; if `arbitrary_precision` were ever unified on, numbers
-    // would arrive as a map and be rejected too, never accepted unchecked.
-    for lit in ["-0", "-0.0", "0e0", "1.0", "123456789012345678901234567890"] {
+    // `-0` is a float spelling (the reader refuses it before parsing, so it is
+    // never read as the integer 0), and so are the others; a number too big
+    // for any integer type fails in the parser. Each is a typed `Json` error.
+    for lit in ["-0", "-0.0", "0e0", "1.0"] {
         let e = Netlist::from_json(&doc(&format!(r#"{{"k":{lit}}}"#))).unwrap_err();
         assert!(matches!(e, NetlistError::Json(_)), "{lit}: {e}");
-        assert!(e.to_string().contains("integer or a string"), "{lit}: {e}");
+        assert!(e.to_string().contains("integer"), "{lit}: {e}");
     }
+    let e = Netlist::from_json(&doc(r#"{"k":123456789012345678901234567890}"#)).unwrap_err();
+    assert!(matches!(e, NetlistError::Json(_)), "{e}");
     assert!(Netlist::from_json(&doc(r#"{"k":0}"#)).is_ok());
 }

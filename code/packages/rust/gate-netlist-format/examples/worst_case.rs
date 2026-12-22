@@ -512,8 +512,10 @@ fn main() {
             let mut leaf = Module::new("leaf");
             let mut g = Instance::new("g", "CONST_0");
             for k in 0..64 {
-                g.parameters
-                    .insert(format!("{k:0>256}"), serde_json::json!("v".repeat(256)));
+                g.parameters.insert(
+                    format!("{k:0>256}"),
+                    coding_adventures_bounded_json::json!("v".repeat(256)),
+                );
             }
             leaf.instances.push(g);
             let mut t = Module::new("t");
@@ -546,7 +548,8 @@ fn main() {
             for k in 0..1_562 {
                 let mut g = Instance::new(format!("g{k}"), "CONST_0");
                 for q in 0..64 {
-                    g.parameters.insert(format!("p{q}"), serde_json::json!(q));
+                    g.parameters
+                        .insert(format!("p{q}"), coding_adventures_bounded_json::json!(q));
                 }
                 t.instances.push(g);
             }
@@ -574,7 +577,7 @@ fn main() {
                 for k in 0..nparams {
                     g.parameters.insert(
                         format!("{}", (b'A' + k as u8) as char),
-                        serde_json::json!("v"),
+                        coding_adventures_bounded_json::json!("v"),
                     );
                 }
                 leaf.instances.push(g);

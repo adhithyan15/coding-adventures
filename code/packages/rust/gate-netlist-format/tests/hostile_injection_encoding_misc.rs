@@ -6,8 +6,8 @@
 //! test runs the attack and pins the observed result. Tests whose comment
 //! starts with `OBSERVED:` record surprising-but-acceptable behaviour.
 
+use coding_adventures_bounded_json::json;
 use gate_netlist_format::{Instance, Module, NetSlice, Netlist, Port};
-use serde_json::json;
 use std::sync::Arc;
 
 /// Hostile strings, all <= MAX_NAME_LEN bytes.

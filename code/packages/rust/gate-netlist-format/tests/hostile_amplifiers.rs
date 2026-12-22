@@ -631,28 +631,38 @@ fn amp_invisible_format_characters_are_escaped_in_diagnostics() {
 }
 
 // ---------------------------------------------------------------------------
-// INFO: dependency features that would silently change behaviour
+// INFO: the JSON layer's own guarantees (it replaced a third-party dependency
+// whose cargo features could silently change these)
 // ---------------------------------------------------------------------------
 
 #[test]
-fn amp_serde_json_features_that_break_our_guarantees_are_off() {
-    // `preserve_order` would make `Value` maps keep insertion order, so
-    // parameter objects would no longer serialise canonically; and
-    // `arbitrary_precision` changes how numbers are represented and so how
-    // the strict-map visitor sees them. Cargo unifies features across the
-    // whole workspace, so ANOTHER crate enabling either would flip it for
-    // this one: this test is the tripwire.
-    let v: serde_json::Value = serde_json::from_str(r#"{"b":1,"a":2}"#).unwrap();
-    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["a", "b"], "serde_json `preserve_order` is enabled");
-
-    let big: serde_json::Value = serde_json::from_str("123456789012345678901234567890").unwrap();
-    assert_ne!(
-        big.to_string(),
-        "123456789012345678901234567890",
-        "serde_json `arbitrary_precision` is enabled"
+fn amp_json_layer_keeps_parameter_objects_sorted_and_numbers_exact() {
+    // A parameter object built by hand is written with its keys sorted, so the
+    // text stays canonical whatever order the caller used.
+    let mut m = Module::new("t");
+    let mut g = gate_netlist_format::Instance::new("g", "CONST_0");
+    g.parameters.insert(
+        "p".into(),
+        gate_netlist_format::JsonValue::Object(vec![
+            ("b".into(), 1.into()),
+            ("a".into(), 2.into()),
+        ]),
     );
-    assert!(big.is_f64());
+    m.instances.push(g);
+    let mut nl = Netlist::new("t");
+    nl.modules.insert("t".into(), m);
+    let text = nl.to_json().unwrap();
+    assert!(
+        text.contains(r#""parameters":{"p":{"a":2,"b":1}}"#),
+        "{text}"
+    );
+    // A number beyond every integer type is a typed error, never a rounded
+    // float and never accepted unchecked.
+    let doc = r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[{"name":"g","type":"CONST_0","parameters":{"k":123456789012345678901234567890}}]}}}"#;
+    assert!(matches!(
+        Netlist::from_json(doc),
+        Err(gate_netlist_format::NetlistError::Json(_))
+    ));
 }
 
 #[test]

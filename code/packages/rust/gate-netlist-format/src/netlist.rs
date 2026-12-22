@@ -1,16 +1,35 @@
 //! HNL data model: Port, Net, NetSlice, Instance, Module, Netlist.
 //!
-//! Includes JSON serde (stable schema) and structural validation rules R1-R11, R13
+//! Includes hand-written JSON reading and writing (stable schema) and structural validation rules R1-R11, R13
 //! (plus R8-R10 via [`crate::analysis`]) and `Netlist::flatten`.
 
-use std::collections::HashMap;
-
-use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 
 use crate::analysis::CellTable;
 use crate::diag::{clip, q, Sink, MAX_DIAGNOSTICS_PER_RULE};
+use crate::json::{
+    as_array, as_members, as_string, as_u32, prescan, Emitter, Fields, JsonError, JsonNumber,
+    JsonValue, ScanVerdict,
+};
 
 pub const SCHEMA_VERSION: &str = "0.1.0";
+
+// ---------------------------------------------------------------------------
+// Reading and writing JSON (hand-written; no serde)
+// ---------------------------------------------------------------------------
+//
+// Every type below has two small functions: `read(&JsonValue)` builds it from
+// a parsed value tree and `write(&self, &mut Emitter)` streams it out. The
+// field order of every `write` is the field order the old serde derive used,
+// and `tests/format_stability.rs` pins the bytes. The reading rules are the
+// derive's, spelled out:
+//
+// * a known field that appears twice is an error;
+// * an unknown field is ignored;
+// * a missing field is an error unless the type has a default for it
+//   (`format`, `version`, `level`, `connections`, `parameters`, `ports`,
+//   `nets`, `instances`);
+// * a value of the wrong JSON type is an error (`null` is never a default).
 
 // ---------------------------------------------------------------------------
 // Canonical output: maps are written with sorted keys
@@ -19,169 +38,111 @@ pub const SCHEMA_VERSION: &str = "0.1.0";
 // The public fields are `HashMap`s (other crates build them), and a HashMap's
 // iteration order changes from process to process. `to_json` must produce the
 // same bytes for the same netlist every time (proofs and receipts bind to a
-// hash of the text), so maps are serialised through a sorted view. (Objects
-// inside `parameters` are `serde_json::Value`, whose maps are already sorted.)
+// hash of the text), so maps are written through a sorted view. (Objects
+// inside `parameters` are `JsonValue`s, which the emitter also sorts.)
 
-fn sorted_map<S, V>(m: &HashMap<String, V>, s: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-    V: Serialize,
-{
-    s.collect_map(m.iter().collect::<std::collections::BTreeMap<_, _>>())
+fn sorted<V>(m: &HashMap<String, V>) -> BTreeMap<&String, &V> {
+    m.iter().collect()
 }
 
 // ---------------------------------------------------------------------------
 // Strict maps: duplicate keys are an error
 // ---------------------------------------------------------------------------
 //
-// serde's default map deserialisation silently keeps the LAST of two equal
-// keys. Another reader of the same file may keep the FIRST, so a hostile
-// document could show a reviewer one module and give the tools another
-// (CWE-436, an interpretation conflict). Every map this crate reads - module
-// names, pin connections, parameter objects at any depth - therefore rejects a
-// repeated key, naming it (escaped) in the error.
+// A permissive reader silently keeps the LAST of two equal keys. Another
+// reader of the same file may keep the FIRST, so a hostile document could show
+// a reviewer one module and give the tools another (CWE-436, an
+// interpretation conflict). Every map this crate reads - module names, pin
+// connections, parameter objects - therefore rejects a repeated key, naming it
+// (escaped) in the error.
 
-struct StrictMapVisitor<V> {
-    /// Most entries accepted; the entry after that is refused as it arrives,
-    /// before anything is stored.
+/// Read the members of the object `v` as a map, refusing a repeated key and
+/// any entry beyond `cap` (named `what` in the message).
+fn strict_map<V>(
+    v: &JsonValue,
     cap: usize,
-    what: &'static str,
-    _v: std::marker::PhantomData<V>,
-}
-
-impl<'de, V: Deserialize<'de>> serde::de::Visitor<'de> for StrictMapVisitor<V> {
-    type Value = HashMap<String, V>;
-
-    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("a map with unique keys")
-    }
-
-    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
-        let mut out = HashMap::new();
-        while let Some((k, v)) = a.next_entry::<String, V>()? {
-            if out.len() >= self.cap {
-                return Err(serde::de::Error::custom(format!(
-                    "more than {} {}",
-                    self.cap, self.what
-                )));
-            }
-            if out.contains_key(&k) {
-                return Err(serde::de::Error::custom(format!(
-                    "duplicate map key \"{}\"",
-                    sanitize_message(&k)
-                )));
-            }
-            out.insert(k, v);
+    what: &str,
+    mut read: impl FnMut(&str, &JsonValue) -> Result<V, JsonError>,
+) -> Result<HashMap<String, V>, JsonError> {
+    let mut out = HashMap::new();
+    for (k, val) in as_members(v)? {
+        // The value is read first, as the streaming reader did, so a bad
+        // value is reported ahead of a limit or a duplicate on the same entry.
+        let item = read(k, val)?;
+        if out.len() >= cap {
+            return Err(JsonError::new(format!("more than {cap} {what}")));
         }
-        Ok(out)
+        if out.contains_key(k) {
+            return Err(JsonError::new(format!(
+                "duplicate map key \"{}\"",
+                sanitize_message(k)
+            )));
+        }
+        out.insert(k.clone(), item);
     }
+    Ok(out)
 }
 
-fn strict_map<'de, D, V>(d: D) -> Result<HashMap<String, V>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    V: Deserialize<'de>,
-{
-    d.deserialize_map(StrictMapVisitor {
-        cap: usize::MAX,
-        what: "entries",
-        _v: std::marker::PhantomData,
-    })
+fn write_sorted_map<V>(
+    e: &mut Emitter,
+    m: &HashMap<String, V>,
+    mut write: impl FnMut(&mut Emitter, &V) -> Result<(), JsonError>,
+) -> Result<(), JsonError> {
+    e.begin_object();
+    for (k, v) in sorted(m) {
+        e.key(k);
+        write(e, v)?;
+    }
+    e.end_object();
+    Ok(())
 }
 
-/// The `modules` map: like `strict_map`, but refuses the (`MAX_MODULES` + 1)th
-/// module as it is read. A 4 MiB document of `"1a2b":{}` entries describes
-/// about 360 000 empty modules, which parse into about 108 MB.
-fn strict_modules<'de, D>(d: D) -> Result<HashMap<String, Module>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    d.deserialize_map(StrictMapVisitor {
-        cap: MAX_MODULES,
-        what: "modules",
-        _v: std::marker::PhantomData,
-    })
-}
+const PARAM_EXPECTED: &str = "an integer or a string of at most 256 bytes";
 
 /// One instance parameter value: a JSON integer in the `i64` range or a string
 /// of at most `MAX_NAME_LEN` bytes (spec: `parameters: dict[str, int | str]`).
 /// Objects, arrays, floats, booleans and null are rejected at parse time, so
 /// no nested value ever exists and a clone costs a known, small amount.
-struct ParamValue(serde_json::Value);
-
-const PARAM_EXPECTED: &str = "an integer or a string of at most 256 bytes";
-
-impl<'de> Deserialize<'de> for ParamValue {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> serde::de::Visitor<'de> for V {
-            type Value = serde_json::Value;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(PARAM_EXPECTED)
+fn read_param_value(v: &JsonValue) -> Result<JsonValue, JsonError> {
+    match v {
+        JsonValue::Number(JsonNumber::Integer(n)) => Ok(JsonValue::from(*n)),
+        JsonValue::Number(JsonNumber::UInteger(_)) => Err(JsonError::new(
+            "a parameter integer is outside the i64 range",
+        )),
+        JsonValue::String(s) => {
+            if s.len() > MAX_NAME_LEN {
+                return Err(JsonError::new(format!(
+                    "a parameter string of {} bytes exceeds the limit {MAX_NAME_LEN}",
+                    s.len()
+                )));
             }
-            fn visit_i64<E>(self, n: i64) -> Result<Self::Value, E> {
-                Ok(serde_json::Value::from(n))
-            }
-            fn visit_u64<E: serde::de::Error>(self, n: u64) -> Result<Self::Value, E> {
-                match i64::try_from(n) {
-                    Ok(n) => Ok(serde_json::Value::from(n)),
-                    Err(_) => Err(E::custom("a parameter integer is outside the i64 range")),
-                }
-            }
-            fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Self::Value, E> {
-                if s.len() > MAX_NAME_LEN {
-                    return Err(E::custom(format!(
-                        "a parameter string of {} bytes exceeds the limit {MAX_NAME_LEN}",
-                        s.len()
-                    )));
-                }
-                Ok(serde_json::Value::String(s.to_string()))
-            }
+            Ok(JsonValue::String(s.clone()))
         }
-        d.deserialize_any(V).map(ParamValue)
+        other => Err(JsonError::new(format!(
+            "invalid type: {}, expected {PARAM_EXPECTED}",
+            crate::json::kind_of(other)
+        ))),
     }
 }
 
 /// The `parameters` map of one instance: unique keys, at most
 /// `MAX_PARAMS_PER_INSTANCE` entries, keys of at most `MAX_NAME_LEN` bytes.
-fn strict_params<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<HashMap<String, serde_json::Value>, D::Error> {
-    struct V;
-    impl<'de> serde::de::Visitor<'de> for V {
-        type Value = HashMap<String, serde_json::Value>;
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a map of at most 64 parameters with unique keys")
-        }
-        fn visit_map<A: serde::de::MapAccess<'de>>(
-            self,
-            mut a: A,
-        ) -> Result<Self::Value, A::Error> {
-            let mut out = HashMap::new();
-            while let Some((k, v)) = a.next_entry::<String, ParamValue>()? {
-                if k.len() > MAX_NAME_LEN {
-                    return Err(serde::de::Error::custom(format!(
-                        "a parameter name of {} bytes exceeds the limit {MAX_NAME_LEN}",
-                        k.len()
-                    )));
-                }
-                if out.len() >= MAX_PARAMS_PER_INSTANCE {
-                    return Err(serde::de::Error::custom(format!(
-                        "more than {MAX_PARAMS_PER_INSTANCE} parameters on one instance"
-                    )));
-                }
-                if out.contains_key(&k) {
-                    return Err(serde::de::Error::custom(format!(
-                        "duplicate map key \"{}\"",
-                        sanitize_message(&k)
-                    )));
-                }
-                out.insert(k, v.0);
+fn read_params(v: &JsonValue) -> Result<HashMap<String, JsonValue>, JsonError> {
+    strict_map(
+        v,
+        MAX_PARAMS_PER_INSTANCE,
+        "parameters on one instance",
+        |k, val| {
+            let item = read_param_value(val)?;
+            if k.len() > MAX_NAME_LEN {
+                return Err(JsonError::new(format!(
+                    "a parameter name of {} bytes exceeds the limit {MAX_NAME_LEN}",
+                    k.len()
+                )));
             }
-            Ok(out)
-        }
-    }
-    d.deserialize_map(V)
+            Ok(item)
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -238,55 +199,45 @@ pub const MAX_PARAMS_PER_INSTANCE: usize = 64;
 /// copy is charged `64 + key + value` bytes) stays inside the byte budget.
 pub const MAX_PARAMS_TOTAL: u64 = 100_000;
 
-/// Deepest nesting of `s` as JSON text, found by an iterative scan that
-/// skips string contents (so brackets inside strings do not count). Stops as
-/// soon as the depth passes `limit`.
-fn json_depth_exceeds(s: &str, limit: usize) -> bool {
-    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
-    for &b in s.as_bytes() {
-        if in_str {
-            if esc {
-                esc = false;
-            } else if b == b'\\' {
-                esc = true;
-            } else if b == b'"' {
-                in_str = false;
-            }
-            continue;
-        }
-        match b {
-            b'"' => in_str = true,
-            b'[' | b'{' => {
-                depth += 1;
-                if depth > limit {
-                    return true;
-                }
-            }
-            b']' | b'}' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    false
-}
-
 // ---------------------------------------------------------------------------
 // Direction
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Input,
     Output,
     Inout,
 }
 
+impl Direction {
+    /// The spelling in JSON: lower case, nothing else is accepted.
+    fn as_json(self) -> &'static str {
+        match self {
+            Direction::Input => "input",
+            Direction::Output => "output",
+            Direction::Inout => "inout",
+        }
+    }
+
+    fn read(v: &JsonValue) -> Result<Self, JsonError> {
+        match as_string(v)?.as_str() {
+            "input" => Ok(Direction::Input),
+            "output" => Ok(Direction::Output),
+            "inout" => Ok(Direction::Inout),
+            other => Err(JsonError::new(format!(
+                "unknown variant `{}`, expected one of `input`, `output`, `inout`",
+                sanitize_message(other)
+            ))),
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Level
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Level {
     #[default]
     Generic,
@@ -294,19 +245,61 @@ pub enum Level {
     Mixed,
 }
 
+impl Level {
+    fn as_json(&self) -> &'static str {
+        match self {
+            Level::Generic => "generic",
+            Level::Stdcell => "stdcell",
+            Level::Mixed => "mixed",
+        }
+    }
+
+    fn read(v: &JsonValue) -> Result<Self, JsonError> {
+        match as_string(v)?.as_str() {
+            "generic" => Ok(Level::Generic),
+            "stdcell" => Ok(Level::Stdcell),
+            "mixed" => Ok(Level::Mixed),
+            other => Err(JsonError::new(format!(
+                "unknown variant `{}`, expected one of `generic`, `stdcell`, `mixed`",
+                sanitize_message(other)
+            ))),
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Port
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// JSON: `{"name": .., "dir": .., "width": ..}` (the direction's key is `dir`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Port {
     pub name: String,
-    #[serde(rename = "dir")]
     pub direction: Direction,
     pub width: u32,
 }
 
 impl Port {
+    fn read(v: &JsonValue) -> Result<Self, JsonError> {
+        let f = Fields::of(v, ["name", "dir", "width"], "struct Port")?;
+        Ok(Self {
+            name: as_string(f.require(0, "name")?)?,
+            direction: Direction::read(f.require(1, "dir")?)?,
+            width: as_u32(f.require(2, "width")?)?,
+        })
+    }
+
+    fn write(&self, e: &mut Emitter) {
+        e.begin_object();
+        e.key("name");
+        e.string(&self.name);
+        e.key("dir");
+        e.string(self.direction.as_json());
+        e.key("width");
+        e.uint(u64::from(self.width));
+        e.end_object();
+    }
+
     pub fn new(name: impl Into<String>, direction: Direction, width: u32) -> Self {
         assert!(width >= 1, "port width must be >= 1");
         Self {
@@ -321,13 +314,30 @@ impl Port {
 // Net
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Net {
     pub name: String,
     pub width: u32,
 }
 
 impl Net {
+    fn read(v: &JsonValue) -> Result<Self, JsonError> {
+        let f = Fields::of(v, ["name", "width"], "struct Net")?;
+        Ok(Self {
+            name: as_string(f.require(0, "name")?)?,
+            width: as_u32(f.require(1, "width")?)?,
+        })
+    }
+
+    fn write(&self, e: &mut Emitter) {
+        e.begin_object();
+        e.key("name");
+        e.string(&self.name);
+        e.key("width");
+        e.uint(u64::from(self.width));
+        e.end_object();
+    }
+
     pub fn new(name: impl Into<String>, width: u32) -> Self {
         assert!(width >= 1, "net width must be >= 1");
         Self {
@@ -345,13 +355,39 @@ impl Net {
 ///
 /// A 1-bit connection to net `a` bit 0: `NetSlice { net: "a", bits: [0] }`.
 /// A 4-bit connection to net `sum` bits 3:0: `bits: [3,2,1,0]` (MSB-first).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NetSlice {
     pub net: String,
     pub bits: Vec<u32>,
 }
 
 impl NetSlice {
+    fn read(v: &JsonValue) -> Result<Self, JsonError> {
+        let f = Fields::of(v, ["net", "bits"], "struct NetSlice")?;
+        let bits = as_array(f.require(1, "bits")?)?
+            .iter()
+            .map(as_u32)
+            .collect::<Result<Vec<u32>, _>>()?;
+        Ok(Self {
+            net: as_string(f.require(0, "net")?)?,
+            bits,
+        })
+    }
+
+    fn write(&self, e: &mut Emitter) {
+        e.begin_object();
+        e.key("net");
+        e.string(&self.net);
+        e.key("bits");
+        e.begin_array();
+        for b in &self.bits {
+            e.item();
+            e.uint(u64::from(*b));
+        }
+        e.end_array();
+        e.end_object();
+    }
+
     pub fn single(net: impl Into<String>, bit: u32) -> Self {
         Self {
             net: net.into(),
@@ -385,26 +421,60 @@ impl NetSlice {
 // Instance
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// JSON: `{"name", "type", "connections", "parameters"}` (`cell_type` is
+/// written as `type`; the last two default to empty maps when absent).
+#[derive(Debug, Clone, PartialEq)]
 pub struct Instance {
     pub name: String,
-    #[serde(rename = "type")]
     pub cell_type: String,
-    #[serde(
-        default,
-        deserialize_with = "strict_map",
-        serialize_with = "sorted_map"
-    )]
     pub connections: HashMap<String, NetSlice>,
-    #[serde(
-        default,
-        deserialize_with = "strict_params",
-        serialize_with = "sorted_map"
-    )]
-    pub parameters: HashMap<String, serde_json::Value>,
+    /// Parameter values are `JsonValue`s (the in-repo, serde-free value type,
+    /// re-exported as `gate_netlist_format::JsonValue`). A document may carry
+    /// only integers and short strings; a hand-built netlist is checked by
+    /// `validate`, which refuses anything else.
+    pub parameters: HashMap<String, JsonValue>,
 }
 
 impl Instance {
+    fn read(v: &JsonValue) -> Result<Self, JsonError> {
+        let f = Fields::of(
+            v,
+            ["name", "type", "connections", "parameters"],
+            "struct Instance",
+        )?;
+        let connections = match f.get(2) {
+            Some(c) => strict_map(c, usize::MAX, "entries", |_, s| NetSlice::read(s))?,
+            None => HashMap::new(),
+        };
+        let parameters = match f.get(3) {
+            Some(p) => read_params(p)?,
+            None => HashMap::new(),
+        };
+        Ok(Self {
+            name: as_string(f.require(0, "name")?)?,
+            cell_type: as_string(f.require(1, "type")?)?,
+            connections,
+            parameters,
+        })
+    }
+
+    fn write(&self, e: &mut Emitter) -> Result<(), JsonError> {
+        e.begin_object();
+        e.key("name");
+        e.string(&self.name);
+        e.key("type");
+        e.string(&self.cell_type);
+        e.key("connections");
+        write_sorted_map(e, &self.connections, |e, s| {
+            s.write(e);
+            Ok(())
+        })?;
+        e.key("parameters");
+        write_sorted_map(e, &self.parameters, |e, v| e.value(v))?;
+        e.end_object();
+        Ok(())
+    }
+
     pub fn new(name: impl Into<String>, cell_type: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -424,19 +494,65 @@ impl Instance {
 // Module
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+/// JSON: `{"ports", "nets", "instances"}`, each defaulting to empty. The
+/// module's `name` is not written: it is the key in `Netlist::modules`.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Module {
-    #[serde(skip)]
     pub name: String,
-    #[serde(default)]
     pub ports: Vec<Port>,
-    #[serde(default)]
     pub nets: Vec<Net>,
-    #[serde(default)]
     pub instances: Vec<Instance>,
 }
 
 impl Module {
+    /// Read a module body. The name is not in the body; `Netlist::from_json`
+    /// fills it in from the map key afterwards.
+    fn read(v: &JsonValue) -> Result<Self, JsonError> {
+        let f = Fields::of(v, ["ports", "nets", "instances"], "struct Module")?;
+        fn list<T>(
+            v: Option<&JsonValue>,
+            read: fn(&JsonValue) -> Result<T, JsonError>,
+        ) -> Result<Vec<T>, JsonError> {
+            match v {
+                Some(v) => as_array(v)?.iter().map(read).collect(),
+                None => Ok(Vec::new()),
+            }
+        }
+        Ok(Self {
+            name: String::new(),
+            ports: list(f.get(0), Port::read)?,
+            nets: list(f.get(1), Net::read)?,
+            instances: list(f.get(2), Instance::read)?,
+        })
+    }
+
+    fn write(&self, e: &mut Emitter) -> Result<(), JsonError> {
+        e.begin_object();
+        e.key("ports");
+        e.begin_array();
+        for p in &self.ports {
+            e.item();
+            p.write(e);
+        }
+        e.end_array();
+        e.key("nets");
+        e.begin_array();
+        for n in &self.nets {
+            e.item();
+            n.write(e);
+        }
+        e.end_array();
+        e.key("instances");
+        e.begin_array();
+        for i in &self.instances {
+            e.item();
+            i.write(e)?;
+        }
+        e.end_array();
+        e.end_object();
+        Ok(())
+    }
+
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -457,26 +573,18 @@ impl Module {
 // Netlist
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// JSON: `{"format", "version", "level", "top", "modules"}`. `format`,
+/// `version` and `level` default to `"HNL"`, the crate's schema version and
+/// `generic` when absent; `top` and `modules` are required.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Netlist {
-    #[serde(rename = "format", default = "default_format")]
     pub format: String,
-    #[serde(default = "default_version")]
     pub version: String,
-    #[serde(default)]
     pub level: Level,
     pub top: String,
-    /// Module bodies keyed by name. During serde the name comes from the
-    /// map key, so each `Module`'s `name` field is skipped in JSON.
-    #[serde(deserialize_with = "strict_modules", serialize_with = "sorted_map")]
+    /// Module bodies keyed by name. In JSON the name is the map key, so each
+    /// `Module`'s `name` field is not written.
     pub modules: HashMap<String, Module>,
-}
-
-fn default_format() -> String {
-    "HNL".to_string()
-}
-fn default_version() -> String {
-    SCHEMA_VERSION.to_string()
 }
 
 impl Netlist {
@@ -490,12 +598,69 @@ impl Netlist {
         }
     }
 
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string(self)
+    /// Compact JSON text. The same netlist always gives the same bytes (maps
+    /// are written sorted). Fails only if a hand-built parameter holds a
+    /// number JSON cannot spell, or nests absurdly deep.
+    pub fn to_json(&self) -> Result<String, NetlistError> {
+        self.write_json(false)
     }
 
-    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
+    /// The same document, indented by two spaces.
+    pub fn to_json_pretty(&self) -> Result<String, NetlistError> {
+        self.write_json(true)
+    }
+
+    fn write_json(&self, pretty: bool) -> Result<String, NetlistError> {
+        let mut e = Emitter::new(pretty);
+        e.begin_object();
+        e.key("format");
+        e.string(&self.format);
+        e.key("version");
+        e.string(&self.version);
+        e.key("level");
+        e.string(self.level.as_json());
+        e.key("top");
+        e.string(&self.top);
+        e.key("modules");
+        write_sorted_map(&mut e, &self.modules, |e, m| m.write(e)).map_err(NetlistError::Json)?;
+        e.end_object();
+        Ok(e.finish())
+    }
+
+    fn read(v: &JsonValue) -> Result<Self, JsonError> {
+        let f = Fields::of(
+            v,
+            ["format", "version", "level", "top", "modules"],
+            "struct Netlist",
+        )?;
+        let format = match f.get(0) {
+            Some(x) => as_string(x)?,
+            None => "HNL".to_string(),
+        };
+        let version = match f.get(1) {
+            Some(x) => as_string(x)?,
+            None => SCHEMA_VERSION.to_string(),
+        };
+        let level = match f.get(2) {
+            Some(x) => Level::read(x)?,
+            None => Level::Generic,
+        };
+        let top = as_string(f.require(3, "top")?)?;
+        // The (`MAX_MODULES` + 1)th module is refused as it is read. A 4 MiB
+        // document of `"1a2b":{}` entries describes about 360 000 empty
+        // modules, which would otherwise be built at about 108 MB.
+        let modules = strict_map(f.require(4, "modules")?, MAX_MODULES, "modules", |k, m| {
+            let mut module = Module::read(m)?;
+            module.name = k.to_string();
+            Ok(module)
+        })?;
+        Ok(Self {
+            format,
+            version,
+            level,
+            top,
+            modules,
+        })
     }
 
     pub fn from_json(s: &str) -> Result<Self, NetlistError> {
@@ -505,12 +670,22 @@ impl Netlist {
                 s.len()
             )));
         }
-        if json_depth_exceeds(s, MAX_JSON_DEPTH) {
-            return Err(NetlistError::LimitExceeded(format!(
-                "JSON nesting deeper than {MAX_JSON_DEPTH} levels"
-            )));
+        match prescan(s, MAX_JSON_DEPTH) {
+            ScanVerdict::Fine => {}
+            ScanVerdict::TooDeep => {
+                return Err(NetlistError::LimitExceeded(format!(
+                    "JSON nesting deeper than {MAX_JSON_DEPTH} levels"
+                )));
+            }
+            ScanVerdict::NegativeZero => {
+                return Err(NetlistError::Json(JsonError::new(
+                    "invalid type: floating point number `-0`, expected an integer",
+                )));
+            }
         }
-        let mut nl: Self = serde_json::from_str(s).map_err(NetlistError::Json)?;
+        let tree = crate::json::parse(s, MAX_JSON_DEPTH).map_err(NetlistError::Json)?;
+        let nl = Self::read(&tree).map_err(NetlistError::Json)?;
+        drop(tree);
         if nl.format != "HNL" {
             return Err(NetlistError::BadFormat(nl.format));
         }
@@ -522,13 +697,9 @@ impl Netlist {
                 lib: SCHEMA_VERSION.to_string(),
             });
         }
-        // serde bypasses `Port::new`/`Net::new`, so enforce sane sizes here.
+        // Reading bypasses `Port::new`/`Net::new`, so enforce sane sizes here.
         if let Some(first) = check_limits(&nl, 1).into_iter().next() {
             return Err(NetlistError::LimitExceeded(first));
-        }
-        // Restore module names from map keys.
-        for (name, module) in &mut nl.modules {
-            module.name = name.clone();
         }
         Ok(nl)
     }
@@ -590,7 +761,7 @@ pub struct NetlistStats {
 
 #[derive(Debug)]
 pub enum NetlistError {
-    Json(serde_json::Error),
+    Json(JsonError),
     BadFormat(String),
     VersionMismatch {
         file: String,
@@ -810,8 +981,8 @@ pub(crate) fn check_limits(nl: &Netlist, cap: usize) -> Vec<String> {
             }
             for (k, v) in i.parameters.iter().take(MAX_PARAMS_PER_INSTANCE + 1) {
                 let ok = match v {
-                    serde_json::Value::Number(n) => n.is_i64(),
-                    serde_json::Value::String(t) => t.len() <= MAX_NAME_LEN,
+                    JsonValue::Number(JsonNumber::Integer(_)) => true,
+                    JsonValue::String(t) => t.len() <= MAX_NAME_LEN,
                     _ => false,
                 };
                 if !ok || k.len() > MAX_NAME_LEN {
