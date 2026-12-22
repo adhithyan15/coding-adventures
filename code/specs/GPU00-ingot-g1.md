@@ -980,13 +980,13 @@ receipts directory (`receipts/blocks.txt`, `receipts/cpu.txt`) and an
 | P2 | **Decoder** is total and correct: every byte 0..255 yields the table row of section 2.3 (reserved bytes are `NOP`, `go = NOT done_eff` gates every state-changing line) | `enumerated`, `domain: full` + miter | 2^8 x 2 (`done`) = 512 | drop one reserved code to a real op; ignore `done_eff` | `exhaustive` and `checked` |
 | P3 | **Lane step** (registers, `c`, `moff`) equals the scalar spec `lane_step` for all state and inputs | `sat-drat` miter on **a cut of the real chip, once per lane** (`tt_um_ingot_g1_lane{k}`, rows `top/lane{k}-step`): the 9 front flops and the 45 flops of `u_lane{k}` kept, the 28 flops of the timing brick and the frame counter free; the specification reads `t = h[3:0]`, `x`, `y` from the P6b decode function, `f`, `lane_id = k` and `rst = NOT rst_n` | 91 AIG bits (37 input, 54 state), 420 to 435 cells each: SAT, not enumeration | wire `OUT` to the wrong register field; and, planted in `build_top`'s instance wiring: cross `mset` and `mnot`, give lane `k` the `x` of lane `3 - k`, make `lane_id` `k + 1` (`tests/wiring.rs`) | `checked` |
 | P4 | **Mask semantics**: for every lane, state and byte: (M1) a predicated op with `m_eff = 0` leaves `r0..r3` and `c` unchanged; (M2) with `m_eff = 1` the result equals the unpredicated scalar result; (M3) the mask update table of section 2.4 (forcing at `t = 0`, `CMP` as AND, `MNOT` as exact complement, `MSET`); (M4) `END` sets `done`, `done` freezes every lane write, **and `done_eff = done AND NOT start` clears it at slot 0 (a slot-0 byte that is not `END` runs)** | `sat-drat` miter of the same four chip cuts (the lane and the shared `done` logic, rows `top/lane{k}-mask`) against the mask rules stated separately in the shape of 2.4 (the vector machine of 7.4 at one lane) | as P3 | write `c` ignoring the mask; make `CMP` replace rather than AND; let `MNOT` read the raw `m`; make `END` not freeze `OUT`; **never clear `done` (stuck after the first `END`)**; **clear `done` one slot late** | `checked` |
-| P5 | **Lane non-interference, one step** (7.3) | **4** two-copy SAT miters: lane `i` fixed (state equal, copies share all shared state and inputs), all other lanes free to differ | flat top, about 2,000 cells, 229 flops | cross-wire lane 0's `r1` read port to lane 1's `rs` mux; feed lane 2's `moff` into lane 3's write enable | `checked` |
-| P5s | **Lane non-interference, structural** (7.3): the cones of `h, v, f, done, ir, rom_addr, grp, frm`, the sync flops contain **no lane flop**; the colour output flops depend on lanes only through `d[h[3:2]]`; each lane reads only shared nets and its own | graph traversal of the flat netlist (cone of influence) | the whole netlist | feed a lane's `moff` into `done`; feed lane 1's `d` into the `grp` strobe | reported under the **`structural`** kind, not `exhaustive` |
+| P5 | **Lane non-interference, one step** (7.3) | **4** two-copy SAT miters: lane `i` fixed (state equal, copies share all shared state and inputs), all other lanes free to differ; the compared next-state bits are lane `i`'s 45 flops **and** the 43 shared flops other than the six display flops (whose next value reads every lane's `d` by design, P5s (c)) | the two-copy product of the flat top's next-state logic (`noninterference::miter`): about 1,550 cells, 382 input bits, 88 compared bits | cross-wire lane 0's `r1` read port to lane 1's `rs` mux; feed lane 2's `moff` into lane 3's write enable; (the shared side, by the other lanes' miters) feed a lane's `moff` into `done`, feed a lane's `d` into `grp` | `checked`; on the real chip the XOR of the two copies hashes to the constant 0, so the receipt row is a **collapsed miter** (a trivially unsatisfiable CNF), which is the expected result for a sound chip |
+| P5s | **Lane non-interference, structural** (7.3): the cones of `h, v, f, done, ir, rom_addr, grp, frm`, the sync flops contain **no lane flop**; the colour output flops depend on lanes only through `d[h[3:2]]` (structure: `shown` reads exactly the four `d[b]` and `h[2]`, `h[3]`; function: six enumerated rows `top/display-b{b}`); each lane reads only shared nets and its own | graph traversal of the flat netlist (cone of influence); the display function by `enumerated`, `domain: full`, on a cut of the real chip per colour bit | the whole netlist; 2^6 per colour bit | feed a lane's `moff` into `done`; feed lane 1's `d` into the `grp` strobe; the display select on `h[1:0]` (structure) or on `{h[2], h[3]}` (function) | reported under the **`structural`** kind, not `exhaustive`; the display rows are `exhaustive` and `checked` |
 | P6a | **Timing brick next-state**: `(h, v) -> (h', v')`, `line_end`, `frame_end` (canonical) | `enumerated`, `domain: full`, on the brick's sub-module | 2^20 | `h` wraps at 798 or 800; `v` wraps at 524 | `exhaustive`; **a brick proof: `gate/brick/vga-timing/...` in `brick-proofs`, cited by G1 through `bricks.lock`** |
 | P6b | **Glue counters**: `(f, hold_s, wrap-decode) -> f'` and the lead decode (`g`, `y_comp`, `f` increment point) | `enumerated`, `domain: full`, on `ig1_lead` sub-modules | 2^10 (`f`), 2^20 (`g`, `y_comp` from `(h', v')`) | `f` increments every line; `g` without the +1; `y_comp` without the next-line step | `exhaustive` (chip proof, `ingotg1-proofs`) |
 | P6c | **Brick decode**: `(h, v) -> (hsync, vsync, active)` | `enumerated`, `domain: full`, on the brick's decode sub-module (before any output flop) | 2^20 | hsync 95 clocks; vsync polarity; `active` one clock long | `exhaustive` (`gate/brick/vga-timing/...`, cited) |
-| P6d | **Timing at the pins** (7.5 T-d), brick plus glue | from-reset simulation against the spec (**not a `bmc` claim**: `MAX_BMC_DEPTH` is 32) | 840,000 clocks | any P6a-c sabotage | `tested`; the weakest part of the timing contract is reported as `tested` |
-| P7 | **Shader budget** (7.6) | structural + enumeration | 2^10 values of `h` | group wraps at 15 instead of 16 | `exhaustive` |
+| P6d | **Timing at the pins** (7.5 T-d), brick plus glue | from-reset simulation against the spec (**not a `bmc` claim**: `MAX_BMC_DEPTH` is 32); every pin every clock, the colour against the closed forms of the eight golden shaders | 841,600 clocks (two frames and two lines) | any P6a-c sabotage; the display select on the wrong counter bits; the `hold` pin read from another `uio_in` bit | `tested`; the weakest part of the timing contract is reported as `tested` |
+| P7 | **Shader budget** (7.6) | structural + enumeration: a cut of the real chip (`rom_addr`, `start`, `dload` and the next-state function of `h`) against the specification, all values of `h` | 2^10 values of `h` | group wraps at 15 instead of 16; `h` wraps at 798 or at 800 | `exhaustive` |
 | P8 | **Reset**: every flop reaches its documented value after one reset clock, including `moff = 0`, `done = 0`, `ir = 0x00`, `h = v = f = 0`, `hs = vs = 0` (**sync pins high**) | `reset`, first form (VER18 section 5.3) | all 229 flops | reset `done` to 1; store sync active-low | `checked` |
 | P9 | **Per-lane refinement** (stretch): `ig1_lane` refines the *per-lane* Warrant machine of 7.4 at `K = 1`; the vector result comes from the 7.3 composition lemma | `refine` (VER18 section 5.6) | one lane, about 85 input bits | any P3/P4 sabotage | `checked` |
 | P10 | **Hostile ROM**: any image, any bytes, runs bounded with no panic; reserved bytes `NOP` | tests + P2 | 2^8 per byte; random images | n/a | `tested` |
@@ -1032,7 +1032,7 @@ machine-checked):*
 3. **The miters back the structural check (P5).** **Four** miters, one per
    lane: two copies of the top share every shared input and **all shared state**
    and lane `i`'s state, while all *other* lanes' states are free and may differ;
-   the question is whether any lane-`i` flop's next value can differ. UNSAT,
+   the question is whether any lane-`i` flop's next value, or any shared flop's (the 43 that are not display flops), can differ. UNSAT,
    certified by DRAT and re-checked by `drat-check`, is the machine-checked
    statement; it assumes no symmetry. (A pair `(i, j)` miter is the special case
    where only lane `j` differs; fixing `i` and freeing all the others covers all
@@ -1118,12 +1118,17 @@ changed since `END`, except `d` at slot 15" (1-induction) as `inv`.
   *spec* (a few lines of integer code) for two frames and check the run lengths
   and gaps. Cheap; `tested`; it checks the *spec* encodes the VGA numbers,
   independent of the netlist.
-* **T-d: the netlist against the spec at the pins (P6d).** Simulate the timing
-  netlist from reset for two frames (840,000 clocks) and compare **every pin
-  every clock** with the spec. **Orbit closure applies to `(h, v)` only** (state
-  at clock 420,000 equals state at clock 0 *in `(h, v)`*, checked); `f` is not
-  periodic over one frame, so this run is made with `hold = 1`, and `f`'s
-  increment is checked separately by the second frame of a `hold = 0` run.
+* **T-d: the netlist against the spec at the pins (P6d).** Simulate the chip
+  from reset for two frames and two lines (841,600 clocks; the two lines are
+  where the last `f` is seen) and compare **every pin every clock** with the
+  spec, the colour against the closed forms of the golden shaders (section 8).
+  **Orbit closure applies to `(h, v)` only** (state at clock 420,000 equals
+  state at clock 0 *in `(h, v)`*, checked); `f` is not periodic over one frame,
+  so the run holds `hold` low through frame 0 (`f` increments once, seen in
+  frame 1) and high from frame 1 (the increment at the end of frame 1 does not
+  happen, seen in the first lines of frame 2). One run therefore checks both
+  `f`'s increment and `hold`, and a `hold` pin read from the wrong `uio_in` bit
+  fails it.
   This is a **from-reset simulation, not a `bmc` claim** (`hw-proof`'s
   `MAX_BMC_DEPTH` is 32, so it cannot be recorded as `bounded(840000)`): it is
   reported `tested`, and the timing contract's overall rung is the **weakest of
@@ -1131,8 +1136,9 @@ changed since `END`, except `d` at slot 15" (1-induction) as `inv`.
   an invariant claim.
 * **Sabotage:** hsync 95 clocks; polarity flipped; `h` wraps at 798 or 800;
   `v` wraps at 524; active window one clock too long; `hs` stored active-low
-  (pins low in reset). Each must fail T-a, T-b or T-d with a replayable
-  counterexample.
+  (pins low in reset); the display select on `h[1:0]` or on `{h[2], h[3]}`; the
+  `hold` pin read from another `uio_in` bit. Each must fail T-a, T-b or T-d
+  with a replayable counterexample (T-d: the first mismatching clock).
 
 ### 7.6 The shader budget check
 
@@ -1142,7 +1148,7 @@ changed since `END`, except `d` at slot 15" (1-induction) as `inv`.
 > ROM_BYTES` as a compile-time assertion shared by the timing brick, the
 > assembler and the validator.
 
-B1 is a statement about 800 values, enumerated (rung `exhaustive`); it is true
+B1 is a statement about 800 values, enumerated (rung `exhaustive`; the claim enumerates all 1024 values of `h`, with the specification saying that an unreachable `h` goes to 0, and B1's last clause is then the arithmetic of the specification on the 800 legal ones); it is true
 because `800 = 50 x 16`. Sabotage: a counter that wraps at 799 *and* resets
 the low nibble (slot 15 appears early on the next line) fails B1. B2 is a
 constant assertion and a unit test on `ShaderImage::new`.
@@ -1162,7 +1168,14 @@ The deliberate choices that `moff`, `done`, `ir` and the **active-high** `hs`/
 `/exhaustive` row (`domain: full`) per claim): `gate/ingotg1/lane-alu` (P1),
 `gate/ingotg1/decoder` (P2), `gate/ingotg1/lead/decode`,
 `gate/ingotg1/lead/f-counter`, `gate/ingotg1/lead/strobes` (P6b, three cuts of
-`ig1_lead`), `gate/ingotg1/top/reset` and `gate/ingotg1/top/reset-pins` (P8). P3
+`ig1_lead`), `gate/ingotg1/top/reset` and `gate/ingotg1/top/reset-pins` (P8). P5 is the four
+rows `gate/ingotg1/top/lane{i}-noninterference`, P7 the rows `gate/ingotg1/top/budget/...`, the display
+function of P5s (c) the rows `gate/ingotg1/top/display-b{b}/...`, b = 0..5 (all in `receipts/top.txt`, G1-10). The
+claims that are not engine rows are in **`receipts/structure.txt`**, regenerated and compared by
+`gen-structure` and `check-structure`, and are **not** rows of `evidence/hw-claims.json` (the manifest reader has
+no kind for them): P5s is `gate/ingotg1/structural/noninterference` (kind `structural`), the structural part of P7
+is `gate/ingotg1/structural/budget` (kind `structural`), and P6d is `gate/ingotg1/top/pin-timing` (kind `tested`,
+with the hash of the pin trace). P3
 and P4 are the rows `gate/ingotg1/top/lane{k}-step` and
 `gate/ingotg1/top/lane{k}-mask`, k = 0..3, in `receipts/top.txt`: each is made
 on a **cut of the real chip** (`tt_um_ingot_g1_lane{k}`, the front end and lane
