@@ -19,7 +19,6 @@ package main
 var fmtBaseline = map[string]int{
 	".":                     268,
 	"internal/exechead":     42,
-	"internal/host":         10,
 	"internal/key":          31,
 	"internal/ledger":       65,
 	"internal/legacy":       167,
