@@ -338,7 +338,7 @@ func openRegularIn(root *os.Root, path string) (*os.File, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, errNotRegularNoLink(short(path))
+		return nil, errNotRegularNoLink(path)
 	}
 	f, err := root.Open(name)
 	if err != nil {
@@ -347,7 +347,7 @@ func openRegularIn(root *os.Root, path string) (*os.File, error) {
 	hi, err := f.Stat()
 	if err != nil || !hi.Mode().IsRegular() {
 		f.Close()
-		return nil, errNotRegularFile(short(path))
+		return nil, errNotRegularFile(path)
 	}
 	return f, nil
 }
