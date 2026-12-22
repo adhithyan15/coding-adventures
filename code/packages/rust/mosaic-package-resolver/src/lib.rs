@@ -1535,9 +1535,12 @@ struct ResolvedComponent {
     slots: Vec<mosmodel_compiler::SlotDecl>,
     /// The names of the emits its `.mil` declares.
     emits: Vec<String>,
-    /// The slot its layout's `slot: <name>` child mount names, if it has
-    /// one. The only slot a call site fills with children instead of a prop.
-    child_mount: Option<String>,
+    /// The names of the slots a call site must bind: every slot without a
+    /// default except the one its layout's `slot: <name>` child mount names,
+    /// which a call site fills with children instead of a prop. A set, so a
+    /// call site finds how many it leaves unbound in O(its props), not
+    /// O(slots) (#22372).
+    required: HashSet<String>,
     /// The distinct components its layout mounts. Loading it loaded their
     /// interfaces, so the binding walk counts them as soon as it loads it.
     mounts: Vec<(String, String)>,
@@ -2112,8 +2115,10 @@ impl LayoutPackageResolver {
         }
 
         let bytes = tree_bytes(&layout_out.def.root);
+        let required = required_slot_names(&mosmodel_out.component.slots, child_mount.as_deref());
         let resolved = ResolvedComponent {
             bytes,
+            required,
             layout: layout_out.def,
             default_bindings: build_default_binding_map(&mosmodel_out.component.slots),
             slots: mosmodel_out.component.slots,
@@ -2123,7 +2128,6 @@ impl LayoutPackageResolver {
                 .iter()
                 .map(|emit| emit.name.clone())
                 .collect(),
-            child_mount,
             mounts: nested.mounted,
         };
         Ok(resolved)
@@ -2314,21 +2318,7 @@ impl LayoutPackageResolver {
                 return None;
             }
         }
-        let missing = missing_required_slots(
-            &resolved.slots,
-            resolved.child_mount.as_deref(),
-            &node.props,
-        );
-        for slot in missing {
-            walk.push(LayoutResolveError::SlotBindingMissing {
-                consumer: scope.consumer.clone(),
-                package: pkg.clone(),
-                component: comp.clone(),
-                slot: slot.name.clone(),
-                call_site: path.join(" > "),
-                defaultable: is_defaultable(&slot.r#type),
-            });
-        }
+        self.report_missing(&resolved, node, &pkg, &comp, scope, path, walk);
         // The callee's own layout is checked once, however many times it is
         // mounted: its call sites, and so its misses, are the same every
         // time. The set also ends the walk on a cycle, which substitution
@@ -2338,6 +2328,57 @@ impl LayoutPackageResolver {
             return Some(None);
         }
         Some(Some((pkg, comp, resolved.layout.clone())))
+    }
+
+    /// Report the required slots of `resolved` (`pkg::comp`) that the call
+    /// site `node`, at `path`, leaves unbound.
+    ///
+    /// How many are missing is a count: the props that name a required slot,
+    /// looked up in `resolved.required`, against how many there are. Errors
+    /// are built only while the report has room, at most that many, taking
+    /// the missing slots in declaration order; the rest are only counted
+    /// (#22372). The report is the one building every error and keeping the
+    /// first [`MAX_REPORTED_ERRORS`] would give.
+    #[allow(clippy::too_many_arguments)]
+    fn report_missing(
+        &self,
+        resolved: &ResolvedComponent,
+        node: &LayoutNode,
+        pkg: &str,
+        comp: &str,
+        scope: &CallScope,
+        path: &[String],
+        walk: &mut BindingCheck,
+    ) {
+        let bound: HashSet<&str> = node
+            .props
+            .iter()
+            .map(|prop| prop.name.as_str())
+            .filter(|name| resolved.required.contains(*name))
+            .collect();
+        let missing = resolved.required.len() - bound.len();
+        let room = walk.room().min(missing);
+        if room > 0 {
+            let call_site = path.join(" > ");
+            let unbound = resolved
+                .slots
+                .iter()
+                .filter(|slot| {
+                    resolved.required.contains(&slot.name) && !bound.contains(slot.name.as_str())
+                })
+                .take(room);
+            for slot in unbound {
+                walk.push(LayoutResolveError::SlotBindingMissing {
+                    consumer: scope.consumer.clone(),
+                    package: pkg.to_string(),
+                    component: comp.to_string(),
+                    slot: slot.name.clone(),
+                    call_site: call_site.clone(),
+                    defaultable: is_defaultable(&slot.r#type),
+                });
+            }
+        }
+        walk.omitted += missing - room;
     }
 
     /// Report the call site at `path`, which mounts `pkg::comp`, if the
@@ -2362,6 +2403,10 @@ impl LayoutPackageResolver {
                 .undeclared_reported
                 .insert((declared.manifest_path.clone(), pkg.to_string()))
         {
+            return;
+        }
+        if walk.room() == 0 {
+            walk.omitted += 1;
             return;
         }
         // The version to suggest, when the package is there to read. A
@@ -2830,6 +2875,12 @@ struct BindingCheck<'a> {
 }
 
 impl BindingCheck<'_> {
+    /// How many more errors the report keeps. Past the cap a miss is only
+    /// counted, so an error is never built just to be thrown away (#22372).
+    fn room(&self) -> usize {
+        MAX_REPORTED_ERRORS.saturating_sub(self.errors.len())
+    }
+
     /// Record `error`, or count it once the cap is reached. A `Multiple`
     /// is flattened so the result is never nested.
     ///
@@ -2955,8 +3006,9 @@ fn call_site_segment(node: &LayoutNode, position: Option<usize>) -> String {
     }
 }
 
-/// The required slots of `slots` that `call_props` does not bind, in
-/// declaration order.
+/// The names of the slots in `slots` that a call site must bind with a
+/// prop. A call site leaves unbound those it has no prop for, reported in
+/// declaration order ([`LayoutPackageResolver::report_missing`]).
 ///
 /// A slot is required when it has no default (UI13 §1), except the one slot
 /// the layout's child mount names (`child_mount`): that is filled by the
@@ -2980,19 +3032,14 @@ fn call_site_segment(node: &LayoutNode, position: Option<usize>) -> String {
 /// slot body  : list<node> ;   not bound, the mount's slot   → children, fine
 /// slot icon  : node ;         not bound, read as a prop     → MISSING
 /// ```
-fn missing_required_slots<'a>(
-    slots: &'a [mosmodel_compiler::SlotDecl],
+fn required_slot_names(
+    slots: &[mosmodel_compiler::SlotDecl],
     child_mount: Option<&str>,
-    call_props: &[LayoutProp],
-) -> Vec<&'a mosmodel_compiler::SlotDecl> {
-    let bound: HashSet<&str> = call_props.iter().map(|prop| prop.name.as_str()).collect();
+) -> HashSet<String> {
     slots
         .iter()
-        .filter(|slot| {
-            slot.required
-                && Some(slot.name.as_str()) != child_mount
-                && !bound.contains(slot.name.as_str())
-        })
+        .filter(|slot| slot.required && Some(slot.name.as_str()) != child_mount)
+        .map(|slot| slot.name.clone())
         .collect()
 }
 

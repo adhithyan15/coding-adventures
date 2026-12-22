@@ -292,6 +292,10 @@ Bookkeeping is bounded as well:
   index, so a missing package is a lookup, not a rescan of the path
   (#22355, `tests/search_index.rs`). A package added during a resolver's
   lifetime is seen by the next resolver.
+- the required-binding check counts the required slots a call site leaves
+  unbound (a set lookup per prop), and builds an error only while the
+  report has room. 40 million misses cost one count per call site, not 40
+  million errors (#22372, `tests/binding_walk.rs`).
 
 Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).
 An error keeps at most 8 of a package's exports plus a count, and at
