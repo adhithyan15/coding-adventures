@@ -31,6 +31,7 @@ Every refusal has its negative control: the same thing done right works.
 
 from __future__ import annotations
 
+import contextlib
 import gc
 from collections.abc import Callable
 from enum import Enum
@@ -53,6 +54,7 @@ from lang_parser import (
     LexerFailedError,
     LexerInUseError,
     LexerTokenSource,
+    RelexUndo,
     ResumableLexer,
     TokenSourceError,
 )
@@ -560,3 +562,134 @@ class TestTheLexerStaysWhereTheSourceLeftIt:
         source.undo(record)
         source.fill(2)
         assert [t.value for t in source.tokens] == ["a", "/b/", "c"]
+
+
+class RaisingLexer:
+    """A GrammarLexer whose next lex raises once ``fail`` is set."""
+
+    def __init__(self, inner: ResumableLexer[Any]) -> None:
+        self.inner = inner
+        self.fail = False
+
+    def snapshot(self) -> object:
+        return self.inner.snapshot()
+
+    def restore(self, state: object) -> None:
+        self.inner.restore(state)
+
+    @property
+    def offset(self) -> int:
+        return self.inner.offset
+
+    def next_token(self, mode: str | None = None) -> Token:
+        if self.fail:
+            raise RuntimeError("lexer broke")
+        return self.inner.next_token(mode)
+
+
+class TestAFailedSourceStaysFailed:
+    """#22384: after any error, a token source refuses every later call."""
+
+    def test_a_peek_that_raises_puts_the_lexer_back(self) -> None:
+        lx = RaisingLexer(lexer_for("a /b/ c"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, ["REGEX"])
+        source.fill(1)
+        where = lx.offset
+        lx.fail = True
+        with raises(TokenSourceError, match="lexer broke"):
+            source.peek_at(1, "div")
+        # The finally put the lexer back where filling left it, not at "/".
+        assert lx.offset == where
+
+    def test_every_call_after_an_error_raises(self) -> None:
+        lx = RaisingLexer(lexer_for("a /b/ c"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, ["REGEX"])
+        source.fill(1)
+        lx.fail = True
+        with raises(TokenSourceError, match="lexer broke"):
+            source.peek_at(1, "div")
+        # The lexer works again, but the source does not: what it holds may
+        # no longer match the input.
+        lx.fail = False
+        calls = [
+            lambda: source.token_at(2),
+            lambda: source.fill(5),
+            lambda: source.peek_at(1, "div"),
+            lambda: source.relex_at(1, "div"),
+            lambda: source.undo(RelexUndo(index=1, saved=())),
+        ]
+        for call in calls:
+            with raises(TokenSourceError) as info:
+                call()
+            assert "failed earlier and cannot be used again" in str(info.value)
+            assert "lexer broke" in str(info.value)
+
+    def test_any_exception_breaks_it(self) -> None:
+        # RecursionError passes through _call unwrapped; it still breaks
+        # the source, and propagates unchanged the first time.
+        lx = RaisingLexer(lexer_for("a b"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, [])
+
+        def deep(mode: str | None = None) -> Token:
+            raise RecursionError("deep")
+
+        lx.next_token = deep  # type: ignore[method-assign]
+        with raises(RecursionError):
+            source.token_at(0)
+        with raises(TokenSourceError, match="RecursionError: deep"):
+            source.token_at(0)
+
+    def test_a_call_from_inside_a_call_breaks_the_source(self) -> None:
+        # A lexer holding its own source calls back in while it lexes.
+        lx = RaisingLexer(lexer_for("a b c"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, [])
+        inner = lx.inner
+
+        def calls_back(mode: str | None = None) -> Token:
+            source.token_at(5)
+            return inner.next_token(mode)
+
+        lx.next_token = calls_back  # type: ignore[method-assign]
+        with raises(TokenSourceError, match="called again while a call was running"):
+            source.token_at(1)
+        assert source.tokens == []  # emptied: nothing stale left to read
+        lx.next_token = inner.next_token  # type: ignore[method-assign]
+        with raises(TokenSourceError, match="called again"):  # the first error kept
+            source.token_at(0)
+
+    def test_a_swallowed_refusal_still_fails_the_outer_call(self) -> None:
+        # The lexer calls back in and catches the refusal; the outer call
+        # must not return what it lexed into the emptied buffer.
+        lx = RaisingLexer(lexer_for("a b c d"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, [])
+        inner = lx.inner
+        source.fill(0)
+
+        def swallows(mode: str | None = None) -> Token:
+            with contextlib.suppress(TokenSourceError):
+                source.fill(99)
+            return inner.next_token(mode)
+
+        lx.next_token = swallows  # type: ignore[method-assign]
+        with raises(TokenSourceError, match="failed during this call"):
+            source.token_at(10)
+        assert source.tokens == []
+
+    def test_a_failure_empties_the_buffer(self) -> None:
+        lx = RaisingLexer(lexer_for("a /b/ c"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, ["REGEX"])
+        source.fill(1)
+        assert len(source.tokens) == 2
+        lx.fail = True
+        with raises(TokenSourceError):
+            source.token_at(2)
+        assert source.tokens == []
+
+    def test_a_healthy_source_is_unaffected(self) -> None:
+        # Control: a peek that does not raise, then more reading, works.
+        lx = RaisingLexer(lexer_for("a /b/ c"))
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, ["REGEX"])
+        source.fill(1)
+        peeked = source.peek_at(1, "div")
+        assert peeked is not None and peeked.value == "/"
+        assert source.token_at(2).value == "c"

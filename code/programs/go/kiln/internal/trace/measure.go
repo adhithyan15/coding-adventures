@@ -3,7 +3,6 @@ package trace
 import (
 	"bytes"
 	"io"
-	"os"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -419,14 +418,15 @@ var maxDiagnoseBytes = 8192
 //
 // Reasons and line numbers never hold path text, so they are always printed.
 // The window quotes trace lines, and real traces hold paths a pull request
-// chose, so it is printed only when KILN_TRACE_DIFF=1 in the environment, the
-// same policy as the cross-check's window (sanitisedWindow: each line cut to 160
+// chose, so it is printed only when the caller passes window (the kiln-sandbox
+// tests do under KILN_TRACE_DIFF=1; this package never reads the environment),
+// the same policy as the cross-check's window (sanitisedWindow: each line cut to 160
 // bytes and Go-quoted, so no raw control character and no workflow-command line
 // start).  The refused line, the stop line's pid's last earlier line and a
 // reader's own Error line are key lines: shown with their first AND last 160
 // bytes, and printed before the window.  The whole result is at most
 // maxDiagnoseBytes (8 KB).
-func Diagnose(data []byte, helperRoot bool) string {
+func Diagnose(data []byte, helperRoot, window bool) string {
 	lim := DefaultLimits()
 	_, _, eOld, atOld := readRecordsAt(bytes.NewReader(data), lim, helperRoot, false)
 	before := grammarPanics.Load()
@@ -464,7 +464,7 @@ func Diagnose(data []byte, helperRoot bool) string {
 			stop = r.at
 		}
 	}
-	if stop > 0 && os.Getenv("KILN_TRACE_DIFF") == "1" {
+	if stop > 0 && window {
 		// The key lines come BEFORE the window, so the size cap can only cut the
 		// neighbours: each is shown with its head and its tail.
 		//  - a reader's own Error line when it is not its stop line (an unresumed

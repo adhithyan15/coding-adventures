@@ -3,7 +3,6 @@ package trace
 import (
 	"bytes"
 	"io"
-	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -23,8 +22,10 @@ import (
 //
 //   - this package's tests (a _test.go init sets crossCheck), which makes every
 //     existing Parse test a differential with no edit to any of them;
-//   - KILN_TRACE_DIFF=1 in the environment, which the kiln-sandbox CI job sets,
-//     so every trace the real strace produced is cross-checked.
+//   - Options.CrossCheck, which the kiln-sandbox tests set when KILN_TRACE_DIFF=1
+//     is in THEIR environment (the CI job sets it), so every trace the real
+//     strace produced is cross-checked.  This package never reads the
+//     environment itself (#22392).
 //
 // # The rule
 //
@@ -40,19 +41,13 @@ import (
 //
 // A mismatch PANICS with a *CrossCheckMismatch: loud, attributed to the test
 // that was running, and impossible to mistake for a legitimate trace-incomplete
-// refusal.  With KILN_TRACE_DIFF a bounded, sanitised window of the lines around
-// the mismatch is printed to standard error first.
+// refusal.  When Options.DiffLog is set, a bounded, sanitised window of the lines
+// around the mismatch is written to it first.
 
 // crossCheck, when non-nil, replaces the normal body of ParseOptions.  It is
-// unexported on purpose: only this package's tests and the environment switch
-// below set it.
+// unexported on purpose: only this package's tests set it (a _test.go init).
+// Every other caller asks for the cross-check through Options.CrossCheck.
 var crossCheck func(r io.Reader, initialCwd string, opts Options) (*Trace, error)
-
-func init() {
-	if os.Getenv("KILN_TRACE_DIFF") == "1" {
-		crossCheck = parseCrossChecked
-	}
-}
 
 // ParseCrossChecked is ParseOptions with the cross-check forced on, for a TEST
 // that wants to re-run, in its own process, the parse a child process did.
@@ -76,10 +71,10 @@ func init() {
 // never run during a recording).  It never touched the garbage collector (that
 // is what keeps trace.Measure out of production); what it shared was the
 // process-global allowed counter, so the whole call now holds crossCheckMu and
-// two calls can never charge one trace the other's hits.  A parse that runs
-// under KILN_TRACE_DIFF in another goroutine could still add to the counter, so
-// a caller that needs an exact count runs without that variable and one call at
-// a time, as the census does.  TestParseCrossCheckedOnlyInCensus keeps every
+// two calls can never charge one trace the other's hits.  A ParseOptions call
+// with Options.CrossCheck in another goroutine could still add to the counter,
+// so a caller that needs an exact count sets no such option and makes one call
+// at a time, as the census does.  TestParseCrossCheckedOnlyInCensus keeps every
 // other production file from calling it.
 func ParseCrossChecked(r io.Reader, initialCwd string, opts Options) (tr *Trace, err error, mismatch *CrossCheckMismatch, allowed int) {
 	tr, err, mismatch, d := ParseCrossCheckedDetail(r, initialCwd, opts)
@@ -210,13 +205,19 @@ func parseCrossChecked(r io.Reader, initialCwd string, opts Options) (*Trace, er
 	trNew, errNew := parseWith(src.cursor(), initialCwd, opts, true)
 	panicked := grammarPanics.Load() != before
 	if detail, line := compareParses(src.buf, opts, panicked, trOld, errOld, trNew, errNew); detail != "" {
-		m := &CrossCheckMismatch{Detail: detail, Window: sanitisedWindow(src.buf, line)}
-		if os.Getenv("KILN_TRACE_DIFF") == "1" {
-			writeLine(os.Stderr, m.Error())
-		}
-		panic(m)
+		failMismatch(&CrossCheckMismatch{Detail: detail, Window: sanitisedWindow(src.buf, line)}, opts.DiffLog)
 	}
 	return trNew, errNew
+}
+
+// failMismatch writes m to log, when the caller gave one, and panics with it.
+// A nil log means the mismatch is not printed: this package never falls back to
+// standard error (#22392).
+func failMismatch(m *CrossCheckMismatch, log io.Writer) {
+	if log != nil {
+		writeLine(log, m.Error())
+	}
+	panic(m)
 }
 
 // replaySource lets two parses read the same stream: it records what the first

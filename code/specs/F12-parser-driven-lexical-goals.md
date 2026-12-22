@@ -200,6 +200,12 @@ is no longer trusted. The parser is the authority.
   whitespace before the token, a pattern that scans to the end and fails)
   is done once. (Fifth security review: without it, the grow loop's retry at
   one position redid that work each time; 1 MB took 24 s.)
+- **A source that failed stays failed** (#22384). An error part-way through
+  an operation can leave the lexer, the buffer and the overrides out of
+  step: a peek whose lexer raised left the lexer at the peeked token, and
+  the next read repeated part of the input. `peek_at` puts the lexer back in
+  a `finally`, and after any error every later call on the source raises
+  (the first error again, or one naming it).
 - Positions stay token indices. AST positions come from token line and column
   as today.
 
@@ -593,6 +599,26 @@ reads real modules. One PR each:
   - The frame budget charges a lazy rule level `2 × weight + 1` (lazy
     matching has about twice the frames per element), so a lazy parse at
     `HardMaxFrames` fits the same 64 MB stack as a token-slice parse.
+  - Hardened after the Python port's security review (#22360):
+    - The relex tables are hashed: a set of `from` names and one of their
+      built-in types, and per target a `from -> mode` table keyed both
+      ways, so "may this token be re-read" and "which mode re-reads it" are
+      at most two lookups each, not a scan of the section. A token can match
+      one source by name and another by built-in type; the earlier declared
+      wins, as the scan did.
+    - grammar-tools caps a section at 4096 (target, from) pairs in all
+      (`MaxRelexPairs`), and the parser holds hand-built grammars to all
+      three caps.
+    - The reading cache is keyed by mode.
+    - `ResumableLexer` gains `Claim() bool` (`GrammarLexer`'s is atomic).
+      `NewGrammarParserWithLexer` refuses a lexer whose `Offset` is not 0,
+      or that another parser has claimed (`ErrLexerInUse`, returned by
+      `Parse`). The offset is checked first, so a refused lexer stays
+      unclaimed.
+    - The token source tracks the offset it left the lexer at (saved with
+      every state it keeps) and fails the parse (`ErrLexerFailed`, text
+      `ErrLexerMoved`) when the lexer is anywhere else before it lexes or
+      saves a state.
 
   **Python port (T1 and T2, issue #21952).** Same design and limits as Go;
   F13's overread counter is not part of it. Where Python differs:
@@ -628,11 +654,8 @@ reads real modules. One PR each:
     token, not O(kinds), and neither is charged to the budget. grammar-tools
     also caps a section at 4096 (target, from) pairs in all
     (`MAX_RELEX_PAIRS`; the rule and per-rule caps alone allow 262,144),
-    and the parser holds hand-built grammars to the same cap. The reference
-    ports do not have this cap yet. Go's `compileRelex` de-duplicates with
-    a map, but its `isRelexable` loops over every kind per token and
-    `tryRelex` scans the target's alternatives, as Python did before the
-    security review.
+    and the parser holds hand-built grammars to the same cap. Go has the
+    same tables and cap since #22360 (above).
   - `LexerTokenSource` requires a fresh lexer: `offset == 0`, and not
     already claimed by another source (`LexerInUseError` at construction).
     The claim is kept in a weak, identity-keyed table, not written onto
@@ -645,8 +668,7 @@ reads real modules. One PR each:
     peek. A lexer moved by anything else, before `parse()` or during it,
     is a `TokenSourceError`, reported as `LexerFailedError`. The check is
     by offset, so a move undone exactly is not seen (and changes nothing).
-    Go's `NewGrammarParserWithLexer` documents the same precondition but
-    does not check it yet.
+    Go checks the same (#22360, above).
   - The reading cache at each token index is keyed by mode (one hashed
     probe), not a list searched by mode: every mode tried at a token
     leaves a reading there, and a grammar may declare thousands of
