@@ -1,10 +1,9 @@
 // CWE-407 / CWE-400: selector matching must stay linear, and must stay the
 // same matching it always was.
 //
-// Three kinds of test:
-//   1. timing: the two hostile shapes a review found, plus a growth check
-//      (double the input, at most about 2.5 times the time);
-//   2. a step budget, which is deterministic: no clock involved;
+// Three kinds of test, none of which reads a clock:
+//   1. the hostile shapes a review found, measured in counted work;
+//   2. the step budget that stops a query;
 //   3. a differential test against a deliberately naive reference matcher.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -13,16 +12,6 @@ import { DomBudgetError, createDomBudget, createRecordingDom } from "../dist/ind
 import { parseSelector } from "../dist/selector.js";
 
 const budget = createDomBudget();
-
-/** One ancestor with a `bytes`-long class attribute above `kids` paragraphs. */
-function classShape(bytes, kids) {
-  const { port } = createRecordingDom({ budget });
-  const top = port.tree.create("div");
-  port.attributes.set(top, "class", "x ".repeat(bytes / 2));
-  port.tree.append(port.tree.documentRoot(), top);
-  for (let i = 0; i < kids; i++) port.tree.append(top, port.tree.create("p"));
-  return port;
-}
 
 /** A chain of `depth` divs with `leaves` paragraphs at the bottom. */
 function deepShape(depth, leaves, limits = budget) {
@@ -37,63 +26,61 @@ function deepShape(depth, leaves, limits = budget) {
   return { port, bottom: node };
 }
 
-/** The fastest of three runs, in milliseconds: the least noisy estimate. */
-function time(work) {
-  let best = Infinity;
-  for (let i = 0; i < 3; i++) {
-    const started = performance.now();
-    work();
-    best = Math.min(best, performance.now() - started);
-  }
-  return best;
-}
+const overBudget = (error) => error instanceof DomBudgetError && error.limit === "maxSelectorSteps";
 
-/** Linear growth, with a floor so a slow or busy CI machine does not flake. */
-function assertLinear(small, large, what) {
-  assert.ok(large <= Math.max(2.5 * small, 250), `${what}: ${small.toFixed(0)}ms doubled to ${large.toFixed(0)}ms`);
-}
-
+/*
+ * No clocks here. Work is counted: compound tests by the step budget, and
+ * class-list splits by `control.classListBuilds()`.
+ */
 describe("CWE-407: matching cost is linear", () => {
-  it("CWE-407: a huge class attribute is not re-split for every descendant", () => {
-    const run = (bytes, kids) => {
-      const port = classShape(bytes, kids);
-      return time(() => assert.equal(port.tree.queryAll(port.tree.documentRoot(), ".nomatch *").length, 0));
-    };
-    const small = run(512 * 1024, 100);
-    const large = run(1024 * 1024, 200);
-    assertLinear(small, large, "class shape");
-    assert.ok(large < 1500, `1 MiB class over 200 children took ${large.toFixed(0)}ms`);
-  });
+  const deep = (depth, leaves, selector, maxSelectorSteps) => {
+    const { port } = deepShape(depth, leaves, createDomBudget({ maxSelectorSteps }));
+    return port.tree.queryAll(port.tree.documentRoot(), selector).length;
+  };
 
-  it("CWE-407: nor for every class in the selector that looks at it", () => {
-    const port = classShape(1024 * 1024, 1);
-    const run = (selector) =>
-      time(() => assert.equal(port.tree.queryAll(port.tree.documentRoot(), selector).length, 1));
-    const one = run(".x");
-    const many = run(".x".repeat(31));
-    assert.ok(many <= Math.max(2.5 * one, 250), `1 class ${one.toFixed(0)}ms, 31 classes ${many.toFixed(0)}ms`);
-  });
-
-  for (const [label, selector] of [
-    ["2 parts", "[q] *"],
-    ["32 parts", "[q] ".repeat(31) + "*"],
+  for (const [label, selector, found] of [
+    ["2 parts, progressing at the top", "div p", (_d, l) => l],
+    ["2 parts, never progressing", "[q] *", () => 0],
+    ["32 parts, progressing all the way down", "div ".repeat(31) + "p", (_d, l) => l],
   ]) {
-    it(`CWE-407: a deep tree with many leaves does not re-walk ancestors (${label})`, () => {
-      const run = (depth, leaves) => {
-        const { port } = deepShape(depth, leaves);
-        return time(() => assert.equal(port.tree.queryAll(port.tree.documentRoot(), selector).length, 0));
-      };
-      const small = run(250, 2500);
-      const large = run(500, 5000);
-      assertLinear(small, large, "deep shape");
-      assert.ok(large < 1500, `500 deep, 5000 leaves took ${large.toFixed(0)}ms`);
+    it(`CWE-407: a deep tree with many leaves costs at most 2 steps an element (${label})`, () => {
+      for (const [depth, leaves] of [
+        [250, 2500],
+        [500, 5000],
+      ]) {
+        // Re-walking each leaf's ancestors would take depth x leaves steps.
+        const enough = 2 * (depth + leaves + 1);
+        assert.equal(deep(depth, leaves, selector, enough), found(depth, leaves));
+      }
     });
   }
+
+  it("negative control: the steps really are counted", () => {
+    assert.throws(() => deep(250, 2500, "div p", 2500), overBudget);
+  });
+
+  it("CWE-407: a class attribute is split once, whatever the descendants and parts", () => {
+    const { port, control } = createRecordingDom({ budget });
+    const top = port.tree.create("div");
+    port.attributes.set(top, "class", "x ".repeat(512 * 1024));
+    port.tree.append(port.tree.documentRoot(), top);
+    for (let i = 0; i < 200; i++) port.tree.append(top, port.tree.create("p"));
+    const count = (selector) => port.tree.queryAll(port.tree.documentRoot(), selector).length;
+
+    assert.equal(count(".nomatch *"), 0);
+    assert.equal(control.classListBuilds(), 2, "body and the div, once each, not once per child");
+    assert.equal(count(".x".repeat(31)), 1);
+    assert.equal(control.classListBuilds(), 202, "the 200 children once each; the div not again");
+    assert.equal(count(".x".repeat(31)), 1);
+    assert.equal(control.classListBuilds(), 202, "cached between queries");
+    port.attributes.set(top, "class", "y");
+    assert.equal(count(".y"), 1);
+    assert.equal(control.classListBuilds(), 203, "negative control: a new value is split again");
+  });
 });
 
 describe("CWE-400: selector matching has a step budget", () => {
   const limited = (maxSelectorSteps) => createDomBudget({ maxSelectorSteps });
-  const overBudget = (error) => error instanceof DomBudgetError && error.limit === "maxSelectorSteps";
 
   it("CWE-407: queryAll needs O(nodes x parts) steps, not O(nodes x depth)", () => {
     // 101 elements in the chain and 500 leaves. Two compound tests per
