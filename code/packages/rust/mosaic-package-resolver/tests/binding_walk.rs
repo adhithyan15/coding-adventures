@@ -31,7 +31,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use mosaic_package_resolver::{
-    LayoutPackageResolver, LayoutResolveError, ResolveBudget, MAX_REPORTED_ERRORS,
+    LayoutPackageResolver, LayoutResolveError, ResolveBudget, MAX_CALL_SITE_SEGMENTS,
+    MAX_ERROR_NAME_BYTES, MAX_REPORTED_ERRORS,
 };
 use moslayout_compiler::LayoutDef;
 use tempfile::TempDir;
@@ -375,9 +376,13 @@ fn a_long_call_site_path_is_copied_only_into_errors_kept() {
         let (kept, omitted) = misses(&error);
         assert_eq!(kept.len(), MAX_REPORTED_ERRORS);
         assert_eq!(kept.len() + omitted, 100 * 4_000);
+        // Since #22376 a call site keeps its last segments, each cut to
+        // `MAX_ERROR_NAME_BYTES`: the path is walked whole but never
+        // copied whole into an error.
         assert!(
-            kept[0].0.len() > LEVELS * part_len,
-            "the path holds every part name"
+            kept[0].0.len() <= MAX_CALL_SITE_SEGMENTS * (MAX_ERROR_NAME_BYTES + " > ".len()) + 32,
+            "{} bytes",
+            kept[0].0.len()
         );
         elapsed
     };

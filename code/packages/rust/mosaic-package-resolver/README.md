@@ -313,6 +313,10 @@ Bookkeeping is bounded as well:
 - a walk that tracks the names in scope copies them only at a `For`;
   every other node lends its scope to its children, so 60 nested loops
   over 50,000 nodes cost about one loop (`tests/hygiene_cost.rs`).
+- every name an error holds is at most 128 bytes
+  (`MAX_ERROR_NAME_BYTES`), and a call site keeps its last 8 segments
+  (`MAX_CALL_SITE_SEGMENTS`), so one error is a few KiB however long the
+  names and paths in a package are (#22376, `tests/error_size.rs`).
 
 Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).
 An error keeps at most 8 of a package's exports plus a count, and at

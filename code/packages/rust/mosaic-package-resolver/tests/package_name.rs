@@ -263,7 +263,9 @@ fn a_package_named_past_the_cap_is_never_found() {
     )
     .expect_err("a name past the cap is refused");
     assert!(
-        matches!(&error, LayoutResolveError::PackageNotFound { package } if *package == past),
+        // The name in the error is cut past 128 bytes (#22376).
+        matches!(&error, LayoutResolveError::PackageNotFound { package }
+            if *package == format!("{}… ({} bytes)", &past[..96], past.len())),
         "{error:?}"
     );
 }

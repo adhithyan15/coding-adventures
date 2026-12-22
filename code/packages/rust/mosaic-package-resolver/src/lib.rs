@@ -1188,6 +1188,154 @@ const MAX_LISTED_NAME_BYTES: usize = 128;
 
 /// The longest prefix of `text` of at most `max` bytes that ends on a
 /// character boundary.
+/// The most bytes of any one name an error holds: a package, component,
+/// consumer, slot or identifier, a call-site segment, or an entry of a cycle
+/// or a mount chain (#22376). Names come from package and consumer text: a
+/// tag can name a 300 KB package, a `.mil` can declare a 500 KB slot. A
+/// longer name keeps its first 96 bytes and its length, as
+/// `prefix… (N bytes)`, which is at most this long.
+pub const MAX_ERROR_NAME_BYTES: usize = 128;
+
+/// The most segments of a call-site path an error holds: the last ones,
+/// which end at the call site itself, after `… N more >` (#22376). A path
+/// is as long as the tree is deep, and 100 errors under a 720 KB path
+/// printed 72 MB.
+pub const MAX_CALL_SITE_SEGMENTS: usize = 8;
+
+/// How much of a name past [`MAX_ERROR_NAME_BYTES`] is kept: room for the
+/// `… (N bytes)` that follows, for any `N` a `usize` holds.
+const KEPT_NAME_BYTES: usize = 96;
+
+/// `name`, or its first [`KEPT_NAME_BYTES`] and its length when it is
+/// longer than [`MAX_ERROR_NAME_BYTES`].
+///
+/// ```text
+/// name length   kept
+/// ≤ 128         the whole name
+/// 129           the first 96 bytes + "… (129 bytes)"
+/// 500,001       the first 96 bytes + "… (500001 bytes)"
+/// ```
+fn bounded_name(name: &str) -> String {
+    if name.len() <= MAX_ERROR_NAME_BYTES {
+        return name.to_string();
+    }
+    format!("{}… ({} bytes)", prefix(name, KEPT_NAME_BYTES), name.len())
+}
+
+/// Cut `name` in place to [`bounded_name`].
+fn bound_name(name: &mut String) {
+    if name.len() > MAX_ERROR_NAME_BYTES {
+        *name = bounded_name(name);
+    }
+}
+
+/// The call site at `path`: its last [`MAX_CALL_SITE_SEGMENTS`] segments,
+/// each a [`bounded_name`], joined by ` > `, after `… N more > ` when some
+/// were left out. Built from the segments, so a long path is never joined.
+fn call_site(path: &[String]) -> String {
+    let skipped = path.len().saturating_sub(MAX_CALL_SITE_SEGMENTS);
+    let kept = path[skipped..]
+        .iter()
+        .map(|segment| bounded_name(segment))
+        .collect::<Vec<_>>()
+        .join(" > ");
+    if skipped == 0 {
+        kept
+    } else {
+        format!("… {skipped} more > {kept}")
+    }
+}
+
+impl LayoutResolveError {
+    /// Cut every name this error holds to [`MAX_ERROR_NAME_BYTES`]
+    /// (#22376). Applied when an error is recorded and to every error a
+    /// resolution returns, so whatever path built it, what leaves the
+    /// resolver is bounded. Call sites are built bounded ([`call_site`]);
+    /// details, export lists and quoted expressions have their own caps.
+    fn bound_names(&mut self) {
+        use LayoutResolveError as E;
+        let pair = |(pkg, comp): &mut (String, String)| {
+            bound_name(pkg);
+            bound_name(comp);
+        };
+        match self {
+            E::PackageNotFound { package } | E::ManifestParseError { package, .. } => {
+                bound_name(package)
+            }
+            E::ComponentNotExported {
+                package, component, ..
+            }
+            | E::ComponentSourceMissing {
+                package, component, ..
+            }
+            | E::InlineChildrenNotAccepted {
+                package, component, ..
+            }
+            | E::NestedCompileError {
+                package, component, ..
+            }
+            | E::IoError {
+                package, component, ..
+            }
+            | E::SymlinkEscape {
+                package, component, ..
+            } => {
+                bound_name(package);
+                bound_name(component);
+            }
+            E::CircularPackageReference { cycle } => cycle.iter_mut().for_each(pair),
+            E::BudgetExceeded(exceeded) => exceeded.mount_chain.iter_mut().for_each(pair),
+            E::SlotBindingMissing {
+                consumer,
+                package,
+                component,
+                slot,
+                ..
+            } => {
+                bound_name(consumer);
+                bound_name(package);
+                bound_name(component);
+                bound_name(slot);
+            }
+            E::UndeclaredPackageReference(reference) => {
+                bound_name(&mut reference.consumer);
+                bound_name(&mut reference.package);
+                bound_name(&mut reference.component);
+            }
+            E::UndeclaredExpressionIdentifier {
+                package,
+                component,
+                identifier,
+                ..
+            } => {
+                bound_name(package);
+                bound_name(component);
+                bound_name(identifier);
+            }
+            E::ChildMountSlotReferenced {
+                package,
+                component,
+                slot,
+            } => {
+                bound_name(package);
+                bound_name(component);
+                bound_name(slot);
+            }
+            E::Multiple { errors, .. } => errors.iter_mut().for_each(Self::bound_names),
+            E::VersionMismatch(mismatch) => {
+                bound_name(&mut mismatch.dependent);
+                bound_name(&mut mismatch.dependency);
+            }
+        }
+    }
+
+    /// This error with [`Self::bound_names`] applied.
+    fn bounded(mut self) -> Self {
+        self.bound_names();
+        self
+    }
+}
+
 fn prefix(text: &str, max: usize) -> &str {
     if text.len() <= max {
         return text;
@@ -1665,6 +1813,16 @@ impl LayoutPackageResolver {
         dependent: &MosaicPackage,
         dependent_manifest: &Path,
     ) -> Result<(), LayoutResolveError> {
+        self.check_dependencies_unbounded(dependent, dependent_manifest)
+            .map_err(LayoutResolveError::bounded)
+    }
+
+    /// [`Self::check_dependencies`], before its error's names are bounded.
+    fn check_dependencies_unbounded(
+        &self,
+        dependent: &MosaicPackage,
+        dependent_manifest: &Path,
+    ) -> Result<(), LayoutResolveError> {
         // Name order, so the first error is the same on every run.
         let mut dependencies: Vec<(&String, &String)> = dependent.dependencies.iter().collect();
         dependencies.sort();
@@ -1732,7 +1890,8 @@ impl LayoutPackageResolver {
         // substituted: once substitution starts, an unbound callee slot is
         // indistinguishable from a reference to the consumer's own slot.
         let mut spent = Spent::new(self.budget);
-        self.check_required_bindings(layout, &mut spent)?;
+        self.check_required_bindings(layout, &mut spent)
+            .map_err(LayoutResolveError::bounded)?;
 
         let mut state = ResolveState {
             spent,
@@ -1740,7 +1899,8 @@ impl LayoutPackageResolver {
             mounts: HashMap::new(),
             renames: Vec::new(),
         };
-        self.resolve_node(&mut layout.root, &mut state, 1)?;
+        self.resolve_node(&mut layout.root, &mut state, 1)
+            .map_err(LayoutResolveError::bounded)?;
         Ok(state.renames)
     }
 
@@ -2442,7 +2602,7 @@ impl LayoutPackageResolver {
         let missing = resolved.required.len() - bound.len();
         let room = walk.room().min(missing);
         if room > 0 {
-            let call_site = path.join(" > ");
+            let call_site = call_site(path);
             let unbound = resolved
                 .interface
                 .slots
@@ -2462,7 +2622,7 @@ impl LayoutPackageResolver {
                 });
             }
         }
-        walk.omitted += missing - room;
+        walk.omitted = walk.omitted.saturating_add(missing - room);
     }
 
     /// Report the call site at `path`, which mounts `pkg::comp`, if the
@@ -2490,7 +2650,7 @@ impl LayoutPackageResolver {
             return;
         }
         if walk.room() == 0 {
-            walk.omitted += 1;
+            walk.omitted = walk.omitted.saturating_add(1);
             return;
         }
         // The version to suggest, when the package is there to read. A
@@ -2506,7 +2666,7 @@ impl LayoutPackageResolver {
                 consumer: scope.consumer.clone(),
                 package: pkg.to_string(),
                 component: comp.to_string(),
-                call_site: path.join(" > "),
+                call_site: call_site(path),
                 manifest_path: declared.manifest_path.clone(),
                 found_version,
             },
@@ -3011,10 +3171,10 @@ impl BindingCheck<'_> {
                 for error in errors {
                     self.push(error);
                 }
-                self.omitted += omitted;
+                self.omitted = self.omitted.saturating_add(omitted);
             }
-            error if self.errors.len() < MAX_REPORTED_ERRORS => self.errors.push(error),
-            _ => self.omitted += 1,
+            error if self.errors.len() < MAX_REPORTED_ERRORS => self.errors.push(error.bounded()),
+            _ => self.omitted = self.omitted.saturating_add(1),
         }
     }
 
@@ -4700,9 +4860,9 @@ impl CalleeScope<'_> {
 
     fn report(&mut self, error: LayoutResolveError) {
         if self.errors.len() < MAX_REPORTED_ERRORS {
-            self.errors.push(error);
+            self.errors.push(error.bounded());
         } else {
-            self.omitted += 1;
+            self.omitted = self.omitted.saturating_add(1);
         }
     }
 
