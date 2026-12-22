@@ -1,0 +1,85 @@
+# Ingot-4 ISA conformance vectors: register pairs (FIM).
+# Hand-written from PF46 4.1 and 4.2 row 9.
+#
+# Pair Pp = (R2p, R2p+1).  FIM Pp,D encodes the EVEN register number in its low nibble:
+# 0010 PPP0 | DDDD DDDD ; R(2p) <- D[7:4], R(2p+1) <- D[3:0].  Two bytes, two clocks.
+
+vector FIM.p0
+  spec     PF46 4.2 row 9: FIM P0 = 0x20 (R0,R1)
+  rom      20 A5
+  before   pc=0x100
+  after    pc=0x102 r0=0xA r1=5
+  consumed 2
+  clocks   2
+
+vector FIM.p1-leaves-neighbours
+  spec     PF46 4.2 row 9: FIM P1 = 0x22 writes R2,R3 only
+  rom      22 3C
+  before   pc=0x100 r1=9 r4=9
+  after    pc=0x102 r2=3 r3=0xC
+  consumed 2
+  clocks   2
+
+vector FIM.p2-overwrites-with-zero
+  spec     PF46 4.2 row 9: FIM P2 = 0x24 (R4,R5); data 0x00 clears both
+  rom      24 00
+  before   pc=0x100 r3=9 r4=7 r5=7 r6=9
+  after    pc=0x102 r4=0 r5=0
+  consumed 2
+  clocks   2
+
+vector FIM.p3
+  spec     PF46 4.2 row 9: FIM P3 = 0x26 (R6,R7)
+  rom      26 F0
+  before   pc=0x100 r6=1 r7=2
+  after    pc=0x102 r6=0xF r7=0
+  consumed 2
+  clocks   2
+
+vector FIM.p4
+  spec     PF46 4.2 row 9: FIM P4 = 0x28 (R8,R9)
+  rom      28 FF
+  before   pc=0x100
+  after    pc=0x102 r8=0xF r9=0xF
+  consumed 2
+  clocks   2
+
+vector FIM.p5
+  spec     PF46 4.2 row 9: FIM P5 = 0x2A (R10,R11)
+  rom      2A 81
+  before   pc=0x100
+  after    pc=0x102 r10=8 r11=1
+  consumed 2
+  clocks   2
+
+vector FIM.p6
+  spec     PF46 4.2 row 9: FIM P6 = 0x2C (R12,R13)
+  rom      2C 7E
+  before   pc=0x100
+  after    pc=0x102 r12=7 r13=0xE
+  consumed 2
+  clocks   2
+
+vector FIM.p7-keeps-acc-and-carry
+  spec     PF46 4.2 row 9: FIM P7 = 0x2E (R14,R15); ACC and CY are not mentioned
+  rom      2E 12
+  before   pc=0x100 acc=9 cy=1
+  after    pc=0x102 r14=1 r15=2
+  consumed 2
+  clocks   2
+
+vector FIM.high-and-low-nibbles-are-not-swapped
+  spec     PF46 4.2 row 9: R(2p) <- D[7:4] (the HIGH nibble goes to the EVEN register)
+  rom      22 10
+  before   pc=0x100
+  after    pc=0x102 r2=1 r3=0
+  consumed 2
+  clocks   2
+
+vector FIM.p1-overwrites-both-halves
+  spec     PF46 4.1: a pair is two adjacent registers; R3 is the odd half of P1
+  rom      22 05
+  before   pc=0x100 r2=0xF r3=0xF
+  after    pc=0x102 r2=0 r3=5
+  consumed 2
+  clocks   2
