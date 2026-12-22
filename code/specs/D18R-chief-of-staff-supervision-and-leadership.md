@@ -173,6 +173,32 @@ callers that want all-or-nothing. Rules:
 - Store-wide failures (backend error, more than 4096 hosts) still fail the
   whole call: there is no per-host attribution for them.
 
+**R2b — a stop the reconciler issued for relaunch is relaunched.** When the
+heartbeat is stale and the policy is `on-failure` or `always`, the reconciler
+stops the host and persists `Restarting`, with the stopped process still
+recorded. That status is the reconciler's own marker: "relaunch this host". A
+host that honours the Terminate frame exits cleanly with code 0, so on the next
+tick the exit must not be put through the ordinary exit-code test, which would
+read `on-failure` + code 0 as a deliberate exit and leave a host whose desired
+state is still Running stopped for good. The rule is:
+
+> An exit observed while the persisted status is `Restarting` **and** a process
+> is still recorded against it is relaunched regardless of exit code and
+> policy.
+
+The process-id condition separates this from the other writer of `Restarting`,
+`start_instance`, which records it with *no* process while a relaunch is in
+flight; an exit seen then is an ordinary exit and obeys the policy.
+
+The relaunch is an ordinary restart: it passes through `start_instance`, so the
+restart-window, lifetime counter and quarantine of R2 apply unchanged. The
+restart is charged **once, at the relaunch** (`start_instance`); the stale stop
+charges nothing. A host that keeps going stale therefore spends its budget one
+relaunch at a time and is quarantined when it runs out, exactly as a crash loop
+is. Operator intent is unaffected: a host whose desired state is Stopped is
+drained, never relaunched, whatever its status. Under `never` a stale host is
+drained to `Stopping` and is not relaunched, as before.
+
 **R3 — restarting an agent host re-verifies the package.** `spawn_verified`
 already checks the signature and re-checks `package.digest()` against
 `registration.package_hash()`. A restart is a spawn and takes the same path. A
