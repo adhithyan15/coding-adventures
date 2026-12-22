@@ -50,8 +50,44 @@ describe("fault plans", () => {
     const lie = Object.freeze({ x: Number.NaN, y: -Infinity, width: -5, height: Infinity });
     const hostile = createHostileDom(port, { lieAboutGeometry: lie });
     const div = hostile.tree.create("div");
-    assert.equal(hostile.geometry.rect(div), lie);
+    assert.deepEqual(hostile.geometry.rect(div), lie);
     assert.equal(hostile.geometry.elementAt(1, 1), null);
+  });
+
+  it("CWE-367: the lie is the frozen copy of what was checked, read once", () => {
+    const { port } = fresh();
+    const reads = { x: 0, y: 0, width: 0, height: 0 };
+    const rect = {};
+    for (const side of Object.keys(reads)) {
+      Object.defineProperty(rect, side, {
+        get: () => (reads[side]++ === 0 ? 1 : "<img src=x onerror=alert(1)>"),
+        enumerable: true,
+      });
+    }
+    const hostile = createHostileDom(port, { lieAboutGeometry: rect });
+    for (let i = 0; i < 2; i++) {
+      const given = hostile.geometry.rect(port.tree.documentRoot());
+      assert.notEqual(given, rect);
+      assert.ok(Object.isFrozen(given));
+      assert.deepEqual(given, { x: 1, y: 1, width: 1, height: 1 });
+    }
+    assert.deepEqual(reads, { x: 1, y: 1, width: 1, height: 1 });
+  });
+
+  it("CWE-367: each wrapped method is read once, when wrapping, and keeps its `this`", () => {
+    const { port } = fresh();
+    let reads = 0;
+    const real = port.tree.documentRoot;
+    let current = function () {
+      return this.marker ?? real();
+    };
+    const tree = { ...port.tree, marker: "mine" };
+    Object.defineProperty(tree, "documentRoot", { get: () => (reads++, current), enumerable: true });
+    const hostile = createHostileDom({ ...port, tree }, {});
+    current = () => "swapped";
+    assert.equal(hostile.tree.documentRoot(), "mine");
+    assert.equal(hostile.tree.documentRoot(), "mine");
+    assert.equal(reads, 1);
   });
 
   it("wraps every operation of every sub-port, frozen", () => {
