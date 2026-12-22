@@ -74,6 +74,7 @@ const hostile = createHostileDom(port, { throwOn: { operation: "tree.append", ca
 | `script`, `iframe`, `object`, `embed`, … | `DomInputError("refused-element")` | 79 |
 | `on*` attributes in any case | `DomInputError("event-handler-attribute")` | 79 |
 | `javascript:`, `vbscript:`, `data:` in URL attributes, even split by tabs or control characters | `DomInputError("script-url")` | 79 |
+| the same in `to`, `from`, `by` or any entry of `values` on `set` and `animate*` elements | `DomInputError("script-url")` | 79 |
 | handles from another port, forged objects, retired nodes | `DomHandleError` | 20 |
 | `replaceChildren` or `observedAttributes` given anything but a plain array; the array's own methods are never called | `DomInputError("children")`, `("observed-attributes")` | 20, 843 |
 | cycles; removing or moving the document root; moving a shadow root | `DomInputError("hierarchy")` | 835 |
@@ -91,7 +92,8 @@ keep `maxLog` entries and count the rest (`droppedCalls`, `droppedErrors`,
 A query over `n` elements with `p` selector parts costs O(n × p): the tree is
 walked once, top down, and each class list is split once.
 
-Text is stored verbatim and never parsed as markup.
+Text is stored verbatim and never parsed as markup. CSS text (`style`) is
+not inspected: a real-browser adapter must decide what it allows.
 
 ## Development
 

@@ -69,6 +69,8 @@ import {
   type FormState,
   type NodeHandle,
   type Rect,
+  ANIMATION_ELEMENTS,
+  ANIMATION_VALUE_ATTRIBUTES,
   REFUSED_ELEMENTS,
   URL_ATTRIBUTES,
 } from "./port.js";
@@ -147,6 +149,8 @@ const DATA_KEY = /^[a-z][a-zA-Z0-9]*$/;
 const FORM_CONTROLS = Object.freeze(["button", "input", "select", "textarea", "fieldset", "option", "optgroup"]);
 const REFUSED = new Set(REFUSED_ELEMENTS);
 const URL_ATTRS = new Set(URL_ATTRIBUTES);
+const ANIMATIONS = new Set(ANIMATION_ELEMENTS);
+const ANIMATION_VALUES = new Set(ANIMATION_VALUE_ATTRIBUTES);
 const SCRIPT_SCHEMES = Object.freeze(["javascript:", "vbscript:", "data:"]);
 
 /**
@@ -545,20 +549,25 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
 
   // ── attributes ───────────────────────────────────────────────────────────
 
-  const checkAttribute = (name: string, value: string, operation: string) => {
+  const checkAttribute = (element: string, name: string, value: string, operation: string) => {
     checkBytes(name, "maxNameBytes");
     if (!ATTRIBUTE_NAME.test(name)) throw new DomInputError("attribute-name", operation);
     if (name.length >= 2 && name.slice(0, 2).toLowerCase() === "on") {
       throw new DomInputError("event-handler-attribute", operation);
     }
     checkBytes(value, "maxValueBytes");
-    if (URL_ATTRS.has(name.toLowerCase()) && isScriptUrl(value)) {
+    const key = name.toLowerCase();
+    if (URL_ATTRS.has(key) && isScriptUrl(value)) {
+      throw new DomInputError("script-url", operation);
+    }
+    // `split` of a value already held to maxValueBytes, so it is bounded.
+    if (ANIMATIONS.has(element) && ANIMATION_VALUES.has(key) && value.split(";").some(isScriptUrl)) {
       throw new DomInputError("script-url", operation);
     }
   };
 
   const setAttribute = (record: NodeRecord, name: string, value: string, operation: string) => {
-    checkAttribute(name, value, operation);
+    checkAttribute(record.name, name, value, operation);
     if (!record.attributes.has(name) && record.attributes.size + 1 > budget.maxAttributesPerElement) {
       throw new DomBudgetError("maxAttributesPerElement", budget.maxAttributesPerElement);
     }
