@@ -57,6 +57,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM04b | TypeScript Board VM Client 03b | Deferred upload/run and language-native hardware facade scope |
 | [BVM04d](BVM04d-go-board-vm-client-03a.md) | Go Board VM Protocol and Session, Slice 03a | Proposed bounded BVM01 codec and HELLO/PING session contract over injected raw-frame transport; no implementation or qualification claim |
 | [BVM04e](BVM04e-go-board-vm-client-03b.md) | Go Board VM Operations, Slice 03b | Proposed bounded CAPS/upload/RUN/STOP operation layer over the injected raw-frame transport; caller-supplied IR only, no implementation or qualification claim |
+| [BVM04f](BVM04f-c-cpp-encoder-input-extents.md) | C and C++ Encoder Input Extents | Valid input extents, empty appends and [15 literal expectations](fixtures/c-cpp-encoder-input-extents-v1/cases.json); source-only contract, no runtime qualification |
 | BVM05 | Board VM Blink MVP | First end-to-end Arduino-style blink scenario |
 | BVM06 | Board VM Target Matrix | Explicit board/ISA/backend support plan |
 | BVM09 | Board VM Protocol Conformance Corpus | Shared deterministic BVM01 protocol vectors and consumer contract |
@@ -84,6 +85,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | [VER04l](VER04l-warrant-text.md) | Warrant text (WX-T) and alphabet domains (WX-AD): `Text`/`Char` as scalar sequences, `within`, the `v2` header, lane hazard table, corpus encoding, slice T1 and pilots |
 | [VER04m](VER04m-warrant-stateful-objects.md) | Warrant stateful objects (WX-S): explicit state through `inout` (S1), protocols through dispatch drivers (S2), deferred object blocks and proofs (S3); reach classes, state-completeness obligations, the `bounded-set` label, and the VER29 H3 rewording ("pure in its explicit state") |
 | [VER04n](VER04n-warrant-opaque-types.md) | Warrant opaque types (WX-O): handles as recipes with a declared observation interface (`make`, `observe`, `means`), foreign handles cited through VER29 (`contract.<pkg>.opaque.<T>`), five obligations, a `warrant-corpus-v2` encoding, a per-lane sealing vocabulary for eighteen lanes, eleven sabotage controls, `bounded-set` labels, pilot `rsa-public-operation`; amends VER29 and VER04m |
+| [VER04v](VER04v-warrant-guardian-byte-capture.md) | Guardian byte-capture contract: typed preflight, bounded config frames and [literal cases](fixtures/warrant-capture-config-v1/cases.json), owned transport, independent controls and separate delegated-provider qualification |
 | [Warrant design inventory](fixtures/warrant-v0/README.md) | Named future acceptance cases; not an executed conformance corpus |
 | [VER27](VER27-layered-validation-roadmap.md) | Layered validation roadmap: vision, layer ladder, per-language assumption tiers, thread order |
 | [VER29](VER29-layer-contract-linking.md) | Layer contract linking (LV-005): `contract.<lane>.<package>.<claim>` ids, the generated `contract` family, fail-closed discharge, strength propagation, coverage and reach-around rules, CI re-selection, implementation slices; amendments to VER04 and VER13 as text |

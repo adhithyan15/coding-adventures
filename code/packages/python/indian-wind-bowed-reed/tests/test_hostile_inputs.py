@@ -9,7 +9,12 @@ import math
 from collections import deque
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from indian_wind_bowed_reed import (
     MAX_BLOCK_SAMPLES,
@@ -84,133 +89,133 @@ def test_exported_constants_match_ind03_contract() -> None:
 
 def test_hostile_non_finite_bool_and_huge_int_rejected() -> None:
     for bad in NON_FINITES:
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             flush_denormal(bad)
         assert exc.value.kind == "NonFiniteOutput"
 
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             safe_soft_clip(bad)
         assert exc.value.kind == "NonFiniteOutput"
 
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             clamp_derived_freq_hz(bad, 48_000.0)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "freq_hz"
 
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             clamp_derived_freq_hz(440.0, bad)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "sample_rate_hz"
 
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             validate_sample_rate(bad)
         assert exc.value.kind == "NonFiniteInput"
 
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             validate_pole_radius("p", bad)
         assert exc.value.kind == "NonFiniteInput"
 
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             validate_bridge_coupling("k", bad)
         assert exc.value.kind == "NonFiniteInput"
 
         b_cfg = BansuriConfig.default_for(48_000.0)
         b_cfg.breath_pressure = bad
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             Bansuri(b_cfg)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "breath_pressure"
 
         s_cfg = ShehnaiConfig.default_for(48_000.0)
         s_cfg.reed_stiffness = bad
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             Shehnai(s_cfg)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "reed_stiffness"
 
         h_cfg = HarmoniumConfig.default_for(48_000.0)
         h_cfg.bellows_capacity = bad
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             Harmonium(h_cfg)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "bellows_capacity"
 
         sar_cfg = SarangiConfig.default_for(48_000.0)
         sar_cfg.bow_force = bad
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             Sarangi(sar_cfg)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "bow_force"
 
     for bad_val in (True, False, *HUGE_INTS, "not-a-num", None):
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             validate_finite("x", bad_val)  # type: ignore[arg-type]
         assert exc.value.kind == "NonFiniteInput"
 
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             flush_denormal(bad_val)  # type: ignore[arg-type]
         assert exc.value.kind == "NonFiniteOutput"
 
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             safe_soft_clip(bad_val)  # type: ignore[arg-type]
         assert exc.value.kind == "NonFiniteOutput"
 
 
 def test_hostile_bool_and_u64_bounds_rejected() -> None:
     for bad_u64 in (True, False, -1, U64_MAX + 1, 1.5, "42"):
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             validate_u64("seed", bad_u64)  # type: ignore[arg-type]
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             SplitMix64(bad_u64)  # type: ignore[arg-type]
 
     for bad_int in (True, False, -1, 1.5):
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             validate_block_len(bad_int)  # type: ignore[arg-type]
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             WaveguideDelay(bad_int)  # type: ignore[arg-type]
 
 
 def test_hostile_subnormals_rejected_and_bounds_checked_before_ftz() -> None:
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         validate_sample_rate(0.0)
     assert exc.value.kind == "ZeroDivision"
 
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         validate_sample_rate(TINY_SUBNORMAL)
     assert exc.value.kind == "SubnormalInput"
 
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         validate_positive_finite("x", -1.0)
     assert exc.value.kind == "OutOfRange"
 
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         validate_positive_finite("x", 0.0)
     assert exc.value.kind == "OutOfRange"
 
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         validate_positive_finite("x", TINY_SUBNORMAL)
     assert exc.value.kind == "SubnormalInput"
 
     # Bounds checked BEFORE FTZ: -1e-35 must be rejected for [0.0, 1.0]
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         validate_range_finite("x", -TINY_SUBNORMAL, 0.0, 1.0)
     assert exc.value.kind == "OutOfRange"
 
     # Bounds checked BEFORE FTZ: +1e-35 must be rejected for [0.1, 1.0]
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         validate_range_finite("x", TINY_SUBNORMAL, 0.1, 1.0)
     assert exc.value.kind == "OutOfRange"
 
     b_cfg = BansuriConfig.default_for(48_000.0)
     b_cfg.base_freq_hz = TINY_SUBNORMAL
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         b_cfg.validate()
     assert exc.value.kind == "SubnormalInput"
     assert exc.value.field == "base_freq_hz"
 
     s_cfg = ShehnaiConfig.default_for(48_000.0)
     s_cfg.reed_stiffness = TINY_SUBNORMAL
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         s_cfg.validate()
     assert exc.value.kind == "SubnormalInput"
     assert exc.value.field == "reed_stiffness"
@@ -218,7 +223,7 @@ def test_hostile_subnormals_rejected_and_bounds_checked_before_ftz() -> None:
     bad_formant = FormantSpec(
         freq_hz=TINY_SUBNORMAL, bandwidth_hz=100.0, gain=1.0
     )
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         bad_formant.validate(48_000.0)
     assert exc.value.kind == "SubnormalInput"
     assert exc.value.field == "formant.freq_hz"
@@ -258,27 +263,27 @@ def test_hostile_subnormals_rejected_and_bounds_checked_before_ftz() -> None:
 
 
 def test_hostile_strict_bounds_cwe_400_and_passive_stability() -> None:
-    with pytest.raises(InstrumentError):
+    with raises(InstrumentError):
         validate_sample_rate(7_999.99)
-    with pytest.raises(InstrumentError):
+    with raises(InstrumentError):
         validate_sample_rate(384_000.01)
     assert validate_sample_rate(8_000.0) == 8_000.0
     assert validate_sample_rate(384_000.0) == 384_000.0
 
     for bad_p in (1.0, -1.0, MAX_POLE_RADIUS + 0.00005):
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             validate_pole_radius("p", bad_p)
     for bad_dc in (0.94, 1.0, float("nan")):
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             DcBlocker(bad_dc)
     for bad_k in (1.0, -1.0, MAX_BRIDGE_COUPLING + 0.001):
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             validate_bridge_coupling("k", bad_k)
 
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         WaveguideDelay(0)
     assert exc.value.kind == "OutOfRange"
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         WaveguideDelay(MAX_DELAY_SAMPLES + 1)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_DELAY_SAMPLES"
@@ -287,7 +292,7 @@ def test_hostile_strict_bounds_cwe_400_and_passive_stability() -> None:
         FormantSpec(freq_hz=400.0, bandwidth_hz=100.0, gain=1.0)
         for _ in range(MAX_FORMANTS + 1)
     ]
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         FormantBank(too_many_formants, 48_000.0)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_FORMANTS"
@@ -299,7 +304,7 @@ def test_hostile_strict_bounds_cwe_400_and_passive_stability() -> None:
         TarafStringConfig(freq_hz=261.63, damping=0.1, coupling=0.5)
         for _ in range(MAX_TARAF_STRINGS + 1)
     ]
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         Sarangi(sar_cfg)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_TARAF_STRINGS"
@@ -314,7 +319,7 @@ def test_hostile_strict_bounds_cwe_400_and_passive_stability() -> None:
         Sarangi(SarangiConfig.default_for(48_000.0)),
     )
     for inst in instruments:
-        with pytest.raises(InstrumentError) as exc:
+        with raises(InstrumentError) as exc:
             inst.render_block(too_big)
         assert exc.value.kind == "LimitExceeded"
         assert exc.value.limit == "MAX_BLOCK_SAMPLES"
@@ -336,7 +341,7 @@ def test_hostile_output_types_rejected_before_mutation() -> None:
     b1 = Bansuri(cfg_b)
     b2 = Bansuri(cfg_b)
     for bad_out in bad_outputs:
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             b1.render_block(bad_out)  # type: ignore[arg-type]
 
     out1 = [0.0] * 128
@@ -382,7 +387,7 @@ def test_transactional_fail_closed_setters_preserve_state_on_error() -> None:
         lambda: b1.set_gamaka(-1.0, 10.0),
         lambda: b1.trigger_murki(10.0, TINY_SUBNORMAL),
     ):
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             call()
     out1 = [0.0] * 256
     out2 = [0.0] * 256
@@ -405,7 +410,7 @@ def test_transactional_fail_closed_setters_preserve_state_on_error() -> None:
             DroneStop(enabled=True, degree=0, octave_offset=0, gain=0.5),
         ),
     ):
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             call()
     h1.render_block(out1)
     h2.render_block(out2)
@@ -425,7 +430,7 @@ def test_transactional_fail_closed_setters_preserve_state_on_error() -> None:
         lambda: s1.set_bridge_coupling(1.0),
         lambda: s1.set_taraf_strings(too_many_taraf),
     ):
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             call()
     s1.render_block(out1)
     s2.render_block(out2)
@@ -451,7 +456,7 @@ def test_dc_preserving_loss_and_zero_dc_formant_filters() -> None:
 
     h = Harmonium(HarmoniumConfig.default_for(48_000.0))
     h.set_tuning(TuningSystem.TWELVE_TET)
-    with pytest.raises(InstrumentError):
+    with raises(InstrumentError):
         h.tuning_freq_hz(12, 0)
     assert h.tuning_freq_hz(11, 0) > 0.0
 
@@ -471,27 +476,27 @@ def test_regression_public_sample_rate_validation_across_all_apis() -> None:
     spec = FormantSpec(freq_hz=600.0, bandwidth_hz=100.0, gain=1.0)
     taraf = TarafStringConfig(freq_hz=261.63, damping=0.1, coupling=0.5)
 
-    with pytest.raises(InstrumentError) as exc:
+    with raises(InstrumentError) as exc:
         clamp_derived_freq_hz(440.0, 0.0)
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "sample_rate_hz"
 
     for sr in bad_rates:
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             clamp_derived_freq_hz(440.0, sr)
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             validate_frequency_hz("f", 440.0, sr)
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             spec.validate(sr)
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             FormantFilter(spec, sr)
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             FormantBank([spec], sr)
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             FormantBank([], sr)
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             PitchExpression(sr, 440.0, 0.05, 5.0, 10.0)
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             taraf.validate(sr)
 
 
@@ -529,7 +534,7 @@ def test_regression_harmonium_set_tuning_retunes_and_prunes_out_of_domain() -> N
     assert all(math.isfinite(s) for s in block)
 
     # Regression #6: Reject memoryview byte buffers in validate_sequence
-    with pytest.raises(InstrumentError):
+    with raises(InstrumentError):
         SarangiConfig(
             sample_rate_hz=48_000.0,
             main_string_freqs_hz=memoryview(b"abc"),  # type: ignore[arg-type]
@@ -564,7 +569,7 @@ def test_regression_harmonium_set_tuning_retunes_and_prunes_out_of_domain() -> N
         lambda: max_derived_freq_hz(math.nan),
         lambda: max_derived_freq_hz(True),  # type: ignore[arg-type]
     ):
-        with pytest.raises(InstrumentError):
+        with raises(InstrumentError):
             bad_call()
 
 
@@ -597,3 +602,14 @@ def test_zero_cve_ast_hygiene() -> None:
                         raise AssertionError(
                             f"Direct recursion detected in {py_file.name}:{fn_name}"
                         )
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "indian-wind-bowed-reed/test_hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

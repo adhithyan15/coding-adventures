@@ -68,6 +68,11 @@ func TestEnvOverridesInheritedValues(t *testing.T) {
 // in the build tool may start git itself. Every git command must come from
 // Command, so none can miss the hardening. It looks for exec.Command or
 // exec.CommandContext whose program argument is the literal "git".
+//
+// The one other door is internal/gitrunner, the Runner behind the
+// source-control port's git adapter (#21781). It names no program: it runs
+// the absolute program the adapter chose, with the adapter's hardening, and
+// its own test checks that only main imports it.
 func TestNoOtherGitDoor(t *testing.T) {
 	root := filepath.Join("..", "..")
 	checked := 0

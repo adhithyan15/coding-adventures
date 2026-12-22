@@ -1,0 +1,46 @@
+/** Fixed trusted fixture, not a shipped module or an untrusted code launcher. */
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [a, b] = process.argv.slice(2);
+assert.ok(a && b && a !== b);
+const aRoot = await import(pathToFileURL(join(a, "dist/index.js")).href);
+const aHost = await import(pathToFileURL(join(a, "dist/host.js")).href);
+const bRoot = await import(pathToFileURL(join(b, "dist/index.js")).href);
+const bHost = await import(pathToFileURL(join(b, "dist/host.js")).href);
+assert.deepEqual(Object.keys(aRoot), ["verifySnapshotReadContext", "verifySnapshotReadHandle"]);
+assert.deepEqual(Object.keys(aHost), ["createMemorySnapshotIssuer", "registerSnapshotContext"]);
+const make = host => {
+  const issuer = host.createMemorySnapshotIssuer(new Uint8Array([1, 2, 3]), "input", 2, 8, 4);
+  return { issuer, ...issuer.issue(2, 8, 4) };
+};
+const av = make(aHost), bv = make(bHost);
+const ac = Object.freeze(Object.create(null)), bc = Object.freeze(Object.create(null));
+const denies = fn => assert.throws(fn, error => error.name === "SnapshotRegistryError" && error.code === "Denied");
+denies(() => aHost.registerSnapshotContext(bv.issuer, ac, av.handle, av.binding));
+denies(() => aHost.registerSnapshotContext(av.issuer, ac, bv.handle, bv.binding));
+denies(() => bHost.registerSnapshotContext(av.issuer, ac, av.handle, av.binding));
+aHost.registerSnapshotContext(av.issuer, ac, av.handle, av.binding);
+bHost.registerSnapshotContext(bv.issuer, bc, bv.handle, bv.binding);
+assert.ok(aRoot.verifySnapshotReadContext(av.handle, ac));
+assert.ok(bRoot.verifySnapshotReadContext(bv.handle, bc));
+assert.equal(bRoot.verifySnapshotReadContext(av.handle, ac), undefined);
+assert.equal(aRoot.verifySnapshotReadContext(bv.handle, bc), undefined);
+assert.equal(aRoot.verifySnapshotReadContext(av.handle, bc), undefined);
+assert.equal(aRoot.verifySnapshotReadContext(av.handle, Object.freeze(Object.create(null))), undefined);
+denies(() => aHost.registerSnapshotContext(av.issuer, ac, av.handle, av.binding));
+assert.ok(aRoot.verifySnapshotReadHandle(av.handle, av.binding));
+assert.ok(bRoot.verifySnapshotReadHandle(bv.handle, bv.binding));
+assert.equal(bRoot.verifySnapshotReadHandle(av.handle, av.binding), undefined);
+assert.equal(aRoot.verifySnapshotReadHandle(bv.handle, bv.binding), undefined);
+assert.equal(aRoot.verifySnapshotReadHandle(av.handle, bv.binding), undefined);
+assert.deepEqual(await Reflect.apply(av.handle.read, bv.handle, [1]), { kind: "error", error: "Denied" });
+const read = await av.handle.read(1);
+assert.equal(read.kind, "data"); assert.deepEqual([...read.bytes], [1]); assert.equal(read.eof, false);
+assert.deepEqual(await av.handle.close(), { kind: "closed" });
+assert.equal(aRoot.verifySnapshotReadHandle(av.handle, av.binding), undefined);
+assert.equal(aRoot.verifySnapshotReadContext(av.handle, ac), undefined);
+assert.deepEqual([...(await bv.handle.read(1)).bytes], [1]);
+assert.deepEqual(await bv.handle.close(), { kind: "closed" });
+process.stdout.write("packed-copy-controls: passed\n");

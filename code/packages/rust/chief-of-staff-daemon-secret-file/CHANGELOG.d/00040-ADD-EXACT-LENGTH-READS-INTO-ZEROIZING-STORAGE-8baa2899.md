@@ -1,0 +1,1 @@
+- Add exact-length reads into zeroizing storage.

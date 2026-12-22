@@ -1582,33 +1582,49 @@ fn status_json(status: &HostStatus) -> JsonValue {
 }
 
 fn reconcile_report_json(report: &ReconcileReport) -> JsonValue {
-    JsonValue::Array(
-        report
-            .outcomes()
-            .iter()
-            .map(|outcome| {
-                object(vec![
-                    (
-                        "host_name",
-                        JsonValue::String(outcome.host_name().as_str().to_string()),
-                    ),
-                    (
-                        "action",
-                        JsonValue::String(reconcile_action_name(outcome.action()).to_string()),
-                    ),
-                    ("status", status_json(outcome.status())),
-                    // Present only for a failed outcome, where the status is
-                    // what stood *before* the tick -- nothing was written.
-                    (
-                        "failure",
-                        outcome.failure().map_or(JsonValue::Null, |failure| {
-                            JsonValue::String(failure.to_string())
-                        }),
-                    ),
-                ])
-            })
-            .collect(),
-    )
+    let hosts = report.outcomes().iter().map(|outcome| {
+        object(vec![
+            (
+                "host_name",
+                JsonValue::String(outcome.host_name().as_str().to_string()),
+            ),
+            (
+                "action",
+                JsonValue::String(reconcile_action_name(outcome.action()).to_string()),
+            ),
+            // `null` when the host's registry record was undecodable: there is
+            // no stored status to report (D18R R2a).
+            (
+                "status",
+                outcome.status().map_or(JsonValue::Null, status_json),
+            ),
+            // Present only for a failed outcome.
+            (
+                "failure",
+                outcome.failure().map_or(JsonValue::Null, |failure| {
+                    JsonValue::String(failure.to_string())
+                }),
+            ),
+        ])
+    });
+    // A record whose key was unusable has no host. It is still listed -- as a
+    // failed entry with a null host name -- so a damaged registry never reads
+    // as a clean one.
+    let unreadable = report.unreadable_records().iter().map(|record| {
+        object(vec![
+            ("host_name", JsonValue::Null),
+            (
+                "action",
+                JsonValue::String(reconcile_action_name(ReconcileAction::Failed).to_string()),
+            ),
+            ("status", JsonValue::Null),
+            (
+                "failure",
+                JsonValue::String(record.diagnostic().to_string()),
+            ),
+        ])
+    });
+    JsonValue::Array(hosts.chain(unreadable).collect())
 }
 
 fn health_json(health: &HostHealth) -> JsonValue {
@@ -1914,6 +1930,43 @@ mod tests {
             session,
             &request("auth", "authenticate", r#"{"credential":"secret"}"#),
         )
+    }
+
+    /// A damaged registry is reported through the wire, not hidden by it: a
+    /// readable-name record is a failed host with a null status, and an
+    /// unusable-key record is a failed entry with a null host name (D18R R2a).
+    #[test]
+    fn reconcile_report_lists_corrupt_records_with_null_status_and_host() {
+        use storage_core::{StorageBackend, StorageMetadata, StoragePutInput};
+        let backend = Arc::new(InMemoryStorageBackend::new());
+        for key in ["hosts/rotten-host", "hosts/Bad_KEY-leak"] {
+            backend
+                .put(
+                    StoragePutInput::new(
+                        "chief-service-registry",
+                        key,
+                        "application/vnd.coding-adventures.chief-host-v1",
+                        StorageMetadata::Object(Vec::new()),
+                        b"SECRET".to_vec(),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+        }
+        let api = DaemonApi::new(core(Arc::clone(&backend)), TestAuthorizer::allowing());
+        let mut session = DaemonSession::default();
+        authenticate(&api, &mut session);
+        let reconciled = api.handle_text(&mut session, &request("tick", "reconcile_once", "{}"));
+        assert!(reconciled.contains(r#""ok":true"#), "{reconciled}");
+        assert!(
+            reconciled.contains(r#""host_name":"rotten-host""#),
+            "{reconciled}"
+        );
+        assert!(reconciled.contains(r#""host_name":null"#), "{reconciled}");
+        assert!(reconciled.contains(r#""status":null"#), "{reconciled}");
+        assert_eq!(reconciled.matches(r#""action":"failed""#).count(), 2);
+        assert!(!reconciled.contains("SECRET"));
+        assert!(!reconciled.contains("leak"));
     }
 
     #[test]

@@ -358,7 +358,7 @@ class CorpusTests(unittest.TestCase):
 
         self.assertEqual(summary["schema_version"], 1)
         # Keep this pin in sync with every reviewed shared-corpus addition.
-        self.assertEqual(summary["case_count"], 209)
+        self.assertEqual(summary["case_count"], 210)
         self.assertEqual(summary["implementation_count"], 16)
         self.assertEqual(summary["established_languages"], 15)
         self.assertEqual(summary["execution_case_count"], 0)
@@ -368,8 +368,8 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(summary["conformance_status"], "not-run")
         self.assertEqual(summary["source_input_language_count"], 23)
         self.assertEqual(len(summary["source_input_registry_sha256"]), 64)
-        self.assertEqual(summary["repository_source_boundary_count"], 47)
-        self.assertEqual(summary["repository_source_input_count"], 62)
+        self.assertEqual(summary["repository_source_boundary_count"], 48)
+        self.assertEqual(summary["repository_source_input_count"], 64)
         self.assertEqual(len(summary["repository_source_boundary_sha256"]), 64)
         self.assertEqual(
             summary["domains"],
@@ -653,15 +653,15 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(
             summary,
             {
-                "boundary_count": 47,
-                "input_count": 62,
-                "scope_count": 513,
+                "boundary_count": 48,
+                "input_count": 64,
+                "scope_count": 512,
                 "authorization_count": 534,
             },
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "b1b9d55c142fa5c73ab2bc95c823e92fca694fc06bba0eb6b22a40bcb942494d",
+            "c1a13a263432b4e86e2a0c8e4dcf8f8b08764555db45276b592f3f077951a2de",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -4471,8 +4471,10 @@ class PureDomainValidationTests(unittest.TestCase):
                 "CARGO_MANIFEST_TABLE_UNSUPPORTED",
             ),
             (
-                "target.'cfg(unix)' = { dev-dependencies = { "
-                "compiler = { path = '../compiler' } } }\n",
+                (
+                    "target.'cfg(unix)' = { dev-dependencies = { "
+                    "compiler = { path = '../compiler' } } }\n"
+                ),
                 "CARGO_MANIFEST_TABLE_UNSUPPORTED",
             ),
             (
@@ -5279,7 +5281,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         summary = json.loads(stdout.getvalue())
         # This second pin covers the CLI machine-readable summary path.
-        self.assertEqual(summary["case_count"], 209)
+        self.assertEqual(summary["case_count"], 210)
 
     def test_validate_result_reports_match_and_rejects_execution_override(self) -> None:
         case_path = CASES_ROOT / "graph-diamond.json"

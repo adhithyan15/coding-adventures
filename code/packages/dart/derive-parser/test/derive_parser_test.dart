@@ -126,21 +126,23 @@ void main() {
     });
 
     test('deep error matches the reference message', () {
-      // The entry rule partially succeeds on 5000-deep input, so both
-      // engines report through the furthest-failure path — with the
-      // guard's own expectation text inside. Verified byte-identical
-      // against the Rust crate (which reports the same message at
-      // 1:16, plus its own prefix).
+      // A depth refusal is fatal (#22210): it fails the whole parse
+      // with the guard's own message, whatever the enclosing rules
+      // could have matched instead. This used to come back through
+      // the furthest-failure path ('Expected input within the
+      // supported nesting limit or assignment or expr, got "("'),
+      // because the entry rule partially succeeded on 5000-deep input
+      // and the refusal was backtracked past. The Rust crate reports
+      // the same dedicated message (its `DEPTH_EXCEEDED_MESSAGE`),
+      // plus its own prefix.
       try {
         parseDerive(nestedParenSource(5000));
-        fail('expected GrammarParseError');
-      } on GrammarParseError catch (e) {
+        fail('expected GrammarDepthExceededError');
+      } on GrammarDepthExceededError catch (e) {
+        expect(e.depthExceeded, isTrue);
         expect(
           e.message,
-          equals(
-            'Expected input within the supported nesting limit or '
-            'assignment or expr, got "("',
-          ),
+          equals('input nests deeper than the supported limit (200)'),
         );
       }
     });

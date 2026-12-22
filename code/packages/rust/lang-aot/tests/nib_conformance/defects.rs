@@ -49,10 +49,6 @@ const RULES: &[Rule] = &[
     Rule { issue: 21475, backends: &["llvm", "jvm", "clr", "beam"], classes: &[CompileError, Crash], features: &["else-branch"], detail: None },
     // #21476: a void function called as a statement is invalid code.
     Rule { issue: 21476, backends: &["llvm", "wasm", "clr"], classes: &[CompileError, Crash], features: &["void-call"], detail: None },
-    // #21478: bool-typed values fail on LLVM and WASM.
-    Rule { issue: 21478, backends: &["llvm", "wasm"], classes: &[CompileError, Crash], features: &["bool-value"], detail: None },
-    // #21479: `true`/`false` and a comparison stored in a bool are refused by the frontend.
-    Rule { issue: 21479, backends: ANY, classes: &[CompileError], features: &["bool-literal", "bool-let"], detail: Some("frontend") },
     // #21480: void `main` gives garbage on native, LLVM, WASM and JVM; no `main` dies at run time.
     Rule { issue: 21480, backends: &["native", "llvm", "wasm", "jvm"], classes: &[WrongResult, Crash, CompileError], features: &["void-main"], detail: None },
     // #21482: a JIT cell that ran in the interpreter is not evidence of compiled code.
@@ -80,6 +76,13 @@ const FOUND: &[Found] = &[
     // #21507: the frontend's nesting limit (200) is below the guaranteed minimum.
     Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-04", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
     Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-07", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
+    // -06 was hidden behind #21479 (it uses `true`) until bool literals lowered.
+    Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-06", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
+    // #22212: `==` / `!=` on `bool` operands emit i64-typed code on LLVM and WASM.
+    // These programs were hidden behind #21479 until bool literals lowered.
+    Found { issue: 22212, program: "spec-n5-comparisons-and-logic-01", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "spec-n5-comparisons-and-logic-02", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "spec-n6-precedence-08", backends: &["llvm", "wasm"], classes: &[CompileError], detail: None },
 ];
 
 /// The issues that explain a failing run cell, or `["NEW"]`.

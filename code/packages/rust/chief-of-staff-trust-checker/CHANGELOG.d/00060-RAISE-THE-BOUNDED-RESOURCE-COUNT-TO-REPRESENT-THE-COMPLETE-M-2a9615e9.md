@@ -1,0 +1,1 @@
+- Raise the bounded resource count to represent the complete maximum-size D18 channel membership.
