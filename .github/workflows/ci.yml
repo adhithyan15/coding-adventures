@@ -1515,6 +1515,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_torch_embedding_warrant_ci_gate.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_tf_warrant_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_lang_windows_ci_acceptance.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_venture_windows_ci_acceptance.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_xaml_windows_ci_acceptance.py'
@@ -7432,6 +7433,16 @@ jobs:
           node-version: '22.23.5'
           cache: npm
           cache-dependency-path: code/packages/typescript/warrant-compiler/package-lock.json
+      - name: Set up Python for model CI binding
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13.17'
+      - name: Verify TensorFlow model CI binding
+        working-directory: .
+        run: python3 -S code/scripts/tests/test_tf_warrant_ci_gate.py
+      - name: Verify Keras model CI binding
+        working-directory: .
+        run: python3 -S code/scripts/tests/test_keras_warrant_ci_gate.py
       - name: Install Warrant compiler dependencies
         working-directory: code/packages/typescript/warrant-compiler
         run: npm ci --ignore-scripts
@@ -7472,6 +7483,18 @@ jobs:
       - name: Test NN59 release model admission
         working-directory: code/programs/python/scalar-affine-vm-experiment
         run: node --experimental-test-coverage --test-coverage-include='**/tests/release_warrant_admission.mjs' tests/test_release_warrant_admission.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Validate TensorFlow embedding Warrant model
+        working-directory: code/packages/python/ml-framework-tf
+        run: node tools/validate_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test TensorFlow Warrant model admission
+        working-directory: code/packages/python/ml-framework-tf
+        run: node --experimental-test-coverage --test-coverage-include='**/tools/tf_model_contract.mjs' tests/test_warrant_model.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Validate Keras embedding Warrant model
+        working-directory: code/packages/python/ml-framework-keras
+        run: node tools/validate_embedding_model.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test Keras Warrant model admission
+        working-directory: code/packages/python/ml-framework-keras
+        run: node --experimental-test-coverage --test-coverage-include='**/tools/embedding_model_contract.mjs' tests/test_embedding_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
 
   # SafeX's ignored million-scalar target is a separate full CI qualification,
   # selected through ci-gates.json and required by the existing roll-up.

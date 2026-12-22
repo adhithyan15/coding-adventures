@@ -4,6 +4,23 @@ All notable changes to the JavaScript Lexer package will be documented in this f
 
 ## [Unreleased]
 
+### Fixed
+
+- `` `${ `` followed by n `}` no longer lexes in O(n²) time in es2015–es2025
+  (#21923). This lexer reads `code/grammars/ecmascript/es20xx.tokens` at run
+  time, so the fix is the grammar's: `on RBRACE in template -> set-mode div`
+  and `on RBRACE in template_div -> set-mode div` leave the template modes at a
+  `}` that is neither TEMPLATE_MIDDLE nor TEMPLATE_TAIL. 10,000 braces took
+  6.7 s before and 0.1 s after; 100,000 now take about 1 s. Valid templates lex
+  exactly as before (29-input corpus, all 11 editions).
+
+### Added
+
+- `TestUnterminatedTemplate`: the mode after a bare RBRACE (`/x/` must lex as
+  SLASH NAME SLASH, not REGEX) in all 11 editions, a valid-template positive
+  control, and `` `${ `` + 100,000 braces in es2015 and es2025 after a
+  10,000-brace probe (2 s and 30 s bounds).
+
 ### Changed
 
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_javascript_lexer.py`).

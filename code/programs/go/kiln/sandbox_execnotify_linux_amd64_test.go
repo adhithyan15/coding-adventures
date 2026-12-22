@@ -830,7 +830,7 @@ func TestSandboxExecNotifyRealStrace(t *testing.T) {
 	}
 	// The cross-check: both readers over the raw trace must agree, with no
 	// stricter-only divergence either (KILN_TRACE_DIFF=1 does this for every
-	// in-process parse in CI; this makes it unconditional).
+	// in-process parse in CI, through traceDiff; this makes it unconditional).
 	fh, err := os.Open(r.trf)
 	if err != nil {
 		t.Fatal(err)

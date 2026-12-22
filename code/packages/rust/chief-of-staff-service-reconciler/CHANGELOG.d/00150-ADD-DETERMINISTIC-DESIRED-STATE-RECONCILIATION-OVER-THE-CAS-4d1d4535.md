@@ -1,0 +1,1 @@
+- Add deterministic desired-state reconciliation over the CAS-backed service registry.

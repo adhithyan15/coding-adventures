@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+
+### Changed — tests on test-bootstrap
+
+- The 15 rfcomm cases that stand a `socket.socketpair()` end in for the Bluetooth stream return early on Windows: the transport reads that stream with `os.get_blocking`/`select` on its descriptor, and a Windows socket handle is not a file descriptor (`EBADF`). The tcp cases and every other test still run there.
+- Ported the test suite off pytest/pytest-cov onto `coding_adventures_test_bootstrap` (zero dependencies); 161 tests, run as a standalone script. Removed `pytest`/`pytest-cov` from `pyproject.toml` and the build recipes (`BUILD`, `BUILD_windows`); the Rust extension is still built and staged before the tests run. Native packages test only their public Python interface.
+- Tests now reach transports only through public constructors/methods: scripted peers are supplied by replacing standard-library hooks (`socket.create_connection`, `open`, `time.monotonic`, `select.select`, `os.set_blocking`) instead of assigning to private transport attributes, and "latched after failure" is observed through the next `transact` call instead of `_closed_after_failure`.
+- Raw-module tests no longer spy on the private `_snapshot_raw_module_bytes` / native builders; they assert the public `TypeError` messages, that no hostile-subclass hook ran, that no frame was sent, and that the built module equals the one built from plain bytes.
 ### Proposed — unsigned scalar range errors
 
 - Add a draft contract for the native unsigned scalar argument parser. It defines `TypeError` for unsupported integer conversion, `ValueError` for interpreted values outside `u8`/`u16`/`u32`, and preservation of exceptions raised by `__index__`. This is a contract proposal only; it includes no implementation or runtime validation.

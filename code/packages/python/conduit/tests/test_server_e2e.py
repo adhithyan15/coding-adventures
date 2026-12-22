@@ -22,12 +22,14 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Generator
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
 
 from coding_adventures.conduit import Conduit, NativeServer
-
 
 # ── Test application (self-contained — no dependency on any demo program) ─────
 
@@ -81,15 +83,33 @@ def _build_app() -> Conduit:
 # ── Fixtures / helpers ────────────────────────────────────────────────────────
 
 
-@pytest.fixture(scope="module")
-def server() -> Generator[NativeServer, None, None]:
-    srv = NativeServer(_build_app(), host="127.0.0.1", port=0)
-    thread = threading.Thread(target=srv.serve, daemon=True)
-    thread.start()
-    _wait_for_port("127.0.0.1", srv.local_port())
-    yield srv
-    srv.stop()
-    thread.join(timeout=5)
+# One real server is shared by every test in this module (the old ``module``-scoped
+# fixture).  It is started lazily on first use and stopped by ``shutdown()``, which
+# both entry points call in a ``finally`` after the suite has run.
+_SERVER: NativeServer | None = None
+_THREAD: threading.Thread | None = None
+
+
+def _get_server() -> NativeServer:
+    global _SERVER, _THREAD
+    if _SERVER is None:
+        srv = NativeServer(_build_app(), host="127.0.0.1", port=0)
+        thread = threading.Thread(target=srv.serve, daemon=True)
+        thread.start()
+        _wait_for_port("127.0.0.1", srv.local_port())
+        _SERVER, _THREAD = srv, thread
+    return _SERVER
+
+
+def shutdown() -> None:
+    """Stop the shared server (idempotent)."""
+    global _SERVER, _THREAD
+    srv, thread = _SERVER, _THREAD
+    _SERVER = _THREAD = None
+    if srv is not None:
+        srv.stop()
+    if thread is not None:
+        thread.join(timeout=5)
 
 
 def _wait_for_port(host: str, port: int, timeout: float = 5.0) -> None:
@@ -137,21 +157,24 @@ def _fetch(
 # ── Tests ─────────────────────────────────────────────────────────────────────
 
 
-def test_get_root_returns_html(server: NativeServer) -> None:
+def test_get_root_returns_html() -> None:
+    server = _get_server()
     status, headers, body = _fetch(server, "/")
     assert status == 200
     assert "text/html" in headers.get("content-type", "")
     assert b"Hello, Conduit!" in body
 
 
-def test_path_param_in_json(server: NativeServer) -> None:
+def test_path_param_in_json() -> None:
+    server = _get_server()
     status, headers, body = _fetch(server, "/hello/Adhithya")
     assert status == 200
     assert "application/json" in headers.get("content-type", "")
     assert b"Hello Adhithya" in body
 
 
-def test_post_echo_round_trips_json_body(server: NativeServer) -> None:
+def test_post_echo_round_trips_json_body() -> None:
+    server = _get_server()
     status, _headers, body = _fetch(
         server, "/echo", method="POST", data=b'{"ping":"pong"}',
         content_type="application/json",
@@ -160,30 +183,50 @@ def test_post_echo_round_trips_json_body(server: NativeServer) -> None:
     assert b"pong" in body
 
 
-def test_redirect_is_301_with_location(server: NativeServer) -> None:
+def test_redirect_is_301_with_location() -> None:
+    server = _get_server()
     status, headers, _body = _fetch(server, "/redirect")
     assert status == 301
     assert headers.get("location") == "/"
 
 
-def test_halt_short_circuits_with_403(server: NativeServer) -> None:
+def test_halt_short_circuits_with_403() -> None:
+    server = _get_server()
     status, _headers, _body = _fetch(server, "/halt")
     assert status == 403
 
 
-def test_before_filter_blocks_down_with_503(server: NativeServer) -> None:
+def test_before_filter_blocks_down_with_503() -> None:
+    server = _get_server()
     status, _headers, _body = _fetch(server, "/down")
     assert status == 503
 
 
-def test_error_handler_returns_500_without_leaking_detail(server: NativeServer) -> None:
+def test_error_handler_returns_500_without_leaking_detail() -> None:
+    server = _get_server()
     status, _headers, body = _fetch(server, "/error")
     assert status == 500
     assert b"Internal Server Error" in body
     assert b"intentional error" not in body  # internal detail must not leak
 
 
-def test_unmatched_route_uses_custom_404(server: NativeServer) -> None:
+def test_unmatched_route_uses_custom_404() -> None:
+    server = _get_server()
     status, _headers, body = _fetch(server, "/nope")
     assert status == 404
     assert b"Not Found" in body
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "conduit/test_server_e2e", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    try:
+        _status = run_main(_suite)
+    finally:
+        shutdown()
+    raise SystemExit(_status)

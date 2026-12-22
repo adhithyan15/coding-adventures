@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 from grammar_tools.compiler import compile_parser_grammar
 from grammar_tools.parser_grammar import parse_parser_grammar
 from lang_parser import ASTNode, GrammarParseError, GrammarParser
@@ -142,7 +142,7 @@ class TestFactory:
 
     def test_unknown_version_is_rejected(self) -> None:
         """Unknown ALGOL versions fail before falling back to stale files."""
-        with pytest.raises(ValueError, match="Unknown ALGOL version 'algol68'"):
+        with raises(ValueError, match="Unknown ALGOL version 'algol68'"):
             resolve_version("algol68")
 
 
@@ -1056,17 +1056,17 @@ class TestErrors:
 
     def test_missing_end(self) -> None:
         """A block without END should raise a parse error."""
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parse("begin integer x; x := 1")
 
     def test_missing_begin(self) -> None:
         """A statement without a surrounding block should raise a parse error."""
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parse("integer x; x := 1 end")
 
     def test_empty_input(self) -> None:
         """Empty input has no program to parse."""
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parse("")
 
     def test_statement_before_declaration(self) -> None:
@@ -1077,5 +1077,16 @@ class TestErrors:
         statement { SEMICOLON statement } END``. The grammar only allows
         declarations before the first statement.
         """
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parse("begin x := 1; integer x end")
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all algol_parser tests into ``suite``."""
+    register_namespace(suite, "algol_parser", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -8,7 +8,7 @@ runner, ``coding_adventures_warrant_corpus``::
     python tests/warrant_evidence.py check evidence/test-manifest.json
     python tests/warrant_evidence.py sabotage
     python tests/warrant_evidence.py validate-manifest evidence/test-manifest.json
-    python tests/warrant_evidence.py exec -m pytest tests/
+    python tests/warrant_evidence.py exec tests/run_tests.py
 
 ``run --out`` regenerates the committed manifest from a real execution;
 ``check`` regenerates it in memory and fails if the committed file drifted;
@@ -84,15 +84,24 @@ def run(argv: list[str]) -> int:
     """Forward ``argv`` (``<command> [options]``) with this package's paths."""
     command, rest = argv[0], argv[1:]
     if command == "exec":
-        # `exec -m MODULE [args]`: run another module (the BUILD's pytest) in this
-        # same isolated interpreter, so no BUILD line imports the runner or the
-        # library outside the private bytecode cache.
+        # `exec SCRIPT.py [args]` or `exec -m MODULE [args]`: run a test runner (the
+        # BUILD's tests/run_tests.py) in this same isolated interpreter, so no BUILD
+        # line imports the runner or the library outside the private bytecode cache.
+        # A script path is run with `runpy.run_path`, which -- unlike `python SCRIPT`
+        # -- does not put the script's directory on `sys.path` by itself.
         import runpy
 
-        if len(rest) < 2 or rest[0] != "-m":
-            raise SystemExit("usage: warrant_evidence.py exec -m MODULE [args]")
-        sys.argv = [rest[1], *rest[2:]]
-        runpy.run_module(rest[1], run_name="__main__", alter_sys=True)
+        as_module = len(rest) >= 2 and rest[0] == "-m"
+        if not as_module and not (rest and rest[0].endswith(".py")):
+            raise SystemExit(
+                "usage: warrant_evidence.py exec (SCRIPT.py | -m MODULE) [args]"
+            )
+        # One assignment serves both forms (the policy gate counts each write).
+        sys.argv = [rest[1], *rest[2:]] if as_module else list(rest)
+        if as_module:
+            runpy.run_module(rest[1], run_name="__main__", alter_sys=True)
+        else:
+            runpy.run_path(rest[0], run_name="__main__")
         return 0
     from coding_adventures_warrant_corpus import main
 

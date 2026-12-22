@@ -9,6 +9,7 @@ package gitdiff
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -127,7 +128,7 @@ func TestBuildToolGitIgnoresRepositoryConfigPrograms(t *testing.T) {
 	}
 
 	// The build tool's own entry points.
-	files, _, err := GetChangedFilesWithStatus(h.dir, "base")
+	files, _, err := changedWithStatus(t, h.dir, "base")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +169,7 @@ func TestBuildToolGitDoesNotLazyFetch(t *testing.T) {
 	}
 	// The build tool never lazy-fetches: the diff fails (callers fall back
 	// to building more) and upload-pack never runs.
-	if _, _, err := GetChangedFilesWithStatus(h.dir, "base"); err == nil {
+	if _, _, err := changedWithStatus(t, h.dir, "base"); err == nil {
 		t.Fatal("expected the diff to fail without the missing object")
 	}
 	if h.tripped() {
@@ -572,7 +573,7 @@ func TestRelocatedWorkTreeCannotEmptyAnswers(t *testing.T) {
 	if out := plainOutput(h, "ls-files", "-z"); out != "" {
 		t.Fatalf("negative control: plain ls-files still listed %q", out)
 	}
-	files, _, err := GetChangedFilesWithStatus(h.dir, "base")
+	files, _, err := changedWithStatus(t, h.dir, "base")
 	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
 		t.Fatalf("changed files = %q, %v; want [%s]", files, err, CIWorkflowPath)
 	}
@@ -630,7 +631,7 @@ func TestGraftsCannotHideCommittedChanges(t *testing.T) {
 	if plain != "code/packages/go/other/x.txt\n" {
 		t.Fatalf("negative control: the graft did not hide ci.yml: %q", plain)
 	}
-	files, err := GetChangedFiles(h.dir, "base")
+	files, err := changedFiles(t, h.dir, "base")
 	if err != nil || len(files) != 2 || files[0] != CIWorkflowPath || files[1] != "code/packages/go/other/x.txt" {
 		t.Fatalf("changed files = %q, %v; want ci.yml and x.txt", files, err)
 	}
@@ -703,7 +704,7 @@ func TestCommitGraphCannotSwapACommitsTree(t *testing.T) {
 	if out := plainOutput(h, "diff", "--name-only", baseID, headID, "--"); out != "" {
 		t.Fatalf("negative control: the forged commit-graph did not hide ci.yml: %q", out)
 	}
-	files, err := GetChangedFiles(h.dir, "base")
+	files, err := changedFiles(t, h.dir, "base")
 	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
 		t.Fatalf("changed files = %q, %v; want [%s]", files, err, CIWorkflowPath)
 	}
@@ -740,8 +741,66 @@ func TestCommitGraphCannotSwapACommitsTree(t *testing.T) {
 	}
 	// The build tool's own environment override wins over an inherited one.
 	t.Setenv("GIT_TEST_COMMIT_GRAPH", "1")
-	files, err = GetChangedFiles(h.dir, "base")
+	files, err = changedFiles(t, h.dir, "base")
 	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
 		t.Fatalf("with GIT_TEST_COMMIT_GRAPH=1 inherited, changed files = %q, %v", files, err)
+	}
+}
+
+// TestUnreadableCommitCannotHideBranchChanges: before git 2.45, merge-base
+// that cannot read a commit it walks says "no merge base", the answer for
+// unrelated histories. Main is c1-c2-m1-m2-m3 and the branch is c2-b1;
+// b1 and m3 add the same file. With m1's object gone, comparing the two
+// tips directly reports only main's other edit and drops the branch's own
+// file. Through the production assembly (adapter + gitrunner), change
+// detection must fail instead, so the build falls back to everything.
+func TestUnreadableCommitCannotHideBranchChanges(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	h := hostileRepo{t: t, dir: filepath.Join(t.TempDir(), "repo"),
+		env: append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")}
+	if err := os.MkdirAll(h.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	commit := func(rel, body, msg string) string {
+		h.write(rel, body)
+		h.git("add", "-A")
+		h.git("-c", "gc.auto=0", "commit", "-qm", msg)
+		return h.git("rev-parse", "HEAD")
+	}
+	h.git("init", "-q", "-b", "main")
+	commit("code/a.txt", "one\n", "c1")
+	commit("code/a.txt", "two\n", "c2")
+	h.git("checkout", "-q", "-b", "branch")
+	commit("code/x.txt", "same\n", "b1")
+	h.git("checkout", "-q", "main")
+	m1 := commit("code/a.txt", "three\n", "m1")
+	commit("code/a.txt", "four\n", "m2")
+	commit("code/x.txt", "same\n", "m3")
+	h.git("checkout", "-q", "branch")
+
+	files, err := changedFiles(t, h.dir, "main")
+	if err != nil || strings.Join(files, ",") != "code/x.txt" {
+		t.Fatalf("intact repository: %v, %v", files, err)
+	}
+	// Git writes loose objects read-only, which Windows will not delete.
+	object := filepath.Join(h.dir, ".git", "objects", m1[:2], m1[2:])
+	if err := os.Chmod(object, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(object); err != nil {
+		t.Fatal(err)
+	}
+	// Negative control: comparing the tips directly drops code/x.txt.
+	cmd := exec.Command("git", "diff", "--name-only", "main", "HEAD")
+	cmd.Dir, cmd.Env = h.dir, h.env
+	if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != "code/a.txt" {
+		t.Fatalf("control: direct diff = %q, %v; want it to drop code/x.txt", out, err)
+	}
+	files, err = changedFiles(t, h.dir, "main")
+	var diffErr *DiffError
+	if !errors.As(err, &diffErr) {
+		t.Fatalf("unreadable commit: %v, %v; want a DiffError so the build falls back", files, err)
 	}
 }
