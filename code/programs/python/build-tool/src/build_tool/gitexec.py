@@ -709,6 +709,8 @@ def _run(
 
         git answers in time          -> CompletedProcess (any exit code)
         git, or a pipe, outlasts it  -> kill, reap, raise TimeoutExpired
+        output missing (a reader     -> CompletedProcess, exit code 128
+          thread failed, Windows)
 
     ``communicate(timeout)`` covers the reads as well as the wait, so a
     pipe held open after git exits also ends in ``TimeoutExpired``, never
@@ -734,11 +736,25 @@ def _run(
     )
     try:
         stdout, stderr = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
+    except BaseException:
+        # A timeout, or anything else (an interrupt, say): git must not
+        # outlive the call. Reaping it is bounded once it is killed. The
+        # pipes are not read again (see above).
         process.kill()
-        # Reaping git is bounded once it is killed. The pipes are neither
-        # read again nor closed here (see above); they close when the
-        # process holding them lets go and the objects are collected.
         process.wait()
+        if sys.platform != "win32":
+            # POSIX reads in this thread, so no other thread holds the
+            # pipes' locks and closing cannot block. On Windows the reader
+            # threads close them once the holder lets go.
+            for pipe in (process.stdout, process.stderr):
+                if pipe is not None:
+                    pipe.close()
         raise
+    if stdout is None or stderr is None:
+        # On Windows, a reader thread that failed (a decode error, say)
+        # leaves its output as None even when git exited 0. That is no
+        # answer, so it is reported as a failure here, not left to each
+        # caller to notice.
+        empty = "" if text else b""
+        return subprocess.CompletedProcess(argv, 128, empty, "output was not read")
     return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
