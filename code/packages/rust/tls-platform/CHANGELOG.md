@@ -6,6 +6,10 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Added `RustlsConnector::handshake_over` and `TlsOverStream`, which run the
+  handshake and all later I/O over a caller-supplied `Read + Write` transport,
+  so a caller can supervise every socket call (for example to enforce a total
+  deadline, which per-read timeouts cannot; #22149).
 - Added `TlsConnector::connect_addr` so reviewed callers can pin a socket
   address while retaining the canonical server name for SNI and certificate
   verification.

@@ -71,7 +71,9 @@ use chief_of_staff_host_control_protocol::{
 use chief_of_staff_host_runtime::{
     verify_agent_package, PackageKeyType, PackageKeyring, TrustedPackageKey,
 };
-use chief_of_staff_net_fetch::{read_limited, FetchError, Limits, NetFetch, Resolver, Transport};
+use chief_of_staff_net_fetch::{
+    read_limited, Deadline, FetchError, Limits, NetFetch, Resolver, SystemClock, Transport,
+};
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineBindingStore, PipelineId};
 use chief_of_staff_process_supervisor::{
     DurableHostLaunchBindings, HostProgram, MonotonicClock, ProcessHostSupervisor,
@@ -173,6 +175,7 @@ impl Transport for Wire {
         address: SocketAddr,
         request: &[u8],
         limits: &Limits,
+        _deadline: &Deadline,
     ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
         self.0.lock().unwrap().push((
             server_name.to_string(),
@@ -541,7 +544,7 @@ ollama_models = [
         &config,
         &home.0,
         Arc::clone(&backend),
-        NetFetch::new(PublicResolver, wire.clone()),
+        NetFetch::new(PublicResolver, wire.clone(), Arc::new(SystemClock::new())),
     )
     .unwrap();
     // The brokers, composed exactly as the daemon composes them.

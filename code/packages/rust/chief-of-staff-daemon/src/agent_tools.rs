@@ -495,7 +495,9 @@ mod tests {
         RequestId,
     };
     use chief_of_staff_host_runtime::{sign_agent_package, PackageKeyType, TrustedPackageKey};
-    use chief_of_staff_net_fetch::{read_limited, Limits, NetFetch, Resolver, Transport};
+    use chief_of_staff_net_fetch::{
+        read_limited, Deadline, Limits, NetFetch, Resolver, SystemClock, Transport,
+    };
     use chief_of_staff_pipeline_bindings::PipelineId;
     use chief_of_staff_service_registry::{HostName, HostRegistration, PackagePath, RestartPolicy};
     use chief_of_staff_tool_api::PrivilegeTier;
@@ -712,6 +714,7 @@ mod tests {
             _address: SocketAddr,
             request: &[u8],
             limits: &Limits,
+            _deadline: &Deadline,
         ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
             self.sent.lock().unwrap().push(request.to_vec());
             read_limited(&mut self.response.as_slice(), limits.max_wire_bytes)
@@ -741,7 +744,11 @@ mod tests {
         AgentModelTools::new(
             keyring(),
             vault,
-            Arc::new(NetFetch::new(PublicResolver, recorder.clone())),
+            Arc::new(NetFetch::new(
+                PublicResolver,
+                recorder.clone(),
+                Arc::new(SystemClock::new()),
+            )),
             Arc::new(SystemUnixTimeClock),
         )
     }
@@ -1078,6 +1085,41 @@ mod tests {
     }
 
     // ── V-D6: refusals are tool results ──────────────────────────────────
+
+    /// A spent deadline (V-R5) is an ordinary failed tool result: `execute`
+    /// still returns `Ok`, so the data plane answers the host and carries on.
+    #[test]
+    fn a_fetch_past_its_deadline_is_a_tool_error_not_a_host_failure() {
+        struct TooSlow;
+        impl Transport for TooSlow {
+            fn exchange(
+                &self,
+                _server_name: &str,
+                _address: SocketAddr,
+                _request: &[u8],
+                _limits: &Limits,
+                _deadline: &Deadline,
+            ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
+                Err(FetchError::Timeout)
+            }
+        }
+        let package = fetch_only();
+        let tools = AgentModelTools::new(
+            keyring(),
+            None,
+            Arc::new(NetFetch::new(
+                PublicResolver,
+                TooSlow,
+                Arc::new(SystemClock::new()),
+            )),
+            Arc::new(SystemUnixTimeClock),
+        );
+        let result = tools
+            .execute(&binding("weather", &package), &fetch(None))
+            .unwrap();
+        assert_eq!(reason(&result), "timeout");
+        assert_eq!(result.output["kind"], "ToolTimeout");
+    }
 
     #[test]
     fn a_url_outside_the_manifest_is_a_tool_error_and_sends_nothing() {

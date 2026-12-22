@@ -14,6 +14,12 @@
       "action": "connect",
       "target": "host:port pairs named by the calling agent's signed manifest net:connect entries, at a checked public address",
       "justification": "Performs the agent's HTTPS request on its behalf, so a leased credential is injected inside the daemon and never reaches the agent (D18V)."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "SystemClock reads the monotonic clock to enforce the total deadline of one fetch (D18V V-R5)."
     }
   ],
   "justification": "net.fetch is the host-mediated network operation: the daemon reaches only what an agent's signed manifest declares, over verified TLS to a checked public address. It has no filesystem, process, or environment authority."
