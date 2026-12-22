@@ -82,10 +82,10 @@ interface NodeRecord {
   readonly name: string;
   parent: NodeRecord | null;
   children: NodeRecord[];
-  readonly attributes: Map<string, string>;
+  attributes: Map<string, string>;
   text: string;
   readonly form: Partial<FormState>;
-  readonly listeners: Map<string, DomListener[]>;
+  listeners: Map<string, DomListener[]>;
   shadow: NodeRecord | null;
   /** For a shadow root: its host. */
   host: NodeRecord | null;
@@ -292,7 +292,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
 
   // ── records and handles ──────────────────────────────────────────────────
 
-  const make = (kind: Kind, name: string): NodeRecord => {
+  /** `counted: false` leaves `live` for a tree change's commit to add. */
+  const make = (kind: Kind, name: string, counted = true): NodeRecord => {
     if (live + 1 > budget.maxNodes) throw new DomBudgetError("maxNodes", budget.maxNodes);
     const handle = Object.freeze(Object.create(null)) as NodeHandle;
     const record: NodeRecord = {
@@ -310,7 +311,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       retired: false,
     };
     records.set(handle, record);
-    live += 1;
+    if (counted) live += 1;
     return record;
   };
 
@@ -383,11 +384,12 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   // ── walks, all iterative ─────────────────────────────────────────────────
 
   /** Every record in `start`'s subtree, `start` first, in document order. */
-  const subtree = (start: NodeRecord, includeShadow: boolean): NodeRecord[] => {
+  const subtree = (start: NodeRecord, includeShadow: boolean, skip?: ReadonlySet<NodeRecord>): NodeRecord[] => {
     const out: NodeRecord[] = [];
     const stack = [start];
     while (stack.length > 0) {
       const record = stack.pop() as NodeRecord;
+      if (skip?.has(record)) continue; // it is leaving, with all below it
       out.push(record);
       for (let i = record.children.length - 1; i >= 0; i--) stack.push(record.children[i]);
       if (includeShadow && record.shadow !== null) stack.push(record.shadow);
@@ -432,68 +434,118 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     return false;
   };
 
-  /** Retire `start` and its subtree: detach, forget, release the budget. */
-  const retire = (start: NodeRecord) => {
-    detach(start);
-    release(start);
+  /*
+   * ## Changing the tree: prepare, then commit
+   *
+   * A change that stops half way (a deep caller stack makes any function call
+   * throw `RangeError`) would leave a node in two lists, or in none. So every
+   * change is made in two steps (CWE-460):
+   *
+   * ```text
+   *   prepare   build the new child lists, list what will be retired
+   *             may throw; nothing has changed
+   *   commit    assign the lists and pointers in indexed loops
+   *             calls no function, so it cannot run out of stack
+   * ```
+   *
+   * Each old list is rebuilt once, however many nodes leave it, so removing
+   * many children stays linear (CWE-407).
+   */
+
+  /** What a retired record holds instead of its contents. */
+  type Emptied = Pick<NodeRecord, "attributes" | "listeners">;
+
+  /*
+   * Made while preparing. The handle stays in `records` so later use is
+   * reported as `retired` rather than `foreign`; with its contents gone, a
+   * retained handle keeps only an empty record alive (the WeakMap frees it
+   * with the handle).
+   */
+  const emptiedFor = (released: readonly NodeRecord[]): (Emptied | null)[] =>
+    released.map((record) =>
+      record.attributes.size + record.listeners.size === 0 ? null : { attributes: new Map(), listeners: new Map() },
+    );
+
+  /** What one tree change writes. */
+  interface TreeChange {
+    /** New child lists, one per node whose list changes. */
+    readonly lists: readonly (readonly [NodeRecord, NodeRecord[]])[];
+    /** Nodes whose parent becomes `to`. */
+    readonly adopted: readonly NodeRecord[];
+    readonly to: NodeRecord | null;
+    /** Nodes to retire, and their empty replacements from {@link emptiedFor}. */
+    readonly released: readonly NodeRecord[];
+    readonly emptied: readonly (Emptied | null)[];
+    /** How many of `adopted` were made for this change and are not yet counted. */
+    readonly created?: number;
+    /** A list that gains `adopted[0]` at its end, without being copied. */
+    readonly appendTo?: NodeRecord;
+  }
+
+  /** The parent's list without `leaving`. */
+  const without = (parent: NodeRecord, leaving: ReadonlySet<NodeRecord>): NodeRecord[] => {
+    childListWork += parent.children.length;
+    return parent.children.filter((child) => !leaving.has(child));
   };
 
-  /** Forget a subtree that is already out of its parent's list. */
-  const release = (start: NodeRecord) => {
-    for (const record of subtree(start, true)) {
-      // The handle stays in `records` so later use is reported as `retired`
-      // rather than `foreign`. Its contents are dropped, so a retained handle
-      // keeps only an empty record alive (the WeakMap frees it with the handle).
+  const commit = ({ lists, adopted, to, released, emptied, created = 0, appendTo }: TreeChange) => {
+    // Committing: property reads and writes only, to the end of the function.
+    for (let i = 0; i < lists.length; i++) lists[i][0].children = lists[i][1];
+    for (let i = 0; i < adopted.length; i++) adopted[i].parent = to;
+    // An index write, not `push`: no call.
+    if (appendTo !== undefined) appendTo.children[appendTo.children.length] = adopted[0];
+    for (let i = 0; i < released.length; i++) {
+      const record = released[i];
+      const fresh = emptied[i];
       record.retired = true;
       record.parent = null;
       record.children = [];
       record.shadow = null;
       record.host = null;
-      record.attributes.clear();
-      record.listeners.clear();
+      if (fresh !== null) {
+        record.attributes = fresh.attributes;
+        record.listeners = fresh.listeners;
+      }
       if (focused === record) focused = null;
       live -= 1;
     }
+    live += created;
   };
 
-  const detach = (record: NodeRecord) => {
-    const parent = record.parent;
-    if (parent !== null) {
-      childListWork += parent.children.length;
-      parent.children.splice(parent.children.indexOf(record), 1);
-      record.parent = null;
-    }
+  /** Retire `start` and its subtree. */
+  const retire = (start: NodeRecord) => {
+    const parent = start.parent;
+    const released = subtree(start, true);
+    commit({
+      lists: parent === null ? [] : [[parent, without(parent, new Set([start]))]],
+      adopted: [],
+      to: null,
+      released,
+      emptied: emptiedFor(released),
+    });
   };
 
-  /*
-   * Taking many children out one at a time searches and shifts the list for
-   * each, which is quadratic (CWE-407). The two helpers below visit each list
-   * once however many leave it.
+  /**
+   * Make `incoming` the whole child list of `target`, retiring what was there.
+   * `make` builds any new node last, so nothing is counted for a change that
+   * could not be prepared.
    */
-
-  /** Take every node of `leaving` out of its parent's list. */
-  const detachAll = (leaving: readonly NodeRecord[]) => {
-    const gone = new Set(leaving);
+  const replaceList = (target: NodeRecord, incoming: readonly NodeRecord[], make?: () => NodeRecord) => {
+    const leaving = new Set(incoming);
     const parents = new Set<NodeRecord>();
-    for (const record of leaving) {
-      if (record.parent !== null) parents.add(record.parent);
-      record.parent = null;
+    for (const record of incoming) if (record.parent !== null && record.parent !== target) parents.add(record.parent);
+    const lists: [NodeRecord, NodeRecord[]][] = [];
+    for (const parent of parents) lists.push([parent, without(parent, leaving)]);
+    const released: NodeRecord[] = [];
+    childListWork += target.children.length;
+    for (const old of target.children) {
+      for (const record of subtree(old, true, leaving)) released.push(record);
     }
-    for (const parent of parents) {
-      childListWork += parent.children.length;
-      parent.children = parent.children.filter((child) => !gone.has(child));
-    }
-  };
-
-  /** Retire every child of `parent`. */
-  const retireChildren = (parent: NodeRecord) => {
-    const old = parent.children;
-    parent.children = [];
-    childListWork += old.length;
-    for (const child of old) {
-      child.parent = null;
-      release(child);
-    }
+    const emptied = emptiedFor(released);
+    const adopted = incoming.slice();
+    if (make !== undefined) adopted.push(make());
+    lists.push([target, adopted]);
+    commit({ lists, adopted, to: target, released, emptied, created: make === undefined ? 0 : 1 });
   };
 
   /**
@@ -519,9 +571,20 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
     const plan = planConnect(parent, [child]);
     reserve(plan.length);
-    detach(child);
-    child.parent = parent;
-    parent.children.push(child);
+    const moving = new Set([child]);
+    const from = child.parent;
+    const lists: [NodeRecord, NodeRecord[]][] = [];
+    if (from !== null && from !== parent) lists.push([from, without(from, moving)]);
+    if (from === parent) {
+      // Moving to the end of its own list.
+      const list = without(parent, moving);
+      list.push(child);
+      lists.push([parent, list]);
+    }
+    // A child new to `parent` is added in place: copying the list for each
+    // would make building a long list quadratic.
+    const appendTo = from === parent ? undefined : parent;
+    commit({ lists, adopted: [child], to: parent, released: [], emptied: [], appendTo });
     return plan;
   };
 
@@ -994,12 +1057,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         const plan = planConnect(parentRecord, incoming);
         reserve(plan.length);
         // Every check passed, so nothing below can fail half way.
-        detachAll(incoming);
-        retireChildren(parentRecord);
-        for (const child of incoming) {
-          child.parent = parentRecord;
-          parentRecord.children.push(child);
-        }
+        replaceList(parentRecord, incoming);
         connect(plan);
       }),
       setText: withLog("tree.setText", (node: NodeHandle, text: string) => {
@@ -1010,13 +1068,11 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         if (text !== "" && depthOf(record) + 1 > budget.maxDepth) {
           throw new DomBudgetError("maxDepth", budget.maxDepth);
         }
-        const replacement = text === "" ? null : make("text", "#text");
-        retireChildren(record);
-        if (replacement !== null) {
+        replaceList(record, [], text === "" ? undefined : () => {
+          const replacement = make("text", "#text", false);
           replacement.text = text;
-          replacement.parent = record;
-          record.children.push(replacement);
-        }
+          return replacement;
+        });
       }),
       text: withLog("tree.text", (node: NodeHandle) => {
         const record = resolve(node, "tree.text");

@@ -127,6 +127,9 @@ around as values, and namespaces.
 
 These are not covered, and no test claims they are.
 
+- **A stack that runs out between a tree change and its callbacks** leaves the
+  change made (whole, never half) and the `connected` or `attributeChanged`
+  call not delivered; the `RangeError` reaches the caller.
 - **CSS text is not inspected.** `style` attributes and `setStyleText` are
   stored as written (only their size is bounded). A real-browser adapter must
   decide what CSS it accepts.
