@@ -49,7 +49,7 @@
  */
 
 import { DomBudgetError, DomHandleError, DomInputError } from "./errors.js";
-import { apply } from "./intrinsics.js";
+import { apply, own } from "./intrinsics.js";
 import { type DomBudget, checkDomBudget, utf8LengthUpTo } from "./budget.js";
 import {
   type Charge,
@@ -271,8 +271,9 @@ export function isScriptUrl(value: string): boolean {
 export function createRecordingDom(options: RecordingOptions): RecordingDom {
   if (typeof options !== "object" || options === null) throw new DomInputError("options", "createRecordingDom");
   // A checked, frozen copy: the caller keeps no hold on the limits (CWE-1284).
-  const budget = checkDomBudget(options.budget);
-  const { maxLog = 10_000 } = options;
+  const budget = checkDomBudget(own(options, "budget"));
+  const givenMaxLog = own(options, "maxLog");
+  const maxLog = givenMaxLog === undefined ? 10_000 : givenMaxLog;
   if (typeof maxLog !== "number" || !Number.isSafeInteger(maxLog) || maxLog < 0) {
     throw new DomInputError("max-log", "createRecordingDom");
   }
@@ -1015,22 +1016,22 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       if (!legal(value)) throw bad();
       return value + 0;
     };
-    const type = string(init.type, operation);
+    const type = string(own(init, "type"), operation);
     return {
       type,
-      bubbles: flag(init.bubbles),
-      composed: flag(init.composed),
-      key: text(init.key),
-      ctrlKey: flag(init.ctrlKey),
-      metaKey: flag(init.metaKey),
-      shiftKey: flag(init.shiftKey),
-      altKey: flag(init.altKey),
-      isComposing: flag(init.isComposing),
-      button: number(init.button, isInteger),
-      pointerId: number(init.pointerId, isInteger),
-      clientX: number(init.clientX, isFiniteNumber),
-      clientY: number(init.clientY, isFiniteNumber),
-      detail: init.detail ?? null,
+      bubbles: flag(own(init, "bubbles")),
+      composed: flag(own(init, "composed")),
+      key: text(own(init, "key")),
+      ctrlKey: flag(own(init, "ctrlKey")),
+      metaKey: flag(own(init, "metaKey")),
+      shiftKey: flag(own(init, "shiftKey")),
+      altKey: flag(own(init, "altKey")),
+      isComposing: flag(own(init, "isComposing")),
+      button: number(own(init, "button"), isInteger),
+      pointerId: number(own(init, "pointerId"), isInteger),
+      clientX: number(own(init, "clientX"), isFiniteNumber),
+      clientY: number(own(init, "clientY"), isFiniteNumber),
+      detail: own(init, "detail") ?? null,
     };
   };
 
@@ -1388,7 +1389,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         if (!isFiniteNumber(value) || value < 0) throw bad();
         return value + 0;
       };
-      const { x, y, width, height } = rect;
+      const [x, y, width, height] = [own(rect, "x"), own(rect, "y"), own(rect, "width"), own(rect, "height")];
       rects.set(record, Object.freeze({ x: side(x), y: side(y), width: size(width), height: size(height) }));
     }),
     click: method((node: NodeHandle) => operate(() => {

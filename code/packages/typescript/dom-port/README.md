@@ -124,6 +124,13 @@ text of reflective names, every `Object` member but six, `.prototype` (except
 compared, or frozen on a local class), writes to built-ins, built-ins passed
 around as values, and namespaces.
 
+## Options are own properties
+
+Caller options (`maxLog`, `budget`, event inits, fault plans, rectangles,
+budget overrides) are read only where they are own properties, so nothing
+inherited from a prototype counts. Lifecycle hooks may come from a class, but
+never from `Object.prototype`.
+
 ## Known limits
 
 These are not covered, and no test claims they are.

@@ -21,3 +21,13 @@ const reflectApply = Reflect.apply;
 export const apply = Object.freeze(
   (fn: Function, self: unknown, args: readonly unknown[]): unknown => reflectApply(fn, self, args),
 );
+
+/*
+ * A caller's options may inherit from `Object.prototype`, which any code in
+ * the program may have written to. An option is one the caller wrote on the
+ * object itself; anything else is absent (CWE-1321).
+ */
+export const own = Object.freeze(
+  <T extends object, K extends keyof T>(options: T, key: K): T[K] | undefined =>
+    Object.hasOwn(options, key) ? options[key] : undefined,
+);

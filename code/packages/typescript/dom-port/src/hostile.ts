@@ -19,7 +19,7 @@
  */
 
 import { DomFaultError, DomInputError } from "./errors.js";
-import { apply } from "./intrinsics.js";
+import { apply, own } from "./intrinsics.js";
 import { type DomPort, type Rect, SUB_PORTS } from "./port.js";
 
 export interface FaultPlan {
@@ -57,12 +57,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 function checkPlan(plan: FaultPlan): FaultPlan {
   const bad = () => new DomInputError("fault-plan", "createHostileDom");
   if (!isRecord(plan)) throw bad();
-  const { throwOn, rewriteText, lieAboutGeometry } = plan as FaultPlan;
+  const given = plan as FaultPlan;
+  const throwOn = own(given, "throwOn");
+  const rewriteText = own(given, "rewriteText");
+  const lieAboutGeometry = own(given, "lieAboutGeometry");
   let fault: FaultPlan["throwOn"];
   if (throwOn !== undefined) {
     if (!isRecord(throwOn)) throw bad();
-    const { operation, call } = throwOn;
-    if (typeof operation !== "string" || !Number.isSafeInteger(call) || call < 1) throw bad();
+    const operation = own(throwOn, "operation");
+    const call = own(throwOn, "call");
+    if (typeof operation !== "string" || typeof call !== "number" || !Number.isSafeInteger(call) || call < 1) throw bad();
     fault = Object.freeze({ operation, call });
   }
   if (rewriteText !== undefined && typeof rewriteText !== "function") throw bad();
@@ -71,9 +75,10 @@ function checkPlan(plan: FaultPlan): FaultPlan {
     // Any number at all, NaN included: lying is what it is for. But the port
     // hands out this copy, so what is returned is what was checked (CWE-367).
     if (!isRecord(lieAboutGeometry)) throw bad();
-    const { x, y, width, height } = lieAboutGeometry;
+    const rect = lieAboutGeometry as Rect;
+    const [x, y, width, height] = [own(rect, "x"), own(rect, "y"), own(rect, "width"), own(rect, "height")];
     for (const side of [x, y, width, height]) if (typeof side !== "number") throw bad();
-    lie = Object.freeze({ x, y, width, height });
+    lie = Object.freeze({ x, y, width, height } as Rect);
   }
   return Object.freeze({ throwOn: fault, rewriteText, lieAboutGeometry: lie });
 }
