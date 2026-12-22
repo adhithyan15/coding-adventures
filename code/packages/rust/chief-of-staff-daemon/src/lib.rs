@@ -4,6 +4,9 @@
 #![deny(missing_docs)]
 
 mod agent_tools;
+mod reconcile_log;
+
+pub use reconcile_log::LineReconcileObserver;
 
 use actor::{ActorError, ActorSystem};
 use chief_of_staff_broker_launcher::{
@@ -3417,6 +3420,8 @@ where
         WebSocketServerOptions::default(),
         Arc::clone(&api),
         schedule,
+        // The one place the reconcile sink is chosen.
+        Arc::new(LineReconcileObserver::new(std::io::stderr())),
     )
     .map_err(ChiefDaemonError::Runtime)?;
     let (

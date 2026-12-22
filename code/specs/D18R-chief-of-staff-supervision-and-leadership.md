@@ -211,6 +211,8 @@ outage failed every host with no signal at all. So:
   class (`inspect`, `start`, `stop`, `future-observation`, `registry`,
   `corrupt-record`) and a diagnostic of at most `MAX_DIAGNOSTIC_BYTES` with no
   control characters. Record bytes and unusable keys are never included.
+  An operator's own `reconcile_once` returns its report to the operator and is
+  not fed to the observer.
 - **Deduplication.** A host is reported when it starts failing, when its failure
   class changes, and when it recovers. Every 720 scheduled ticks (one hour at
   5 s) each host still failing is reported again with the number of failed

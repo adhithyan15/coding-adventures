@@ -131,6 +131,15 @@ pub trait ChiefControlPlane {
     /// Run one deterministic bounded reconciliation tick.
     fn reconcile_once(&mut self) -> Result<ReconcileReport, ControlPlaneError>;
 
+    /// Run one tick on the daemon's own schedule.
+    ///
+    /// A control plane that backs off failing hosts does so here and not in
+    /// [`Self::reconcile_once`], which is an operator asking for every host to
+    /// be attempted. The default has no backoff.
+    fn reconcile_scheduled(&mut self) -> Result<ReconcileReport, ControlPlaneError> {
+        self.reconcile_once()
+    }
+
     /// Return durable intent and fresh supervisor authority separately.
     fn health_check(&mut self, host_name: &HostName) -> Result<HostHealth, ControlPlaneError>;
 
@@ -187,6 +196,10 @@ where
 
     fn reconcile_once(&mut self) -> Result<ReconcileReport, ControlPlaneError> {
         OrchestratorCore::reconcile_once(self).map_err(map_core_error)
+    }
+
+    fn reconcile_scheduled(&mut self) -> Result<ReconcileReport, ControlPlaneError> {
+        OrchestratorCore::reconcile_scheduled(self).map_err(map_core_error)
     }
 
     fn health_check(&mut self, host_name: &HostName) -> Result<HostHealth, ControlPlaneError> {
@@ -288,10 +301,20 @@ impl<C, A> DaemonApi<C, A>
 where
     C: ChiefControlPlane,
 {
+    /// The outer scheduler's tick, through the same serialized control plane.
+    ///
+    /// Like [`Self::reconcile_once`] it authenticates no session.
+    pub fn reconcile_scheduled(&self) -> Result<ReconcileReport, ControlPlaneError> {
+        self.control_plane
+            .lock()
+            .map_err(|_| ControlPlaneError::Internal)?
+            .reconcile_scheduled()
+    }
+
     /// Run one local reconciliation tick through the same serialized control
     /// plane used by authenticated WebSocket requests.
     ///
-    /// This is the scheduler boundary for the outer daemon runtime. It does not
+    /// This is for a caller inside the owning process. It does not
     /// authenticate a remote session because it is invoked only by the process
     /// that already owns the control plane.
     pub fn reconcile_once(&self) -> Result<ReconcileReport, ControlPlaneError> {
