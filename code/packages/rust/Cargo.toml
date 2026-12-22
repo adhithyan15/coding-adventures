@@ -798,6 +798,7 @@ members = [
     "fsrs",
     "unicode-normalize",
     "regex-engine",
+    "safex-vm",
     "python-bridge",
     "python-lexer",
     "python-parser",

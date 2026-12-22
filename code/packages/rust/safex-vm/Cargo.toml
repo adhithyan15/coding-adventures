@@ -1,0 +1,12 @@
+[package]
+name = "safex-vm"
+version = "0.1.0"
+edition = "2021"
+description = "SafeX pattern VM, milestone M1 (SAFEX21): a checked pattern IR, its validators, lowering and a metered Pike VM with leftmost-longest matching. Zero dependencies."
+license = "MIT"
+
+[dependencies]
+
+[dev-dependencies]
+regex = "1"
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
