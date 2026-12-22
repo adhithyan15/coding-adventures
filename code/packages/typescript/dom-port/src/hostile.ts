@@ -91,12 +91,14 @@ export function createHostileDom(inner: DomPort, faultPlan: FaultPlan): DomPort 
 
   const wrapped: Record<string, unknown> = Object.create(null);
   for (const portName of SUB_PORTS) {
-    const sub = inner[portName] as unknown as Record<string, (...args: unknown[]) => unknown>;
+    // Own properties only, sub-port and method alike: one that is merely
+    // inherited was not written on the port given (CWE-1321).
+    const sub = own(inner, portName) as unknown as Record<string, (...args: unknown[]) => unknown>;
     if (!isRecord(sub)) throw badPort();
     const out: Record<string, unknown> = Object.create(null);
     for (const method of METHODS[portName]) {
       // Read once: the port given now is the port wrapped.
-      const real = sub[method];
+      const real = own(sub, method);
       if (typeof real !== "function") throw badPort();
       const operation = `${portName}.${method}`;
       out[method] = Object.freeze((...args: unknown[]): unknown => {

@@ -210,3 +210,33 @@ describe("lying about geometry still checks the arguments", () => {
     assert.deepEqual(hostile.geometry.rect(port.tree.documentRoot()), lie);
   });
 });
+
+// CWE-1321: the port that is wrapped is the one the caller wrote. A sub-port or
+// method that is only inherited was not written there: from a polluted root
+// prototype it would be someone else's function, called with the caller's
+// arguments.
+describe("CWE-1321: only the inner port's own sub-ports and methods are wrapped", () => {
+  const refused = (error) => error instanceof DomInputError && error.code === "port";
+
+  it("refuses an inherited sub-port", () => {
+    const { port } = fresh();
+    const { focus, ...rest } = port;
+    const inner = Object.assign(Object.create({ focus }), rest);
+    assert.equal(typeof inner.focus.active, "function");
+    assert.throws(() => createHostileDom(inner, {}), refused);
+  });
+
+  it("refuses an inherited method", () => {
+    const { port } = fresh();
+    const { active, ...rest } = port.focus;
+    const inner = { ...port, focus: Object.assign(Object.create({ active }), rest) };
+    assert.equal(typeof inner.focus.active, "function");
+    assert.throws(() => createHostileDom(inner, {}), refused);
+  });
+
+  it("negative control: the same port with them as its own is wrapped", () => {
+    const { port } = fresh();
+    const inner = Object.assign(Object.create({ unused: true }), { ...port, focus: { ...port.focus } });
+    assert.equal(createHostileDom(inner, {}).focus.active(), null);
+  });
+});

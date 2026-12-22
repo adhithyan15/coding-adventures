@@ -130,6 +130,9 @@ Caller options (`maxLog`, `budget`, event inits, fault plans, rectangles,
 budget overrides) are read only where they are own properties, so nothing
 inherited from a prototype counts. Lifecycle hooks may come from a class, but
 never from `Object.prototype`.
+`createHostileDom` wraps only the sub-ports and methods the given port has as
+its own properties, so a port written as a class, with its methods on a
+prototype, is refused with `DomInputError("port")`; wrap an object literal.
 
 ## Known limits
 
