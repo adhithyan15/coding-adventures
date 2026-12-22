@@ -235,6 +235,7 @@ jobs:
               'code/packages/rust/chief-of-staff-vault-runtime/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.d/*.md'
+              'code/packages/rust/tls-platform/CHANGELOG.d/*.md'
               'code/packages/rust/vault-leases/CHANGELOG.d/*.md'
               'code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md'
               'code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.d/*.md'
@@ -414,6 +415,7 @@ jobs:
             code/packages/rust/chief-of-staff-vault-runtime/CHANGELOG.md \
             code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md \
             code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md \
+            code/packages/rust/tls-platform/CHANGELOG.md \
             code/packages/rust/vault-leases/CHANGELOG.md \
             code/packages/rust/vault-sealed-store/CHANGELOG.md \
             code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md \
