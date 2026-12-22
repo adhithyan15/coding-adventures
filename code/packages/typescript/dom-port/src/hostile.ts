@@ -126,4 +126,5 @@ export function createHostileDom(inner: DomPort, faultPlan: FaultPlan): DomPort 
   return Object.freeze(wrapped) as unknown as DomPort;
 }
 
+Object.freeze(createHostileDom.prototype);
 Object.freeze(createHostileDom);

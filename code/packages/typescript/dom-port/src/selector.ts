@@ -289,4 +289,7 @@ export function createPathMatcher(list: SelectorList, charge: Charge): PathMatch
 }
 
 // Exported functions are frozen by their owner (CWE-471).
-for (const exported of [parseSelector, hasClassToken, createPathMatcher]) Object.freeze(exported);
+for (const exported of [parseSelector, hasClassToken, createPathMatcher]) {
+  Object.freeze(exported.prototype); // shared by every holder of the function
+  Object.freeze(exported);
+}

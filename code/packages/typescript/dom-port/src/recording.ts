@@ -1474,5 +1474,9 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   return Object.freeze({ port, control });
 }
 
-Object.freeze(createRecordingDom);
-Object.freeze(isScriptUrl);
+// And the `.prototype` a function declaration comes with, which every holder of
+// the function shares (CWE-471).
+for (const exported of [createRecordingDom, isScriptUrl]) {
+  Object.freeze(exported.prototype);
+  Object.freeze(exported);
+}

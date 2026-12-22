@@ -91,6 +91,72 @@ describe("CWE-471: every exported function is frozen", () => {
   });
 });
 
+/*
+ * A function written `function f() {}` comes with a second object,
+ * `f.prototype`, and every holder of `f` shares it: an unfrozen one is a place
+ * for one holder to leave things for the next, or to change what an instance
+ * of it says. So the walk here takes in every object, not only functions, and
+ * follows each object's own prototype too. The engine's own objects are where
+ * it stops: they are not ours to freeze.
+ */
+const ENGINES = new Set(
+  [Object, Function, Array, Error]
+    .map((builtin) => builtin.prototype)
+    .concat(Error, Function.prototype),
+);
+
+function objects(root, path, found = [], seen = new Set(ENGINES)) {
+  if ((typeof root !== "object" && typeof root !== "function") || root === null || seen.has(root)) return found;
+  seen.add(root);
+  found.push([path, root]);
+  for (const key of Reflect.ownKeys(root)) {
+    const descriptor = Object.getOwnPropertyDescriptor(root, key);
+    const name = `${path}.${String(key)}`;
+    for (const part of ["value", "get", "set"]) objects(descriptor[part], name, found, seen);
+  }
+  objects(Object.getPrototypeOf(root), `${path}.[[Prototype]]`, found, seen);
+  return found;
+}
+
+describe("CWE-471: every object the package owns is frozen", () => {
+  it("everything reachable from every module's exports", async () => {
+    const dist = new URL("../dist/", import.meta.url);
+    const found = [];
+    const seen = new Set(ENGINES);
+    for (const name of readdirSync(dist).filter((file) => file.endsWith(".js"))) {
+      const exported = await import(new URL(name, dist));
+      for (const key of Object.keys(exported)) objects(exported[key], `${name}:${key}`, found, seen);
+    }
+    assert.ok(found.length > 30, String(found.length));
+    assert.deepEqual(unfrozen(found), []);
+  });
+
+  it("everything reachable from a port, a control, a wrapper and what they hand out", () => {
+    const w = world();
+    const given = [w.port, w.control, w.hostile];
+    for (const port of [w.port, w.hostile]) {
+      const node = port.tree.create("div");
+      port.tree.append(port.tree.documentRoot(), node);
+      const off = port.events.listen(node, "go", (event) => given.push(event));
+      given.push(node, off, port.events.dispatch(node, { type: "go" }), port.geometry.rect(node));
+      given.push(port.tree.children(port.tree.documentRoot()), port.tree.queryAll(port.tree.documentRoot(), "div"));
+    }
+    given.push(w.control.calls);
+    const found = [];
+    const seen = new Set(ENGINES);
+    given.forEach((value, i) => objects(value, `given[${i}]`, found, seen));
+    assert.ok(found.length >= 80, String(found.length));
+    assert.deepEqual(unfrozen(found), []);
+  });
+
+  it("negative control: the walk does find an unfrozen prototype, at any depth", () => {
+    function declared() {}
+    const parent = { left: "open" };
+    const sample = Object.freeze({ a: Object.freeze(declared), b: Object.freeze(Object.create(parent)) });
+    assert.deepEqual(unfrozen(objects(sample, "sample")), ["sample.a.prototype", "sample.b.[[Prototype]]"]);
+  });
+});
+
 describe("CWE-471: the hostile wrapper calls what it wrapped, whatever is hung on it", () => {
   it("ignores an apply, call or bind added to an inner method after wrapping", () => {
     const { port } = createRecordingDom({ budget: createDomBudget() });
