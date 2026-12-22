@@ -114,6 +114,8 @@ export interface RecordingControl {
   readonly droppedCaptures: number;
   /** Live (not retired) nodes, including the document root. */
   liveNodes(): number;
+  /** How many event types on `target` have a live listener. */
+  listenerTypes(target: EventTarget): number;
   /** Script the rectangle `geometry.rect` and `elementAt` report for a node. */
   setRect(node: NodeHandle, rect: Rect): void;
   /** A user click: no event at all on a disabled control, as in a browser. */
@@ -181,6 +183,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   const rects = new WeakMap<NodeRecord, Rect>();
   const components = new Map<string, ComponentLifecycle>();
   const hostListeners = new Map<string, DomListener[]>();
+  /** Live listeners per table, so `listen` never has to add them up. */
+  const listenerCounts = new WeakMap<Map<string, DomListener[]>, number>();
   let live = 0;
   let focused: NodeRecord | null = null;
   /** How deeply listeners and lifecycle callbacks are nested right now. */
@@ -863,20 +867,24 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         checkBytes(type, "maxNameBytes");
         if (!EVENT_TYPE.test(type)) throw new DomInputError("event-type", "events.listen");
         if (typeof listener !== "function") throw new DomInputError("listener", "events.listen");
-        let total = 0;
-        for (const list of table.values()) total += list.length;
+        const total = listenerCounts.get(table) ?? 0;
         if (total + 1 > budget.maxListenersPerTarget) {
           throw new DomBudgetError("maxListenersPerTarget", budget.maxListenersPerTarget);
         }
         const list = table.get(type) ?? [];
         list.push(listener);
         table.set(type, list);
+        listenerCounts.set(table, total + 1);
         let removed = false;
         return () => {
           if (removed) return;
           removed = true;
-          const current = table.get(type) ?? [];
+          const current = table.get(type);
+          if (current === undefined) return; // the node was removed, its lists with it
           current.splice(current.indexOf(listener), 1);
+          // An empty list would be memory no budget counts (CWE-770).
+          if (current.length === 0) table.delete(type);
+          listenerCounts.set(table, (listenerCounts.get(table) ?? 0) - 1);
         };
       }),
       dispatch: withLog("events.dispatch", (target: EventTarget, init: DomEventInit) =>
@@ -977,6 +985,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       return droppedCaptures;
     },
     liveNodes: () => live,
+    listenerTypes: (target: EventTarget) => listenersFor(target, "control.listenerTypes").size,
     setRect: (node: NodeHandle, rect: Rect) => {
       rects.set(element(node, "control.setRect"), Object.freeze({ ...rect }));
     },
