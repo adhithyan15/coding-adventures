@@ -207,7 +207,8 @@ module BuildTool
     OBJECT_ID = /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/
 
     # A finished git command: its output, and whether it succeeded. A command
-    # killed by its timeout has timed_out set and ok false.
+    # killed by its timeout has timed_out set and ok false, and so does one
+    # whose output pipe stayed open after it exited (see capture).
     Result = Data.define(:stdout, :stderr, :ok, :timed_out)
 
     # git_args -- git's full argument list (without the program name).
@@ -495,20 +496,30 @@ module BuildTool
           end
           wait.join
           # A grandchild could still hold the pipes open; do not wait on it.
-          out = drain(out_reader, stdout)
-          err = drain(err_reader, stderr)
+          out, = finish(out_reader, stdout)
+          err, = finish(err_reader, stderr)
           return Result.new(stdout: out, stderr: err, ok: false, timed_out: true)
         end
-        Result.new(stdout: out_reader.value, stderr: err_reader.value, ok: wait.value.success?, timed_out: false)
+        # git has exited, but a process it started (a hook, a helper) can
+        # have inherited the pipes and still hold them open, so the reads
+        # are bounded here too. Output cut short is not git's answer: an
+        # empty diff would read as "nothing changed". So an unfinished read
+        # fails closed, as a timeout, which callers do not retry.
+        out, out_done = finish(out_reader, stdout)
+        err, err_done = finish(err_reader, stderr)
+        unless out_done && err_done
+          return Result.new(stdout: "".b, stderr: err + "\n".b + PIPE_HELD_OPEN, ok: false, timed_out: true)
+        end
+        Result.new(stdout: out, stderr: err, ok: wait.value.success?, timed_out: false)
       end
     rescue SystemCallError => e
       # git is not installed, or cwd does not exist.
       Result.new(stdout: "".b, stderr: e.message, ok: false, timed_out: false)
     end
 
-    # quiet_reader -- a thread that reads io to its end. When drain closes a
+    # quiet_reader -- a thread that reads io to its end. When finish closes a
     # pipe that someone else still holds open, the read ends in IOError, and
-    # drain handles that at join. Without report_on_exception = false, Ruby
+    # finish handles that at join. Without report_on_exception = false, Ruby
     # would also print "terminated with exception" on standard error for a
     # failure that is already handled.
     def quiet_reader(io)
@@ -518,15 +529,27 @@ module BuildTool
       end
     end
 
-    # drain -- what a reader thread got, waiting at most one second; then
-    # the pipe is closed, which ends the thread's read with IOError.
-    def drain(reader, io)
-      return reader.value if reader.join(1)
+    # How long a reader may take to reach the end of its pipe once git has
+    # exited (or been killed).
+    READ_GRACE_SECONDS = 1
+
+    # Added to stderr when a read is cut short after git exited.
+    PIPE_HELD_OPEN = "git exited, but its output pipe stayed open; the output was not read to the end".b
+
+    # finish -- what a reader thread got, and whether it read to the end.
+    # It waits at most READ_GRACE_SECONDS; then the pipe is closed, which
+    # ends the thread's read with IOError, and the answer is ["", false].
+    # A reader that failed on its own is also unfinished.
+    #
+    #   reader done in time   => [its bytes, true]
+    #   pipe still held open  => ["", false]   (pipe closed, thread ended)
+    def finish(reader, io)
+      return [reader.value, true] if reader.join(READ_GRACE_SECONDS)
       io.close
       reader.join
-      "".b
+      ["".b, false]
     rescue IOError
-      "".b
+      ["".b, false]
     end
   end
 end
