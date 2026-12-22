@@ -779,8 +779,23 @@ How it behaves:
   Names are only ever added to the taken set, so every `n` below a
   counter is still taken. The first free `n` from the counter is
   therefore the smallest free `n`, and the output is unchanged. Each
-  taken name is stepped past at most once per counter, so one mount's
-  renames cost O(B + K).
+  taken name is stepped past at most once per counter, so choosing every
+  fresh name for one mount costs O(B + K).
+
+  **A loop's body is walked once, however many of its binders are
+  renamed.** The analyzer accepts a `For` that repeats `as:` or
+  `index:`. Renaming each capturing binder walked the whole body again,
+  so P binders over N nodes cost O(P × N), and the budget charged none
+  of it: P = N = 20,000 took 48 s for one mount.
+
+  Now every capturing binder of a `For` gets its fresh name first, and
+  the body is walked once with the whole renaming. A name bound twice
+  keeps its first fresh name for its uses, as before: the second rename
+  found every use already renamed. A nested loop that binds one of the
+  names again shadows only that name, for its own body. The shadowed
+  names are a stack along the walk, not a copy of the renaming per loop.
+  So the rename walks of one mount cost O(N) for each enclosing renamed
+  loop, at most `max_depth` of them.
 - **The message.** It names the package and component, and gives the fix.
   The "give it a default" half is offered only for `text`, `number` and
   `bool`, the types that can have one today.
