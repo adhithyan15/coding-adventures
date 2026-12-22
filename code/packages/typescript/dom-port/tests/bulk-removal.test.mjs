@@ -88,7 +88,7 @@ describe("CWE-407: bulk removal is linear", () => {
   it("negative control: the counter does count a single removal", () => {
     const w = world();
     w.tree.remove(w.kids[N - 1]);
-    assert.ok(w.work() >= N);
+    assert.ok(w.work() >= 1);
   });
 });
 
@@ -108,5 +108,93 @@ describe("negative control: taking one child takes that child", () => {
         sameNodes(port.tree.children(parent), kids.filter((_, i) => i !== at));
       }
     }
+  });
+});
+
+/*
+ * One node at a time must not cost the length of its parent's list: 99,000
+ * removals took 35 s. The shapes are the reviewer's: remove each child,
+ * append each again to the same parent, move each to another parent.
+ */
+describe("CWE-407: taking one child at a time is linear", () => {
+  const SHAPES = {
+    "remove each": (tree, kids) => kids.forEach((kid) => tree.remove(kid)),
+    "append each again to its own parent": (tree, kids, parent) => kids.forEach((kid) => tree.append(parent, kid)),
+    "move each to another parent": (tree, kids, parent, other) => kids.forEach((kid) => tree.append(other, kid)),
+    "replaceChildren one node at a time": (tree, kids, parent, other) =>
+      kids.forEach((kid) => tree.replaceChildren(tree.create("div"), [kid])),
+  };
+  for (const [label, shape] of Object.entries(SHAPES)) {
+    it(label, () => {
+      for (const n of [1_000, 4_000]) {
+        const { port, control } = createRecordingDom({ budget: createDomBudget() });
+        const parent = port.tree.create("div");
+        const other = port.tree.create("div");
+        const kids = [];
+        for (let i = 0; i < n; i++) {
+          const kid = port.tree.create("p");
+          port.tree.append(parent, kid);
+          kids.push(kid);
+        }
+        const before = control.childListWork();
+        shape(port.tree, kids, parent, other);
+        const work = control.childListWork() - before;
+        assert.ok(work >= n && work <= 2 * n, `${work} for ${n}`);
+      }
+    });
+  }
+});
+
+/*
+ * The child list is a doubly linked list, so it is checked against a plain
+ * array model over many changes: both directions, parents, and what was
+ * retired must agree after every one.
+ */
+describe("negative control: the child lists agree with an array model", () => {
+  it("over 4,000 changes from a fixed seed", () => {
+    const { port, control } = createRecordingDom({ budget: createDomBudget() });
+    const { tree } = port;
+    let seed = 1;
+    const pick = (n) => (seed = (seed * 48271) % 2147483647) % n;
+    const parents = [0, 1, 2].map(() => tree.create("div"));
+    const model = parents.map(() => []);
+    const make = () => tree.create("p");
+    const take = (kid) => {
+      for (const list of model) {
+        const at = list.indexOf(kid);
+        if (at >= 0) list.splice(at, 1);
+      }
+    };
+    for (let step = 0; step < 4_000; step++) {
+      const p = pick(3);
+      const all = model.flat();
+      const some = () => (all.length > 0 && pick(4) > 0 ? all[pick(all.length)] : make());
+      const change = pick(8);
+      if (change < 4) {
+        const kid = some();
+        tree.append(parents[p], kid);
+        take(kid);
+        model[p].push(kid);
+      } else if (change < 6 && all.length > 0) {
+        const kid = all[pick(all.length)];
+        tree.remove(kid);
+        take(kid);
+      } else if (change === 6) {
+        const incoming = [...new Set([some(), some(), some()])].slice(0, pick(4));
+        tree.replaceChildren(parents[p], incoming);
+        incoming.forEach(take);
+        model[p] = incoming;
+      } else {
+        tree.setText(parents[p], "");
+        model[p] = [];
+      }
+      for (let i = 0; i < 3; i++) {
+        sameNodes(tree.children(parents[i]), model[i], `children of ${i} at step ${step}`);
+        for (const kid of model[i]) assert.ok(tree.parent(kid) === parents[i], `parent at step ${step}`);
+      }
+    }
+    // Every node that left a list other than by moving was retired and uncounted.
+    const listed = model.flat().length;
+    assert.ok(control.liveNodes() >= 2 + 3 + listed);
   });
 });

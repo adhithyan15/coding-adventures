@@ -15,7 +15,7 @@
  *   handle (frozen, empty object) ──WeakMap──▶ NodeRecord
  *                                               kind: document | element | text | shadow
  *                                               parent ─▶ NodeRecord | null
- *                                               children: NodeRecord[]
+ *                                               first, last ─▶ children, linked by prev, next
  *                                               attributes: Map<string, string>
  *                                               form: FormState fields
  *                                               listeners: Map<type, listener[]>
@@ -81,7 +81,11 @@ interface NodeRecord {
   readonly kind: Kind;
   readonly name: string;
   parent: NodeRecord | null;
-  children: NodeRecord[];
+  /** The child list, doubly linked: see "Changing the tree". */
+  first: NodeRecord | null;
+  last: NodeRecord | null;
+  prev: NodeRecord | null;
+  next: NodeRecord | null;
   attributes: Map<string, string>;
   text: string;
   /** The UTF-8 length of `text`, stored so reading it back need not measure it. */
@@ -168,7 +172,7 @@ export interface RecordingControl {
   liveNodes(): number;
   /** Code units whose UTF-8 length has been measured, so tests can count work. */
   measuredChars(): number;
-  /** Child-list entries visited to take nodes out of lists, so tests can count work. */
+  /** Nodes taken out of child lists, one each, so tests can count work. */
   childListWork(): number;
   /** How many event types on `target` have a live listener. */
   listenerTypes(target: EventTarget): number;
@@ -306,7 +310,10 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       kind,
       name,
       parent: null,
-      children: [],
+      first: null,
+      last: null,
+      prev: null,
+      next: null,
       attributes: new Map(),
       text: "",
       textBytes: 0,
@@ -399,7 +406,8 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
   const documentRecord = make("document", "#document");
   const root = make("element", "body");
   root.parent = documentRecord;
-  documentRecord.children.push(root);
+  documentRecord.first = root;
+  documentRecord.last = root;
 
   /**
    * Copy a caller's array into one of our own (CWE-20, CWE-843).
@@ -441,7 +449,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       const record = stack.pop() as NodeRecord;
       if (skip?.has(record)) continue; // it is leaving, with all below it
       out.push(record);
-      for (let i = record.children.length - 1; i >= 0; i--) stack.push(record.children[i]);
+      for (let child = record.last; child !== null; child = child.prev) stack.push(child);
       if (includeShadow && record.shadow !== null) stack.push(record.shadow);
     }
     return out;
@@ -462,6 +470,13 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     return depth;
   };
 
+  /** The children of `record`, as a new array in order. */
+  const childrenOf = (record: NodeRecord): NodeRecord[] => {
+    const out: NodeRecord[] = [];
+    for (let child = record.first; child !== null; child = child.next) out.push(child);
+    return out;
+  };
+
   /** The height of `start`'s subtree: 1 for a leaf. */
   const heightOf = (start: NodeRecord): number => {
     let height = 0;
@@ -469,7 +484,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     while (stack.length > 0) {
       const [record, level] = stack.pop() as [NodeRecord, number];
       height = Math.max(height, level);
-      for (const child of record.children) stack.push([child, level + 1]);
+      for (let child = record.first; child !== null; child = child.next) stack.push([child, level + 1]);
       if (record.shadow !== null) stack.push([record.shadow, level + 1]);
     }
     return height;
@@ -492,14 +507,19 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
    * change is made in two steps (CWE-460):
    *
    * ```text
-   *   prepare   build the new child lists, list what will be retired
+   *   prepare   list what moves and what will be retired
    *             may throw; nothing has changed
-   *   commit    assign the lists and pointers in indexed loops
+   *   commit    relink and assign pointers in loops
    *             calls no function, so it cannot run out of stack
    * ```
    *
-   * Each old list is rebuilt once, however many nodes leave it, so removing
-   * many children stays linear (CWE-407).
+   * Child lists are doubly linked, so taking a node out costs the same however
+   * many siblings it has. An array would be copied or shifted for each, which
+   * makes removing many children quadratic (CWE-407):
+   *
+   * ```text
+   *   first ─▶ A ⇄ B ⇄ C ◀─ last      take B: A.next = C, C.prev = A
+   * ```
    */
 
   /** What a retired record holds instead of its contents. */
@@ -518,50 +538,48 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
 
   /** What one tree change writes. */
   interface TreeChange {
-    /** New child lists, one per node whose list changes. */
-    readonly lists: readonly (readonly [NodeRecord, NodeRecord[]])[];
-    /** Nodes whose parent becomes `to`. */
-    readonly adopted: readonly NodeRecord[];
+    /** Nodes taken out of whatever list holds them. */
+    readonly moving: readonly NodeRecord[];
+    /** Where `moving` then goes, at the end and in order; `null` for nowhere. */
     readonly to: NodeRecord | null;
+    /** A node whose whole list is dropped first; all left in it are retired. */
+    readonly clear?: NodeRecord;
     /** Nodes to retire, and their empty replacements from {@link emptiedFor}. */
     readonly released: readonly NodeRecord[];
     readonly emptied: readonly (Emptied | null)[];
-    /** How many of `adopted` were made for this change and are not yet counted. */
+    /** How many of `moving` were made for this change and are not yet counted. */
     readonly created?: number;
-    /** A list that gains `adopted[0]` at its end, without being copied. */
-    readonly appendTo?: NodeRecord;
   }
 
-  /*
-   * A copy of `parent`'s list without one node. A native copy and splice:
-   * `filter` calls a function per sibling, which made removing 20,000 children
-   * one at a time take seconds.
-   */
-  const withoutOne = (parent: NodeRecord, leaving: NodeRecord): NodeRecord[] => {
-    childListWork += parent.children.length;
-    const list = parent.children.slice();
-    list.splice(list.indexOf(leaving), 1);
-    return list;
-  };
-
-  /** The parent's list without `leaving`. */
-  const without = (parent: NodeRecord, leaving: ReadonlySet<NodeRecord>): NodeRecord[] => {
-    childListWork += parent.children.length;
-    return parent.children.filter((child) => !leaving.has(child));
-  };
-
-  const commit = ({ lists, adopted, to, released, emptied, created = 0, appendTo }: TreeChange) => {
+  const commit = ({ moving, to, clear, released, emptied, created = 0 }: TreeChange) => {
     // Committing: property reads and writes only, to the end of the function.
-    for (let i = 0; i < lists.length; i++) lists[i][0].children = lists[i][1];
-    for (let i = 0; i < adopted.length; i++) adopted[i].parent = to;
-    // An index write, not `push`: no call.
-    if (appendTo !== undefined) appendTo.children[appendTo.children.length] = adopted[0];
+    for (let i = 0; i < moving.length; i++) {
+      const node = moving[i];
+      const from = node.parent;
+      if (from !== null) {
+        if (node.prev !== null) node.prev.next = node.next;
+        else from.first = node.next;
+        if (node.next !== null) node.next.prev = node.prev;
+        else from.last = node.prev;
+        node.parent = null;
+        node.prev = null;
+        node.next = null;
+        childListWork += 1;
+      }
+    }
+    if (clear !== undefined) {
+      clear.first = null;
+      clear.last = null;
+    }
     for (let i = 0; i < released.length; i++) {
       const record = released[i];
       const fresh = emptied[i];
       record.retired = true;
       record.parent = null;
-      record.children = [];
+      record.first = null;
+      record.last = null;
+      record.prev = null;
+      record.next = null;
       record.shadow = null;
       record.host = null;
       if (fresh !== null) {
@@ -571,20 +589,23 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
       if (focused === record) focused = null;
       live -= 1;
     }
+    if (to !== null) {
+      for (let i = 0; i < moving.length; i++) {
+        const node = moving[i];
+        node.parent = to;
+        node.prev = to.last;
+        if (to.last !== null) to.last.next = node;
+        else to.first = node;
+        to.last = node;
+      }
+    }
     live += created;
   };
 
   /** Retire `start` and its subtree. */
   const retire = (start: NodeRecord) => {
-    const parent = start.parent;
     const released = subtree(start, true);
-    commit({
-      lists: parent === null ? [] : [[parent, withoutOne(parent, start)]],
-      adopted: [],
-      to: null,
-      released,
-      emptied: emptiedFor(released),
-    });
+    commit({ moving: [start], to: null, released, emptied: emptiedFor(released) });
   };
 
   /**
@@ -594,20 +615,14 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
    */
   const replaceList = (target: NodeRecord, incoming: readonly NodeRecord[], make?: () => NodeRecord) => {
     const leaving = new Set(incoming);
-    const parents = new Set<NodeRecord>();
-    for (const record of incoming) if (record.parent !== null && record.parent !== target) parents.add(record.parent);
-    const lists: [NodeRecord, NodeRecord[]][] = [];
-    for (const parent of parents) lists.push([parent, without(parent, leaving)]);
     const released: NodeRecord[] = [];
-    childListWork += target.children.length;
-    for (const old of target.children) {
+    for (let old = target.first; old !== null; old = old.next) {
       for (const record of subtree(old, true, leaving)) released.push(record);
     }
     const emptied = emptiedFor(released);
-    const adopted = incoming.slice();
-    if (make !== undefined) adopted.push(make());
-    lists.push([target, adopted]);
-    commit({ lists, adopted, to: target, released, emptied, created: make === undefined ? 0 : 1 });
+    const moving = incoming.slice();
+    if (make !== undefined) moving.push(make());
+    commit({ moving, to: target, clear: target, released, emptied, created: make === undefined ? 0 : 1 });
   };
 
   /**
@@ -633,19 +648,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     }
     const plan = planConnect(parent, [child]);
     reserve(plan.length);
-    const from = child.parent;
-    const lists: [NodeRecord, NodeRecord[]][] = [];
-    if (from !== null && from !== parent) lists.push([from, withoutOne(from, child)]);
-    if (from === parent) {
-      // Moving to the end of its own list.
-      const list = withoutOne(parent, child);
-      list.push(child);
-      lists.push([parent, list]);
-    }
-    // A child new to `parent` is added in place: copying the list for each
-    // would make building a long list quadratic.
-    const appendTo = from === parent ? undefined : parent;
-    commit({ lists, adopted: [child], to: parent, released: [], emptied: [], appendTo });
+    commit({ moving: [child], to: parent, released: [], emptied: [] });
     return plan;
   };
 
@@ -841,7 +844,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     const found: NodeHandle[] = [];
     const stack: [NodeRecord, PathState][] = [];
     const pushChildren = (record: NodeRecord, state: PathState) => {
-      for (let i = record.children.length - 1; i >= 0; i--) stack.push([record.children[i], state]);
+      for (let child = record.last; child !== null; child = child.prev) stack.push([child, state]);
     };
     pushChildren(scope, above);
     while (stack.length > 0) {
@@ -852,7 +855,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         found.push(record.handle);
         if (firstOnly) break;
       }
-      if (record.children.length > 0) pushChildren(record, matcher.advance(state, view));
+      if (record.first !== null) pushChildren(record, matcher.advance(state, view));
     }
     return found;
   };
@@ -1156,7 +1159,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         return parent === null || parent === documentRecord ? null : parent.handle;
       }),
       children: withLog("tree.children", (node: NodeHandle) =>
-        Object.freeze(resolve(node, "tree.children").children.map((child) => child.handle)),
+        Object.freeze(childrenOf(resolve(node, "tree.children")).map((child) => child.handle)),
       ),
       contains: withLog("tree.contains", (ancestor: NodeHandle, node: NodeHandle) => {
         const top = resolve(ancestor, "tree.contains");
@@ -1417,7 +1420,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
           line = `<${record.name}${attributes}>`;
         }
         lines.push(pad + line);
-        for (let i = record.children.length - 1; i >= 0; i--) stack.push([record.children[i], level + 1]);
+        for (let child = record.last; child !== null; child = child.prev) stack.push([child, level + 1]);
         if (record.shadow !== null) stack.push([record.shadow, level + 1]);
       }
       return lines.join("\n");
