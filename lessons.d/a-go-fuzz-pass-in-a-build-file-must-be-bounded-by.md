@@ -29,7 +29,11 @@ and timing them, not read off the timed run's last progress line.
 
 **Do differently.**
 - Give every BUILD fuzz pass a count bound. The fuzz budget then stays the
-  same on a slow runner and simply takes longer. The package's `go test`
-  timeout is the backstop.
+  same on a slow runner and simply takes longer. There is no `go test`
+  timeout behind it: with `-fuzz` set, cmd/go arms no kill timeout and the
+  test binary stops its `-test.timeout` alarm before fuzzing starts. A hung
+  input is still caught by the fuzz worker's hang detection; an overall
+  wall-clock bound has to come from the build tool's per-package timeout or
+  an external wrapper.
 - Size N by timing a count-bounded run. A timed run's `execs:` line is a
   lower bound, and for slow targets it is far too low.
