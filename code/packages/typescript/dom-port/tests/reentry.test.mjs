@@ -1,6 +1,7 @@
 // CWE-674: callbacks that change the tree can call themselves. The port bounds
 // how deep they nest, and refuses the operation that would go further before it
 // changes anything.
+import { sameNodes } from "./same-nodes.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -101,7 +102,7 @@ describe("CWE-674: connected re-entry is bounded", () => {
     });
     w.port.tree.append(w.root, w.port.tree.create("x-b"));
     assertRefused(w.control);
-    assert.deepEqual(w.port.tree.children(holder), [old]);
+    sameNodes(w.port.tree.children(holder), [old]);
   });
 
   it("an upgrade from inside a callback is refused, and the tag stays undefined", () => {

@@ -1,5 +1,6 @@
 // Integrity: nothing may move the document's root element. A root moved under
 // a detached element is retired with it, and the port is dead.
+import { sameNodes } from "./same-nodes.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -19,7 +20,7 @@ function world() {
 function assertRootWorks({ port, control, root, p }) {
   assert.equal(port.tree.documentRoot(), root);
   assert.equal(port.tree.parent(root), null);
-  assert.deepEqual(port.tree.children(root), [p]);
+  sameNodes(port.tree.children(root), [p]);
   port.tree.append(root, port.tree.create("span"));
   assert.match(control.outline(), /<span>/);
 }

@@ -1,6 +1,7 @@
 // CWE-178: attribute names are ASCII case-insensitive, as they are on HTML
 // elements in a browser. Selectors lower-case the name they ask for, so names
 // must be stored the same way or `[viewBox]` can never match.
+import { sameNodes } from "./same-nodes.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -19,7 +20,7 @@ describe("CWE-178: attribute names ignore ASCII case", () => {
     const { port, node, find } = world();
     port.attributes.set(node, "viewBox", "0 0 1 1");
     for (const selector of ["[viewBox]", "[viewbox]", "[VIEWBOX]", '[viewBox="0 0 1 1"]']) {
-      assert.deepEqual(find(selector), [node], selector);
+      sameNodes(find(selector), [node], selector);
     }
     assert.deepEqual(find("[viewBo]"), [], "negative control: another name");
     assert.deepEqual(find('[viewBox="0 0 1 2"]'), [], "negative control: another value");
@@ -41,7 +42,7 @@ describe("CWE-178: attribute names ignore ASCII case", () => {
     port.attributes.set(node, "CLASS", "a");
     port.attributes.set(node, "Id", "i");
     port.attributes.set(node, "DISABLED", "");
-    assert.deepEqual(find("#i.a"), [node]);
+    sameNodes(find("#i.a"), [node]);
     assert.equal(port.forms.read(node, "disabled"), true);
     port.attributes.remove(node, "Class");
     assert.deepEqual(find(".a"), []);
@@ -64,7 +65,7 @@ describe("CWE-178: tag names fold ASCII letters only", () => {
     port.tree.append(root, kbd);
     assert.deepEqual(port.tree.byTagName(root, "\u212Abd"), []);
     // Negative control: ASCII case is still folded.
-    assert.deepEqual(port.tree.byTagName(root, "KbD"), [kbd]);
-    assert.deepEqual(port.tree.byTagName(root, "kbd"), [kbd]);
+    sameNodes(port.tree.byTagName(root, "KbD"), [kbd]);
+    sameNodes(port.tree.byTagName(root, "kbd"), [kbd]);
   });
 });

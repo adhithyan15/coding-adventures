@@ -1,4 +1,5 @@
 // Custom elements without HTMLElement, scripted geometry, and focus.
+import { sameNodes } from "./same-nodes.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -16,7 +17,7 @@ describe("components", () => {
     port.tree.append(outer, inner);
     assert.deepEqual(seen, [], "not connected while detached");
     port.tree.append(port.tree.documentRoot(), outer);
-    assert.deepEqual(seen, [outer, inner]);
+    sameNodes(seen, [outer, inner]);
   });
 
   it("upgrades elements already in the document when defined", () => {
@@ -27,7 +28,7 @@ describe("components", () => {
     port.tree.append(port.tree.documentRoot(), outer);
     const seen = [];
     port.components.define("x-late", { connected: (host) => seen.push(host) });
-    assert.deepEqual(seen, [outer, inner], "each element exactly once");
+    sameNodes(seen, [outer, inner], "each element exactly once");
   });
 
   it("connects elements inserted by replaceChildren", () => {
@@ -36,7 +37,7 @@ describe("components", () => {
     port.components.define("x-row", { connected: (host) => seen.push(host) });
     const row = port.tree.create("x-row");
     port.tree.replaceChildren(port.tree.documentRoot(), [row]);
-    assert.deepEqual(seen, [row]);
+    sameNodes(seen, [row]);
   });
 
   it("reports observed attribute changes only, for connected elements", () => {

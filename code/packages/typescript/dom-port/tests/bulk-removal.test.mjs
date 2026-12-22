@@ -2,6 +2,7 @@
 // one at a time searches the list and shifts it for each, which is quadratic:
 // 99,990 children took 6 s. Counted, not timed: `control.childListWork()` is
 // the number of child-list entries visited to take nodes out of lists.
+import { sameNodes } from "./same-nodes.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -43,7 +44,7 @@ describe("CWE-407: bulk removal is linear", () => {
       const incoming = order(w.kids);
       w.tree.replaceChildren(target, incoming);
       assert.ok(w.work() <= 2 * N, `${w.work()} entries visited for ${N} children`);
-      assert.deepEqual(w.tree.children(target), incoming);
+      sameNodes(w.tree.children(target), incoming);
       assert.deepEqual(w.tree.children(w.source), []);
       assert.equal(w.tree.parent(incoming[0]), target);
     });
@@ -54,7 +55,7 @@ describe("CWE-407: bulk removal is linear", () => {
     const incoming = [...w.kids].reverse();
     w.tree.replaceChildren(w.source, incoming);
     assert.ok(w.work() <= 2 * N, String(w.work()));
-    assert.deepEqual(w.tree.children(w.source), incoming);
+    sameNodes(w.tree.children(w.source), incoming);
   });
 
   it("replaceChildren and setText retiring every child", () => {
@@ -77,8 +78,8 @@ describe("CWE-407: bulk removal is linear", () => {
     const kept = w.kids[1];
     const moving = [w.extra[1], w.kids[2], w.kids[0]];
     w.tree.replaceChildren(target, moving);
-    assert.deepEqual(w.tree.children(target), moving);
-    assert.deepEqual(w.tree.children(w.other), [w.extra[0], w.extra[2]]);
+    sameNodes(w.tree.children(target), moving);
+    sameNodes(w.tree.children(w.other), [w.extra[0], w.extra[2]]);
     assert.equal(w.tree.children(w.source)[0], kept);
     assert.equal(w.tree.children(w.source).length, N - 2);
     assert.deepEqual(names(w.tree, w.other), ["b", "b"]);
@@ -104,7 +105,7 @@ describe("negative control: taking one child takes that child", () => {
           return node;
         });
         take(port.tree, kids[at], elsewhere);
-        assert.deepEqual(port.tree.children(parent), kids.filter((_, i) => i !== at));
+        sameNodes(port.tree.children(parent), kids.filter((_, i) => i !== at));
       }
     }
   });
