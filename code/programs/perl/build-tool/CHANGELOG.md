@@ -16,7 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   resolves to must be an `.exe`.
 - **The resolved file is what runs.** The program run is the file found with
   every symlink resolved (`Cwd::abs_path`), exec'd by absolute path: no
-  shell, and no second search. The first absolute entry holding a git
+  shell, and no second search. It is returned in the platform's own spelling
+  (`File::Spec->canonpath`), so on Windows `C:\...` rather than the `C:/...`
+  that `abs_path` writes, as the other ports return it. The first absolute entry holding a git
   decides. If that git is inside the repository it is refused, not skipped,
   so a planted git cannot steer the search to a later entry.
 - **Three inside checks, and any one refuses** a git that is, or lies under,

@@ -481,7 +481,11 @@ sub resolve_git {
     };
     my $outside = eval { _walks_outside($found, $inside_root) };
     return undef unless $outside;
-    return $program;
+    # The platform's own spelling: Cwd::abs_path writes C:/... on Windows,
+    # where the other ports (and a native caller) give C:\....  canonpath only
+    # rewrites separators and drops "." here; the path is already resolved,
+    # and on POSIX it is unchanged.
+    return File::Spec->canonpath($program);
 }
 
 # run_git -- run rev-parse or merge-base, hardened. Any other subcommand
