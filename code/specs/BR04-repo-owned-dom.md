@@ -214,7 +214,8 @@ and later generated from the contract tables of §8.3.
   `window.addEventListener`.
 - **`geometry`**: `elementAt(x, y)`, `rect(node)`, `capturePointer(node, id)`.
 - **`components`**: `define(tag, lifecycle)` where `lifecycle` is a plain
-  object of callbacks, and `attachShadow(host)`. The generated code no longer
+  object of callbacks or a class instance (hooks are read once, from the object
+  and its class chain, never from `Object.prototype`), and `attachShadow(host)`. The generated code no longer
   writes `class … extends HTMLElement`; the browser adapter writes that one
   class itself.
 
@@ -230,7 +231,11 @@ DOM port. It is its own injected port, which closes #22286's
 - Each port is constructed with a frozen `DomBudget`: maximum depth, node
   count, attributes per element, attribute name and value bytes, text bytes,
   markup bytes, component definitions, listeners per node, nested dispatch and lifecycle-callback depth, callbacks per operation, and selector length,
-  complexity and matching steps. A budget can only be lowered when it is passed on.
+  complexity and matching steps (a compound test is one step; so is every 64
+  characters of a `class` value scanned). A budget can only be lowered when it
+  is passed on.
+- A tree change happens whole or not at all, also when the caller's stack is
+  nearly exhausted, and its `connected` calls are reserved before it is made.
 - Exceeding a budget throws `DomBudgetError` with the limit's name. The fake
   never truncates silently.
 
