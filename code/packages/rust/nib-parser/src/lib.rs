@@ -181,6 +181,21 @@ mod tests {
         })
     }
 
+    /// #21479: `true` and `false` parse as `primary` nodes in expression
+    /// position (an `if` condition, a `let` initialiser, a call argument).
+    #[test]
+    fn parses_true_and_false_literals_in_expression_position() {
+        for src in [
+            "fn main() { if true { } }",
+            "fn main() { let b: bool = false; }",
+            "fn main() { f(true, false); }",
+            "fn main() { let b: bool = !!true; }",
+        ] {
+            let ast = parse_nib(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+            assert!(has_rule(&ast, "primary"), "{src}");
+        }
+    }
+
     #[test]
     fn parses_function_declaration() {
         let ast = parse_nib("fn main() { let x: u4 = 1; }").unwrap();

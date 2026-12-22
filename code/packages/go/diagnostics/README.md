@@ -113,13 +113,31 @@ bad, _ := guard.ImportsOutside(fsys, files, []string{"errors", "strconv", ...}) 
 lits, _ := guard.InlineSentences(fsys, files) // none outside messages.go, tokens.go
 ```
 
+A program that still uses `fmt` in many places holds it with the KILN18
+§3.5.1 ratchet instead, until its packages reach zero. Kiln and the build
+tool both run it:
+
+```go
+c, err := guard.CountImportRefs(os.DirFS("."), "fmt", "fmt") // whole tree, testdata too
+// check c.Seen against a floor and landmark files, then:
+for _, d := range guard.CompareBaseline(c.Refs, fmtBaseline) {
+	// d.Kind: DriftAbove (a new use), DriftBelow (lower the entry),
+	// DriftBadEntry (a zero or negative entry)
+}
+```
+
+The walk refuses any symlink, a dot import of the counted package and any
+`//go:linkname`, and fails on a directory it cannot list or a file it
+cannot read or parse. It counts direct references only: a wrapper exported
+by a file that already uses `fmt` is not counted.
+
 ## Packages
 
 | Package | What | Ships? |
 |---|---|---|
 | `diagnostics` | `Problem`, `Error[P]`, `Fail`, `FailAt`, `Wrap`, `Field`, `Event[P]`, `EventOf`, `RenderEvent`, `Recorder[E]`, `Discard[E]`, `Messages[P]`, `MessagesComplete`, `Code`, `CodesValid`, `IsToken` | yes |
 | `diagnostics/simulated` | `Recorder[E]`, a collecting test double | tests only |
-| `diagnostics/guard` | `ShippedFiles`, `ImportsOutside`, `InlineSentences`, `IsSentence`, all over an `fs.FS` | tests only |
+| `diagnostics/guard` | `ShippedFiles`, `ImportsOutside`, `InlineSentences`, `IsSentence`, and the reference ratchet `CountImportRefs` / `CompareBaseline`, all over an `fs.FS` | tests only |
 
 ## Testing
 

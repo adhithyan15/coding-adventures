@@ -443,6 +443,125 @@ class TestAssignmentOrder:
             assert ast.rule_name == "program"
 
 
+class TestTs58GrammarGaps:
+    """ts5.8 forms the grammar used to reject (#21879).
+
+    The parser is an ordered-choice packrat PEG: an alternation commits to
+    the first alternative that matches and never comes back when a later
+    token fails. Contextual words such as ``keyof``, ``readonly``,
+    ``infer``, ``type`` and ``as`` lex as NAME, so a rule that accepts a
+    bare NAME matches a prefix of the form that starts with the word.
+    ts5.8.grammar, which this package reads at run time, had six gaps of
+    that kind or of plain omission::
+
+        rule                  source that did not parse
+        --------------------  ----------------------------------
+        primary_type          keyof T, readonly T[], infer U
+        conditional_type      T extends U ? X : Y
+        import/export spec.   { type X }, { type X as Y }
+        typed_parameter_list  f(a, b,)
+        call_expression       super(1)
+        ts_as_expression      x as const, x as unknown as T
+
+    The ``kept`` tests check the forms the new ordering must keep:
+    ``{ type }`` and ``{ type as t }`` still import a binding NAMED
+    ``type``, a rest parameter still follows a comma, and generic array
+    types and unions still parse.
+    """
+
+    @staticmethod
+    def _parse(source: str) -> ASTNode:
+        return parse_typescript(source, "ts5.8")
+
+    @staticmethod
+    def _tokens(node: ASTNode) -> str:
+        """The values of ``node``'s direct token children, space-joined."""
+        return " ".join(c.value for c in node.children if isinstance(c, Token))
+
+    def _all_tokens(self, ast: ASTNode, rule_name: str) -> list[str]:
+        return [self._tokens(node) for node in find_nodes(ast, rule_name)]
+
+    @staticmethod
+    def _starts_with(ast: ASTNode, rule_name: str, first: str) -> bool:
+        """True if some ``rule_name`` node's first child is token ``first``."""
+        return any(
+            isinstance(node.children[0], Token) and node.children[0].value == first
+            for node in find_nodes(ast, rule_name)
+        )
+
+    # -- new forms ---------------------------------------------------------
+
+    def test_type_operators(self) -> None:
+        ast = self._parse("let k: keyof T;")
+        assert self._starts_with(ast, "primary_type", "keyof")
+        ast = self._parse("let m: readonly number[];")
+        assert self._starts_with(ast, "primary_type", "readonly")
+
+    def test_conditional_type_with_infer(self) -> None:
+        ast = self._parse("type A<T> = T extends Array<infer U> ? U : never;")
+        assert "extends ? :" in self._all_tokens(ast, "conditional_type")
+        assert "infer U" in self._all_tokens(ast, "primary_type")
+
+    def test_type_only_specifiers(self) -> None:
+        ast = self._parse('import { type X, y } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type X", "y"]
+        ast = self._parse('import { type X as Y } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type X as Y"]
+        ast = self._parse("export { type X, y };")
+        assert self._all_tokens(ast, "export_specifier") == ["type X", "y"]
+
+    def test_trailing_comma_in_typed_parameters(self) -> None:
+        ast = self._parse("function f(a: number, b: string,) {}")
+        lists = find_nodes(ast, "typed_parameter_list")
+        assert len(lists) == 1
+        assert len(find_nodes(lists[0], "typed_parameter")) == 2
+        last = lists[0].children[-1]
+        assert isinstance(last, Token)
+        assert last.value == ","
+
+    def test_super_call(self) -> None:
+        ast = self._parse("class A extends B { constructor() { super(1); } }")
+        assert self._starts_with(ast, "call_expression", "super")
+
+    def test_as_const_and_chain(self) -> None:
+        ast = self._parse("const a = [1, 2] as const;")
+        assert self._all_tokens(ast, "ts_as_expression") == ["as const"]
+        ast = self._parse("const a = b as unknown as C;")
+        nodes = find_nodes(ast, "ts_as_expression")
+        assert len(nodes) == 1
+        assert self._tokens(nodes[0]) == "as as"
+        types = [
+            c
+            for c in nodes[0].children
+            if isinstance(c, ASTNode) and c.rule_name == "type_expression"
+        ]
+        assert len(types) == 2
+
+    # -- kept forms --------------------------------------------------------
+
+    def test_kept_binding_named_type(self) -> None:
+        ast = self._parse('import { type } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type"]
+        ast = self._parse('import { type as t } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type as t"]
+
+    def test_kept_rest_parameter_after_comma(self) -> None:
+        ast = self._parse("function f(a, ...r) {}")
+        assert len(find_nodes(ast, "rest_typed_parameter")) == 1
+
+    def test_kept_generic_array_and_union_types(self) -> None:
+        ast = self._parse("let z: Foo<Bar>[];")
+        names = []
+        for ref in find_nodes(ast, "type_reference"):
+            first = ref.children[0]
+            assert isinstance(first, Token)
+            names.append(first.value)
+        assert names == ["Foo", "Bar"]
+        assert len(find_nodes(ast, "type_arguments")) == 1
+        ast = self._parse("let u: A | B | C;")
+        assert "| |" in self._all_tokens(ast, "union_type")
+
+
 def _type_name(token: Token) -> str:
     """Return a token's type name, whether it is a string or a ``TokenType``."""
     return token.type if isinstance(token.type, str) else token.type.name

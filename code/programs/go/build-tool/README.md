@@ -928,6 +928,50 @@ if git cannot answer that, every changed BUILD front counts as ordinary.
 It never falls back to comparing the two tips, which could miss a marker
 the branch removed.
 
+## Moving off fmt
+
+The build tool's shipped code is moving off `fmt` (KILN18 §3.5.1, issue
+#21842): some hosts, such as WebAssembly, may not offer it, and where
+diagnostics go is the composer's choice. New code returns errors as values (a
+closed `Problem` enum and an `*Error`), hands diagnostics to an injected
+`Recorder`, and keeps every sentence in the package's `messages.go` catalog,
+using the shared shape of
+[`code/packages/go/diagnostics`](../../../packages/go/diagnostics/README.md)
+(KILN20). `internal/gitdiff` already has no `fmt`.
+
+`TestFmtRatchet` (`fmt_ratchet_test.go`) holds the rest. It is the same gate
+Kiln runs, on the same counter (`guard.CountImportRefs` from
+`diagnostics/guard`). Per directory, it counts the references to `fmt`
+(`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files, `testdata` included,
+and compares them with `fmtBaseline` (`fmt_ratchet_baseline_test.go`). The
+baseline was 587 references in 11 directories, from 30 of the 53 non-test
+files:
+
+| Directory | References |
+|---|---:|
+| `.` (`main` and the root files) | 232 |
+| `internal/validator` | 116 |
+| `internal/hasher` | 105 |
+| `internal/plan` | 34 |
+| `internal/resolver` | 31 |
+| `internal/cigates` | 29 |
+| `internal/reporter` | 20 |
+| `internal/starlark` | 7 |
+| `internal/cmdrender` | 6 |
+| `internal/executor` | 6 |
+| `internal/discovery` | 1 |
+
+The test fails if a count rises above its entry or a directory with no
+entry uses `fmt`. It also fails if a count falls below its entry, so a
+change that removes uses lowers the baseline in the same commit, and a
+directory that reaches zero leaves the map. It refuses dot imports of `fmt`,
+any `//go:linkname`, and any symlink, junction or other entry in the tree
+that is neither a regular file nor a directory. It fails if it sees fewer
+than 45 files or misses a landmark file. It sees direct uses only: a wrapper
+exported by a file that already uses `fmt` is not counted, a function value
+or type alias of an `fmt` name counts once, and `fmt` still reaches the
+binary through the standard library and in-repo dependencies.
+
 ## Architecture
 
 The tool is organized into seven internal packages, each responsible for one phase of the build pipeline:
