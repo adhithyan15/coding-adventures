@@ -1,0 +1,387 @@
+//! # The Pike VM (SAFEX21 §5.2)
+//!
+//! A backtracking engine tries one path, fails, backs up and tries another;
+//! on `(a|a)*b` the number of paths doubles with every character. A Pike VM
+//! walks the input **once** and carries all paths along as threads:
+//!
+//! ```text
+//! input:     a         a         a
+//! threads:  {pc..} -> {pc..} -> {pc..} -> ...   never more than one per pc
+//! ```
+//!
+//! ## Why it is safe to drop a second thread at the same instruction
+//!
+//! In M1 a thread's future depends only on (instruction, position). What it
+//! did to get there never matters: no instruction looks at its history. So two
+//! threads at one instruction and position will do exactly the same things,
+//! and only one of them can be reported. We keep the one that leftmost-longest
+//! prefers:
+//!
+//! 1. **the earliest start**, and among equal starts
+//! 2. the higher `Split` priority (which only chooses captures, since the
+//!    spans are identical).
+//!
+//! No comparison is needed: the thread list is always ordered by start,
+//! because successors are appended in the list's order and the new start
+//! thread is appended last. So "first to arrive wins" is the rule.
+//!
+//! ## Leftmost-longest
+//!
+//! When a thread matches we remember `(start, end)`, replacing it only for an
+//! earlier start, or the same start and a later end. A match from a later
+//! start never stops an earlier thread that is still running. Threads that
+//! started after the recorded start can no longer win and are dropped. The
+//! search ends when no thread is left.
+//!
+//! ## Meters
+//!
+//! Work is charged **before** it is done, to counters that belong to the whole
+//! call: they are never reset for a new start position or a new line. At most
+//! two successors are considered per charged instruction, so the uncharged
+//! "already has a thread" checks are proportional to charged work.
+
+use crate::error::{MatchError, MatchResource};
+use crate::limits::Limits;
+use crate::program::{Assertion, Inst, Program};
+use std::rc::Rc;
+
+/// An unset capture slot.
+pub(crate) const UNSET: usize = usize::MAX;
+
+/// Capture offsets, shared between threads and copied only on `Save`.
+type Slots = Option<Rc<Vec<usize>>>;
+
+struct Thread {
+    pc: usize,
+    start: usize,
+    slots: Slots,
+}
+
+/// The best match found so far.
+pub(crate) struct Found {
+    pub start: usize,
+    pub end: usize,
+    slots: Slots,
+}
+
+impl Found {
+    /// The offsets of capture `index`, if it took part.
+    pub(crate) fn capture(&self, index: usize) -> Option<(usize, usize)> {
+        let slots = self.slots.as_ref()?;
+        let (a, b) = (*slots.get(2 * index)?, *slots.get(2 * index + 1)?);
+        (a != UNSET && b != UNSET).then_some((a, b))
+    }
+}
+
+/// What one call has consumed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// Weighted VM steps.
+    pub steps: u64,
+    /// Input scalars read.
+    pub decode_steps: u64,
+    /// Most threads in a list at once.
+    pub peak_threads: usize,
+    /// Conservative workspace bytes reserved for a search.
+    pub workspace_bytes: u64,
+}
+
+/// The call-wide counters.
+pub(crate) struct Meters {
+    pub usage: Usage,
+    step_resource: MatchResource,
+    step_limit: u64,
+    decode_limit: u64,
+}
+
+fn exceeded(resource: MatchResource, limit: u64) -> MatchError {
+    MatchError::LimitExceeded { resource, limit }
+}
+
+impl Meters {
+    /// `iteration` selects which work budget this call draws on.
+    pub(crate) fn new(limits: &Limits, iteration: bool) -> Self {
+        let (step_resource, step_limit) = if iteration {
+            (MatchResource::IterationSteps, limits.max_iteration_steps)
+        } else {
+            (MatchResource::MatchSteps, limits.max_match_steps)
+        };
+        Self {
+            usage: Usage::default(),
+            step_resource,
+            step_limit,
+            decode_limit: limits.max_decode_steps,
+        }
+    }
+
+    fn charge(&mut self, steps: u64) -> Result<(), MatchError> {
+        // Saturation can only make the total too large, so it fails closed.
+        let next = self.usage.steps.saturating_add(steps);
+        if next > self.step_limit {
+            return Err(exceeded(self.step_resource, self.step_limit));
+        }
+        self.usage.steps = next;
+        Ok(())
+    }
+
+    /// Charge for reading one scalar.
+    pub(crate) fn decode(&mut self) -> Result<(), MatchError> {
+        let next = self.usage.decode_steps.saturating_add(1);
+        if next > self.decode_limit {
+            return Err(exceeded(MatchResource::DecodeSteps, self.decode_limit));
+        }
+        self.usage.decode_steps = next;
+        Ok(())
+    }
+}
+
+/// Does a position test hold at byte offset `at` of the **whole** input?
+///
+/// ```text
+/// "a \r \n b"   offsets: 1 is an end of line, 3 is a start of line,
+///   0 1  2  3   and 2 (between CR and LF) is neither.
+/// ```
+fn holds(assertion: Assertion, text: &str, at: usize) -> bool {
+    let bytes = text.as_bytes();
+    let before = at.checked_sub(1).and_then(|i| bytes.get(i)).copied();
+    let after = bytes.get(at).copied();
+    match assertion {
+        Assertion::StartOfText => at == 0,
+        Assertion::EndOfText => at == text.len(),
+        Assertion::StartOfLine => {
+            at == 0 || before == Some(b'\n') || (before == Some(b'\r') && after != Some(b'\n'))
+        }
+        Assertion::EndOfLine => {
+            at == text.len()
+                || after == Some(b'\r')
+                || (after == Some(b'\n') && before != Some(b'\r'))
+        }
+    }
+}
+
+/// One search: which bytes may be consumed, and where threads may start.
+pub(crate) struct Window {
+    /// First start offset.
+    pub from: usize,
+    /// No instruction consumes past this offset.
+    pub to: usize,
+    /// Start a thread at every position, or only at `from`.
+    pub unanchored: bool,
+    /// Stop at the first match found (enough for a yes/no answer).
+    pub first_is_enough: bool,
+}
+
+/// The reusable state of one call.
+pub(crate) struct Vm<'a> {
+    program: &'a Program,
+    text: &'a str,
+    max_threads: usize,
+    current: Vec<Thread>,
+    next: Vec<Thread>,
+    /// `seen[pc] == generation` means `pc` already has a thread at the
+    /// position being built.
+    seen: Vec<u64>,
+    generation: u64,
+    stack: Vec<(usize, Slots)>,
+    best: Option<Found>,
+}
+
+fn reserve<T>(capacity: usize) -> Result<Vec<T>, MatchError> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(capacity)
+        .map_err(|_| MatchError::AllocationFailed)?;
+    Ok(v)
+}
+
+impl<'a> Vm<'a> {
+    /// Admit the workspace against its budget, then reserve it.
+    pub(crate) fn new(
+        program: &'a Program,
+        text: &'a str,
+        limits: &Limits,
+        meters: &mut Meters,
+    ) -> Result<Self, MatchError> {
+        let n = program.insts.len();
+        let word = std::mem::size_of::<usize>() as u64;
+        let slot_vector = if program.slot_count == 0 {
+            0
+        } else {
+            // The offsets, plus the Rc counters and the Vec header.
+            (program.slot_count as u64 + 5) * word
+        };
+        // Two lists, the seen marks, the closure stack (two successors per
+        // instruction), and at most one live slot vector per list entry, per
+        // `Save` executed at a position, and for the best match.
+        let per_inst = 2 * std::mem::size_of::<Thread>() as u64
+            + 8
+            + 2 * std::mem::size_of::<(usize, Slots)>() as u64
+            + 3 * slot_vector;
+        let needed = (n as u64)
+            .saturating_mul(per_inst)
+            .saturating_add(4 * slot_vector)
+            .saturating_add(std::mem::size_of::<(usize, Slots)>() as u64);
+        if needed > limits.max_vm_workspace_bytes {
+            return Err(exceeded(
+                MatchResource::WorkspaceBytes,
+                limits.max_vm_workspace_bytes,
+            ));
+        }
+        meters.usage.workspace_bytes = needed;
+        let mut seen = reserve(n)?;
+        seen.resize(n, 0);
+        Ok(Self {
+            program,
+            text,
+            max_threads: limits.max_live_threads,
+            current: reserve(n)?,
+            next: reserve(n)?,
+            seen,
+            generation: 0,
+            stack: reserve(2 * n + 1)?,
+            best: None,
+        })
+    }
+
+    /// Follow every non-consuming instruction from `pc` at offset `at`, adding
+    /// the threads that now wait for a character to `self.next`. An explicit
+    /// stack, popped in priority order.
+    fn add(
+        &mut self,
+        meters: &mut Meters,
+        pc: usize,
+        start: usize,
+        slots: Slots,
+        at: usize,
+    ) -> Result<(), MatchError> {
+        self.stack.push((pc, slots));
+        while let Some((pc, mut slots)) = self.stack.pop() {
+            if self.seen[pc] == self.generation {
+                continue;
+            }
+            self.seen[pc] = self.generation;
+            let inst = self.program.insts[pc];
+            match inst {
+                Inst::Char(_) | Inst::Class(_) => {
+                    // Charged when it is tested against a character.
+                    if self.next.len() >= self.max_threads {
+                        return Err(exceeded(
+                            MatchResource::LiveThreads,
+                            self.max_threads as u64,
+                        ));
+                    }
+                    self.next.push(Thread { pc, start, slots });
+                    meters.usage.peak_threads = meters.usage.peak_threads.max(self.next.len());
+                    continue;
+                }
+                _ => meters.charge(self.program.weight(inst))?,
+            }
+            match inst {
+                Inst::Jmp(target) => self.stack.push((target, slots)),
+                Inst::Split(first, second) => {
+                    self.stack.push((second, slots.clone()));
+                    self.stack.push((first, slots));
+                }
+                Inst::Assert(assertion) => {
+                    if holds(assertion, self.text, at) {
+                        self.stack.push((pc + 1, slots));
+                    }
+                }
+                Inst::Save(slot) => {
+                    if let Some(shared) = slots.as_mut() {
+                        Rc::make_mut(shared)[slot] = at;
+                    }
+                    self.stack.push((pc + 1, slots));
+                }
+                Inst::Match => {
+                    let better = self.best.as_ref().map_or(true, |b| {
+                        start < b.start || (start == b.start && at > b.end)
+                    });
+                    if better {
+                        self.best = Some(Found {
+                            start,
+                            end: at,
+                            slots,
+                        });
+                    }
+                }
+                Inst::Char(_) | Inst::Class(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn fresh_slots(&self) -> Slots {
+        (self.program.slot_count > 0).then(|| Rc::new(vec![UNSET; self.program.slot_count]))
+    }
+
+    /// Run one search over `window`, drawing on the call's meters.
+    pub(crate) fn search(
+        &mut self,
+        meters: &mut Meters,
+        window: &Window,
+    ) -> Result<Option<Found>, MatchError> {
+        self.best = None;
+        self.current.clear();
+        self.next.clear();
+        self.stack.clear();
+        let before = meters.usage.steps;
+        let mut positions = 1_u64;
+        let mut at = window.from;
+        self.generation += 1;
+        let slots = self.fresh_slots();
+        self.add(meters, 0, at, slots, at)?;
+
+        loop {
+            std::mem::swap(&mut self.current, &mut self.next);
+            self.next.clear();
+            if window.first_is_enough && self.best.is_some() {
+                break;
+            }
+            // With no thread left, only a new start could still matter.
+            let may_seed = window.unanchored && self.best.is_none();
+            if at >= window.to || (self.current.is_empty() && !may_seed) {
+                break;
+            }
+            let Some(c) = self.text[at..].chars().next() else {
+                break;
+            };
+            meters.decode()?;
+            let after = at + c.len_utf8();
+            positions += 1;
+            self.generation += 1;
+
+            let mut threads = std::mem::take(&mut self.current);
+            for thread in threads.drain(..) {
+                if self.best.as_ref().is_some_and(|b| thread.start > b.start) {
+                    continue;
+                }
+                let inst = self.program.insts[thread.pc];
+                meters.charge(self.program.weight(inst))?;
+                let consumes = match inst {
+                    Inst::Char(expected) => c == expected,
+                    Inst::Class(class) => self.program.classes[class]
+                        .iter()
+                        .any(|&(low, high)| (low..=high).contains(&u32::from(c))),
+                    _ => false,
+                };
+                if consumes {
+                    self.add(meters, thread.pc + 1, thread.start, thread.slots, after)?;
+                }
+            }
+            self.current = threads;
+            at = after;
+            if window.unanchored && self.best.is_none() {
+                let slots = self.fresh_slots();
+                self.add(meters, 0, at, slots, at)?;
+            }
+        }
+
+        // The modelled bound, checked against this run's real positions.
+        debug_assert!(
+            meters.usage.steps - before
+                <= self.program.weighted_size().saturating_mul(positions),
+            "metered steps exceeded the modelled P x (N + 1) bound"
+        );
+        Ok(self.best.take())
+    }
+}

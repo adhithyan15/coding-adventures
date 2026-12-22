@@ -1,0 +1,51 @@
+//! # The cost model (SAFEX20 §9, SAFEX21 §5.2) — **modelled**, not proved
+//!
+//! Let `P` be the weighted program size and `N` the input length in scalars.
+//! The VM keeps at most one thread per instruction at each of the `N + 1`
+//! positions, and charges an instruction's weight when a thread executes it.
+//! So one match operation is modelled to take at most
+//!
+//! ```text
+//! P × K × (N + 1)      K = 1 in M1 (no EqualText, no Look)
+//! ```
+//!
+//! metered steps. Example: `a+b` searched anywhere is `Char a; Split; Jmp;
+//! Char b; Match`, so `P = 5`, and on 1 000 characters the bound is 5 005.
+//!
+//! What this bound does **not** cover:
+//!
+//! - **Iteration.** Under leftmost-longest, `find_all` may read past a match
+//!   while looking for a longer one, then read the same text again. With up to
+//!   `N + 1` searches the modelled bound is `P × (N + 1)²`. `a` or `a*b` on
+//!   `"aaaa…"` really is quadratic (as it is for other automata engines).
+//!   `max_iteration_steps` turns that into a typed error.
+//! - **Bookkeeping** that is bounded by a constant per metered step, such as
+//!   noticing that an instruction already has a thread.
+//!
+//! The **enforced** guarantee is the meter in [`crate::Limits`], not this
+//! formula. Tests and a debug assertion compare the two.
+
+/// Modelled step bound for one search over `scalars` input scalars, or `None`
+/// if it does not fit in a `u64`.
+pub fn modelled_step_bound(weighted_size: u64, scalars: u64) -> Option<u64> {
+    scalars.checked_add(1)?.checked_mul(weighted_size)
+}
+
+/// Modelled step bound for a whole `find_all`, `split` or `replace`.
+pub fn modelled_iteration_step_bound(weighted_size: u64, scalars: u64) -> Option<u64> {
+    modelled_step_bound(weighted_size, scalars)?.checked_mul(scalars.checked_add(1)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounds_are_checked_arithmetic() {
+        assert_eq!(modelled_step_bound(5, 1000), Some(5005));
+        assert_eq!(modelled_iteration_step_bound(2, 3), Some(32));
+        assert_eq!(modelled_step_bound(2, u64::MAX), None);
+        assert_eq!(modelled_step_bound(u64::MAX, 1), None);
+        assert_eq!(modelled_iteration_step_bound(1, u64::MAX - 1), None);
+    }
+}
