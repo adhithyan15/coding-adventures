@@ -54,7 +54,7 @@
   than the new `MAX_JSON_CONTAINERS` = 500,000 as `LimitExceeded` before the
   tree is built. Measured: the densest real 4 MiB document (3-pin instances
   from `to_json`) has 261,006 containers, so the cap has about 1.9x headroom;
-  the worst tree the cap admits is about 132 MB of heap. New
+  a document at the cap with 499,997 one-member objects costs about 132 MB of heap, and the costliest admitted shape found by review (arrays sized 2^k+1, so every `Vec` is about twice over-allocated) about 166 MB, under the 256 MB bound. New
   `tests/hostile_json_memory.rs` pins eight hostile shapes and the cap edge.
 - **Fixed:** the pre-scan flagged the valid float `1e-0` as a bare `-0`
   because it did not check that the `-` follows `e`/`E`. Only a bare `-0` is

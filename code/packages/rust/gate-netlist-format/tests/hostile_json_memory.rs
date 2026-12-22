@@ -160,11 +160,12 @@ fn hostile_json_documents_stay_within_the_stated_memory_bound() {
             if n == 0 {
                 assert!(rss < BOUND, "{name}: rss {rss}");
             }
-            // the stated tighter bound: whatever the pre-scan lets through
-            // builds a tree of at most 140 MB (the worst case is a document
-            // sitting exactly at the container cap, 499,997 one-member
-            // objects: 132 MB for 4.0 MB of text); a refused one is never
-            // built at all
+            // a tighter bound for the shapes in this table: the densest of
+            // them sits exactly at the container cap (499,997 one-member
+            // objects: 132 MB for 4.0 MB of text). It is NOT the worst the
+            // cap admits: arrays sized 2^k+1, so that every `Vec` is about
+            // twice over-allocated, reach about 166 MB, still under `BOUND`.
+            // A refused document is never built at all
             assert!(peak < 140_000_000, "{name}: {peak}");
             if !accepted {
                 assert!(peak < 3 * text.len(), "{name}: refused but built a tree");

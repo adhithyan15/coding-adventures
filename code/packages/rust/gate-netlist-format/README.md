@@ -261,7 +261,7 @@ named. `L-` rows are limits, `R-` rows are recursion.
 |---|---|---|
 | `from_json`: document size | `MAX_JSON_BYTES`, checked before anything is read | `test_limits_work::oversized_json_is_refused_before_parsing` |
 | `json_depth_exceeds` (pre-scan) | O(input): one byte pass, iterative; returns at depth `MAX_JSON_DEPTH`+1 | `hostile_cwe674_recursion::cwe674_json_nesting_*` |
-| JSON read (`json::prescan`, `bounded_json::parse`, `Fields`, `strict_map`, `read_params`) | O(input); recursion depth at most `MAX_JSON_DEPTH` (R-2); the pre-scan refuses a document with more than `MAX_JSON_CONTAINERS` (500,000) arrays and objects before any tree is built, so the tree is at most about 132 MB of heap (measured: 499,997 one-member objects in 4.0 MB; flat scalar arrays 67 MB; the densest real 4 MiB document 64 MB), is dropped before validation, and a 4 MiB nested-array document that used to peak at about 281-317 MB resident is refused with no tree; duplicate-key `HashMap` holds at most the keys of the input | `hostile_cwe502_deserialization::*`; `hostile_fuzz::*`; `hostile_json_memory` |
+| JSON read (`json::prescan`, `bounded_json::parse`, `Fields`, `strict_map`, `read_params`) | O(input); recursion depth at most `MAX_JSON_DEPTH` (R-2); the pre-scan refuses a document with more than `MAX_JSON_CONTAINERS` (500,000) arrays and objects before any tree is built, so the tree stays under the 256 MB bound, at most about 170 MB of heap (worst shape found by review: about 166 MB, from arrays sized 2^k+1 so each `Vec` is twice over-allocated; 499,997 one-member objects in 4.0 MB: 132 MB; flat scalar arrays 67 MB; the densest real 4 MiB document 64 MB), is dropped before validation, and a 4 MiB nested-array document that used to peak at about 281-317 MB resident is refused with no tree; duplicate-key `HashMap` holds at most the keys of the input | `hostile_cwe502_deserialization::*`; `hostile_fuzz::*`; `hostile_json_memory` |
 | `from_json`: restore module names | O(modules x name length) <= input | `cwe400_many_small_modules_validate_in_bounded_time` |
 | `check_limits`: declarations, names, connections | O(declarations + instances + connections); returns at `cap` messages (cap 1 for `from_json` and `flatten`, `MAX_DIAGNOSTICS_PER_RULE`+1 for `validate`); sums use `u64` | `amp_limit_checks_stop_at_the_cap`; `test_limits::*`; `test_limits_work::overlong_names_are_rejected_everywhere` |
 | `check_limits`: parameter shape and counts | O(parameters), at most 64 examined per instance, total capped at `MAX_PARAMS_TOTAL`; refuses non-integer/non-string values, strings or keys over `MAX_NAME_LEN` | `hostile_params::programmatic_*`, `the_document_total_cap_is_enforced`; `hostile_cwe674_recursion::cwe674_programmatic_deep_parameter_values_*` |
@@ -359,7 +359,7 @@ pinned by `tests/hostile_memory.rs`, bound 256 MB). "Peak RSS" is Linux `VmHWM` 
 | from_json | 4 MiB of `[]` / `{}` / `{"a":0}` array elements (before: 67 / 67 / 138 MB heap, 106 / 106 / 174 MB RSS) | n/a | 0 MB | 61 MB | refused |
 | from_json | 4 MiB of junk nested arrays under `modules` (before: 243 MB heap, 284 MB RSS) | n/a | 0 MB | 65 MB | refused |
 | from_json | 4 MiB flat `[0,0,...]`, `["","",...]` or `{"":0,...}` (unchanged by the limit) | n/a | 67 / 67 / 58 MB | 137 / 106 / 112 MB | ok |
-| from_json | exactly 500,000 containers: 499,997 `{"a":0}` (4.0 MB) / `[0]` (2.0 MB), the worst the limit admits | n/a | 132 / 80 MB | 169 / 101 MB | ok |
+| from_json | exactly 500,000 containers: 499,997 `{"a":0}` (4.0 MB) / `[0]` (2.0 MB), at the cap (not the worst: an over-allocating shape reaches about 166 MB) | n/a | 132 / 80 MB | 169 / 101 MB | ok |
 | from_json | 4 MiB of `[` (nesting) | 0.00 s | 0 MB | 50 MB | refused |
 | from_json | 93449 ports of width 4096 (bit limit) | 0.01 s | 5 MB | 61 MB | refused |
 | validate | R3: 60000 output ports x 30000 bare instances | 0.04 s | 17 MB | 38 MB | 101 errors |
@@ -443,7 +443,7 @@ chip is well under 10 000 cells, so this is the intended roughly 10x margin.
 | Seeded fuzz / hostile-input tests on `from_json`, `validate`, `flatten` | pass (`tests/hostile_fuzz.rs`; `HNL_FUZZ_ITERS` env var runs longer; 20 000 iterations per strategy soaked clean on the final code) |
 | Integration round trip JSON -> validate -> flatten -> validate -> JSON | pass (`tests/test_integration.rs`) |
 | clippy `-D warnings`, rustfmt | pass |
-| Third-party runtime dependencies (VER31 F8: zero) | pass for this crate: the only dependency is the in-repo `coding_adventures_bounded_json` (no `serde`, no `serde_json`, not even as a dev-dependency); byte-stable output pinned by `tests/format_stability.rs` against golden files written by the serde-era code |
+| Third-party runtime dependencies (VER31 F8: zero) | pass for this crate: the only dependency is the in-repo `coding_adventures_bounded_json` (no `serde`, no `serde_json`, not even as a dev-dependency); byte-stable output pinned by `tests/format_stability.rs` against golden files written by the serde-era code (the two `object_param` files were then hand-edited to replace their float parameters with integers, see the CHANGELOG) |
 | Bounded heap / bounded steps proofs | PENDING: Warrant W1/W2 |
 | `assurance_report.json` | PENDING: needs a Warrant document for this crate |
 | Miri | not applicable: no `unsafe` |

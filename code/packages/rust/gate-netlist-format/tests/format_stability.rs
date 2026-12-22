@@ -2,7 +2,10 @@
 //!
 //! The golden files in `tests/golden/` were produced by the *previous*
 //! implementation (the `serde` derive, `serde_json` 1.x) from the netlists
-//! built below, before that dependency was removed. Receipts and proofs bind
+//! built below, before that dependency was removed; the two `object_param`
+//! files were then hand-edited to turn their float parameters (`2.5`, `1.0`)
+//! into integers (`2`, `7`), because the writer now refuses floats and the
+//! serde code that could re-emit them is gone. Receipts and proofs bind
 //! to a hash of this text, so these tests pin it byte for byte: compact and
 //! pretty, with strings that exercise every escape, sorted maps, empty
 //! containers, extreme integers, and (for hand-built netlists) nested
