@@ -118,3 +118,6 @@ code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/frozen-run
 code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/frozen-runtime/source_synth/basis/PMC11975561.txt whitespace=-blank-at-eol
 code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/frozen-runtime/source_synth/basis/PMC9218361.txt whitespace=-blank-at-eol
 code/specs/data/medical-shorthand/evidence/layout-repair-v2/** -text
+# These are exact approved controller-source snapshots, including their EOF.
+code/specs/data/medical-shorthand/evidence/layout-repair-v2/preparatory-producers/worker_completion_v2.py whitespace=-blank-at-eof
+code/specs/data/medical-shorthand/evidence/layout-repair-v2/producers/worker_completion_v2.py whitespace=-blank-at-eof
