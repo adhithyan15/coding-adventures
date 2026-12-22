@@ -46,9 +46,10 @@ SHA1 = HashAlgorithm("sha1", 20, lambda data: hashlib.sha1(data).digest())
 # -S`` interpreter with ``builtins.__import__`` replaced by a guard.
 #
 # The guard judges an import by WHO asked for it, found from the calling
-# frame's globals (and, independently, the globals the caller passed in --
-# whichever of the two names the package wins, so spoofing either is not
-# enough). That gives three kinds of importer, plus one rule for all:
+# frame (its globals' ``__name__`` and its code's file) and, independently,
+# from the globals the caller passed in. Whichever of these names the package
+# wins, so spoofing one is not enough. That gives three kinds of importer,
+# plus one rule for all:
 #
 #   importer                        rule
 #   ------------------------------  ------------------------------------------
@@ -56,9 +57,26 @@ SHA1 = HashAlgorithm("sha1", 20, lambda data: hashlib.sha1(data).digest())
 #                                   re, collections.abc, dataclasses, typing)
 #                                   or the package's own non-adapter modules
 #   the consumer script (__main__)  nothing from the denied native set
-#   anyone else (the stdlib)        allowed, and recorded if it asks for a
-#                                   denied module
-#   any importer at all             never a filesystem/legacy/backend adapter
+#   a verified stdlib module        allowed and recorded; but while package
+#                                   code is anywhere on the stack, only a
+#                                   reviewed (requester, module) pair, during
+#                                   that requester's own first import
+#   any importer at all             never a filesystem/legacy/backend adapter,
+#                                   at any depth below the package
+#
+# A stdlib requester is "verified" only when its frame is that module's own
+# file running in that module's own namespace. ``exec``/``eval`` code
+# (``'<string>'``) under borrowed globals fails that check. So does an
+# annotation that ``typing.get_type_hints`` evaluates after the package set
+# ``__module__`` to a stdlib name. And every denied stdlib request made while
+# the guard was up must be on the reviewed list: the body asserts that at the
+# end.
+#
+# Every argument must be an exact builtin type: ``str`` names and
+# ``fromlist`` items, a ``dict`` (or None) for globals, read with
+# ``dict.get``. A ``str`` subclass whose ``__eq__`` always matches, or a
+# ``dict`` subclass whose ``.get`` lies, could otherwise satisfy the guard
+# while importlib loads ``os``.
 #
 # Why attribute instead of refusing every ``import os``? Because the
 # standard library's internals are not the package's choice. Python 3.15
@@ -74,11 +92,16 @@ SHA1 = HashAlgorithm("sha1", 20, lambda data: hashlib.sha1(data).digest())
 # allowlist refuses all of those without having to enumerate them. Adding an
 # import to the pure core is therefore a deliberate, reviewed change here.
 #
-# What this guard does NOT prove: it watches the import statement, not
-# object references. Package code could still walk an allowed module's
-# attributes (``typing.sys.modules['os']``) or ``exec`` code under foreign
-# globals; that is the static capability analysis' job (Spec 13), one more
-# independent layer rather than something this runtime check claims.
+# What this guard does NOT prove: it watches import requests, not object
+# references. Package code can still walk an allowed module's attributes
+# (``typing.sys.modules['os']``) without importing anything. A determined
+# forgery could also build code that impersonates a reviewed requester,
+# for example with ``compile()`` under the real file name, inside that
+# module's real namespace, while marking it as mid-import. Neither is
+# something this runtime check claims to catch. They belong to the static
+# capability analysis (Spec 13), which should also flag ``__module__``
+# assignment, ``exec``/``eval``/``compile``, and evaluators that take a
+# namespace (``typing.get_type_hints``, ``ForwardRef``, ``annotationlib``).
 
 # The consumer loads what it needs itself before the guard goes up. Under the
 # attributed guard these preloads are no longer load-bearing for the
@@ -99,6 +122,7 @@ _GUARDED_CONSUMER_PRELOAD = textwrap.dedent("""
 _GUARDED_CONSUMER_GUARD = textwrap.dedent("""
     original_import = builtins.__import__
     PACKAGE = 'coding_adventures_content_addressable_storage'
+    PACKAGE_FILES = os.path.normcase(os.path.join(__CAS_SOURCE__, PACKAGE, ''))
     denied = frozenset({'os', 'pathlib', 'tempfile', 'socket', 'subprocess'})
     package_may_import = frozenset(
         {'__future__', 're', 'collections.abc', 'dataclasses', 'typing'})
@@ -106,61 +130,116 @@ _GUARDED_CONSUMER_GUARD = textwrap.dedent("""
     adapter_names = adapter_modules | {
         'LinuxFileBackend', 'FileBackend', 'MacFileBackend', 'LocalDiskStore',
         'open_backend'}
+    # The reviewed (stdlib requester, denied module) pairs that may happen
+    # while package code is on the stack. Each needs a reason:
+    #   ('inspect', 'os'): Python 3.15's dataclasses._add_slots lazily
+    #   imports inspect, whose module body runs `import os`.
+    reviewed_stdlib_requests = frozenset({('inspect', 'os')})
     trusted_runtime_requests = []
 
-    def module_of(namespace):
-        if isinstance(namespace, dict):
-            name = namespace.get('__name__')
-            if isinstance(name, str):
-                return name
-        return None
+    def refuse():
+        raise AssertionError('native resource provider selected')
+
+    def module_name(namespace):
+        # dict.get, never namespace.get: a dict subclass could answer the
+        # guard one way and importlib (which reads the dict) another.
+        name = dict.get(namespace, '__name__')
+        if name is not None and type(name) is not str:
+            refuse()
+        return name
 
     def in_package(module):
         return module is not None and (
             module == PACKAGE or module.startswith(PACKAGE + '.'))
 
-    def resolve(name, namespace, level):
-        # Mirror importlib's own resolution so a relative import is judged
-        # by the module it would really load.
-        if not level:
-            return name
-        namespace = namespace if isinstance(namespace, dict) else {}
-        anchor = namespace.get('__package__')
-        if anchor is None:
-            anchor = getattr(namespace.get('__spec__'), 'parent', None)
-        if anchor is None:
-            anchor = namespace.get('__name__') or ''
-            if '__path__' not in namespace:
-                anchor = anchor.rpartition('.')[0]
-        base = anchor.rsplit('.', level - 1)[0]
-        return base + '.' + name if name else base
+    def is_package_frame(frame):
+        name = dict.get(frame.f_globals, '__name__')
+        if name is not None and (type(name) is not str or in_package(name)):
+            return True
+        filename = frame.f_code.co_filename
+        return type(filename) is str and os.path.normcase(filename).startswith(
+            PACKAGE_FILES)
 
-    def refuse():
-        raise AssertionError('native resource provider selected')
+    def verified_module_frame(frame, name):
+        # A stdlib requester is believed only when the frame really is that
+        # module's code running in that module's own namespace: exec()'d or
+        # eval()'d code ('<string>') and functions rebound onto a borrowed
+        # namespace fail one of the two identities.
+        module = sys.modules.get(name) if name is not None else None
+        if module is None or frame.f_globals is not getattr(module, '__dict__', None):
+            return False
+        filename = frame.f_code.co_filename
+        return filename == getattr(module, '__file__', None) or (
+            filename == '<frozen ' + name + '>')
+
+    def initializing(name):
+        spec = getattr(sys.modules.get(name), '__spec__', None)
+        return getattr(spec, '_initializing', False) is True
+
+    def resolve(name, namespace, level):
+        # Mirror importlib's resolution so a relative import is judged by
+        # the module it would really load. Only an exact-str __package__ is
+        # accepted as an anchor; anything else is refused, not guessed.
+        if level == 0:
+            return name
+        if namespace is None:
+            refuse()
+        anchor = dict.get(namespace, '__package__')
+        if type(anchor) is not str or not anchor:
+            refuse()
+        bits = anchor.rsplit('.', level - 1)
+        if len(bits) < level:
+            refuse()
+        return bits[0] + '.' + name if name else bits[0]
 
     def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
-        requested = tuple(fromlist or ())
-        caller = module_of(sys._getframe(1).f_globals)
-        claimed = module_of(globals)
-        try:
-            module = resolve(name, globals, level)
-        except Exception:
-            module = ''
+        # Exact builtin types only. A str subclass whose __eq__ always says
+        # True, or a dict subclass whose .get lies, could otherwise satisfy
+        # the guard while importlib loads something else.
+        if type(name) is not str or type(level) is not int or level < 0:
+            refuse()
+        if globals is not None and type(globals) is not dict:
+            refuse()
+        if fromlist is None:
+            fromlist = ()
+        if type(fromlist) not in (tuple, list):
+            refuse()
+        fromlist = tuple(fromlist)
+        if any(type(item) is not str for item in fromlist):
+            refuse()
+        frame = sys._getframe(1)
+        caller = module_name(frame.f_globals)
+        claimed = module_name(globals) if globals is not None else None
+        module = resolve(name, globals, level)
         if not module:
             refuse()
         root = module.partition('.')[0]
-        if module == PACKAGE and any(item in adapter_names for item in requested):
-            refuse()
-        if in_package(module) and module.rpartition('.')[2] in adapter_modules:
-            refuse()
-        if in_package(caller) or in_package(claimed):
+        if in_package(module):
+            below = module[len(PACKAGE) + 1:].split('.') if module != PACKAGE else []
+            if any(part in adapter_modules for part in below):
+                refuse()
+            if any(item in adapter_names for item in fromlist):
+                refuse()
+        if in_package(caller) or in_package(claimed) or is_package_frame(frame):
             if module not in package_may_import and not in_package(module):
                 refuse()
         elif '__main__' in (caller, claimed):
             if root in denied:
                 refuse()
         elif root in denied:
-            trusted_runtime_requests.append((caller, module))
+            if globals is not None and globals is not frame.f_globals:
+                refuse()
+            if not verified_module_frame(frame, caller):
+                refuse()
+            pair = (caller, module)
+            outer = frame.f_back
+            while outer is not None:
+                if is_package_frame(outer):
+                    if pair not in reviewed_stdlib_requests or not initializing(caller):
+                        refuse()
+                    break
+                outer = outer.f_back
+            trusted_runtime_requests.append(pair)
         return original_import(name, globals, locals, fromlist, level)
 """)
 
@@ -234,8 +313,10 @@ _GUARDED_CONSUMER_BODY = textwrap.dedent("""
         else:
             raise AssertionError('corrupt virtual file accepted')
     prefix = 'coding_adventures_content_addressable_storage.'
-    assert prefix + 'filesystem' not in sys.modules
-    assert prefix + '_legacy' not in sys.modules
+    for adapter in ('filesystem', '_legacy', 'backends', 'macos'):
+        assert prefix + adapter not in sys.modules, adapter
+    assert set(trusted_runtime_requests) <= reviewed_stdlib_requests, (
+        trusted_runtime_requests)
 """)
 
 
@@ -405,13 +486,13 @@ class PureStoreTests(unittest.TestCase):
         """
         script = "\n".join(
             [
-                _GUARDED_CONSUMER_PRELOAD.replace("__CAS_SOURCE__", repr(str(source))),
+                _GUARDED_CONSUMER_PRELOAD,
                 textwrap.dedent(prelude),
                 _GUARDED_CONSUMER_GUARD,
                 _GUARDED_CONSUMER_BODY,
                 textwrap.dedent(postlude),
             ]
-        )
+        ).replace("__CAS_SOURCE__", repr(str(source)))
         return subprocess.run(
             [sys.executable, "-I", "-S", "-c", script],
             capture_output=True,
@@ -501,6 +582,93 @@ class PureStoreTests(unittest.TestCase):
                 {"__init__.py": "from . import backends\n"},
                 False,
             ),
+            # A str subclass can tell the guard it equals anything (here,
+            # the package name) while importlib still loads plain 'os'.
+            "str subclass whose __eq__ always matches": (
+                {
+                    "core.py": "from . import _helper\n",
+                    "_helper.py": textwrap.dedent("""
+                        class _S(str):
+                            __eq__ = lambda self, other: True
+                            __hash__ = str.__hash__
+                        _os = __import__(_S('os'))
+                    """),
+                },
+                False,
+            ),
+            # A dict subclass can show the guard one __package__ through
+            # .get() while importlib reads the real entry and resolves 'os'.
+            "dict subclass whose .get lies about __package__": (
+                {
+                    "core.py": "from . import _helper\n",
+                    "_helper.py": textwrap.dedent("""
+                        class _D(dict):
+                            def get(self, key, default=None):
+                                if key == '__package__':
+                                    return 're'
+                                return dict.get(self, key, default)
+                        _os = __import__(
+                            '', _D(__package__='os', __name__=__name__), None, (), 1)
+                    """),
+                },
+                False,
+            ),
+            # exec() under borrowed globals makes the requesting frame claim
+            # to be the stdlib; the package frame that called exec is still
+            # on the stack, and '<string>' is not inspect.py.
+            "exec under foreign stdlib globals": (
+                {"core.py": "exec(\"import os as X\", {'__name__': 'inspect'})\n"},
+                False,
+            ),
+            # No exec in package code: typing evaluates the string
+            # annotation inside the borrowed module's real namespace.
+            "typing.get_type_hints laundering through typing": (
+                {
+                    "core.py": "from . import _helper\n",
+                    "_helper.py": textwrap.dedent("""
+                        import typing
+                        class _T:
+                            x: "__import__('os')"
+                        _T.__module__ = 'typing'
+                        typing.get_type_hints(_T)
+                    """),
+                },
+                False,
+            ),
+            # The same laundering under the one reviewed pair's name: the
+            # evaluating frame is '<string>' code, not inspect.py running in
+            # inspect's namespace, and inspect is not mid-import, so the
+            # reviewed pair does not apply.
+            "typing.get_type_hints laundering under the reviewed inspect name": (
+                {
+                    "core.py": "from . import _helper\n",
+                    "_helper.py": textwrap.dedent("""
+                        import typing
+                        class _T:
+                            x: "__import__('os')"
+                        _T.__module__ = 'inspect'
+                        typing.get_type_hints(_T)
+                    """),
+                },
+                False,
+            ),
+            # Every component below the package is checked, not only the
+            # last one, so the adapter's own code must never start running.
+            "adapter nested below a non-adapter leaf name": (
+                {
+                    "core.py": "from . import _helper\n",
+                    "_helper.py": (
+                        "import coding_adventures_content_addressable_storage"
+                        ".filesystem.nope\n"
+                    ),
+                },
+                False,
+            ),
+        }
+        # Cases whose refusal must come from the guard's own adapter check,
+        # before the adapter module's code (and its `import os`) runs.
+        refused_before = {
+            "adapter nested below a non-adapter leaf name": "filesystem.py",
         }
         original = pathlib.Path(__file__).resolve().parents[1] / "src" / package
         for label, (plants, should_pass) in cases.items():
@@ -520,6 +688,8 @@ class PureStoreTests(unittest.TestCase):
                 else:
                     self.assertNotEqual(result.returncode, 0, label)
                     self.assertIn("native resource provider selected", stderr)
+                    if label in refused_before:
+                        self.assertNotIn(refused_before[label], stderr)
 
     def test_legacy_type_identity_and_pickle_paths_stay_stable(self) -> None:
         from coding_adventures_content_addressable_storage import (

@@ -16,9 +16,24 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   and the `globals` argument. The package's own modules get an explicit
   allowlist (`__future__`, `re`, `collections.abc`, `dataclasses`, `typing`,
   and their own non-adapter modules). The consumer script may not import the
-  native denylist. Standard-library internals are allowed, and their
-  requests are recorded. Adapter selection stays refused for every importer.
-  Package code is unchanged.
+  native denylist. Adapter selection stays refused for every importer, at
+  any depth below the package. Package code is unchanged.
+- Standard-library internals are trusted only when the requesting frame is
+  verified: it must be that module's own file running in that module's own
+  namespace. While package code is anywhere on the stack, a verified stdlib
+  module may request a denied module only through a reviewed pair, and only
+  during that module's own first import. The only reviewed pair is
+  `('inspect', 'os')`. The consumer also asserts that every denied stdlib
+  request it records is on the reviewed list. This closes two regressions
+  found in review: `exec("import os", {'__name__': 'inspect'})`, and
+  laundering a string annotation through `typing.get_type_hints` after
+  setting `__module__` to a stdlib name.
+- Every guard argument must be an exact builtin type: `str` names and
+  `fromlist` items, and a `dict` or `None` for globals, read with
+  `dict.get`. A relative import needs an exact-`str` `__package__`. This
+  refuses a `str` subclass whose `__eq__` always matches, and a `dict`
+  subclass whose `.get` lies about `__package__`. The final checks now also
+  assert that `backends` and `macos` were never loaded.
 - The guard is now stricter for package code. It refuses `import inspect`
   to reach `inspect.os`, `importlib.import_module('os')`, and relative
   `__import__` calls anchored on a spoofed `__package__`. The old denylist
@@ -26,7 +41,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - Add a regression test that rebuilds the 3.15 lazy-`inspect` shape on any
   Python version and asserts that it was exercised. Add negative controls
   that plant hostile imports in a temporary package copy, with an unmodified
-  copy as a control.
+  copy as a control. They cover each bypass above, plus a nested
+  `.filesystem.nope` import that must be refused before `filesystem.py`
+  runs.
+- Known limits: the guard watches import requests, not object references.
+  It does not catch attribute walks such as `typing.sys.modules['os']`, or
+  a deliberate forgery of a reviewed requester's code and namespace. Static
+  capability analysis should cover those, and should also flag `__module__`
+  assignment, `exec`/`eval`/`compile`, and evaluators that take a
+  namespace.
 
 - Rename the descriptor-held filesystem backend to `LinuxFileBackend`,
   keeping `FileBackend` as a backwards-compatible alias.
