@@ -646,13 +646,20 @@ step. The matrix planner must publish both the selected canonical identifier lis
 and its required boolean; an unconditional final outcome guard must reject
 malformed, duplicate, unknown, mismatched, missing, skipped, cancelled, or failed
 native results when any core package was selected. The planner must assert that
-this selection produces exactly one unsharded `windows-2025` row for an
-incremental PR; the final result gate must require success of the selected
-Windows build aggregate. A green required aggregate with the Windows row omitted
-or the native test skipped is insufficient evidence.
+this selection produces Windows rows of which exactly one runs the VOS runtime
+step: the unsharded `windows-2025` row, or Windows PR shard index 0 when the
+Windows leg is split (see "Adaptive Windows pull-request sharding" in
+[`build-plan-sharding.md`](build-plan-sharding.md)). The runtime step and its
+unconditional outcome guard are both conditioned on that primary row
+(`matrix.pr_shard != true || matrix.shard_index == 0`), so the guard runs
+exactly where the step runs and still rejects a skipped or failed result
+there. The final result gate must require success of the selected Windows
+build aggregate, which covers every Windows shard. A green required aggregate
+with the Windows rows omitted, the primary row missing, or the native test
+skipped is insufficient evidence.
 
 This bounded step applies only to incremental pull requests, including
-adaptive-sharded PRs (where the Windows row remains one unsharded row). Preserve
+adaptive-sharded PRs, whether only Linux or also Windows is split. Preserve
 Linux and macOS plans and the meaning of existing full-build, push, manual, and
 schedule workflows. In particular, do not repeat this step on all 15 Windows
 cross-OS full-build shards; existing full-build package recipes retain their
@@ -662,7 +669,23 @@ the production matrix planner and assert selector-to-Windows-row, selector-to-
 Rust-setup, selector-to-runtime-command, and strict outcome-to-required-build
 rollup behavior, including false-green mutations. They must cover Windows
 override/fallback, empty/unbounded/malformed selections, an unrelated Rust
-package, and preservation of the two/three-shard adaptive Linux matrix.
+package, and preservation of the two/three-shard adaptive Linux matrix. They
+must also cover a split Windows leg: a planner mutation that leaves no primary
+Windows row, or that makes two rows primary, must be rejected, and a step
+condition that drops the primary-row predicate must fail the contract test.
+
+**Amended 2026-12-22 (owner decision).** This section previously read: "The
+planner must assert that this selection produces exactly one unsharded
+`windows-2025` row for an incremental PR" and "This bounded step applies only
+to incremental pull requests, including adaptive-sharded PRs (where the Windows
+row remains one unsharded row)." That wording was written when the Windows PR
+leg was never split. It made Windows sharding impossible for exactly the deep
+Rust changes that need it: a replay of #21934's lexer change selects all five
+core packages, and that PR's single Windows job hit the 6-hour job limit. What
+the rule protects is that the native runtime runs once, on one row, and that
+its result cannot be lost; "exactly one row runs the step" keeps that, and the
+gate still requires every Windows shard to succeed, so VOS coverage does not
+weaken.
 
 ### Go capability analyzer native macOS tests
 
