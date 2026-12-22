@@ -25,6 +25,8 @@ All notable changes to the Ruby build tool are documented in this file.
     which is the negative control;
   - a control fake git that closes its pipes still succeeds with all of
     its output.
+  The held-pipe test records its child's pid and kills it afterwards, so
+  no stray process outlives the test.
 
 ## Unreleased - which git, and with what environment (#22382)
 

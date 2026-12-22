@@ -803,7 +803,10 @@ class TestGitExec < Minitest::Test
     skip "needs /bin/sh" if Gem.win_platform?
     Dir.mktmpdir do |dir|
       script = File.join(dir, "git")
-      File.write(script, "#!/bin/sh\n/bin/sleep 20 &\nprintf partial\nexit 0\n")
+      pid_file = File.join(dir, "child.pid")
+      # The child only has to outlast the one-second grace; it is killed
+      # below so it does not outlive the test.
+      File.write(script, "#!/bin/sh\n/bin/sleep 8 &\necho $! > '#{pid_file}'\nprintf partial\nexit 0\n")
       File.chmod(0o755, script)
       git = GitExec::HostGit.new(program: script, env: {})
       started = Time.now
@@ -813,6 +816,14 @@ class TestGitExec < Minitest::Test
       assert result.timed_out
       assert_equal "".b, result.stdout
       assert_includes result.stderr, "output pipe stayed open"
+    ensure
+      if pid_file && File.exist?(pid_file)
+        begin
+          Process.kill("KILL", Integer(File.read(pid_file).strip))
+        rescue Errno::ESRCH, ArgumentError
+          nil
+        end
+      end
     end
   end
 

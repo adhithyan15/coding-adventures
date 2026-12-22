@@ -508,7 +508,7 @@ module BuildTool
         out, out_done = finish(out_reader, stdout)
         err, err_done = finish(err_reader, stderr)
         unless out_done && err_done
-          return Result.new(stdout: "".b, stderr: err + PIPE_HELD_OPEN, ok: false, timed_out: true)
+          return Result.new(stdout: "".b, stderr: err + "\n".b + PIPE_HELD_OPEN, ok: false, timed_out: true)
         end
         Result.new(stdout: out, stderr: err, ok: wait.value.success?, timed_out: false)
       end
