@@ -152,8 +152,10 @@ discarded, not returned as a truncated body.
 - The deadline is `timeout_seconds` of the tool definition; both are read from
   one constant (`NET_FETCH_TIMEOUT_SECONDS`), so what is declared is what is
   enforced.
-- Time comes from an injected `MonotonicClock`, never from an ambient read in
-  the middle of the pipeline. `NetFetch::production` supplies the system one.
+- Time comes from an injected `MonotonicClock`. The crate declares the trait
+  and ships no implementation, so it holds no ambient time authority
+  (CLAUDE.md rules 17 and 18). The daemon adapts its monotonic process clock,
+  for which it already declares `time:read`.
 - DNS resolution counts against the deadline, but the system resolver call
   itself cannot be interrupted; its duration is bounded only by the operating
   system's resolver settings. A deadline already spent after resolution fails
@@ -373,7 +375,8 @@ is its only implementation. A `Fetcher` that skipped authorization or the
 address check would be a way to spend a lease anywhere, and sealing makes that
 impossible to write.
 
-- `run` and `compose_host_data_plane` pass `NetFetch::production()`.
+- `run` and `compose_host_data_plane` pass `NetFetch::production(clock)`, with
+  the daemon's clock.
 - `compose_host_data_plane_with_fetcher` takes a `NetFetch<R, T>`, meaning a
   caller-chosen `Resolver`, `Transport` and `MonotonicClock`. The P1.5 end-to-end test passes
   fakes for both.
