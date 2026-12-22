@@ -143,6 +143,7 @@ fn package_digest(path: &Path) -> [u8; 32] {
         "NEVER_READY",
         "ORPHAN",
         "NO_HEARTBEAT",
+        "ONE_REQUEST",
         "OVERSIZED_BOOTSTRAP",
         "REPORT_DESCRIPTORS",
         "SILENT_BOOTSTRAP",
@@ -1393,6 +1394,128 @@ fn the_production_spawn_isolates_the_agents_descriptors() {
     assert!(report.contains("stderr_null=true"), "{report}");
     drop(leak);
     let _ = fs::remove_dir_all(&scratch);
+}
+
+/// A clock that moves only when the test moves it, so "longer than the
+/// maximum heartbeat age" needs no real waiting.
+struct ManualClock(AtomicU64);
+
+impl MonotonicClock for ManualClock {
+    fn now_ns(&self) -> u64 {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+#[test]
+fn a_host_just_answered_after_a_long_request_is_not_stale() {
+    // While a request is pending, liveness is "now". Once it is answered the
+    // host has not sent anything yet, and its last frame is as old as the
+    // request: the answer itself must count, or a tick landing here stops a
+    // healthy host.
+    let max_age_ns = Duration::from_secs(15).as_nanos() as u64;
+    let package = TestPackage::new("answered", Some("ONE_REQUEST"));
+    let registration = package.registration("answered-host");
+    let dispatcher = Arc::new(GatedDispatcher {
+        gated_host: "answered-host",
+        released: Mutex::new(false),
+        release: std::sync::Condvar::new(),
+        inner: TestDataPlaneDispatcher::default(),
+    });
+    let clock = Arc::new(ManualClock(AtomicU64::new(1)));
+    let mut supervisor = new_supervisor_with_clock(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        clock.clone(),
+    )
+    .with_data_plane_dispatcher(dispatcher.clone());
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !supervisor
+        .data_plane_request_in_flight(registration.host_name())
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "no request arrived");
+        thread::sleep(Duration::from_millis(10));
+    }
+    // The request is held for twice the bound, then answered.
+    clock.0.fetch_add(2 * max_age_ns, Ordering::SeqCst);
+    dispatcher.open();
+    while supervisor
+        .data_plane_request_in_flight(registration.host_name())
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "the request was never answered");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let SupervisorObservation::Instance(instance) = supervisor.inspect(&registration).unwrap()
+    else {
+        panic!("the host is gone");
+    };
+    assert_eq!(instance.phase(), SupervisorPhase::Running);
+    let age = clock.now_ns() - instance.last_heartbeat_ns().unwrap();
+    assert!(
+        age <= max_age_ns,
+        "a host just answered would be stopped as stale (age {age} ns)"
+    );
+    supervisor.stop(registration.host_name()).unwrap();
+}
+
+/// A clock that panics, but only on a host's pump thread. The pump calls it
+/// when it answers a request itself (here: one over budget), so this injects
+/// a pump panic through a collaborator the supervisor already takes.
+#[derive(Default)]
+struct PumpPanickingClock(TestClock);
+
+impl MonotonicClock for PumpPanickingClock {
+    fn now_ns(&self) -> u64 {
+        assert_ne!(
+            thread::current().name(),
+            Some("host-pump"),
+            "injected pump panic"
+        );
+        self.0.now_ns()
+    }
+}
+
+#[test]
+fn a_panicking_pump_ends_its_host_instead_of_reporting_it_alive() {
+    // A dead pump serves nothing, but the host's request stays unread and
+    // nothing else would ever say so: the panic must be recorded and end
+    // the host, as a fault does.
+    let package = TestPackage::new("pump-panic", Some("ONE_REQUEST"));
+    let registration = package.registration("pump-panic-host");
+    let mut supervisor = new_supervisor_with_clock(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        Arc::new(PumpPanickingClock::default()),
+    )
+    .with_request_budget(RequestBudget {
+        burst: 0,
+        per_second: 0,
+    });
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let error = loop {
+        if let Err(error) = supervisor.inspect(&registration) {
+            break error;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "a host with a dead pump was reported alive"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(error, ProcessSupervisorError::Control);
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance)
+            if matches!(instance.phase(), SupervisorPhase::Exited { .. })
+    ));
+    assert_no_pumps_soon(&supervisor);
 }
 
 /// Wait until `supervisor` has no pump thread running.

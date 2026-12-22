@@ -249,11 +249,17 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   performs the transitions. A fault ends the host at the next refresh, as a
   dispatch fault always did. The pump ends when its queue closes, on a fault,
   or when the instance finishes; the instance joins it (bounded) so no pump
-  outlives a restart.
+  outlives a restart. A pump that panics records a fault like any other, and a
+  poisoned lock ends the host too: a host that can no longer be served is never
+  left reported alive.
 - **Liveness.** The supervisor reports as a host's last heartbeat the latest of
   its last heartbeat and its last authenticated frame (a request is proof of
   life), and *now* while a request of that host is in flight. A host waiting for
-  its answer is blocked on the supervisor, not hung. The reconciler's staleness
+  its answer is blocked on the supervisor, not hung. The supervisor also stamps
+  its own clock when it answers, and counts that "last answered" time: otherwise
+  liveness would fall back to the request's arrival as soon as the answer was
+  sent, and a tick before the host's next frame would stop a healthy host after
+  any request longer than the maximum heartbeat age. The reconciler's staleness
   check is otherwise unchanged. Because the pump runs concurrently with the
   tick, a liveness stamp may be a little later than the tick's own clock
   reading, so the reconciler tolerates a heartbeat ahead of `now` by up to the

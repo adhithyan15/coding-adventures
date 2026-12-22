@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use storage_core::StorageBackend;
@@ -410,6 +410,13 @@ struct HostLink {
     /// Why the dispatch worker could not answer, if it could not. The next
     /// refresh ends the host with it (P2.6d-4).
     fault: Option<ProcessSupervisorError>,
+    /// The supervisor's clock, to stamp an answer as it goes out.
+    clock: Arc<dyn MonotonicClock>,
+    /// When the supervisor last answered the host. Without it, liveness
+    /// would fall back from "now" to the request's arrival the moment the
+    /// answer cleared `pending`, and a host just answered after a long
+    /// request would read as stale until its next frame (issue 22136).
+    last_answered_ns: Option<u64>,
 }
 
 type SharedLink = Arc<Mutex<HostLink>>;
@@ -418,11 +425,21 @@ fn lock(link: &SharedLink) -> Result<MutexGuard<'_, HostLink>, ProcessSupervisor
     link.lock().map_err(|_| ProcessSupervisorError::Control)
 }
 
+/// Lock a link to close it. Poisoning does not matter here: the handles are
+/// only dropped, never used again.
+fn lock_for_teardown(link: &SharedLink) -> MutexGuard<'_, HostLink> {
+    link.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Answer the host's pending request on its link.
 fn respond_on(
     link: &SharedLink,
     response: DataPlaneResponse,
 ) -> Result<(), ProcessSupervisorError> {
+    // The injected clock is never called with the link locked, so a clock
+    // that panics cannot poison the link.
+    let clock = Arc::clone(&lock(link)?.clock);
+    let answered_ns = clock.now_ns();
     let mut link = lock(link)?;
     let frame = link
         .control
@@ -434,8 +451,11 @@ fn respond_on(
         .as_ref()
         .ok_or(ProcessSupervisorError::ProcessIo)?
         .send(frame)?;
+    // Cleared and stamped under one lock: a liveness read sees one or the
+    // other, never neither.
     link.pending = None;
     link.delegated = false;
+    link.last_answered_ns = Some(answered_ns);
     Ok(())
 }
 
@@ -636,6 +656,17 @@ struct PumpTask {
     stop: Arc<AtomicBool>,
 }
 
+/// Record why a pump stopped; the first reason wins. A poisoned state is
+/// written all the same, or the reason for the poisoning would be lost.
+fn record_pump_failure(shared: &PumpShared, error: ProcessSupervisorError) {
+    shared
+        .state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .failure
+        .get_or_insert(error);
+}
+
 impl PumpTask {
     fn run(mut self) {
         while !self.stop.load(Ordering::SeqCst) {
@@ -649,9 +680,7 @@ impl PumpTask {
                 Err(RecvTimeoutError::Disconnected) => return,
             };
             if let Err(error) = result {
-                if let Ok(mut state) = self.shared.state.lock() {
-                    state.failure.get_or_insert(error);
-                }
+                record_pump_failure(&self.shared, error);
                 return;
             }
         }
@@ -737,7 +766,14 @@ impl HostPump {
             .name("host-pump".into())
             .spawn(move || {
                 let _count = count;
-                task.run();
+                let shared = Arc::clone(&task.shared);
+                // A pump that panics serves nothing more. Unrecorded, its
+                // host would be reported alive while it waited for good, so
+                // the panic is a failure like any other (as in the dispatch
+                // worker).
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task.run())).is_err() {
+                    record_pump_failure(&shared, ProcessSupervisorError::Control);
+                }
             })
             .map_err(|_| ProcessSupervisorError::ProcessIo)?;
         Ok(Self {
@@ -845,13 +881,18 @@ impl OwnedInstance {
 
     fn finish_exit(&mut self, status: ExitStatus) {
         self.child.take();
-        if let Ok(mut link) = self.link.lock() {
-            link.writer.take();
-        }
+        lock_for_teardown(&self.link).writer.take();
         if let Some(reader) = self.reader.take() {
             join_bounded(reader);
         }
-        if let Ok(mut link) = self.link.lock() {
+        // The pump is stopped before the link is cleared: still running, it
+        // could set `pending` again for a host that is gone. It is stopped
+        // after the reader's join, which needs the pump to keep draining.
+        if let Some(pump) = self.pump.as_mut() {
+            pump.stop();
+        }
+        {
+            let mut link = lock_for_teardown(&self.link);
             link.control.take();
             link.pending = None;
             link.delegated = false;
@@ -859,9 +900,6 @@ impl OwnedInstance {
         // The host's end ends its broker, and closes its dispatch worker's
         // queue. A dispatch already running is left to finish: it then
         // finds the link closed.
-        if let Some(pump) = self.pump.as_mut() {
-            pump.stop();
-        }
         if let Some(broker) = self.broker.as_mut() {
             broker.end();
         }
@@ -874,9 +912,7 @@ impl OwnedInstance {
     }
 
     fn hard_kill_and_reap(&mut self) -> Result<(), ProcessSupervisorError> {
-        if let Ok(mut link) = self.link.lock() {
-            link.writer.take();
-        }
+        lock_for_teardown(&self.link).writer.take();
         let status = match self.try_reap()? {
             Some(status) => status,
             None => {
@@ -994,13 +1030,16 @@ impl OwnedInstance {
         let Some(pump) = self.pump.as_ref() else {
             return Ok(());
         };
-        let (ready, heartbeat, failure) = {
-            let mut state = pump
-                .shared
-                .state
-                .lock()
-                .map_err(|_| ProcessSupervisorError::Control)?;
-            (state.ready, state.last_heartbeat_ns, state.failure.take())
+        // The failure stays latched, so if ending the host fails now the
+        // next refresh tries again. A poisoned state is itself a failure:
+        // returning early would leave the host running.
+        let (ready, heartbeat, failure) = match pump.shared.state.lock() {
+            Ok(state) => (state.ready, state.last_heartbeat_ns, state.failure),
+            Err(poisoned) => {
+                let state = poisoned.into_inner();
+                let failure = state.failure.or(Some(ProcessSupervisorError::Control));
+                (state.ready, state.last_heartbeat_ns, failure)
+            }
         };
         if ready && self.phase == InstancePhase::Starting {
             self.phase = InstancePhase::Running;
@@ -1018,8 +1057,8 @@ impl OwnedInstance {
     }
 
     /// When the host was last known to be alive: its last heartbeat or
-    /// authenticated frame, and *now* while a request of its is unanswered.
-    /// A host waiting for its reply is blocked on the supervisor, not hung,
+    /// authenticated frame, the supervisor's last answer to it, and *now*
+    /// while a request of its is unanswered. A host waiting for its reply is blocked on the supervisor, not hung,
     /// and cannot heartbeat (D18R, host-request pump).
     fn liveness_ns(&self) -> Option<u64> {
         let (heartbeat, activity) = self.pump.as_ref().map_or((None, None), |pump| {
@@ -1027,9 +1066,11 @@ impl OwnedInstance {
                 (state.last_heartbeat_ns, state.last_activity_ns)
             })
         });
-        let in_flight = self.link.lock().is_ok_and(|link| link.pending.is_some());
+        let (in_flight, answered) = self.link.lock().map_or((false, None), |link| {
+            (link.pending.is_some(), link.last_answered_ns)
+        });
         let busy = in_flight.then(|| self.clock.now_ns());
-        [self.last_heartbeat_ns, heartbeat, activity, busy]
+        [self.last_heartbeat_ns, heartbeat, activity, answered, busy]
             .into_iter()
             .flatten()
             .max()
@@ -1041,7 +1082,12 @@ impl OwnedInstance {
     /// again (review round 1, L2); once the host has exited, refresh no
     /// longer looks.
     fn end_on_fault(&mut self) -> Result<(), ProcessSupervisorError> {
-        let fault = lock(&self.link)?.fault;
+        // A poisoned link can answer nothing, so it ends the host too:
+        // returning early would leave the host running.
+        let fault = match self.link.lock() {
+            Ok(link) => link.fault,
+            Err(_) => Some(ProcessSupervisorError::Control),
+        };
         match fault {
             Some(fault) => {
                 let _ = self.hard_kill_and_reap();
@@ -1498,6 +1544,8 @@ impl ProcessHostSupervisor {
                     pending: None,
                     delegated: false,
                     fault: None,
+                    clock: Arc::clone(&self.clock),
+                    last_answered_ns: None,
                 }));
                 // D18S P2.6d-4: the host's non-channel requests are served
                 // off the supervisor's thread.
@@ -2101,6 +2149,112 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         drop(writer);
+    }
+
+    /// An instance whose "host" is a `sleep`, for failure paths a real
+    /// host cannot be driven into.
+    #[cfg(unix)]
+    fn sleeping_instance() -> OwnedInstance {
+        let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
+        let child = Command::new("sleep").arg("30").spawn().expect("sleep runs");
+        OwnedInstance {
+            package_hash: [1; 32],
+            process_id: child.id(),
+            child: Some(child),
+            reader: None,
+            records: None,
+            pump: None,
+            link: Arc::new(Mutex::new(HostLink {
+                control: None,
+                writer: None,
+                pending: None,
+                delegated: false,
+                fault: None,
+                clock: Arc::clone(&clock),
+                last_answered_ns: None,
+            })),
+            clock,
+            broker: None,
+            worker: None,
+            phase: InstancePhase::Running,
+            started_at_ns: 0,
+            last_heartbeat_ns: None,
+            channel_id: ChannelId([0; 16]),
+            requests: None,
+            ready_deadline: Instant::now(),
+        }
+    }
+
+    /// Panic while holding `mutex`, as a thread dying mid-update would.
+    #[cfg(unix)]
+    fn poison<T: Send>(mutex: &Mutex<T>) {
+        thread::scope(|scope| {
+            let died = scope
+                .spawn(|| {
+                    let _held = mutex.lock();
+                    panic!("injected: poison the lock");
+                })
+                .join();
+            assert!(died.is_err());
+        });
+        assert!(mutex.is_poisoned());
+    }
+
+    /// The host is gone: killed, reaped, and reported as exited.
+    #[cfg(unix)]
+    fn assert_ended(instance: &OwnedInstance) {
+        assert!(instance.child.is_none(), "the host was left running");
+        assert!(matches!(instance.phase, InstancePhase::Exited { .. }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_poisoned_link_ends_its_host() {
+        let mut instance = sleeping_instance();
+        poison(&instance.link);
+        assert_eq!(instance.refresh(), Err(ProcessSupervisorError::Control));
+        assert_ended(&instance);
+        assert_eq!(instance.refresh(), Ok(()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_poisoned_pump_state_ends_its_host() {
+        let mut instance = sleeping_instance();
+        let shared = Arc::new(PumpShared::default());
+        instance.pump = Some(HostPump {
+            shared: Arc::clone(&shared),
+            stop: Arc::new(AtomicBool::new(false)),
+            thread: None,
+        });
+        poison(&shared.state);
+        assert_eq!(instance.refresh(), Err(ProcessSupervisorError::Control));
+        assert_ended(&instance);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exit_stops_the_pump_before_clearing_the_pending_request() {
+        let mut instance = sleeping_instance();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopping, link) = (Arc::clone(&stop), Arc::clone(&instance.link));
+        // A stand-in pump caught mid-request: it hands one over just as it
+        // is told to stop.
+        let thread = thread::spawn(move || {
+            while !stopping.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(1));
+            }
+            link.lock().unwrap().pending = Some(DataPlaneRequest::ListModelTools {
+                id: chief_of_staff_host_control_protocol::RequestId::new(1).unwrap(),
+            });
+        });
+        instance.pump = Some(HostPump {
+            shared: Arc::new(PumpShared::default()),
+            stop,
+            thread: Some(thread),
+        });
+        instance.hard_kill_and_reap().unwrap();
+        assert!(instance.link.lock().unwrap().pending.is_none());
     }
 
     #[cfg(unix)]
