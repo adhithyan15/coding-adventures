@@ -736,7 +736,12 @@ impl<'a> ServiceReconciler<'a> {
                     operation: SupervisorOperation::Inspect,
                     source,
                 })?;
-        validate_time(&host_name, &observed, now_ns)?;
+        validate_time(
+            &host_name,
+            &observed,
+            now_ns,
+            self.config.max_heartbeat_age_ns,
+        )?;
         match loaded.entry().desired_state() {
             DesiredState::Stopped => self.reconcile_stopped(supervisor, loaded, observed, now_ns),
             DesiredState::Running => self.reconcile_running(supervisor, loaded, observed, now_ns),
@@ -845,7 +850,7 @@ impl<'a> ServiceReconciler<'a> {
                     let heartbeat = instance
                         .last_heartbeat_ns()
                         .expect("running observation validation requires a heartbeat");
-                    if now_ns - heartbeat > self.config.max_heartbeat_age_ns {
+                    if now_ns.saturating_sub(heartbeat) > self.config.max_heartbeat_age_ns {
                         if restart_after_failure(loaded.entry().registration().restart_policy()) {
                             self.stop_instance(
                                 supervisor,
@@ -1156,10 +1161,20 @@ impl<'a> ServiceReconciler<'a> {
     }
 }
 
+/// Reject an observation from the future: a clock that went backwards, or a
+/// reading from another run.
+///
+/// The start time must not be after `now_ns`. A liveness reading may be a
+/// little later: `now_ns` is sampled once for the whole tick, but a host's
+/// request pump runs concurrently with it and stamps each frame as it
+/// arrives (and reports "now" while a request is in flight). So a heartbeat
+/// is accepted up to `heartbeat_slack_ns` ahead of `now_ns` (one maximum
+/// heartbeat age); more than that is still a `FutureObservation`.
 fn validate_time<E>(
     host_name: &HostName,
     observed: &SupervisorObservation,
     now_ns: u64,
+    heartbeat_slack_ns: u64,
 ) -> Result<(), ReconcileError<E>> {
     let SupervisorObservation::Instance(instance) = observed else {
         return Ok(());
@@ -1167,7 +1182,7 @@ fn validate_time<E>(
     if instance.started_at_ns().is_some_and(|time| time > now_ns)
         || instance
             .last_heartbeat_ns()
-            .is_some_and(|time| time > now_ns)
+            .is_some_and(|time| time > now_ns.saturating_add(heartbeat_slack_ns))
     {
         return Err(ReconcileError::FutureObservation {
             host_name: host_name.clone(),
@@ -1852,8 +1867,9 @@ mod tests {
             DesiredState::Running,
             HostObservation::stopped(),
         );
+        // Beyond one maximum heartbeat age (100) ahead of the tick.
         let observed =
-            SupervisorObservation::running([7; 32], 42, NOW, NOW + 1, channel(1)).unwrap();
+            SupervisorObservation::running([7; 32], 42, NOW, NOW + 101, channel(1)).unwrap();
         let mut supervisor = FakeSupervisor::with("mail-host", observed);
         let report = reconciler(&backend)
             .reconcile_all(&mut supervisor, NOW)
@@ -1968,6 +1984,29 @@ mod tests {
         assert_eq!(unreadable.len(), 1);
         assert!(!unreadable[0].diagnostic().is_empty());
         assert!(!unreadable[0].diagnostic().contains("leak"));
+    }
+
+    #[test]
+    fn a_liveness_reading_just_after_the_tick_started_is_not_an_error() {
+        // A host's request pump stamps frames while the tick runs, and
+        // reports "now" while a request is in flight, so a reading can be a
+        // little ahead of the tick's own sample (issue 22136).
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::Always,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        let observed =
+            SupervisorObservation::running([7; 32], 42, NOW, NOW + 100, channel(1)).unwrap();
+        let mut supervisor = FakeSupervisor::with("mail-host", observed);
+        let report = reconciler(&backend)
+            .reconcile_all(&mut supervisor, NOW)
+            .unwrap();
+        assert_ne!(only_outcome(&report).action(), ReconcileAction::Failed);
+        assert!(supervisor.stops.is_empty(), "a live host was stopped");
     }
 
     #[test]
