@@ -381,7 +381,11 @@ spends a single `ResolveBudget`:
   `max_components`.
 - **Bytes** (`max_bytes`, #22352) counts the text substitution writes.
   A node's text is its tag, its part name, and every prop's name and
-  value; a number counts as 8 bytes. Each mount writes a copy of the
+  value. A number counts as the length it prints: emitters write it with
+  Rust's `Display`, which prints an `f64` in full decimal, so `1e308`
+  prints as 309 digits and the smallest subnormal as 326 characters
+  (#22377). Counting every number as 8 bytes let what emitters write
+  pass `max_bytes` by about 40×. Each mount writes a copy of the
   callee's layout and then grows it by binding: a `slot:` reader takes the
   bound value, and an expression takes the bound value's text at every
   occurrence. Without this limit, a chain of seven components, each
