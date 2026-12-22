@@ -279,6 +279,9 @@ their slot ten times in one expression built 152 MB in a seven-node tree
 - each mount is charged its callee's size before copying it, then each
   binding's growth before the grown value is built, so nothing past
   `max_bytes` is ever allocated;
+- a number is charged the text emitters print for it (`Display`, in full
+  decimal: `1e308` is 309 characters), not the 8 bytes it is stored in
+  (#22377, `tests/bytes.rs`);
 - an expression that substitution makes deeper may nest (brackets plus
   pending `!`s) at most `max_depth` levels, or as deep as its own file
   wrote it. Backends parse expressions recursively; the XAML one

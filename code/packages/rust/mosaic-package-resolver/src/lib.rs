@@ -2055,6 +2055,12 @@ impl LayoutPackageResolver {
             })
             .map_err(|overrun| fit.spent.overran(overrun, fit.chain))?;
         fit.spent.bytes += growth.size;
+        // Folding only ever shortens what was charged: an expression's text
+        // is bracketed (`( … )`), and what it folds to is a `true`/`false`
+        // keyword, a string without its quotes, or a number whose printed
+        // form is at most one digit longer than the literal it was parsed
+        // from (`99999999999999999` prints as `100000000000000000`), which
+        // the four bytes of `( ` and ` )` more than cover.
         fold_constant_expressions(target);
         fold_constant_conditionals(target);
 
@@ -3416,7 +3422,9 @@ fn rewrite_bindings(
 // charged the callee's size; before binding copies a value into it, it is
 // charged what the copy adds. Nothing past the limit is ever built.
 
-/// The text `value` carries.
+/// The text `value` carries. A number carries the text emitters write
+/// for it: Rust's `Display`, which prints an `f64` in full decimal, so
+/// `1e308` is 309 characters, not the 8 bytes it is stored in (#22377).
 fn value_bytes(value: &LayoutPropValue) -> usize {
     match value {
         LayoutPropValue::String(text)
@@ -3424,8 +3432,25 @@ fn value_bytes(value: &LayoutPropValue) -> usize {
         | LayoutPropValue::Keyword(text)
         | LayoutPropValue::SlotRef(text)
         | LayoutPropValue::EmitRef(text) => text.len(),
-        LayoutPropValue::Number(_) => std::mem::size_of::<f64>(),
+        LayoutPropValue::Number(number) => printed_len(*number),
     }
+}
+
+/// How many bytes `Display` writes for `number`, counted without building
+/// the text. At most 327: `-` and the smallest subnormal's 326 characters.
+fn printed_len(number: f64) -> usize {
+    /// A `fmt::Write` that only counts.
+    struct Count(usize);
+    impl std::fmt::Write for Count {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            self.0 += text.len();
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    // Writing to `Count` never fails.
+    let _ = std::fmt::Write::write_fmt(&mut count, format_args!("{number}"));
+    count.0
 }
 
 fn prop_bytes(prop: &LayoutProp) -> usize {
@@ -5108,6 +5133,34 @@ pub fn first_qualified_tag(root: &LayoutNode) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `printed_len` counts exactly what `Display` writes, for the edges
+    /// of `f64`: the longest (the smallest subnormal, negated: 327), the
+    /// largest, zero, and the non-finite values (#22377).
+    #[test]
+    fn printed_len_is_display_length() {
+        let edges = [
+            0.0,
+            -0.0,
+            7.0,
+            0.1,
+            1e17,
+            f64::MAX,
+            -f64::MAX,
+            f64::MIN_POSITIVE,
+            -f64::MIN_POSITIVE,
+            5e-324,
+            -5e-324,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for number in edges {
+            assert_eq!(printed_len(number), number.to_string().len(), "{number}");
+        }
+        assert_eq!(printed_len(-5e-324), 327);
+        assert_eq!(printed_len(f64::MAX), 309);
+    }
 
     // -- #22354: what an error holds and prints --------------------------
 

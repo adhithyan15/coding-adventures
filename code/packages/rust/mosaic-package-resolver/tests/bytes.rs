@@ -11,6 +11,7 @@
 //! | CWE-400  | each link reads its slot 10× in one expression: ×10 per link | `an_exponential_*` |
 //! | CWE-770  | one large string fanned out to many readers          | `a_large_value_*`  |
 //! | CWE-674  | each link wraps the expression in more brackets      | `expression_nesting_*` |
+//! | CWE-770  | a 309-digit number, charged 8 bytes, read 1,000 times | `a_long_number_*`, `a_number_is_*` |
 //!
 //! The charge is defined in UI34 §5.1.1: for each mount, the callee's own
 //! layout (every node's tag, part name, prop names and prop values) plus
@@ -104,7 +105,8 @@ fn value_bytes(value: &LayoutPropValue) -> usize {
         | LayoutPropValue::Keyword(s)
         | LayoutPropValue::SlotRef(s)
         | LayoutPropValue::EmitRef(s) => s.len(),
-        LayoutPropValue::Number(_) => 8,
+        // The text emitters write for it (#22377): `Display`, in full decimal.
+        LayoutPropValue::Number(number) => number.to_string().len(),
     }
 }
 
@@ -345,7 +347,7 @@ fn echo() -> Vec<(String, String, String)> {
 /// is charged what it really adds.
 #[test]
 fn every_kind_of_bound_value_is_charged_exactly() {
-    // A number is stored as 8 bytes, whatever its digits.
+    // A number is charged the text it prints as (see below).
     let out = assert_exact_boundary(
         || {
             vec![component(
@@ -403,6 +405,84 @@ fn every_kind_of_bound_value_is_charged_exactly() {
         r#"Go ( label: "a label longer than the emit dropped" )"#,
     );
     assert_eq!(out.root.props.len(), 1, "{:?}", out.root.props);
+}
+
+fn count() -> Vec<(String, String, String)> {
+    vec![component(
+        "Count",
+        "component Count { slot n : number ; }",
+        "layout Count { Column { Text ( content: slot: n ) Text ( content: slot: n ) } }",
+    )]
+}
+
+/// A number is charged the text emitters print for it, not the 8 bytes it
+/// is stored in (#22377, CWE-770). Emitters print an `f64` with `Display`,
+/// in full decimal: `1e308` is 309 digits and the smallest subnormal 326
+/// characters, so counting 8 let the output pass `max_bytes` about 40×.
+#[test]
+fn a_number_is_charged_the_text_it_prints() {
+    for (literal, printed) in [
+        (format!("1{}", "0".repeat(308)), 309),
+        (format!("0.{}5", "0".repeat(323)), 326),
+        ("7".to_string(), 1),
+    ] {
+        let out = assert_exact_boundary(count, &format!("Count ( n: {literal} )"));
+        let value = &out.root.children[0].props[0].value;
+        assert_eq!(value_bytes(value), printed, "{literal}: {value:?}");
+        // Column(6) + 2 × (Text(4) + content(7) + the number).
+        assert_eq!(tree_bytes(&out.root), 6 + 2 * (4 + 7 + printed));
+    }
+}
+
+/// Many readers of one long number: refused under a budget that the old
+/// 8-byte count fit with room to spare.
+#[test]
+fn a_long_number_fanned_out_is_refused() {
+    let readers = "Text ( content: slot: n ) ".repeat(1_000);
+    let components = || {
+        vec![component(
+            "Count",
+            "component Count { slot n : number ; }",
+            &format!("layout Count {{ Column {{ {readers}}} }}"),
+        )]
+    };
+    let call = format!("Count ( n: 1{} )", "0".repeat(308));
+    // The old count: 6 + 1,000 × (4 + 7 + 8) = 19,006 bytes.
+    let budget = with_bytes(6 + 1_000 * (4 + 7 + 8) + 1_000);
+    let error = exceeded(resolve(components(), consumer(&call), budget));
+    assert_eq!(error.limit, BudgetLimit::Bytes);
+    let out = resolve(components(), consumer(&call), ResolveBudget::DEFAULT).unwrap();
+    assert_eq!(tree_bytes(&out.root), 6 + 1_000 * (4 + 7 + 309));
+}
+
+/// Folding never writes more than was charged. A constant expression folds
+/// to a value printed in fewer bytes than its text: here a number that
+/// rounds up a digit (`99999999999999999` prints as `100000000000000000`),
+/// which the expression's brackets alone more than pay for.
+#[test]
+fn a_folded_value_is_within_its_charge() {
+    let components = |expr: &str| {
+        let mll = format!("layout Fold {{ Text ( content: {expr} ) }}");
+        move || vec![component("Fold", "component Fold { }", &mll)]
+    };
+    let rounded = LayoutPropValue::Number(1e17);
+    for (expr, folded) in [
+        ("( true && 99999999999999999 )", rounded.clone()),
+        ("( false || 99999999999999999 )", rounded),
+        (
+            "( 99999999999999999 == 99999999999999999 )",
+            LayoutPropValue::Keyword("true".into()),
+        ),
+        ("( true && \"ab\" )", LayoutPropValue::String("ab".into())),
+    ] {
+        let charged = 4 + 7 + expr.len();
+        let make = components(expr);
+        let out = resolve(make(), consumer("Fold"), with_bytes(charged)).unwrap();
+        assert_eq!(out.root.props[0].value, folded, "{expr}");
+        assert!(tree_bytes(&out.root) < charged, "{expr}: {:?}", out.root);
+        let error = exceeded(resolve(make(), consumer("Fold"), with_bytes(charged - 1)));
+        assert_eq!(error.limit, BudgetLimit::Bytes, "{expr}");
+    }
 }
 
 /// The caller's part name replaces the callee's root part. A longer one is
