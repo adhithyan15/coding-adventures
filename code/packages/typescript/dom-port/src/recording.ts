@@ -439,12 +439,19 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
     return observes && isConnected(record) ? lifecycle : undefined;
   };
 
+  /*
+   * The list of elements to call is taken before the first callback runs, so
+   * a callback can remove or move a later one. That one is skipped: calling
+   * it would hand out a retired handle, or announce a connection that is
+   * not there (CWE-672).
+   */
+
   /** Run `connected` for every defined custom element now in the document. */
   const connect = (start: NodeRecord) => {
     if (components.size === 0 || !isConnected(start)) return;
     for (const record of subtree(start, false)) {
       const lifecycle = record.kind === "element" ? components.get(record.name) : undefined;
-      if (lifecycle?.connected) callback(() => lifecycle.connected?.(record.handle));
+      if (lifecycle?.connected && isConnected(record)) callback(() => lifecycle.connected?.(record.handle));
     }
   };
 
@@ -942,7 +949,9 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         components.set(tag, frozen);
         // Upgrade elements already in the document: each matching element
         // once, not once per matching ancestor.
-        for (const record of upgrading) callback(() => frozen.connected?.(record.handle));
+        for (const record of upgrading) {
+          if (isConnected(record)) callback(() => frozen.connected?.(record.handle));
+        }
       }),
       attachShadow: withLog("components.attachShadow", (host: NodeHandle) => {
         const record = element(host, "components.attachShadow");
