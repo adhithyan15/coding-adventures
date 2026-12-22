@@ -524,29 +524,54 @@ left_hand_side_expression = call_expression
 # `super(...)` calls the parent constructor. `super` alone is not a
 # member_expression (only `super.x` and `super[x]` are), so the call form
 # is its own alternative.
-call_expression = ( member_expression arguments | "super" arguments )
-                  { arguments | DOT NAME | DOT PRIVATE_NAME
+#
+# Type arguments on a call: `f<T>(x)`, `a.b<T, U>(x)`, `f()<T>(x)`.
+# `f < a > (b)` reads either as a call with type argument `a` or as two
+# comparisons, `(f < a) > (b)`. TypeScript's parser tries the type
+# argument list first and keeps it when the token after the closing `>`
+# can follow type arguments (TS 5.8 `canFollowTypeArgumentsInExpression`:
+# `(` or a template). So TypeScript reads `f < a > (b)` as a call, and the
+# grammar does the same: `type_arguments arguments` succeeds only when the
+# whole `< ... >` parses as types AND a `(` follows. Anything else is no
+# call, and the PEG falls back to the comparison:
+#   f < a > (b)        a call: type argument a, argument b (as in tsc)
+#   f < a > b          comparisons: `> b` cannot follow type arguments
+#   a < b && c > (d)   comparisons: `b && c` is not a type
+#   i < n; i++         comparisons: no closing `>`
+# Instantiation expressions without a call (`f<T>`, TS 4.7) are not covered.
+call_expression = ( member_expression [ type_arguments ] arguments | "super" arguments )
+                  { arguments | type_arguments arguments
+                  | DOT NAME | DOT reserved_word | DOT PRIVATE_NAME
                   | LBRACKET expression RBRACKET | template_literal } ;
 
 optional_chain_expression = member_expression
                             { OPTIONAL_CHAIN NAME
+                            | OPTIONAL_CHAIN reserved_word
                             | OPTIONAL_CHAIN PRIVATE_NAME
                             | OPTIONAL_CHAIN LBRACKET expression RBRACKET
                             | OPTIONAL_CHAIN arguments
+                            | OPTIONAL_CHAIN type_arguments arguments
                             | DOT NAME
+                            | DOT reserved_word
                             | DOT PRIVATE_NAME
                             | LBRACKET expression RBRACKET
                             | arguments
+                            | type_arguments arguments
                             | template_literal } ;
 
 new_expression = member_expression
                | "new" new_expression ;
 
+# After a dot, any IdentifierName is a property name, reserved words
+# included: `x.default`, `map.delete(k)`, `p.new`. NAME is tried first,
+# so a member that parsed before keeps its tree.
+# `new Set<string>()`: type arguments between the constructor and its
+# arguments, kept only when `(` follows, as for calls above.
 member_expression = primary_expression
-                    { DOT NAME | DOT PRIVATE_NAME
+                    { DOT NAME | DOT reserved_word | DOT PRIVATE_NAME
                     | LBRACKET expression RBRACKET | template_literal }
-                  | "new" member_expression arguments
-                  | "super" DOT NAME
+                  | "new" member_expression [ type_arguments ] arguments
+                  | "super" DOT ( NAME | reserved_word )
                   | "super" LBRACKET expression RBRACKET
                   | "new" DOT "target" ;
 
@@ -606,10 +631,29 @@ property_definition = property_name COLON assignment_expression
 
 object_spread_property = ELLIPSIS assignment_expression ;
 
+# A property name is any IdentifierName, so reserved words are allowed:
+# `{ default: false }`, `{ delete() {} }`, `{ new: number }` in a type
+# literal or an interface. reserved_word comes last: NAME, STRING and
+# NUMBER keep the trees they had, and a STRING token whose text is a
+# reserved word stays a STRING.
 property_name = NAME
               | STRING
               | NUMBER
-              | LBRACKET assignment_expression RBRACKET ;
+              | LBRACKET assignment_expression RBRACKET
+              | reserved_word ;
+
+# The words ts5.8.tokens lexes as KEYWORD (its `keywords:` section), in
+# that order. Contextual words (`type`, `as`, `get`, ...) lex as NAME and
+# need no entry. A quoted literal matches a token by its text, and the
+# lexer strips a STRING's quotes, so `!STRING` keeps `x."new"` out.
+reserved_word = !STRING
+                ( "break" | "case" | "catch" | "class" | "const" | "continue"
+                | "debugger" | "default" | "delete" | "do" | "else" | "export"
+                | "extends" | "finally" | "for" | "function" | "if" | "import"
+                | "in" | "instanceof" | "let" | "new" | "return" | "super"
+                | "switch" | "this" | "throw" | "try" | "typeof" | "var"
+                | "void" | "while" | "with" | "yield" | "true" | "false"
+                | "null" | "enum" | "async" | "await" ) ;
 
 function_expression = "function" [ NAME ] [ type_parameters ] LPAREN [ typed_parameter_list ] RPAREN
                       [ COLON type_expression ]
@@ -648,11 +692,19 @@ type_expression = conditional_type ;
 conditional_type = union_type "extends" type_expression QUESTION type_expression COLON type_expression
                  | union_type ;
 
-union_type = intersection_type { PIPE intersection_type } ;
+# A leading `|` or `&` is allowed, so a long union can put one member
+# per line and start each line the same way:
+#   type Shape =
+#     | Circle
+#     | Square;
+# The leading operator adds nothing to the type.
+union_type = [ PIPE ] intersection_type { PIPE intersection_type } ;
 
-intersection_type = array_type { AMPERSAND array_type } ;
+intersection_type = [ AMPERSAND ] array_type { AMPERSAND array_type } ;
 
-array_type = primary_type { LBRACKET RBRACKET } ;
+# `T[]` is an array type; `T[K]` is an indexed access type: `T["k"]`,
+# `(typeof xs)[number]`, `T[K][]`. The empty brackets are tried first.
+array_type = primary_type { LBRACKET RBRACKET | LBRACKET type_expression RBRACKET } ;
 
 # ============================================================================
 # Primary Types
@@ -661,6 +713,11 @@ array_type = primary_type { LBRACKET RBRACKET } ;
 # Ordered choice: `keyof`, `unique`, `infer` and `readonly` lex as NAME,
 # so type_reference would take them as a type name and never come back.
 # The type-operator forms are tried before type_reference.
+#
+# mapped_type comes before object_type. A type member's property name may
+# be computed (`[expr]`), and `K in T` is an expression, so object_type
+# would read `{ [K in T]: X }` as one computed member now that the last
+# member needs no `;`. mapped_type matches only `{ [NAME in ...`.
 primary_type = predefined_type
              | "typeof" left_hand_side_expression
              | "keyof" type_expression
@@ -669,11 +726,11 @@ primary_type = predefined_type
              | "readonly" array_type
              | type_reference
              | literal_type
+             | mapped_type
              | object_type
              | tuple_type
              | function_type
              | constructor_type
-             | mapped_type
              | template_literal_type
              | LPAREN type_expression RPAREN ;
 
@@ -695,13 +752,17 @@ type_parameter = [ "in" | "out" | "in" "out" | "const" ] NAME
 # Object Types
 # ============================================================================
 
+# Members of a type literal or an interface end with `;` or `,`, and the
+# last one may end with neither: `{ a: string; b: number }`,
+# `{ a: string, b: number }`. `&RBRACE` checks for the `}` without taking
+# it. A line break alone does not end a member (no ASI here).
 object_type = LBRACE { type_member } RBRACE ;
 
-type_member = construct_signature SEMICOLON
-            | call_signature SEMICOLON
-            | index_signature SEMICOLON
-            | method_signature SEMICOLON
-            | property_signature SEMICOLON ;
+type_member = construct_signature ( SEMICOLON | COMMA | &RBRACE )
+            | call_signature ( SEMICOLON | COMMA | &RBRACE )
+            | index_signature ( SEMICOLON | COMMA | &RBRACE )
+            | method_signature ( SEMICOLON | COMMA | &RBRACE )
+            | property_signature ( SEMICOLON | COMMA | &RBRACE ) ;
 
 property_signature = [ "readonly" ] property_name [ QUESTION ] [ COLON type_expression ] ;
 
@@ -743,9 +804,10 @@ constructor_type = "abstract" "new" [ type_parameters ] LPAREN [ typed_parameter
 # Mapped Types
 # ============================================================================
 
+# The one member of a mapped type may end with `;` or `,` too.
 mapped_type = LBRACE [ readonly_modifier ] LBRACKET NAME "in" type_expression
               [ "as" type_expression ] RBRACKET [ question_modifier ]
-              [ COLON type_expression ] RBRACE ;
+              [ COLON type_expression ] [ SEMICOLON | COMMA ] RBRACE ;
 
 readonly_modifier = "readonly" | PLUS "readonly" | MINUS "readonly" ;
 question_modifier = QUESTION | PLUS QUESTION | MINUS QUESTION ;

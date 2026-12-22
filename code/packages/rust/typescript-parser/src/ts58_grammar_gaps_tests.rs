@@ -22,6 +22,21 @@
 //! The second half checks the forms the new ordering must keep: `{ type }`
 //! and `{ type as t }` still import a binding NAMED `type`, a rest parameter
 //! still follows a comma, and generic array types and unions still parse.
+//!
+//! Slice B1 added five more forms:
+//!
+//! ```text
+//! rule                      source that did not parse
+//! ------------------------  ---------------------------------------
+//! call / member_expression  f<T>(x), new Set<string>()
+//! type_member               { a: string; b: number }, { a, b }
+//! union / intersection      type X = | A | B
+//! property_name, member     { default: 1 }, x.new, { new: number }
+//! array_type                (typeof X)[number], T["k"], T[K][]
+//! ```
+//!
+//! `a < b > (c)` is read as tsc reads it, a call with type argument `b`;
+//! `a < b > c` and `a < b && c > (d)` stay comparisons.
 
 use super::*;
 use parser::grammar_parser::ASTNodeOrToken;
@@ -161,6 +176,127 @@ fn ts58_as_const_and_chain() {
     assert_eq!(types, 2);
 }
 
+/// The rule names of `node`'s direct child nodes, in order.
+fn child_rules(node: &GrammarASTNode) -> Vec<&str> {
+    node.children
+        .iter()
+        .filter_map(|child| match child {
+            ASTNodeOrToken::Node(sub) => Some(sub.rule_name.as_str()),
+            ASTNodeOrToken::Token(_) => None,
+        })
+        .collect()
+}
+
+// ── New forms, slice B1 ─────────────────────────────────────────────────────
+
+#[test]
+fn ts58_type_arguments_on_new() {
+    let ast = parse("new Set<string>();");
+    assert!(find_nodes(&ast, "member_expression")
+        .into_iter()
+        .any(|node| {
+            node.children.first().and_then(token_value) == Some("new")
+                && child_rules(node).contains(&"type_arguments")
+        }));
+    let ast = parse("new Map<number, number>();");
+    assert_eq!(find_nodes(&ast, "type_arguments").len(), 1);
+    assert_eq!(all_tokens(&ast, "type_argument_list"), [","]);
+}
+
+#[test]
+fn ts58_type_arguments_on_call() {
+    let ast = parse("f<T>(x);");
+    let calls = find_nodes(&ast, "call_expression");
+    assert_eq!(calls.len(), 1);
+    let rules = child_rules(calls[0]);
+    assert_eq!(rules[rules.len() - 2..], ["type_arguments", "arguments"]);
+}
+
+#[test]
+fn ts58_ambiguous_call_reads_as_tsc_does() {
+    let ast = parse("a < b > (c);");
+    let calls = find_nodes(&ast, "call_expression");
+    assert_eq!(calls.len(), 1);
+    assert!(child_rules(calls[0]).contains(&"type_arguments"));
+    assert!(!all_tokens(&ast, "relational_expression")
+        .iter()
+        .any(|t| t == "< >"));
+}
+
+#[test]
+fn ts58_type_member_separators() {
+    assert_eq!(
+        all_tokens(&parse("let t: { a: string; b: number };"), "type_member"),
+        [";", ""]
+    );
+    assert_eq!(
+        all_tokens(&parse("let u: { a: string, b: number };"), "type_member"),
+        [",", ""]
+    );
+}
+
+#[test]
+fn ts58_leading_union_and_intersection_operator() {
+    assert!(all_tokens(&parse("type X = | A | B;"), "union_type")
+        .iter()
+        .any(|t| t == "| |"));
+    assert!(all_tokens(&parse("type Y = & A & B;"), "intersection_type")
+        .iter()
+        .any(|t| t == "& &"));
+}
+
+#[test]
+fn ts58_reserved_word_property_names() {
+    assert_eq!(
+        all_tokens(
+            &parse("let o = { default: false, new: 1 };"),
+            "reserved_word"
+        ),
+        ["default", "new"]
+    );
+    assert_eq!(
+        all_tokens(&parse("x.default; y.new;"), "reserved_word"),
+        ["default", "new"]
+    );
+    assert_eq!(
+        all_tokens(
+            &parse("interface I { default: string; delete(): void }"),
+            "reserved_word"
+        ),
+        ["default", "delete"]
+    );
+    let ast = parse("let t: { new: number };");
+    assert_eq!(all_tokens(&ast, "reserved_word"), ["new"]);
+    assert!(find_nodes(&ast, "construct_signature").is_empty());
+}
+
+#[test]
+fn ts58_indexed_access_types() {
+    let ast = parse("type A = (typeof X)[number];");
+    let indexed: Vec<_> = find_nodes(&ast, "array_type")
+        .into_iter()
+        .filter(|node| child_rules(node).contains(&"type_expression"))
+        .collect();
+    assert_eq!(indexed.len(), 1);
+    assert_eq!(tokens_of(indexed[0]), "[ ]");
+    assert_eq!(
+        find_nodes(&parse(r#"type B = T["k"];"#), "literal_type").len(),
+        1
+    );
+    assert!(all_tokens(&parse("type C = T[K][];"), "array_type")
+        .iter()
+        .any(|t| t == "[ ] [ ]"));
+}
+
+#[test]
+fn ts58_mapped_type_member_separator() {
+    let ast = parse("type M = { [K in T]: X; };");
+    let mapped = find_nodes(&ast, "mapped_type");
+    assert_eq!(mapped.len(), 1);
+    assert!(tokens_of(mapped[0]).ends_with("; }"));
+    assert!(find_nodes(&ast, "object_type").is_empty());
+}
+
 // ── Kept forms ──────────────────────────────────────────────────────────────
 
 #[test]
@@ -196,4 +332,44 @@ fn ts58_generic_array_and_union_types() {
     assert!(all_tokens(&parse("let u: A | B | C;"), "union_type")
         .iter()
         .any(|t| t == "| |"));
+}
+
+#[test]
+fn ts58_comparisons_that_are_not_calls() {
+    let ast = parse("a < b > c;");
+    assert!(find_nodes(&ast, "type_arguments").is_empty());
+    assert!(find_nodes(&ast, "call_expression").is_empty());
+    assert!(all_tokens(&ast, "relational_expression")
+        .iter()
+        .any(|t| t == "< >"));
+    assert!(find_nodes(&parse("a < b && c > (d);"), "type_arguments").is_empty());
+}
+
+#[test]
+fn ts58_mapped_type_without_separator() {
+    let ast = parse("type M = { [K in T]: X };");
+    assert_eq!(find_nodes(&ast, "mapped_type").len(), 1);
+    assert!(find_nodes(&ast, "object_type").is_empty());
+}
+
+#[test]
+fn ts58_quoted_property_name_stays_a_string() {
+    let ast = parse(r#"x = { "default": 1 };"#);
+    assert!(find_nodes(&ast, "reserved_word").is_empty());
+    let names = find_nodes(&ast, "property_name");
+    assert_eq!(names.len(), 1);
+    match names[0].children.first() {
+        Some(ASTNodeOrToken::Token(tok)) => assert_eq!(tok.effective_type_name(), "STRING"),
+        other => panic!("property_name should start with a token, got {other:?}"),
+    }
+}
+
+#[test]
+fn ts58_still_rejects() {
+    for source in ["let t: { a: string b: number };", r#"x."new";"#] {
+        assert!(
+            parse_typescript(source, "ts5.8").is_err(),
+            "{source:?} should not parse"
+        );
+    }
 }

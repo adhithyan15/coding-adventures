@@ -15,7 +15,7 @@ const Map<String, String> _expectedGrammarSha256 = <String, String>{
   'ts3.0': 'c61131849cea2c9163868aab8c3e02dcaea70f51da1b76000895725f3e6f799d',
   'ts4.0': '715a0cc028b96429597a379879e004060473c4deb96842c6bd40bd2dddf99b49',
   'ts5.0': '06ecfeaf2c98b8abfa80ddc2de3d087ba9f76d3c6a9e84c85ebca1fd7da26502',
-  'ts5.8': '27c162d477feb34f28afb16203676da993d8e46d311fc8adfed78268442d1ba3',
+  'ts5.8': '9a8af26ca4715bd106d0d50dbac0409326407967cb113657438deb03b1c7a9dc',
 };
 
 File _locateFixture(String relativePath) {

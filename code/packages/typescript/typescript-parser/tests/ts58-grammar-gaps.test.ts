@@ -22,6 +22,19 @@
  * and `{ type as t }` still import a binding NAMED `type`, a rest parameter
  * still follows a comma, and generic array types and unions still parse.
  *
+ * Slice B1 added five more forms:
+ *
+ *     rule                      source that did not parse
+ *     ------------------------  ---------------------------------------
+ *     call / member_expression  f<T>(x), new Set<string>()
+ *     type_member               { a: string; b: number }, { a, b }
+ *     union / intersection      type X = | A | B
+ *     property_name, member     { default: 1 }, x.new, { new: number }
+ *     array_type                (typeof X)[number], T["k"], T[K][]
+ *
+ * `a < b > (c)` is read as tsc reads it, a call with type argument `b`;
+ * `a < b > c` and `a < b && c > (d)` stay comparisons.
+ *
  * Like `assignment-order.test.ts`, these tests drive the compiled ts5.8
  * PARSER_GRAMMAR directly with the ts5.8 token stream, so they do not
  * depend on how `parseTypescript` selects a grammar (#22215).
@@ -59,6 +72,11 @@ function tokensOf(node: ASTNode): string {
 /** `tokensOf` for every `ruleName` node in `ast`. */
 function allTokens(ast: ASTNode, ruleName: string): string[] {
   return findNodes(ast, ruleName).map(tokensOf);
+}
+
+/** The rule names of `node`'s direct child nodes, in order. */
+function childRules(node: ASTNode): string[] {
+  return node.children.filter(isASTNode).map((child) => (child as ASTNode).ruleName);
 }
 
 /** True if some `ruleName` node's first child is the token `first`. */
@@ -128,6 +146,74 @@ describe("ts5.8 grammar gaps (#21879): new forms", () => {
   });
 });
 
+describe("ts5.8 grammar gaps (#21879 slice B1): new forms", () => {
+  it("parses type arguments on new", () => {
+    const news = findNodes(parse("new Set<string>();"), "member_expression").filter(
+      (node) => !isASTNode(node.children[0]) && (node.children[0] as { value: string }).value === "new",
+    );
+    expect(news.some((node) => childRules(node).includes("type_arguments"))).toBe(true);
+    const ast = parse("new Map<number, number>();");
+    expect(findNodes(ast, "type_arguments")).toHaveLength(1);
+    expect(allTokens(ast, "type_argument_list")).toEqual([","]);
+  });
+
+  it("parses type arguments on a call", () => {
+    const calls = findNodes(parse("f<T>(x);"), "call_expression");
+    expect(calls).toHaveLength(1);
+    expect(childRules(calls[0]).slice(-2)).toEqual(["type_arguments", "arguments"]);
+  });
+
+  it("reads a < b > (c) as tsc does: a call with type argument b", () => {
+    const ast = parse("a < b > (c);");
+    const calls = findNodes(ast, "call_expression");
+    expect(calls).toHaveLength(1);
+    expect(childRules(calls[0])).toContain("type_arguments");
+    expect(allTokens(ast, "relational_expression")).not.toContain("< >");
+  });
+
+  it("separates type members with ; or , and lets the last one omit it", () => {
+    expect(allTokens(parse("let t: { a: string; b: number };"), "type_member")).toEqual([";", ""]);
+    expect(allTokens(parse("let u: { a: string, b: number };"), "type_member")).toEqual([",", ""]);
+  });
+
+  it("accepts a leading | or & in unions and intersections", () => {
+    expect(allTokens(parse("type X = | A | B;"), "union_type")).toContain("| |");
+    expect(allTokens(parse("type Y = & A & B;"), "intersection_type")).toContain("& &");
+  });
+
+  it("accepts reserved words as property names", () => {
+    expect(allTokens(parse("let o = { default: false, new: 1 };"), "reserved_word")).toEqual([
+      "default",
+      "new",
+    ]);
+    expect(allTokens(parse("x.default; y.new;"), "reserved_word")).toEqual(["default", "new"]);
+    expect(
+      allTokens(parse("interface I { default: string; delete(): void }"), "reserved_word"),
+    ).toEqual(["default", "delete"]);
+    const ast = parse("let t: { new: number };");
+    expect(allTokens(ast, "reserved_word")).toEqual(["new"]);
+    expect(findNodes(ast, "construct_signature")).toHaveLength(0);
+  });
+
+  it("parses indexed access types", () => {
+    const indexed = findNodes(parse("type A = (typeof X)[number];"), "array_type").filter((node) =>
+      childRules(node).includes("type_expression"),
+    );
+    expect(indexed).toHaveLength(1);
+    expect(tokensOf(indexed[0])).toBe("[ ]");
+    expect(findNodes(parse('type B = T["k"];'), "literal_type")).toHaveLength(1);
+    expect(allTokens(parse("type C = T[K][];"), "array_type")).toContain("[ ] [ ]");
+  });
+
+  it("lets the member of a mapped type end with ;", () => {
+    const ast = parse("type M = { [K in T]: X; };");
+    const mapped = findNodes(ast, "mapped_type");
+    expect(mapped).toHaveLength(1);
+    expect(tokensOf(mapped[0]).endsWith("; }")).toBe(true);
+    expect(findNodes(ast, "object_type")).toHaveLength(0);
+  });
+});
+
 describe("ts5.8 grammar gaps (#21879): kept forms", () => {
   it("still imports a binding named type", () => {
     expect(allTokens(parse('import { type } from "z";'), "import_specifier")).toEqual(["type"]);
@@ -155,6 +241,34 @@ describe("ts5.8 grammar gaps (#21879): kept forms", () => {
   it("still parses union types", () => {
     expect(allTokens(parse("let u: A | B | C;"), "union_type")).toContain("| |");
   });
+
+  it("still reads comparisons that are not calls", () => {
+    let ast = parse("a < b > c;");
+    expect(findNodes(ast, "type_arguments")).toHaveLength(0);
+    expect(findNodes(ast, "call_expression")).toHaveLength(0);
+    expect(allTokens(ast, "relational_expression")).toContain("< >");
+    ast = parse("a < b && c > (d);");
+    expect(findNodes(ast, "type_arguments")).toHaveLength(0);
+  });
+
+  it("still parses a mapped type without a separator", () => {
+    const ast = parse("type M = { [K in T]: X };");
+    expect(findNodes(ast, "mapped_type")).toHaveLength(1);
+    expect(findNodes(ast, "object_type")).toHaveLength(0);
+  });
+
+  it("keeps a quoted property name a STRING", () => {
+    const ast = parse('x = { "default": 1 };');
+    expect(findNodes(ast, "reserved_word")).toHaveLength(0);
+    const names = findNodes(ast, "property_name");
+    expect(names).toHaveLength(1);
+    expect((names[0].children[0] as { type: string }).type).toBe("STRING");
+  });
+
+  it("still rejects members with no separator and a string after a dot", () => {
+    expect(() => parse("let t: { a: string b: number };")).toThrow();
+    expect(() => parse('x."new";')).toThrow();
+  });
 });
 
 /*
@@ -175,6 +289,12 @@ describe("parseTypescript(source, 'ts5.8') uses the fixed grammar", () => {
     "class B extends A { constructor() { super(1); } }",
     "let x = y as const;",
     "let z = w as unknown as T;",
+    "const s = new Set<string>();",
+    "f<T>(x);",
+    "let t: { a: string; b: number };",
+    "type U = | A | B;",
+    "let o = { default: false }; x.new;",
+    "type I = (typeof X)[number];",
   ];
   for (const source of forms) {
     it(`parses ${source}`, () => {

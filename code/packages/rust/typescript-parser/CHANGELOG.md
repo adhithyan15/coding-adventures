@@ -6,6 +6,23 @@ All notable changes to the `coding-adventures-typescript-parser` crate will be d
 
 ### Fixed
 
+- ts5.8 parses five more forms it used to reject (#21879 slice B1). The
+  `v_ts5_8` module of `_grammar.rs` is regenerated from the fixed
+  `ts5.8.grammar` (taking only the `v_ts*` modules from
+  `grammar-tools generate-rust-compiled-grammars typescript`; the other five
+  are unchanged). The grammar now accepts type arguments on calls and `new`
+  (`f<T>(x)`, `new Set<string>()`), kept only when a `(` follows, so
+  `a < b > c` stays a comparison and `a < b > (c)` is a call as in tsc;
+  type-literal and interface members separated by `;` or `,`, with the last
+  separator optional (also the member of a mapped type, now tried before
+  `object_type`); a leading `|` or `&` in unions and intersections; reserved
+  words as property names (`{ default: 1 }`, `x.new`, `{ new: number }`,
+  interface members); and indexed access types (`(typeof X)[number]`,
+  `T["k"]`, `T[K][]`). `ts58_grammar_gaps_tests` cover each form, and that
+  `a < b > c`, `a < b && c > (d)`, an unseparated mapped type and a quoted
+  `"default"` key keep their trees, and `{ a: string b: number }` and
+  `x."new"` are still rejected. Parenthesised nesting under `MAX_RULE_DEPTH`
+  still parses to 28 levels under ts5.8 (29 trips).
 - ts5.8 parses six forms it used to reject (#21879). The `v_ts5_8` module
   of `_grammar.rs` is regenerated from the fixed `ts5.8.grammar` (again
   taking only the `v_ts*` modules from `grammar-tools

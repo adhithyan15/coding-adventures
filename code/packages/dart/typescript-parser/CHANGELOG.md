@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ts5.8 parses five more forms it used to reject (#21879 slice B1). The
+  compiled `_grammar_ts5_8.dart` is regenerated from the fixed
+  `ts5.8.grammar`, and the ts5.8 grammar hash pin in the conformance test is
+  updated. The grammar now accepts type arguments on calls and `new`
+  (`f<T>(x)`, `new Set<string>()`), kept only when a `(` follows, so
+  `a < b > c` stays a comparison and `a < b > (c)` is a call as in tsc;
+  type-literal and interface members separated by `;` or `,`, with the last
+  separator optional (also the member of a mapped type, now tried before
+  `object_type`); a leading `|` or `&` in unions and intersections; reserved
+  words as property names (`{ default: 1 }`, `x.new`, `{ new: number }`,
+  interface members); and indexed access types (`(typeof X)[number]`,
+  `T["k"]`, `T[K][]`). `test/ts58_grammar_gaps_test.dart` covers each form,
+  and that `a < b > c`, `a < b && c > (d)`, an unseparated mapped type and a
+  quoted `"default"` key keep their trees, and `{ a: string b: number }` and
+  `x."new"` are still rejected.
 - ts5.8 parses six forms it used to reject (#21879). The compiled
   `_grammar_ts5_8.dart` is regenerated from the fixed `ts5.8.grammar`, and
   the ts5.8 grammar hash pin in the conformance test is updated: type

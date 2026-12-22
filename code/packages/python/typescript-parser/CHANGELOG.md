@@ -6,6 +6,20 @@ All notable changes to the TypeScript Parser package will be documented in this 
 
 ### Fixed
 
+- ts5.8 parses five more forms it used to reject (#21879 slice B1). This
+  package reads `code/grammars/typescript/ts5.8.grammar` at run time, which
+  now accepts type arguments on calls and `new` (`f<T>(x)`,
+  `new Set<string>()`), kept only when a `(` follows, so `a < b > c` stays a
+  comparison and `a < b > (c)` is a call as in tsc; type-literal and
+  interface members separated by `;` or `,`, with the last separator
+  optional (also the member of a mapped type, now tried before
+  `object_type`); a leading `|` or `&` in unions and intersections; reserved
+  words as property names (`{ default: 1 }`, `x.new`, `{ new: number }`,
+  interface members); and indexed access types (`(typeof X)[number]`,
+  `T["k"]`, `T[K][]`). `TestTs58GrammarGaps` covers each form, and that
+  `a < b > c`, `a < b && c > (d)`, an unseparated mapped type and a quoted
+  `"default"` key keep their trees, and `{ a: string b: number }` and
+  `x."new"` are still rejected.
 - ts5.8 parses six forms it used to reject (#21879). This package reads
   `code/grammars/typescript/ts5.8.grammar` at run time, which now tries
   type operators (`keyof T`, `readonly T[]`, `infer U`) before

@@ -31,6 +31,19 @@ import (
 // The second half checks the forms the new ordering must keep: `{ type }` and
 // `{ type as t }` still import a binding NAMED `type`, a rest parameter still
 // follows a comma, and generic array types and unions still parse.
+//
+// Slice B1 added five more forms:
+//
+//	rule                      source that did not parse
+//	------------------------  ---------------------------------------
+//	call / member_expression  f<T>(x), new Set<string>()
+//	type_member               { a: string; b: number }, { a, b }
+//	union / intersection      type X = | A | B
+//	property_name, member     { default: 1 }, x.new, { new: number }
+//	array_type                (typeof X)[number], T["k"], T[K][]
+//
+// `a < b > (c)` is read as tsc reads it, a call with type argument `b`;
+// `a < b > c` and `a < b && c > (d)` stay comparisons.
 // ─────────────────────────────────────────────────────────────────────────────
 
 func parseTs58(t *testing.T, source string) *parser.ASTNode {
@@ -175,6 +188,136 @@ func TestTs58AsConstAndChain(t *testing.T) {
 	}
 }
 
+// childRules returns the rule names of node's direct child nodes, in order.
+func childRules(node *parser.ASTNode) []string {
+	var rules []string
+	for _, child := range node.Children {
+		if sub, ok := child.(*parser.ASTNode); ok {
+			rules = append(rules, sub.RuleName)
+		}
+	}
+	return rules
+}
+
+func hasRule(rules []string, want string) bool {
+	for _, rule := range rules {
+		if rule == want {
+			return true
+		}
+	}
+	return false
+}
+
+// ── New forms, slice B1 ─────────────────────────────────────────────────────
+
+func TestTs58TypeArgumentsOnNew(t *testing.T) {
+	found := false
+	for _, node := range findNodes(parseTs58(t, "new Set<string>();"), "member_expression") {
+		if first, ok := tokenValue(node.Children[0]); ok && first == "new" && hasRule(childRules(node), "type_arguments") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no `new` member_expression with type_arguments")
+	}
+	ast := parseTs58(t, "new Map<number, number>();")
+	if n := len(findNodes(ast, "type_arguments")); n != 1 {
+		t.Errorf("got %d type_arguments, want 1", n)
+	}
+	if got := allTokens(ast, "type_argument_list"); got != "," {
+		t.Errorf("type_argument_list tokens = %q, want \",\"", got)
+	}
+}
+
+func TestTs58TypeArgumentsOnCall(t *testing.T) {
+	calls := findNodes(parseTs58(t, "f<T>(x);"), "call_expression")
+	if len(calls) != 1 {
+		t.Fatalf("got %d call_expressions, want 1", len(calls))
+	}
+	rules := childRules(calls[0])
+	if len(rules) < 2 || rules[len(rules)-2] != "type_arguments" || rules[len(rules)-1] != "arguments" {
+		t.Errorf("call_expression children = %v, want ... type_arguments arguments", rules)
+	}
+}
+
+func TestTs58AmbiguousCallReadsAsTscDoes(t *testing.T) {
+	ast := parseTs58(t, "a < b > (c);")
+	calls := findNodes(ast, "call_expression")
+	if len(calls) != 1 || !hasRule(childRules(calls[0]), "type_arguments") {
+		t.Errorf("a < b > (c) should be one call with type arguments; got %d calls", len(calls))
+	}
+	if someTokensEqual(ast, "relational_expression", "< >") {
+		t.Error("a < b > (c) was read as comparisons")
+	}
+}
+
+func TestTs58TypeMemberSeparators(t *testing.T) {
+	cases := map[string]string{
+		"let t: { a: string; b: number };": "; | ",
+		"let u: { a: string, b: number };": ", | ",
+	}
+	for source, want := range cases {
+		if got := allTokens(parseTs58(t, source), "type_member"); got != want {
+			t.Errorf("%q: type_member tokens = %q, want %q", source, got, want)
+		}
+	}
+}
+
+func TestTs58LeadingUnionAndIntersectionOperator(t *testing.T) {
+	if !someTokensEqual(parseTs58(t, "type X = | A | B;"), "union_type", "| |") {
+		t.Error("no union_type with a leading `|`")
+	}
+	if !someTokensEqual(parseTs58(t, "type Y = & A & B;"), "intersection_type", "& &") {
+		t.Error("no intersection_type with a leading `&`")
+	}
+}
+
+func TestTs58ReservedWordPropertyNames(t *testing.T) {
+	cases := []struct{ source, want string }{
+		{"let o = { default: false, new: 1 };", "default | new"},
+		{"x.default; y.new;", "default | new"},
+		{"interface I { default: string; delete(): void }", "default | delete"},
+		{"let t: { new: number };", "new"},
+	}
+	for _, tc := range cases {
+		if got := allTokens(parseTs58(t, tc.source), "reserved_word"); got != tc.want {
+			t.Errorf("%q: reserved_word tokens = %q, want %q", tc.source, got, tc.want)
+		}
+	}
+	if n := len(findNodes(parseTs58(t, "let t: { new: number };"), "construct_signature")); n != 0 {
+		t.Errorf("{ new: number } built %d construct_signatures, want 0", n)
+	}
+}
+
+func TestTs58IndexedAccessTypes(t *testing.T) {
+	var indexed []*parser.ASTNode
+	for _, node := range findNodes(parseTs58(t, "type A = (typeof X)[number];"), "array_type") {
+		if hasRule(childRules(node), "type_expression") {
+			indexed = append(indexed, node)
+		}
+	}
+	if len(indexed) != 1 || tokensOf(indexed[0]) != "[ ]" {
+		t.Errorf("want one indexed access array_type `[ ]`, got %d", len(indexed))
+	}
+	if n := len(findNodes(parseTs58(t, `type B = T["k"];`), "literal_type")); n != 1 {
+		t.Errorf("T[\"k\"]: got %d literal_types, want 1", n)
+	}
+	if !someTokensEqual(parseTs58(t, "type C = T[K][];"), "array_type", "[ ] [ ]") {
+		t.Error("T[K][]: no array_type with `[ ] [ ]`")
+	}
+}
+
+func TestTs58MappedTypeMemberSeparator(t *testing.T) {
+	ast := parseTs58(t, "type M = { [K in T]: X; };")
+	mapped := findNodes(ast, "mapped_type")
+	if len(mapped) != 1 || !strings.HasSuffix(tokensOf(mapped[0]), "; }") {
+		t.Errorf("want one mapped_type ending `; }`, got %d", len(mapped))
+	}
+	if n := len(findNodes(ast, "object_type")); n != 0 {
+		t.Errorf("got %d object_types, want 0", n)
+	}
+}
+
 // ── Kept forms ──────────────────────────────────────────────────────────────
 
 func TestTs58BindingNamedTypeStillImports(t *testing.T) {
@@ -210,5 +353,47 @@ func TestTs58GenericArrayAndUnionTypes(t *testing.T) {
 	}
 	if !someTokensEqual(parseTs58(t, "let u: A | B | C;"), "union_type", "| |") {
 		t.Error("no union_type with two `|`")
+	}
+}
+
+func TestTs58ComparisonsThatAreNotCalls(t *testing.T) {
+	ast := parseTs58(t, "a < b > c;")
+	if len(findNodes(ast, "type_arguments")) != 0 || len(findNodes(ast, "call_expression")) != 0 {
+		t.Error("a < b > c was read as a call")
+	}
+	if !someTokensEqual(ast, "relational_expression", "< >") {
+		t.Error("a < b > c: no relational_expression `< >`")
+	}
+	if n := len(findNodes(parseTs58(t, "a < b && c > (d);"), "type_arguments")); n != 0 {
+		t.Errorf("a < b && c > (d): got %d type_arguments, want 0", n)
+	}
+}
+
+func TestTs58MappedTypeWithoutSeparator(t *testing.T) {
+	ast := parseTs58(t, "type M = { [K in T]: X };")
+	if len(findNodes(ast, "mapped_type")) != 1 || len(findNodes(ast, "object_type")) != 0 {
+		t.Error("{ [K in T]: X } should be one mapped_type and no object_type")
+	}
+}
+
+func TestTs58QuotedPropertyNameStaysAString(t *testing.T) {
+	ast := parseTs58(t, `x = { "default": 1 };`)
+	if n := len(findNodes(ast, "reserved_word")); n != 0 {
+		t.Errorf("got %d reserved_words, want 0", n)
+	}
+	names := findNodes(ast, "property_name")
+	if len(names) != 1 {
+		t.Fatalf("got %d property_names, want 1", len(names))
+	}
+	if got := reflect.ValueOf(names[0].Children[0]).FieldByName("TypeName").String(); got != "STRING" {
+		t.Errorf("property_name token type = %q, want STRING", got)
+	}
+}
+
+func TestTs58StillRejects(t *testing.T) {
+	for _, source := range []string{"let t: { a: string b: number };", `x."new";`} {
+		if _, err := ParseTypescript(source, "ts5.8"); err == nil {
+			t.Errorf("%q should not parse", source)
+		}
 	}
 }

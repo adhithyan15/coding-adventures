@@ -467,6 +467,19 @@ class TestTs58GrammarGaps:
     ``{ type }`` and ``{ type as t }`` still import a binding NAMED
     ``type``, a rest parameter still follows a comma, and generic array
     types and unions still parse.
+
+    Slice B1 added five more forms::
+
+        rule                     source that did not parse
+        -----------------------  ---------------------------------------
+        call / member_expression f<T>(x), new Set<string>()
+        type_member              { a: string; b: number }, { a, b }
+        union / intersection     type X = | A | B
+        property_name, member    { default: 1 }, x.new, { new: number }
+        array_type               (typeof X)[number], T["k"], T[K][]
+
+    ``a < b > (c)`` is read as tsc reads it, a call with type argument
+    ``b``; ``a < b > c`` and ``a < b && c > (d)`` stay comparisons.
     """
 
     @staticmethod
@@ -537,6 +550,87 @@ class TestTs58GrammarGaps:
         ]
         assert len(types) == 2
 
+    # -- new forms, slice B1 ----------------------------------------------
+
+    @staticmethod
+    def _child_rules(node: ASTNode) -> list[str]:
+        """The rule names of ``node``'s direct child nodes, in order."""
+        return [c.rule_name for c in node.children if isinstance(c, ASTNode)]
+
+    def _reserved_words(self, source: str) -> list[str]:
+        return self._all_tokens(self._parse(source), "reserved_word")
+
+    def test_type_arguments_on_new(self) -> None:
+        ast = self._parse("new Set<string>();")
+        news = [
+            node
+            for node in find_nodes(ast, "member_expression")
+            if self._starts_with(node, "member_expression", "new")
+        ]
+        assert any("type_arguments" in self._child_rules(n) for n in news)
+        ast = self._parse("new Map<number, number>();")
+        assert len(find_nodes(ast, "type_arguments")) == 1
+        assert self._all_tokens(ast, "type_argument_list") == [","]
+
+    def test_type_arguments_on_call(self) -> None:
+        calls = find_nodes(self._parse("f<T>(x);"), "call_expression")
+        assert len(calls) == 1
+        rules = self._child_rules(calls[0])
+        assert rules[-2:] == ["type_arguments", "arguments"]
+
+    def test_ambiguous_call_reads_as_tsc_does(self) -> None:
+        ast = self._parse("a < b > (c);")
+        calls = find_nodes(ast, "call_expression")
+        assert len(calls) == 1
+        assert "type_arguments" in self._child_rules(calls[0])
+        assert "< >" not in self._all_tokens(ast, "relational_expression")
+
+    def test_type_member_separators(self) -> None:
+        ast = self._parse("let t: { a: string; b: number };")
+        assert self._all_tokens(ast, "type_member") == [";", ""]
+        ast = self._parse("let u: { a: string, b: number };")
+        assert self._all_tokens(ast, "type_member") == [",", ""]
+
+    def test_leading_union_and_intersection_operator(self) -> None:
+        ast = self._parse("type X = | A | B;")
+        assert "| |" in self._all_tokens(ast, "union_type")
+        ast = self._parse("type Y = & A & B;")
+        assert "& &" in self._all_tokens(ast, "intersection_type")
+
+    def test_reserved_word_property_names(self) -> None:
+        assert self._reserved_words("let o = { default: false, new: 1 };") == [
+            "default",
+            "new",
+        ]
+        assert self._reserved_words("x.default; y.new;") == ["default", "new"]
+        assert self._reserved_words(
+            "interface I { default: string; delete(): void }"
+        ) == ["default", "delete"]
+        ast = self._parse("let t: { new: number };")
+        assert self._all_tokens(ast, "reserved_word") == ["new"]
+        assert not find_nodes(ast, "construct_signature")
+
+    def test_indexed_access_types(self) -> None:
+        ast = self._parse("type A = (typeof X)[number];")
+        indexed = [
+            n
+            for n in find_nodes(ast, "array_type")
+            if "type_expression" in self._child_rules(n)
+        ]
+        assert len(indexed) == 1
+        assert self._tokens(indexed[0]) == "[ ]"
+        ast = self._parse('type B = T["k"];')
+        assert len(find_nodes(ast, "literal_type")) == 1
+        ast = self._parse("type C = T[K][];")
+        assert "[ ] [ ]" in self._all_tokens(ast, "array_type")
+
+    def test_mapped_type_member_separator(self) -> None:
+        ast = self._parse("type M = { [K in T]: X; };")
+        mapped = find_nodes(ast, "mapped_type")
+        assert len(mapped) == 1
+        assert self._tokens(mapped[0]).endswith("; }")
+        assert not find_nodes(ast, "object_type")
+
     # -- kept forms --------------------------------------------------------
 
     def test_kept_binding_named_type(self) -> None:
@@ -560,6 +654,31 @@ class TestTs58GrammarGaps:
         assert len(find_nodes(ast, "type_arguments")) == 1
         ast = self._parse("let u: A | B | C;")
         assert "| |" in self._all_tokens(ast, "union_type")
+
+    def test_kept_comparisons(self) -> None:
+        ast = self._parse("a < b > c;")
+        assert not find_nodes(ast, "type_arguments")
+        assert not find_nodes(ast, "call_expression")
+        assert "< >" in self._all_tokens(ast, "relational_expression")
+        ast = self._parse("a < b && c > (d);")
+        assert not find_nodes(ast, "type_arguments")
+
+    def test_kept_mapped_type(self) -> None:
+        ast = self._parse("type M = { [K in T]: X };")
+        assert len(find_nodes(ast, "mapped_type")) == 1
+        assert not find_nodes(ast, "object_type")
+
+    def test_kept_string_property_name(self) -> None:
+        ast = self._parse('x = { "default": 1 };')
+        assert not find_nodes(ast, "reserved_word")
+        names = find_nodes(ast, "property_name")
+        assert len(names) == 1
+        assert _type_name(names[0].children[0]) == "STRING"
+
+    def test_still_rejects(self) -> None:
+        for source in ("let t: { a: string b: number };", 'x."new";'):
+            with _raises(GrammarParseError):
+                self._parse(source)
 
 
 def _type_name(token: Token) -> str:

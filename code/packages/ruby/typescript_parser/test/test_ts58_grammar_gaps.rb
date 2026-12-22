@@ -28,6 +28,19 @@ require_relative "test_helper"
 # `{ type }` and `{ type as t }` still import a binding NAMED `type`,
 # a rest parameter still follows a comma, and generic array types and
 # unions still parse.
+#
+# Slice B1 added five more forms:
+#
+#   | rule                     | source that did not parse                |
+#   |--------------------------|------------------------------------------|
+#   | call / member_expression | `f<T>(x)`, `new Set<string>()`           |
+#   | type_member              | `{ a: string; b: number }`, `{ a, b }`   |
+#   | union / intersection     | `type X = \| A \| B`                     |
+#   | property_name, member    | `{ default: 1 }`, `x.new`, `{ new: T }`  |
+#   | array_type               | `(typeof X)[number]`, `T["k"]`, `T[K][]` |
+#
+# `a < b > (c)` is read as tsc reads it, a call with type argument `b`;
+# `a < b > c` and `a < b && c > (d)` stay comparisons.
 # ================================================================
 
 class TestTypescriptTs58GrammarGaps < Minitest::Test
@@ -48,6 +61,16 @@ class TestTypescriptTs58GrammarGaps < Minitest::Test
   # The values of a node's direct token children, in order.
   def token_values(node)
     node.children.reject { |child| child.is_a?(ASTNode) }.map(&:value)
+  end
+
+  # The rule names of a node's direct child nodes, in order.
+  def child_rules(node)
+    node.children.select { |child| child.is_a?(ASTNode) }.map(&:rule_name)
+  end
+
+  # token_values of every `name` node, each joined by spaces.
+  def all_tokens(ast, name)
+    find_all(ast, name).map { |node| token_values(node).join(" ") }
   end
 
   # ------------------------------------------------------------------
@@ -111,6 +134,72 @@ class TestTypescriptTs58GrammarGaps < Minitest::Test
   end
 
   # ------------------------------------------------------------------
+  # New forms, slice B1
+  # ------------------------------------------------------------------
+
+  def test_type_arguments_on_new
+    news = find_all(parse("new Set<string>();"), "member_expression")
+      .select { |node| token_values(node).first == "new" }
+    assert(news.any? { |node| child_rules(node).include?("type_arguments") })
+
+    ast = parse("new Map<number, number>();")
+    assert_equal 1, find_all(ast, "type_arguments").length
+    assert_equal [","], all_tokens(ast, "type_argument_list")
+  end
+
+  def test_type_arguments_on_call
+    calls = find_all(parse("f<T>(x);"), "call_expression")
+    assert_equal 1, calls.length
+    assert_equal %w[type_arguments arguments], child_rules(calls.first).last(2)
+  end
+
+  def test_ambiguous_call_reads_as_tsc_does
+    ast = parse("a < b > (c);")
+    calls = find_all(ast, "call_expression")
+    assert_equal 1, calls.length
+    assert_includes child_rules(calls.first), "type_arguments"
+    refute_includes all_tokens(ast, "relational_expression"), "< >"
+  end
+
+  def test_type_member_separators
+    assert_equal [";", ""], all_tokens(parse("let t: { a: string; b: number };"), "type_member")
+    assert_equal [",", ""], all_tokens(parse("let u: { a: string, b: number };"), "type_member")
+  end
+
+  def test_leading_union_and_intersection_operator
+    assert_includes all_tokens(parse("type X = | A | B;"), "union_type"), "| |"
+    assert_includes all_tokens(parse("type Y = & A & B;"), "intersection_type"), "& &"
+  end
+
+  def test_reserved_word_property_names
+    assert_equal %w[default new], all_tokens(parse("let o = { default: false, new: 1 };"), "reserved_word")
+    assert_equal %w[default new], all_tokens(parse("x.default; y.new;"), "reserved_word")
+    assert_equal %w[default delete],
+      all_tokens(parse("interface I { default: string; delete(): void }"), "reserved_word")
+
+    ast = parse("let t: { new: number };")
+    assert_equal %w[new], all_tokens(ast, "reserved_word")
+    assert_empty find_all(ast, "construct_signature")
+  end
+
+  def test_indexed_access_types
+    indexed = find_all(parse("type A = (typeof X)[number];"), "array_type")
+      .select { |node| child_rules(node).include?("type_expression") }
+    assert_equal 1, indexed.length
+    assert_equal %w[[ ]], token_values(indexed.first)
+    assert_equal 1, find_all(parse('type B = T["k"];'), "literal_type").length
+    assert_includes all_tokens(parse("type C = T[K][];"), "array_type"), "[ ] [ ]"
+  end
+
+  def test_mapped_type_member_separator
+    ast = parse("type M = { [K in T]: X; };")
+    mapped = find_all(ast, "mapped_type")
+    assert_equal 1, mapped.length
+    assert_equal %w[; }], token_values(mapped.first).last(2)
+    assert_empty find_all(ast, "object_type")
+  end
+
+  # ------------------------------------------------------------------
   # Forms the new ordering must keep
   # ------------------------------------------------------------------
 
@@ -139,5 +228,33 @@ class TestTypescriptTs58GrammarGaps < Minitest::Test
   def test_union_type
     unions = find_all(parse("let u: A | B | C;"), "union_type")
     assert(unions.any? { |u| token_values(u) == %w[| |] })
+  end
+
+  def test_comparisons_that_are_not_calls
+    ast = parse("a < b > c;")
+    assert_empty find_all(ast, "type_arguments")
+    assert_empty find_all(ast, "call_expression")
+    assert_includes all_tokens(ast, "relational_expression"), "< >"
+    assert_empty find_all(parse("a < b && c > (d);"), "type_arguments")
+  end
+
+  def test_mapped_type_without_separator
+    ast = parse("type M = { [K in T]: X };")
+    assert_equal 1, find_all(ast, "mapped_type").length
+    assert_empty find_all(ast, "object_type")
+  end
+
+  def test_quoted_property_name_stays_a_string
+    ast = parse('x = { "default": 1 };')
+    assert_empty find_all(ast, "reserved_word")
+    names = find_all(ast, "property_name")
+    assert_equal 1, names.length
+    assert_equal "STRING", names.first.children.first.type.to_s
+  end
+
+  def test_still_rejects
+    ["let t: { a: string b: number };", 'x."new";'].each do |source|
+      assert_raises(CodingAdventures::Parser::GrammarParseError, source) { parse(source) }
+    end
   end
 end
