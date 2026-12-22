@@ -1,0 +1,387 @@
+//! Every compile-time diagnostic, with its stable ID.
+
+use safex_vm::ir::{
+    AmbiguityPolicy, CapturesInRepetition, CaseMode, LazyRepetition, LineFamily, MatchPolicy,
+    NotInM1, PositionKind, ScopePolicy, ValueModifier,
+};
+use safex_vm::{CheckedPattern, DiagnosticId, Extent, Ir, Limits, NodeId, NodeKind, Pattern};
+
+fn pattern(f: impl FnOnce(&mut Ir) -> NodeId) -> Pattern {
+    let mut ir = Ir::new();
+    let root = f(&mut ir);
+    ir.finish(root, Extent::Search)
+}
+
+fn literal() -> Pattern {
+    pattern(|ir| ir.literal("a"))
+}
+
+fn id_with(p: &Pattern, limits: Limits) -> &'static str {
+    CheckedPattern::compile(p, limits)
+        .expect_err("must be rejected")
+        .id
+        .as_str()
+}
+
+fn id(p: &Pattern) -> &'static str {
+    id_with(p, Limits::default())
+}
+
+fn node(kind: NodeKind) -> Pattern {
+    pattern(|ir| ir.add(kind))
+}
+
+#[test]
+fn malformed_ir_is_sfx_ir_001() {
+    let cases: Vec<Pattern> = vec![
+        pattern(|ir| ir.literal("")),
+        pattern(|ir| ir.choice(&[])),
+        node(NodeKind::Set { ranges: vec![] }),
+        node(NodeKind::Set {
+            ranges: vec![(5, 1)],
+        }),
+        node(NodeKind::Set {
+            ranges: vec![(10, 20), (1, 2)],
+        }),
+        node(NodeKind::Set {
+            ranges: vec![(1, 5), (6, 9)],
+        }),
+        node(NodeKind::Set {
+            ranges: vec![(1, 5), (3, 9)],
+        }),
+        node(NodeKind::Set {
+            ranges: vec![(0xD800, 0xD800)],
+        }),
+        node(NodeKind::Set {
+            ranges: vec![(0xD000, 0xE000)],
+        }),
+        node(NodeKind::Set {
+            ranges: vec![(0, 0x11_0000)],
+        }),
+        // tree shape: forward child, out of range, shared, orphan, bad root
+        pattern(|ir| ir.seq(&[NodeId(0)])),
+        pattern(|ir| ir.seq(&[NodeId(99)])),
+        pattern(|ir| {
+            let a = ir.literal("a");
+            ir.seq(&[a, a])
+        }),
+        pattern(|ir| {
+            ir.literal("orphan");
+            ir.literal("a")
+        }),
+        Pattern {
+            root: NodeId(7),
+            ..literal()
+        },
+        pattern(|ir| {
+            let a = ir.literal("a");
+            ir.seq(&[a]);
+            a
+        }),
+        pattern(|ir| {
+            let a = ir.literal("a");
+            ir.repeat(a, 3, Some(2))
+        }),
+        // capture names
+        pattern(|ir| {
+            let a = ir.literal("a");
+            ir.capture("", a)
+        }),
+        pattern(|ir| {
+            let a = ir.literal("a");
+            ir.capture("A", a)
+        }),
+        pattern(|ir| {
+            let a = ir.literal("a");
+            ir.capture("a.b", a)
+        }),
+        pattern(|ir| {
+            let a = ir.literal("a");
+            ir.capture("1a", a)
+        }),
+        pattern(|ir| {
+            let child = ir.literal("a");
+            ir.add(NodeKind::Capture {
+                name: vec![],
+                child,
+                modifier: ValueModifier::Raw,
+            })
+        }),
+        pattern(|ir| {
+            let a = ir.literal("a");
+            let a = ir.capture("x", a);
+            let b = ir.literal("b");
+            let b = ir.capture("x", b);
+            ir.choice(&[a, b])
+        }),
+    ];
+    for (i, p) in cases.iter().enumerate() {
+        assert_eq!(id(p), "SFX-IR-001", "case {i}: {p:?}");
+    }
+}
+
+#[test]
+fn unknown_version_is_sfx_ir_002() {
+    let p = Pattern {
+        ir_version: 2,
+        ..literal()
+    };
+    assert_eq!(id(&p), "SFX-IR-002");
+}
+
+#[test]
+fn captures_under_repetition_are_sfx_ir_004() {
+    for (min, max) in [(0, None), (1, None), (0, Some(2)), (2, Some(2))] {
+        let p = pattern(|ir| {
+            let a = ir.literal("a");
+            let c = ir.capture("x", a);
+            let s = ir.seq(&[c]);
+            ir.repeat(s, min, max)
+        });
+        assert_eq!(id(&p), "SFX-IR-004", "{min} {max:?}");
+    }
+    // At most once is fine.
+    for (min, max) in [(0, Some(1)), (1, Some(1)), (0, Some(0))] {
+        let p = pattern(|ir| {
+            let a = ir.literal("a");
+            let c = ir.capture("x", a);
+            ir.repeat(c, min, max)
+        });
+        assert!(CheckedPattern::compile(&p, Limits::default()).is_ok());
+    }
+}
+
+#[test]
+fn inconsistent_policies_are_sfx_ir_007() {
+    let lazy = pattern(|ir| {
+        let child = ir.literal("a");
+        ir.add(NodeKind::Repeat {
+            child,
+            min: 0,
+            max: None,
+            lazy: true,
+        })
+    });
+    assert_eq!(id(&lazy), "SFX-IR-007");
+
+    let mut report = pattern(|ir| {
+        let a = ir.literal("a");
+        ir.capture("x", a)
+    });
+    report.policies.ambiguity = AmbiguityPolicy::Report;
+    assert_eq!(id(&report), "SFX-IR-007");
+
+    // Without captures, `report` and `api` scope are consistent.
+    let mut fine = literal();
+    fine.policies.ambiguity = AmbiguityPolicy::Report;
+    fine.policies.scope = ScopePolicy::Api;
+    assert!(CheckedPattern::compile(&fine, Limits::default()).is_ok());
+}
+
+#[test]
+fn everything_outside_m1_is_refused() {
+    let excluded = [
+        NotInM1::Empty,
+        NotInM1::ScanUpTo,
+        NotInM1::Context,
+        NotInM1::SameChoice,
+        NotInM1::SameCount,
+        NotInM1::SameText,
+        NotInM1::RunSame,
+        NotInM1::Nested,
+        NotInM1::Intersect,
+        NotInM1::Except,
+        NotInM1::Param,
+    ];
+    let mut cases: Vec<Pattern> = excluded
+        .into_iter()
+        .map(|k| node(NodeKind::NotInM1(k)))
+        .collect();
+    for case in [CaseMode::AsciiFold, CaseMode::UnicodeSimpleFold] {
+        cases.push(node(NodeKind::Literal {
+            text: "a".into(),
+            case,
+        }));
+    }
+    cases.push(pattern(|ir| {
+        let child = ir.literal("a");
+        ir.add(NodeKind::Capture {
+            name: vec!["x".into()],
+            child,
+            modifier: ValueModifier::Trimmed,
+        })
+    }));
+    for kind in [
+        PositionKind::WordBoundary,
+        PositionKind::NotWordBoundary,
+        PositionKind::EndBeforeFinalNewline(LineFamily::Lf),
+        PositionKind::StartOfLine(LineFamily::Lf),
+        PositionKind::EndOfLine(LineFamily::Ecmascript),
+        PositionKind::EndOfLine(LineFamily::SafexUnicode),
+    ] {
+        cases.push(node(NodeKind::Position(kind)));
+    }
+    cases.push(Pattern {
+        extent: Extent::EachLine(LineFamily::SafexUnicode),
+        ..literal()
+    });
+    let mut p = literal();
+    p.policies.match_policy = MatchPolicy::LeftmostFirst;
+    cases.push(p);
+    let mut p = literal();
+    p.policies.lazy_repetition = LazyRepetition::Allow;
+    cases.push(p);
+    for keep in [
+        CapturesInRepetition::LastIteration,
+        CapturesInRepetition::ResetPerIteration,
+    ] {
+        let mut p = literal();
+        p.policies.captures_in_repetition = keep;
+        cases.push(p);
+    }
+    for (i, p) in cases.iter().enumerate() {
+        assert_eq!(id(p), "SFX-M1-001", "case {i}: {p:?}");
+    }
+}
+
+#[test]
+fn size_budgets_are_sfx_lim_002() {
+    let base = Limits::default();
+    let two = pattern(|ir| {
+        let a = ir.set(&[('a', 'a'), ('c', 'c')]);
+        ir.capture("name", a)
+    });
+    for limits in [
+        Limits {
+            max_ast_nodes: 1,
+            ..base
+        },
+        Limits {
+            max_nesting_depth: 1,
+            ..base
+        },
+        Limits {
+            max_class_ranges: 1,
+            ..base
+        },
+        Limits {
+            max_name_bytes: 3,
+            ..base
+        },
+    ] {
+        assert_eq!(id_with(&two, limits), "SFX-LIM-002", "{limits:?}");
+    }
+    assert!(CheckedPattern::compile(&two, base).is_ok());
+}
+
+#[test]
+fn wide_repetition_is_sfx_lim_003() {
+    for (min, max) in [(11, None), (0, Some(11))] {
+        let p = pattern(|ir| {
+            let a = ir.literal("a");
+            ir.repeat(a, min, max)
+        });
+        let limits = Limits {
+            max_repeat: 10,
+            ..Limits::default()
+        };
+        assert_eq!(id_with(&p, limits), "SFX-LIM-003");
+    }
+}
+
+#[test]
+fn expansion_budgets_are_sfx_lim_004() {
+    let base = Limits::default();
+    // a{1000}{1000}{1000}: refused from arithmetic, nothing is expanded.
+    let blow_up = pattern(|ir| {
+        let mut n = ir.literal("a");
+        for _ in 0..3 {
+            n = ir.repeat(n, 1000, Some(1000));
+        }
+        n
+    });
+    assert_eq!(id(&blow_up), "SFX-LIM-004");
+    // Emits nothing, but would loop 10^10 times.
+    let empty_loops = pattern(|ir| {
+        let mut n = ir.seq(&[]);
+        for _ in 0..2 {
+            n = ir.repeat(n, 100_000, Some(100_000));
+        }
+        n
+    });
+    assert_eq!(id(&empty_loops), "SFX-LIM-004");
+    let capture = pattern(|ir| {
+        let a = ir.literal("aaaa");
+        ir.capture("x", a)
+    });
+    for limits in [
+        Limits {
+            max_compile_steps: 4,
+            ..base
+        },
+        Limits {
+            max_instructions: 8,
+            ..base
+        },
+        Limits {
+            max_program_bytes: 32,
+            ..base
+        },
+        Limits {
+            max_capture_slots: 1,
+            ..base
+        },
+    ] {
+        assert_eq!(id_with(&capture, limits), "SFX-LIM-004", "{limits:?}");
+    }
+}
+
+#[test]
+fn diagnostics_carry_path_and_span() {
+    let mut p = pattern(|ir| {
+        let a = ir.literal("a");
+        let bad = ir.literal("");
+        let s = ir.seq(&[a, bad]);
+        let z = ir.literal("z");
+        ir.choice(&[z, s])
+    });
+    p.nodes[1].span.start = 4;
+    p.nodes[1].span.end = 6;
+    let e = CheckedPattern::compile(&p, Limits::default()).unwrap_err();
+    assert_eq!(e.id, DiagnosticId::MalformedIr);
+    assert_eq!(e.path, [1, 1]);
+    assert_eq!(e.span.map(|s| (s.start, s.end)), Some((4, 6)));
+    assert_eq!(e.to_string(), "SFX-IR-001: a literal must not be empty");
+}
+
+/// A million levels of nesting, compiled and dropped on a 64 KiB stack: any
+/// recursion over IR depth would overflow it.
+#[test]
+fn deep_trees_need_no_stack() {
+    let worker = std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(|| {
+            let p = pattern(|ir| {
+                let mut n = ir.literal("a");
+                for level in 0..1_000_000 {
+                    n = match level % 3 {
+                        0 => ir.seq(&[n]),
+                        1 => ir.choice(&[n]),
+                        _ => ir.repeat(n, 1, Some(1)),
+                    };
+                }
+                n
+            });
+            assert_eq!(id(&p), "SFX-LIM-002");
+            let limits = Limits {
+                max_ast_nodes: 2_000_000,
+                max_nesting_depth: 2_000_000,
+                max_compile_steps: 10_000_000,
+                ..Limits::default()
+            };
+            let checked = CheckedPattern::compile(&p, limits).expect("valid, only deep");
+            assert_eq!(checked.is_match("a"), Ok(true));
+        })
+        .expect("spawn");
+    worker.join().expect("no stack overflow");
+}
