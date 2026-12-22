@@ -88,8 +88,29 @@ pub const MAX_HEADER_VALUE_BYTES: usize = 1024;
 pub const MAX_REQUEST_BODY_BYTES: usize = 64 * 1024;
 /// Largest response head, in bytes.
 pub const MAX_RESPONSE_HEAD_BYTES: usize = 32 * 1024;
-/// Largest response body returned to the model, in bytes.
+/// Largest response body *read* from the wire, in bytes.
+///
+/// What reaches the model is further bounded by the tool-result codec
+/// ([`body_budget`], D18V V-R5a): the whole output object must fit
+/// [`MODEL_TOOL_RESULT_JSON_BYTES`] once JSON-escaped, which is usually far
+/// less than this.
 pub const MAX_RESPONSE_BODY_BYTES: usize = 256 * 1024;
+/// The most bytes one tool result may occupy as a JSON value on the host data
+/// plane.
+///
+/// This mirrors `MAX_MODEL_TOOL_JSON_BYTES` in
+/// `chief-of-staff-host-control-protocol`. This crate does not depend on the
+/// protocol crate (it would invert the layering), so a test in
+/// `tests/net_fetch.rs` pins the two equal: if the codec bound moves, that
+/// test fails instead of `net.fetch` silently producing results the codec
+/// then refuses.
+pub const MODEL_TOOL_RESULT_JSON_BYTES: usize = 64 * 1024;
+/// Bytes of the output object that are not the body or the headers: the four
+/// keys, the status digits, the `truncated` flag, quotes, colons, commas and
+/// braces. The real figure is about 55 bytes; the rest is slack.
+pub const RESULT_ENVELOPE_RESERVE_BYTES: usize = 128;
+/// Longest response header value kept (D18V V-R5a); longer ones are dropped.
+pub const MAX_RESPONSE_HEADER_VALUE_BYTES: usize = 1024;
 /// Shortest secret that may be injected (V-S2). Below this, masking the bare
 /// secret from a response would redact ordinary text.
 pub const MIN_SECRET_BYTES: usize = 8;
@@ -957,23 +978,89 @@ fn decode_response(
     }
     let body = utf8_body(body.to_vec(), truncated)?;
 
-    let headers = parsed
-        .head
-        .headers
-        .iter()
-        .filter_map(|header| {
-            let name = header.name.to_ascii_lowercase();
-            ALLOWED_RESPONSE_HEADERS
-                .contains(&name.as_str())
-                .then(|| (name, header.value.clone()))
-        })
-        .collect();
+    let mut headers: Vec<(String, String)> = Vec::new();
+    for header in &parsed.head.headers {
+        let name = header.name.to_ascii_lowercase();
+        // V-R5a: only values that are short and free of control characters, and of
+        // those the first acceptable occurrence of each name, so the headers'
+        // encoded size is bounded and the body budget can never be starved.
+        if ALLOWED_RESPONSE_HEADERS.contains(&name.as_str())
+            && !headers.iter().any(|(kept, _)| *kept == name)
+            && header.value.len() <= MAX_RESPONSE_HEADER_VALUE_BYTES
+            && !header
+                .value
+                .chars()
+                .any(|c| (c.is_control() && c != '\t') || c == '\u{7f}')
+        {
+            headers.push((name, header.value.clone()));
+        }
+    }
+    // V-R5a: cut the body so the encoded output fits the tool-result codec.
+    let (body, cut) = fit_body(body, body_budget(&headers));
+    let truncated = truncated || cut;
     Ok(FetchResponse {
         status: parsed.head.status,
         headers,
         body,
         truncated,
     })
+}
+
+/// The bytes `c` occupies inside a JSON string once encoded the way the host
+/// data-plane codec (`serde_json`) encodes it.
+///
+/// `"` and `\` and the control characters with a short escape (`\b \f \n \r
+/// \t`) take two bytes; every other control character takes the six of
+/// `\u00XX`; everything else, including U+007F and all non-ASCII, is written
+/// as its UTF-8 bytes. A test checks this against `serde_json` itself.
+pub fn escaped_len(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\u{8}' | '\u{c}' | '\n' | '\r' | '\t' => 2,
+        c if (c as u32) < 0x20 => 6,
+        c => c.len_utf8(),
+    }
+}
+
+fn escaped_str_len(text: &str) -> usize {
+    text.chars().map(escaped_len).sum()
+}
+
+/// How many escaped bytes the body may take, given the headers that will
+/// accompany it (D18V V-R5a):
+///
+/// ```text
+/// body_budget = MODEL_TOOL_RESULT_JSON_BYTES
+///             - RESULT_ENVELOPE_RESERVE_BYTES
+///             - encoded_len(headers)
+/// ```
+///
+/// where `encoded_len(headers)` is the size of the headers object:
+/// `{` + `"name":"value"` entries joined by `,` + `}`.
+pub fn body_budget(headers: &[(String, String)]) -> usize {
+    let entries: usize = headers
+        .iter()
+        .map(|(name, value)| escaped_str_len(name) + escaped_str_len(value) + 5)
+        .sum();
+    let separators = headers.len().saturating_sub(1);
+    let encoded_headers = 2 + entries + separators;
+    MODEL_TOOL_RESULT_JSON_BYTES
+        .saturating_sub(RESULT_ENVELOPE_RESERVE_BYTES)
+        .saturating_sub(encoded_headers)
+}
+
+/// The longest prefix of `body`, ending on a character boundary, whose
+/// escaped length is at most `budget`. Returns whether anything was cut.
+fn fit_body(body: String, budget: usize) -> (String, bool) {
+    let mut used = 0usize;
+    for (index, c) in body.char_indices() {
+        used += escaped_len(c);
+        if used > budget {
+            let mut body = body;
+            body.truncate(index);
+            return (body, true);
+        }
+    }
+    (body, false)
 }
 
 /// Longest accepted chunk-size line (hex digits plus any extensions).

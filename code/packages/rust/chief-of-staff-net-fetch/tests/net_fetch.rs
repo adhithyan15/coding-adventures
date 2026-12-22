@@ -8,9 +8,10 @@ use std::sync::Mutex;
 
 use chief_of_staff_agent_manifest::Capability;
 use chief_of_staff_net_fetch::{
-    is_public, parse_request, read_limited, tool_definition, CredentialSource, FetchError,
-    FetchRequest, Limits, NetAllowlist, NetFetch, Resolver, Transport, ALLOWED_REQUEST_HEADERS,
-    MAX_RESPONSE_BODY_BYTES, NET_FETCH_TOOL_ID,
+    body_budget, escaped_len, is_public, parse_request, read_limited, tool_definition,
+    CredentialSource, FetchError, FetchRequest, Limits, NetAllowlist, NetFetch, Resolver,
+    Transport, ALLOWED_REQUEST_HEADERS, ALLOWED_RESPONSE_HEADERS, MAX_RESPONSE_BODY_BYTES,
+    MODEL_TOOL_RESULT_JSON_BYTES, NET_FETCH_TOOL_ID, RESULT_ENVELOPE_RESERVE_BYTES,
 };
 use coding_adventures_json_value::{parse, JsonValue};
 use coding_adventures_zeroize::Zeroizing;
@@ -525,14 +526,14 @@ fn oversized_bodies_are_truncated_at_the_bound() {
     raw.extend_from_slice(body.as_bytes());
     let response = fetch_raw(&raw).unwrap();
     assert!(response.truncated);
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
 
     // A stream that never ends is cut at the wire limit, not read forever.
     let mut endless = b"HTTP/1.0 200 OK\r\n\r\n".to_vec();
     endless.extend(std::iter::repeat_n(b'b', 400 * 1024));
     let response = fetch_raw(&endless).unwrap();
     assert!(response.truncated);
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
 }
 
 // ── Credentials (V-S1..S6) ───────────────────────────────────────────────────
@@ -835,7 +836,7 @@ fn bodies_past_the_wire_limit_are_truncated_whatever_their_framing() {
     by_length.extend_from_slice(big.as_bytes());
     let response = fetch_raw(&by_length).unwrap();
     assert!(response.truncated);
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
 
     let mut chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
     for _ in 0..3 {
@@ -846,7 +847,7 @@ fn bodies_past_the_wire_limit_are_truncated_whatever_their_framing() {
     chunked.extend_from_slice(b"0\r\n\r\n");
     let response = fetch_raw(&chunked).unwrap();
     assert!(response.truncated);
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
 }
 
 struct BrokenTransport;
@@ -1012,5 +1013,126 @@ fn unauthenticated_truncation_keeps_the_full_bounded_body() {
     let mut endless = b"HTTP/1.0 200 OK\r\n\r\n".to_vec();
     endless.extend(std::iter::repeat_n(b'b', 400 * 1024));
     let response = fetch_raw(&endless).unwrap();
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
+}
+
+// ── Tool-result bound (D18V V-R5a) ───────────────────────────────────────────
+
+/// What the host data plane's codec sees: the tool output as one `serde_json`
+/// value, encoded compactly.
+fn encoded_output_len(response: &chief_of_staff_net_fetch::FetchResponse) -> usize {
+    let text = coding_adventures_json_serializer::serialize(&response.to_json()).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    serde_json::to_vec(&value).unwrap().len()
+}
+
+fn fetch_body(body: &str, headers: &str) -> chief_of_staff_net_fetch::FetchResponse {
+    let mut raw = format!(
+        "HTTP/1.1 200 OK\r\n{headers}Content-Length: {}\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    raw.extend_from_slice(body.as_bytes());
+    fetch_raw(&raw).unwrap()
+}
+
+#[test]
+fn a_100_kib_body_is_cut_to_fit_the_tool_result_codec() {
+    let response = fetch_body(&"a".repeat(100 * 1024), "");
+    assert!(response.truncated);
+    assert!(encoded_output_len(&response) <= MODEL_TOOL_RESULT_JSON_BYTES);
+}
+
+#[test]
+fn a_100_kib_body_of_control_characters_is_cut_to_fit_the_tool_result_codec() {
+    // Each U+0001 escapes to `\u0001`: six bytes on the wire.
+    let response = fetch_body(&"\u{1}".repeat(100 * 1024), "");
+    assert!(response.truncated);
+    assert!(encoded_output_len(&response) <= MODEL_TOOL_RESULT_JSON_BYTES);
+    assert!(!response.body.is_empty(), "something useful must survive");
+}
+
+#[test]
+fn quotes_and_multibyte_text_are_measured_by_their_escaped_size() {
+    for unit in ["\"", "\\", "\n", "é", "日", "😀"] {
+        let response = fetch_body(&unit.repeat(100 * 1024 / unit.len()), "");
+        assert!(response.truncated, "{unit:?}");
+        assert!(
+            encoded_output_len(&response) <= MODEL_TOOL_RESULT_JSON_BYTES,
+            "{unit:?}"
+        );
+        // The cut is as late as the budget allows: one more character would not fit.
+        // (The budget is measured against the body alone; the 128-byte
+        // reserve is slack on top.)
+        let used: usize = response.body.chars().map(escaped_len).sum();
+        let next = escaped_len(unit.chars().next().unwrap());
+        assert!(
+            used + next > body_budget(&response.headers),
+            "{unit:?}: {used} + {next}"
+        );
+    }
+}
+
+#[test]
+fn a_body_that_fits_is_returned_whole_and_untruncated() {
+    let response = fetch_body(&"a".repeat(30 * 1024), "");
+    assert!(!response.truncated);
+    assert_eq!(response.body.len(), 30 * 1024);
+}
+
+#[test]
+fn response_headers_cannot_starve_the_body_budget() {
+    // Eight allowlisted names, each repeated, each at the value limit, plus
+    // one over the limit and one with a control character.
+    let mut headers = String::new();
+    // (`content-length` is the framing, so `fetch_body` supplies it.)
+    for name in ALLOWED_RESPONSE_HEADERS
+        .iter()
+        .filter(|name| **name != "content-length")
+    {
+        headers.push_str(&format!("{name}: {}\r\n", "\"".repeat(1024)));
+    }
+    headers.push_str("content-type: duplicate\r\n");
+    headers.push_str(&format!("x-ignored: {}\r\n", "y".repeat(200)));
+    let response = fetch_body(&"b".repeat(100 * 1024), &headers);
+    assert!(encoded_output_len(&response) <= MODEL_TOOL_RESULT_JSON_BYTES);
+    assert!(response.body.len() >= 8 * 1024, "{}", response.body.len());
+    // Only the first occurrence of each name is kept.
+    assert!(response.headers.len() <= ALLOWED_RESPONSE_HEADERS.len());
+
+    let oversized = fetch_body("x", &format!("location: {}\r\n", "z".repeat(1025)));
+    assert!(oversized.headers.iter().all(|(name, _)| name != "location"));
+}
+
+#[test]
+fn the_budget_is_pinned_to_the_codec_bound() {
+    assert_eq!(
+        MODEL_TOOL_RESULT_JSON_BYTES,
+        chief_of_staff_host_control_protocol::MAX_MODEL_TOOL_JSON_BYTES
+    );
+    // The documented formula, for a response with no headers (`{}`).
+    assert_eq!(
+        body_budget(&[]),
+        MODEL_TOOL_RESULT_JSON_BYTES - RESULT_ENVELOPE_RESERVE_BYTES - 2
+    );
+    // The reserve really covers the envelope: the fixed keys at their longest.
+    let empty = chief_of_staff_net_fetch::FetchResponse {
+        status: 599,
+        headers: Vec::new(),
+        body: String::new(),
+        truncated: false,
+    };
+    assert!(encoded_output_len(&empty) <= RESULT_ENVELOPE_RESERVE_BYTES + 2);
+}
+
+#[test]
+fn escaped_length_agrees_with_the_codecs_json_encoder() {
+    let samples = (0u32..0x80)
+        .filter_map(char::from_u32)
+        .chain(['é', '日', '😀', '\u{7f}', '\u{2028}']);
+    for c in samples {
+        let text = c.to_string();
+        let expected = serde_json::to_string(&text).unwrap().len() - 2;
+        assert_eq!(escaped_len(c), expected, "{c:?}");
+    }
 }
