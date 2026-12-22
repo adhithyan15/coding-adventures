@@ -732,6 +732,28 @@ Schema rules:
 - Bit widths are explicit; types fully specified.
 - The schema is **frozen** at v0.1.0; future versions add nodes additively.
 
+### Rust implementation: hand-written JSON, bounded input
+
+The Rust crate (`hdl-ir` 0.2.0) has no third-party dependencies (VER31 F8): it
+reads and writes HIR JSON by hand over the in-repo
+`coding_adventures_bounded_json` parser. The text the crate writes is what its
+earlier `serde_json` version wrote (member order, `kind` tagging, omitted
+`None`, string escapes, float spelling, two-space pretty form), with one
+narrowing: map entries (`modules`, `libraries`, `connections`, `parameters`)
+are written in sorted key order, where `serde` used an order that changed from
+run to run. A NaN or infinite float is still written as `null`, which the
+reader refuses.
+
+The reader takes untrusted text and refuses it, before building anything, if it
+is longer than 16 MiB, nests deeper than 127, holds more than 200,000 arrays
+and objects, or more than 1,000,000 commas. Unknown members are ignored.
+It is deliberately stricter than the `serde` reader in these cases: a repeated
+key in a map; a struct or tagged node spelled as a JSON array; an enum spelled
+as an object; a variant index in place of a `kind` string; a bare `-0`; and,
+even inside ignored members, an integer outside `i64`/`u64`, a number that
+overflows a double, or a lone surrogate escape. Floats are read correctly
+rounded.
+
 ## IEEE Construct Coverage
 
 This is the keystone matrix: every IEEE 1076-2008 / 1364-2005 construct mapped to its HIR representation.
