@@ -17,7 +17,6 @@ package main
 //
 // It lives in a _test.go file so that it never ships in the kiln binary.
 var fmtBaseline = map[string]int{
-	".":                268,
-	"internal/record":  529,
-	"internal/sandbox": 143,
+	".":               268,
+	"internal/record": 529,
 }
