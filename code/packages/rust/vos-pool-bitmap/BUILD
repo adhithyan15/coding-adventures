@@ -42,3 +42,6 @@ if [ "$(uname)" = "Linux" ]; then cargo tarpaulin -p vos-pool-bitmap --features 
 # The component kit's check, last: it reads the manifest the run above rewrote.
 cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-component .
 # --- crate-specific (run, but never counted as evidence) ---
+# CI-S16 at package level (issue #21974): no allowlisted monkey patches
+# remain in this package, and this scoped run keeps it that way.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/vos-pool-bitmap

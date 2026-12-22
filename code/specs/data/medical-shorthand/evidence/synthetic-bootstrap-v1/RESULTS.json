@@ -1,0 +1,3605 @@
+{
+  "training_notes": 100000,
+  "dev_notes": 256,
+  "original_test_notes": 256,
+  "prospective_notes": 512,
+  "prospective_families": 4,
+  "concept_entries": 33,
+  "parameter_count": 228152,
+  "weights_bytes": 921704,
+  "demo_weights_sha256": "53368ac95e8558ab54dbf5ed459b7f5b5fa35d568bf96f44f919b1c694ff250a",
+  "demo_checkpoint_selection": {
+    "candidates": [
+      {
+        "cpu_grounded_exact": 0,
+        "dev_f1": 0.7095238095238096,
+        "raw_exact": 0,
+        "results": [
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "on MTX qwk",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 1,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "original_known_demo",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 13,
+                      "quote": "MTX",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 10
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 17,
+                    "quote": "on MTX qwk",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 26,
+                      "quote": "Bactrim",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 27,
+                    "quote": "Bactrim?",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 19
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 1
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 7,
+                    "quote": " ",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 6
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 1,
+              "exact": false,
+              "gold": 3,
+              "predicted": 5
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 1,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "current_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 13,
+                      "quote": "MTX",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 10
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 13,
+                    "quote": "MTX",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 10
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 22,
+                      "quote": "Bactrim",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 15
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 23,
+                    "quote": "Bactrim?",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 15
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 1
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 7,
+                    "quote": " ",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 6
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 10,
+                    "quote": "on ",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 7
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 1,
+              "exact": false,
+              "gold": 3,
+              "predicted": 6
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "denied",
+                  "predicate": "medication",
+                  "quote": "not on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 1,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "denied_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 17,
+                      "quote": "MTX",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 14
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 17,
+                    "quote": "not on MTX",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 26,
+                      "quote": "Bactrim",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 27,
+                    "quote": "Bactrim?",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 19
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 1
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 7,
+                    "quote": " ",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 6
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 1,
+              "exact": false,
+              "gold": 3,
+              "predicted": 5
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "mother on MTX",
+                  "subject": "mother",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "family_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 20,
+                      "quote": "MTX",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 17
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 20,
+                    "quote": "mother on MTX",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 29,
+                      "quote": "Bactrim",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 22
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 30,
+                    "quote": "Bactrim?",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 22
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 1
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 7,
+                    "quote": " ",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 6
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 5
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "prior on MTX",
+                  "subject": "patient",
+                  "time": "historical",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "historical_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 19,
+                      "quote": "MTX",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 16
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 19,
+                    "quote": "prior on MTX",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 28,
+                      "quote": "Bactrim",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 21
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 29,
+                    "quote": "Bactrim?",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 21
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 1
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 7,
+                    "quote": " ",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 6
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 5
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "possible",
+                  "kind": "uncertainty",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "possible on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 1,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "uncertain_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 22,
+                      "quote": "MTX",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 22,
+                    "quote": "possible on MTX",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 31,
+                      "quote": "Bactrim",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 24
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 32,
+                    "quote": "Bactrim?",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 24
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 1
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 1,
+              "exact": false,
+              "gold": 3,
+              "predicted": 4
+            }
+          }
+        ],
+        "step": 500,
+        "weights_sha256": "9fca0c326e652e058c1ad152f0d3f37a5d00e60ea25a61959a169b893d19a3e5"
+      },
+      {
+        "cpu_grounded_exact": 6,
+        "dev_f1": 0.7125700560448359,
+        "raw_exact": 6,
+        "results": [
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "on MTX qwk",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "original_known_demo",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 13,
+                      "quote": "MTX",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 10
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 17,
+                    "quote": "on MTX qwk",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 26,
+                      "quote": "Bactrim",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 27,
+                    "quote": "Bactrim?",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 19
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "current_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 13,
+                      "quote": "MTX",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 10
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 13,
+                    "quote": "on MTX",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 22,
+                      "quote": "Bactrim",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 15
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 23,
+                    "quote": "Bactrim?",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 15
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "denied",
+                  "predicate": "medication",
+                  "quote": "not on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "denied_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 17,
+                      "quote": "MTX",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 14
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 17,
+                    "quote": "not on MTX",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 26,
+                      "quote": "Bactrim",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 27,
+                    "quote": "Bactrim?",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 19
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "mother on MTX",
+                  "subject": "mother",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "family_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 20,
+                      "quote": "MTX",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 17
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 20,
+                    "quote": "mother on MTX",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 29,
+                      "quote": "Bactrim",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 22
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 30,
+                    "quote": "Bactrim?",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 22
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "prior on MTX",
+                  "subject": "patient",
+                  "time": "historical",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "historical_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 19,
+                      "quote": "MTX",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 16
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 19,
+                    "quote": "prior on MTX",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 28,
+                      "quote": "Bactrim",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 21
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 29,
+                    "quote": "Bactrim?",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 21
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "possible",
+                  "kind": "uncertainty",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "possible on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "uncertain_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 22,
+                      "quote": "MTX",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 22,
+                    "quote": "possible on MTX",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 31,
+                      "quote": "Bactrim",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 24
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 32,
+                    "quote": "Bactrim?",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 24
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          }
+        ],
+        "step": 1000,
+        "weights_sha256": "39b757e16ea2ed75de1140b4581b71ede1695d8008b648506c9981e0f9331d41"
+      },
+      {
+        "cpu_grounded_exact": 2,
+        "dev_f1": 0.8041733547351525,
+        "raw_exact": 1,
+        "results": [
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "on MTX qwk",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "original_known_demo",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 0
+                    }
+                  ],
+                  "changed": true,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "doxycycline"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 13,
+                      "quote": "MTX",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 10
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 17,
+                    "quote": "on MTX qwk",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 26,
+                      "quote": "Bactrim",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 27,
+                    "quote": "Bactrim?",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 19
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 7,
+                    "quote": " ",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 6
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 4
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "current_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 13,
+                      "quote": "MTX",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 10
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 13,
+                    "quote": "on MTX",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 22,
+                      "quote": "Bactrim",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 15
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 23,
+                    "quote": "Bactrim?",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 15
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 1
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 7,
+                    "quote": " ",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 6
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 5
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "denied",
+                  "predicate": "medication",
+                  "quote": "not on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "denied_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 17,
+                      "quote": "MTX",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 14
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 17,
+                    "quote": "not on MTX",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 26,
+                      "quote": "Bactrim",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 27,
+                    "quote": "Bactrim?",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 19
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 1
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 4
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "mother on MTX",
+                  "subject": "mother",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "family_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 20,
+                      "quote": "MTX",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 17
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 20,
+                    "quote": "mother on MTX",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 29,
+                      "quote": "Bactrim",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 22
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 30,
+                    "quote": "Bactrim?",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 22
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 1
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 4
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "prior on MTX",
+                  "subject": "patient",
+                  "time": "historical",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": false,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 2
+            },
+            "id": "historical_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 19,
+                      "quote": "MTX",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 16
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 19,
+                    "quote": "prior on MTX",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 28,
+                      "quote": "Bactrim",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 21
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 29,
+                    "quote": "Bactrim?",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 21
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 1,
+                    "quote": "a",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 0
+                  }
+                },
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 5,
+                    "quote": "dult",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 1
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 2,
+              "exact": false,
+              "gold": 3,
+              "predicted": 4
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "possible",
+                  "kind": "uncertainty",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "possible on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "uncertain_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 22,
+                      "quote": "MTX",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 22,
+                    "quote": "possible on MTX",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 31,
+                      "quote": "Bactrim",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 24
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 32,
+                    "quote": "Bactrim?",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 24
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          }
+        ],
+        "step": 1500,
+        "weights_sha256": "2d46c212e91f12d818dbfe443e5398d3ff4982f0016a072767b098b5e405ee36"
+      },
+      {
+        "cpu_grounded_exact": 6,
+        "dev_f1": 0.7868061142397427,
+        "raw_exact": 5,
+        "results": [
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "on MTX qwk",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "original_known_demo",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 13,
+                      "quote": "MTX",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 10
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 17,
+                    "quote": "on MTX qwk",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 26,
+                      "quote": "Bactrim",
+                      "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 27,
+                    "quote": "Bactrim?",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 19
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": [
+                {
+                  "reason": "unknown alias",
+                  "span": {
+                    "end": 7,
+                    "quote": " ",
+                    "snapshot": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+                    "start": 6
+                  }
+                }
+              ]
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": false,
+              "gold": 3,
+              "predicted": 4
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "current_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 13,
+                      "quote": "MTX",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 10
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 13,
+                    "quote": "on MTX",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 22,
+                      "quote": "Bactrim",
+                      "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                      "start": 15
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 23,
+                    "quote": "Bactrim?",
+                    "snapshot": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+                    "start": 15
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "denied",
+                  "predicate": "medication",
+                  "quote": "not on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "denied_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 17,
+                      "quote": "MTX",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 14
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 17,
+                    "quote": "not on MTX",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 26,
+                      "quote": "Bactrim",
+                      "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 27,
+                    "quote": "Bactrim?",
+                    "snapshot": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+                    "start": 19
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "mother on MTX",
+                  "subject": "mother",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "family_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 20,
+                      "quote": "MTX",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 17
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 20,
+                    "quote": "mother on MTX",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 29,
+                      "quote": "Bactrim",
+                      "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                      "start": 22
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 30,
+                    "quote": "Bactrim?",
+                    "snapshot": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+                    "start": 22
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "prior on MTX",
+                  "subject": "patient",
+                  "time": "historical",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "historical_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 19,
+                      "quote": "MTX",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 16
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 19,
+                    "quote": "prior on MTX",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 28,
+                      "quote": "Bactrim",
+                      "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                      "start": 21
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 29,
+                    "quote": "Bactrim?",
+                    "snapshot": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+                    "start": 21
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          },
+          {
+            "completion": {
+              "discards": [],
+              "items": [
+                {
+                  "certainty": "certain",
+                  "kind": "fact",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "demographic",
+                  "quote": "adult",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "adult"
+                },
+                {
+                  "certainty": "possible",
+                  "kind": "uncertainty",
+                  "occurrence": 0,
+                  "polarity": "affirmed",
+                  "predicate": "medication",
+                  "quote": "possible on MTX",
+                  "subject": "patient",
+                  "time": "current",
+                  "value": "methotrexate"
+                },
+                {
+                  "certainty": "unknown",
+                  "kind": "query",
+                  "occurrence": 0,
+                  "polarity": "unknown",
+                  "predicate": "medication",
+                  "quote": "Bactrim?",
+                  "subject": "patient",
+                  "time": "unspecified",
+                  "value": "trimethoprim_sulfamethoxazole"
+                }
+              ]
+            },
+            "cpu_grounded": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            },
+            "id": "uncertain_medication",
+            "normalization": {
+              "clinical_validation": false,
+              "preserved": [
+                "span",
+                "kind",
+                "polarity",
+                "certainty",
+                "subject",
+                "time"
+              ],
+              "resolutions": [
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 5,
+                      "quote": "adult",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 0
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "neural": {
+                    "predicate": "demographic",
+                    "value": "adult"
+                  },
+                  "span": {
+                    "end": 5,
+                    "quote": "adult",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 0
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 22,
+                      "quote": "MTX",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 19
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "methotrexate"
+                  },
+                  "span": {
+                    "end": 22,
+                    "quote": "possible on MTX",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 7
+                  }
+                },
+                {
+                  "alias_evidence": [
+                    {
+                      "end": 31,
+                      "quote": "Bactrim",
+                      "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                      "start": 24
+                    }
+                  ],
+                  "changed": false,
+                  "grounded": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "neural": {
+                    "predicate": "medication",
+                    "value": "trimethoprim_sulfamethoxazole"
+                  },
+                  "span": {
+                    "end": 32,
+                    "quote": "Bactrim?",
+                    "snapshot": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+                    "start": 24
+                  }
+                }
+              ],
+              "table_sha256": "7d3f3d78440dac018baceac375147cc5cbe8fe8309ef0dde1f373626a88cd698",
+              "withheld": []
+            },
+            "raw": {
+              "byte_valid": true,
+              "complete": true,
+              "correct": 3,
+              "exact": true,
+              "gold": 3,
+              "predicted": 3
+            }
+          }
+        ],
+        "step": 2000,
+        "weights_sha256": "53368ac95e8558ab54dbf5ed459b7f5b5fa35d568bf96f44f919b1c694ff250a"
+      }
+    ],
+    "clinical_validation": false,
+    "global_dev_winner_preserved": 1500,
+    "policy": "Demonstrator requires all six fixed hybrid DEVELOPMENT controls, then maximizes recorded dev F1. Not independent medical validation.",
+    "prospective_scores_used_for_selection": false,
+    "selected_after_general_evaluation": true,
+    "selected_step": 2000,
+    "selected_weights_sha256": "53368ac95e8558ab54dbf5ed459b7f5b5fa35d568bf96f44f919b1c694ff250a"
+  },
+  "general_model_original_test": {
+    "attribute_correct_at_exact_spans": {
+      "certainty": 619,
+      "kind": 619,
+      "polarity": 611,
+      "predicate": 587,
+      "subject": 603,
+      "time": 601,
+      "value": 437
+    },
+    "byte_valid": 256,
+    "complete": 254,
+    "correct": 394,
+    "exact": 100,
+    "exact_record_accuracy": 0.390625,
+    "exact_spans": 622,
+    "f1": 0.6268894192521877,
+    "gold": 627,
+    "precision": 0.6253968253968254,
+    "predicted": 630,
+    "recall": 0.6283891547049442,
+    "records": 256,
+    "seconds": 4.667846035998082,
+    "threshold": 0.0
+  },
+  "general_model_prospective": {
+    "raw": {
+      "byte_valid": 512,
+      "complete": 502,
+      "correct": 959,
+      "exact": 301,
+      "exact_record_accuracy": 0.587890625,
+      "f1": 0.7690457097032879,
+      "gold": 1235,
+      "precision": 0.7617156473391581,
+      "predicted": 1259,
+      "recall": 0.7765182186234818,
+      "records": 512
+    },
+    "cpu_grounded": {
+      "byte_valid": 512,
+      "complete": 475,
+      "correct": 986,
+      "exact": 314,
+      "exact_record_accuracy": 0.61328125,
+      "f1": 0.8022782750203417,
+      "gold": 1235,
+      "precision": 0.8062142273098937,
+      "predicted": 1223,
+      "recall": 0.7983805668016194,
+      "records": 512
+    }
+  },
+  "demo_model_prospective": {
+    "raw": {
+      "byte_valid": 512,
+      "complete": 495,
+      "correct": 950,
+      "exact": 290,
+      "exact_record_accuracy": 0.56640625,
+      "f1": 0.7686084142394821,
+      "gold": 1235,
+      "precision": 0.7679870654810024,
+      "predicted": 1237,
+      "recall": 0.7692307692307693,
+      "records": 512
+    },
+    "cpu_grounded": {
+      "byte_valid": 512,
+      "complete": 480,
+      "correct": 976,
+      "exact": 304,
+      "exact_record_accuracy": 0.59375,
+      "f1": 0.795760293518141,
+      "gold": 1235,
+      "precision": 0.8013136288998358,
+      "predicted": 1218,
+      "recall": 0.7902834008097166,
+      "records": 512
+    }
+  },
+  "training_resources": {
+    "cpu_seconds": 793.889616,
+    "peak_rss_bytes": 2515476480,
+    "platform": "linux",
+    "seconds": 444.36902589700185
+  },
+  "fixed_development_controls": {
+    "raw_exact": 5,
+    "hybrid_exact": 6,
+    "cases": 6,
+    "independent_benchmark": false
+  },
+  "final_full_native_cases": 10,
+  "reference_substitutions": 0,
+  "clinical_validation": false,
+  "frontier_comparison": false,
+  "mac_performance_measured": false,
+  "reader_limits": [
+    "closed concept catalog",
+    "128-byte context",
+    "nonoverlapping frames",
+    "no separate learned frequency/quantity field",
+    "literal alias mapping; unreviewed meanings"
+  ],
+  "selection_disclosure": "Step1500 won original dev F1; step2000 selected later for demonstrator by all6fixedhybriddevelopmentcontrols then devF1. Both prospective evaluations retained; do not treat step2000 as a prospectively preselected clinical model."
+}

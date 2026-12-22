@@ -62,12 +62,29 @@ whole tree and `**/*.log` ignores logs at any depth. `.git` is always skipped.
 It uses the Go standard library plus in-repo modules (wired with `replace`);
 it never depends on third-party modules. The in-repo modules are the shared
 grammar lexer and parser, which Kiln uses instead of hand-written scanners,
-and the pure action-key protocol brick
-(KILN04 section 4.9). Those modules may themselves depend only on the standard
+the pure action-key protocol brick
+(KILN04 section 4.9), and [`diagnostics`](../../../packages/go/diagnostics/README.md),
+the shared problem, catalog and recorder shape that packages moving off `fmt`
+adopt (KILN20). Those modules may themselves depend only on the standard
 library or other in-repo modules. A CI check (`TestNoThirdPartyDependencies`, in `deps_test.go`)
 enforces it: `go list -deps` filtered to non-standard, non-repo paths must be
 empty, every `require` names a repo module, and every `replace` target is a
 relative path inside the repo.
+
+Kiln's shipped code is moving off `fmt` (KILN18 §3.5.1, issue #21842): some
+hosts, such as WebAssembly, may not offer it. New code returns errors as
+values (a closed `Problem` enum and an `*Error` with an index), hands
+diagnostics to an injected `Recorder`, and keeps every sentence in the
+package's `messages.go` catalog, as `code/packages/go/source-control` does
+(KILN19 §5). `TestFmtRatchet` (`fmt_ratchet_test.go`) counts, per directory,
+the references to `fmt` (`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files,
+including Go programs under `testdata`; it refuses dot imports of `fmt`,
+any `//go:linkname` and any symlink in the tree. It fails if a count rises above `fmtBaseline`
+(`fmt_ratchet_baseline_test.go`), and also if one falls below it, so a change
+that removes uses lowers the baseline in the same commit. It sees direct uses
+only: a wrapper exported by a file that already uses `fmt` is not counted,
+a function value or type alias of an `fmt` name counts once, and `fmt` still reaches the binary through the standard library and in-repo
+dependencies.
 
 The trace parser reads a strace line with the grammar path
 (`code/grammars/strace`, through `strace-lexer` and `strace-parser`): it is the
@@ -644,6 +661,14 @@ when it exits (it is PID 1) the kernel kills everything left behind.
   hand-over, a supervisor that stops, a cap that is passed, a stall or a stuck exec
   makes the step unclean. Nothing reads the file yet: consuming it is D48 step 5
   (`exechead.Decode` is the strict reader).
+- **Exec-head race fixture completion.** The poller-versus-settle test keeps
+  its terminal probe alive on an invocation-owned FIFO until the harness has
+  read its actual sidecar record and independently checked its live executable
+  identity. The probe reports its own identity and acknowledges the release.
+  Per-process count/order controls reject missing, duplicate or reversed pairs.
+  This replaces the terminal `/bin/true` exit race without changing production
+  observation, refusal rules or timeouts. See
+  [the fixture protocol](../../../specs/KILN-exec-head-fixture-completion.md).
 - **`prctl(PR_SET_MM, ...)` is refused** (EPERM, every sub-option, the option's
   high 32 bits ignored like the kernel does): it could re-point
   `/proc/<pid>/exe`, which the exec-head confirm will rely on.
@@ -695,6 +720,14 @@ if res.Emitted { /* res.Manifests and res.Passes go to the ledger */ }
 `FuzzMerge` (`go test -fuzz FuzzMerge ./internal/recmerge`) compares `Merge`
 with an independent brute-force oracle; its seed corpus runs in a normal
 `go test`.
+
+`internal/recmerge` does not use `fmt` (KILN18 §3.5.1). The words of every void
+cause are constants in its `messages.go`, and `causes.go` joins them with the
+values using `strconv`. The causes are part of the verdict (`Result.RunVoid` is
+sorted, capped and counted by their bytes), so they are exactly the bytes the
+old `fmt` format strings gave, and `TestCauseBytesMatchFmt` holds every builder
+to its old format string. The worded manifest reasons are tokens in
+`tokens.go`.
 
 ## The shard recorder, first part (`internal/record`, KILN04 stage 4a)
 

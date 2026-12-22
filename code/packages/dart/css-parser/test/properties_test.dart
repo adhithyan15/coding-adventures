@@ -215,7 +215,7 @@ void main() {
       );
     });
 
-    test('qualified nesting trips exactly at thirty-four', () {
+    test('qualified nesting trips exactly at thirty-three', () {
       check(
         'qual-boundary',
         checkProperty<int>(
@@ -224,7 +224,9 @@ void main() {
           (rng) => smallInt(0, 60).sample(rng),
           (depth) {
             final src = '${'.a{' * depth}color:red;${'}' * depth}';
-            return (soft(src) != null) == (depth <= 33);
+            // One level earlier than the reference's 34 (#22210; see
+            // `maxRuleDepth`).
+            return (soft(src) != null) == (depth <= 32);
           },
         ),
       );

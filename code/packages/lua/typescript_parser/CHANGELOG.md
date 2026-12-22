@@ -6,6 +6,24 @@ All notable changes to this package are documented here.
 
 ### Fixed
 
+- ts5.8 parses six forms it used to reject (#21879). The compiled
+  `_grammar_ts5_8.lua` is regenerated from the fixed `ts5.8.grammar`:
+  type operators (`keyof T`, `readonly T[]`, `infer U`) are tried before
+  `type_reference`, the `extends` form of `conditional_type` comes first,
+  type-only import/export specifiers (`{ type X }`, `{ type X as Y }`),
+  a trailing comma after the last typed parameter, `super(...)` calls,
+  and `x as const` / `x as unknown as T`. `tests/test_ts58_grammar_gaps.lua`
+  covers each form, and that `{ type }` and `{ type as t }` still import a
+  binding named `type`, `f(a, ...r)`, `Foo<Bar>[]` and unions still parse.
+- Assignments now parse under every versioned grammar (#22207). The
+  compiled `_grammar_ts*.lua` files are regenerated from `.grammar` files
+  whose `assignment_expression` lists the assignment form first and
+  `conditional_expression` last. The parser is an ordered-choice PEG, so
+  with the conditional first `x = 5;` matched `x` and failed at `=` under
+  ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8, and arrows, `as` and `satisfies`
+  were unreachable in ts3.0-ts5.8. `tests/test_assignment_order.lua` covers
+  each form per version, plus a negative control that moves the conditional
+  back to the front and expects `x = 5;` to fail.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (compiled `_grammar_ts*.lua` regenerated; #21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with

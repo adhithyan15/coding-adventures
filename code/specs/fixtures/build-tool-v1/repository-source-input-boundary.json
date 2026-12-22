@@ -89,14 +89,11 @@
           "code/packages/python/indian-percussion",
           "code/packages/python/indian-plucked-drone",
           "code/packages/python/indian-wind-bowed-reed",
-          "code/packages/python/intel4004-simulator",
-          "code/packages/python/intel8008-gatelevel",
           "code/packages/python/jit-compiler",
           "code/packages/python/synth-fm-wavetable",
           "code/packages/python/synth-physical-granular",
           "code/packages/python/synth-subtractive",
-          "code/packages/python/test-bootstrap",
-          "code/packages/python/tree-set-native"
+          "code/packages/python/test-bootstrap"
         ],
         "descendant_roots": [],
         "excluded_roots": []
@@ -624,6 +621,29 @@
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
+      "id": "repository-typescript-snapshot-catalog-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/typescript/capability-ts-generator"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/schemas/capability_operations.schema.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/specs/schemas/capability_operations.v1.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The TypeScript capability generator tests consume the exact shared snapshot operation catalog and schema; this source boundary grants no runtime authority.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
       "id": "rust-cargo-target-configuration",
       "input_origin": "rust",
       "applies_to": {
@@ -768,6 +788,7 @@
           "code/packages/typescript/matrix-rust-napi",
           "code/programs/java/conduit-hello",
           "code/programs/mosaic/task-app/host/web",
+          "code/programs/rust/brick-proofs",
           "code/programs/rust/hnl-verilog-votes",
           "code/programs/rust/ingot4-golden",
           "code/programs/rust/ingot4-proofs",

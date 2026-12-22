@@ -1,5 +1,18 @@
 # Changelog — coding-adventures-matrix-rust-python
 
+## [Unreleased]
+
+### Changed
+
+- Ported the smoke test (7 tests, unchanged in meaning) off `pytest` onto the
+  zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner
+  (`tests/test_smoke.py`, plain `assert` / `raises`). The `unittest.skipUnless`
+  guard became an explicit early return in each test, applied under exactly the
+  same condition (the `matrix_rust_python` C extension failing to import); a
+  note is written to stderr when that happens. `BUILD` / `BUILD_windows` run the
+  standalone file via `PYTHONPATH` and declare `python/test-bootstrap`
+  (leaf package); the pytest dev dependency and config were removed.
+
 ## [0.1.0] — 2026-05-19
 
 ### Added — MX09 Phase 4: companion Python wrapper package

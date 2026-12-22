@@ -2,7 +2,7 @@ package key
 
 import (
 	"encoding/hex"
-	"fmt"
+	"errors"
 	"strings"
 )
 
@@ -86,7 +86,7 @@ func (v DigestVector) Compute() ([32]byte, error) {
 	// could hide a typo in the file.  Refuse it instead.
 	stray := func(ok bool, what string) error {
 		if !ok {
-			return fmt.Errorf("%s does not take %s", v.Kind, what)
+			return errDoesNotTake(v.Kind, what)
 		}
 		return nil
 	}
@@ -109,7 +109,7 @@ func (v DigestVector) Compute() ([32]byte, error) {
 		return DirectoryDigest(), nil
 	case DigestFile:
 		if v.Exec > 1 {
-			return zero, fmt.Errorf("exec must be 0 or 1")
+			return zero, errors.New(msgExecRange)
 		}
 		c, err := hex32(v.ContentHex, "content_hex")
 		if err != nil {
@@ -135,17 +135,17 @@ func (v DigestVector) Compute() ([32]byte, error) {
 		}
 		return TracedPackageDigest(own, v.Nested)
 	}
-	return zero, fmt.Errorf("unknown digest kind %q", v.Kind)
+	return zero, errUnknownKind(v.Kind)
 }
 
 func hex32(s, what string) ([32]byte, error) {
 	var out [32]byte
 	raw, err := hex.DecodeString(s)
 	if err != nil {
-		return out, fmt.Errorf("%s: %w", what, err)
+		return out, wrap(what, err)
 	}
 	if len(raw) != 32 {
-		return out, fmt.Errorf("%s must be exactly 32 bytes, got %d", what, len(raw))
+		return out, errNot32(what, len(raw))
 	}
 	copy(out[:], raw)
 	return out, nil
@@ -168,15 +168,15 @@ func entryDigests(in []EntryDigestJSON) ([]EntryDigest, error) {
 func (vf VectorFile) verifyTraced() []string {
 	var fails []string
 	if len(vf.Digests) == 0 || len(vf.StrongConsumed) == 0 || len(vf.RefusedEntries) == 0 {
-		fails = append(fails, "vector file must contain digests, strong_consumed and refused_entries vectors")
+		fails = append(fails, msgNeedTraced)
 	}
 	for _, v := range vf.Digests {
 		got, err := v.Compute()
 		switch {
 		case err != nil:
-			fails = append(fails, fmt.Sprintf("digest %s: unexpected error: %v", v.Name, err))
+			fails = append(fails, lineUnexpected(msgKindDigest, v.Name, err))
 		case hex.EncodeToString(got[:]) != v.DigestHex:
-			fails = append(fails, fmt.Sprintf("digest %s: mismatch\n  got  %x\n  want %s", v.Name, got, v.DigestHex))
+			fails = append(fails, lineMismatch(msgKindDigest, v.Name, msgMismatch, hex.EncodeToString(got[:]), v.DigestHex))
 		}
 	}
 	for _, v := range vf.StrongConsumed {
@@ -190,24 +190,23 @@ func (vf VectorFile) verifyTraced() []string {
 			got, err = StrongConsumed(w, es)
 		}
 		if err != nil {
-			fails = append(fails, fmt.Sprintf("strong_consumed %s: %v", v.Name, err))
+			fails = append(fails, lineErr(msgKindStrong, v.Name, err))
 			continue
 		}
 		if len(got) != len(v.Consumed) {
-			fails = append(fails, fmt.Sprintf("strong_consumed %s: %d entries, want %d", v.Name, len(got), len(v.Consumed)))
+			fails = append(fails, lineEntryCount(v.Name, len(got), len(v.Consumed)))
 			continue
 		}
 		for i, c := range got {
 			want := v.Consumed[i]
 			if c.Target != want.Target || c.Phase != want.Phase || hex.EncodeToString(c.Key) != want.KeyHex {
-				fails = append(fails, fmt.Sprintf("strong_consumed %s: entry %d is (%s, %s, %x), want (%s, %s, %s)",
-					v.Name, i, c.Target, c.Phase, c.Key, want.Target, want.Phase, want.KeyHex))
+				fails = append(fails, lineEntry(v.Name, i, c, want.Target, want.Phase, want.KeyHex))
 			}
 		}
 	}
 	for _, v := range vf.RefusedEntries {
 		if v.Error == "" {
-			fails = append(fails, fmt.Sprintf("refused_entries %s: empty \"error\" field", v.Name))
+			fails = append(fails, line(msgKindRefused, v.Name, msgEmptyError))
 			continue
 		}
 		w, err := hex32(v.WeakKeyHex, "weak_key_hex")
@@ -216,15 +215,15 @@ func (vf VectorFile) verifyTraced() []string {
 			es, err = entryDigests(v.Entries)
 		}
 		if err != nil {
-			fails = append(fails, fmt.Sprintf("refused_entries %s: %v", v.Name, err))
+			fails = append(fails, lineErr(msgKindRefused, v.Name, err))
 			continue
 		}
 		_, err = StrongConsumed(w, es)
 		switch {
 		case err == nil:
-			fails = append(fails, fmt.Sprintf("refused_entries %s: accepted but must be refused", v.Name))
+			fails = append(fails, line(msgKindRefused, v.Name, msgAccepted))
 		case !strings.Contains(err.Error(), v.Error):
-			fails = append(fails, fmt.Sprintf("refused_entries %s: error %q does not contain %q", v.Name, err, v.Error))
+			fails = append(fails, lineErrorLacks(msgKindRefused, v.Name, err, v.Error))
 		}
 	}
 	return fails

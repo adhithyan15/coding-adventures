@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../compiler-ir -e ../interpreter-ir -e ../ir-optimizer -e ../codegen-core -e ../simulator-protocol -e ../virtual-machine -e ../intel4004-simulator -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/codegen-core,python/compiler-ir,python/intel4004-simulator,python/interpreter-ir,python/ir-optimizer,python/simulator-protocol,python/virtual-machine
+set PYTHONPATH=src;..\test-bootstrap\src;..\interpreter-ir\src;..\compiler-ir\src;..\ir-optimizer\src;..\codegen-core\src;..\virtual-machine\src;..\simulator-protocol\src;..\intel4004-simulator\src&& python tests\run_tests.py

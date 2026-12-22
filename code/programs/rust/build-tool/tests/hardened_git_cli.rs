@@ -163,23 +163,89 @@ fn a_package_change_plans_only_that_package() {
     assert_eq!(repo.plan(), pairs(&[("python/b", "changed")]));
 }
 
-#[test]
-fn grafts_cannot_hide_a_changed_package() {
-    // .git/info/grafts gives `base` the branch's first commit as its
-    // parent. An unhardened git then takes that commit as the merge base
-    // and the change to python/a drops out of the plan.
-    let repo = Repo::new("grafts");
+/// A repository whose branch has two commits, X (python/a) and HEAD
+/// (python/b), on top of `base`. Returns the ids of `base` and X.
+fn two_commit_branch(label: &str) -> (Repo, String, String) {
+    let repo = Repo::new(label);
     repo.write("code/packages/python/a/BUILD", "echo a\necho a2\n");
     repo.commit("a");
     repo.write("code/packages/python/b/BUILD", "echo b\necho b2\n");
     repo.commit("b");
-    let graft = format!(
-        "{} {}\n",
-        repo.git(&["rev-parse", "base"]),
-        repo.git(&["rev-parse", "HEAD~1"])
+    let base = repo.git(&["rev-parse", "base"]);
+    let x = repo.git(&["rev-parse", "HEAD~1"]);
+    // The forgery below means nothing unless it names two distinct commits.
+    let is_id = |id: &str| id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit());
+    assert!(
+        is_id(&base) && is_id(&x) && base != x,
+        "base {base:?}, X {x:?}"
     );
-    repo.write(".git/info/grafts", &graft);
-    // Negative control: the graft really does fool a plain git.
+    (repo, base, x)
+}
+
+/// The parents git now reports for `commit`, as "commit parent...". Read
+/// from stdout only: a git that honours grafts also prints a deprecation
+/// hint on stderr.
+fn parents_as_seen(repo: &Repo, commit: &str) -> String {
+    repo.git(&["rev-list", "--parents", "-n", "1", commit])
+}
+
+// The forged ancestry, for both tests below:
+//
+//     honest:   base <- X <- HEAD        forged:   X <- base
+//                                                  X <- HEAD
+//
+// `base` gets X as its parent and X becomes a root, so X is the merge base
+// and the three-dot diff drops X's change to python/a. The forged history
+// must stay a DAG. A one-line forgery (`base X` alone) made base and X each
+// other's ancestors, and git's date-ordered merge-base walk then answered X,
+// base or "no merge base" depending on which second each commit landed in:
+// the macOS full build saw it list both packages and fail the negative
+// control (#22497).
+
+#[test]
+fn grafts_cannot_hide_a_changed_package() {
+    let (repo, base, x) = two_commit_branch("grafts");
+    let grafts = format!("{base} {x}\n{x}\n");
+    repo.write(".git/info/grafts", &grafts);
+    assert_eq!(
+        fs::read_to_string(repo.dir.join(".git/info/grafts")).unwrap(),
+        grafts
+    );
+    // Grafts are deprecated and a git may be built without them. Decide from
+    // what this git did, never from its version, whether there is an attack
+    // to show. The replace-ref test below always has one.
+    let trap_set = parents_as_seen(&repo, "base") == format!("{base} {x}");
+    if trap_set {
+        // Negative control: the graft really does fool a plain git.
+        assert_eq!(
+            repo.git(&["diff", "--name-only", "base...HEAD", "--"]),
+            "code/packages/python/b/BUILD"
+        );
+    }
+    assert_eq!(
+        repo.plan(),
+        pairs(&[("python/a", "changed"), ("python/b", "changed")])
+    );
+    if !trap_set {
+        // After the plan was checked, say so rather than pass quietly.
+        eprintln!(
+            "warning: this git ignores .git/info/grafts (base's parents: {:?}); \
+             the plan was checked, but no grafts attack could be shown",
+            parents_as_seen(&repo, "base")
+        );
+    }
+}
+
+#[test]
+fn replace_refs_cannot_hide_a_changed_package() {
+    // The same forgery through refs/replace, which every supported git
+    // honours: `git replace --graft` writes a replacement commit with the
+    // new parents. GIT_NO_REPLACE_OBJECTS=1 is the build tool's defence.
+    let (repo, base, x) = two_commit_branch("replace");
+    repo.git(&["replace", "--graft", &x]);
+    repo.git(&["replace", "--graft", &base, &x]);
+    assert_eq!(parents_as_seen(&repo, "base"), format!("{base} {x}"));
+    // Negative control: the replacement really does fool a plain git.
     assert_eq!(
         repo.git(&["diff", "--name-only", "base...HEAD", "--"]),
         "code/packages/python/b/BUILD"

@@ -1,0 +1,1 @@
+- Add bounded exact-resource validation and canonical maximum-tier evaluation.

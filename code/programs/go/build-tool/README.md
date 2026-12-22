@@ -799,10 +799,14 @@ The rule is deliberately narrow:
 
 - `README.md` is not metadata: a Python dependent's `pip install -e ../<dep>`
   reads the dependency's `readme`.
-- Only additions and in-place edits can be local. The tool reads
-  `git diff --no-renames --name-status`; a deletion, a rename (a deletion
-  plus an addition), a type change or an unknown status propagates, because
-  packaging that lists a file needs it to exist in a dependent's build.
+- Only additions and in-place edits can be local. Change detection reports
+  each path as added, modified or deleted (see "Change detection" below); a
+  deletion, a rename (a deletion plus an addition) or an unknown status
+  propagates, because packaging that lists a file needs it to exist in a
+  dependent's build. A type change (a file that became a symlink or a
+  submodule) arrives as "modified", so the tool checks the checked-out entry
+  itself: a modified path that is not a regular file propagates
+  (`change_kinds.go`).
 - Only exact, case-sensitive names at the package root count, closed by
   type: a script under `evidence/` or a nested `CHANGELOG.d/` shard is
   source. `-validate-build-files` also refuses any BUILD, script, Cargo
@@ -875,6 +879,99 @@ The neutral `metadata_policy: "package_local"` diff-selection variant
 (`package-metadata-selection-*.json`) pins the path rules, including the root
 BUILD fronts, and `internal/graphdiff` replays it.
 
+## Change detection
+
+Without `-force`, the tool asks which paths changed on `HEAD` since the point
+it shares with `-diff-base` (their merge base), and selects the packages those
+paths belong to. It asks through the source-control port
+(`code/packages/go/source-control`, spec KILN19), not by running git itself:
+
+```text
+main (change_source.go)                   the composer: the only code that
+  │  gitadapter.Git{Program, RepoRoot,    names git, finds it, and starts it
+  │                 Runner: gitrunner.Runner}
+  ▼
+internal/gitdiff ──▶ sourcecontrol.ChangesOrEverything ──▶ ChangeProvider
+   paths + A/M/D                                            (the git adapter)
+```
+
+- `internal/gitdiff` imports only the port. A test checks that it imports no
+  adapter, no Runner, no `os/exec` and no `fmt`. Its tests use the port's
+  simulated provider, or the git adapter with a scripted Runner, wherever
+  they test gitdiff's own logic.
+- The git adapter (`code/packages/go/source-control-git`) decides exactly what
+  git runs. Its environment is built from nothing (no system or global
+  config, no lazy fetch, no grafts, no replace refs), and its arguments switch
+  off every program a repository's `.git/config` can name. It refuses a
+  shallow repository, whose cut history can hide committed changes. When the
+  base shares no history with `HEAD` (an orphan base), it compares the two
+  directly.
+- `internal/gitrunner` starts exactly the command the adapter built:
+  absolute program, given directory, exactly that environment, bounded
+  output, null stdin, killed when the deadline passes (5 minutes). When git
+  fails, the first 512 bytes of its standard error go to the build tool's
+  standard error, so a log still says why.
+- `main` resolves `git` once, on `PATH`, to an absolute path, and refuses a
+  `git` that lives inside the repository being built.
+
+Every failure (no git, a shallow clone, an unknown base, a timeout, output
+the port refuses) is "no answer": the run falls back to the hash cache, and
+`-emit-plan` to a full plan, exactly as a failed `git diff` always did. Fetch
+full history (`fetch-depth: 0`) to get a diff in CI. An empty diff is an
+answer: nothing to build.
+
+Two follow-up passes still run git through `internal/gitexec`, because the
+port has no neutral question for them yet: the BUILD-front `-G` marker pass
+and the CI-workflow patch. So do the `ls-files` validators. Each only adds
+work, and each fails closed. The `-G` pass asks only about `base...HEAD`;
+if git cannot answer that, every changed BUILD front counts as ordinary.
+It never falls back to comparing the two tips, which could miss a marker
+the branch removed.
+
+## Moving off fmt
+
+The build tool's shipped code is moving off `fmt` (KILN18 §3.5.1, issue
+#21842): some hosts, such as WebAssembly, may not offer it, and where
+diagnostics go is the composer's choice. New code returns errors as values (a
+closed `Problem` enum and an `*Error`), hands diagnostics to an injected
+`Recorder`, and keeps every sentence in the package's `messages.go` catalog,
+using the shared shape of
+[`code/packages/go/diagnostics`](../../../packages/go/diagnostics/README.md)
+(KILN20). `internal/gitdiff` already has no `fmt`.
+
+`TestFmtRatchet` (`fmt_ratchet_test.go`) holds the rest. It is the same gate
+Kiln runs, on the same counter (`guard.CountImportRefs` from
+`diagnostics/guard`). Per directory, it counts the references to `fmt`
+(`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files, `testdata` included,
+and compares them with `fmtBaseline` (`fmt_ratchet_baseline_test.go`). The
+baseline was 587 references in 11 directories, from 30 of the 53 non-test
+files:
+
+| Directory | References |
+|---|---:|
+| `.` (`main` and the root files) | 232 |
+| `internal/validator` | 116 |
+| `internal/hasher` | 105 |
+| `internal/plan` | 34 |
+| `internal/resolver` | 31 |
+| `internal/cigates` | 29 |
+| `internal/reporter` | 20 |
+| `internal/starlark` | 7 |
+| `internal/cmdrender` | 6 |
+| `internal/executor` | 6 |
+| `internal/discovery` | 1 |
+
+The test fails if a count rises above its entry or a directory with no
+entry uses `fmt`. It also fails if a count falls below its entry, so a
+change that removes uses lowers the baseline in the same commit, and a
+directory that reaches zero leaves the map. It refuses dot imports of `fmt`,
+any `//go:linkname`, and any symlink, junction or other entry in the tree
+that is neither a regular file nor a directory. It fails if it sees fewer
+than 45 files or misses a landmark file. It sees direct uses only: a wrapper
+exported by a file that already uses `fmt` is not counted, a function value
+or type alias of an `fmt` name counts once, and `fmt` still reaches the
+binary through the standard library and in-repo dependencies.
+
 ## Architecture
 
 The tool is organized into seven internal packages, each responsible for one phase of the build pipeline:
@@ -887,7 +984,9 @@ The tool is organized into seven internal packages, each responsible for one pha
 3. **hasher** -- SHA256 hashing for change detection
 4. **cache** -- JSON-based build cache (read/write with atomic saves)
 5. **executor** -- Parallel execution with goroutines + semaphore
-6. **gitdiff** -- Git-based change detection for incremental builds
+6. **gitdiff** -- change detection for incremental builds, through the
+   source-control port (with **gitrunner**, the process Runner the composer
+   gives the git adapter)
    (with **pkgmeta**, which names the package-local files (metadata, BUILD fronts) whose
    changes do not reach dependents)
 7. **reporter** -- Terminal-friendly build report formatting
@@ -1096,3 +1195,14 @@ for most package code.
 `internal/siteinputs` is a pure, inactive Stage A declaration package for two closed site rows. Its root constructors select table data only. Any future caller must independently establish and match the actual no-link canonical root and independently compute and join the package graph key before activation.
 
 The package has no production caller and no filesystem, carrier/sidecar, CLI, SDK, cache, plan, Warrant, or activation authority. Local validation recorded seven top-level tests and 49 named nodes passing, zero skips, 95.4% package statement coverage, vet success, and Windows/amd64 plus Darwin/arm64 compile-only success. These results do not establish native execution, SDK qualification, or whole-repository coverage.
+
+### Shared snapshot catalog inputs (D21e)
+
+The `typescript/capability-ts-generator` tests consume exactly
+`code/specs/schemas/capability_operations.schema.json` and
+`code/specs/schemas/capability_operations.v1.json`. A raw Git change to either
+selects that existing consumer in its language lane, adds prerequisites without
+dependents, and keeps the exact files in fallback-cache and Kiln graph/plan
+metadata. Missing consumer discovery refuses. These are build-source inputs,
+not runtime capability grants or source-origin authentication. See
+[D21e](../../../specs/D21e-shared-catalog-build-inputs.md) and #22037.

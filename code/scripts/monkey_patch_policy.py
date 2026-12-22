@@ -192,6 +192,7 @@ class ScanResult:
     skipped_large: list[str] = field(default_factory=list)  # each is also an XX0 finding
     nul_replaced: int = 0  # files that contained NUL bytes and were scanned anyway
     unreadable: int = 0  # each is also an XX0 finding
+    empty_prefixes: list[str] = field(default_factory=list)  # --only prefixes matching no candidate file
 
 
 @dataclass(frozen=True)
@@ -1357,6 +1358,11 @@ def scan_source(source: Source, only: tuple[str, ...] = ()) -> ScanResult:
     ctx = ScanContext()
     candidates = [p for p in source.paths()
                   if _in_scope(p, only) and not is_excluded(p) and detectors_for(p)]
+    # A prefix that matches no candidate is almost always a typo or a stale
+    # path after a rename. Record it so the gate can fail closed instead of
+    # passing on a scan that covered nothing (issue #22094).
+    result.empty_prefixes = [prefix for prefix in only
+                              if not any(_in_scope(p, (prefix,)) for p in candidates)]
     candidates.sort(key=lambda p: (p.lower().endswith("_test.go"), p))
     go_vars: dict[str, set[str]] = defaultdict(set)
     ctx.go_package_vars = {}  # filled lazily below, before the first _test.go file
@@ -1818,6 +1824,13 @@ def _run(args: argparse.Namespace, root: Path) -> int:
                 base = parse_allowlist(base_text, f"{args.base_ref}:{relative}")
     only = tuple(getattr(args, "only", None) or ())
     result = _scan(root, args.rev, only)
+    if args.command == "check" and result.empty_prefixes:
+        raise UsageError(
+            "--only prefix(es) matched no scannable files: "
+            + ", ".join(repr(p) for p in result.empty_prefixes)
+            + "; a scoped check that scans nothing proves nothing "
+            "(check for a typo or a renamed package)"
+        )
     for note in summary_notes(result)[1:]:
         print(f"note: {note}", file=sys.stderr)
     if args.command == "inventory":

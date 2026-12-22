@@ -187,7 +187,7 @@ func parsedRefusedClone3(start, resumed []byte) bool {
 		mini = append(mini, '\n')
 		wantLine = 2
 	}
-	_, err := trace.Parse(bytes.NewReader(mini), "/", trace.Limits{})
+	_, err := trace.ParseOptions(bytes.NewReader(mini), "/", traceDiff(trace.Options{}))
 	refusal, ok := err.(*trace.Error)
 	return ok && refusal.Reason == "refused:clone3" && refusal.Line == wantLine
 }
@@ -205,7 +205,7 @@ func parsedSpawnPID(start, resumed []byte, parent, expected int) int {
 		mini = append(mini, []byte(fmt.Sprintf("%d +++ exited with 0 +++\n", expected))...)
 	}
 	mini = append(mini, []byte(fmt.Sprintf("%d +++ exited with 0 +++\n", parent))...)
-	parsed, err := trace.Parse(bytes.NewReader(mini), "/", trace.Limits{})
+	parsed, err := trace.ParseOptions(bytes.NewReader(mini), "/", traceDiff(trace.Options{}))
 	if err != nil || parsed == nil {
 		return 0
 	}
@@ -219,7 +219,7 @@ func parsedSpawnPID(start, resumed []byte, parent, expected int) int {
 // terminal record, so arbitrary lines containing an exit-looking substring do
 // not become evidence for the test oracle.
 func parsedTerminalTracePID(line []byte) int {
-	parsed, err := trace.Parse(bytes.NewReader(append(bytes.Clone(line), '\n')), "/", trace.Limits{})
+	parsed, err := trace.ParseOptions(bytes.NewReader(append(bytes.Clone(line), '\n')), "/", traceDiff(trace.Options{}))
 	if err != nil || parsed == nil || len(parsed.Exits) != 1 {
 		return 0
 	}
@@ -876,7 +876,7 @@ func TestLaterBareGetdentsExitRequiresExactRefusalAndPID(t *testing.T) {
 func TestUnavailableGetdentsStillFailsClosedInProductionParser(t *testing.T) {
 	const pid = 202
 	raw := []byte(fmt.Sprintf("%d getdents64(9</tmp/pkg>) = ? <unavailable>\n%d +++ exited with 0 +++\n", pid, pid))
-	_, err := trace.Parse(bytes.NewReader(raw), "/", trace.Limits{})
+	_, err := trace.ParseOptions(bytes.NewReader(raw), "/", traceDiff(trace.Options{}))
 	refusal, ok := err.(*trace.Error)
 	if !ok || refusal.Reason != "unresumed-call" || refusal.Line != 1 {
 		t.Fatalf("production parser error = %#v, want unresumed-call at line 1", err)

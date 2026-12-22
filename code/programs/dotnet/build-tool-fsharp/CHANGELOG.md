@@ -81,3 +81,9 @@
   of all five shared language-neutral conformance fixtures.
 - Extended the shared-fixture coverage to require redacted `EMPTY_SEGMENT`
   diagnostics for trailing slash and backslash paths.
+
+## Unreleased - D21e source-collection fixture inventory
+
+- Update the neutral source-collection inventory pin from25 to26 so the existing
+  facade test enumerates the added exact TypeScript snapshot catalog case.
+  Preserve all production selectors, fixture bodies and runtime grants.

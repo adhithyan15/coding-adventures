@@ -3,5 +3,5 @@
   "version": 1,
   "package": "python/ml-framework-tf",
   "capabilities": [],
-  "justification": "Pure computation. No filesystem, network, process, or environment access needed."
+  "justification": "Production Python library is pure computation and requests no host services. Development tools/validate_warrant.mjs reads this package model, imports one explicitly supplied trusted compiler module and reports to stdout; tools/tf_model_contract.mjs has no host imports and receives source/parser/evaluator. Development tests use invocation-owned temporary fixture files and Node subprocesses. These development bindings are manual: generated bindings, whole-dependency effect analysis and OS confinement are incomplete; no ambient production grant or JavaScript sandbox is implied."
 }
