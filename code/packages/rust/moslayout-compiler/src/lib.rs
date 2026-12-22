@@ -927,8 +927,7 @@ fn validate_node(
     // landmark is the defect the primitive exists to fix: a pane the screen
     // reader announces as "pane" is no better than the two `Column`s it
     // replaced, and by lowering time the author is gone.
-    if node.tag == "HostNavigationSplit"
-        && !node.props.iter().any(|prop| prop.name == "pane-title")
+    if node.tag == "HostNavigationSplit" && !node.props.iter().any(|prop| prop.name == "pane-title")
     {
         errors.push(CompileError {
             kind: ErrorKind::InvalidPrimitiveUsage,
@@ -1165,8 +1164,19 @@ fn validate_for_node(
     let mut saw_each = false;
     let mut saw_as = false;
     let mut saw_index = false;
+    // How many times each of `each:`, `as:` and `index:` appears. Each may
+    // appear once (UI29 §3.1, #22424): a loop iterates one collection and
+    // binds one element and one index. A repeat is reported once per prop,
+    // with its count, however many times it repeats.
+    let mut counts = [("each:", 0usize), ("as:", 0), ("index:", 0)];
 
     for prop in &node.props {
+        if let Some((_, count)) = counts
+            .iter_mut()
+            .find(|(name, _)| name.trim_end_matches(':') == prop.name)
+        {
+            *count += 1;
+        }
         match prop.name.as_str() {
             "each" => {
                 saw_each = true;
@@ -1244,6 +1254,19 @@ fn validate_for_node(
                     ),
                 });
             }
+        }
+    }
+
+    for (prop, count) in counts {
+        if count > 1 {
+            errors.push(CompileError {
+                kind: ErrorKind::InvalidPrimitiveUsage,
+                message: format!(
+                    "`For` binds `{prop}` more than once ({count} times); a loop iterates one \
+                     collection and binds one element (`as:`) and at most one index \
+                     (`index:`) (UI29 §3.1)"
+                ),
+            });
         }
     }
 
@@ -2452,11 +2475,13 @@ mod host_navigation_split_tests {
                 3,
             ),
         ] {
-            let errors = compile(&layout(children), None)
-                .expect_err("only two children may compile");
+            let errors =
+                compile(&layout(children), None).expect_err("only two children may compile");
             let named = errors.iter().find(|error| {
                 error.kind == ErrorKind::InvalidPrimitiveUsage
-                    && error.message.contains("HostNavigationSplit takes exactly two children")
+                    && error
+                        .message
+                        .contains("HostNavigationSplit takes exactly two children")
             });
             let error = named.unwrap_or_else(|| {
                 panic!("{count} children must be refused by name, got {errors:?}")
@@ -2626,7 +2651,10 @@ mod tests {
             &mut part_names,
             &mut errs,
         );
-        assert!(errs.is_empty(), "UI61 must not police a Column's props: {errs:?}");
+        assert!(
+            errs.is_empty(),
+            "UI61 must not police a Column's props: {errs:?}"
+        );
     }
 
     use super::*;
@@ -3734,10 +3762,9 @@ layout Connector {
 
     #[test]
     fn host_progress_ring_with_slot_bound_value_compiles() {
-        let interface = mosmodel_compiler::compile(
-            "component Ring { slot ring-percent-value : number ; }",
-        )
-        .expect("compile interface");
+        let interface =
+            mosmodel_compiler::compile("component Ring { slot ring-percent-value : number ; }")
+                .expect("compile interface");
         let source = r#"
 layout Ring {
   HostProgressRing [ ring-circle ] (
