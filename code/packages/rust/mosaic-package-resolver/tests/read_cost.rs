@@ -31,7 +31,8 @@
 //!
 //! Each timing but the child-name one is against the same layout bound to
 //! a literal (`"x"`), which brings no names, so it measures the reads
-//! alone; its bound is 2× the literal run plus 1.5 s. The child-name timing
+//! alone; its bound is 2× the literal run plus 1.5 s, fastest of three runs
+//! each. The child-name timing
 //! is against the same children under one loop, the fastest of three runs
 //! each, with a bound of 1.5× plus 250 ms. The 2× bound is the one
 //! `hygiene_cost.rs` uses. Renaming in deep nests still costs
@@ -127,25 +128,33 @@ fn long_value(names: usize) -> String {
     format!("( {terms} )")
 }
 
-/// Time `run(literal)` and `run(hostile)`, and require the second to cost
-/// at most 2× plus 1.5 s the first. Returns the hostile run's result.
+/// Time `run(literal)` and `run(hostile)` three times each, alternating,
+/// and require the hostile run's fastest to cost at most 2× plus 1.5 s the
+/// literal run's fastest. A minimum over several runs shrugs off a busy
+/// machine: a single sample failed once on correct code in a debug build
+/// with every core loaded twice over. Returns the last hostile result.
 fn assert_reads_are_cheap<T>(name: &str, run: impl Fn(&str) -> T, hostile: &str) -> T {
     let _alone = TIMING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let started = Instant::now();
-    run("\"x\"");
-    let plain = started.elapsed();
-    let started = Instant::now();
-    let out = run(hostile);
-    let read = started.elapsed();
+    let mut plain = Duration::MAX;
+    let mut read = Duration::MAX;
+    let mut out = None;
+    for _ in 0..3 {
+        let started = Instant::now();
+        run("\"x\"");
+        plain = plain.min(started.elapsed());
+        let started = Instant::now();
+        out = Some(run(hostile));
+        read = read.min(started.elapsed());
+    }
     let bound = plain * 2 + Duration::from_millis(1_500);
     assert!(
         read <= bound,
-        "{name}: took {read:?}; the same layout bound to a literal took {plain:?} \
-         (bound {bound:?})"
+        "{name}: took {read:?} at best; the same layout bound to a literal took \
+         {plain:?} at best (bound {bound:?})"
     );
-    out
+    out.expect("three runs")
 }
 
 /// The output of `K` reads of a value this long is far past the byte
@@ -241,7 +250,7 @@ fn reads_under_a_deep_nest_cost_one_scan_of_the_value() {
 /// names each, so resolving the children stays cheap and the copy shows.
 /// The control splices the same children under one loop: depth must cost
 /// nothing. Both bind `title` to a literal, so only the depth differs.
-/// Debug builds only: on a machine with every core busy, the unoptimised
+/// Ignored in debug builds: on a machine with every core busy, the unoptimised
 /// 59-loop run measured 1.7-2.0× the one-loop run on the fixed code, as
 /// much as the old code's copy costs, so the bound cannot tell them apart.
 /// Optimised, the fixed code stays under the bound with every core busy.

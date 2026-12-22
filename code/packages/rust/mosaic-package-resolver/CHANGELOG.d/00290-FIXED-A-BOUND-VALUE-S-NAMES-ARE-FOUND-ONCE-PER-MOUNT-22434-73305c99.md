@@ -50,7 +50,10 @@ core busy, the fixed code's 59-loop run cost 1.7-2.0× its one-loop run, as
 much as the old copy, so no bound separates them. Optimised, it stays
 under the bound with every core busy (two runs). The test is ignored in
 debug, with that reason, and `BUILD` runs `tests/read_cost.rs` again with
-`--release`, so CI still runs it.
+`--release`, so CI still runs it. The other four timing tests also
+compare the fastest of three alternating runs, after one single-sample
+run failed on correct code in debug with every core loaded twice over.
+
 Six capture pins, with a literal as the negative control, recorded on the
 old code. 12 mutants of the new lookups, all killed: two survived the
 first run and gained pins (a loop's own binder shadowing a binding in its
