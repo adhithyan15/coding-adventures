@@ -20,6 +20,14 @@ reading exactly the key. `check_owner_only_directory` checks a directory that
 holds secrets: on Unix the user's alone, on Windows owned by and open only to the
 user, SYSTEM and Administrators. All three work on Unix and Windows.
 
+`open_public_material` (Unix only) is for files anyone may read but only this
+user or root may change, such as trusted public keys and the daemon config. The
+file and every directory from `/` to it must be owned by the effective user or
+root and not writable by group or other; a sticky directory above the file's own
+parent (such as `/tmp`) is the one exception. It makes the same no-follow walk as
+the secret loaders. Extended ACLs that the mode bits do not reflect are not
+inspected.
+
 The package only reads existing operator-owned files. It never creates, repairs,
 rewrites, logs, or exposes secret content through its errors.
 
