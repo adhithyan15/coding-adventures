@@ -66,11 +66,17 @@ text. `tests/golden/` holds output captured from 0.1.0 and
 | `MAX_JSON_CONTAINERS` | 200,000 arrays and objects |
 | `MAX_JSON_COMMAS` | 1,000,000 |
 
-The largest heap use measured on documents built to sit at these limits is
-about 142 MB (`tests/hostile_json_memory.rs` holds it under 256 MB). That is a
-measurement of the shapes in the test, not a proof. `to_json` does not apply
-the limits, so a very large hand-built design can be written and then refused
-on reading.
+A document over a limit is refused before anything is built. One within the
+limits is parsed into a value tree and then read into HIR, so it can be refused
+late, with much of both already built. Lists and maps are never pre-sized from
+the number of elements a document claims; they grow as elements are read.
+
+`tests/hostile_json_memory.rs` measures the peak heap of documents built to sit
+at these limits and holds each under 256 MB, accepted and refused alike. The
+largest measured is about 163 MB, and refusals that fail on the first bad
+element stay under 60 MB. These are measurements of the shapes in the test, not
+a proof. `to_json` does not apply the limits, so a very large hand-built design
+can be written and then refused on reading.
 
 Unknown members are ignored. Duplicate members and duplicate map keys are
 refused; the spec lists the other ways the reader is stricter than 0.1.0.

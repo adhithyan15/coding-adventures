@@ -744,14 +744,21 @@ are written in sorted key order, where `serde` used an order that changed from
 run to run. A NaN or infinite float is still written as `null`, which the
 reader refuses.
 
-The reader takes untrusted text and refuses it, before building anything, if it
+The reader takes untrusted text. It refuses it, before building anything, if it
 is longer than 16 MiB, nests deeper than 127, holds more than 200,000 arrays
-and objects, or more than 1,000,000 commas. Unknown members are ignored.
+and objects, or more than 1,000,000 commas. A document within those limits is
+parsed into a value tree and then read into HIR, so a shape or type error is
+found only after some or all of both has been built. Lists and maps are not
+pre-sized from the element counts a document claims. The crate's memory test
+holds the peak heap under 256 MB on its hostile shapes, accepted and refused
+alike (about 163 MB at most, measured; not a proof). Unknown members are
+ignored.
 It is deliberately stricter than the `serde` reader in these cases: a repeated
 key in a map; a struct or tagged node spelled as a JSON array; an enum spelled
-as an object; a variant index in place of a `kind` string; a bare `-0`; and,
-even inside ignored members, an integer outside `i64`/`u64`, a number that
-overflows a double, or a lone surrogate escape. Floats are read correctly
+as an object; a variant index in place of a `kind` string; a bare `-0`; an
+integer outside `i64::MIN..=u64::MAX`, including as a literal value (`serde`
+read it as a float); and, even inside ignored members, such an integer, a
+number that overflows a double, a lone surrogate escape, or nesting past 127. Floats are read correctly
 rounded.
 
 ## IEEE Construct Coverage
