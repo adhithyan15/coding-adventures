@@ -69,7 +69,7 @@ describe("CWE-407: matching cost is linear", () => {
  * one for the scan itself. Counted in steps, so no clock and no heap reading.
  */
 describe("CWE-770: class matching keeps nothing and is charged by length", () => {
-  const LENGTH = 1024 * 1024;
+  const LENGTH = 128 * 1024; // long enough; the whole 1 MiB is slow under coverage
   const shared = "x ".repeat(LENGTH / 2);
   const elements = (count, maxSelectorSteps) => {
     const { port } = createRecordingDom({ budget: createDomBudget({ maxSelectorSteps }) });

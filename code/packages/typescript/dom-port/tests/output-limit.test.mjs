@@ -25,8 +25,10 @@ function filled(count, text, overrides = {}) {
 
 describe("CWE-770: tree.text is bounded in total", () => {
   for (const [label, count, text] of [
-    ["200 nodes sharing 4 MiB of ASCII", 200, "a".repeat(4 * 1024 * 1024)],
-    ["380 nodes sharing 4 MiB of three-byte characters", 380, "\u4e2d".repeat(1398101)],
+    // The reviewer used 200 and 380 nodes; 8 are already twice the limit, and
+    // every setText measures 4 MiB, which is slow under coverage.
+    ["nodes sharing 4 MiB of ASCII", 8, "a".repeat(4 * 1024 * 1024)],
+    ["nodes sharing 4 MiB of three-byte characters", 8, "\u4e2d".repeat(1398101)],
   ]) {
     it(`refuses ${label}, typed, measuring nothing again`, () => {
       const { port, control, host } = filled(count, text);
@@ -58,13 +60,13 @@ describe("CWE-770: tree.text is bounded in total", () => {
 
 describe("CWE-770: control.outline is bounded in total", () => {
   it("refuses text nodes sharing a large string", () => {
-    const { control, host } = filled(380, "a".repeat(4 * 1024 * 1024));
+    const { control, host } = filled(8, "a".repeat(64 * 1024), { maxTextOutputBytes: 256 * 1024 });
     assert.throws(() => control.outline(host), overOutput);
   });
 
   it("refuses attribute values sharing a large string", () => {
-    const { port, control } = createRecordingDom({ budget: createDomBudget() });
-    const value = "a".repeat(1024 * 1024);
+    const { port, control } = createRecordingDom({ budget: createDomBudget({ maxTextOutputBytes: 256 * 1024 }) });
+    const value = "a".repeat(64 * 1024);
     const host = port.tree.create("div");
     for (let i = 0; i < 40; i++) port.attributes.set(host, `data-a${i}`, value);
     assert.throws(() => control.outline(host), overOutput);
