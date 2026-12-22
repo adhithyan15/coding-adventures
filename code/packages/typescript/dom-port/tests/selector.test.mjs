@@ -1,4 +1,5 @@
 // The bounded selector subset: grammar, matching, refusals and cost.
+import { sameNodes } from "./same-nodes.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -37,11 +38,11 @@ describe("matching the shapes the runtimes use", () => {
     const { port, input, button, other } = page();
     const root = port.tree.documentRoot();
     const q = (s) => port.tree.queryAll(root, s);
-    assert.deepEqual(q("[data-on-click], [data-on-activate]"), [button]);
-    assert.deepEqual(q("input[type=range][data-on-commit]"), [input]);
+    sameNodes(q("[data-on-click], [data-on-activate]"), [button]);
+    sameNodes(q("input[type=range][data-on-commit]"), [input]);
     assert.deepEqual(q("button"), [button, other]);
-    assert.deepEqual(q('[data-venture-host-surface="html"]'), [other]);
-    assert.deepEqual(q("[data-venture-host-surface='html']"), [other]);
+    sameNodes(q('[data-venture-host-surface="html"]'), [other]);
+    sameNodes(q("[data-venture-host-surface='html']"), [other]);
     assert.deepEqual(q('[data-venture-host-surface="webcomponent"]'), [], "negative control: a different value");
     assert.equal(port.tree.query(root, "button"), button, "first in document order");
     assert.equal(port.tree.query(root, "table"), null);
@@ -51,11 +52,11 @@ describe("matching the shapes the runtimes use", () => {
     const { port, main, section, input, button } = page();
     const root = port.tree.documentRoot();
     const q = (s) => port.tree.queryAll(root, s);
-    assert.deepEqual(q("#m"), [main]);
+    sameNodes(q("#m"), [main]);
     assert.deepEqual(q(".a.b"), [main], "class list split on any ASCII whitespace");
     assert.deepEqual(q(".a.c"), []);
-    assert.deepEqual(q("main section button"), [button]);
-    assert.deepEqual(q("#m [data-on-commit]"), [input]);
+    sameNodes(q("main section button"), [button]);
+    sameNodes(q("#m [data-on-commit]"), [input]);
     assert.deepEqual(q("section main"), [], "order matters");
     assert.deepEqual(q("MAIN"), [main], "type selectors are case-insensitive");
     assert.ok(q("*").includes(section));
@@ -73,7 +74,7 @@ describe("matching the shapes the runtimes use", () => {
 
   it("byTagName", () => {
     const { port, button, other } = page();
-    assert.deepEqual(port.tree.byTagName(port.tree.documentRoot(), "BUTTON"), [button, other]);
+    sameNodes(port.tree.byTagName(port.tree.documentRoot(), "BUTTON"), [button, other]);
   });
 });
 

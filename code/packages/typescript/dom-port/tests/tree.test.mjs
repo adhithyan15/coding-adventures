@@ -1,4 +1,5 @@
 // The tree sub-port: structure, handles, hierarchy and budgets.
+import { sameNodes } from "./same-nodes.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -44,7 +45,7 @@ describe("structure", () => {
     assert.equal(tree.localName(list), "ul");
     assert.equal(tree.parent(list), root);
     assert.equal(tree.parent(root), null, "the document node is never exposed");
-    assert.deepEqual(tree.children(list), [first, second]);
+    sameNodes(tree.children(list), [first, second]);
     assert.equal(tree.text(list), "onetwo");
     assert.equal(tree.localName(tree.children(first)[0]), null, "a text node has no name");
     assert.ok(tree.contains(root, second));
@@ -61,7 +62,7 @@ describe("structure", () => {
     tree.append(a, c);
     tree.append(b, c);
     assert.deepEqual(tree.children(a), []);
-    assert.deepEqual(tree.children(b), [c]);
+    sameNodes(tree.children(b), [c]);
   });
 
   it("setText replaces children, and empty text leaves none", () => {
@@ -89,7 +90,7 @@ describe("structure", () => {
     const added = tree.create("span");
     const live = control.liveNodes();
     tree.replaceChildren(parent, [added, keep]);
-    assert.deepEqual(tree.children(parent), [added, keep]);
+    sameNodes(tree.children(parent), [added, keep]);
     assert.equal(control.liveNodes(), live - 1);
     assert.throws(() => tree.localName(drop), isHandle("retired"));
   });
@@ -263,5 +264,14 @@ describe("call log", () => {
     assert.deepEqual(control.calls.map((c) => c.operation), ["tree.documentRoot", "tree.create", "tree.create"]);
     assert.equal(control.droppedCalls, 1);
     assert.ok(Object.isFrozen(control.calls));
+  });
+});
+
+describe("negative control: the node comparison tells handles apart", () => {
+  it("sameNodes refuses another node, another order and another length", () => {
+    const { port } = createRecordingDom({ budget: createDomBudget() });
+    const [a, b] = [port.tree.create("p"), port.tree.create("p")];
+    sameNodes([a, b], [a, b]);
+    for (const wrong of [[b, a], [a, a], [a], [a, b, b]]) assert.throws(() => sameNodes(wrong, [a, b]));
   });
 });

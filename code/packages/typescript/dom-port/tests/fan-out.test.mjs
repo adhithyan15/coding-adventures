@@ -2,6 +2,7 @@
 // makes two re-entrant changes each time doubles the calls at every level, so
 // sixteen levels are 65,535 calls from one operation. The port also bounds the
 // total.
+import { sameNodes } from "./same-nodes.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -58,7 +59,7 @@ describe("CWE-834: one operation makes a bounded number of calls", () => {
     w.port.attributes.set(node, "v", "");
     assert.equal(calls, 50);
     assert.equal(w.port.tree.parent(node), w.root);
-    assert.deepEqual(w.port.tree.children(w.root), [node]);
+    sameNodes(w.port.tree.children(w.root), [node]);
   });
 
   it("binary fan-out through connected stops at the budget, and every node in the tree was connected", () => {

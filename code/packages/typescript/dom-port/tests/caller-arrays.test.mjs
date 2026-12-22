@@ -5,6 +5,7 @@
 // iterator): whatever that method returns never passed the handle check, so a
 // forged "record" could enter the tree with a `script` name and an `onerror`
 // attribute, uncounted by `maxNodes`.
+import { sameNodes } from "./same-nodes.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -70,7 +71,7 @@ describe("CWE-20: replaceChildren never runs the caller's array methods", () => 
     const children = [world.fresh];
     children.map = () => [forged()];
     refusedOrSafe(world, children, "safe");
-    assert.deepEqual(world.port.tree.children(world.list), [world.fresh]);
+    sameNodes(world.port.tree.children(world.list), [world.fresh]);
   });
 
   it("CWE-843: an Array subclass is refused", () => {
@@ -144,7 +145,7 @@ describe("CWE-20: replaceChildren never runs the caller's array methods", () => 
     const live = world.control.liveNodes();
     assert.throws(() => world.port.tree.replaceChildren(world.list, children), DomHandleError);
     assert.equal(world.control.liveNodes(), live - 1, "only the getter's own removal happened");
-    assert.deepEqual(world.port.tree.children(world.list), [world.old]);
+    sameNodes(world.port.tree.children(world.list), [world.old]);
   });
 
   it("CWE-20: a sparse array is refused", () => {
@@ -158,7 +159,7 @@ describe("CWE-20: replaceChildren never runs the caller's array methods", () => 
     const world = page({ maxNodes: 50 });
     const second = world.port.tree.create("li");
     world.port.tree.replaceChildren(world.list, Object.freeze([world.fresh, second]));
-    assert.deepEqual(world.port.tree.children(world.list), [world.fresh, second]);
+    sameNodes(world.port.tree.children(world.list), [world.fresh, second]);
     world.port.tree.replaceChildren(world.list, []);
     assert.deepEqual(world.port.tree.children(world.list), []);
   });
