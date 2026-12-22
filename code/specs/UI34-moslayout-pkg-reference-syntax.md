@@ -811,11 +811,19 @@ How it behaves:
 
   - The analyzer now refuses a repeated `each:`, `as:` or `index:`
     (UI29 §3.1, #22424).
-  - A node that is not a `For` lends its scope to its children instead
-    of copying it.
+  - Each walk keeps the names in scope in one set, changed in place: a
+    `For` adds the names it binds that are not bound yet, and takes them
+    out again after its body. Nothing copies a scope.
 
-  A copy then happens once per loop and holds at most two names per
-  enclosing loop.
+  Lending the scope at non-loop nodes and copying it only at a `For`
+  was not enough. Every `For` was still copied once per enclosing loop,
+  because the capture check walks each loop's body. Its review measured
+  61 nested loops around 50,000 sibling loops at 22 s for one mount.
+  The analyzer's walks (`validate`, the bare-name check) had the same
+  copies. The bare-name check also bound every repeated `as:`, so a
+  refused 20,000-binder loop took 18 s before its error came back. With
+  sets changed in place, a node costs at most two inserts and two
+  removes in each walk.
 - **The message.** It names the package and component, and gives the fix.
   The "give it a default" half is offered only for `text`, `number` and
   `bool`, the types that can have one today.
