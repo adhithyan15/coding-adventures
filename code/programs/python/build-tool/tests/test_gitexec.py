@@ -1270,10 +1270,42 @@ def test_plain_target_drops_the_verbatim_prefix():
     assert plain("\\??\\C:\\work\\repo", windows=True) == "C:\\work\\repo"
     assert plain("\\\\?\\UNC\\srv\\share\\x", windows=True) == "\\\\srv\\share\\x"
     assert plain("\\\\?\\unc\\srv\\share", windows=True) == "\\\\srv\\share"
+    assert plain("\\\\?\\C:\\", windows=True) == "C:\\"
+    assert plain("\\\\?\\C:\\d\\console.txt", windows=True) == "C:\\d\\console.txt"
     assert plain("C:\\work\\repo", windows=True) == "C:\\work\\repo"
     assert plain("..\\sub", windows=True) == "..\\sub"
+    # A form with no plain spelling, or a component Win32 would rewrite,
+    # refuses (None): the kernel and the walk would read different files.
+    for refused in (
+        "\\\\?\\Volume{0b1c2d3e-0000-0000-0000-000000000000}\\x",
+        "\\\\?\\GLOBALROOT\\Device\\HarddiskVolume2\\x",
+        "\\\\?\\UNC",
+        "\\\\?\\UNC\\srv",
+        "\\\\.\\C:\\x",
+        "\\\\?\\C:\\a\\..\\b",
+        "\\\\?\\C:\\a\\.\\b",
+        "\\\\?\\C:\\x.\\git.exe",
+        "\\\\?\\C:\\x \\git.exe",
+        "\\\\?\\C:\\a\\\\b",
+        "\\\\?\\C:\\a/b\\git.exe",
+        "\\\\?\\C:\\d\\NUL\\git.exe",
+        "\\\\?\\C:\\d\\com1.txt",
+        "\\\\?\\UNC\\srv\\share\\..\\x",
+    ):
+        assert plain(refused, windows=True) is None, refused
     # Elsewhere a backslash is part of a name.
     assert plain("\\\\?\\C:\\x", windows=False) == "\\\\?\\C:\\x"
+
+
+def test_walk_refuses_a_target_with_no_plain_spelling(tmp_path, monkeypatch):
+    # The walk refuses when _plain_target does: \\?\GLOBALROOT is not a path
+    # the spelling and identity checks can follow.
+    real = _fake_git(tmp_path / "opt")
+    _symlink_or_skip(tmp_path / "link", real)
+    monkeypatch.setattr(gitexec, "_plain_target", lambda target: None)
+    assert not gitexec._walks_outside(str(tmp_path / "link"), lambda d: False)
+    monkeypatch.setattr(gitexec, "_plain_target", lambda target: target)
+    assert gitexec._walks_outside(str(tmp_path / "link"), lambda d: False)
 
 
 def test_walk_sees_the_root_through_a_verbatim_target(tmp_path, monkeypatch):

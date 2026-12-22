@@ -361,17 +361,41 @@ def _split_path(path: str) -> list[str]:
     return [name for name in re.split("[" + re.escape(separators) + "]", path) if name]
 
 
-def _plain_target(target: str, windows: bool | None = None) -> str:
-    r"""A symlink target without Windows' verbatim prefix.
+# Verbatim targets _plain_target can rewrite as the same plain path: a drive,
+# or a UNC server and share.  Anything else under a verbatim or device prefix
+# (GLOBALROOT, Volume{guid}, a bare UNC, \\.\ devices) names something a
+# plain spelling cannot, and refuses.
+_VERBATIM_PREFIXES = ("\\\\?\\", "\\??\\")
+_VERBATIM_DRIVE = re.compile(r"\A[A-Za-z]:\\")
+_VERBATIM_UNC = re.compile(r"\AUNC\\([^\\]+)\\([^\\]+)(?=\\|\Z)", re.IGNORECASE)
+_DEVICE_PREFIX = "\\\\.\\"
 
-    On Windows ``os.readlink`` returns the stored target, which for an
-    absolute link is spelled ``\\?\C:\...`` (or ``\\?\UNC\server\...``).
-    The walk compares spellings with the root as ``os.path.realpath`` writes
-    it, ``C:\...``, so the prefix is dropped; the file named is the same::
+# Names Win32 rewrites but a verbatim path takes literally (CON, NUL, COM1...).
+_DOS_DEVICES = frozenset(
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    + [f"COM{i}" for i in range(1, 10)]
+    + [f"LPT{i}" for i in range(1, 10)]
+)
+
+
+def _plain_target(target: str, windows: bool | None = None) -> str | None:
+    r"""A symlink target without Windows' verbatim prefix, or None to refuse.
+
+    On Windows ``os.readlink`` returns an absolute link's target spelled
+    ``\\?\C:\...`` (or ``\\?\UNC\server\...``).  The walk compares spellings
+    with the root as ``os.path.realpath`` writes it, ``C:\...``, so the
+    prefix is dropped when the plain spelling names the same file::
 
         \\?\C:\work\repo           -> C:\work\repo
         \\?\UNC\server\share\x     -> \\server\share\x
         \??\C:\work\repo           -> C:\work\repo   (the NT form)
+
+    The kernel takes a verbatim path literally, while a plain one is
+    normalised, so the walk refuses (None) whatever the two would read
+    differently: any other verbatim or device form (``\\?\Volume{...}``,
+    ``\\?\GLOBALROOT\...``, ``\\?\UNC`` alone, ``\\.\...``), and a
+    component that is empty, ``.`` or ``..``, ends in a dot or space,
+    holds ``/``, or is a DOS device name (``NUL``, ``COM1.txt``).
 
     Anywhere else a backslash is part of a name and nothing changes.
     """
@@ -379,13 +403,29 @@ def _plain_target(target: str, windows: bool | None = None) -> str:
         windows = sys.platform == "win32"
     if not windows:
         return target
-    for prefix in ("\\\\?\\", "\\??\\"):
-        if target.startswith(prefix):
-            rest = target[len(prefix) :]
-            if rest[:4].upper() == "UNC\\":
-                return "\\\\" + rest[4:]
-            return rest
-    return target
+    if target.startswith(_DEVICE_PREFIX):
+        return None
+    prefix = next((p for p in _VERBATIM_PREFIXES if target.startswith(p)), None)
+    if prefix is None:
+        return target
+    rest = target[len(prefix) :]
+    if _VERBATIM_DRIVE.match(rest):
+        plain, names = rest, rest[3:]
+    else:
+        unc = _VERBATIM_UNC.match(rest)
+        if unc is None:
+            return None
+        plain, names = "\\\\" + rest[4:], rest[unc.end() + 1 :]
+    for name in names.split("\\") if names else []:
+        stem = name.split(".", 1)[0].upper()
+        if (
+            name in ("", ".", "..")
+            or name[-1] in ". "
+            or "/" in name
+            or stem in _DOS_DEVICES
+        ):
+            return None
+    return plain
 
 
 def _walks_outside(path: str, inside) -> bool:
@@ -434,6 +474,8 @@ def _walks_outside(path: str, inside) -> bool:
             if hops > _MAX_SYMLINK_HOPS:
                 return False
             target = _plain_target(os.readlink(candidate))
+            if target is None:
+                return False  # a verbatim form with no plain spelling
             target_drive, target_rest = os.path.splitdrive(target)
             # Tested by hand, not with isabs: on Windows, Python 3.12 calls
             # a rooted "\foo" absolute, but it lives on the link's drive.

@@ -23,7 +23,12 @@
     drops it before comparing, so the spelling check sees `C:\...` as the
     root is written. Windows CI caught this: with the prefix kept, a hop
     into the repository passed the spelling check alone. The identity
-    check in `resolve_git` still refused it.
+    check in `resolve_git` still refused it. Only a drive form
+    (`\\?\C:\`) or a UNC server and share is rewritten. The walk refuses
+    any other verbatim or device form (`\\?\Volume{...}`,
+    `\\?\GLOBALROOT`, a bare `\\?\UNC`, `\\.\`). It also refuses a
+    component the kernel and Win32 would read differently: empty, `.`,
+    `..`, a trailing dot or space, `/`, or a DOS device name.
 - `gitexec` now finds git itself, and only in absolute `PATH` entries.
   Before, it started a bare `"git"`. On Windows, process start searches
   the current directory first, which is usually the repository root.
