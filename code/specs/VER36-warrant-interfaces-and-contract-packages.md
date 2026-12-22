@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | r5. Revised after adversarial review rounds 2 to 5 and the owner's decisions 1 to 11 of 2026-12-22. Specification only; nothing here is implemented. Earlier revisions: r1 `b3d2b24ccfb`, r2 `e6231b6f457`, r3 `bca774a22aa`, r4 `ac170f1c188`. |
+| **Status** | r6. Revised after adversarial review rounds 2 to 6 and the owner's decisions 1 to 13 of 2026-12-22. Specification only; nothing here is implemented. Earlier revisions: r1 `b3d2b24ccfb`, r2 `e6231b6f457`, r3 `bca774a22aa`, r4 `ac170f1c188`, r5 `ee348ebed7b`. |
 | **Layer** | The specification language and its generators: the interface face of Warrant, beside VER33's algorithm face. |
 | **Builds on** | [VER04](VER04-warrant-language.md) and its family: VER04j (v1, WX-G, WX-H), VER04l (`v2`, `Text`), VER04m (stateful objects), VER04n (opaque types), VER04o (collections), VER04z (G4 `port`, G5 Go emitter, G6 SourceControl). Also [VER33](VER33-warrant-algorithm-definition-language.md), [VER29](VER29-layer-contract-linking.md), [VER13](VER13-assumption-catalogue.md) (non-claims), [VER26](VER26-ct-compare-pilot.md), [VOS01](VOS01-component-contract-model.md), [VOS02](VOS02-interface-contracts-and-profile-linking.md), [Spec 13](13-capability-security.md), [VER00](VER00-verified-shipping-program.md) §8.6, [KILN18](KILN18-hermetic-verified-roadmap.md) §3.4 and §3.5.1, and [KILN19](KILN19-source-control-port.md). |
-| **Companion** | [KILN21](KILN21-interface-cutoff.md) r6 covers what the build does with contract digests, including the single cutoff-eligibility predicate (KILN21 §4.5). |
+| **Companion** | [KILN21](KILN21-interface-cutoff.md) r7 covers what the build does with contract digests, including the single cutoff-eligibility predicate (KILN21 §4.5). |
 | **Amends** | Nothing by rewriting. §10 lists short dated notes. |
 
 Every rule is marked **today** (it exists and is cited) or **planned**. Warrant fragments are
@@ -58,9 +58,9 @@ Every rule is marked **today** (it exists and is cited) or **planned**. Warrant 
 check. After round 3 (decision 8): the promise is "**cannot break any test above it**"; the cutoff
 pilot is `vos-sched-contract`; SourceControl remains the language pilot. After round 4 (decision 9):
 the cutoff pilot is chosen by measured criteria and approved by the owner. After round 5 (decision
-11): the pilot is re-measured across four lanes, counting cut-eligible changes and weighing each
-lane's use checker; KILN21 §12.1 brings the top three back to the owner (`typescript/logic-gates`
-recommended, pending).
+11): the pilot is re-measured across four lanes. Decisions 12 and 13: the cutoff pilot is
+`typescript/logic-gates`, which moves the TypeScript lane (I16a to I16d) ahead of Rust (KILN21
+§12.1).
 
 ### 0.2 The goals
 
@@ -168,9 +168,13 @@ of the code type (255 for a `u8`-backed type), never reused (round 4, L-14). Eac
 reusing one is a weakening (§8); each operation lists the codes it may return. An error value is a
 code plus declared fields, with **no message field**: text comes from a catalog the composer supplies
 (KILN18 §3.5.1, KILN19). Generated as a `#[non_exhaustive]` enum (Rust), a named integer type (Go), a
-`number` brand with a frozen object (TypeScript) or `IntEnum` (Python). Opening KILN19's closed
-`Problem` needs a KILN19 amendment note (§10). `lexer::token::LexerError` has only `message`, `line`
-and `column`, and `lexer`'s own tests assert on message text.
+`number` brand with a frozen object (TypeScript) or `IntEnum` (Python). **TypeScript throws** (round 6,
+M-15): `Result<T, E>` becomes a return of `T` or a thrown, frozen `ContractError` carrying `code` and
+the declared fields, whose `message` is the code's name and never holds input (CWE-209). Callers
+assert on `code` (`assert.throws(f, { code })`), never on text; `typescript/logic-gates` throws in 38
+places with input in the message, migrated in KILN21 S3a. Opening KILN19's closed `Problem` needs a
+KILN19 amendment note (§10). `lexer::token::LexerError` has only `message`, `line` and `column`, and
+`lexer`'s own tests assert on message text.
 
 ### 2.5 Every observable dimension is decided (planned)
 
@@ -265,7 +269,7 @@ uses contract.source-control-contract.item.ChangeProvider.changes,
 ```
 
 The generated view module is committed in the caller's package: a Rust view trait with a blanket
-impl over the full trait, forwarding by UFCS; a Go interface; a TypeScript projection type; a Python
+impl over the full trait, forwarding by UFCS; a Go interface; a TypeScript `View<T, K>` type; a Python
 Protocol.
 
 **`V(C, K)`** (KILN21 §3.1) covers:
@@ -292,9 +296,10 @@ analysis**, not a list of idioms (round 5, M-6). Generated records get `PartialE
 
 | Lane | What views `T.*` | Read from |
 |---|---|---|
-| Rust | every trait obligation `T: Tr` selected for a contract record `T` where `Tr` observes fields (`PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Hash`, `Debug`, `Serialize`), including obligations arising transitively inside standard-library and third-party generics: `assert_eq!` on `Vec<T>` or `Option<T>`, `HashSet<T>`, `.contains`, `.sort`, `.dedup`, `Result::unwrap` (`E: Debug`) and `unwrap_err` (`T: Debug`) | the rustc driver's selected obligations (I13d) |
-| Go | converting a value whose type contains a contract record (directly, or through a pointer, slice, array, map, channel or struct field) to `any` or to an interface that is not a generated view interface, at a call, assignment, return or composite literal; this covers `reflect.DeepEqual`, `testify`, `cmp.Equal`, `gomega`, `fmt` and `encoding/json` without naming them; `==` on a record | `go/types` conversions (I9b) |
-| TypeScript, Python | only values that are **not** runtime projections: projections already expose only viewed keys to `toEqual`, `JSON.stringify`, `__eq__` or `asdict` (round 5, L-11) | the projection marker |
+| Rust | every trait obligation `T: Tr` selected for a contract record `T` where `Tr` is a declared derive or generated impl not proven field-blind (`Clone`, `Copy`, `Default` are; round 6, L-11), including obligations arising transitively inside standard-library and third-party generics: `assert_eq!` on `Vec<T>` or `Option<T>`, `HashSet<T>`, `.contains`, `.sort`, `.dedup`, `Result::unwrap` (`E: Debug`) and `unwrap_err` (`T: Debug`) | the rustc driver's selected obligations (I13d) |
+| Go | for a type containing a contract record (directly, or through a pointer, slice, array, map, channel or struct field): converting a value to `any` or to an interface that is not a generated view interface, at a call, assignment, return or composite literal (`reflect.DeepEqual`, `testify`, `cmp.Equal`, `fmt`, `encoding/json`); instantiating a type parameter with it under a constraint that is not a view interface (`slices.Contains`, `slices.Equal`, `maps.Equal`, user generics); using it as a map key; `==` on it (round 6, M-14) | `go/types` conversions and instantiations (I9b) |
+| TypeScript | every value of the full generated type: a projection is a distinct type `View<T, K>`, and callers may import only view factories (round 6, M-14) | the tsc checker's types (I16d) |
+| Python | every value not provably produced by a view factory in the same function | `ast` origin analysis |
 
 **Conservative fallback.** An obligation or conversion the analysis cannot resolve (an unresolved
 generic, `dyn Any`, `unsafe`, reflection by name, an untyped `interface{}` chain) views `T.*`; an
@@ -307,15 +312,16 @@ types is not enough.
 |---|---|
 | Rust | a type-aware **use check**: a rustc driver that lists every contract item `C` resolves (methods, fields, constants, trait items) plus the obligations above, and fails if one is outside the view. Planned; feasibility and cost unmeasured. |
 | Go | the same over `go/types`, with the conversions above |
-| TypeScript | doubles **and view factories** return **runtime projections** (frozen objects carrying only viewed keys); a use check over the tsc compiler API lists resolved contract members; a lint refuses `any` casts |
+| TypeScript | doubles **and view factories** return `View<T, K>` values, frozen objects carrying only viewed keys; a use check over the tsc compiler API lists resolved contract members, tests included, since tests run under `--experimental-transform-types`, which strips types unchecked; a lint refuses `any`, `as unknown as`, `@ts-ignore`, `@ts-expect-error` and deep imports, and the generated `package.json` has an `exports` map (round 6, M-15) |
 | Python | doubles **and view factories** return runtime projections (slotted objects with only viewed attributes); a lint refuses `getattr` with a non-literal name |
 
 A check that did not run makes `V` **unknown** (KILN21 §3.3). The negative controls:
 
 - a caller using an undeclared accessor;
 - per lane, a whole-value use followed by a field addition, which must be re-verified:
-  `assert_eq!(vec_of_records, …)` (Rust), `assert.Equal(t, rec, …)` (Go), `toEqual` on a value that
-  is not a projection (TypeScript);
+  `assert_eq!(vec_of_records, …)` (Rust); `assert.Equal(t, rec, …)`, `slices.Contains` over records
+  and a record map key (Go); `toEqual` on a full-factory value, and `as unknown as View<…>`
+  (TypeScript);
 - a nested record gaining a field, which must re-verify a whole-value user of the outer record.
 
 No view means `V = I`, the migration default.
@@ -350,7 +356,7 @@ corrects r2's "`&dyn Sha256` default", which contradicted KILN21 §2.5. A pure f
 code (VOS01 SH1, SH4); `List` results become caller-supplied fixed-capacity buffers; doubles and
 armory are dev-dependencies in their own packages, which SH12's closed allowlist must admit (§10).
 `vos-sched-contract` and the other VOS contracts are class K (`vos.toml`) and need this profile; the
-recommended cutoff pilot (I14) is not class K.
+cutoff pilot (I14) is not class K.
 
 ### 3.6 Bridges (planned; O9)
 
@@ -393,7 +399,8 @@ schedules**: 3 in pull requests, 32 in full builds. Time is virtual.
 and 20 CPU-minutes per pull request. Over budget, `K` falls to a floor of 1, stated in the plan;
 over budget at `K = 1`, the build **reports, not fails**, and the package becomes a ratchet site.
 **The cost is unmeasured** (about 7 runs per test in pull requests, 38 in full builds); measuring it
-is an **S3 entry criterion** (KILN21 §12.2), because of KILN21 O12. Catch-up runs use `K = 3`.
+is **S3 work and an S4 entry criterion** (KILN21 §12.2; round 6, L-3), because of KILN21 O12.
+Catch-up runs use `K = 3`.
 
 
 ### 4.3 Seeds (planned; round 3, M-4, L-10)
@@ -547,18 +554,27 @@ that matches. A hand-written list adds nothing; only a non-claim removes an obli
 | Lane | Heap (400, 770, 789) | Depth (674) | Work (835, 1333, 407) | Timing (208) |
 |---|---|---|---|---|
 | Rust | a `#[global_allocator]` in the generated harness (WX-H) | a supervised worker with a small fixed stack | LLVM `-C instrument-coverage` region counters | instruction or branch trace counts (VER26) |
-| Go | a child process; `runtime/metrics` allocation totals, `debug.SetMemoryLimit` as the cap | `debug.SetMaxStack` in the child | `-covermode=atomic` counters, read through `runtime/coverage` | unproven |
-| TypeScript | a child process; `v8.getHeapStatistics`, `--max-old-space-size` as the cap | `--stack-size` in the child | V8 precise coverage with call counts, through the inspector | unproven |
-| Python | `tracemalloc`, started by the harness | a supervised worker thread with a small stack and recursion limit | `sys.monitoring` branch and instruction events (3.12+) | unproven |
+| Go | a child capped by `RLIMIT_AS` or a cgroup memory limit, read as the cgroup's peak; `debug.SetMemoryLimit` is only a soft target | `debug.SetMaxStack` in the child | `-covermode=atomic` counters, read through `runtime/coverage` | unproven |
+| TypeScript | a child capped the same way; `v8.getHeapStatistics` plus `process.memoryUsage()`'s `arrayBuffers` and `external`, since typed arrays live outside the V8 heap | `--stack-size` in the child | V8 precise coverage with call counts, through the inspector | unproven |
+| Python | `tracemalloc`, started by the harness, in a child capped the same way | a supervised worker thread with a small stack and recursion limit | `sys.monitoring` branch and instruction events (3.12+) | unproven |
 | Bridges (wasm) | linear-memory limits | the engine's stack limit | the engine's fuel | fuel counts |
 
 - **Work is measured deterministically** (round 5, M-7). Each work obligation runs its hostile family
   at sizes `n`, `2n` and `4n` (`n` from the contract's `Limits`). The counters' growth ratio between
   consecutive sizes must not exceed the declared `bound`'s ratio by more than 25% (2 for O(n), 4 for
   O(n²)), so an O(n²) subject fails an O(n) bound without timing. Termination (835) is a counter
-  budget of four times the positive control's count at `4n`, polled by the supervisor; exhausting it
-  is a failure. The job's own timeout is only a backstop, and hitting it makes the obligation
-  unproven, never passed.
+  budget of four times the subject's own count at `n`, extrapolated to `4n` by the declared bound
+  (round 6, L-12), polled by the supervisor; exhausting it is a failure. The job's own timeout is
+  only a backstop, and hitting it makes the obligation unproven, never passed.
+- **Every observer has a builtin control** (round 6, M-12). Coverage counters and in-heap observers
+  miss work and memory inside the runtime, so each lane adds negative-control fixtures that hide the
+  fault there: a builtin search inside a loop (`Vec::contains`, `strings.Index`,
+  `Array.prototype.includes`, `list.index`), `new Uint8Array(n)`, `make([]byte, n)`,
+  `bytearray(n)`. An observer that cannot fail its control leaves the obligation **unproven in that
+  lane**. CWE-1333 runs patterns through an engine with step counts or fuel (a wasm regex engine
+  under fuel, `fancy-regex` with a backtrack limit), or is unproven per lane with a VER13 row. The
+  Python lint also refuses a subject importing `tracemalloc`, `sys.monitoring`, `sys.settrace`, `gc`
+  or `ctypes`.
 - **Controls.** Each obligation has a **negative-control fixture**, a known-vulnerable subject that
   must fail (unbounded `with_capacity`, a missing depth check, `<=` for `<`, wrapping arithmetic, an
   unquoted log write, `..` passed through, a quadratic loop under an O(n) bound), and a **positive
@@ -569,13 +585,19 @@ that matches. A hand-written list adds nothing; only a non-claim removes an obli
   reach the real implementation. The lane's checker (the same pass as the use check: rustc MIR,
   `go/ssa`, the tsc API, Python `ast`) **enumerates the parameter-dependent sites** of each
   obligation: allocation sizes, index and slice expressions, recursive calls, and loop bounds whose
-  operands depend on the obligation's parameter. Dependence is a minimal analysis: intraprocedural
-  def-use, through the parameter's own record fields and direct calls inside the implementation
-  package, with no alias analysis. An indirect call, `unsafe`, FFI or reflection on the path makes the
-  site set **incomplete**, and so the obligation unproven. The witness requires the hostile inputs to
-  execute **every** enumerated site, and kill every viable tagged mutant there. Each uncovered site is
-  reported by name as unproven. A lane without this pass has no witness, so its obligations are
-  unproven, never vacuously passed.
+  operands depend on the obligation's parameter; allocation sites include every lane idiom whose
+  size is an operand (`with_capacity`, `vec![0; n]`, `resize`, `repeat`, `new Array(n)`, `[0] * n`,
+  `make`). Dependence is a minimal analysis: intraprocedural def-use, through the parameter's own
+  record fields and direct calls inside the implementation package, with no alias analysis. The site
+  set is **incomplete**, and the obligation unproven, if the path has an indirect call, `unsafe`, FFI
+  or reflection, or a tainted value is stored where the pass does not track it (another object's
+  field, the heap, a closure, a global, a collection); a call out of the package with a tainted
+  argument is itself a site (round 6, M-13). **The witness is operand-based**: the harness records
+  each site's operand, and some input of the obligation's attack family must reach every enumerated
+  site with an operand at or beyond the declared limit (the cap, `len`, limit + 1), and kill every
+  viable tagged mutant there. A site executed only with small operands, as behind a checksum the
+  hostile inputs fail, is reported by name as unproven. A lane without this pass has no witness, so
+  its obligations are unproven, never vacuously passed.
 - **CWE tagging of mutants** is defined by operator and site: a mutant is tagged CWE-k when its
   operator is in k's set and its site is an enumerated site of a k obligation. The sets are:
   400/770/789, removing or widening the bound on an allocation size (`min(n, cap)` to `n`); 674,
@@ -595,8 +617,8 @@ that matches. A hand-written list adds nothing; only a non-claim removes an obli
 
 | A pass establishes | It does not establish |
 |---|---|
-| The generated hostile inputs were handled as the contract says, under an external observer, and executed **every** enumerated parameter-dependent site (the per-site witness) | That the class is absent. Inputs are a finite sample; a different trigger may exist. |
-| The test can catch the bug and does not over-reject: its negative control failed and its positive control passed | That the observer sees everything. For example, the global allocator does not see `mmap` or foreign heaps. |
+| The generated hostile inputs were handled as the contract says, under an external observer, and reached **every** enumerated parameter-dependent site at or beyond its limit (the operand-based witness) | That the class is absent. Inputs are a finite sample; a different trigger may exist. |
+| The test can catch the bug and does not over-reject: its negative and builtin controls failed and its positive control passed | That the observer sees everything. The global allocator does not see `mmap` or foreign heaps; coverage counters do not see work inside builtins or native regex engines, unless a builtin control shows they do. |
 | The class was considered: either tested or recorded as a non-claim | Anything about the implementation's code that the contract does not reach: `unsafe` (VER29 §8), FFI (Miri and sanitizers), CWE-416 and CWE-843 |
 
 **Out of scope** are logic and authorisation flaws the contract does not model (CWE-284, 285, 862
@@ -635,7 +657,7 @@ Precedents: VER04n §11's sabotage controls, and `vos-sched-contract/warrant/mut
 | Change | Requirement |
 |---|---|
 | Adding a vector, claim, promise or CWE obligation | ordinary review |
-| **Any edit or deletion of an existing vector**, a weakened promise, a widened `rejects`, a removed or renumbered code, a **new CWE non-claim** | a weakening: VER29 §5.3.1's `contract_regression_gate` fails without `Contract-Change-Accepted: <contract id>: <reason>`; KILN21 §8.7's clock applies |
+| **Any edit or deletion of an existing vector**, a weakened promise, a widened `rejects`, a removed or renumbered code, a **new CWE non-claim** | a weakening: VER29 §5.3.1's `contract_regression_gate` fails without `Contract-Change-Accepted: <contract id>: <reason>`; KILN21 §8.8's clock applies |
 | A consumer's recorded vectors | only the consumer changes them (but see below) |
 | Widening a root's grant | Spec 13 Layer 5 |
 
@@ -720,13 +742,17 @@ needs owner review.
 | I13c | Rust views (generic bounds, UFCS) and doubles | I13a, I9a | |
 | I13d | Rust use check (rustc driver) with §3.3's trait obligations; measure feasibility first | I13c | |
 | I13e | VOS class K profile (`no_std`, no-alloc, no-`dyn`) | I13a | yes |
-| I14 | **The cutoff pilot's contract generated** (KILN21 §12.1, S3): the owner chose `typescript/logic-gates` (KILN21 decision 12). It needs every KILN21 §4.5 row, so it depends on the output classifier and the mutation gate (round 5, M-12) | the pilot lane's emitter, views and use check (I16 for TypeScript; I13c and I13d for Rust), I7, I15, C3, C6 | yes |
-| I15 | Mutation gate for the pilot's lane, with §5.7.3's CWE tags | I11, C3 | |
-| I16, I17 | TypeScript and Python emitters, doubles, projections; the TypeScript use check over the tsc API. A TypeScript pilot moves I16 ahead of I13. | I7 | |
-| I18 | Bridge generator (TypeScript over wasm), artefact edge, CWE boundary cases | I13c, I16, C4 | |
+| I14 | **The cutoff pilot's contract generated** (KILN21 §12.1, S3): `typescript/logic-gates` (KILN21 decisions 12 and 13a). It needs every KILN21 §4.5 row, so it depends on the output classifier and the mutation gate; C4 gives it 209 and C5 gives 1321 (round 6, M-15) | I16a to I16d, I15, C3 to C6 | yes |
+| I15 | Mutation gate for the pilot's lane (StrykerJS for TypeScript), with §5.7.3's CWE tags | the lane's doubles (I16b; I7 for Go), C3 | |
+| I16a | TypeScript emitter into three packages: `.d.ts`, branded types, `ContractError` (§2.4), `exports` maps, shape-rule controls. Moved ahead of I13 by the pilot. | I2a | |
+| I16b | TypeScript doubles, hostile double, schedules, vectors against doubles, output classifier: I5 to I7 for this lane, sharing only their lane-neutral generators, so not waiting for Go | I16a | |
+| I16c | TypeScript views: `View<T, K>`, view factories, `V` from the shared behaviour descriptor | I1c, I16b | |
+| I16d | TypeScript use check over the tsc API, with §3.3's rules and cast lint and their negative controls | I16c | |
+| I17 | Python emitter, doubles and projections | I7 | |
+| I18 | Bridge generator (TypeScript over wasm), artefact edge, CWE boundary cases | I13c, I16a, I16b, C4 | |
 | I19 | Governance: trailer gate; the consumer-vector paths; new non-claims as weakenings | I2b | yes |
 | **C1** | CWE applicability derivation (§5.7.2), non-claim check, unbounded-input refusal | I2a | yes |
-| **C2** | External observers as test infrastructure, per §5.7.3's lane table: heap, depth, deterministic work counters and fuel, trace-count evidence; a real filesystem sandbox for host adapters | I6 | |
+| **C2** | External observers as test infrastructure, per §5.7.3's lane table: heap with child memory caps, depth, deterministic work counters and fuel, trace-count evidence, builtin controls; a real filesystem sandbox for host adapters | the lane's hostile double (I6; I16b) | |
 | **C3** | CWE generators for size, depth, work (growth ratios), integer and index; negative and positive controls; per-site enumeration and witnesses; the SH16-style lint | C1, C2 | |
 | **C4** | CWE generators for paths (22), argv (78, 88), logs (117, 150), format (134), errors (209) | C3 | |
 | **C5** | CWE generators for secrets (208, 226, 316), decoders (502), protocols (362, 367), keys (1321), `Option` (476) | C3 | |
@@ -742,8 +768,8 @@ needs owner review.
 | Q2 | **Exemptions.** Does test infrastructure exist under O7? May `sha256` hold a dual role (182: 108 dev and 74 normal dependents; round 4)? Is a view parameter on every call chain to a pure function acceptable? | Yes to all three; measure at I14 (KILN21 Q1). |
 | Q3 | **CODEOWNERS** for `ci.yml`, the build tool, vectors and roles? | Yes for `ci.yml`, the build tool and roles. Vectors and non-claims go through the trailer gate. |
 | Q4 | **Claim wording.** | **Answered:** "cannot break any test above it". |
-| Q5 | **Parameters.** `K` = 3 / 32; a budget on the random part only; 95 / 80 / 100% mutation kill; 1,000 consumer vectors; 14-day quarantine entries; CWE size and depth limits taken from each contract's `Limits`; work growth ratios at `n`, `2n`, `4n` with 25% slack and a counter budget of 4 times the positive control. | Accept, and revisit with the measured multiplier (§4.2). |
-| Q6 | **Deploy gating.** | KILN21 Q6. |
+| Q5 | **Parameters.** `K` = 3 / 32; a budget on the random part only; 95 / 80 / 100% mutation kill; 1,000 consumer vectors; 14-day quarantine entries; CWE size and depth limits taken from each contract's `Limits`; work growth ratios at `n`, `2n`, `4n` with 25% slack and a counter budget of 4 times the subject's count at `n`, extrapolated to `4n`. | Accept, and revisit with the measured multiplier (§4.2). |
+| Q6 | **Deploy gating.** | **Decided for the pilot** (KILN21 decision 13d, §8.9). |
 | Q7 | **CWE scope.** Are §5.7.2's derived classes the right floor? Should any class be mandatory regardless of shape, for example 209 for every error? | Accept the derived floor. Add 209 for every operation with errors (already derived). |
 
 ## 13. Non-claims
@@ -756,27 +782,21 @@ is `tested` (VER31 rung 1) unless a lifter raises it.
 
 ## 14. Review response
 
-Rounds 1 to 4 are mapped in r4's §14 (`ac170f1c188`); their answers stand except where round 5
-refined them. **Round 5** (on r4; KILN21 §14 maps the rest):
+Rounds 1 to 5 are mapped in r4's and r5's §14 (`ac170f1c188`, `ee348ebed7b`); their answers stand
+except where round 6 refined them. **Round 6** (on r5; KILN21 §14 maps the rest):
 
 | Finding | Where answered |
 |---|---|
-| M-5 generator id undefined; (e) not transitive; field types | §3.3: the generator id as a content digest; (e) closed transitively; viewed fields' types viewed; the nested-record control |
-| M-6 whole-value detection by idioms | §3.3: the type-obligation table (Rust obligations inside generics; Go conversions to `any` and non-view interfaces), the conservative fallback, per-lane controls |
-| M-7 CPU deadline as the work observer | §5.7.2 row 3; §5.7.3: deterministic counters and fuel, growth ratios, a counter budget for termination; C2, C3 |
-| M-8 existential witness; taint; mutant tagging | §5.7.3: per-site enumeration by a minimal def-use pass, every site covered, incomplete or absent analysis is unproven; tagging by operator and site; §5.7.4, §7, §13 |
-| M-12 eligibility spread out | KILN21 §4.5; §4.5 and §7 refer to it; I14 depends on I7 and I15 |
-| L-3 Mosaic as build-time consumers | §3.6: test assemblies |
-| L-4 epoch for `main`; bisection seed | §4.3 |
-| L-8 per-lane observers | §5.7.3 lane table |
-| L-11 projections already project | §3.3: `T.*` only for values that are not projections |
-| M-11 pilot | §0.1, I14 (KILN21 §12.1) |
+| M-12 observer blind spots (builtins, typed arrays, soft Go limit, Python self-disabling) | §5.7.3: child memory caps, `arrayBuffers` and `external`, builtin controls per observer, 1333 through a fuelled engine or a non-claim, the wider Python lint; §5.7.4; C2 |
+| M-13 executed is not exploited; aliasing; calls out | §5.7.3: the operand-based witness, untracked stores make the set incomplete, out-of-package calls are sites, allocation idioms; §5.7.4 |
+| M-14 Go generics and map keys; static TypeScript projections | §3.3: Go instantiations, map keys and `==`; `View<T, K>` and the Python origin rule; controls (KILN21 §3.4) |
+| M-15 the TypeScript lane | §2.4 `ContractError` and assertions on codes; §3.3 the use check over tests, the cast and deep-import lint, `exports` maps; §11 I16a to I16d, I14 with C4 and C5; KILN21 §2.2 rule 2 for chain-installs |
+| L-1; L-2; L-3; L-11; L-12 | status and §0.1; §8 (KILN21 §8.8); §4.2; §3.3 Rust row; §5.7.3 termination budget |
 
 ## 15. Change record
 
-- **r1** (`b3d2b24ccfb`) to **r4** (`ac170f1c188`): see r4's §15.
-- **r5** (this revision): generator ids as content digests and transitive whole-value projection;
-  type-obligation view checks with a conservative fallback; deterministic work counters with growth
-  ratios instead of CPU deadlines; per-lane observers; per-site witnesses and CWE tagging by operator
-  and site; KILN21 §4.5 as the one eligibility predicate; Mosaic test assemblies; `main`-run epochs and
-  the bisection seed; the pilot pending the owner's choice of three.
+- **r1** (`b3d2b24ccfb`) to **r5** (`ee348ebed7b`): see r5's §15.
+- **r6** (this revision): the TypeScript error mapping and cast lint; Go generics and map keys, and
+  `View<T, K>` types, in the type-obligation analysis; field-blind Rust traits; child memory caps,
+  builtin controls and a fuelled 1333 in the observers; the operand-based witness; termination
+  calibrated on the subject; I16 split into four slices; the pilot decided.
