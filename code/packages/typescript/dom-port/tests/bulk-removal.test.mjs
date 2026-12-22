@@ -90,3 +90,22 @@ describe("CWE-407: bulk removal is linear", () => {
     assert.ok(w.work() >= N);
   });
 });
+
+describe("negative control: taking one child takes that child", () => {
+  it("remove and append leave the siblings in order, wherever the child was", () => {
+    for (const at of [0, 1, 2]) {
+      for (const take of [(tree, node) => tree.remove(node), (tree, node, to) => tree.append(to, node)]) {
+        const { port } = createRecordingDom({ budget: createDomBudget() });
+        const parent = port.tree.create("div");
+        const elsewhere = port.tree.create("div");
+        const kids = [0, 1, 2].map(() => {
+          const node = port.tree.create("p");
+          port.tree.append(parent, node);
+          return node;
+        });
+        take(port.tree, kids[at], elsewhere);
+        assert.deepEqual(port.tree.children(parent), kids.filter((_, i) => i !== at));
+      }
+    }
+  });
+});
