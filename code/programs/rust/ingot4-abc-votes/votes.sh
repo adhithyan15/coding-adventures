@@ -22,6 +22,9 @@ ABC=${ABC:-yosys-abc}
 
 if [ $# -ge 1 ]; then
   W=$1
+  # Strip trailing slashes first: `[ -L link/ ]` is false and `ls -ld link/` follows the link, so
+  # a trailing slash would otherwise slip a symlink past the "not a symlink" check below.
+  while [ "${W%/}" != "$W" ] && [ "$W" != / ]; do W=${W%/}; done
   mkdir -p -- "$W" || exit 1
   # A directory we own that nobody else can write to.  POSIX tools only: `ls -ldn` prints
   # `drwx------ N UID GID ...`; the mode string's 6th and 9th characters are the group and other
