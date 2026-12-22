@@ -1262,6 +1262,40 @@ def test_walks_outside(tmp_path):
         assert gitexec._walks_outside(str(program), inside)
 
 
+def test_plain_target_drops_the_verbatim_prefix():
+    # Windows readlink spells an absolute target \\?\C:\...; the walk
+    # compares spellings with C:\..., so the prefix must go (#22382).
+    plain = gitexec._plain_target
+    assert plain("\\\\?\\C:\\work\\repo", windows=True) == "C:\\work\\repo"
+    assert plain("\\??\\C:\\work\\repo", windows=True) == "C:\\work\\repo"
+    assert plain("\\\\?\\UNC\\srv\\share\\x", windows=True) == "\\\\srv\\share\\x"
+    assert plain("\\\\?\\unc\\srv\\share", windows=True) == "\\\\srv\\share"
+    assert plain("C:\\work\\repo", windows=True) == "C:\\work\\repo"
+    assert plain("..\\sub", windows=True) == "..\\sub"
+    # Elsewhere a backslash is part of a name.
+    assert plain("\\\\?\\C:\\x", windows=False) == "\\\\?\\C:\\x"
+
+
+def test_walk_sees_the_root_through_a_verbatim_target(tmp_path, monkeypatch):
+    # The walk must read the prefixed target as the plain path: with the
+    # prefix kept, a spelling-only check would miss the repository.
+    if os.sep != "\\":
+        return  # the verbatim form exists only on Windows
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    real = _fake_git(tmp_path / "opt")
+    _symlink_or_skip(tmp_path / "up", repo / "sub")
+    real_readlink = os.readlink
+
+    def verbatim(path):
+        target = real_readlink(path)
+        return target if target.startswith("\\\\?\\") else "\\\\?\\" + target
+
+    monkeypatch.setattr(gitexec.os, "readlink", verbatim)
+    climbed = os.path.join(str(tmp_path / "up"), "..", "..", "opt", real.name)
+    assert not gitexec._walks_outside(climbed, lambda d: gitexec._inside(d, str(repo)))
+
+
 def test_resolve_git_runs_the_resolved_file(tmp_path):
     repo, outside = _layout(tmp_path)
     real = _fake_git(tmp_path / "real" / "bin")

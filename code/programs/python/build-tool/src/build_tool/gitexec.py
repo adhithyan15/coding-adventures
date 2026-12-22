@@ -361,6 +361,33 @@ def _split_path(path: str) -> list[str]:
     return [name for name in re.split("[" + re.escape(separators) + "]", path) if name]
 
 
+def _plain_target(target: str, windows: bool | None = None) -> str:
+    r"""A symlink target without Windows' verbatim prefix.
+
+    On Windows ``os.readlink`` returns the stored target, which for an
+    absolute link is spelled ``\\?\C:\...`` (or ``\\?\UNC\server\...``).
+    The walk compares spellings with the root as ``os.path.realpath`` writes
+    it, ``C:\...``, so the prefix is dropped; the file named is the same::
+
+        \\?\C:\work\repo           -> C:\work\repo
+        \\?\UNC\server\share\x     -> \\server\share\x
+        \??\C:\work\repo           -> C:\work\repo   (the NT form)
+
+    Anywhere else a backslash is part of a name and nothing changes.
+    """
+    if windows is None:
+        windows = sys.platform == "win32"
+    if not windows:
+        return target
+    for prefix in ("\\\\?\\", "\\??\\"):
+        if target.startswith(prefix):
+            rest = target[len(prefix) :]
+            if rest[:4].upper() == "UNC\\":
+                return "\\\\" + rest[4:]
+            return rest
+    return target
+
+
 def _walks_outside(path: str, inside) -> bool:
     """Whether resolving ``path`` reads every name from outside the root.
 
@@ -406,7 +433,7 @@ def _walks_outside(path: str, inside) -> bool:
             hops += 1
             if hops > _MAX_SYMLINK_HOPS:
                 return False
-            target = os.readlink(candidate)
+            target = _plain_target(os.readlink(candidate))
             target_drive, target_rest = os.path.splitdrive(target)
             # Tested by hand, not with isabs: on Windows, Python 3.12 calls
             # a rooted "\foo" absolute, but it lives on the link's drive.

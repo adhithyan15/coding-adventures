@@ -18,6 +18,12 @@
     passed before, yet the repository chose the program.
   - **What refuses.** A loop, a failed `lstat` or `readlink`, a junction
     or other non-symlink reparse point, or a drive-relative target.
+  - **Windows link targets.** `os.readlink` returns an absolute target
+    with the verbatim prefix (`\\?\C:\...`, `\\?\UNC\...`). The walk
+    drops it before comparing, so the spelling check sees `C:\...` as the
+    root is written. Windows CI caught this: with the prefix kept, a hop
+    into the repository passed the spelling check alone. The identity
+    check in `resolve_git` still refused it.
 - `gitexec` now finds git itself, and only in absolute `PATH` entries.
   Before, it started a bare `"git"`. On Windows, process start searches
   the current directory first, which is usually the repository root.
