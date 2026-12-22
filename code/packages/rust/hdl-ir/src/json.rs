@@ -93,7 +93,7 @@ impl std::error::Error for JsonError {}
 
 /// Check the limits with one flat pass, then parse.
 ///
-/// The pass is iterative and allocates nothing, so a hostile document is
+/// The pass is iterative and allocates nothing, so a document over a limit is
 /// refused before it can use any stack or build any tree. It skips string
 /// contents (brackets and commas inside a string do not count).
 ///
@@ -510,7 +510,13 @@ pub(crate) fn as_u32(v: &JsonValue) -> Result<u32, JsonError> {
         .ok_or_else(|| wrong_type(v, "u32"))
 }
 
-/// An array, read element by element into a `Vec` of exactly the right size.
+/// An array, read element by element.
+///
+/// The `Vec` is **not** sized from `items.len()`. That is a count the document
+/// claims, and a `T` can be hundreds of bytes: a million zeros where
+/// statements belong would reserve hundreds of megabytes before the first one
+/// was refused, and nested lists would each do it. So it grows only as
+/// elements are actually read, and is trimmed once all of them have been.
 pub(crate) fn as_vec<T>(
     v: &JsonValue,
     mut read: impl FnMut(&JsonValue) -> Result<T, JsonError>,
@@ -518,10 +524,11 @@ pub(crate) fn as_vec<T>(
     let JsonValue::Array(items) = v else {
         return Err(wrong_type(v, "a sequence"));
     };
-    let mut out = Vec::with_capacity(items.len());
+    let mut out = Vec::new();
     for item in items {
         out.push(read(item)?);
     }
+    out.shrink_to_fit();
     Ok(out)
 }
 

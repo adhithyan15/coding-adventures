@@ -105,6 +105,9 @@ fn provenance_member(e: &mut Emitter, provenance: &Option<Provenance>) {
 }
 
 /// A map, refusing a repeated key instead of silently keeping the last one.
+///
+/// Like [`as_vec`], it is not pre-sized from the member count: it grows with
+/// the members that have been read successfully.
 fn read_map<T>(
     v: &JsonValue,
     read: fn(&JsonValue) -> Result<T, JsonError>,
@@ -112,7 +115,7 @@ fn read_map<T>(
     let JsonValue::Object(members) = v else {
         return Err(wrong_type(v, "a map"));
     };
-    let mut map = HashMap::with_capacity(members.len());
+    let mut map = HashMap::new();
     for (key, value) in members {
         if map.insert(key.clone(), read(value)?).is_some() {
             return Err(JsonError::new("duplicate key in a map"));
@@ -298,7 +301,9 @@ fn write_lit(e: &mut Emitter, value: &LitValue) {
 }
 
 /// The order of preference is the old untagged enum's: `Int`, `Bool`, `Float`,
-/// `Str`, `Bits`. An integer too big for `i64` therefore becomes a `Float`.
+/// `Str`, `Bits`. So an integer above `i64::MAX`, up to `u64::MAX`, becomes a
+/// `Float`. One outside `i64::MIN..=u64::MAX` never gets here: the parser
+/// refuses it (the `serde` reader made a `Float` of it).
 fn read_lit(v: &JsonValue) -> Result<LitValue, JsonError> {
     let no_match = || {
         wrong_type(
