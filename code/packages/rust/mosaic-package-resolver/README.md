@@ -306,8 +306,9 @@ Bookkeeping is bounded as well:
   values as sets, and a component keeps only the defaults its layout
   names (#22374, `tests/mount_cost.rs`).
 - a hygiene rename finds its fresh `<name>-in<n>` from a counter kept per
-  name (by camelCase spelling), not by rescanning every name taken, so
-  one mount's renames cost O(renames + names taken) (#22375,
+  name (by camelCase spelling), not by rescanning every name taken, and
+  renames all of a loop's capturing binders in one walk of its body, so
+  a `For` that repeats `as:` thousands of times costs one walk (#22375,
   `tests/hygiene_cost.rs`).
 
 Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).

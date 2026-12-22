@@ -3734,17 +3734,29 @@ impl Hygiene<'_> {
     /// Rename the capturing bindings of every `For` in `node`'s subtree.
     /// Outer loops first, so an inner loop is judged against the names its
     /// enclosing loops ended up with.
+    ///
+    /// All of a loop's capturing binders are renamed in one walk of its
+    /// body. Walking it once per binder cost O(binders × body): a `For`
+    /// that repeats `as: row` 20,000 times over 20,000 nodes took 48 s for
+    /// one mount (#22375 review). A name bound twice keeps its first fresh
+    /// name for its uses, as renaming the binders one by one did: the
+    /// second rename found every use already renamed.
     fn visit(&mut self, node: &mut LayoutNode, scope: &HashSet<String>) {
+        let mut renames: HashMap<String, String> = HashMap::new();
         for i in capturing_binders(node, scope, self.bindings, self.children_names) {
             let LayoutPropValue::Keyword(binder) = &node.props[i].value else {
                 continue;
             };
             let binder = binder.clone();
             let fresh = self.fresh(&binder);
-            for child in &mut node.children {
-                rename_loop_variable(child, &binder, &fresh, self.nested);
-            }
+            renames.entry(binder).or_insert_with(|| fresh.clone());
             node.props[i].value = LayoutPropValue::Keyword(fresh);
+        }
+        if !renames.is_empty() {
+            let mut shadowed = HashSet::new();
+            for child in &mut node.children {
+                rename_loop_variables(child, &renames, &mut shadowed, self.nested);
+            }
         }
         let inner = for_scope(node, scope);
         for child in &mut node.children {
@@ -3784,29 +3796,42 @@ impl Hygiene<'_> {
     }
 }
 
-/// Rename loop variable `from` to `to` throughout `node`'s subtree, which
-/// lies in the body of the `For` binding it.
+/// Rename each loop variable `from` in `renames` to its `to` throughout
+/// `node`'s subtree, which lies in the body of the `For` binding them.
 ///
 /// A use is a bare name in a name position, by the same table as
 /// `check_callee_scope` (`is_bare_literal`): a literal of the same spelling
 /// (`kind: line` beside `as: line`) is not a use. A `slot: from` is the
 /// slot, not the loop variable, and stays. A nested `For` that binds `from`
 /// again shadows it: its `each:` is still renamed, since it is evaluated
-/// outside that loop, but its body is not.
-fn rename_loop_variable(node: &mut LayoutNode, from: &str, to: &str, nested: &NestedInterfaces) {
+/// outside that loop, but its body is not. `shadowed` holds the names the
+/// loops between here and the renamed `For` bind again: a stack, not a
+/// copy of `renames` per loop, so a deep body costs O(its nodes).
+fn rename_loop_variables(
+    node: &mut LayoutNode,
+    renames: &HashMap<String, String>,
+    shadowed: &mut HashSet<String>,
+    nested: &NestedInterfaces,
+) {
+    let live = |word: &str, shadowed: &HashSet<String>| {
+        renames.get(word).filter(|_| !shadowed.contains(word))
+    };
     let target = nested.target(node);
-    let mut rebinds = false;
+    let mut rebound = Vec::new();
     for prop in &mut node.props {
         match &prop.value {
-            LayoutPropValue::Keyword(word) if word == from => {
+            LayoutPropValue::Keyword(word) => {
+                let Some(to) = live(word, shadowed) else {
+                    continue;
+                };
                 if node.tag == "For" && (prop.name == "as" || prop.name == "index") {
-                    rebinds = true;
+                    rebound.push(word.clone());
                 } else if !is_bare_literal(&node.tag, target.as_ref(), &prop.name, word, nested) {
-                    prop.value = LayoutPropValue::Keyword(to.to_string());
+                    prop.value = LayoutPropValue::Keyword(to.clone());
                 }
             }
             LayoutPropValue::Expr(text) => {
-                let renamed = rename_expression_name(text, from, to);
+                let renamed = rename_expression_names(text, &|name| live(name, shadowed));
                 if renamed != *text {
                     prop.value = LayoutPropValue::Expr(renamed);
                 }
@@ -3814,21 +3839,33 @@ fn rename_loop_variable(node: &mut LayoutNode, from: &str, to: &str, nested: &Ne
             _ => {}
         }
     }
-    if rebinds {
-        return;
+    // Names this loop binds again, newly shadowed here; restored after its
+    // body, so a sibling loop still sees them renamed.
+    let newly: Vec<String> = rebound
+        .into_iter()
+        .filter(|word| shadowed.insert(word.clone()))
+        .collect();
+    if shadowed.len() < renames.len() {
+        for child in &mut node.children {
+            rename_loop_variables(child, renames, shadowed, nested);
+        }
     }
-    for child in &mut node.children {
-        rename_loop_variable(child, from, to, nested);
+    for word in &newly {
+        shadowed.remove(word);
     }
 }
 
-/// `expr` with every bare operand `from` replaced by `to`. Member names
-/// (`item.from`), `slot: from` and string contents are copied as written.
-fn rename_expression_name(expr: &str, from: &str, to: &str) -> String {
+/// `expr` with every bare operand that `rename` maps replaced by its new
+/// name. Member names (`item.from`), `slot: from` and string contents are
+/// copied as written.
+fn rename_expression_names<'a>(expr: &str, rename: &dyn Fn(&str) -> Option<&'a String>) -> String {
     let mut out = String::with_capacity(expr.len());
     for piece in expression_pieces(expr) {
         match piece {
-            ExprPiece::Name(name, NameRole::Bare) if name == from => out.push_str(to),
+            ExprPiece::Name(name, NameRole::Bare) => match rename(name) {
+                Some(to) => out.push_str(to),
+                None => out.push_str(name),
+            },
             ExprPiece::Str(text) | ExprPiece::Name(text, _) | ExprPiece::Other(text) => {
                 out.push_str(text)
             }

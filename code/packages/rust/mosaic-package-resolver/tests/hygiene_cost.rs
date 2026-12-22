@@ -90,12 +90,14 @@ fn capturing(binder: &str) -> String {
     format!("For ( each: slot: rows , as: {binder} ) {{ Text ( content: title ) }}\n")
 }
 
-/// Every `For`'s `as:` binding, in document order.
+/// Every `For`'s `as:` and `index:` bindings, in document order.
 fn binders(layout: &LayoutDef) -> Vec<String> {
     fn walk(node: &LayoutNode, out: &mut Vec<String>) {
         if node.tag == "For" {
             for prop in &node.props {
-                if let ("as", LayoutPropValue::Keyword(name)) = (prop.name.as_str(), &prop.value) {
+                if let ("as" | "index", LayoutPropValue::Keyword(name)) =
+                    (prop.name.as_str(), &prop.value)
+                {
                     out.push(name.clone());
                 }
             }
@@ -108,6 +110,13 @@ fn binders(layout: &LayoutDef) -> Vec<String> {
     walk(&layout.root, &mut out);
     out
 }
+
+/// What renaming binders one at a time produced for the repeated binder.
+const PINNED_REPEATED: [&str; 2] = ["row-in1", "row-in2"];
+const PINNED_REPEATED_USE: &str = r#"Expr("( row-in1 == \"a\" )")"#;
+/// ... and for the nested rebinding: the inner `i` keeps its name.
+const PINNED_NESTED: [&str; 3] = ["row-in1", "i-in1", "i"];
+const PINNED_NESTED_USE: &str = r#"Expr("( row-in1 == i )")"#;
 
 /// Resolve `loops` with `title` capturing (`captured`) and with a string
 /// that captures nothing, and require the first to cost at most 2× plus
@@ -265,4 +274,84 @@ fn each_name_counts_from_its_own_smallest_free_n() {
         binders(&out),
         ["row-in1", "row-in2", "row-in3", "col-in1", "row-in4", "col-in2"]
     );
+}
+
+// ---------------------------------------------------------------------------
+// One walk of a loop's body, however many of its binders are renamed
+// ---------------------------------------------------------------------------
+
+/// One `For` that binds `row` 4,000 times over a body of 4,000 nodes.
+/// Each renamed binder walked the whole body: 16 million node visits for
+/// one mount, nothing charged (#22375 review).
+#[test]
+fn a_loop_binding_one_name_many_times_walks_its_body_once() {
+    let binders = ", as: row".repeat(4_000);
+    let body = "Box\n".repeat(4_000);
+    let loops =
+        format!("For ( each: slot: rows {binders} ) {{ Text ( content: title )\n{body}}}\n");
+    assert_renames_are_cheap("duplicates", &loops, "row");
+}
+
+/// A repeated binder takes a fresh name of its own, and the body's uses
+/// take the first one, as renaming the binders one by one did.
+#[test]
+fn a_repeated_binder_s_uses_take_the_first_fresh_name() {
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let loops = r#"For ( each: slot: rows , as: row , as: row ) {
+  Text ( content: title ) HostButton [ use ] ( label: "u" , selected: ( row == "a" ) ) }
+"#;
+    let out = resolve(loops, "row").expect("resolves");
+    assert_eq!(
+        (binders(&out), used(&out)),
+        (
+            PINNED_REPEATED.map(String::from).to_vec(),
+            PINNED_REPEATED_USE.to_string()
+        )
+    );
+}
+
+/// Two binders of one loop are renamed in one walk. A nested loop that
+/// binds one of them again ends that rename for its own body only; the
+/// other name is still renamed there, in its body and in its `each:`, and
+/// both are renamed again after it.
+#[test]
+fn a_nested_rebinding_shadows_only_its_own_name() {
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let loops = r#"For ( each: slot: rows , as: row , index: i ) {
+  Text ( content: title )
+  For ( each: ( row ) , as: i ) { HostButton [ use ] ( label: "u" , selected: ( row == i ) ) }
+  HostButton [ after ] ( label: "v" , selected: ( i == row ) ) }
+"#;
+    let out = resolve(loops, "( row == i )").expect("resolves");
+    assert!(
+        format!("{:?}", out.root).contains(r#"Expr("( row-in1 )")"#),
+        "the nested loop's `each:` reads the renamed `row`"
+    );
+    assert!(
+        format!("{:?}", out.root).contains(r#"Expr("( i-in1 == row-in1 )")"#),
+        "a sibling after the nested loop sees both names renamed again"
+    );
+    assert_eq!(
+        (binders(&out), used(&out)),
+        (
+            PINNED_NESTED.map(String::from).to_vec(),
+            PINNED_NESTED_USE.to_string()
+        )
+    );
+}
+
+/// The `selected` of the part named `use`.
+fn used(layout: &LayoutDef) -> String {
+    fn walk(node: &LayoutNode) -> Option<String> {
+        if node.part_name.as_deref() == Some("use") {
+            let selected = node.props.iter().find(|prop| prop.name == "selected");
+            return Some(format!("{:?}", selected.expect("selected").value));
+        }
+        node.children.iter().find_map(walk)
+    }
+    walk(&layout.root).expect("a part named `use`")
 }
