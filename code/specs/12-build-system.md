@@ -439,6 +439,14 @@ The Python tool's `gitexec` does the same (#22382): it looks git up only in abso
 
 This produces the list of files that changed relative to the base branch (typically `origin/main`). Changed files are mapped to packages by path prefix matching. The dependency graph is then used to find all affected packages — both directly changed packages and their transitive dependents. A package whose only changes are additions or edits of package-local metadata (its root changelog, capability manifest or assurance evidence; see below) is rebuilt without its dependents.
 
+The Ruby tool's `GitExec` resolves and runs git the same way (#22382). It looks git up only in absolute `PATH` entries, and only as `git.exe` on Windows. It runs the resolved file through the `[program, argv0]` form, so there is no shell and no second `PATH` search. It refuses a git that is, or lies under, the repository root. Any of three checks refuses: the spelling (case ignored, whole components), the resolved path, or file identity (`File.identical?`, after a `File.stat` that must succeed). Each check looks at the file as found, the file resolved, and the found file's directory resolved, so a `PATH` alias outside the checkout that leads into it is caught too. It also walks the found path as the kernel resolves it, one name and one symlink hop at a time, and refuses if any directory a name is read from is inside the root. It also refuses when a step cannot be answered. It runs git with exactly the environment it builds (`unsetenv_others`):
+- the hardening above;
+- `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_PAGER=cat`;
+- `GIT_CEILING_DIRECTORIES` set to the resolved root's parent, refused when that parent holds `:` or `;`;
+- `SYSTEMROOT`, on Windows only.
+
+Without a trustworthy git, every command returns a failed result, and its callers build more.
+
 #### Repository input consumers
 
 A few packages hold *repository-wide guards*: tests that walk the whole
