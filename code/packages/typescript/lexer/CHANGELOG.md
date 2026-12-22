@@ -6,6 +6,11 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- **`GrammarLexer.claim()`** (#22384). Returns `true` the first time it is
+  called and `false` ever after. The lazy parser
+  (`GrammarParser.withLexer`) claims its lexer and refuses one already
+  claimed, so two parsers never drive one lexer. Claiming changes nothing
+  else.
 - **F10 bracket-scoped regions.** Two transition actions,
   `open-region GROUP on paren|bracket|brace` and `close-region`, keep a stack
   of region frames separate from the group stack. A frame remembers the
