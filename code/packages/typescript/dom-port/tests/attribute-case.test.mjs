@@ -55,3 +55,16 @@ describe("CWE-178: attribute names ignore ASCII case", () => {
     assert.throws(() => port.attributes.set(node, "data-\u212a", "w"));
   });
 });
+
+describe("CWE-178: tag names fold ASCII letters only", () => {
+  it("the Kelvin sign is not a k", () => {
+    const { port } = createRecordingDom({ budget: createDomBudget() });
+    const root = port.tree.documentRoot();
+    const kbd = port.tree.create("kbd");
+    port.tree.append(root, kbd);
+    assert.deepEqual(port.tree.byTagName(root, "\u212Abd"), []);
+    // Negative control: ASCII case is still folded.
+    assert.deepEqual(port.tree.byTagName(root, "KbD"), [kbd]);
+    assert.deepEqual(port.tree.byTagName(root, "kbd"), [kbd]);
+  });
+});

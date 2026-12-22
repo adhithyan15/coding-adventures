@@ -1111,7 +1111,7 @@ export function createRecordingDom(options: RecordingOptions): RecordingDom {
         return nearest(resolve(node, "tree.closest"), list);
       }),
       byTagName: withLog("tree.byTagName", (scope: NodeHandle, name: string) => {
-        const wanted = string(name, "tree.byTagName").toLowerCase();
+        const wanted = foldName(string(name, "tree.byTagName")); // ASCII only (CWE-178)
         return Object.freeze(
           descendants(container(scope, "tree.byTagName"))
             .filter((record) => record.name === wanted)
