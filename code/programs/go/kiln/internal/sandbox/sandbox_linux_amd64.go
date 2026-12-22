@@ -4,7 +4,6 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -56,7 +55,7 @@ const (
 // nothing here makes a traced call once the child exists.
 func RunExec(args []string, stderr io.Writer) int {
 	fail := func(err error) int {
-		fmt.Fprintf(stderr, "kiln sandbox-exec: %v\n", err)
+		writeText(stderr, execFailLine(err))
 		return ExitFailure
 	}
 	ea, err := ParseExecArgs(args)
@@ -140,7 +139,7 @@ func RunExec(args []string, stderr io.Writer) int {
 	// not by inheriting these. Fail closed: if the kernel cannot do this, the
 	// step does not run.
 	if _, _, e := syscall.RawSyscall(sysCloseRange, 3, 0xffffffff, closeRangeCloexec); e != 0 {
-		return fail(fmt.Errorf("cannot mark the root's descriptors close-on-exec: %v", e))
+		return fail(withCause(msgRootCloexec, e))
 	}
 
 	initArgv := []string{
@@ -194,7 +193,7 @@ func RunExec(args []string, stderr io.Writer) int {
 		},
 	})
 	if err != nil {
-		return fail(fmt.Errorf("cannot start the sandbox (are unprivileged user namespaces enabled?): %v", err))
+		return fail(withCause(msgCannotStart, err))
 	}
 	syscall.Close(devnull)
 	syscall.Close(alive[0])
@@ -238,23 +237,23 @@ const execNotifyInitFD = livenessFD + 1
 // descriptor calls, which the trace set does not print.  A descriptor that is
 // not open is its own error.
 func inspectExecNotifyFD(flag string, fd int) error {
-	what := fmt.Sprintf("%s %d", flag, fd)
+	what := descriptorLabel(flag, fd)
 	var st syscall.Stat_t
 	if err := syscall.Fstat(fd, &st); err != nil {
 		if err == syscall.EBADF {
-			return fmt.Errorf("sandbox-exec: %s is not an open descriptor", what)
+			return errExecSays(what, msgNotOpenFD)
 		}
-		return fmt.Errorf("sandbox-exec: %s: %v", what, err)
+		return withCause(msgExecP+what, err)
 	}
 	var domain, sockType int
 	connected := false
 	if st.Mode&sIFMT == sIFSOCK {
 		var gerr error
 		if domain, gerr = syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, soDomain); gerr != nil {
-			return fmt.Errorf("sandbox-exec: %s: SO_DOMAIN: %v", what, gerr)
+			return withCause(msgExecP+what+msgSODomain, gerr)
 		}
 		if sockType, gerr = syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_TYPE); gerr != nil {
-			return fmt.Errorf("sandbox-exec: %s: SO_TYPE: %v", what, gerr)
+			return withCause(msgExecP+what+msgSOType, gerr)
 		}
 		_, perr := syscall.Getpeername(fd)
 		connected = perr == nil
@@ -266,17 +265,17 @@ func inspectExecNotifyFD(flag string, fd int) error {
 // the step's output and applies CheckOutputFD.  A descriptor that is not open
 // is its own error.
 func inspectOutputFD(flag string, fd int) error {
-	what := fmt.Sprintf("%s %d", flag, fd)
+	what := descriptorLabel(flag, fd)
 	var st syscall.Stat_t
 	if err := syscall.Fstat(fd, &st); err != nil {
 		if err == syscall.EBADF {
-			return fmt.Errorf("sandbox-exec: %s is not an open descriptor", what)
+			return errExecSays(what, msgNotOpenFD)
 		}
-		return fmt.Errorf("sandbox-exec: %s: %v", what, err)
+		return withCause(msgExecP+what, err)
 	}
 	flags, _, e := syscall.RawSyscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFL, 0)
 	if e != 0 {
-		return fmt.Errorf("sandbox-exec: %s: F_GETFL: %v", what, e)
+		return withCause(msgExecP+what+msgFGetfl, e)
 	}
 	return CheckOutputFD(what, st.Mode, int(flags))
 }
@@ -329,7 +328,7 @@ func runInitCommand(args []string, stderr io.Writer, native bool) int {
 	runtime.LockOSThread()
 	debug.SetGCPercent(-1)
 	fail := func(err error) int {
-		fmt.Fprintf(stderr, "kiln sandbox-init: %v\n", err)
+		writeText(stderr, initFailLine(err))
 		return ExitFailure
 	}
 	var ia *InitArgs
@@ -349,7 +348,7 @@ func runInitCommand(args []string, stderr io.Writer, native bool) int {
 	// The root created this process from its locked main thread, which lives
 	// as long as the root does.  The setting survives the exec of the step.
 	if err := prctl(prSetPdeathsig, uintptr(syscall.SIGKILL), 0, 0); err != nil {
-		return fail(fmt.Errorf("PR_SET_PDEATHSIG: %v", err))
+		return fail(withCause(msgPdeathsig, err))
 	}
 	// The signal is not enough: a root that died before the line above leaves
 	// no parent to signal this process.  The liveness pipe says so.
@@ -366,7 +365,7 @@ func runInitCommand(args []string, stderr io.Writer, native bool) int {
 	// the kernel treats the value 1 specially and skips a piped dump.  Soft and
 	// hard are both 1, so the step cannot raise it.
 	if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &syscall.Rlimit{Cur: 1, Max: 1}); err != nil {
-		return fail(fmt.Errorf("RLIMIT_CORE: %v", err))
+		return fail(withCause(msgRlimitCore, err))
 	}
 	if err := mapIDs(ia.UID, ia.GID); err != nil {
 		return fail(err)
@@ -408,7 +407,7 @@ func runInitCommand(args []string, stderr io.Writer, native bool) int {
 	// trace parser calls a chdir on a shared one a race.  A private copy for
 	// this thread (the one that will exec) makes the setup chdirs private.
 	if _, _, e := syscall.RawSyscall(syscall.SYS_UNSHARE, cloneFS, 0, 0); e != 0 {
-		return fail(fmt.Errorf("unshare(CLONE_FS): %v", e))
+		return fail(withCause(msgUnshareFS, e))
 	}
 	if err := applyPlan(cfg, plan); err != nil {
 		return fail(err)
@@ -425,14 +424,14 @@ func runInitCommand(args []string, stderr io.Writer, native bool) int {
 	// never falls back to running without the listener the caller asked for.
 	if ia.ExecNotifyFD != NoFD {
 		if err := handOverExecListener(ia.ExecNotifyFD); err != nil {
-			return fail(fmt.Errorf("%s %v", ExecNotifyRefused, err))
+			return fail(errExecNotifyRefused(err))
 		}
 	}
 	if err := redirectStdinAndCloseFDs(); err != nil {
 		return fail(err)
 	}
 	if err := syscall.Chdir(cwd); err != nil {
-		return fail(fmt.Errorf("chdir %q: %v", clip(cwd), err))
+		return fail(errChdir(clip(cwd), err))
 	}
 	// Reaching here means the exec failed: report it like a shell would.
 	execErr := execStep(ia.Argv, env)
@@ -442,10 +441,10 @@ func runInitCommand(args []string, stderr io.Writer, native bool) int {
 	// not run.  It is a refusal (ExitFailure, no step exec in the trace), not
 	// the step's own 127, so the recorder can tell the two apart.
 	if ia.ExecNotifyFD != NoFD && errors.Is(execErr, syscall.ENOSYS) {
-		fmt.Fprintf(stderr, "kiln sandbox-init: %s %s\n", ExecNotifyRefused, ExecNotifyListenerGone)
+		writeText(stderr, initListenerGoneLine())
 		return ExitFailure
 	}
-	fmt.Fprintf(stderr, "kiln sandbox-init: %v\n", execErr)
+	writeText(stderr, initFailLine(execErr))
 	return 127
 }
 
@@ -479,7 +478,7 @@ func handOverExecListener(sock int) error {
 		return sendErr
 	}
 	if closeErr != nil {
-		return fmt.Errorf("closing the listener and the socket: %v", closeErr)
+		return withCause(msgClosingListener, closeErr)
 	}
 	return nil
 }
@@ -528,7 +527,7 @@ func installExecListener() (int, bool, error) {
 	runtime.KeepAlive(prog)
 	if e != 0 {
 		syscall.ForkLock.RUnlock()
-		return -1, false, fmt.Errorf("seccomp(NEW_LISTENER): %v", e)
+		return -1, false, withCause(msgNewListener, e)
 	}
 	syscall.CloseOnExec(int(fd))
 	syscall.ForkLock.RUnlock()
@@ -551,10 +550,10 @@ func sendExecListener(sock, listener int, killable bool) error {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("sending the listener: %v", err)
+			return withCause(msgSendingListener, err)
 		}
 		if n != 1 {
-			return fmt.Errorf("sending the listener: %d data bytes sent, want 1", n)
+			return errDataBytesSent(n)
 		}
 		return nil
 	}
@@ -568,18 +567,18 @@ func sendExecListener(sock, listener int, killable bool) error {
 func mapIDs(uid, gid uint32) error {
 	writes := []struct{ file, text string }{
 		{"/proc/self/setgroups", "deny"},
-		{"/proc/self/uid_map", fmt.Sprintf("%d %d 1\n", InsideID, uid)},
-		{"/proc/self/gid_map", fmt.Sprintf("%d %d 1\n", InsideID, gid)},
+		{"/proc/self/uid_map", idMapLine(InsideID, uid)},
+		{"/proc/self/gid_map", idMapLine(InsideID, gid)},
 	}
 	for _, w := range writes {
 		fd, err := syscall.Open(w.file, syscall.O_WRONLY, 0)
 		if err != nil {
-			return fmt.Errorf("open %s: %v", w.file, err)
+			return withCause(msgOpenSp+w.file, err)
 		}
 		_, err = syscall.Write(fd, []byte(w.text))
 		syscall.Close(fd)
 		if err != nil {
-			return fmt.Errorf("write %s: %v", w.file, err)
+			return withCause(msgWriteSp+w.file, err)
 		}
 	}
 	if syscall.Getuid() != InsideID || syscall.Getgid() != InsideID {
@@ -634,7 +633,7 @@ func applyPlan(c *Config, plan []Mount) error {
 			err = errors.New("unknown plan step")
 		}
 		if err != nil {
-			return fmt.Errorf("%s %q: %v", m.Kind, clip(m.Target), err)
+			return errMount(m.Kind, clip(m.Target), err)
 		}
 	}
 	return nil
@@ -733,7 +732,7 @@ func applyMask(target string, m Mount) error {
 // /dev/kvm, no /dev/fuse, no disks.
 func applyDev(dev string, m Mount) error {
 	if st, err := os.Lstat(dev); err != nil || !st.IsDir() {
-		return fmt.Errorf("%s is not a directory", dev)
+		return errors.New(dev + msgNotADirectory)
 	}
 	if err := syscall.Mount(m.FSType, dev, m.FSType, m.Flags, m.Data); err != nil {
 		return err
@@ -745,7 +744,7 @@ func applyDev(dev string, m Mount) error {
 		}
 		f.Close()
 		if err := syscall.Mount("/dev/"+n, dev+"/"+n, "", MsBind, ""); err != nil {
-			return fmt.Errorf("bind /dev/%s: %v", n, err)
+			return withCause(msgBindDev+n, err)
 		}
 	}
 	for _, l := range DevLinks {
@@ -762,9 +761,9 @@ func applyDev(dev string, m Mount) error {
 func verifyAbsent() error {
 	for _, p := range HostIPCPaths {
 		if _, err := os.Lstat(p); err == nil {
-			return fmt.Errorf("%s exists in the sandbox", p)
+			return errors.New(p + msgExistsInSandbox)
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%s: %v", p, err)
+			return withCause(p, err)
 		}
 	}
 	return nil
@@ -776,7 +775,7 @@ func verifyAbsent() error {
 func loopbackUp() error {
 	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
-		return fmt.Errorf("loopback socket: %v", err)
+		return withCause(msgLoopbackSocket, err)
 	}
 	defer syscall.Close(fd)
 	var ifr struct {
@@ -787,11 +786,11 @@ func loopbackUp() error {
 	copy(ifr.name[:], "lo")
 	const siocgifflags, siocsifflags, iffUp = 0x8913, 0x8914, 0x1
 	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), siocgifflags, uintptr(unsafe.Pointer(&ifr))); e != 0 {
-		return fmt.Errorf("SIOCGIFFLAGS lo: %v", e)
+		return withCause(msgGetIfFlags, e)
 	}
 	ifr.flags |= iffUp
 	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), siocsifflags, uintptr(unsafe.Pointer(&ifr))); e != 0 {
-		return fmt.Errorf("SIOCSIFFLAGS lo: %v", e)
+		return withCause(msgSetIfFlags, e)
 	}
 	return nil
 }
@@ -807,7 +806,7 @@ func checkRootAlive() error { return checkPipeAlive(livenessFD) }
 // checkPipeAlive is checkRootAlive for any descriptor.
 func checkPipeAlive(fd int) error {
 	if err := syscall.SetNonblock(fd, true); err != nil {
-		return fmt.Errorf("liveness pipe: %v", err)
+		return withCause(msgLivenessPipe, err)
 	}
 	var b [1]byte
 	n, err := syscall.Read(fd, b[:])
@@ -817,7 +816,7 @@ func checkPipeAlive(fd int) error {
 	case err == nil && n == 0:
 		return errors.New("the sandbox-exec root is gone")
 	}
-	return fmt.Errorf("liveness pipe: unexpected state (n=%d, err=%v)", n, err)
+	return errLivenessState(n, err)
 }
 
 // pivot makes newRoot the root and detaches the old one.  pivot_root(".", ".")
@@ -842,7 +841,7 @@ func dropPrivileges() error {
 		switch s.Op {
 		case PrivNoNewPrivs:
 			if err := prctl(prSetNoNewPrivs, 1, 0, 0); err != nil {
-				return fmt.Errorf("PR_SET_NO_NEW_PRIVS: %v", err)
+				return withCause(msgNoNewPrivs, err)
 			}
 		case PrivBoundingDrop:
 			for c := uintptr(0); c < uintptr(s.Arg); c++ {
@@ -851,16 +850,16 @@ func dropPrivileges() error {
 					break // past the kernel's last capability
 				}
 				if err != nil {
-					return fmt.Errorf("PR_CAPBSET_DROP %d: %v", c, err)
+					return errCapbsetDrop(c, err)
 				}
 			}
 		case PrivAmbientClear:
 			if err := prctl(prCapAmbient, prCapAmbientClear, 0, 0); err != nil {
-				return fmt.Errorf("PR_CAP_AMBIENT_CLEAR_ALL: %v", err)
+				return withCause(msgAmbientClear, err)
 			}
 		case PrivCapsetEmpty:
 			if err := capsetEmpty(); err != nil {
-				return fmt.Errorf("capset: %v", err)
+				return withCause(msgCapset, err)
 			}
 		}
 	}
@@ -874,14 +873,14 @@ func dropPrivileges() error {
 			break
 		}
 		if e != 0 || r != 0 {
-			return fmt.Errorf("capability %d is still in the bounding set", c)
+			return errCapabilityRemains(c)
 		}
 	}
 	var hdr capHeader
 	var data [2]capData
 	hdr.version, hdr.pid = linuxCapabilityV3, 0
 	if _, _, e := syscall.RawSyscall(syscall.SYS_CAPGET, uintptr(unsafe.Pointer(&hdr)), uintptr(unsafe.Pointer(&data[0])), 0); e != 0 {
-		return fmt.Errorf("capget: %v", e)
+		return withCause(msgCapget, e)
 	}
 	if data != [2]capData{} {
 		return errors.New("capabilities remain after capset")
@@ -931,7 +930,7 @@ func installSeccomp() error {
 	err = prctl(prSetSeccomp, seccompModeFilter, uintptr(unsafe.Pointer(&fprog)), 0)
 	runtime.KeepAlive(prog)
 	if err != nil {
-		return fmt.Errorf("seccomp: %v", err)
+		return withCause(msgSeccomp, err)
 	}
 	return nil
 }
@@ -945,11 +944,11 @@ func installSeccomp() error {
 func redirectStdinAndCloseFDs() error {
 	fd, err := syscall.Open("/dev/null", syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
 	if err != nil {
-		return fmt.Errorf("open /dev/null: %v", err)
+		return withCause(msgOpenDevNull, err)
 	}
 	if fd != 0 {
 		if err := syscall.Dup3(fd, 0, 0); err != nil {
-			return fmt.Errorf("dup3: %v", err)
+			return withCause(msgDup3, err)
 		}
 	}
 	if _, _, e := syscall.RawSyscall(sysCloseRange, 3, 0xffffffff, closeRangeCloexec); e != 0 {
@@ -957,11 +956,11 @@ func redirectStdinAndCloseFDs() error {
 		// CLOEXEC flag (before 5.11 too) gets the slow path; any other error
 		// is a failure, not a reason to guess.
 		if e != syscall.ENOSYS && e != syscall.EINVAL {
-			return fmt.Errorf("close_range: %v", e)
+			return withCause(msgCloseRange, e)
 		}
 		ents, err := os.ReadDir("/proc/self/fd")
 		if err != nil {
-			return fmt.Errorf("listing /proc/self/fd: %v", err)
+			return withCause(msgListingFDs, err)
 		}
 		for _, ent := range ents {
 			n, err := strconv.Atoi(ent.Name())
@@ -969,7 +968,7 @@ func redirectStdinAndCloseFDs() error {
 				continue
 			}
 			if _, _, e := syscall.RawSyscall(syscall.SYS_FCNTL, uintptr(n), syscall.F_SETFD, syscall.FD_CLOEXEC); e != 0 && e != syscall.EBADF {
-				return fmt.Errorf("fcntl %d: %v", n, e)
+				return errFcntl(n, e)
 			}
 		}
 	}
@@ -989,5 +988,5 @@ func execStep(argv, env []string) error {
 			last = err
 		}
 	}
-	return fmt.Errorf("exec %q: %w", clip(argv[0]), last)
+	return errExec(clip(argv[0]), last)
 }
