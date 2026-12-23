@@ -1364,6 +1364,13 @@ final parserGrammar = ParserGrammar(
               element: Alternation(choices: [
             Sequence(elements: [
               RuleReference("member_expression", isToken: false),
+              Optional(
+                  element: Sequence(elements: [
+                PositiveLookahead(
+                    element: RuleReference("call_type_arguments_ahead",
+                        isToken: false)),
+                RuleReference("type_arguments", isToken: false)
+              ])),
               RuleReference("arguments", isToken: false)
             ]),
             Sequence(elements: [
@@ -1375,8 +1382,19 @@ final parserGrammar = ParserGrammar(
               element: Alternation(choices: [
             RuleReference("arguments", isToken: false),
             Sequence(elements: [
+              PositiveLookahead(
+                  element: RuleReference("call_type_arguments_ahead",
+                      isToken: false)),
+              RuleReference("type_arguments", isToken: false),
+              RuleReference("arguments", isToken: false)
+            ]),
+            Sequence(elements: [
               RuleReference("DOT", isToken: true),
               RuleReference("NAME", isToken: true)
+            ]),
+            Sequence(elements: [
+              RuleReference("DOT", isToken: true),
+              RuleReference("reserved_word", isToken: false)
             ]),
             Sequence(elements: [
               RuleReference("DOT", isToken: true),
@@ -1390,7 +1408,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("template_literal", isToken: false)
           ]))
         ]),
-        lineNumber: 527),
+        lineNumber: 545),
     GrammarRule(
         name: "optional_chain_expression",
         body: Sequence(elements: [
@@ -1403,6 +1421,10 @@ final parserGrammar = ParserGrammar(
             ]),
             Sequence(elements: [
               RuleReference("OPTIONAL_CHAIN", isToken: true),
+              RuleReference("reserved_word", isToken: false)
+            ]),
+            Sequence(elements: [
+              RuleReference("OPTIONAL_CHAIN", isToken: true),
               RuleReference("PRIVATE_NAME", isToken: true)
             ]),
             Sequence(elements: [
@@ -1416,8 +1438,20 @@ final parserGrammar = ParserGrammar(
               RuleReference("arguments", isToken: false)
             ]),
             Sequence(elements: [
+              RuleReference("OPTIONAL_CHAIN", isToken: true),
+              PositiveLookahead(
+                  element: RuleReference("call_type_arguments_ahead",
+                      isToken: false)),
+              RuleReference("type_arguments", isToken: false),
+              RuleReference("arguments", isToken: false)
+            ]),
+            Sequence(elements: [
               RuleReference("DOT", isToken: true),
               RuleReference("NAME", isToken: true)
+            ]),
+            Sequence(elements: [
+              RuleReference("DOT", isToken: true),
+              RuleReference("reserved_word", isToken: false)
             ]),
             Sequence(elements: [
               RuleReference("DOT", isToken: true),
@@ -1429,10 +1463,146 @@ final parserGrammar = ParserGrammar(
               RuleReference("RBRACKET", isToken: true)
             ]),
             RuleReference("arguments", isToken: false),
+            Sequence(elements: [
+              PositiveLookahead(
+                  element: RuleReference("call_type_arguments_ahead",
+                      isToken: false)),
+              RuleReference("type_arguments", isToken: false),
+              RuleReference("arguments", isToken: false)
+            ]),
             RuleReference("template_literal", isToken: false)
           ]))
         ]),
-        lineNumber: 531),
+        lineNumber: 551),
+    GrammarRule(
+        name: "call_type_arguments_ahead",
+        body: Sequence(elements: [
+          RuleReference("LESS_THAN", isToken: true),
+          RuleReference("type_scan_level_1", isToken: false),
+          RuleReference("type_scan_close", isToken: false),
+          RuleReference("LPAREN", isToken: true)
+        ]),
+        lineNumber: 602),
+    GrammarRule(
+        name: "type_scan_level_1",
+        body: Repetition(
+            element: Alternation(choices: [
+          RuleReference("type_scan_token", isToken: false),
+          Sequence(elements: [
+            RuleReference("LESS_THAN", isToken: true),
+            RuleReference("type_scan_level_2", isToken: false),
+            RuleReference("type_scan_close", isToken: false)
+          ])
+        ])),
+        lineNumber: 604),
+    GrammarRule(
+        name: "type_scan_level_2",
+        body: Repetition(
+            element: Alternation(choices: [
+          RuleReference("type_scan_token", isToken: false),
+          Sequence(elements: [
+            RuleReference("LESS_THAN", isToken: true),
+            RuleReference("type_scan_level_3", isToken: false),
+            RuleReference("type_scan_close", isToken: false)
+          ])
+        ])),
+        lineNumber: 605),
+    GrammarRule(
+        name: "type_scan_level_3",
+        body: Repetition(
+            element: Alternation(choices: [
+          RuleReference("type_scan_token", isToken: false),
+          Sequence(elements: [
+            RuleReference("LESS_THAN", isToken: true),
+            RuleReference("type_scan_level_4", isToken: false),
+            RuleReference("type_scan_close", isToken: false)
+          ])
+        ])),
+        lineNumber: 606),
+    GrammarRule(
+        name: "type_scan_level_4",
+        body: Repetition(
+            element: RuleReference("type_scan_token", isToken: false)),
+        lineNumber: 607),
+    GrammarRule(
+        name: "type_scan_close",
+        body: Sequence(elements: [
+          NegativeLookahead(
+              element: RuleReference("RIGHT_SHIFT", isToken: true)),
+          NegativeLookahead(
+              element: RuleReference("UNSIGNED_RIGHT_SHIFT", isToken: true)),
+          RuleReference("GREATER_THAN", isToken: true)
+        ]),
+        lineNumber: 610),
+    GrammarRule(
+        name: "type_scan_token",
+        body: Alternation(choices: [
+          RuleReference("NAME", isToken: true),
+          RuleReference("COMMA", isToken: true),
+          RuleReference("DOT", isToken: true),
+          RuleReference("PIPE", isToken: true),
+          RuleReference("AMPERSAND", isToken: true),
+          RuleReference("QUESTION", isToken: true),
+          RuleReference("COLON", isToken: true),
+          RuleReference("ARROW", isToken: true),
+          RuleReference("ELLIPSIS", isToken: true),
+          RuleReference("STRING", isToken: true),
+          RuleReference("NUMBER", isToken: true),
+          RuleReference("BIGINT", isToken: true),
+          RuleReference("MINUS", isToken: true),
+          RuleReference("TEMPLATE_NO_SUB", isToken: true),
+          RuleReference("TEMPLATE_HEAD", isToken: true),
+          RuleReference("TEMPLATE_MIDDLE", isToken: true),
+          RuleReference("TEMPLATE_TAIL", isToken: true),
+          Literal("typeof"),
+          Literal("new"),
+          Literal("void"),
+          Literal("null"),
+          Literal("true"),
+          Literal("false"),
+          Literal("this"),
+          Literal("extends"),
+          Literal("in"),
+          Literal("import"),
+          RuleReference("type_scan_group", isToken: false)
+        ]),
+        lineNumber: 615),
+    GrammarRule(
+        name: "type_scan_group",
+        body: Alternation(choices: [
+          Sequence(elements: [
+            RuleReference("LPAREN", isToken: true),
+            Repetition(
+                element:
+                    RuleReference("type_scan_group_token", isToken: false)),
+            RuleReference("RPAREN", isToken: true)
+          ]),
+          Sequence(elements: [
+            RuleReference("LBRACKET", isToken: true),
+            Repetition(
+                element:
+                    RuleReference("type_scan_group_token", isToken: false)),
+            RuleReference("RBRACKET", isToken: true)
+          ]),
+          Sequence(elements: [
+            RuleReference("LBRACE", isToken: true),
+            Repetition(
+                element:
+                    RuleReference("type_scan_group_token", isToken: false)),
+            RuleReference("RBRACE", isToken: true)
+          ])
+        ]),
+        lineNumber: 626),
+    GrammarRule(
+        name: "type_scan_group_token",
+        body: Alternation(choices: [
+          RuleReference("type_scan_token", isToken: false),
+          RuleReference("LESS_THAN", isToken: true),
+          RuleReference("type_scan_close", isToken: false),
+          RuleReference("SEMICOLON", isToken: true),
+          RuleReference("PLUS", isToken: true)
+        ]),
+        lineNumber: 630),
     GrammarRule(
         name: "new_expression",
         body: Alternation(choices: [
@@ -1442,7 +1612,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("new_expression", isToken: false)
           ])
         ]),
-        lineNumber: 542),
+        lineNumber: 632),
     GrammarRule(
         name: "member_expression",
         body: Alternation(choices: [
@@ -1453,6 +1623,10 @@ final parserGrammar = ParserGrammar(
               Sequence(elements: [
                 RuleReference("DOT", isToken: true),
                 RuleReference("NAME", isToken: true)
+              ]),
+              Sequence(elements: [
+                RuleReference("DOT", isToken: true),
+                RuleReference("reserved_word", isToken: false)
               ]),
               Sequence(elements: [
                 RuleReference("DOT", isToken: true),
@@ -1469,12 +1643,23 @@ final parserGrammar = ParserGrammar(
           Sequence(elements: [
             Literal("new"),
             RuleReference("member_expression", isToken: false),
+            Optional(
+                element: Sequence(elements: [
+              PositiveLookahead(
+                  element: RuleReference("call_type_arguments_ahead",
+                      isToken: false)),
+              RuleReference("type_arguments", isToken: false)
+            ])),
             RuleReference("arguments", isToken: false)
           ]),
           Sequence(elements: [
             Literal("super"),
             RuleReference("DOT", isToken: true),
-            RuleReference("NAME", isToken: true)
+            Group(
+                element: Alternation(choices: [
+              RuleReference("NAME", isToken: true),
+              RuleReference("reserved_word", isToken: false)
+            ]))
           ]),
           Sequence(elements: [
             Literal("super"),
@@ -1488,7 +1673,7 @@ final parserGrammar = ParserGrammar(
             Literal("target")
           ])
         ]),
-        lineNumber: 545),
+        lineNumber: 640),
     GrammarRule(
         name: "arguments",
         body: Sequence(elements: [
@@ -1500,7 +1685,7 @@ final parserGrammar = ParserGrammar(
           ])),
           RuleReference("RPAREN", isToken: true)
         ]),
-        lineNumber: 553),
+        lineNumber: 648),
     GrammarRule(
         name: "argument_list",
         body: Sequence(elements: [
@@ -1519,14 +1704,14 @@ final parserGrammar = ParserGrammar(
             ]))
           ]))
         ]),
-        lineNumber: 555),
+        lineNumber: 650),
     GrammarRule(
         name: "spread_element",
         body: Sequence(elements: [
           RuleReference("ELLIPSIS", isToken: true),
           RuleReference("assignment_expression", isToken: false)
         ]),
-        lineNumber: 558),
+        lineNumber: 653),
     GrammarRule(
         name: "arrow_function",
         body: Sequence(elements: [
@@ -1534,7 +1719,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("ARROW", isToken: true),
           RuleReference("concise_body", isToken: false)
         ]),
-        lineNumber: 560),
+        lineNumber: 655),
     GrammarRule(
         name: "arrow_parameters",
         body: Alternation(choices: [
@@ -1565,7 +1750,7 @@ final parserGrammar = ParserGrammar(
             ]))
           ])
         ]),
-        lineNumber: 562),
+        lineNumber: 657),
     GrammarRule(
         name: "concise_body",
         body: Alternation(choices: [
@@ -1576,7 +1761,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("RBRACE", isToken: true)
           ])
         ]),
-        lineNumber: 566),
+        lineNumber: 661),
     GrammarRule(
         name: "primary_expression",
         body: Alternation(choices: [
@@ -1604,7 +1789,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("RPAREN", isToken: true)
           ])
         ]),
-        lineNumber: 569),
+        lineNumber: 664),
     GrammarRule(
         name: "dynamic_import",
         body: Sequence(elements: [
@@ -1622,7 +1807,7 @@ final parserGrammar = ParserGrammar(
           ])),
           RuleReference("RPAREN", isToken: true)
         ]),
-        lineNumber: 590),
+        lineNumber: 685),
     GrammarRule(
         name: "import_meta",
         body: Sequence(elements: [
@@ -1630,7 +1815,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("DOT", isToken: true),
           Literal("meta")
         ]),
-        lineNumber: 592),
+        lineNumber: 687),
     GrammarRule(
         name: "array_literal",
         body: Sequence(elements: [
@@ -1638,7 +1823,7 @@ final parserGrammar = ParserGrammar(
           Optional(element: RuleReference("element_list", isToken: false)),
           RuleReference("RBRACKET", isToken: true)
         ]),
-        lineNumber: 594),
+        lineNumber: 689),
     GrammarRule(
         name: "element_list",
         body: Sequence(elements: [
@@ -1657,7 +1842,7 @@ final parserGrammar = ParserGrammar(
             ]))
           ]))
         ]),
-        lineNumber: 596),
+        lineNumber: 691),
     GrammarRule(
         name: "object_literal",
         body: Sequence(elements: [
@@ -1674,7 +1859,7 @@ final parserGrammar = ParserGrammar(
           ])),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 599),
+        lineNumber: 694),
     GrammarRule(
         name: "property_definition",
         body: Alternation(choices: [
@@ -1688,14 +1873,14 @@ final parserGrammar = ParserGrammar(
           RuleReference("async_method", isToken: false),
           RuleReference("object_spread_property", isToken: false)
         ]),
-        lineNumber: 601),
+        lineNumber: 696),
     GrammarRule(
         name: "object_spread_property",
         body: Sequence(elements: [
           RuleReference("ELLIPSIS", isToken: true),
           RuleReference("assignment_expression", isToken: false)
         ]),
-        lineNumber: 607),
+        lineNumber: 702),
     GrammarRule(
         name: "property_name",
         body: Alternation(choices: [
@@ -1706,9 +1891,59 @@ final parserGrammar = ParserGrammar(
             RuleReference("LBRACKET", isToken: true),
             RuleReference("assignment_expression", isToken: false),
             RuleReference("RBRACKET", isToken: true)
-          ])
+          ]),
+          RuleReference("reserved_word", isToken: false)
         ]),
-        lineNumber: 609),
+        lineNumber: 709),
+    GrammarRule(
+        name: "reserved_word",
+        body: Sequence(elements: [
+          NegativeLookahead(element: RuleReference("STRING", isToken: true)),
+          Group(
+              element: Alternation(choices: [
+            Literal("break"),
+            Literal("case"),
+            Literal("catch"),
+            Literal("class"),
+            Literal("const"),
+            Literal("continue"),
+            Literal("debugger"),
+            Literal("default"),
+            Literal("delete"),
+            Literal("do"),
+            Literal("else"),
+            Literal("export"),
+            Literal("extends"),
+            Literal("finally"),
+            Literal("for"),
+            Literal("function"),
+            Literal("if"),
+            Literal("import"),
+            Literal("in"),
+            Literal("instanceof"),
+            Literal("let"),
+            Literal("new"),
+            Literal("return"),
+            Literal("super"),
+            Literal("switch"),
+            Literal("this"),
+            Literal("throw"),
+            Literal("try"),
+            Literal("typeof"),
+            Literal("var"),
+            Literal("void"),
+            Literal("while"),
+            Literal("with"),
+            Literal("yield"),
+            Literal("true"),
+            Literal("false"),
+            Literal("null"),
+            Literal("enum"),
+            Literal("async"),
+            Literal("await")
+          ]))
+        ]),
+        lineNumber: 719),
     GrammarRule(
         name: "function_expression",
         body: Sequence(elements: [
@@ -1728,7 +1963,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("function_body", isToken: false),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 614),
+        lineNumber: 728),
     GrammarRule(
         name: "method_definition",
         body: Alternation(choices: [
@@ -1790,7 +2025,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("RBRACE", isToken: true)
           ])
         ]),
-        lineNumber: 618),
+        lineNumber: 732),
     GrammarRule(
         name: "template_literal",
         body: Alternation(choices: [
@@ -1806,18 +2041,18 @@ final parserGrammar = ParserGrammar(
             RuleReference("TEMPLATE_TAIL", isToken: true)
           ])
         ]),
-        lineNumber: 627),
+        lineNumber: 741),
     GrammarRule(
         name: "type_annotation",
         body: Sequence(elements: [
           RuleReference("COLON", isToken: true),
           RuleReference("type_expression", isToken: false)
         ]),
-        lineNumber: 634),
+        lineNumber: 748),
     GrammarRule(
         name: "type_expression",
         body: RuleReference("conditional_type", isToken: false),
-        lineNumber: 636),
+        lineNumber: 750),
     GrammarRule(
         name: "conditional_type",
         body: Alternation(choices: [
@@ -1832,10 +2067,11 @@ final parserGrammar = ParserGrammar(
           ]),
           RuleReference("union_type", isToken: false)
         ]),
-        lineNumber: 648),
+        lineNumber: 762),
     GrammarRule(
         name: "union_type",
         body: Sequence(elements: [
+          Optional(element: RuleReference("PIPE", isToken: true)),
           RuleReference("intersection_type", isToken: false),
           Repetition(
               element: Sequence(elements: [
@@ -1843,10 +2079,11 @@ final parserGrammar = ParserGrammar(
             RuleReference("intersection_type", isToken: false)
           ]))
         ]),
-        lineNumber: 651),
+        lineNumber: 771),
     GrammarRule(
         name: "intersection_type",
         body: Sequence(elements: [
+          Optional(element: RuleReference("AMPERSAND", isToken: true)),
           RuleReference("array_type", isToken: false),
           Repetition(
               element: Sequence(elements: [
@@ -1854,18 +2091,25 @@ final parserGrammar = ParserGrammar(
             RuleReference("array_type", isToken: false)
           ]))
         ]),
-        lineNumber: 653),
+        lineNumber: 773),
     GrammarRule(
         name: "array_type",
         body: Sequence(elements: [
           RuleReference("primary_type", isToken: false),
           Repetition(
-              element: Sequence(elements: [
-            RuleReference("LBRACKET", isToken: true),
-            RuleReference("RBRACKET", isToken: true)
+              element: Alternation(choices: [
+            Sequence(elements: [
+              RuleReference("LBRACKET", isToken: true),
+              RuleReference("RBRACKET", isToken: true)
+            ]),
+            Sequence(elements: [
+              RuleReference("LBRACKET", isToken: true),
+              RuleReference("type_expression", isToken: false),
+              RuleReference("RBRACKET", isToken: true)
+            ])
           ]))
         ]),
-        lineNumber: 655),
+        lineNumber: 777),
     GrammarRule(
         name: "primary_type",
         body: Alternation(choices: [
@@ -1894,11 +2138,11 @@ final parserGrammar = ParserGrammar(
           ]),
           RuleReference("type_reference", isToken: false),
           RuleReference("literal_type", isToken: false),
+          RuleReference("mapped_type", isToken: false),
           RuleReference("object_type", isToken: false),
           RuleReference("tuple_type", isToken: false),
           RuleReference("function_type", isToken: false),
           RuleReference("constructor_type", isToken: false),
-          RuleReference("mapped_type", isToken: false),
           RuleReference("template_literal_type", isToken: false),
           Sequence(elements: [
             RuleReference("LPAREN", isToken: true),
@@ -1906,7 +2150,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("RPAREN", isToken: true)
           ])
         ]),
-        lineNumber: 664),
+        lineNumber: 791),
     GrammarRule(
         name: "predefined_type",
         body: Alternation(choices: [
@@ -1923,7 +2167,7 @@ final parserGrammar = ParserGrammar(
           Literal("null"),
           Literal("unknown")
         ]),
-        lineNumber: 680),
+        lineNumber: 807),
     GrammarRule(
         name: "literal_type",
         body: Alternation(choices: [
@@ -1933,7 +2177,7 @@ final parserGrammar = ParserGrammar(
           Literal("true"),
           Literal("false")
         ]),
-        lineNumber: 683),
+        lineNumber: 810),
     GrammarRule(
         name: "type_reference",
         body: Sequence(elements: [
@@ -1945,7 +2189,7 @@ final parserGrammar = ParserGrammar(
           ])),
           Optional(element: RuleReference("type_arguments", isToken: false))
         ]),
-        lineNumber: 685),
+        lineNumber: 812),
     GrammarRule(
         name: "type_arguments",
         body: Sequence(elements: [
@@ -1953,7 +2197,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("type_argument_list", isToken: false),
           RuleReference("GREATER_THAN", isToken: true)
         ]),
-        lineNumber: 686),
+        lineNumber: 813),
     GrammarRule(
         name: "type_argument_list",
         body: Sequence(elements: [
@@ -1964,7 +2208,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("type_expression", isToken: false)
           ]))
         ]),
-        lineNumber: 687),
+        lineNumber: 814),
     GrammarRule(
         name: "type_parameters",
         body: Sequence(elements: [
@@ -1972,7 +2216,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("type_parameter_list", isToken: false),
           RuleReference("GREATER_THAN", isToken: true)
         ]),
-        lineNumber: 689),
+        lineNumber: 816),
     GrammarRule(
         name: "type_parameter_list",
         body: Sequence(elements: [
@@ -1983,7 +2227,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("type_parameter", isToken: false)
           ]))
         ]),
-        lineNumber: 690),
+        lineNumber: 817),
     GrammarRule(
         name: "type_parameter",
         body: Sequence(elements: [
@@ -2006,7 +2250,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("type_expression", isToken: false)
           ]))
         ]),
-        lineNumber: 691),
+        lineNumber: 818),
     GrammarRule(
         name: "object_type",
         body: Sequence(elements: [
@@ -2014,32 +2258,57 @@ final parserGrammar = ParserGrammar(
           Repetition(element: RuleReference("type_member", isToken: false)),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 698),
+        lineNumber: 829),
     GrammarRule(
         name: "type_member",
         body: Alternation(choices: [
           Sequence(elements: [
             RuleReference("construct_signature", isToken: false),
-            RuleReference("SEMICOLON", isToken: true)
+            Group(
+                element: Alternation(choices: [
+              RuleReference("SEMICOLON", isToken: true),
+              RuleReference("COMMA", isToken: true),
+              PositiveLookahead(element: RuleReference("RBRACE", isToken: true))
+            ]))
           ]),
           Sequence(elements: [
             RuleReference("call_signature", isToken: false),
-            RuleReference("SEMICOLON", isToken: true)
+            Group(
+                element: Alternation(choices: [
+              RuleReference("SEMICOLON", isToken: true),
+              RuleReference("COMMA", isToken: true),
+              PositiveLookahead(element: RuleReference("RBRACE", isToken: true))
+            ]))
           ]),
           Sequence(elements: [
             RuleReference("index_signature", isToken: false),
-            RuleReference("SEMICOLON", isToken: true)
+            Group(
+                element: Alternation(choices: [
+              RuleReference("SEMICOLON", isToken: true),
+              RuleReference("COMMA", isToken: true),
+              PositiveLookahead(element: RuleReference("RBRACE", isToken: true))
+            ]))
           ]),
           Sequence(elements: [
             RuleReference("method_signature", isToken: false),
-            RuleReference("SEMICOLON", isToken: true)
+            Group(
+                element: Alternation(choices: [
+              RuleReference("SEMICOLON", isToken: true),
+              RuleReference("COMMA", isToken: true),
+              PositiveLookahead(element: RuleReference("RBRACE", isToken: true))
+            ]))
           ]),
           Sequence(elements: [
             RuleReference("property_signature", isToken: false),
-            RuleReference("SEMICOLON", isToken: true)
+            Group(
+                element: Alternation(choices: [
+              RuleReference("SEMICOLON", isToken: true),
+              RuleReference("COMMA", isToken: true),
+              PositiveLookahead(element: RuleReference("RBRACE", isToken: true))
+            ]))
           ])
         ]),
-        lineNumber: 700),
+        lineNumber: 831),
     GrammarRule(
         name: "property_signature",
         body: Sequence(elements: [
@@ -2052,7 +2321,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("type_expression", isToken: false)
           ]))
         ]),
-        lineNumber: 706),
+        lineNumber: 837),
     GrammarRule(
         name: "index_signature",
         body: Sequence(elements: [
@@ -2064,7 +2333,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("COLON", isToken: true),
           RuleReference("type_expression", isToken: false)
         ]),
-        lineNumber: 708),
+        lineNumber: 839),
     GrammarRule(
         name: "method_signature",
         body: Sequence(elements: [
@@ -2081,7 +2350,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("type_expression", isToken: false)
           ]))
         ]),
-        lineNumber: 710),
+        lineNumber: 841),
     GrammarRule(
         name: "call_signature",
         body: Sequence(elements: [
@@ -2096,7 +2365,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("type_expression", isToken: false)
           ]))
         ]),
-        lineNumber: 713),
+        lineNumber: 844),
     GrammarRule(
         name: "construct_signature",
         body: Alternation(choices: [
@@ -2125,7 +2394,7 @@ final parserGrammar = ParserGrammar(
             ]))
           ])
         ]),
-        lineNumber: 715),
+        lineNumber: 846),
     GrammarRule(
         name: "tuple_type",
         body: Sequence(elements: [
@@ -2134,7 +2403,7 @@ final parserGrammar = ParserGrammar(
               element: RuleReference("tuple_element_list", isToken: false)),
           RuleReference("RBRACKET", isToken: true)
         ]),
-        lineNumber: 729),
+        lineNumber: 860),
     GrammarRule(
         name: "tuple_element_list",
         body: Sequence(elements: [
@@ -2145,7 +2414,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("tuple_element", isToken: false)
           ]))
         ]),
-        lineNumber: 730),
+        lineNumber: 861),
     GrammarRule(
         name: "tuple_element",
         body: Sequence(elements: [
@@ -2159,7 +2428,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("type_expression", isToken: false),
           Optional(element: RuleReference("QUESTION", isToken: true))
         ]),
-        lineNumber: 731),
+        lineNumber: 862),
     GrammarRule(
         name: "function_type",
         body: Sequence(elements: [
@@ -2171,7 +2440,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("ARROW", isToken: true),
           RuleReference("type_expression", isToken: false)
         ]),
-        lineNumber: 737),
+        lineNumber: 868),
     GrammarRule(
         name: "constructor_type",
         body: Alternation(choices: [
@@ -2197,7 +2466,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("type_expression", isToken: false)
           ])
         ]),
-        lineNumber: 739),
+        lineNumber: 870),
     GrammarRule(
         name: "mapped_type",
         body: Sequence(elements: [
@@ -2219,9 +2488,14 @@ final parserGrammar = ParserGrammar(
             RuleReference("COLON", isToken: true),
             RuleReference("type_expression", isToken: false)
           ])),
+          Optional(
+              element: Alternation(choices: [
+            RuleReference("SEMICOLON", isToken: true),
+            RuleReference("COMMA", isToken: true)
+          ])),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 746),
+        lineNumber: 878),
     GrammarRule(
         name: "readonly_modifier",
         body: Alternation(choices: [
@@ -2235,7 +2509,7 @@ final parserGrammar = ParserGrammar(
             Literal("readonly")
           ])
         ]),
-        lineNumber: 750),
+        lineNumber: 882),
     GrammarRule(
         name: "question_modifier",
         body: Alternation(choices: [
@@ -2249,7 +2523,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("QUESTION", isToken: true)
           ])
         ]),
-        lineNumber: 751),
+        lineNumber: 883),
     GrammarRule(
         name: "template_literal_type",
         body: Alternation(choices: [
@@ -2265,7 +2539,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("TEMPLATE_TAIL", isToken: true)
           ])
         ]),
-        lineNumber: 757),
+        lineNumber: 889),
     GrammarRule(
         name: "typed_parameter_list",
         body: Alternation(choices: [
@@ -2287,7 +2561,7 @@ final parserGrammar = ParserGrammar(
           ]),
           RuleReference("rest_typed_parameter", isToken: false)
         ]),
-        lineNumber: 767),
+        lineNumber: 899),
     GrammarRule(
         name: "typed_parameter",
         body: Sequence(elements: [
@@ -2316,7 +2590,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("assignment_expression", isToken: false)
           ]))
         ]),
-        lineNumber: 770),
+        lineNumber: 902),
     GrammarRule(
         name: "rest_typed_parameter",
         body: Sequence(elements: [
@@ -2328,7 +2602,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("type_expression", isToken: false)
           ]))
         ]),
-        lineNumber: 774),
+        lineNumber: 906),
     GrammarRule(
         name: "interface_declaration",
         body: Sequence(elements: [
@@ -2339,7 +2613,7 @@ final parserGrammar = ParserGrammar(
               element: RuleReference("interface_heritage", isToken: false)),
           RuleReference("object_type", isToken: false)
         ]),
-        lineNumber: 780),
+        lineNumber: 912),
     GrammarRule(
         name: "interface_heritage",
         body: Sequence(elements: [
@@ -2351,7 +2625,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("type_reference", isToken: false)
           ]))
         ]),
-        lineNumber: 782),
+        lineNumber: 914),
     GrammarRule(
         name: "type_alias_declaration",
         body: Sequence(elements: [
@@ -2362,7 +2636,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("type_expression", isToken: false),
           RuleReference("SEMICOLON", isToken: true)
         ]),
-        lineNumber: 784),
+        lineNumber: 916),
     GrammarRule(
         name: "enum_declaration",
         body: Sequence(elements: [
@@ -2373,7 +2647,7 @@ final parserGrammar = ParserGrammar(
           Optional(element: RuleReference("enum_body", isToken: false)),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 786),
+        lineNumber: 918),
     GrammarRule(
         name: "enum_body",
         body: Sequence(elements: [
@@ -2385,7 +2659,7 @@ final parserGrammar = ParserGrammar(
           ])),
           Optional(element: RuleReference("COMMA", isToken: true))
         ]),
-        lineNumber: 788),
+        lineNumber: 920),
     GrammarRule(
         name: "enum_member",
         body: Sequence(elements: [
@@ -2396,7 +2670,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("assignment_expression", isToken: false)
           ]))
         ]),
-        lineNumber: 790),
+        lineNumber: 922),
     GrammarRule(
         name: "namespace_declaration",
         body: Sequence(elements: [
@@ -2409,7 +2683,7 @@ final parserGrammar = ParserGrammar(
               element: RuleReference("namespace_element", isToken: false)),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 792),
+        lineNumber: 924),
     GrammarRule(
         name: "qualified_name",
         body: Sequence(elements: [
@@ -2420,7 +2694,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("NAME", isToken: true)
           ]))
         ]),
-        lineNumber: 794),
+        lineNumber: 926),
     GrammarRule(
         name: "namespace_element",
         body: Alternation(choices: [
@@ -2437,7 +2711,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("export_namespace_element", isToken: false),
           RuleReference("statement", isToken: false)
         ]),
-        lineNumber: 796),
+        lineNumber: 928),
     GrammarRule(
         name: "export_assignment",
         body: Sequence(elements: [
@@ -2446,7 +2720,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("NAME", isToken: true),
           RuleReference("SEMICOLON", isToken: true)
         ]),
-        lineNumber: 801),
+        lineNumber: 933),
     GrammarRule(
         name: "export_namespace_element",
         body: Sequence(elements: [
@@ -2463,14 +2737,14 @@ final parserGrammar = ParserGrammar(
             RuleReference("variable_statement", isToken: false)
           ]))
         ]),
-        lineNumber: 803),
+        lineNumber: 935),
     GrammarRule(
         name: "ambient_declaration",
         body: Sequence(elements: [
           Literal("declare"),
           RuleReference("ambient_declaration_body", isToken: false)
         ]),
-        lineNumber: 807),
+        lineNumber: 939),
     GrammarRule(
         name: "ambient_declaration_body",
         body: Alternation(choices: [
@@ -2490,7 +2764,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("RBRACE", isToken: true)
           ])
         ]),
-        lineNumber: 809),
+        lineNumber: 941),
     GrammarRule(
         name: "ambient_module_declaration",
         body: Sequence(elements: [
@@ -2501,7 +2775,7 @@ final parserGrammar = ParserGrammar(
               element: RuleReference("namespace_element", isToken: false)),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 814),
+        lineNumber: 946),
     GrammarRule(
         name: "ambient_function_declaration",
         body: Sequence(elements: [
@@ -2519,7 +2793,7 @@ final parserGrammar = ParserGrammar(
           ])),
           RuleReference("SEMICOLON", isToken: true)
         ]),
-        lineNumber: 818),
+        lineNumber: 950),
     GrammarRule(
         name: "ts_class_declaration",
         body: Sequence(elements: [
@@ -2532,7 +2806,7 @@ final parserGrammar = ParserGrammar(
           Optional(element: RuleReference("ts_class_heritage", isToken: false)),
           RuleReference("ts_class_body", isToken: false)
         ]),
-        lineNumber: 834),
+        lineNumber: 966),
     GrammarRule(
         name: "ts_class_expression",
         body: Sequence(elements: [
@@ -2545,11 +2819,11 @@ final parserGrammar = ParserGrammar(
           Optional(element: RuleReference("ts_class_heritage", isToken: false)),
           RuleReference("ts_class_body", isToken: false)
         ]),
-        lineNumber: 837),
+        lineNumber: 969),
     GrammarRule(
         name: "ts_class_modifiers",
         body: Alternation(choices: [Literal("abstract"), Literal("declare")]),
-        lineNumber: 840),
+        lineNumber: 972),
     GrammarRule(
         name: "ts_class_heritage",
         body: Alternation(choices: [
@@ -2577,7 +2851,7 @@ final parserGrammar = ParserGrammar(
             ]))
           ])
         ]),
-        lineNumber: 842),
+        lineNumber: 974),
     GrammarRule(
         name: "ts_class_body",
         body: Sequence(elements: [
@@ -2586,7 +2860,7 @@ final parserGrammar = ParserGrammar(
               element: RuleReference("ts_class_element", isToken: false)),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 845),
+        lineNumber: 977),
     GrammarRule(
         name: "ts_class_element",
         body: Alternation(choices: [
@@ -2594,7 +2868,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("static_block", isToken: false),
           RuleReference("SEMICOLON", isToken: true)
         ]),
-        lineNumber: 847),
+        lineNumber: 979),
     GrammarRule(
         name: "ts_class_member",
         body: Alternation(choices: [
@@ -2606,7 +2880,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("ts_accessor_declaration", isToken: false),
           RuleReference("index_signature", isToken: false)
         ]),
-        lineNumber: 851),
+        lineNumber: 983),
     GrammarRule(
         name: "static_block",
         body: Sequence(elements: [
@@ -2615,7 +2889,7 @@ final parserGrammar = ParserGrammar(
           Repetition(element: RuleReference("statement", isToken: false)),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 859),
+        lineNumber: 991),
     GrammarRule(
         name: "ts_private_field_declaration",
         body: Sequence(elements: [
@@ -2633,7 +2907,7 @@ final parserGrammar = ParserGrammar(
           ])),
           RuleReference("SEMICOLON", isToken: true)
         ]),
-        lineNumber: 861),
+        lineNumber: 993),
     GrammarRule(
         name: "ts_private_method_declaration",
         body: Alternation(choices: [
@@ -2698,7 +2972,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("RBRACE", isToken: true)
           ])
         ]),
-        lineNumber: 865),
+        lineNumber: 997),
     GrammarRule(
         name: "ts_constructor_declaration",
         body: Sequence(elements: [
@@ -2718,7 +2992,7 @@ final parserGrammar = ParserGrammar(
           RuleReference("function_body", isToken: false),
           RuleReference("RBRACE", isToken: true)
         ]),
-        lineNumber: 880),
+        lineNumber: 1012),
     GrammarRule(
         name: "ts_constructor_params",
         body: Alternation(choices: [
@@ -2737,7 +3011,7 @@ final parserGrammar = ParserGrammar(
           ]),
           RuleReference("rest_typed_parameter", isToken: false)
         ]),
-        lineNumber: 884),
+        lineNumber: 1016),
     GrammarRule(
         name: "ts_constructor_param",
         body: Sequence(elements: [
@@ -2747,7 +3021,7 @@ final parserGrammar = ParserGrammar(
           Optional(element: Literal("readonly")),
           RuleReference("typed_parameter", isToken: false)
         ]),
-        lineNumber: 887),
+        lineNumber: 1019),
     GrammarRule(
         name: "accessibility_modifier",
         body: Alternation(choices: [
@@ -2755,7 +3029,7 @@ final parserGrammar = ParserGrammar(
           Literal("private"),
           Literal("protected")
         ]),
-        lineNumber: 889),
+        lineNumber: 1021),
     GrammarRule(
         name: "ts_method_declaration",
         body: Sequence(elements: [
@@ -2764,7 +3038,7 @@ final parserGrammar = ParserGrammar(
               element: RuleReference("ts_member_modifier", isToken: false)),
           RuleReference("ts_method_body", isToken: false)
         ]),
-        lineNumber: 891),
+        lineNumber: 1023),
     GrammarRule(
         name: "ts_member_modifier",
         body: Alternation(choices: [
@@ -2777,7 +3051,7 @@ final parserGrammar = ParserGrammar(
           Literal("override"),
           Literal("declare")
         ]),
-        lineNumber: 893),
+        lineNumber: 1025),
     GrammarRule(
         name: "ts_method_body",
         body: Alternation(choices: [
@@ -2860,7 +3134,7 @@ final parserGrammar = ParserGrammar(
             RuleReference("RBRACE", isToken: true)
           ])
         ]),
-        lineNumber: 896),
+        lineNumber: 1028),
     GrammarRule(
         name: "ts_property_declaration",
         body: Sequence(elements: [
@@ -2881,7 +3155,7 @@ final parserGrammar = ParserGrammar(
           ])),
           RuleReference("SEMICOLON", isToken: true)
         ]),
-        lineNumber: 910),
+        lineNumber: 1042),
     GrammarRule(
         name: "ts_accessor_declaration",
         body: Sequence(elements: [
@@ -2903,7 +3177,7 @@ final parserGrammar = ParserGrammar(
           ])),
           RuleReference("SEMICOLON", isToken: true)
         ]),
-        lineNumber: 913),
+        lineNumber: 1045),
     GrammarRule(
         name: "ts_as_expression",
         body: Sequence(elements: [
@@ -2924,7 +3198,7 @@ final parserGrammar = ParserGrammar(
             ]))
           ]))
         ]),
-        lineNumber: 922),
+        lineNumber: 1054),
     GrammarRule(
         name: "ts_satisfies_expression",
         body: Sequence(elements: [
@@ -2932,7 +3206,7 @@ final parserGrammar = ParserGrammar(
           Literal("satisfies"),
           RuleReference("type_expression", isToken: false)
         ]),
-        lineNumber: 925),
+        lineNumber: 1057),
     GrammarRule(
         name: "type_predicate",
         body: Alternation(choices: [
@@ -2947,6 +3221,6 @@ final parserGrammar = ParserGrammar(
             RuleReference("NAME", isToken: true)
           ])
         ]),
-        lineNumber: 930),
+        lineNumber: 1062),
   ],
 );
