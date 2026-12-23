@@ -161,7 +161,17 @@ bool call(const Row &r, Result &out) {
     out.bits = 0;
     if (r.op == "atan2") {
         std::size_t comma = r.x.find(',');
-        u64 yb, xb;
+        // The `= 0` stores are dead: each operand is read only after
+        // parse_hex16 returned true, and parse_hex16 assigns `out` on every
+        // path that returns true (and never on a path that returns false).
+        // The `||` chain below short-circuits to `return false` on the first
+        // parse failure, so `from_bits(yb)` and `from_bits(xb)` only ever see
+        // parsed bits. MSVC's flow analysis cannot follow the out-parameter
+        // through the short-circuit and reports C4701 ("potentially
+        // uninitialized"), which /WX makes fatal. Initializing does not change
+        // any value the test compares; it only makes the definite assignment
+        // visible to that compiler.
+        u64 yb = 0, xb = 0;
         if (comma == std::string::npos ||
             !parse_hex16(r.x.substr(0, comma), yb) ||
             !parse_hex16(r.x.substr(comma + 1), xb))
@@ -169,7 +179,7 @@ bool call(const Row &r, Result &out) {
         out.bits = to_bits(t::atan2(from_bits(yb), from_bits(xb)));
         return true;
     }
-    u64 xb;
+    u64 xb = 0;  // dead store, as above: read only after a successful parse
     if (!parse_hex16(r.x, xb)) return false;
     double v = from_bits(xb);
     if (r.op == "sin") out.bits = to_bits(t::sin(v));

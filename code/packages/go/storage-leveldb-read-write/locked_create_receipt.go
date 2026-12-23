@@ -95,6 +95,18 @@ func CreateLockedRootWithReceipt(root *os.Root, limits storageleveldbdirectoryre
 	return createLockedRootWithLifecycle(root, limits, productionLockedCreateLifecycle())
 }
 
+// CreateLockedRootWithDirectoryBudgetReceipt bounds the fresh-create
+// inventory before bootstrap publication. The count includes the LOCK entry
+// acquired immediately before the inventory stream opens. It does not bound
+// the later, unchanged OpenRoot recovery discovery snapshot.
+func CreateLockedRootWithDirectoryBudgetReceipt(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, maxDirectoryEntries uint64) (DB, CreateLockedReceipt, error) {
+	lifecycle := productionLockedCreateLifecycle()
+	lifecycle.checkFresh = func(root *os.Root) error {
+		return checkFreshCreateDirectoryBounded(root, maxDirectoryEntries)
+	}
+	return createLockedRootWithLifecycle(root, limits, lifecycle)
+}
+
 func createLockedRootWithLifecycle(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, lifecycle lockedCreateLifecycle) (DB, CreateLockedReceipt, error) {
 	var receipt CreateLockedReceipt
 	if root == nil {

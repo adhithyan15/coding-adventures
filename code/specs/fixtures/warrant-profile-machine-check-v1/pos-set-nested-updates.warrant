@@ -1,0 +1,7 @@
+-- expect: ok
+-- row: VER04y 3.5 updates nest
+warrant t v1 profile hardware
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Pair(lo: Acc, hi: Acc)
+  record Other(zz: Bits<4>)
+  model f(s: Acc, a: Bits<4>, c: Bool) -> Acc = set<cy>(set<acc>(s, a), c)

@@ -1402,6 +1402,13 @@ func buildResourceKeysForOS(pkg discovery.Package, pathToPkg map[string]string, 
 			// observing partially-installed local dependencies. Serialise
 			// BUILDs that mutate the tree so sibling rock installs stay stable.
 			keys["global:luarocks-tree"] = true
+		} else if luaRocksTreeWriteViaScript(pkg.Language, pkg.Path, command) {
+			// The same write, one script away: `sh tools/build.sh` whose
+			// build.sh runs `luarocks make --local` (lua/microbenchmark).
+			// See script_locks.go for how the script is found, why it must
+			// stay inside the package, and when an unreadable one still
+			// takes the lock.
+			keys["global:luarocks-tree"] = true
 		}
 
 		if pkg.Language == "haskell" && strings.Contains(command, "cabal ") {
