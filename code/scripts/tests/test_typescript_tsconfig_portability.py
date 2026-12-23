@@ -758,7 +758,8 @@ console.log(prose, nested);
         # +1: forme-style-lattice (FM04 9.7) locks its compiler and test graph.
         # +1: daw-studio-web locks its standalone compiler and test-bootstrap graph.
         # +1: capability-ts-generator pins its standalone compiler and test types.
-        self.assertEqual(summary.locked_compilers, 560)
+        # +1: cli-builder-test-cli locks its standalone compiler and test-bootstrap graph (P24).
+        self.assertEqual(summary.locked_compilers, 561)
 
 
 if __name__ == "__main__":
