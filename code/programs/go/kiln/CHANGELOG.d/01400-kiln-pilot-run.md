@@ -1,0 +1,13 @@
+### Added
+
+- `kiln pilot run <language>/<package> --no-skip` (KILN22 slice 1): replays the
+  package change log, stages each action's declared inputs in a fresh tree, runs
+  it and judges it through a compiled-in pack. There is no skipping.
+- The change log reducer in Go, checked against the Python one by shared
+  vectors, and `@actions:action:<name>` keys in both.
+- A core string check: no core source names a language or its tools.
+
+### Changed
+
+- The dependency test also allows `replace` targets under `code/kiln/plugins/`.
+- The Kiln BUILD files need the Node toolchain.

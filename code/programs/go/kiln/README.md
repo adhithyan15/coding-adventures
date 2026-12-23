@@ -233,6 +233,32 @@ k, err := key.Key(action)   // [32]byte
 fmt.Println(key.Hex(k))     // 64 lowercase hex characters
 ```
 
+## The leaf-package pilot (`kiln pilot`, KILN22)
+
+```text
+kiln pilot run typescript/lz77 --no-skip [--root DIR] [--report FILE]
+```
+
+Runs the actions the package's `CHANGELOG.d/` declares. Each action gets a fresh
+tree holding only its declared inputs and the outputs of the actions it uses;
+every file is hashed before and after, and the pack's `Judge` gives the verdict.
+Exit 0 means every action passed, 1 that something did not, 2 a usage error.
+There is no skipping: the flag is required.
+
+| piece | job |
+|---|---|
+| `internal/pilot` | the core: replay, plan, stage, run, judge. No host access; a test enforces the imports |
+| `internal/pilothost` | temporary trees and processes (hand-written bridge; to be generated from Warrant capability contracts) |
+| `pilotcmd.go` | the only wiring |
+| `pilotpacks.go` | the only core file that imports a language pack |
+| `code/packages/go/kiln-plugin` | the pack interface |
+
+The tests need the pinned Node toolchain and reach the package registry.
+
+Not done yet: tracing on Linux, records and skipping, the sabotage run, judging
+with the base branch's build. Code under test runs with this process's
+authority.
+
 ## Regenerating the vectors
 
 The vectors are defined in `internal/key/vectors_def_test.go`:
