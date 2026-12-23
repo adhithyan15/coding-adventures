@@ -132,9 +132,28 @@ DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
     accepted only in a `(?…)` group at the very start of the pattern, as before
     (`U` and `x` there still have no effect); anywhere else they are a compile
     error. Outside that leading position, an empty directive `(?)`, a repeated
-    letter, a repeated or dangling `-`, and a quantifier applied to a
-    directive are compile errors. `(?:…)` is the plain group.
+    letter, a repeated or dangling `-`, and `*`, `+` or `?` applied to a
+    directive are compile errors. `(?:…)` is the plain group. A `{` right
+    after a directive has nothing to repeat and, like any such `{` in this
+    profile, is a literal: `a(?m){2}` matches the text `a{2}`.
   - The checked profile is unchanged and refuses every flag group.
+- **Compile resource limits (regex-engine 0.9.0, #22626).** `re:` patterns are
+  typed by users, so compiling one must have a fixed memory ceiling. These are
+  the legacy `Regex`/`RegexBuilder` limits; exceeding any is a compile error.
+
+  | Limit | Value |
+  | --- | --- |
+  | Pattern length | 65,536 bytes of UTF-8 |
+  | Compiled instructions | 200,000 |
+  | Character-class ranges held by the parsed pattern | 4,194,304 (32 MiB) |
+  | Capture groups | 1,000 |
+
+  A repetition must not copy a class's range table: every instruction compiled
+  from one class atom shares one table, so `\p{Alphabetic}{100000}` costs one
+  table plus 100,000 small instructions. The range limit counts each class atom
+  *written* in the pattern once, however often it is repeated. It also bounds
+  the parser's working memory, including inside one long bracket class. The
+  checked profile keeps its own caller-supplied limits and is unchanged.
 - **Escape rules (regex-engine 0.7.0, #22557; extended in 0.8.0).** These are
   the legacy `Regex`/`RegexBuilder` rules; the checked profile accepts none of
   the 0.8.0 additions. Inside a bracket class a shorthand or property escape
