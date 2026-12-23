@@ -8,10 +8,10 @@
 % midnight_zone=3): a new `ocean_zone_depth(zone, max_depth_meters)` table
 % names the approximate depth in meters the SAME already-cited WHOI "Ocean
 % Zones" page states for each zone, decoded from spans already sitting
-% unused inside `ocean-zones.adj`'s own header truth table — no new
-% WebFetch. That table's `order` column has room for only the SEQUENCE
-% position; the SAME already-quoted WHOI sentences also carry a depth
-% figure for each zone that never made it into a row:
+% unused inside `ocean-zones.adj`'s own header truth table — copied, not
+% re-checked against the page at authoring. That table's `order` column has
+% room for only the SEQUENCE position; the SAME already-quoted WHOI sentences
+% also carry a depth figure for each zone that never made it into a row:
 %
 %   sunlight_zone → 200
 %     "sunlight penetrates only to depths of about 200 meters (656 feet)"
@@ -45,14 +45,16 @@
 % Provenance: reproduces, byte-for-byte, the SAME sunlight-zone span
 % already quoted inside `ocean-zones.adj`'s own header/provenance section,
 % from the SAME Woods Hole Oceanographic Institution (WHOI) "Ocean Zones"
-% page that table already cites — no new WebFetch, only a different
-% schema decoding a part of each already-verified quote. An ADJ `table`
-% carries ONE provenance envelope (per `ocean-zones.adj`'s own
-% convention), so `source`/`locator`/`trust` below hold the sunlight-zone
-% span; the twilight/midnight rows' own spans are listed above for
-% independent auditability. `trust consensus` — the same tier
-% `ocean-zones.adj` already carries (WHOI is a reputable, long-running
-% oceanographic research institution but not a .gov domain).
+% page that table already cites — copied and not re-checked against the page at
+% authoring; only the schema differs, decoding a part of each already-verified
+% quote. An ADJ `table` has one envelope `source`; further sentences belong in
+% `cites` clauses, and a row may carry its own `{ … }` block (ADJ-TABLES
+% RS-5e). Here (per `ocean-zones.adj`'s own convention),
+% `source`/`locator`/`trust` below hold the sunlight-zone span; the
+% twilight/midnight rows' own spans are listed above for independent
+% auditability. `trust consensus` — the same tier `ocean-zones.adj` already
+% carries (WHOI is a reputable, long-running oceanographic research institution
+% but not a .gov domain).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

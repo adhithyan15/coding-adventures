@@ -10,7 +10,7 @@ cargo test --locked --release -q
 # The sabotage and specification tests also run in DEBUG, where arithmetic overflow panics.
 # tests/hostile.rs is included: hostile input must run with overflow checks (measured: hostile about 70 s,
 # mem about 40 s, the whole debug line about 2 minutes).
-cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq --test mem --test hostile --test cpu_layout
+cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq --test mem --test hostile --test cpu_layout --test cnf_composition
 cargo run --locked --release -q -- check
 # Whole-CPU step-refinement claims (#20806): same byte-for-byte rule against receipts/cpu.txt.  The CPU
 # tests (tests/cpu*.rs, the gate-edit sweep included) run in the release test line above; cpu_layout

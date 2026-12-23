@@ -137,6 +137,8 @@ dependencies = [
 name = "ingot4-proofs"
 version = "0.6.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
  "coding_adventures_sha256",
  "cpu-lockstep",
  "hnl-aig",

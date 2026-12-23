@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/play-duel2d",
+  "capabilities": [
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "bounded interactive ASCII-mode duel command lines from standard input",
+      "justification": "Reads bounded player input-script command lines in interactive --mode ascii sessions with hard byte, drain, and invalid-attempt limits."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "process stdout and stderr",
+      "justification": "Writes bounded ASCII arena viewports, deterministic rollback/render/audio telemetry summaries, help text, and sanitized typed error diagnostics while handling BrokenPipe cleanly."
+    },
+    {
+      "category": "ui",
+      "action": "write",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Creates a platform presentation window and updates its live duel HUD title bar when --mode window is selected on Windows or macOS."
+    },
+    {
+      "category": "ui",
+      "action": "event",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Polls bounded keyboard events from the platform window when --mode window is selected on Windows or macOS."
+    }
+  ],
+  "justification": "Playable 2D platform arena duel fighter composing game-rollback-net, game-asset-pack, game-render-list, physics2d-kinematic, camera2d-viewport, game-anim-tick, game-entity-handles, and game-replay-checkpoint with bounded stdio interaction, 320x180 software RGBA8 rendering, and optional native window input/HUD."
+}
