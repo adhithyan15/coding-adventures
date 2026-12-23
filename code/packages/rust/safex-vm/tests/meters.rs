@@ -115,7 +115,7 @@ fn every_budget_fails_with_its_own_error() {
         },
     )
     .expect_err("no call could run");
-    assert_eq!(refused.id.as_str(), "SFX-LIM-004");
+    assert_eq!(refused.id.as_str(), "SFX-LIM-006");
 
     let p = search(Limits {
         max_iteration_steps: 3,

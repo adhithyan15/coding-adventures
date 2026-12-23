@@ -505,6 +505,8 @@ impl<'a> Search<'a> {
                 // Only the program the VM runs has these, never the one
                 // checked. Fail closed if one ever appears.
                 Inst::Switch(_) => return Err(Exhausted),
+                #[cfg(test)]
+                Inst::RecallStart => return Err(Exhausted),
                 Inst::Match => out.leaves.push((Leaf::Match, saved)),
                 Inst::Jmp(target) => stack.push((target, saved)),
                 Inst::Split(first, second) => {
@@ -1049,6 +1051,8 @@ impl<'a> Search<'a> {
                     Inst::Assert(_) | Inst::Save(_) => stack.push(pc + 1),
                     Inst::Match => {}
                     Inst::Switch(_) => return Err(Exhausted),
+                    #[cfg(test)]
+                    Inst::RecallStart => return Err(Exhausted),
                 }
             }
             if nullable {

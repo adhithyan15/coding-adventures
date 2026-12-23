@@ -77,6 +77,16 @@ pub(crate) fn partition<'p>(
     (words.len() >= 2).then_some((words, others))
 }
 
+/// The modelled cost of building the trie of `words`, in compile steps: one
+/// per word and per byte to lay the runs out, and `log2(words)` per word to
+/// sort them. Charged **before** [`Trie::new`] runs.
+pub(crate) fn construction_cost(words: &[&str]) -> u64 {
+    let count = words.len() as u64;
+    let bytes = words.iter().map(|w| w.len() as u64).sum::<u64>();
+    let log = u64::from(u64::BITS - count.leading_zeros());
+    bytes.saturating_add(count.saturating_mul(1 + log))
+}
+
 impl Trie {
     /// Lay out the trie of `words`, none of them empty.
     ///
@@ -207,6 +217,13 @@ mod tests {
     use super::*;
 
     /// The layout the module comment shows.
+    #[test]
+    fn construction_is_priced_by_words_and_bytes() {
+        assert_eq!(construction_cost(&[]), 0);
+        // 4 words of 11 bytes: 11 + 4 * (1 + 3).
+        assert_eq!(construction_cost(&["car", "cat", "do", "dog"]), 27);
+    }
+
     #[test]
     fn the_documented_example_is_the_layout() {
         let trie = Trie::new(&["car", "cat", "do", "dog"], Sharing::Trie);

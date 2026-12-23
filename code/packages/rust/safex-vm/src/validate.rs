@@ -30,7 +30,8 @@
 //! | Repeat {m, n} | m·child + (n-m)(child + 1) |
 //!
 //! `work` is needed as well as `size`: repeating an empty sequence 10^5 times
-//! emits nothing but still loops 10^5 times.
+//! emits nothing but still loops 10^5 times. Building the keyword tries of
+//! [`crate::trie`] is priced on top of it, against the same budget.
 
 use crate::error::{CompileError, DiagnosticId};
 use crate::ir::{
@@ -39,6 +40,7 @@ use crate::ir::{
 };
 use crate::limits::Limits;
 use crate::program::Inst;
+use crate::trie::{construction_cost, partition};
 use std::collections::BTreeSet;
 
 /// What validation learned, for lowering.
@@ -164,6 +166,8 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     let mut seen_names: BTreeSet<&[String]> = BTreeSet::new();
     let mut name_bytes = 0_usize;
     let mut class_ranges = 0_usize;
+    // What lowering will spend building keyword tries (`crate::trie`).
+    let mut trie_steps = 0_u64;
 
     for (index, node) in pattern.nodes.iter().enumerate() {
         let fail = |id, explanation| {
@@ -216,6 +220,9 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     return fail(Id::MalformedIr, "a choice needs a branch");
                 }
                 let jumps = 2 * (c.len() as u64 - 1);
+                if let Some((words, _)) = partition(pattern, c) {
+                    trie_steps = trie_steps.saturating_add(construction_cost(&words));
+                }
                 (sum(&size).saturating_add(jumps), sum(&work))
             }
             NodeKind::Repeat {
@@ -312,6 +319,14 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         if node_size.saturating_add(3) > limits.max_instructions {
             return fail(Id::CompileLimit, "the program would be too large");
         }
+    }
+
+    // Tries are built once per choice, on top of the lowering actions.
+    if work[root].saturating_add(trie_steps) > limits.max_compile_steps {
+        return Err(CompileError::global(
+            DiagnosticId::CompileLimit,
+            "lowering would take too many steps",
+        ));
     }
 
     // Price the program's memory before any of it exists: the instructions

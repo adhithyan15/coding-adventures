@@ -34,6 +34,9 @@ pub enum DiagnosticId {
     RepeatLimit,
     /// `SFX-LIM-004`: lowering would exceed a compile budget.
     CompileLimit,
+    /// `SFX-LIM-006`: a program no call could run, because one search's
+    /// workspace exceeds `max_vm_workspace_bytes`.
+    WorkspaceLimit,
     /// `SFX-LIM-007`: the ambiguity check ran out of budget, so the pattern
     /// was not analysed and is refused.
     AmbiguityCheckLimit,
@@ -60,6 +63,7 @@ impl DiagnosticId {
             Self::ParseLimit => "SFX-LIM-002",
             Self::RepeatLimit => "SFX-LIM-003",
             Self::CompileLimit => "SFX-LIM-004",
+            Self::WorkspaceLimit => "SFX-LIM-006",
             Self::AmbiguityCheckLimit => "SFX-LIM-007",
             Self::AmbiguousSteps => "SFX-AMBIG-001",
             Self::AmbiguousChoice => "SFX-AMBIG-002",

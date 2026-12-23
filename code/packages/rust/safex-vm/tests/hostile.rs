@@ -384,7 +384,7 @@ fn a_hundred_thousand_branches() {
         ..limits
     };
     let refused = branches(tight, "10^5 branches, 1 MiB workspace").expect_err("no call could run");
-    assert_eq!(refused.id.as_str(), "SFX-LIM-004");
+    assert_eq!(refused.id.as_str(), "SFX-LIM-006");
 }
 
 /// `n` captured letters in a row.
@@ -424,7 +424,7 @@ fn ten_thousand_captures() {
         "10^4 captures, default workspace",
         &p,
         limits,
-        "SFX-LIM-004",
+        "SFX-LIM-006",
     );
     let text = "a".repeat(10_000);
     let open = Limits {

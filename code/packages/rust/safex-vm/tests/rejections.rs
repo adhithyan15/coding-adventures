@@ -403,6 +403,6 @@ fn a_pattern_no_call_could_run_is_refused_at_compile_time() {
     let pattern = ir.finish(root, safex_vm::Extent::Search);
     let refused = safex_vm::CheckedPattern::compile(&pattern, safex_vm::Limits::default())
         .expect_err("no call could run it");
-    assert_eq!(refused.id.as_str(), "SFX-LIM-004", "{refused}");
+    assert_eq!(refused.id.as_str(), "SFX-LIM-006", "{refused}");
     assert!(refused.explanation.contains("max_vm_workspace_bytes"));
 }

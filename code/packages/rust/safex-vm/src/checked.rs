@@ -152,7 +152,7 @@ impl CheckedPattern {
         // allocates.
         if workspace_bytes(&program) > limits.max_vm_workspace_bytes {
             return Err(CompileError::global(
-                DiagnosticId::CompileLimit,
+                DiagnosticId::WorkspaceLimit,
                 "matching this program would exceed max_vm_workspace_bytes",
             ));
         }

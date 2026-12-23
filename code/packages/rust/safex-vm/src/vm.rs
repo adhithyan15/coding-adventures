@@ -268,7 +268,13 @@ impl<'a> Vm<'a> {
     ///
     /// Only for searches that all end their window at the same place: a state
     /// dead under one end need not be dead under another.
+    ///
+    /// And only for a program whose threads carry no history
+    /// ([`Program::memo_admissible`]): otherwise there is no memo at all.
     pub(crate) fn remember_dead_states(&mut self, rule: Rule, limits: &Limits) {
+        if !self.program.memo_admissible() {
+            return;
+        }
         let room = limits
             .max_vm_workspace_bytes
             .saturating_sub(workspace_bytes(self.program));
@@ -293,7 +299,7 @@ impl<'a> Vm<'a> {
             }
             self.seen[pc] = self.generation;
             if let Some(memo) = &mut self.memo {
-                // The program's length fits: it is bounded by the budget.
+                // The program's length fits: `memo_admissible` checked it.
                 let state = pc as u32;
                 if memo.is_dead(state, at) {
                     continue;
@@ -352,6 +358,17 @@ impl<'a> Vm<'a> {
                             end: at,
                             slots,
                         });
+                    }
+                }
+                #[cfg(test)]
+                Inst::RecallStart => {
+                    let recalled = slots.as_ref().is_some_and(|slots| {
+                        let first = self.text.get(slots[0]..).and_then(|s| s.chars().next());
+                        let here = self.text[..at].char_indices().next_back();
+                        here.is_some_and(|(i, c)| i > slots[0] && Some(c) == first)
+                    });
+                    if recalled {
+                        self.stack.push((pc + 1, slots));
                     }
                 }
                 Inst::Char(_) | Inst::Class(_) | Inst::Switch(_) => {}
@@ -452,6 +469,73 @@ mod tests {
     use crate::lower::lower;
     use crate::trie::Sharing;
     use crate::validate::validate;
+
+    /// All matches by repeated searches, as `find_all` would make them (no
+    /// empty matches occur here).
+    fn iterate(vm: &mut Vm<'_>, meters: &mut Meters) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut from = 0;
+        loop {
+            let window = Window {
+                from,
+                to: vm.text.len(),
+                unanchored: true,
+                first_is_enough: false,
+            };
+            let Some(found) = vm.search(meters, &window).unwrap() else {
+                return out;
+            };
+            out.push((found.start, found.end));
+            from = found.end;
+        }
+    }
+
+    /// The regression test of the memo's gate. `(x: any) any* any recall | "a"`
+    /// searched in `"abb"`: the first search (x = `a`) finds only `"a"` and
+    /// reads on in vain; the second (x = `b`) matches `"bb"` **through the
+    /// same instruction and offsets**, because what it may do there depends on
+    /// its capture. A memo would have written those states off.
+    #[test]
+    fn a_program_with_history_gets_no_memo() {
+        let program = Program {
+            version: crate::program::ISA_VERSION,
+            extent: Extent::Search,
+            policies: crate::ir::Policies::default(),
+            insts: vec![
+                Inst::Split(1, 9), // the recalling branch, or "a"
+                Inst::Save(0),     // open x
+                Inst::Class(0),
+                Inst::Save(1),     // close x
+                Inst::Split(5, 7), // any*
+                Inst::Class(0),
+                Inst::Jmp(4),
+                Inst::Class(0), // at least one more
+                Inst::Jmp(11),  // to the recall
+                Inst::Char('a'),
+                Inst::Jmp(12), // out
+                Inst::RecallStart,
+                Inst::Match,
+            ],
+            classes: vec![vec![(0, 0x7F)].into_boxed_slice()],
+            tables: Vec::new(),
+            slot_count: 2,
+        };
+        assert!(!program.memo_admissible());
+        let limits = Limits::default();
+        let run = |force: bool| {
+            let mut meters = Meters::new(&limits, true);
+            let mut vm = Vm::new(&program, "abb", &limits, &mut meters).unwrap();
+            vm.remember_dead_states(Rule::Sound, &limits);
+            assert!(vm.memo.is_none(), "the gate");
+            // The control: push a memo past the gate.
+            if force {
+                vm.memo = Some(Memo::new(Rule::Sound, u64::MAX));
+            }
+            iterate(&mut vm, &mut meters)
+        };
+        assert_eq!(run(false), [(0, 1), (1, 3)]);
+        assert_eq!(run(true), [(0, 1)], "without the gate a match is lost");
+    }
 
     /// A thread that has not reached a `Save` must own no slot vector:
     /// seeding one per start position would be work nothing charges for.

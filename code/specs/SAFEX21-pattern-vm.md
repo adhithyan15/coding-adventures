@@ -321,9 +321,27 @@ for every match is quadratic in `N`. The VM therefore remembers failures
   current search are dropped. A mark that does not fit is not recorded. The
   bounds above then no longer hold, the older `P × (N + 1)²` does, and
   `max_iteration_steps` still ends the call with a typed error.
-- **Scope.** `v1` and `safex-vm` today: leftmost-longest, no `EqualText`. With
-  `EqualText` a thread's future also depends on a capture, so a mark would have
-  to include it. This has tests and no proof (§12).
+- **Decode budget on large inputs.** `(P + 2) × (N + 1)` can exceed the
+  default `max_decode_steps` (8,388,608) for a large program over a large
+  input. That is a typed `DecodeSteps` error, never a wrong or partial answer.
+  A `replace` also charges one step per template part per match to the same
+  `max_iteration_steps` meter the searches draw on.
+- **The gate.** A mark says something about an (instruction, offset) pair
+  alone, so it is sound only while no instruction reads a thread's history.
+  `safex-vm` decides this with an exhaustive match over its opcodes: a program
+  holding any history-dependent opcode (`EqualText`, when it lands), or too
+  many instructions for a 32-bit program counter, runs with **no** memo and
+  keeps the `P × (N + 1)²` bound under `max_iteration_steps`.
+- **Scope.** This has tests and no proof (§12).
+
+**Workspace admission (modelled).** The bytes one search needs depend only on
+the program. `compile` computes them and refuses a program that no call could
+run (`SFX-LIM-006`, the SAFEX00 workspace limit); every call checks the same
+number again before it allocates, and takes the memo's room from what is left.
+The memo's queue is charged for its capacity, not its length.
+
+**Keyword tries.** Building them is priced before lowering, per word and per
+byte, against `max_compile_steps` (`SFX-LIM-004`).
 
 **What makes deduplication exact.** Merging two threads at one instruction is
 correct only if their futures are identical. In v1, a thread's future depends

@@ -81,7 +81,9 @@ const WORD_BYTES: u64 = 3 * (size_of::<(u32, u64)>() as u64 + 1);
 /// allocation is larger than one entry.
 const TABLE_BYTES: u64 = 128;
 
-/// Charged per block position in the queue of tables, with the same headroom.
+/// Charged per block position the queue of tables has **room** for (its
+/// capacity, not its length: a queue keeps its buffer when entries leave), with
+/// the same headroom.
 const SLOT_BYTES: u64 = 3 * size_of::<Words>() as u64;
 
 /// How the memo behaves. Iteration uses [`Rule::Sound`]; the other values
@@ -139,14 +141,25 @@ impl Marks {
             self.first = at / BLOCK;
         }
         let index = (at / BLOCK).checked_sub(self.first)?;
-        let missing = (index + 1).saturating_sub(self.tables.len());
-        if missing > 0 {
-            let cost = SLOT_BYTES.saturating_mul(missing as u64);
-            if cost > room || self.tables.try_reserve(missing).is_err() {
-                return None;
+        let needed = index.checked_add(1)?;
+        if needed > self.tables.len() {
+            let capacity = self.tables.capacity();
+            if needed > capacity {
+                // Grow by doubling, chosen here so that the charge is known
+                // before the allocation.
+                let target = needed.max(capacity.saturating_mul(2));
+                let cost = SLOT_BYTES.saturating_mul((target - capacity) as u64);
+                if cost > room
+                    || self
+                        .tables
+                        .try_reserve_exact(target - self.tables.len())
+                        .is_err()
+                {
+                    return None;
+                }
+                self.bytes += SLOT_BYTES * (self.tables.capacity() - capacity) as u64;
             }
-            self.bytes += cost;
-            self.tables.resize_with(index + 1, Words::default);
+            self.tables.resize_with(needed, Words::default);
         }
         Some(index)
     }
@@ -180,8 +193,13 @@ impl Marks {
             let Some(table) = self.tables.pop_front() else {
                 break;
             };
-            self.bytes -= table_bytes(&table) + SLOT_BYTES;
+            self.bytes -= table_bytes(&table);
             self.first += 1;
+        }
+        // An empty queue gives its buffer back; otherwise it stays charged.
+        if self.tables.is_empty() {
+            self.bytes -= SLOT_BYTES * self.tables.capacity() as u64;
+            self.tables = VecDeque::new();
         }
     }
 }
@@ -262,39 +280,50 @@ impl Memo {
     /// The search ended: what is pending is dead.
     pub(crate) fn commit(&mut self) {
         let pending = std::mem::take(&mut self.pending);
+        // With nothing dead yet, `pending` becomes `dead` as it is: no
+        // allocation, and no second buffer to charge.
+        if self.dead.tables.is_empty() {
+            self.dead = pending;
+            self.peak = self.peak.max(self.dead.bytes);
+            return;
+        }
+        // What `pending` still holds: its queue's buffer until the end, and
+        // each of its tables until that table is moved or dropped. The two
+        // stores share one limit throughout.
+        let mut held = pending.bytes;
         for (i, mut table) in pending.tables.into_iter().enumerate() {
             if table.is_empty() {
                 continue;
             }
+            let cost = table_bytes(&table);
             let at = (pending.first + i) * BLOCK;
-            // The room the table took is given back with `pending`, so only a
-            // new queue position can need any.
-            let room = self.limit.saturating_sub(self.dead.bytes);
+            let room = self.limit.saturating_sub(self.dead.bytes + held);
             let Some(index) = self.dead.table(at, room) else {
+                held -= cost;
                 continue;
             };
             let Some(into) = self.dead.tables.get_mut(index) else {
+                held -= cost;
                 continue;
             };
             if into.is_empty() {
-                // The whole table moves over.
-                let cost = table_bytes(&table);
-                if cost <= self.limit.saturating_sub(self.dead.bytes) {
-                    self.dead.bytes += cost;
-                    std::mem::swap(into, &mut table);
-                }
+                // The whole table moves over, and its charge with it.
+                held -= cost;
+                self.dead.bytes += cost;
+                std::mem::swap(into, &mut table);
                 continue;
             }
             for (pc, bits) in table {
                 if let Some(word) = into.get_mut(&pc) {
                     *word |= bits;
-                } else if WORD_BYTES <= self.limit.saturating_sub(self.dead.bytes)
+                } else if WORD_BYTES <= self.limit.saturating_sub(self.dead.bytes + held)
                     && into.try_reserve(1).is_ok()
                 {
                     self.dead.bytes += WORD_BYTES;
                     into.insert(pc, bits);
                 }
             }
+            held -= cost;
         }
         self.peak = self.peak.max(self.dead.bytes);
     }
@@ -318,9 +347,36 @@ mod tests {
         assert_eq!(marks.bytes, 5 * SLOT_BYTES + 2 * (TABLE_BYTES + WORD_BYTES));
         marks.forget_before(256);
         assert!(!marks.contains(3, 200) && marks.contains(4, 500));
-        assert_eq!(marks.bytes, 4 * SLOT_BYTES + TABLE_BYTES + WORD_BYTES);
+        // One block left the queue; the queue's buffer did not shrink.
+        assert_eq!(marks.bytes, 5 * SLOT_BYTES + TABLE_BYTES + WORD_BYTES);
         marks.forget_before(10_000);
-        assert_eq!(marks.bytes, 0);
+        assert_eq!((marks.bytes, marks.tables.capacity()), (0, 0));
+    }
+
+    /// The charge always covers the queue's real capacity and every table,
+    /// whatever mixture of inserting and forgetting happens.
+    #[test]
+    fn the_charge_follows_the_real_capacity() {
+        let exact = |m: &Marks| {
+            SLOT_BYTES * m.tables.capacity() as u64 + m.tables.iter().map(table_bytes).sum::<u64>()
+        };
+        let mut memo = Memo::new(Rule::Sound, 200_000);
+        let mut at = 0;
+        let mut x = 7_u64;
+        for round in 0..400 {
+            memo.begin(at);
+            for _ in 0..(x % 50) {
+                x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                let p = at + (x >> 40) as usize % (if round % 7 == 0 { 40_000 } else { 200 });
+                memo.visited((x % 9) as u32, p + 1, at);
+                assert!(memo.dead.bytes + memo.pending.bytes <= memo.limit);
+                assert_eq!(memo.pending.bytes, exact(&memo.pending));
+            }
+            memo.commit();
+            assert!(memo.dead.bytes <= memo.limit, "{}", memo.dead.bytes);
+            assert_eq!(memo.dead.bytes, exact(&memo.dead));
+            at += (x >> 20) as usize % 300;
+        }
     }
 
     #[test]

@@ -62,7 +62,43 @@ pub(crate) enum Inst {
     Jmp(usize),
     /// The multiway branch of a keyword trie ([`crate::trie`]).
     Switch(usize),
+    /// A test-only opcode whose answer depends on what the thread captured:
+    /// continue only if the scalar just before the position is the one at the
+    /// offset in slot 0, further on. It stands for every future opcode of that
+    /// kind (`EqualText`) in the regression test of the memo's gate.
+    #[cfg(test)]
+    RecallStart,
     Match,
+}
+
+impl Inst {
+    /// Does what a thread can still do at this instruction depend **only** on
+    /// the instruction and the position (and the fixed text)?
+    ///
+    /// The memo of dead states ([`crate::memo`]) is built on that premise.
+    /// The `match` is exhaustive **on purpose**: a new opcode does not compile
+    /// until someone has decided here, and one that reads captures, counters
+    /// or anything else a thread carries must answer `false`.
+    pub(crate) fn history_independent(self) -> bool {
+        match self {
+            // `Save` writes history; nothing here reads it.
+            Inst::Char(_)
+            | Inst::Class(_)
+            | Inst::Assert(_)
+            | Inst::Save(_)
+            | Inst::Split(..)
+            | Inst::Jmp(_)
+            | Inst::Switch(_)
+            | Inst::Match => true,
+            #[cfg(test)]
+            Inst::RecallStart => false,
+        }
+    }
+}
+
+/// Do all instruction indices of a program of `length` fit in 32 bits?
+fn counters_fit(length: usize) -> bool {
+    u32::try_from(length).is_ok()
 }
 
 /// A lowered program and its header. Never serialized, never loaded from
@@ -98,6 +134,13 @@ impl Program {
         self.insts
             .iter()
             .fold(0, |sum, &i| sum.saturating_add(self.weight(i)))
+    }
+
+    /// May iteration remember dead states while running this program? Only if
+    /// every instruction is [`Inst::history_independent`], and every program
+    /// counter fits the 32 bits a mark stores.
+    pub(crate) fn memo_admissible(&self) -> bool {
+        counters_fit(self.insts.len()) && self.insts.iter().all(|i| i.history_independent())
     }
 
     /// A conservative estimate of the bytes the program owns.
@@ -323,6 +366,17 @@ mod tests {
             assert_eq!(p.weight(Inst::Switch(0)), weight, "{entries}");
             p.validate(&Limits::default()).unwrap();
         }
+    }
+
+    #[test]
+    fn the_memo_needs_history_independent_instructions_and_32_bit_counters() {
+        let plain = program(vec![Inst::Char('a'), Inst::Save(0), Inst::Match]);
+        assert!(plain.memo_admissible());
+        let recall = program(vec![Inst::Char('a'), Inst::RecallStart, Inst::Match]);
+        assert!(!recall.memo_admissible());
+        assert!(counters_fit(u32::MAX as usize));
+        #[cfg(target_pointer_width = "64")]
+        assert!(!counters_fit(u32::MAX as usize + 1));
     }
 
     #[test]

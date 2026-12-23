@@ -119,7 +119,7 @@ assert_eq!(flipped, "1=a 2=b");
 | `max_template_parts` | parts in a `replace` template | 4,096 |
 
   A pattern whose VM workspace cannot fit `max_vm_workspace_bytes` is refused
-  when it is compiled (`SFX-LIM-004`).
+  when it is compiled (`SFX-LIM-006`).
 
   A `replace` also pays one iteration step per template part to read the
   template, and again for every match, even for parts that write nothing.
