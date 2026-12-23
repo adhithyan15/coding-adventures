@@ -27,6 +27,8 @@
 //! Defeated/peer answers are *kept and tagged*, not discarded — the audit trail shows exactly
 //! what was overridden and by what (`feedback_nothing_human_authored` / provenance-first).
 
+use std::collections::{HashMap, HashSet};
+
 use logic_core::{Substitution, Term};
 
 use crate::enumerate::enumerate_all;
@@ -205,17 +207,50 @@ fn proof_context(dag: &ProofDAG, proof_index: usize, kb: &KnowledgeBase) -> Opti
     }
 }
 
+/// The context order restricted to the contexts the answers actually carry,
+/// worked out once per resolution. Asking the knowledge base pair by pair would
+/// rebuild the whole order (a scan of every fact, or a proof search when it is
+/// derived by rules) for each of the order of n-squared comparisons.
+struct ContextRanks {
+    /// context -> every context it outranks
+    below: HashMap<String, HashSet<String>>,
+}
+
+impl ContextRanks {
+    fn new(answers: &[GovernedAnswer], kb: &KnowledgeBase) -> Self {
+        let mut below = HashMap::new();
+        let mut adjacency = None;
+        for context in answers.iter().filter_map(|a| a.context.as_ref()) {
+            if below.contains_key(context) {
+                continue;
+            }
+            let adjacency = adjacency.get_or_insert_with(|| kb.context_adjacency());
+            let reached = crate::contexts_below(adjacency, context)
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+            below.insert(context.clone(), reached);
+        }
+        Self { below }
+    }
+
+    /// Same meaning as [`KnowledgeBase::context_outranks`].
+    fn outranks(&self, a: &str, b: &str) -> bool {
+        a != b && self.below.get(a).is_some_and(|set| set.contains(b))
+    }
+}
+
 /// ADJ73 PR-B: does answer `a` DEFEAT answer `b` in a conflict group? Context precedence is
 /// primary (lex superior): if `a`'s context outranks `b`'s, `a` defeats `b` regardless of tier;
 /// if `b`'s outranks `a`'s, it does not. When the contexts are equal / incomparable / absent,
 /// the [`Standing`] tier decides. This generalizes the pure-tier rule (with no contexts it
 /// reduces to "higher tier defeats lower"), so a rulebook with no `context_order` is unchanged.
-fn defeats(a: &GovernedAnswer, b: &GovernedAnswer, kb: &KnowledgeBase) -> bool {
+fn defeats(a: &GovernedAnswer, b: &GovernedAnswer, order: &ContextRanks) -> bool {
     if let (Some(ca), Some(cb)) = (&a.context, &b.context) {
-        if kb.context_outranks(ca, cb) {
+        if order.outranks(ca, cb) {
             return true;
         }
-        if kb.context_outranks(cb, ca) {
+        if order.outranks(cb, ca) {
             return false;
         }
     }
@@ -272,44 +307,45 @@ pub fn enumerate_governing(query: &Term, kb: &KnowledgeBase) -> GovernedResult {
     // surfaces as `ConflictPeer` (abstain) — the honest "else CONFLICT" the spec promises. (The
     // context order is a partial order + a total tier, so only 2-cycles of mutual defeat arise, not
     // strict Condorcet cycles — transitivity makes any longer cycle mutual everywhere.)
+    let order = ContextRanks::new(&answers, kb);
     let dominates = |j: usize, i: usize| -> bool {
-        j != i && defeats(&answers[j], &answers[i], kb) && !defeats(&answers[i], &answers[j], kb)
+        j != i
+            && defeats(&answers[j], &answers[i], &order)
+            && !defeats(&answers[i], &answers[j], &order)
     };
-    let undefeated =
-        |idx: usize, group: &[usize]| -> bool { !group.iter().any(|&j| dominates(j, idx)) };
 
     let mut verdicts: Vec<GovernStatus> = vec![GovernStatus::Governing; answers.len()];
+    let mut resolved = vec![false; answers.len()];
     for (i, key_i) in keys.iter().enumerate() {
         let Some(key_i) = key_i else { continue }; // non-functional → always governs
-                                                   // The conflict group = every answer sharing this key (including i itself).
-        let group: Vec<usize> = keys
-            .iter()
-            .enumerate()
-            .filter(|(_, k)| k.as_ref() == Some(key_i))
-            .map(|(j, _)| j)
-            .collect();
-        if group.len() < 2 {
-            continue; // singleton → no contest
+        if resolved[i] {
+            continue;
         }
-        verdicts[i] = if !undefeated(i, &group) {
-            // Defeated — cite a witness that STRICTLY dominates i (defeats it and isn't defeated
-            // back). A merely mutual defeat does not land here; it leaves i undefeated → conflict.
-            let by = group
-                .iter()
-                .find(|&&j| dominates(j, i))
-                .map(|&j| answers[j].term.clone())
-                .unwrap();
-            GovernStatus::Defeated { by }
-        } else {
-            // i is undefeated. The unique undefeated answer governs; if several are undefeated
-            // (incomparable at the top — a true split of authority) they are conflict peers.
-            let undefeated_count = group.iter().filter(|&&j| undefeated(j, &group)).count();
-            if undefeated_count == 1 {
-                GovernStatus::Governing
-            } else {
-                GovernStatus::ConflictPeer
-            }
-        };
+        // The conflict group = every answer sharing this key (including i itself).
+        let group: Vec<usize> = (i..keys.len())
+            .filter(|&j| keys[j].as_ref() == Some(key_i))
+            .collect();
+        // Each member's first strict dominator, found once per group so that a
+        // group of n answers costs n-squared comparisons, not n-cubed.
+        let dominators: Vec<Option<usize>> = group
+            .iter()
+            .map(|&m| group.iter().copied().find(|&j| dominates(j, m)))
+            .collect();
+        let undefeated_count = dominators.iter().filter(|d| d.is_none()).count();
+        for (&member, dominator) in group.iter().zip(&dominators) {
+            resolved[member] = true;
+            verdicts[member] = match dominator {
+                // Defeated: cite a witness that STRICTLY dominates it. A merely
+                // mutual defeat does not land here; it stays undefeated.
+                Some(by) => GovernStatus::Defeated {
+                    by: answers[*by].term.clone(),
+                },
+                // The unique undefeated answer governs (a singleton group too);
+                // several undefeated answers are conflict peers.
+                None if undefeated_count == 1 => GovernStatus::Governing,
+                None => GovernStatus::ConflictPeer,
+            };
+        }
     }
     for (a, v) in answers.iter_mut().zip(verdicts) {
         a.status = v;

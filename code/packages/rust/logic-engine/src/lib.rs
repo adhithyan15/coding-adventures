@@ -177,6 +177,25 @@ impl Probability {
     }
 }
 
+/// Every context reachable from `from` along `higher -> lower` edges, i.e.
+/// everything `from` outranks. `from` itself is included only if it lies on a
+/// cycle. Cycle-safe, with an explicit stack.
+pub(crate) fn contexts_below<'a>(
+    adjacency: &'a HashMap<String, Vec<String>>,
+    from: &str,
+) -> HashSet<&'a str> {
+    let mut below: HashSet<&'a str> = HashSet::new();
+    let mut stack: Vec<&str> = vec![from];
+    while let Some(node) = stack.pop() {
+        for lower in adjacency.get(node).into_iter().flatten() {
+            if below.insert(lower.as_str()) {
+                stack.push(lower.as_str());
+            }
+        }
+    }
+    below
+}
+
 // ---------------------------------------------------------------------------
 // Clauses: Fact, Rule, BodyLiteral
 // ---------------------------------------------------------------------------
@@ -652,7 +671,7 @@ impl KnowledgeBase {
     /// an asserted one. With no such rules (the common case) we keep the cheap ground-fact scan.
     /// Returns OWNED strings because a derived answer term is built during enumeration, not borrowed
     /// from `self`.
-    fn context_adjacency(&self) -> HashMap<String, Vec<String>> {
+    pub(crate) fn context_adjacency(&self) -> HashMap<String, Vec<String>> {
         let mut adj: HashMap<String, Vec<String>> = HashMap::new();
         // 1. Explicit edges (the bare `context_order { a > b }` surface form).
         for (hi, lo) in &self.context_order {
@@ -718,23 +737,7 @@ impl KnowledgeBase {
         if a == b {
             return false;
         }
-        let adj = self.context_adjacency();
-        let mut stack: Vec<&str> = vec![a];
-        let mut seen: HashSet<&str> = HashSet::new();
-        while let Some(node) = stack.pop() {
-            if !seen.insert(node) {
-                continue; // already visited — cycle-safe
-            }
-            if let Some(neighbours) = adj.get(node) {
-                for lo in neighbours {
-                    if lo == b {
-                        return true;
-                    }
-                    stack.push(lo.as_str());
-                }
-            }
-        }
-        false
+        contexts_below(&self.context_adjacency(), a).contains(b)
     }
 
     /// ADJ73 PR-B: `true` iff the effective context order (explicit + grounded/derived edges, see

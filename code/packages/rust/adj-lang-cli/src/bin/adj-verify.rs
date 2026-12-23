@@ -425,8 +425,8 @@ struct Overruled {
 }
 
 /// Most answers a widened search may return before precedence is left
-/// undecided. Resolving a conflict group costs on the order of the cube of its
-/// size, and the program chooses the size.
+/// undecided. Resolving a conflict group costs on the order of the square of
+/// its size, and the program chooses the size.
 const MAX_PRECEDENCE_PROOFS: usize = 256;
 
 /// The identity of a widened query for caching: its shape, with every variable

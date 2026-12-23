@@ -186,3 +186,22 @@ fn a_conflict_group_too_large_to_resolve_is_unchecked() {
     assert_rejected(code, &out, "unchecked_constructs");
     assert!(out.contains("\"precedence:p(a0)\""), "{out}");
 }
+
+/// Precedence over many contexted rules used to rebuild the context order for
+/// every comparison, which took tens of seconds at this size.
+#[test]
+fn a_large_contexted_conflict_group_still_resolves() {
+    let mut src = String::from("functional p(d)\nrelate go(yes)\n");
+    for i in 0..200 {
+        src.push_str(&format!(
+            "rule {{ head: p(a{i}) when: go(yes) priority: default context: c{i} }}\n"
+        ));
+    }
+    for i in 0..3000 {
+        src.push_str(&format!("relate filler(f{i})\n"));
+    }
+    src.push_str("? p(a0)\n");
+    let (code, out) = verify("fc_contexts", &src);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"conflicting_answers\":1"), "{out}");
+}

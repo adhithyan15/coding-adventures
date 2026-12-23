@@ -649,7 +649,7 @@ losing value of a `functional` predicate. `totals.defeated_answers` and
 `totals.conflicting_answers` count them. A defeated conclusion used as a premise
 deeper inside a proof is **not** detected. Only `functional` predicates are
 searched for rivals, and a conflict group with more than 256 proofs is left
-undecided, because resolving one costs about the cube of its size.
+undecided, because resolving one costs about the square of its size.
 
 **A missing pin is visible, not fatal.** An `unverified` quote does not fail a
 run. `totals.quotes_unverified` counts them and `fully_verified` stays `false`
