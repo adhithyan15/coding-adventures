@@ -1063,12 +1063,18 @@ impl<'a> ServiceReconciler<'a> {
                     HostStatus::Starting,
                     ReconcileAction::Observed,
                 ),
-                SupervisorPhase::Stopping => self.persist_instance(
-                    &loaded,
-                    &instance,
-                    HostStatus::Stopping,
-                    ReconcileAction::Deferred,
-                ),
+                SupervisorPhase::Stopping => {
+                    // A supervisor may take more than one tick to stop a
+                    // host. A stop issued so that the host would be
+                    // relaunched must keep saying so until it has exited,
+                    // or a clean exit would leave it down (see below).
+                    let status = if stopped_for_relaunch(loaded.entry()) {
+                        HostStatus::Restarting
+                    } else {
+                        HostStatus::Stopping
+                    };
+                    self.persist_instance(&loaded, &instance, status, ReconcileAction::Deferred)
+                }
                 SupervisorPhase::Running => {
                     let heartbeat = instance
                         .last_heartbeat_ns()
@@ -1105,12 +1111,7 @@ impl<'a> ServiceReconciler<'a> {
                     // restart budget, once, here. `start_instance` also writes
                     // `Restarting`, but with no process, so it is not mistaken
                     // for this.
-                    let stopped_for_relaunch =
-                        matches!(
-                            loaded.entry().observation().status(),
-                            HostStatus::Restarting
-                        ) && loaded.entry().observation().process_id().is_some();
-                    if stopped_for_relaunch
+                    if stopped_for_relaunch(loaded.entry())
                         || restart_after_exit(
                             loaded.entry().registration().restart_policy(),
                             exit_code,
@@ -1412,6 +1413,13 @@ fn validate_time<E>(
         });
     }
     Ok(())
+}
+
+/// Whether this record says the reconciler stopped the host in order to
+/// launch it again: `Restarting` with the stopped process still recorded.
+fn stopped_for_relaunch(entry: &HostEntry) -> bool {
+    matches!(entry.observation().status(), HostStatus::Restarting)
+        && entry.observation().process_id().is_some()
 }
 
 fn should_start_absent(entry: &HostEntry, boot_id: u64, now_ns: u64) -> bool {
@@ -2076,6 +2084,41 @@ mod tests {
             load(&backend, "mail-host").observation().status(),
             &HostStatus::Stopped
         );
+    }
+
+    /// A stop does not finish within the tick that asked for it. The ticks
+    /// that see the host still stopping must keep the relaunch request, or the
+    /// clean exit that follows would leave an `on-failure` host down.
+    #[test]
+    fn a_stale_host_still_stopping_is_relaunched_once_it_exits() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::OnFailure,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        stale_tick(&backend, default_config(), NOW);
+        for tick in 1..3 {
+            let observed =
+                SupervisorObservation::stopping([7; 32], 42, 700, Some(NOW), Some(channel(1)))
+                    .unwrap();
+            let mut supervisor = FakeSupervisor::with("mail-host", observed);
+            let report = reconciler(&backend)
+                .reconcile_all(&mut supervisor, NOW + tick)
+                .unwrap();
+            assert_eq!(only_outcome(&report).action(), ReconcileAction::Deferred);
+            assert!(supervisor.starts.is_empty() && supervisor.stops.is_empty());
+            assert_eq!(
+                load(&backend, "mail-host").observation().status(),
+                &HostStatus::Restarting
+            );
+        }
+        let (supervisor, action) = exit_tick(&backend, default_config(), NOW + 3, Some(0));
+        assert_eq!(action, ReconcileAction::Started);
+        assert_eq!(supervisor.starts, vec!["mail-host"]);
+        assert_eq!(load(&backend, "mail-host").observation().restart_count(), 1);
     }
 
     /// `never` drains a stale host to `Stopping`, not `Restarting`, so its clean

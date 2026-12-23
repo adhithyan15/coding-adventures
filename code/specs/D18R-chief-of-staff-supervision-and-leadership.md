@@ -188,7 +188,9 @@ state is still Running stopped for good. The rule is:
 
 The process-id condition separates this from the other writer of `Restarting`,
 `start_instance`, which records it with *no* process while a relaunch is in
-flight; an exit seen then is an ordinary exit and obeys the policy.
+flight; an exit seen then is an ordinary exit and obeys the policy. A stop need
+not finish within the tick that asked for it: a tick that sees the host still
+`Stopping` keeps `Restarting`, rather than overwriting it with `Stopping`.
 
 The relaunch is an ordinary restart: it passes through `start_instance`, so the
 restart-window, lifetime counter and quarantine of R2 apply unchanged. The
@@ -305,8 +307,31 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   record queue, authenticates each frame, applies the per-host request budget
   and hands the request to the broker relay or the dispatch worker. Request
   service no longer depends on the reconcile cadence. The pump never takes the
-  daemon's control-plane lock and never waits on a dispatcher, so it cannot
-  worsen the lock-hold problem in issue 22138.
+  daemon's control-plane lock and never waits on a dispatcher.
+- **No waiting under the control-plane lock** (issue 22138). The daemon calls
+  the supervisor with that lock held, and every API request and tick needs it,
+  so neither `start` nor `stop` waits for a host.
+  - `start` spawns the process and returns with the instance `Starting`. The
+    pump does the secure bootstrap: it sends the offer, reads the hello, and
+    sends package trust and launch bindings. A host that has not said Ready by
+    the bootstrap timeout, measured from the spawn, is ended by the next
+    `refresh`, which reports why. A bootstrap failure is therefore a failed
+    `inspect`, not a failed `start`. A host that ended before the bootstrap
+    finished is recorded with no exit code, so restart policy treats it as a
+    failed launch, and the relaunch is charged to the restart window as usual.
+  - `stop` sends Terminate and returns with the instance `Stopping`. A later
+    `refresh` reaps it, or kills it once the graceful-stop timeout has passed.
+    A host with no channel yet is killed at once. `start` refuses a `Stopping`
+    host, and a host cannot be reloaded or deregistered until it has exited.
+    While a host is `Stopping`, the reconciler keeps the `Restarting` mark of a
+    stop it issued in order to relaunch.
+  - Both timeouts are therefore enforced with the granularity of the reconcile
+    tick (the hello deadline is also checked by the pump).
+  - Daemon shutdown drops the supervisor, which kills and reaps every host,
+    `Starting` and `Stopping` ones included.
+
+  The broker launch (P2.6d-2b) still waits for the broker's Ready inside
+  `start`.
 - **Bounds preserved.** Record size, queue capacity, the request budget, one
   outstanding request per host and per-host ordering are unchanged: the pump is
   one thread per host reading one FIFO queue, and the request budget is owned
