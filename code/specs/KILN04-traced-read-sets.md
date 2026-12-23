@@ -209,6 +209,7 @@ fchmod,fchown,fsetxattr,fremovexattr,\
 name_to_handle_at,mount,umount2,pivot_root,chroot,clone3,\
 io_uring_enter,io_uring_register,process_vm_writev,userfaultfd,\
 kexec_load,kexec_file_load,perf_event_open,add_key,request_key,keyctl \
+       -e verbose=!io_uring_setup \
        -o <trace-file> -- kiln sandbox-exec --config <cfg> \
        --stdout-fd <N> --stderr-fd <N> -- sh -c <line>
 ```
@@ -222,6 +223,10 @@ parser) instead of depending on which class strace puts it in. The six before
 them are in the classes already; they are listed too so that the set names
 **every** refused call, which a test checks.
 
+- `-e verbose=!io_uring_setup` (recorder version 22) prints that call's
+  parameter block as a bare address. The block is in/out, so strace could
+  split the line inside its braces, which the parser refuses; Node makes the
+  call on each thread start. The parser reads only its result.
 - `--pidns-translation` (strace 5.9 or later) makes strace print the pid a
   tracee gets back from `fork`, `vfork`, `clone` and `clone3` **inside the
   sandbox's PID namespace** with its host pid:
