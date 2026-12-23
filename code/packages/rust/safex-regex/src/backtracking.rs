@@ -49,11 +49,18 @@
 //!
 //! Without growth an attempt can still cost a great deal: `(a|a){30}` has no
 //! loop and 2^30 paths. So a pattern is called clean only if the number of
-//! ways through it, times its **length**, is small. The length is the number
+//! ways through it, times its **length**, is under a cap. The length is the number
 //! of nodes of the compiled program (characters, branches, assertions, groups
 //! and empty branches alike), or the longest walk between two characters if
 //! that is more, plus 100 if it has a loop. A single walk over the cap is
 //! enough by itself.
+//!
+//! ## What the model does not see
+//!
+//! The verdict is about **one** search: repeating it over a text (`find_all`,
+//! `matchAll`) is not analysed. And paths are counted without using branch
+//! order to stop at a success, so the answer can only be too high for that:
+//! `(?:a|a*b)` is called a rescan, though `a` succeeds before `a*b` is tried.
 //!
 //! ## Failing closed
 //!
@@ -633,6 +640,33 @@ fn read(ast: &Ast, root: usize, search: bool, ecmascript: bool, loops: bool) -> 
     (found.unwrap_or(Exposure::NotAnalysed), program.approximated)
 }
 
+/// The growth the chains show, given whether every pair was tried.
+///
+/// What was found before the budget ran out still stands, as a lower bound:
+/// so not even "rescan", which says quadratic, is claimed then. With nothing
+/// found and pairs left untried, there is no answer at all.
+fn growth(
+    longest: Option<(u32, bool, usize)>,
+    complete: Result<(), Out>,
+    spans: &[Range<usize>],
+) -> Result<Option<Exposure>, Out> {
+    let Some((length, rescan, p)) = longest else {
+        complete?;
+        return Ok(None);
+    };
+    let span = spans[p].clone();
+    let at_least = complete.is_err();
+    Ok(Some(if rescan && length == 1 && !at_least {
+        Exposure::Rescan { span }
+    } else {
+        Exposure::Polynomial {
+            degree: length.saturating_add(1),
+            at_least,
+            span,
+        }
+    }))
+}
+
 fn decide(
     program: &Program<'_>,
     search: bool,
@@ -653,20 +687,9 @@ fn decide(
         budget,
         &mut found,
     );
-    // What was found before the budget ran out still stands.
-    if let Some((length, rescan, p)) = longest(&a, &found) {
-        let span = program.spans[p].clone();
-        return Ok(if rescan && length == 1 {
-            Exposure::Rescan { span }
-        } else {
-            Exposure::Polynomial {
-                degree: length.saturating_add(1),
-                at_least: complete.is_err(),
-                span,
-            }
-        });
+    if let Some(grows) = growth(longest(&a, &found), complete, &program.spans)? {
+        return Ok(grows);
     }
-    complete?;
     // No growth. What is left is the constant factor.
     let ways = ways(&a, budget)?;
     let retried = retries && !a.sure_start;
@@ -709,5 +732,194 @@ pub(crate) fn analyse(ast: &Ast, root: usize, search: bool, ecmascript: bool) ->
             true,
         ) => Exposure::Possible { span },
         _ => Exposure::NotAnalysed,
+    }
+}
+
+/// Every way out of budget must be "no answer" or a lower bound, never
+/// "nothing found" and never a lower degree stated as exact. Each stage is
+/// given every budget too small for it.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::options::Options;
+    use crate::parser;
+
+    const FULL: u64 = 4_000_000;
+
+    fn tree(pattern: &str) -> Ast {
+        let parsed = parser::parse(pattern, &Options::rust());
+        assert!(parsed.complete && parsed.diagnostics.is_empty());
+        parsed.ast
+    }
+
+    fn compiled(ast: &Ast) -> Program<'_> {
+        nfa::compile(ast, ast.root, false, &mut Budget::new()).unwrap()
+    }
+
+    fn built(program: &Program<'_>) -> Automaton {
+        automaton(program, false, &mut Budget::new()).unwrap()
+    }
+
+    /// The answer of `decide`, and the steps it used.
+    fn decided(pattern: &str, search: bool, steps: u64) -> (Result<Exposure, Out>, u64) {
+        let ast = tree(pattern);
+        let mut budget = Budget::of(steps);
+        let found = decide(&compiled(&ast), search, false, &mut budget);
+        (found, steps - budget.left())
+    }
+
+    /// Run `stage` with full budget, then with every smaller one.
+    fn starved<T>(mut stage: impl FnMut(&mut Budget) -> Result<T, Out>) -> T {
+        let mut budget = Budget::of(FULL);
+        let full = stage(&mut budget).expect("enough for it all");
+        let cost = FULL - budget.left();
+        assert!(cost > 0 && cost < 20_000, "{cost}");
+        for steps in 0..cost {
+            let found = stage(&mut Budget::of(steps));
+            assert!(found.is_err(), "answered with {steps} of {cost} steps");
+        }
+        full
+    }
+
+    #[test]
+    fn a_budget_that_ran_out_stays_out() {
+        let mut budget = Budget::of(10);
+        assert!(budget.charge(10).is_ok());
+        assert!(budget.charge(1).is_err());
+        let mut budget = Budget::of(10);
+        assert!(budget.charge(11).is_err());
+        assert!(budget.charge(1).is_err());
+    }
+
+    /// A hard pattern stops at its budget, soon. Without this, a budget that
+    /// never ran out would show only as a test that never ends.
+    #[test]
+    fn a_hard_pattern_stops_at_its_budget() {
+        let pattern = r"a*a*a*a*;(?:(?:ab){80})*;(?:(?:ab){80})*c";
+        let (found, used) = decided(pattern, true, 100_000);
+        assert!(used <= 100_000);
+        assert!(
+            matches!(
+                found,
+                Err(Out) | Ok(Exposure::Polynomial { at_least: true, .. })
+            ),
+            "{found:?}"
+        );
+        let (found, _) = decided(r"a*a*b", true, 10);
+        assert!(found.is_err(), "{found:?}");
+    }
+
+    #[test]
+    fn too_small_a_budget_never_clears_or_understates_a_pattern() {
+        let mut bounds = 0;
+        for (pattern, search) in [
+            (r"^(?:a|aa)*c", false),
+            (r"a+b", true),
+            (r"a*a*b", true),
+            (r"^a*a*xb*b*$", false),
+            (r"^a*a*a*$", false),
+            (r"x*y*;a*b", true),
+            (r"^(?:ab|cd)*e", false),
+            (r"colou?r", true),
+        ] {
+            let (full, cost) = decided(pattern, search, FULL);
+            let full = full.unwrap();
+            assert!(cost < 20_000, "{pattern}: {cost}");
+            for steps in 0..cost {
+                let (found, _) = decided(pattern, search, steps);
+                let Ok(found) = found else { continue };
+                let sound = match (&found, &full) {
+                    (
+                        Exposure::Polynomial {
+                            degree,
+                            at_least: true,
+                            ..
+                        },
+                        Exposure::Polynomial { degree: all, .. },
+                    ) => degree <= all,
+                    (
+                        Exposure::Polynomial {
+                            degree: 2,
+                            at_least: true,
+                            ..
+                        },
+                        Exposure::Rescan { .. },
+                    ) => true,
+                    _ => found == full,
+                };
+                assert!(sound, "{pattern} at {steps}: {found:?}, not {full:?}");
+                bounds += usize::from(matches!(found, Exposure::Polynomial { at_least: true, .. }));
+            }
+        }
+        // The lower bounds really were reached.
+        assert!(bounds > 0);
+    }
+
+    #[test]
+    fn the_exponential_search_fails_closed() {
+        for (pattern, grows) in [(r"(?:a|aa)*", true), (r"(?:ab|ac)*", false)] {
+            let ast = tree(pattern);
+            let a = built(&compiled(&ast));
+            let found = starved(|budget| exponential(&a, budget));
+            assert_eq!(found.is_some(), grows, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn the_link_searches_fail_closed() {
+        // Positions are numbered from the end: 1 is the first `a*`.
+        let ast = tree(r"a*a*");
+        let a = built(&compiled(&ast));
+        let reaches = reaches(&a, &mut Budget::new()).unwrap();
+        assert!(starved(|budget| linked(&a, &reaches, (1, 0), budget)));
+        let ast = tree(r"a*b");
+        let a = built(&compiled(&ast));
+        assert!(starved(|budget| linked_from_search(&a, 1, budget)));
+        // And over both, as the chains are walked.
+        let ast = tree(r"a*a*b");
+        let a = built(&compiled(&ast));
+        starved(|budget| chains(&a, true, budget, &mut Chains::default()));
+    }
+
+    #[test]
+    fn pairs_left_untried_make_a_degree_a_lower_bound() {
+        let spans = std::iter::once(0..1).collect::<Vec<_>>();
+        assert!(growth(None, Err(Out), &spans).is_err());
+        assert_eq!(growth(None, Ok(()), &spans).unwrap(), None);
+        let rescan = Some((1, true, 0));
+        assert!(matches!(
+            growth(rescan, Ok(()), &spans),
+            Ok(Some(Exposure::Rescan { .. }))
+        ));
+        for (longest, lower) in [
+            (rescan, 2),
+            (Some((1, false, 0)), 2),
+            (Some((3, true, 0)), 4),
+        ] {
+            assert!(matches!(
+                growth(longest, Err(Out), &spans),
+                Ok(Some(Exposure::Polynomial { degree, at_least: true, .. })) if degree == lower
+            ));
+        }
+    }
+
+    /// One way to read, and a long walk to it: only the walk's cap says so.
+    #[test]
+    fn one_walk_between_two_characters_can_cost_too_much() {
+        let (found, _) = decided(r"^a(?:(?:|){16}^)", false, FULL);
+        assert_eq!(found.unwrap(), Exposure::NotAnalysed);
+        let (found, _) = decided(r"^a(?:(?:|){6}^)", false, FULL);
+        assert_eq!(found.unwrap(), Exposure::NoneFound);
+    }
+
+    /// A search that never gets past its start walks there from every one.
+    #[test]
+    fn a_later_start_that_only_fails_can_cost_too_much() {
+        let (found, _) = decided(r"(?:^a|(?:|){12}$b)", true, FULL);
+        assert_eq!(found.unwrap(), Exposure::NotAnalysed);
+        let (found, _) = decided(r"(?:^a|(?:|){12}$b)", false, FULL);
+        assert_eq!(found.unwrap(), Exposure::NoneFound);
+        let (found, _) = decided(r"(?:^a|(?:|){4}$b)", true, FULL);
+        assert_eq!(found.unwrap(), Exposure::NoneFound);
     }
 }

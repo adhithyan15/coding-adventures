@@ -120,3 +120,43 @@ fn a_search_adds_its_rescans_to_the_degree() {
     let report = explain(r"a*a*b", &Options::rust()).to_string();
     assert!(report.contains("about n^3"), "{report}");
 }
+
+/// H1: PCRE2 writes `{m,n}` out as copies, and a copy that read nothing goes
+/// on to the next one. Only an unbounded loop is left by an empty round. Each
+/// of these was once called clean and has up to 2^n paths in PCRE2.
+#[test]
+fn an_empty_round_of_a_counted_group_goes_on_to_the_next_copy() {
+    for pattern in [
+        r"^(?:|a){0,25}b",
+        r"^(?:a|){0,30}b",
+        r"^(?:a??){0,40}c",
+        r"(?:;|){1,30}$",
+        r"(?:a??){1,30}$",
+        r"(?:\s|b?|){0,12}a{9}b",
+    ] {
+        let found = verdict(pattern, &Options::rust());
+        assert_ne!(found, Exposure::NoneFound, "{pattern}");
+    }
+    // A body that cannot match nothing has no such paths.
+    for pattern in [r"colou?r", r"^(?:a|b){0,30}c"] {
+        assert_eq!(
+            verdict(pattern, &Options::rust()),
+            Exposure::NoneFound,
+            "{pattern}"
+        );
+    }
+}
+
+/// M1: when the budget runs out with only the rescan found, the degree is a
+/// lower bound. Node takes about n^4.7 on this one.
+#[test]
+fn a_degree_found_before_the_budget_ran_out_is_a_lower_bound() {
+    let pattern = r"a*a*a*a*;(?:(?:ab){80})*;(?:(?:ab){80})*c";
+    for options in both() {
+        let found = verdict(pattern, &options);
+        assert!(
+            matches!(found, Exposure::Polynomial { at_least: true, .. }),
+            "{found:?}"
+        );
+    }
+}

@@ -28,9 +28,18 @@
 //! - ECMAScript (`RepeatMatcher`, ECMA-262 22.2.2.3.1): an optional round
 //!   that read nothing **fails**, and the engine backtracks into it.
 //! - Rust `regex` does not backtrack at all, so its syntax may be moved to
-//!   Perl, PCRE, Python or Java, where an empty round **leaves the loop** and
-//!   goes on. That has every path of the ECMAScript rule and more, so it is
-//!   what is used for the Rust dialect.
+//!   PCRE, Perl or another backtracker, and the Rust dialect follows PCRE2.
+//!   There an empty round **leaves an unbounded loop** (`*`, `+`, `{m,}`).
+//!   `{m,n}` is not a loop: PCRE2 writes it out as copies, and an empty copy
+//!   **goes on to the next one**.
+//!
+//! ```text
+//! (?:|a){0,2}b  =  (?: (?:|a) (?:|a)? )? b
+//!                     ^ reads nothing, and the second copy is still tried:
+//!                       ("", ""), ("", a), (a, "") ... up to 2^n ways
+//! ```
+//!
+//!   Both rules of the Rust dialect have every path of the ECMAScript one.
 //!
 //! ## Assertions
 //!
@@ -54,6 +63,7 @@ const MAX_WORK: u64 = 4_000_000;
 const COPIES: u32 = 3;
 
 /// The budget ran out.
+#[derive(Debug)]
 pub(crate) struct Out;
 
 /// Work left.
@@ -62,6 +72,17 @@ pub(crate) struct Budget(u64);
 impl Budget {
     pub(crate) fn new() -> Self {
         Self(MAX_WORK)
+    }
+
+    /// A budget of a chosen size, to make each stage run out in turn.
+    #[cfg(test)]
+    pub(crate) fn of(steps: u64) -> Self {
+        Self(steps)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn left(&self) -> u64 {
+        self.0
     }
 
     pub(crate) fn charge(&mut self, steps: usize) -> Result<(), Out> {
@@ -351,10 +372,13 @@ impl<'a> Compiler<'a> {
                 // Innermost (last) round first: (x (x)?)?
                 Some(left) => {
                     let round = self.round();
+                    // PCRE2 writes `{m,n}` out as copies, not as a loop:
+                    // a copy that read nothing goes on to the next one, so
+                    // both ways out lead there (it includes leaving).
                     let leave = self.emit(Instruction::Leave {
                         round,
                         again: cont,
-                        out: next,
+                        out: cont,
                     })?;
                     self.tasks.push(Task::Rounds {
                         child,
