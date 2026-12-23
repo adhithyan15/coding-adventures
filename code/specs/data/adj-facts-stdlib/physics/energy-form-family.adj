@@ -16,10 +16,11 @@
 %     ? energy_form_family(chemical, $Family)   % potential
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `energy_form_family(form, family)` carrying the table's citation,
-% so the lookup above is the ordinary SLD binding query — the engine returns
-% the family WITH its source, on the CPU, with zero model calls, and abstains
-% on a form this source does not classify.
+% relation `energy_form_family(form, family)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the family WITH its source, on the CPU, with zero model calls, and
+% abstains on a form this source does not classify.
 %
 % Discovered via a header-revisit, the same "sibling table, different schema"
 % shape already used for `chemistry/chemical-bond-family.adj` (bond →
@@ -113,7 +114,7 @@
 % "quoted character-for-character" is true of what a reader sees, not of
 % the fetched markup.
 %
-% An ADJ `table` carries ONE provenance envelope, and the `source`/`locator`/
+% An ADJ `table` has one envelope `source`, and here the `source`/`locator`/
 % `trust` below hold that single classification sentence — the span that
 % fixes the two-family split every row draws from. It names no row key, so it
 % mis-warrants nothing, and it is unchanged by this edit. The source is a primary

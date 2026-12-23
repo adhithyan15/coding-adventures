@@ -13,10 +13,11 @@
 % type): a new `precipitation_min_diameter(precip, min_diameter_mm)` table
 % names the numeric diameter THRESHOLD the SAME NOAA National Weather
 % Service Glossary states for a type, decoded from spans already sitting
-% unused inside `precipitation-types.adj`'s own header comments — no new
-% WebFetch. That table's `form` column has room for only ONE descriptive
-% word per type; two of the SAME already-quoted NWS Glossary sentences also
-% carry a minimum-size number that never made it into a row:
+% unused inside `precipitation-types.adj`'s own header comments — copied, not
+% re-checked against the page at authoring. That table's `form` column has room
+% for only ONE descriptive word per type; two of the SAME already-quoted NWS
+% Glossary sentences also carry a minimum-size number that never made it into a
+% row:
 %
 %   rain → 0.5
 %     "Precipitation that falls to earth in drops more than 0.5 mm in
@@ -50,13 +51,15 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME rain span already quoted
 % inside `precipitation-types.adj`'s own header comments,
-% from the NOAA National Weather Service Glossary — no new WebFetch, only a different schema decoding a part of each
-% already-verified quote. An ADJ `table` carries ONE provenance envelope
-% (per `precipitation-types.adj`'s own convention), so `source`/`locator`/
-% `trust` below hold the rain span; the hail row's own span is listed above
-% for independent auditability. `trust authoritative` — the same tier
-% `precipitation-types.adj` carries (a primary U.S.
-% government source).
+% from the NOAA National Weather Service Glossary — copied and not re-checked
+% against the page at authoring; only the schema differs, decoding a part of
+% each already-verified quote. An ADJ `table` has one envelope `source`;
+% further sentences belong in `cites` clauses, and a row may carry its own
+% `{ … }` block (ADJ-TABLES RS-5e). Here (per `precipitation-types.adj`'s own
+% convention), `source`/`locator`/`trust` below hold the rain span; the hail
+% row's own span is listed above for independent auditability.
+% `trust authoritative` — the same tier `precipitation-types.adj` carries
+% (a primary U.S. government source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

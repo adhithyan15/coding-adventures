@@ -46,11 +46,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME two sentences already
 % quoted inside `skin-layers.adj`'s own header, from the SAME NCI SEER
-% Training "Layers of the Skin" page that table already cites -- no new
-% WebFetch, only a different schema decoding a different clause of each
-% already-verified quote. `trust authoritative` -- the same tier the parent
-% table already carries (NCI SEER Training is a primary U.S. government /
-% NIH reference).
+% Training "Layers of the Skin" page that table already cites -- copied and not
+% re-checked against the page at authoring; only the schema differs, decoding a
+% different clause of each already-verified quote. `trust authoritative` -- the
+% same tier the parent table already carries (NCI SEER Training is a primary
+% U.S. government / NIH reference).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================

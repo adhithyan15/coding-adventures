@@ -63,12 +63,14 @@
 %     "When we bite down, the cusps of the upper molars fit into the grooves of
 %      the lower teeth. That way, they can grind food when we chew."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single strongest span: the StatPearls sentence that
-% fixes the first row (incisors → cutting). Every OTHER row's per-fact source
-% and verbatim span is listed above, so each job remains independently
-% checkable. All sources are primary U.S. government NIH / National Library of
-% Medicine references (ncbi.nlm.nih.gov), so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single strongest span: the
+% StatPearls sentence that fixes the first row (incisors → cutting). Every
+% OTHER row's per-fact source and verbatim span is listed above, so each job
+% remains independently checkable. All sources are primary U.S. government NIH
+% / National Library of Medicine references (ncbi.nlm.nih.gov), so `trust
+% authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
