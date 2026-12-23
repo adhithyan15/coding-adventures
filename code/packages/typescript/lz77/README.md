@@ -87,7 +87,7 @@ Before the tests run, the gate also fails if:
 - `src/` holds anything but directories and regular `.ts` files (symlinks are
   rejected);
 - a file in `src/` contains `node:coverage`, `@ts-ignore`, `@ts-nocheck` or
-  `@ts-expect-error`;
+  `@ts-expect-error` (the `@ts-` comments in any letter case);
 - `src/index.ts` holds anything but comments and `export ... from` statements;
 - the `*.test.ts` files under `tests/` differ from `EXPECTED_TESTS` in the gate.
 

@@ -85,10 +85,15 @@ walk("src");
 
 // Check 1b: no suppressing comments.  A plain substring search is deliberately
 // blunt: there is no reason for these texts to appear in src/ at all.
+// TypeScript reads its "@ts-" comments in any letter case (// @TS-NOCHECK
+// works), so those are matched against the lower-cased text.  Node's
+// "node:coverage" is matched as written.
 const FORBIDDEN = ["node:coverage", "@ts-ignore", "@ts-nocheck", "@ts-expect-error"];
 for (const file of sources) {
   const text = readFileSync(resolve(root, file), "utf8");
-  for (const word of FORBIDDEN.filter((word) => text.includes(word))) {
+  for (const word of FORBIDDEN.filter((word) =>
+    (word.startsWith("@ts-") ? text.toLowerCase() : text).includes(word),
+  )) {
     blocked.push(`${file}: "${word}" is not allowed`);
   }
 }
