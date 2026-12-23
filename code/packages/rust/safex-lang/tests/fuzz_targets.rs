@@ -39,7 +39,7 @@
 mod targets;
 
 use coding_adventures_test_bootstrap::fuzz::{
-    self, format_tap_failure, CoverageBitmap, FuzzOptions, FuzzReport, FID_FUZZ_OOM,
+    self, format_tap_failure, CoverageBitmap, FuzzOptions, FuzzOutcome, FuzzReport, FID_FUZZ_OOM,
     FID_FUZZ_PANIC, FID_FUZZ_TIMEOUT,
 };
 use safex_lang::{observe, parse_bytes, Modules, Options};
@@ -271,6 +271,22 @@ fn a_planted_defect_is_found_deduplicated_and_minimised() {
     println!("planted defect: {hits} hits, {} byte(s) left", input.len());
 }
 
+/// The negative control for the work limit: a target that holds little and
+/// asks for much, over and over, is a timeout. One that does not is a pass.
+#[test]
+fn a_target_that_does_too_much_work_is_a_timeout() {
+    fn busy(data: &[u8], _: &mut dyn FnMut(&str)) {
+        const CHUNK: usize = 64 << 20;
+        for _ in 0..data.len() {
+            // Never written to, so it costs address space and no time.
+            std::hint::black_box(Vec::<u8>::with_capacity(CHUNK));
+        }
+    }
+    let over = (targets::WORK_LIMIT >> 26) as usize + 1;
+    assert_eq!(execute(busy, &vec![0; over]).0, FuzzOutcome::Timeout);
+    assert_eq!(execute(busy, &[0]).0, FuzzOutcome::Pass);
+}
+
 /// The same seed, seed number and length: with the features the engine climbs
 /// to the planted defect, and without them it does not.
 #[test]
@@ -381,10 +397,64 @@ fn a_replay_reads_only_small_regular_files() {
     std::fs::remove_dir_all(&directory).expect("cleaned up");
 }
 
+/// `O_NONBLOCK`, as each system numbers it.
+#[cfg(target_os = "macos")]
+const O_NONBLOCK: i32 = 0x0004;
+#[cfg(all(
+    target_os = "linux",
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "riscv64",
+        target_arch = "arm",
+        target_arch = "aarch64"
+    )
+))]
+const O_NONBLOCK: i32 = 0o4_000;
+
+/// The status flags an open file holds: `fcntl(fd, F_GETFL)`.
+#[cfg(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "riscv64",
+            target_arch = "arm",
+            target_arch = "aarch64"
+        )
+    )
+))]
+fn status_flags(file: &std::fs::File) -> i32 {
+    use std::os::fd::AsRawFd;
+    extern "C" {
+        fn fcntl(fd: i32, command: i32, ...) -> i32;
+    }
+    const F_GETFL: i32 = 3;
+    // SAFETY: the descriptor is open for as long as `file` is borrowed, and
+    // `F_GETFL` takes no further argument and changes nothing.
+    let flags = unsafe { fcntl(file.as_raw_fd(), F_GETFL) };
+    assert!(flags >= 0, "fcntl failed");
+    flags
+}
+
 /// The name is asked before it is opened, and may be swapped in between
 /// (CWE-367). So the open itself refuses a link, and never waits for the
 /// writer of a pipe.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "riscv64",
+            target_arch = "arm",
+            target_arch = "aarch64"
+        )
+    )
+))]
 #[test]
 fn a_swapped_name_is_refused_by_the_open_itself() {
     let directory = std::env::temp_dir().join(format!("safex-swap-{}", std::process::id()));
@@ -392,7 +462,15 @@ fn a_swapped_name_is_refused_by_the_open_itself() {
     std::fs::create_dir(&directory).expect("a scratch directory");
     let good = directory.join("good");
     std::fs::write(&good, "pattern p:").expect("an input");
-    assert!(targets::open_regular(&good).is_ok());
+    let opened = targets::open_regular(&good).expect("a regular file");
+    // The flag is asked of what was opened, and asked first: without it the
+    // open of the pipe below would wait for ever, and no clock is needed to
+    // say so.
+    assert_ne!(
+        status_flags(&opened) & O_NONBLOCK,
+        0,
+        "the open would wait for the writer of a pipe"
+    );
 
     let link = directory.join("link");
     std::os::unix::fs::symlink("good", &link).expect("a link");
@@ -401,15 +479,9 @@ fn a_swapped_name_is_refused_by_the_open_itself() {
     let pipe = directory.join("pipe");
     let made = std::process::Command::new("mkfifo").arg(&pipe).status();
     assert!(made.expect("mkfifo runs").success());
-    let (tell, told) = std::sync::mpsc::channel();
-    std::thread::spawn(move || tell.send(targets::open_regular(&pipe).is_err()));
-    let pipe_refused = told.recv_timeout(Duration::from_secs(20));
+    let pipe_refused = targets::open_regular(&pipe).is_err();
 
     std::fs::remove_dir_all(&directory).expect("cleaned up");
     assert!(!followed, "a link was followed");
-    assert_eq!(
-        pipe_refused,
-        Ok(true),
-        "the open waited, or accepted a pipe"
-    );
+    assert!(pipe_refused, "a pipe was accepted");
 }

@@ -11,12 +11,15 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 struct Counting;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+/// Every byte ever asked for, freed or not: the measure of long work.
+static ASKED: AtomicUsize = AtomicUsize::new(0);
 
 // SAFETY: every call is passed to the system allocator unchanged.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let live = LIVE.fetch_add(layout.size(), SeqCst) + layout.size();
         PEAK.fetch_max(live, SeqCst);
+        ASKED.fetch_add(layout.size(), SeqCst);
         System.alloc(layout)
     }
 
@@ -33,6 +36,11 @@ static ALLOCATOR: Counting = Counting;
 const BOUND: usize = 32 << 20;
 /// What a refusal by size may use: nothing near the gigabytes it refused.
 const REFUSAL: usize = 8 << 20;
+
+/// The most bytes one case may ask for, compiled and explained. The most any
+/// takes is about 550 MB. Long work that allocates is caught here, however
+/// fast the machine is; a clock would fail on a loaded one.
+const WORK: usize = 1 << 30;
 
 fn peak(work: impl FnOnce()) -> usize {
     let base = LIVE.load(SeqCst);
@@ -207,7 +215,7 @@ fn linking_stays_bounded() {
         let modules = Modules::from_loader(&c.modules);
         let options = Options::default();
         let name = c.source.contains("pattern p0:").then_some("p0");
-        let started = std::time::Instant::now();
+        let before = ASKED.load(SeqCst);
         let mut accepted = false;
         let compiled = peak(|| {
             accepted =
@@ -216,9 +224,9 @@ fn linking_stays_bounded() {
         let explained = peak(|| {
             let _ = explain_with(&c.source, &Parameters::new(), &options, &modules);
         });
-        let took = started.elapsed();
+        let asked = ASKED.load(SeqCst) - before;
         println!(
-            "{}: {} B, compile peak {:.1} MB ({}), explain peak {:.1} MB, {took:.2?}",
+            "{}: {} B, compile peak {:.1} MB ({}), explain peak {:.1} MB, {asked} bytes allocated",
             c.what,
             c.source.len(),
             compiled as f64 / 1e6,
@@ -229,8 +237,8 @@ fn linking_stays_bounded() {
         if compiled.max(explained) > bound {
             worst.push(format!("{}: {} bytes", c.what, compiled.max(explained)));
         }
-        if took.as_secs() >= 20 {
-            worst.push(format!("{}: took {took:?}", c.what));
+        if asked > WORK {
+            worst.push(format!("{}: {asked} bytes allocated in all", c.what));
         }
         assert!(!(c.oversize && accepted), "{}", c.what);
     }

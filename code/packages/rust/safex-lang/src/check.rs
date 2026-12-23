@@ -40,6 +40,9 @@ struct Seen {
 struct Checker<'a> {
     /// Stop lists already compared.
     stop_lists: BTreeSet<&'a [String]>,
+    /// Ordered pairs of stops compared: the work of the pairwise test, for a
+    /// test to count without a clock.
+    stop_comparisons: u64,
     scope: Option<Scope>,
     parameters: BTreeSet<&'a str>,
     /// Every capture name met, reserved before its body is walked.
@@ -67,8 +70,18 @@ pub(crate) fn check(
     parameters: &[Name],
     max_same_text_length: u32,
 ) -> Vec<Diagnostic> {
+    check_counted(pattern, parameters, max_same_text_length).0
+}
+
+/// [`check`], and how many ordered pairs of stops it compared.
+pub(crate) fn check_counted(
+    pattern: &PatternDecl,
+    parameters: &[Name],
+    max_same_text_length: u32,
+) -> (Vec<Diagnostic>, u64) {
     let mut checker = Checker {
         stop_lists: BTreeSet::new(),
+        stop_comparisons: 0,
         scope: pattern.scope,
         parameters: parameters.iter().map(|p| p.text.as_str()).collect(),
         names: BTreeSet::new(),
@@ -103,7 +116,7 @@ pub(crate) fn check(
     };
     checker.sequence(&pattern.steps, at);
     checker.errors.append(&mut checker.warnings);
-    checker.errors
+    (checker.errors, checker.stop_comparisons)
 }
 
 /// The most characters a step can match, or `None` if there is no bound.
@@ -308,7 +321,11 @@ impl<'a> Checker<'a> {
         }
         for (i, a) in list.iter().enumerate() {
             for (j, b) in list.iter().enumerate() {
-                if i != j && b.contains(a.as_str()) && (a != b || i < j) {
+                if i == j {
+                    continue;
+                }
+                self.stop_comparisons += 1;
+                if b.contains(a.as_str()) && (a != b || i < j) {
                     self.report(Diagnostic::new(
                         Code::OverlappingStops,
                         span,

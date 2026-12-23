@@ -12,12 +12,15 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 struct Counting;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+/// Every byte ever asked for, freed or not: the measure of long work.
+static ASKED: AtomicUsize = AtomicUsize::new(0);
 
 // SAFETY: every call is passed to the system allocator unchanged.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let live = LIVE.fetch_add(layout.size(), SeqCst) + layout.size();
         PEAK.fetch_max(live, SeqCst);
+        ASKED.fetch_add(layout.size(), SeqCst);
         System.alloc(layout)
     }
 
@@ -34,6 +37,11 @@ static ALLOCATOR: Counting = Counting;
 /// largest shape takes 27 MB; with the lowering's charges switched off the
 /// copied literals take 63 MB, so the bound sits between them.
 const BOUND: usize = 32 << 20;
+
+/// The most bytes one shape may ask for, compiled and explained. The most
+/// any takes is about 380 MB. Long work that allocates is caught here, however
+/// fast the machine is; a clock would fail on a loaded one.
+const WORK: usize = 768 << 20;
 
 fn peak(work: impl FnOnce()) -> usize {
     let base = LIVE.load(SeqCst);
@@ -165,16 +173,16 @@ fn h3_expansion_stays_bounded() {
     ];
     let mut worst = Vec::new();
     for (what, source) in &shapes {
-        let started = std::time::Instant::now();
+        let before = ASKED.load(SeqCst);
         let used = peak(|| {
             let _ = compile(source, None, &Parameters::new(), &Options::default());
         });
         let explained = peak(|| {
             let _ = explain(source, &Parameters::new(), &Options::default());
         });
-        let took = started.elapsed();
+        let asked = ASKED.load(SeqCst) - before;
         println!(
-            "{what}: {} B, compile peak {:.1} MB, explain peak {:.1} MB, {took:.2?}",
+            "{what}: {} B, compile peak {:.1} MB, explain peak {:.1} MB, {asked} bytes allocated",
             source.len(),
             used as f64 / 1e6,
             explained as f64 / 1e6
@@ -182,11 +190,14 @@ fn h3_expansion_stays_bounded() {
         if used.max(explained) > BOUND {
             worst.push(format!("{what}: {} bytes", used.max(explained)));
         }
-        if took.as_secs() >= 10 {
-            worst.push(format!("{what}: took {took:?}"));
+        if asked > WORK {
+            worst.push(format!("{what}: {asked} bytes allocated in all"));
         }
     }
-    assert!(worst.is_empty(), "over {BOUND} bytes or 10 s: {worst:?}");
+    assert!(
+        worst.is_empty(),
+        "over {BOUND} bytes at once or {WORK} in all: {worst:?}"
+    );
     explain_has_a_file_budget();
     a_long_first_line_is_counted_before_it_is_lexed();
 }

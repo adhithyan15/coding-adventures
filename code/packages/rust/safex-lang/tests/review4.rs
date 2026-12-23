@@ -1,7 +1,6 @@
 //! Regressions from the security review of the snippet and module commit.
 
-use safex_lang::{compile, explain, Code, Options, Parameters};
-use std::time::{Duration, Instant};
+use safex_lang::{compile, explain, observe, Code, Modules, Options, Parameters};
 
 fn whole(body: &str) -> String {
     format!("pattern p:\n    whole text\n    {body}\n")
@@ -141,23 +140,23 @@ fn many_stops(n: usize, uses: usize, patterns: usize) -> String {
 }
 
 /// The stop list is compared pairwise. That is work for the one step that was
-/// written, not for each place it is used.
+/// written, not for each place it is used. The comparisons are counted, not
+/// timed: a loaded machine is not a defect.
 #[test]
 fn low4_a_stop_list_is_checked_once_however_often_it_is_used() {
-    let time = |n: usize| -> Duration {
-        let source = many_stops(n, 290, 64);
-        let start = Instant::now();
-        let _ = explained(&source);
-        start.elapsed()
+    let patterns = 64;
+    let compared = |stops: usize, uses: usize| -> u64 {
+        let source = many_stops(stops, uses, patterns);
+        observe::stop_comparisons(&source, &Modules::none(), &Options::default())
+            .unwrap_or_else(|e| panic!("{e}"))
     };
-    let few = time(16);
-    let many = time(256);
-    println!("16 stops: {few:?}; 256 stops: {many:?}");
-    // Sixteen times the text. Pairwise per use it was 256 times the work.
-    assert!(
-        many < few * 16 + Duration::from_millis(500),
-        "{few:?} then {many:?}"
-    );
+    for stops in [16, 256] {
+        // Once per pattern: every ordered pair of different stops.
+        let once = (patterns * stops * (stops - 1)) as u64;
+        for uses in [1, 256, 290] {
+            assert_eq!(compared(stops, uses), once, "{stops} stops, {uses} uses");
+        }
+    }
 }
 
 /// LOW-A: two steps that each run at most once, written without parentheses.

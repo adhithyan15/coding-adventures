@@ -1,25 +1,37 @@
 //! MH3: the hostile suite for snippets and modules, and the attack list of
 //! SAFEX23 §11. Every case must end in a value or a typed diagnostic.
 
+#[path = "support/meter.rs"]
+mod meter;
+
 use safex_lang::{
     compile_with, explain_with, Code, CompiledPattern, Diagnostics, LoadError, Lock, MemoryLoader,
     ModuleId, ModuleLoader, Modules, Options, Parameters,
 };
 use std::cell::RefCell;
-use std::time::{Duration, Instant};
 
-/// Generous: CI machines are slow and the build is not fully optimised.
-const SOON: Duration = Duration::from_secs(20);
+/// The most bytes one compile may ask for. The most any here takes is about
+/// 220 MB. The work is metered and not timed: a loaded machine is not a
+/// defect.
+const WORK: u64 = 512 << 20;
 
 fn build_with(
     source: &str,
     modules: &Modules<'_>,
     options: &Options,
 ) -> Result<CompiledPattern, Diagnostics> {
-    let start = Instant::now();
-    let out = compile_with(source, None, &Parameters::new(), options, modules);
-    assert!(start.elapsed() < SOON, "too slow");
-    out
+    let mut out = None;
+    let asked = meter::asked(|| {
+        out = Some(compile_with(
+            source,
+            None,
+            &Parameters::new(),
+            options,
+            modules,
+        ));
+    });
+    assert!(asked < WORK, "{asked} bytes allocated");
+    out.expect("the work ran")
 }
 
 fn build(source: &str, loader: &dyn ModuleLoader) -> Result<CompiledPattern, Diagnostics> {

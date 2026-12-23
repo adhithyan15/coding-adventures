@@ -1,14 +1,20 @@
 //! MH2: hostile source. Nothing here may panic, overflow the stack or take
 //! unbounded time; every refusal is a diagnostic with a span inside the source.
 
+#[path = "support/meter.rs"]
+mod meter;
 mod support;
 
 use safex_lang::{
     compile, explain, parse, parse_bytes, Code, Diagnostics, Options, Parameters, SourceLimits,
     MAX_NESTING,
 };
-use std::time::Instant;
 use support::Rng;
+
+/// The most bytes one large flat source may make `parse`, `compile` and
+/// `explain` ask for. The most any takes is about 310 MB. The work is metered
+/// and not timed: a loaded machine is not a defect.
+const WORK: u64 = 768 << 20;
 
 fn limits() -> SourceLimits {
     SourceLimits::default()
@@ -264,11 +270,9 @@ fn large_flat_sources_finish() {
         ("many bad characters", "\u{202e}".repeat(20_000)),
     ];
     for (what, source) in cases {
-        let started = Instant::now();
-        everything(&source);
-        let took = started.elapsed();
-        println!("{what}: {} bytes, {took:?}", source.len());
-        assert!(took.as_secs() < 60, "{what} took {took:?}");
+        let asked = meter::asked(|| everything(&source));
+        println!("{what}: {} bytes, {asked} bytes allocated", source.len());
+        assert!(asked < WORK, "{what}: {asked} bytes allocated");
     }
 }
 

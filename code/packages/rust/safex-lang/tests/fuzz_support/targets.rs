@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 thread_local! {
     static HELD: Cell<isize> = const { Cell::new(0) };
     static PEAK: Cell<isize> = const { Cell::new(0) };
+    static ASKED: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Counts what the running thread holds, so that one input's peak is known.
@@ -37,6 +38,7 @@ fn count(by: isize) {
 unsafe impl GlobalAlloc for Meter {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         count(layout.size() as isize);
+        let _ = ASKED.try_with(|asked| asked.set(asked.get() + layout.size() as u64));
         System.alloc(layout)
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
@@ -51,9 +53,12 @@ static METER: Meter = Meter;
 /// The most one input may hold at once. The engine cannot stop a target, so
 /// this is judged after the input has run.
 const MEMORY_LIMIT: isize = 256 << 20;
-/// The longest one input may take, judged the same way. Generous: a loaded
-/// build machine must not turn a slow input into a failure.
-const TIME_LIMIT: Duration = Duration::from_secs(20);
+/// The most bytes one input may ask for in all, freed or not, judged the same
+/// way. It stands for a time limit, which a loaded build machine would fail
+/// for no defect: work that allocates shows here however fast the machine is.
+/// An input of the short campaigns takes about 35 MB. The engine counts it as
+/// a timeout.
+pub const WORK_LIMIT: u64 = 4 << 30;
 
 /// A target: run the oracle on `data`, and tell `seen` what was reached.
 pub type Target = fn(&[u8], &mut dyn FnMut(&str));
@@ -215,6 +220,7 @@ fn signature_of(payload: &(dyn std::any::Any + Send)) -> String {
 pub fn execute(target: Target, data: &[u8]) -> (FuzzOutcome, Vec<usize>, Duration) {
     let mut reached = Vec::new();
     let before = HELD.with(Cell::get);
+    let asked_before = ASKED.with(Cell::get);
     PEAK.with(|peak| peak.set(before));
     let started = Instant::now();
     let result = catch_unwind(AssertUnwindSafe(|| {
@@ -227,7 +233,7 @@ pub fn execute(target: Target, data: &[u8]) -> (FuzzOutcome, Vec<usize>, Duratio
             frames: vec![signature_of(payload.as_ref())],
         },
         Ok(()) if PEAK.with(Cell::get) - before > MEMORY_LIMIT => FuzzOutcome::Oom,
-        Ok(()) if took > TIME_LIMIT => FuzzOutcome::Timeout,
+        Ok(()) if ASKED.with(Cell::get) - asked_before > WORK_LIMIT => FuzzOutcome::Timeout,
         Ok(()) => FuzzOutcome::Pass,
     };
     (outcome, reached, took)

@@ -27,6 +27,29 @@ use crate::loader::Modules;
 use crate::lower::Lowerer;
 use crate::{check, front};
 
+/// The pairs of stops the language rules compare over every pattern of
+/// `source`, linked. A test counts this to show that a stop list is compared
+/// for the step that was written and not for each place it is used, however
+/// loaded the machine is.
+pub fn stop_comparisons(
+    source: &str,
+    modules: &Modules<'_>,
+    options: &Options,
+) -> Result<u64, Diagnostics> {
+    let library = Library::load(source, modules, options)?;
+    let mut total = 0;
+    for pattern in &library.root().patterns {
+        let linked = library.link(pattern)?;
+        let (_, compared) = check::check_counted(
+            &linked.pattern,
+            &library.root().parameters,
+            options.max_same_text_length,
+        );
+        total += compared;
+    }
+    Ok(total)
+}
+
 /// The most patterns of one file taken through linking and lowering.
 const MAX_PATTERNS: usize = 4;
 
