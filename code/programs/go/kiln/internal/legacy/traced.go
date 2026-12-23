@@ -180,7 +180,11 @@ const TracedSemantics uint64 = 2
 // dropped; a successful read-only open or openat with no -y annotation is
 // recorded against the walked path.  The accept set grows, so every weak key
 // changes.  (20 is D46a, #19908.)
-const RecorderVersion = 21
+//
+// Version 22: io_uring_setup is printed without its parameter block (strace
+// -e verbose=!io_uring_setup), so a line split between threads keeps a shape
+// the parser accepts.  The trace text changes, so every weak key changes.
+const RecorderVersion = 22
 
 // Names of the weak key's Kiln-owned env entries.  A ':' makes a name reserved
 // for Kiln (env.json may not list one), so none can collide with a real

@@ -25,7 +25,8 @@ steps and the *termination* guarantees around it.
 Crucially, a state-machine run is **explainable and re-checkable by construction**:
 every transition, guard test, action, and exit is a provenanced step in the
 `ReasoningTrace`, so [`ADJ-REASON-MATH.md`](ADJ-REASON-MATH.md) §E.8 `--explain`
-renders the whole run, and `adj-verify` re-executes it offline.
+renders the whole run. `adj-verify` does **not** yet re-execute it: a program with a
+`statemachine` is reported unverified (ADJ-REASON-MATH §E.5.1).
 
 ## 2. Surface grammar (normative)
 
@@ -107,7 +108,8 @@ loop:
 - **Every** loop action is one provenanced entry in the `ReasoningTrace`: the
   transition firing (cited to the transition's provenance), each guard test, each
   `assert`/`let` action, and the terminal exit. `--explain` (§E.8) renders this as
-  the ordered narrative of the run; `adj-verify` re-runs it.
+  the ordered narrative of the run. Re-running it in `adj-verify` is planned, not
+  built; until then such a program is unverified (ADJ-REASON-MATH §E.5.1).
 
 ### 3.1 The cycle key
 

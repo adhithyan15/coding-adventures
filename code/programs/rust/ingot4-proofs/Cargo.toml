@@ -28,6 +28,10 @@ ingot4-netlist = { path = "../../../packages/rust/ingot4-netlist" }
 ingot4-isa = { path = "../../../packages/rust/ingot4-isa" }
 
 [dev-dependencies]
+# The composition test (VER18 6.7) re-derives the CNF of a real obligation gate by gate: it needs the
+# encoder's own types and the AIG, nothing third-party.
+bit-blaster = { path = "../../../packages/rust/bit-blaster" }
+cdcl-sat = { path = "../../../packages/rust/cdcl-sat" }
 hnl-aig = { path = "../../../packages/rust/hnl-aig" }
 intel4004-gatelevel = { path = "../../../packages/rust/intel4004-gatelevel" }
 cpu-lockstep = { path = "../../../packages/rust/cpu-lockstep", default-features = false }
