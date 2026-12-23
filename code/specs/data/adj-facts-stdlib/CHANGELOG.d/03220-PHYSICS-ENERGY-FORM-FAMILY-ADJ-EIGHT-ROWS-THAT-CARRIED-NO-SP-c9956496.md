@@ -20,7 +20,7 @@
   all** — a query about `chemical` came back with only the two-family sentence; it now also carries
   *"Chemical energy is energy stored in the bonds of atoms and molecules."*
 
-  Each of the eight occurs **exactly once** on the page, each inside a `<p>`, none names another
+  Each of the eight occurs **exactly once** in the page's tag-stripped text, each inside a `<p>`, none names another
   row's form, and — the check that keeps them honestly `cites` — **none mentions `potential` or
   `kinetic`**. That last property is asserted, not explained: if a future edit swaps in a span that
   *does* state a family, the suite fails and says to reconsider conversion, rather than quietly

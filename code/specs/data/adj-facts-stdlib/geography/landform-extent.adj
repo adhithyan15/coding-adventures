@@ -42,10 +42,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME two spans already quoted
 % inside `landforms.adj`'s own header, from the SAME USGS-hosted Feature
-% Type Thesaurus page that table already cites — no new WebFetch, only a
-% different schema decoding the extent-clause half of each already-verified
-% quote. `trust authoritative` — the same tier `landforms.adj` already
-% carries (USGS, a U.S. federal .gov source).
+% Type Thesaurus page that table already cites — copied and not re-checked
+% against the page at authoring; only the schema differs, decoding the
+% extent-clause half of each already-verified quote. `trust authoritative` —
+% the same tier `landforms.adj` already carries (USGS, a U.S. federal .gov
+% source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

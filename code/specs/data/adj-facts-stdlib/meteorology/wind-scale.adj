@@ -77,12 +77,13 @@
 %   11 → violent_storm    "Violent Storm"
 %   12 → hurricane        "Hurricane"
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single anchoring span: the NWS term that fixes the
-% first row (force 0 → calm). Every OTHER row's name is listed above and comes
-% from the same NWS "Description" column, so each remains independently
-% checkable. The source is a primary U.S. government National Weather Service
-% page (weather.gov), so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single anchoring span: the NWS
+% term that fixes the first row (force 0 → calm). Every OTHER row's name is
+% listed above and comes from the same NWS "Description" column, so each
+% remains independently checkable. The source is a primary U.S. government
+% National Weather Service page (weather.gov), so `trust authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

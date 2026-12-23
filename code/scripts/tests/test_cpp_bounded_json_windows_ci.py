@@ -49,14 +49,17 @@ class CppBoundedJsonWindowsTests(unittest.TestCase):
             self.assertEqual(out["needs_cpp_bounded_json_windows"], "false")
             self.assertIn("windows-2025", out["build_matrix"])
 
-    def test_real_cpp_language_keeps_macos(self):
+    def test_real_cpp_language_leaves_macos_to_the_daily_build(self):
+        # Platform-sensitive languages no longer add a PR macOS leg; the
+        # daily cross-OS full build covers them on macOS.
         out = self.plan(
             {
                 "affected_packages": ["cpp/bounded-json"],
                 "packages": [{"name": "cpp/bounded-json", "language": "cpp"}],
             }
         )
-        self.assertIn("macos-latest", out["build_matrix"])
+        self.assertIn("ubuntu-latest", out["build_matrix"])
+        self.assertNotIn("macos-latest", out["build_matrix"])
 
     def test_bootstrap_real_front_and_required_build_rollup(self):
         ci = bounded.CI
