@@ -68,6 +68,16 @@ assert_eq!(refused.codes(), [Code::AmbiguousSeparator]);
 
 There is no switch that turns this into a warning.
 
+A run that only fills is not a separator: in a DNS label, `alnum, optional
+(between 0 and 61 of (alnum or "-"), alnum)`, the middle may be nothing and
+may be more of what stands at the ends, so nothing is parted there.
+
+A list is first searched with every look-around and position test ignored,
+which can only find more splits; only if that finds one is it searched as
+written. `tests/standard_modules.rs` holds a copy of `safex-std`'s modules and
+checks that each built-in, and a list of each at every safe separator,
+compiles with the default budgets.
+
 The list written out, `X, any number of (S, X)` or `any number of (X, S), X`,
 is judged the same way, also with a terminator, a leading separator or further
 copies written beside it. Because `S, X` does not say where `S` ends, every

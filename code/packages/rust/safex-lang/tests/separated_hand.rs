@@ -99,3 +99,55 @@ fn the_diagnostic_names_the_item_as_the_item() {
         }
     }
 }
+
+/// A run between two fixed ends is not a list. A DNS label is a letter or
+/// digit, then perhaps up to 61 letters, digits and hyphens ending in a
+/// letter or digit: the run in the middle may be nothing, and it may be more
+/// of what stands at the ends, so there is nothing to split at. Every text
+/// has one reading.
+#[test]
+fn a_run_between_fixed_ends_is_not_a_list() {
+    let end = "ascii letter or digit";
+    let run = "(ascii letter or digit or \"-\")";
+    for count in ["between 0 and 61 of", "at most 61 of", "any number of"] {
+        let label = format!("{end}, optional ({count} {run}, {end})");
+        if let Err(Diagnostics(found)) = built(&label) {
+            panic!("{label}: {found:?}");
+        }
+    }
+    // The same written before the end, and a list of such labels.
+    for body in [
+        "optional (ascii letter, any number of digit), ascii letter",
+        "(ascii letter, optional (between 0 and 9 of (letter or digit), letter)), \
+         any number of (\".\", letter, optional (between 0 and 9 of (letter or digit), letter))",
+    ] {
+        if let Err(Diagnostics(found)) = built(body) {
+            panic!("{body}: {found:?}");
+        }
+    }
+}
+
+/// The controls: the middle must be able to be nothing, and must be able to
+/// be the ends themselves. Otherwise it is judged as a separator.
+#[test]
+fn a_middle_that_can_part_two_items_is_still_judged() {
+    // It cannot be nothing.
+    refusal("digit, optional (between 1 and 9 of (letter or digit), digit)");
+    // It does not hold everything an end may be: "-" or a letter or digit.
+    refusal(
+        "(letter or \"-\"), optional (between 0 and 9 of (letter or \",\"), \
+         (letter or \"-\"))",
+    );
+}
+
+/// The check first ignores every look-around, which can only find more
+/// splits; a list that is safe **because** of one is then searched as written.
+/// Here `not before "a"` means the longer item can never be read.
+#[test]
+fn a_list_made_safe_by_a_look_around_is_searched_as_written() {
+    let body = "(either \"a\" or (not before \"a\", \"a,a\")), repeated, separated by \",\"";
+    if let Err(Diagnostics(found)) = built(body) {
+        panic!("{body}: {found:?}");
+    }
+    refusal("(either \"a\" or (not before \"b\", \"a,a\")), repeated, separated by \",\"");
+}

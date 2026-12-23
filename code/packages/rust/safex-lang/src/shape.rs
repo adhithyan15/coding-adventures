@@ -504,7 +504,7 @@ impl Reader<'_> {
             // An item reads something. And a "separator" that is only more
             // of the item is no separator: `digit, optional (digit, digit)`
             // is one digit or three.
-            if reads(item) && !copies(separator, item) {
+            if reads(item) && !copies(separator, item) && !filling(separator, item) {
                 let likeness =
                     i16::from(separator_like(separator)) - i16::from(separator_like(item));
                 readings.push((likeness, flip, k));
@@ -781,6 +781,53 @@ fn separator_like(seq: &[El]) -> u8 {
 /// Is `seq` nothing but copies of `of`?
 fn copies(seq: &[El], of: &[El]) -> bool {
     !of.is_empty() && seq.len().is_multiple_of(of.len()) && seq.chunks(of.len()).all(|c| c == of)
+}
+
+/// Is `seq` a run that only fills out `of`: it may be nothing, and it may be
+/// more of the same characters? Then it parts nothing.
+///
+/// ```text
+///   alnum, optional (between 0 and 61 of (alnum or "-"), alnum)   a DNS label
+///                    └────────── fills ────────┘
+/// ```
+///
+/// Read as `H (S H)*` this is a list of letters parted by runs of letters,
+/// which would "split two ways" at every letter. Nobody can cut a text at
+/// something that may be empty and may be the item itself, so no consumer
+/// reads it so; whether the repetition as a whole has one reading is the
+/// repetition check's question, not this one.
+///
+/// All three conditions are needed: a run (a maximum of at least two, so that
+/// an optional mark is still a separator), a minimum of zero, and one set
+/// that holds every character `of` may be.
+fn filling(seq: &[El], of: &[El]) -> bool {
+    let [El {
+        kind: Kind::Repeat {
+            min: 0, max, body, ..
+        },
+        ..
+    }] = seq
+    else {
+        return false;
+    };
+    let [El {
+        kind: Kind::Set(run),
+        ..
+    }] = body.as_slice()
+    else {
+        return false;
+    };
+    let held = |c: u32| run.iter().any(|&(a, b)| a <= c && c <= b);
+    // `run` is sorted and merged, so a range is held whole by one of its
+    // ranges or not at all.
+    let holds = |&(low, high): &(u32, u32)| run.iter().any(|&(a, b)| a <= low && high <= b);
+    *max != Some(1)
+        && !of.is_empty()
+        && of.iter().all(|el| match &el.kind {
+            Kind::Set(ranges) => ranges.iter().all(holds),
+            Kind::Text(text) => text.chars().all(|c| held(c.into())),
+            _ => false,
+        })
 }
 
 /// Can some part of `seq` take a character?

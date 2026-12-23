@@ -684,6 +684,24 @@ the run may have taken the end of S with it (`S, X, any number of (S, X)`), so
 A leading or trailing literal can therefore make the shape a list whose
 "items" are that literal; it is judged all the same.
 
+**A run that only fills.** S is not read as a separator where it is one
+repetition that may be nothing (`between 0 and N`, `at most N`, `any number
+of`, with N at least 2) of one set holding every character X may be. A DNS
+label, `alnum, optional (between 0 and 61 of (alnum or "-"), alnum)`, is the
+case: read as a list of letters parted by runs of letters it would split at
+every letter, but nobody can cut a text at something that may be empty and may
+be the item itself. Whether the repetition as a whole matches in one way is
+§7.1's question. An optional mark (a maximum of one), a run that must take a
+character, and a run that cannot hold all of X are still separators.
+
+**A cheaper question first.** A look-around or a position test only narrows
+what matches. The search therefore ignores them all first: a list that splits
+one way without them splits one way with them. Only otherwise is the list
+searched as written. Without this a list of `host_name`, which begins "not
+before 254 name characters", could not be checked within the default budget
+(about 4.7 million steps against 2 million; about 22,000 with it), nor could
+`http_url_text` (about 21 million; about 62,000).
+
 **Refused though the list meant splits one way.** One text can be two lists:
 `X, any number of (S, X), S` is also `any number of (X, S)` read as S between
 X. If either reading splits two ways the pattern is refused, and the
@@ -708,6 +726,12 @@ Text written beside the list adds readings. In a second brute force, of the
 refused (4%), the mirrored form 119 (5%), and a literal before the list that is
 also the last step of S, such as `" ", X, …` for a separator ending in a
 space, 1,043 (40%), mirrored 1,088 (42%).
+
+A third brute force, of 60,005 written-out forms over a smaller stock of parts
+in which items and separators collide more often, refused 47% (1,211 of 2,577)
+of the one-way lists written with a terminator or a leading separator, and 73%
+(1,882 of 2,577) of `X, at least 1 of (S, X), S, X`. It accepted none of the
+2,878 that split two ways in any of its forms.
 
 These rates are for these random lists, not for real patterns. No list that the
 brute force found to split two ways was accepted in any of these forms. A
@@ -1041,10 +1065,12 @@ Modules (SAFEX23) are not part of this milestone.
 
 ### 15.4 Weakness matrix for the front end
 
+`Modelled` here means argued and tested, not proved (SAFEX21 §12).
+
 | CWE | Where it could occur | How it is addressed | Evidence | Status |
 |---|---|---|---|---|
-| CWE-674 (recursion) | The shared parser is recursive descent; the tree walks recurse | Nesting measured with a loop and refused above 32 before parsing; a configuration cannot raise it. Needs 256 KiB of stack in release, 2 MiB in debug | Each nesting construct at the limit and one past it, and far past it, on those stacks; fuzzing | `not-live` |
-| CWE-400/770 (resources) | Source size, token count, expansion by `separated by` and `wrapped` | 64 KiB source (1 MiB ceiling), 16,384 tokens (65,536 ceiling, lexing stops early); every IR node, set range and literal byte charged as it is made, and set arithmetic too; a per-file budget for `explain` | Expansion shapes under a counting allocator, peak below 32 MiB each; large sources in the hostile suite | `not-live` |
+| CWE-674 (recursion) | The shared parser is recursive descent; the tree walks recurse | Nesting measured with a loop and refused above 32 before parsing; a configuration cannot raise it. Needs 256 KiB of stack in release, 2 MiB in debug | Each nesting construct at the limit and one past it, and far past it, on those stacks; fuzzing | Modelled |
+| CWE-400/770 (resources) | Source size, token count, expansion by `separated by` and `wrapped` | 64 KiB source (1 MiB ceiling), 16,384 tokens (65,536 ceiling, lexing stops early); every IR node, set range and literal byte charged as it is made, and set arithmetic too; a per-file budget for `explain` | Expansion shapes under a counting allocator, peak below 32 MiB each; large sources in the hostile suite; counted front-end steps bounded by the source size | Modelled |
 | CWE-20 (input validation) | Source bytes and parameter values | UTF-8 and lexical checks, a grammar, typed conversion; parameters enter as literal text only | Truncation at every offset, single-byte changes, random words, two seeded generators, a fuzz target | Modelled |
 | CWE-1007/176 (bidi, confusables, encoding) | Source that reads differently from what it does | Invisible, format and control characters refused everywhere in source; names are ASCII; mixed-script and look-alike literals warn | Every code point of five Unicode classes, taken from a second source. The confusable test is a heuristic over a few scripts, not UTS #39 | Modelled |
 | CWE-1333 (token patterns) | The lexer's regular expressions | Simple token patterns | A structural check in `tests/grammar.rs`, with a negative control | Modelled |
