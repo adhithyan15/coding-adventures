@@ -120,6 +120,21 @@ pub enum LowerError {
     UnknownPriorityTier {
         tier: String,
     },
+    /// A rule uses a variable in its head or under `not` that no positive body
+    /// literal binds, so the rule has no definite meaning. See `safety`.
+    UnsafeVariable {
+        variable: String,
+        /// `"head"` or `"negated literal"`.
+        position: &'static str,
+        rule_head: String,
+    },
+    /// A predicate depends on its own negation (a cycle through `not`), so the
+    /// program is not stratified. `predicate` has a rule negating `negated`,
+    /// and `negated` depends back on `predicate`.
+    NegationCycle {
+        predicate: String,
+        negated: String,
+    },
     /// A `let <name> = <expr>` whose formula could not be evaluated (an
     /// unknown slot, division by zero, an empty aggregation, …). Carries
     /// the engine's [`logic_engine::ComputeError`] rendered for the audit.
@@ -892,6 +907,8 @@ pub(crate) fn lower_with_binding_origins(
     binding_origins: Option<&[BindingOrigin]>,
 ) -> Result<LoweredProgram, LowerError> {
     let mut kb = KnowledgeBase::new();
+    // Every rule added to `kb`, kept for the static checks at the end.
+    let mut rule_shapes: Vec<crate::safety::RuleShape> = Vec::new();
     let mut queries = Vec::new();
     let mut constraints = ConstraintSystem::default();
     let mut dictionary: Vec<Define> = Vec::new();
@@ -1162,6 +1179,7 @@ pub(crate) fn lower_with_binding_origins(
                 if let Some(ctx) = context {
                     rule = rule.with_context(ctx.clone());
                 }
+                rule_shapes.push((rule.head.clone(), rule.body.clone()));
                 kb.add_rule(rule);
             }
             Statement::Query { conclusion } => {
@@ -1816,6 +1834,7 @@ pub(crate) fn lower_with_binding_origins(
                     if let Some(ctx) = &inf.context {
                         rule = rule.with_context(ctx.clone());
                     }
+                    rule_shapes.push((rule.head.clone(), rule.body.clone()));
                     kb.add_rule(rule);
                     bound.insert(inf.name.as_str(), &inf.conclusion);
                 }
@@ -1977,6 +1996,11 @@ pub(crate) fn lower_with_binding_origins(
     let computation_bindings = (0..kb.derived_bindings().len())
         .map(|index| computation_bindings.remove(&index))
         .collect();
+    // Safety and stratification are properties of the whole rule set, so they
+    // are checked once every statement (imports are already spliced in) has
+    // been lowered.
+    crate::safety::check_rules(&rule_shapes)?;
+
     Ok(LoweredProgram {
         kb,
         queries,
