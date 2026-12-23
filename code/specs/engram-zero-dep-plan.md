@@ -108,6 +108,13 @@ Effort: S ≈ ½ day, M ≈ 1–2 days, L ≈ several days / multiple PRs.
 ### Phase D — zero-dep regex engine (removes `regex` entirely) — L (PRs D0–D4)
 Build a small zero-dep **Pike VM** (Thompson NFA) regex engine — linear-time, so
 DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
+- **Escape rules (regex-engine 0.7.0, #22557).** Inside a bracket class a
+  shorthand or property escape adds its set to the class, the complement set for
+  `\D \W \S \P{…}`; under `(?i)` a property is case-folded before it is
+  complemented. Apart from the supported classes, assertions and `\n \r \t \f \v
+  \0`, only ASCII punctuation (not `<` `>`) may be escaped; every other escape,
+  and `\b \B \0` inside a class, is a compile error. This is deliberately
+  narrower than `regex`, which also has `\a \A \z \x.. \u.... \< \>`.
 - **D0 — ✅ DONE (`is_match` core).** New `code/packages/rust/regex-engine`:
   parser → bytecode → Pike VM. Supports literals, `.`, `\d\D\w\W\s\S` (ASCII),
   `[]`/`[^]` ranges, `()`/`(?:)`, `|`, `*+?` and `{m,n}` (greedy/lazy), `^$`,
