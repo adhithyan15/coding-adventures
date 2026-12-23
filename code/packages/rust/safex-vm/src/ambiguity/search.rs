@@ -218,7 +218,7 @@ pub(super) struct Size {
 
 /// The class of the character before a position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) enum Before {
+pub(crate) enum Before {
     Start,
     Cr,
     Lf,
@@ -230,7 +230,7 @@ pub(super) enum Before {
 
 /// The class of the character after a position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) enum After {
+pub(crate) enum After {
     End,
     Cr,
     Lf,
@@ -255,7 +255,7 @@ const WORD_RANGES: [(u32, u32); 4] = [(97, 122), (48, 57), (65, 90), (95, 95)];
 
 /// The position tests, on classes instead of on a text. A unit test checks
 /// this against the VM's own `holds` for every combination.
-pub(super) fn holds(assertion: Assertion, before: Before, after: After) -> bool {
+pub(crate) fn holds(assertion: Assertion, before: Before, after: After) -> bool {
     match assertion {
         Assertion::WordBoundary => (before == Before::Word) != (after == After::Word),
         Assertion::NotWordBoundary => (before == Before::Word) == (after == After::Word),

@@ -36,6 +36,7 @@
 mod oracle;
 
 use oracle::{all_matches, Policy};
+use safex_vm::generate::{compare, GenerateError, GenerationLimits, Generator, Rng, Work};
 use safex_vm::ir::{
     AmbiguityPolicy, CaseMode, LazyRepetition, LineFamily, MatchPolicy, NotInM1, PositionKind,
     ValueModifier,
@@ -2500,4 +2501,256 @@ fn nesting_at_the_depth_limit_on_a_megabyte() {
     let text = "()".repeat(100_000);
     let (all, _) = find_all("10^5 groups", run_bound(&base), &checked, &text).unwrap();
     assert_eq!(all.len(), 100_000);
+}
+
+// --- Input generation (M3b) ---------------------------------------------------
+//
+// The generators get the same watches: a 64 KiB stack (they must not recurse
+// over depth), a memory bound, a time ceiling, and typed errors.
+
+/// Every choice the first: no randomness is needed to attack.
+struct First;
+
+impl Rng for First {
+    fn below(&mut self, _: u64) -> u64 {
+        0
+    }
+}
+
+/// What one generation call may hold: the compiled pattern twice over (the
+/// tree is kept), its results, and `compare`'s states.
+fn generation_bound(limits: &Limits, budget: &GenerationLimits, nodes: usize) -> usize {
+    compile_bound(limits, 2 * nodes, limits.max_instructions as usize)
+        + run_bound(limits)
+        + budget.max_state_bytes as usize
+        + 64 * MIB
+}
+
+fn outcome<T>(result: &Result<T, GenerateError>) -> String {
+    match result {
+        Ok(_) => "ok".into(),
+        Err(e) => format!("{e}"),
+    }
+}
+
+/// Examples, near misses and a worst case, each a result or a typed error.
+fn generate_all(name: &str, pattern: &Pattern, limits: Limits, budget: GenerationLimits) {
+    let bound = generation_bound(&limits, &budget, pattern.nodes.len());
+    case(name, bound, || {
+        let generator = match Generator::new(pattern, limits, budget) {
+            Ok(generator) => generator,
+            Err(e) => return (e.id.as_str().to_owned(), ()),
+        };
+        let examples = generator.examples(&mut First);
+        let mut said = format!("examples {}", outcome(&examples));
+        if let Ok(examples) = &examples {
+            assert!(examples.examples.len() <= budget.max_results);
+            for e in &examples.examples {
+                assert!(e.text.len() <= budget.max_text_bytes);
+            }
+            let misses = generator.near_misses(examples);
+            said += &format!(
+                " ({}), misses {}",
+                examples.examples.len(),
+                outcome(&misses)
+            );
+            if let Ok(misses) = &misses {
+                said += &format!(" ({})", misses.misses.len());
+            }
+        }
+        let worst = generator.worst_case(100_000, Work::Find);
+        said += &format!(", worst {}", outcome(&worst));
+        if let Ok(worst) = worst {
+            assert!(worst.text.len() <= budget.max_text_bytes);
+            assert!(Some(worst.steps) <= worst.bound, "{name}: over the bound");
+        }
+        (said, ())
+    });
+}
+
+#[test]
+fn generation_on_huge_and_deep_patterns_stays_within_budget() {
+    let budget = GenerationLimits::default();
+    // Ten thousand levels, each a choice between going deeper and stopping.
+    let deep = Limits {
+        max_nesting_depth: 25_000,
+        max_ast_nodes: 50_000,
+        ..wide()
+    };
+    let mut ir = Ir::new();
+    let mut node = ir.literal("z");
+    for _ in 0..10_000 {
+        let a = ir.literal("a");
+        let inner = ir.seq(&[a, node]);
+        let stop = ir.literal("b");
+        node = ir.choice(&[stop, inner]);
+    }
+    let mut pattern = ir.finish(node, Extent::WholeText);
+    // The ambiguity check runs out of budget at this depth, which would leave
+    // generation untried.
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    generate_all("generate: 10,000 levels", &pattern, deep, budget);
+
+    // 5,000 keywords.
+    let mut ir = Ir::new();
+    let branches: Vec<NodeId> = (0..5_000).map(|i| ir.literal(&word(i))).collect();
+    let root = ir.choice(&branches);
+    let pattern = ir.finish(root, Extent::Search);
+    generate_all("generate: 5,000 keywords", &pattern, wide(), budget);
+
+    // Loop counts far past the text cap.
+    let pattern = repeated(&[(50_000, Some(50_000))], "a");
+    generate_all("generate: a{50000}", &pattern, wide(), budget);
+    let pattern = repeated(&[(100, Some(100)), (100, Some(100))], "a");
+    generate_all("generate: (a{100}){100}", &pattern, wide(), budget);
+    let pattern = repeated(&[(0, Some(100_000))], "");
+    generate_all("generate: empty{0,100000}", &pattern, wide(), budget);
+
+    // Copies of a capture: the text doubles with each.
+    let mut ir = Ir::new();
+    let a = ir.literal("abcdefgh");
+    let x = ir.capture("x", a);
+    let mut steps = vec![x];
+    steps.extend((0..2_000).map(|_| ir.same_text("x")));
+    let root = ir.seq(&steps);
+    let pattern = ir.finish(root, Extent::WholeText);
+    generate_all("generate: 2,000 copies", &pattern, wide(), budget);
+
+    // Tiny budgets: each call ends in a typed error.
+    for (name, budget) in [
+        (
+            "work",
+            GenerationLimits {
+                max_work: 0,
+                ..budget
+            },
+        ),
+        (
+            "candidates",
+            GenerationLimits {
+                max_candidates: 0,
+                ..budget
+            },
+        ),
+        (
+            "steps",
+            GenerationLimits {
+                max_vm_steps: 0,
+                ..budget
+            },
+        ),
+    ] {
+        let pattern = repeated(&[(1, Some(3))], "a");
+        let generator = Generator::new(&pattern, Limits::default(), budget).unwrap();
+        for said in [
+            outcome(&generator.examples(&mut First)),
+            outcome(&generator.worst_case(10, Work::Find)),
+        ] {
+            println!("HOSTILE | generate: no {name} | {said}");
+            // A worst case judges no candidate.
+            assert!(
+                said.contains("budget") || name == "candidates",
+                "{name}: {said}"
+            );
+        }
+    }
+}
+
+/// The `i`th of a list of distinct words.
+fn word(i: u64) -> String {
+    let mut x = i.wrapping_mul(0x9E37_79B9) % 308_915_776; // 26^6
+    let mut word = String::from("k");
+    for _ in 0..6 {
+        word.push(char::from(b'a' + (x % 26) as u8));
+        x /= 26;
+    }
+    word
+}
+
+fn keyword_list(words: &[String], extent: Extent, limits: Limits) -> CheckedPattern {
+    let mut ir = Ir::new();
+    let branches: Vec<NodeId> = words.iter().map(|w| ir.literal(w)).collect();
+    let root = ir.choice(&branches);
+    CheckedPattern::compile(&ir.finish(root, extent), limits).expect("a plain list")
+}
+
+#[test]
+fn compare_on_two_lists_of_five_thousand_words_finishes() {
+    let words: Vec<String> = (0..5_000).map(word).collect();
+    let mut reversed = words.clone();
+    reversed.reverse();
+    let mut changed = words.clone();
+    changed[4_321] = "kzzzzz".to_owned();
+    let budget = GenerationLimits::default();
+    for extent in [Extent::WholeText, Extent::Search] {
+        let limits = wide();
+        let bound = 2 * generation_bound(&limits, &budget, 5_001);
+        case(&format!("compare 5,000 words, {extent:?}"), bound, || {
+            let first = keyword_list(&words, extent, limits);
+            let same = compare(&first, &keyword_list(&reversed, extent, limits), &budget)
+                .expect("within the default budgets");
+            assert!(same.is_equivalent(), "{same:?}");
+            let other = compare(&first, &keyword_list(&changed, extent, limits), &budget)
+                .expect("within the default budgets");
+            assert_eq!(other.only_first.as_deref(), Some(words[4_321].as_str()));
+            assert_eq!(other.only_second.as_deref(), Some("kzzzzz"));
+            (format!("equivalent, then {other:?}"), ())
+        });
+    }
+}
+
+#[test]
+fn compare_that_cannot_finish_says_how_far_it_got() {
+    // "a, then forty more" from anywhere: a state for every subset.
+    let blowup = |n: u32| {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let any = ir.set(&[('a', 'b')]);
+        let tail = ir.repeat(any, n, Some(n));
+        let end = ir.position(PositionKind::EndOfText);
+        let root = ir.seq(&[a, tail, end]);
+        let pattern = reporting(ir.finish(root, Extent::Search));
+        CheckedPattern::compile(&pattern, Limits::default()).expect("valid")
+    };
+    let budget = GenerationLimits::default();
+    let limits = Limits::default();
+    let bound = 2 * generation_bound(&limits, &budget, 16);
+    case("compare: exponential states", bound, || {
+        let result = compare(&blowup(40), &blowup(40), &budget);
+        let said = outcome(&result);
+        match result {
+            Err(GenerateError::Budget { decided_length, .. }) => {
+                let decided = decided_length.expect("how far");
+                assert!(decided > 5);
+                (format!("{said}, decided to {decided}"), ())
+            }
+            other => panic!("{other:?}"),
+        }
+    });
+    // Equality has no finite state: every text is tried until the budget ends.
+    let same = |low: char| {
+        let mut ir = Ir::new();
+        let letter = ir.set(&[(low, 'z')]);
+        let x = ir.capture("x", letter);
+        let again = ir.same_text("x");
+        let root = ir.seq(&[x, again]);
+        CheckedPattern::compile(&ir.finish(root, Extent::WholeText), Limits::default()).unwrap()
+    };
+    let budget = GenerationLimits {
+        max_work: 300_000,
+        ..budget
+    };
+    case("compare: enumeration", bound, || {
+        let result = compare(&same('a'), &same('a'), &budget);
+        let said = outcome(&result);
+        assert!(matches!(
+            result,
+            Err(GenerateError::Budget {
+                decided_length: Some(_),
+                ..
+            })
+        ));
+        (said, ())
+    });
 }

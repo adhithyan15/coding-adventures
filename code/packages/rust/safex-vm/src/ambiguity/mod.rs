@@ -50,6 +50,7 @@ use crate::limits::Limits;
 use crate::lower::Layout;
 use crate::program::{Inst, Program};
 use crate::NodeId;
+pub(crate) use search::{holds, After, Before};
 use search::{Rules, Verdict};
 use std::ops::Range;
 

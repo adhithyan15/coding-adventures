@@ -111,7 +111,8 @@ fuzz_target!(|data: &[u8]| {
             return;
         }
     };
-    let got = if checked.allowed_operations().allows(Operation::FindAll) {
+    let all = checked.allowed_operations().allows(Operation::FindAll);
+    let got = if all {
         checked.find_all(&text)
     } else {
         checked.find(&text).map(|m| m.into_iter().collect())
@@ -125,7 +126,11 @@ fuzz_target!(|data: &[u8]| {
     );
     // A budget may run out; an answer must be right.
     let Ok(got) = got else { return };
-    let expected = all_matches(&pattern, &text, Policy::LeftmostLongest);
+    let mut expected = all_matches(&pattern, &text, Policy::LeftmostLongest);
+    // `find` answers with the first match only, and `each line` can hold more.
+    if !all {
+        expected.truncate(1);
+    }
     assert_eq!(got.len(), expected.len(), "{text:?}: {pattern:?}");
     for (m, w) in got.iter().zip(&expected) {
         let captures: Vec<_> = m

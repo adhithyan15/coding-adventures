@@ -9,7 +9,7 @@ The specification is [SAFEX21](../../../specs/SAFEX21-pattern-vm.md).
 
 ## Status
 
-**Milestones M1 (VM core), M2 (ambiguity check) and M3.** Every safety claim is `not-live` until its
+**Milestones M1 (VM core), M2 (ambiguity check), M3 and M3b (input generation).** Every safety claim is `not-live` until its
 evidence passes (SAFEX21 §12). The crate has tests, not proofs. The cost
 formula is **modelled**. Do not describe it as verified.
 
@@ -78,6 +78,40 @@ The default is leftmost-longest, and a pattern is accepted only if it is
 unambiguous. Token tables and the regex front end may instead set
 `match_policy: LeftmostFirst` with `ambiguity: Report`: the earlier branch
 wins, as in the `regex` crate. No ambiguity check runs for such a pattern.
+
+## Generating inputs
+
+`safex_vm::generate` works out texts from a checked pattern (SAFEX21 §4.4):
+
+```rust
+use safex_vm::generate::{compare, GenerationLimits};
+use safex_vm::{CheckedPattern, Extent, Ir, Limits};
+
+// Eight "hex" digits, one version written too widely.
+let digits = |last| {
+    let mut ir = Ir::new();
+    let digit = ir.set(&[('0', '9'), ('a', last)]);
+    let all = ir.repeat(digit, 8, Some(8));
+    CheckedPattern::compile(&ir.finish(all, Extent::WholeText), Limits::default())
+};
+let found = compare(&digits('z')?, &digits('f')?, &GenerationLimits::default())?;
+assert_eq!(found.only_first.as_deref(), Some("aaaaaaag"));
+assert_eq!(found.only_second, None);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+| Call | Gives |
+|---|---|
+| `Generator::examples` | accepted texts that take each branch, loop count, set edge, stop and depth |
+| `Generator::near_misses` | refused texts one edit from an example |
+| `compare` | shortest texts two patterns disagree on, or how far none was found |
+| `Generator::worst_case` | the costliest text found, with its metered steps and the modelled bound |
+
+Every call has finite budgets (`GenerationLimits`) and fails with a typed
+error. No randomness lives in the crate: a caller passes a `Rng`. These
+describe what a pattern does; they cannot show that the engine is right,
+because they are built from the program it runs. `UpToLength(n)` is never
+"equivalent".
 
 ## The ambiguity check
 
@@ -217,8 +251,18 @@ cargo test -p safex-vm
   and the oracle, with a broken trie that must be caught.
 - `src/memo_tests.rs`: iteration with and without the memo of dead states,
   with broken memos that must be caught.
-- `tests/properties.rs`: 30,000 seeded random cases, and a negative control
-  showing the comparison catches a wrong match rule.
+- `tests/properties.rs`: 30,000 seeded random cases, half their inputs random
+  and half derived from the tree, and a negative control showing the
+  comparison catches a wrong match rule.
+- `tests/support/structured.rs`: inputs derived from the tree by code that
+  shares nothing with the VM or `generate`.
+- `src/generate/tests.rs`: examples and near misses on 20,000 patterns, and
+  `compare` on 20,000 pairs, against the oracle and brute force, with broken
+  generators that must be caught.
+- `tests/generation.rs`: `compare` on hand-written formats against strict
+  ones, and examples and near misses against the `regex` crate.
+- `tests/pcre2_generation.rs` (ignored; needs `pcre2test`): the same against
+  PCRE2.
 - `tests/regex_crosscheck.rs`: yes/no agreement with the `regex` crate.
 - `tests/meters.rs`, `tests/rejections.rs`: every budget and diagnostic.
 - `tests/support/smith.rs`, "SafeX-smith": a seeded generator of valid
@@ -241,7 +285,8 @@ cargo test -p safex-vm
 - `fuzz/`: cargo-fuzz targets, a separate project outside the workspace.
   `ir_bytes` decodes arbitrary bytes into a (mostly broken) IR arena;
   `smith_ops` drives SafeX-smith and every operation; `differential` compares
-  the VM and the ambiguity check with the oracle. Seeds are in `fuzz/seeds`.
+  the VM and the ambiguity check with the oracle; `generate` drives input
+  generation and checks it against the oracle. Seeds are in `fuzz/seeds`.
   From this directory:
 
   ```sh

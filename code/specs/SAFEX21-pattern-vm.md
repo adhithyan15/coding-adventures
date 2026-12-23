@@ -250,6 +250,39 @@ Each `CheckedPattern` records the set of operations it permits.
 - The API checks this set on every call. Any other operation gets a typed
   error (`SFX-OP-001`) and never runs.
 
+### 4.4 Input generation (`safex_vm::generate`)
+
+The core can also work out inputs from a checked pattern. The API describes
+**what a pattern does**, for authors, migrations and evaluations. It is not
+evidence about the engine: its inputs come from the same program the VM runs,
+so engine tests derive structured inputs from the tree with separate code.
+
+| Call | Returns | Guarantee |
+|---|---|---|
+| `Generator::examples` | For each choice branch, loop count (`min`, `min + 1`, a near `max`), set edge, stop and nesting depth, a text whose derivation takes it; optionally random derivations from a caller's `Rng` | Each text is accepted by `matches`. Targets no attempt satisfied are listed as **uncovered**, which does not prove that no text exists |
+| `Generator::near_misses` | Texts one deletion, replacement or insertion from an example | Each is refused by `matches` |
+| `compare(a, b)` | A shortest text `a` accepts and `b` refuses, and the reverse, and the coverage | Both witnesses are run through both patterns. `Complete` means every text of every length was decided; `UpToLength(n)` means only those of at most `n` characters |
+| `Generator::worst_case` | The costliest text **found** for `find` or `find_all` | The steps are the VM's own meter. It is not a proof that no costlier text exists |
+
+`compare` compares membership only, not spans or captures. When neither
+program has `Scan`, `Look` or `EqualText` it is a breadth-first product of the
+two programs' thread sets, so it can finish for all lengths. Otherwise it
+tries every text, shortest first, over one representative of each character
+class (several, for equality), which reaches only short lengths.
+
+**Limits.** Every call has its own finite budgets (`GenerationLimits`:
+candidates, result count, text bytes, derivation and product work, VM steps,
+product states and bytes, compared length). A spent budget is a typed
+`GenerateError`; `compare` reports with it the length up to which it had
+found nothing, or returns the witnesses it has with `UpToLength`. Reaching
+`max_results` sets `truncated` and is not an error. A worst case's last run is
+bounded by the pattern's own budgets, so the VM-step budget can be passed by
+one run. No call recurses on pattern depth.
+
+**Status: modelled.** Tests ran (§12); nothing is proved. Not built: a
+`compare` over finite states for stops and windows, byte-oriented inputs, and
+the FSE18 ReDoS strings.
+
 ## 5. The VM
 
 ### 5.1 Instruction set, version 1
@@ -782,6 +815,13 @@ For `nested`:
 | CWE-674 (recursion) | Depth bounded by `max_nesting_depth_match`; expanded by a loop into flat code | A depth of 4 x 10^9 is refused (`SFX-LIM-004`), the limit plus one is refused (`SFX-LIM-003`); 64 KiB stack in the hostile suite | `not-live` |
 | CWE-1333 (super-linear time) | `P` linear in the depth; ordinary instructions only | Full depth and 1 MiB of openings at every position: answered or a typed error | Modelled |
 | CWE-400/770 (memory) | Size priced before lowering | Counting allocator in the hostile suite | `not-live` |
+
+For input generation (§4.4):
+
+| Weakness | What is meant to prevent it | Tests that ran | Status |
+|---|---|---|---|
+| CWE-400/770 (unbounded generation) | Finite `GenerationLimits` per call, charged before the work; typed errors | 10,000-level and 5,000-keyword patterns, loop counts past the text cap, copies of a capture, budgets of zero, an exponential product, all under the counting allocator on a 64 KiB stack; a fuzz target | `not-live` |
+| Wrong results (a claimed example, miss or difference that is none) | Every text is judged by the VM; witnesses are run through both patterns | 20,000 seeded patterns for examples and near misses, and 20,000 pattern pairs for `compare`, against the exhaustive matcher, with broken generators as controls; differentials with `regex` and (local, ignored) PCRE2 | Modelled |
 
 For `leftmost-first`, the meters and limits are unchanged (CWE-1333, CWE-400).
 Its semantics is tested against the `regex` crate on generated patterns; the

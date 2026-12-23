@@ -12,6 +12,7 @@ mod support;
 use safex_vm::ir::{NodeId, PositionKind};
 use safex_vm::{CheckedPattern, Extent, Limits, NodeKind, Pattern};
 use support::generate::Gen;
+use support::structured::Structured;
 
 const SEED: u64 = 0x5AFE_2100_0002;
 const CASES: u64 = 5_000;
@@ -74,8 +75,13 @@ fn is_match_agrees_with_the_regex_crate() {
         };
         let theirs = regex::Regex::new(&source).expect("rendered regex is valid");
         let ours = CheckedPattern::compile(&pattern, Limits::default()).expect("valid IR");
-        for _ in 0..4 {
-            let text = g.text();
+        let mut structured = Structured::new(SEED ^ index);
+        for round in 0..4_u64 {
+            let text = if round.is_multiple_of(2) {
+                g.text()
+            } else {
+                structured.input(&pattern)
+            };
             let answer = theirs.is_match(&text);
             assert_eq!(
                 ours.is_match(&text),

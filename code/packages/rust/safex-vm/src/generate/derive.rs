@@ -1,0 +1,570 @@
+//! # Examples: derivations through the tree
+//!
+//! An accepted text can be written by walking the tree and deciding, at each
+//! node, what to do: which branch, how many rounds, which character. Coverage
+//! comes from **targets**: one decision that must be made somewhere.
+//!
+//! ```text
+//! seq [ "#", choice [ "a", repeat{1,3} [0-9] ] ]
+//!
+//! target                     forced on the way               text
+//! choice, branch 0           -                               #a
+//! choice, branch 1           -                               #0
+//! repeat, 3 rounds           choice takes branch 1           #000
+//! set, high edge             choice takes branch 1           #9
+//! ```
+//!
+//! Every other decision takes its shortest default. What the tree says is not
+//! enough to guarantee a match: a window, a position test or a stop can
+//! forbid a derivation. So each text is **judged by the VM**, and a target
+//! whose text is refused is retried with other decisions and with the text a
+//! window or a stop asks for added at either end. What still fails is listed
+//! as uncovered, not hidden.
+//!
+//! The walk uses an explicit stack: a tree may be far deeper than a thread's
+//! stack.
+
+use super::alphabet::{readable, Ranges};
+use super::{pick, GenerateError, Generator, Meter, Rng};
+use crate::ir::{CapturePath, NodeKind, Pattern};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A decision at a node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Variant {
+    /// A choice takes this branch.
+    Branch(usize),
+    /// A repetition runs this many rounds.
+    Rounds(u32),
+    /// A set reads this character.
+    Character(char),
+    /// `text up to` finds this stop.
+    Stop(usize),
+    /// `nested` opens this many groups inside one another.
+    Depth(u32),
+}
+
+/// A decision some example should make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Target {
+    /// The node, as an index into the pattern's arena.
+    pub node: usize,
+    /// What it decides.
+    pub variant: Variant,
+}
+
+/// One accepted text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Example {
+    /// The text.
+    pub text: String,
+    /// The targets whose derivation gave this text.
+    pub covers: Vec<Target>,
+}
+
+/// What [`Generator::examples`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Examples {
+    /// Accepted texts, shortest first, each once.
+    pub examples: Vec<Example>,
+    /// Targets no attempted derivation could satisfy. This is **not** a proof
+    /// that no text does.
+    pub uncovered: Vec<Target>,
+    /// Targets and random draws were left out because `max_results` was
+    /// reached.
+    pub truncated: bool,
+}
+
+/// How often a refused target is derived again with other decisions.
+const RETRIES: usize = 6;
+
+/// The most ranges of one set whose edges are targets.
+const EDGE_RANGES: usize = 16;
+
+/// The longest run of rounds aimed at.
+const ROUNDS_AIMED: u32 = 64;
+
+/// What the walk needs to know about the tree, computed once.
+pub(super) struct Shape {
+    /// For each node: its parent, and which child it is.
+    parent: Vec<Option<(usize, usize)>>,
+    /// For each node: about how few characters it reads.
+    least: Vec<u64>,
+    /// Is the node part of a window, or never run (`{0,0}`)?
+    unread: Vec<bool>,
+}
+
+impl Shape {
+    pub(super) fn new(pattern: &Pattern) -> Self {
+        let count = pattern.nodes.len();
+        let mut parent = vec![None; count];
+        let mut least = vec![0_u64; count];
+        let mut captures: BTreeMap<&CapturePath, u64> = BTreeMap::new();
+        for (index, node) in pattern.nodes.iter().enumerate() {
+            for (position, child) in crate::validate::children(&node.kind).iter().enumerate() {
+                parent[child.0] = Some((index, position));
+            }
+            let of = |c: usize| least[c];
+            least[index] = match &node.kind {
+                NodeKind::Literal { text, .. } => text.chars().count() as u64,
+                NodeKind::Set { .. } => 1,
+                NodeKind::Seq(c) => c.iter().fold(0, |sum, c| sum.saturating_add(of(c.0))),
+                NodeKind::Choice(c) => c.iter().map(|c| of(c.0)).min().unwrap_or(0),
+                NodeKind::Repeat { child, min, .. } => of(child.0).saturating_mul(u64::from(*min)),
+                NodeKind::Capture { child, name, .. } => {
+                    captures.insert(name, of(child.0));
+                    of(child.0)
+                }
+                NodeKind::ScanUpTo { stops, include } if *include => stops
+                    .iter()
+                    .map(|s| s.chars().count() as u64)
+                    .min()
+                    .unwrap_or(0),
+                NodeKind::SameText { name } => captures.get(name).copied().unwrap_or(0),
+                NodeKind::Nested { .. } => 2,
+                _ => 0,
+            };
+        }
+        let mut unread = vec![false; count];
+        for index in (0..count).rev() {
+            let kind = &pattern.nodes[index].kind;
+            let hides = unread[index]
+                || matches!(
+                    kind,
+                    NodeKind::Context { .. } | NodeKind::Repeat { max: Some(0), .. }
+                );
+            if hides {
+                for child in crate::validate::children(kind) {
+                    unread[child.0] = true;
+                }
+            }
+        }
+        Self {
+            parent,
+            least,
+            unread,
+        }
+    }
+
+    /// The decisions that lead the walk to `target`, and the target's own.
+    fn plan(
+        &self,
+        pattern: &Pattern,
+        target: Option<Target>,
+        meter: &mut Meter,
+    ) -> Result<BTreeMap<usize, Variant>, GenerateError> {
+        let mut plan = BTreeMap::new();
+        let Some(target) = target else {
+            return Ok(plan);
+        };
+        plan.insert(target.node, target.variant);
+        let mut at = target.node;
+        while let Some((up, index)) = self.parent[at] {
+            meter.work(1)?;
+            match pattern.nodes[up].kind {
+                NodeKind::Choice(_) => {
+                    plan.insert(up, Variant::Branch(index));
+                }
+                NodeKind::Repeat { min, .. } => {
+                    plan.insert(up, Variant::Rounds(min.max(1)));
+                }
+                _ => {}
+            }
+            at = up;
+        }
+        Ok(plan)
+    }
+}
+
+/// Every decision worth forcing, in arena order.
+fn targets(
+    pattern: &Pattern,
+    shape: &Shape,
+    meter: &mut Meter,
+) -> Result<Vec<Target>, GenerateError> {
+    let mut out = Vec::new();
+    let most = meter.limits().max_candidates;
+    for (node, item) in pattern.nodes.iter().enumerate() {
+        meter.work(1)?;
+        if shape.unread[node] {
+            continue;
+        }
+        let mut variants = Vec::new();
+        match &item.kind {
+            NodeKind::Choice(c) => variants.extend((0..c.len()).map(Variant::Branch)),
+            NodeKind::Repeat { min, max, .. } => {
+                let mut rounds = vec![*min, min.saturating_add(1)];
+                match max {
+                    Some(max) if *max <= min.saturating_add(ROUNDS_AIMED) => rounds.push(*max),
+                    Some(_) => {}
+                    None => rounds.push(min.saturating_add(2)),
+                }
+                rounds.retain(|&r| max.is_none_or(|max| r <= max));
+                rounds.sort_unstable();
+                rounds.dedup();
+                variants.extend(rounds.into_iter().map(Variant::Rounds));
+            }
+            NodeKind::Set { ranges } => {
+                for &(low, high) in ranges.iter().take(EDGE_RANGES) {
+                    let edges = [low, high].into_iter().filter_map(char::from_u32);
+                    variants.extend(edges.map(Variant::Character));
+                }
+                variants.sort_unstable();
+                variants.dedup();
+            }
+            NodeKind::ScanUpTo { stops, .. } => {
+                variants.extend((0..stops.len()).map(Variant::Stop))
+            }
+            NodeKind::Nested { depth, .. } => {
+                let mut depths = vec![1, 2.min(*depth), *depth];
+                depths.dedup();
+                variants.extend(depths.into_iter().map(Variant::Depth));
+            }
+            _ => {}
+        }
+        if out.len() + variants.len() > most {
+            return Err(Meter::exceeded(
+                super::GenerateResource::Candidates,
+                most as u64,
+            ));
+        }
+        out.extend(variants.into_iter().map(|variant| Target { node, variant }));
+    }
+    Ok(out)
+}
+
+enum Task {
+    Node(usize),
+    /// Record the text written since `from` under the capture node's name.
+    Close(usize, usize),
+    Write(char),
+}
+
+/// One walk of the tree from `from`.
+///
+/// Returns `None` when the text would pass `cap` bytes. Decisions in `plan`
+/// are obeyed; the rest come from `rng`, or take the shortest default.
+pub(super) fn write(
+    pattern: &Pattern,
+    shape: &Shape,
+    from: usize,
+    plan: &BTreeMap<usize, Variant>,
+    mut rng: Option<&mut dyn Rng>,
+    cap: usize,
+    meter: &mut Meter,
+) -> Result<Option<String>, GenerateError> {
+    let mut out = String::new();
+    let mut stack = vec![Task::Node(from)];
+    let mut captured: BTreeMap<&CapturePath, (usize, usize)> = BTreeMap::new();
+    let draw = |rng: &mut Option<&mut dyn Rng>, n: u64| match rng {
+        Some(rng) => pick(&mut **rng, n),
+        None => 0,
+    };
+    let random = rng.is_some();
+    while let Some(task) = stack.pop() {
+        meter.work(1)?;
+        if out.len() > cap {
+            return Ok(None);
+        }
+        let node = match task {
+            Task::Write(c) => {
+                out.push(c);
+                continue;
+            }
+            Task::Close(node, start) => {
+                if let NodeKind::Capture { name, .. } = &pattern.nodes[node].kind {
+                    captured.insert(name, (start, out.len()));
+                }
+                continue;
+            }
+            Task::Node(node) => node,
+        };
+        let decided = plan.get(&node).copied();
+        match &pattern.nodes[node].kind {
+            NodeKind::Literal { text, .. } => {
+                meter.work(text.len() as u64)?;
+                out.push_str(text);
+            }
+            NodeKind::Set { ranges } => {
+                meter.work(ranges.len() as u64)?;
+                let c = match decided {
+                    Some(Variant::Character(c)) => Some(c),
+                    _ if random => Some(draw_from(ranges, &mut rng)),
+                    _ => readable(ranges),
+                };
+                out.extend(c);
+            }
+            NodeKind::Seq(children) => {
+                meter.work(children.len() as u64)?;
+                stack.extend(children.iter().rev().map(|c| Task::Node(c.0)));
+            }
+            NodeKind::Choice(children) => {
+                let branch = match decided {
+                    Some(Variant::Branch(i)) => i,
+                    _ if random => draw(&mut rng, children.len() as u64) as usize,
+                    _ => {
+                        meter.work(children.len() as u64)?;
+                        (0..children.len())
+                            .min_by_key(|&i| shape.least[children[i].0])
+                            .unwrap_or(0)
+                    }
+                };
+                if let Some(child) = children.get(branch) {
+                    stack.push(Task::Node(child.0));
+                }
+            }
+            NodeKind::Repeat {
+                child, min, max, ..
+            } => {
+                let rounds = match decided {
+                    Some(Variant::Rounds(r)) => r,
+                    _ => {
+                        let most = max.unwrap_or(u32::MAX).min(min.saturating_add(3));
+                        let extra = draw(&mut rng, u64::from(most - *min) + 1);
+                        min.saturating_add(extra as u32)
+                    }
+                };
+                let rounds = rounds.max(*min).min(max.unwrap_or(u32::MAX));
+                // A repetition of nothing writes nothing, however often.
+                meter.work(u64::from(rounds))?;
+                if stack.len().saturating_add(rounds as usize) > cap.saturating_add(1 << 16) {
+                    return Ok(None);
+                }
+                stack.extend((0..rounds).map(|_| Task::Node(child.0)));
+            }
+            NodeKind::Capture { child, .. } => {
+                stack.push(Task::Close(node, out.len()));
+                stack.push(Task::Node(child.0));
+            }
+            NodeKind::ScanUpTo { stops, include } => {
+                meter.work(stops.len() as u64)?;
+                let which = match decided {
+                    Some(Variant::Stop(i)) => i,
+                    _ => draw(&mut rng, stops.len() as u64) as usize,
+                };
+                // Some text before the stop, now and then.
+                for _ in 0..draw(&mut rng, 3) {
+                    out.push(char::from(b'a' + draw(&mut rng, 26) as u8));
+                }
+                if let Some(stop) = stops.get(which).filter(|_| *include) {
+                    out.push_str(stop);
+                }
+            }
+            NodeKind::SameText { name } => {
+                if let Some(&(start, end)) = captured.get(name) {
+                    meter.work((end - start) as u64)?;
+                    if out.len().saturating_add(end - start) > cap {
+                        return Ok(None);
+                    }
+                    let again = out[start..end].to_owned();
+                    out.push_str(&again);
+                }
+            }
+            NodeKind::Nested {
+                open,
+                close,
+                depth,
+                content,
+            } => {
+                let levels = match decided {
+                    Some(Variant::Depth(d)) => d,
+                    _ => 1 + draw(&mut rng, u64::from((*depth).min(3))) as u32,
+                };
+                let levels = levels.min(*depth) as usize;
+                if levels.saturating_mul(2) > cap {
+                    return Ok(None);
+                }
+                meter.work(2 * levels as u64)?;
+                stack.extend(close.chars().cycle().take(levels).map(Task::Write));
+                if let NodeKind::Set { ranges } = &pattern.nodes[content.0].kind {
+                    // Content only now and then, and never a delimiter.
+                    let c = draw_from(ranges, &mut rng);
+                    if draw(&mut rng, 2) == 1 && !open.contains(c) && !close.contains(c) {
+                        stack.push(Task::Write(c));
+                    }
+                }
+                stack.extend(open.chars().cycle().take(levels).map(Task::Write));
+            }
+            NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => {}
+        }
+    }
+    Ok((out.len() <= cap).then_some(out))
+}
+
+/// A character of a set: an edge half of the time, anything else otherwise.
+fn draw_from(ranges: &Ranges, rng: &mut Option<&mut dyn Rng>) -> char {
+    let Some(rng) = rng else {
+        return readable(ranges).unwrap_or('a');
+    };
+    let (low, high) = ranges[pick(&mut **rng, ranges.len() as u64) as usize];
+    let at = match pick(&mut **rng, 4) {
+        0 => low,
+        1 => high,
+        // Mostly near the bottom, where the readable characters are.
+        _ => low + pick(&mut **rng, u64::from(high - low).min(63) + 1) as u32,
+    };
+    // Only a range that crossed the surrogates could miss; none does.
+    char::from_u32(at).unwrap_or('a')
+}
+
+/// Texts that a window or a stop may ask for outside what the walk writes.
+fn pads(
+    pattern: &Pattern,
+    shape: &Shape,
+    cap: usize,
+    meter: &mut Meter,
+) -> Result<Vec<String>, GenerateError> {
+    let mut out = BTreeSet::new();
+    for node in &pattern.nodes {
+        meter.work(1)?;
+        if out.len() >= 4 {
+            break;
+        }
+        match &node.kind {
+            NodeKind::Context {
+                negated: false,
+                child,
+                ..
+            } => {
+                if let Some(text) =
+                    write(pattern, shape, child.0, &BTreeMap::new(), None, cap, meter)?
+                {
+                    out.insert(text);
+                }
+            }
+            NodeKind::ScanUpTo {
+                stops,
+                include: false,
+            } => out.extend(stops.first().cloned()),
+            _ => {}
+        }
+    }
+    out.remove("");
+    Ok(out.into_iter().collect())
+}
+
+/// Switches that exist so that tests can show their checks notice.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Rules {
+    /// Ask the VM before calling a text an example.
+    pub judge: bool,
+    /// Aim at the last branch of each choice too.
+    pub last_branch: bool,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            judge: true,
+            last_branch: true,
+        }
+    }
+}
+
+impl Generator {
+    /// Accepted texts: for each branch, loop count, set edge, stop and depth,
+    /// a text whose derivation takes it; then `random_examples` further
+    /// random derivations.
+    ///
+    /// Every returned text is accepted by [`crate::CheckedPattern::is_match`].
+    ///
+    /// # Errors
+    ///
+    /// A budget of [`super::GenerationLimits`] or of the pattern ran out.
+    pub fn examples(&self, rng: &mut dyn Rng) -> Result<Examples, GenerateError> {
+        self.examples_under(rng, Rules::default())
+    }
+
+    pub(super) fn examples_under(
+        &self,
+        rng: &mut dyn Rng,
+        rules: Rules,
+    ) -> Result<Examples, GenerateError> {
+        let meter = &mut Meter::new(self.budget);
+        let shape = Shape::new(&self.pattern);
+        let cap = self.text_cap();
+        let pads = pads(&self.pattern, &shape, cap, meter)?;
+        let mut aims = targets(&self.pattern, &shape, meter)?;
+        if !rules.last_branch {
+            aims.retain(|t| match (t.variant, &self.pattern.nodes[t.node].kind) {
+                (Variant::Branch(i), NodeKind::Choice(c)) => i + 1 < c.len(),
+                _ => true,
+            });
+        }
+        let mut found: BTreeMap<(usize, String), Vec<Target>> = BTreeMap::new();
+        let mut uncovered = Vec::new();
+        let mut truncated = false;
+        let aimed = std::iter::once(None).chain(aims.into_iter().map(Some));
+        let random = std::iter::repeat_n(None, self.budget.random_examples);
+        // The first `None` is the plain derivation; the later ones are draws.
+        let all = aimed
+            .map(|a| (false, a))
+            .chain(random.map(|a: Option<Target>| (true, a)));
+        for (drawn, aim) in all {
+            if found.len() >= self.budget.max_results {
+                truncated = true;
+                break;
+            }
+            let plan = shape.plan(&self.pattern, aim, meter)?;
+            let mut accepted = None;
+            for attempt in 0..=RETRIES {
+                let choose: Option<&mut dyn Rng> = if drawn || attempt > 0 {
+                    Some(rng)
+                } else {
+                    None
+                };
+                let root = self.pattern.root.0;
+                let Some(text) = write(&self.pattern, &shape, root, &plan, choose, cap, meter)?
+                else {
+                    continue;
+                };
+                accepted = self.accept(text, &pads, rules, meter)?;
+                // A random draw is one try: it has no target to insist on.
+                if accepted.is_some() || drawn {
+                    break;
+                }
+            }
+            match (accepted, aim) {
+                (Some(text), aim) => {
+                    let covers = found.entry((text.chars().count(), text)).or_default();
+                    covers.extend(aim);
+                }
+                (None, Some(aim)) => uncovered.push(aim),
+                (None, None) => {}
+            }
+        }
+        Ok(Examples {
+            examples: found
+                .into_iter()
+                .map(|((_, text), covers)| Example { text, covers })
+                .collect(),
+            uncovered,
+            truncated,
+        })
+    }
+
+    /// `text`, or `text` with a pad at one end, if the VM accepts it.
+    fn accept(
+        &self,
+        text: String,
+        pads: &[String],
+        rules: Rules,
+        meter: &mut Meter,
+    ) -> Result<Option<String>, GenerateError> {
+        if !rules.judge || meter.judge(&self.checked, &text)? {
+            return Ok(Some(text));
+        }
+        for pad in pads {
+            if text.len() + pad.len() > self.text_cap() {
+                continue;
+            }
+            for padded in [format!("{text}{pad}"), format!("{pad}{text}")] {
+                meter.work(padded.len() as u64)?;
+                if meter.judge(&self.checked, &padded)? {
+                    return Ok(Some(padded));
+                }
+            }
+        }
+        Ok(None)
+    }
+}

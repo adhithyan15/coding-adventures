@@ -5,6 +5,7 @@
 pub mod generate;
 pub mod oracle;
 pub mod smith;
+pub mod structured;
 
 /// `ambiguity: reject` refuses some generated patterns, but the VM must still
 /// be right about them. Return the pattern under `ambiguity: report`, which

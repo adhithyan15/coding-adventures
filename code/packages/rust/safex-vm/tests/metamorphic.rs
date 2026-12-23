@@ -35,6 +35,7 @@ use safex_vm::ir::{LineFamily, PositionKind};
 use safex_vm::{CheckedPattern, CompileError, Extent, Limits, Match, TemplatePart};
 use support::oracle::{all_matches, conflict, Policy, Winner};
 use support::smith::{self, feature, Choices, Config, Mutation, Tree};
+use support::structured::Structured;
 
 const SEED: u64 = 0x5AFE_2100_0004;
 const CASES: u64 = 20_000;
@@ -67,7 +68,11 @@ fn case(index: u64, allowed: u32) -> (Tree, Extent, Vec<String>) {
     let extent = smith::extent(&mut c);
     // The inputs use every letter, whatever the pattern was allowed.
     let inputs = Config::default();
-    let texts = (0..4).map(|_| smith::text(&mut c, &inputs, 10)).collect();
+    let mut texts: Vec<String> = (0..4).map(|_| smith::text(&mut c, &inputs, 10)).collect();
+    // And one derived from the tree, which reaches its deeper parts.
+    let pattern = tree.pattern(extent);
+    let mut structured = Structured::new(SEED ^ index);
+    texts.push(structured.input(&pattern));
     (tree, extent, texts)
 }
 

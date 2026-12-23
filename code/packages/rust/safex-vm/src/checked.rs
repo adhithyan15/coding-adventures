@@ -422,6 +422,30 @@ impl CheckedPattern {
         Ok((answer, meters.usage))
     }
 
+    /// [`Self::is_match_with_usage`], held to at most `steps` match steps.
+    /// Input generation spends one budget over many runs through this.
+    pub(crate) fn is_match_within(
+        &self,
+        text: &str,
+        steps: u64,
+    ) -> Result<(bool, Usage), MatchError> {
+        self.admit(Operation::Matches, text)?;
+        let mut limits = self.limits;
+        limits.max_match_steps = limits.max_match_steps.min(steps);
+        let mut meters = Meters::new(&limits, false);
+        let mut answer = false;
+        self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
+            answer = true;
+            Ok(ControlFlow::Break(()))
+        })?;
+        Ok((answer, meters.usage))
+    }
+
+    /// The program the VM runs, for [`crate::generate::compare`].
+    pub(crate) fn program(&self) -> &Program {
+        &self.program
+    }
+
     /// The leftmost-longest match.
     pub fn find(&self, text: &str) -> Result<Option<Match>, MatchError> {
         self.find_with_usage(text).map(|(found, _)| found)

@@ -1,7 +1,8 @@
 //! # Differential property tests: the VM against the oracle
 //!
-//! Each case draws a random M1 pattern and a random input of at most eight
-//! characters from a seed, then requires `is_match`, `find`, `find_all`,
+//! Each case draws a random M1 pattern from a seed, and an input that is in
+//! turn a random string of at most eight characters and one derived from the
+//! pattern's tree, then requires `is_match`, `find`, `find_all`,
 //! `split` and `replace` to agree with the exhaustive matcher in
 //! `support/oracle.rs`.
 //!
@@ -20,6 +21,7 @@ use safex_vm::{
 use std::ops::Range;
 use support::generate::Gen;
 use support::oracle::{all_matches, every_parse, Caps, Policy, Winner};
+use support::structured::Structured;
 
 const SEED: u64 = 0x5AFE_2100_0001;
 const CASES: u64 = 30_000;
@@ -27,7 +29,13 @@ const CASES: u64 = 30_000;
 fn case(index: u64) -> (Pattern, String) {
     let mut g = Gen::new(SEED.wrapping_add(index.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
     let (pattern, _) = support::compile_either(g.pattern());
-    let text = g.text();
+    // Half random strings, half derived from the tree (`support/structured`):
+    // the second kind reaches deep branches far more often.
+    let text = if index.is_multiple_of(2) {
+        g.text()
+    } else {
+        Structured::new(SEED ^ index).input(&pattern)
+    };
     (pattern, text)
 }
 

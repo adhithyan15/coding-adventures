@@ -9,6 +9,9 @@
 //!              -> CheckedPattern -> VM
 //! ```
 //!
+//! [`generate`] works out inputs from a checked pattern: examples, near
+//! misses, the texts two patterns disagree on, and costly inputs.
+//!
 //! The authority is `code/specs/SAFEX21-pattern-vm.md`. Every safety claim in
 //! it is `not-live` until its evidence passes (§12); the cost formula here is
 //! **modelled**.
@@ -33,6 +36,7 @@ mod ambiguity;
 mod checked;
 mod cost;
 mod error;
+pub mod generate;
 pub mod ir;
 mod limits;
 mod look;
