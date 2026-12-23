@@ -294,9 +294,33 @@ func packageBoundary(path string) (kind, bucket string, ok bool) {
 	return kind, bucket, ok
 }
 
-// inferLanguage accepts only canonical exact boundary buckets. A canonical
-// word elsewhere in the path cannot change an unknown bucket.
+// kilnPluginName recognises a Kiln plugin unit (KILN17 section 6.1), the one
+// Go package layout that lives outside code/packages and code/programs:
+//
+//	code/kiln/plugins/npm          → "npm", true
+//	code/kiln/plugins/npm/nested   → "",    false (not the unit's own directory)
+//	code/kiln/rules/npm            → "",    false
+//
+// Only the path's last four components are considered, so the directory must
+// be exactly one level below code/kiln/plugins. Plugins are Go packages
+// compiled into Kiln (section 7.1), which is why no language bucket appears in
+// the path.
+func kilnPluginName(path string) (string, bool) {
+	parts := strings.Split(filepath.ToSlash(path), "/")
+	n := len(parts)
+	if n < 4 || parts[n-4] != "code" || parts[n-3] != "kiln" || parts[n-2] != "plugins" || parts[n-1] == "" {
+		return "", false
+	}
+	return parts[n-1], true
+}
+
+// inferLanguage accepts only canonical exact boundary buckets, plus the Kiln
+// plugin layout above. A canonical word elsewhere in the path cannot change an
+// unknown bucket.
 func inferLanguage(path string) string {
+	if _, ok := kilnPluginName(path); ok {
+		return "go"
+	}
 	_, bucket, ok := packageBoundary(path)
 	if ok && knownLanguages[bucket] {
 		return bucket
@@ -317,7 +341,15 @@ func inferLanguage(path string) string {
 // distinct names and do not create a self-loop in the dependency graph:
 //
 //	"go/programs/grammar-tools"
+//
+// Kiln plugin units get their own infix for the same reason: a pack called
+// "npm" must not collide with a package code/packages/go/npm.
+//
+//	"go/kiln-plugins/npm"
 func inferPackageName(path, language string) string {
+	if name, ok := kilnPluginName(path); ok {
+		return language + "/kiln-plugins/" + name
+	}
 	kind, _, _ := packageBoundary(path)
 	if kind == "programs" {
 		return language + "/programs/" + filepath.Base(path)

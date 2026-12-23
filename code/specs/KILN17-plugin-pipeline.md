@@ -258,6 +258,10 @@ a `derive` step implemented as a rule file.
 Plugin names follow the grammar of build-tool-language-rules.md §3.1, and
 plugins are found by name, never by path.
 
+Until Kiln plans itself, the existing build tool builds these units. It
+admits each directory exactly one level below `code/kiln/plugins/` as the Go
+package `go/kiln-plugins/<name>`, with `go.mod` dependency edges.
+
 ### 6.2 Identity and changelog
 
 A plugin's **identity** is the SHA-256 of a domain-separated frame over:

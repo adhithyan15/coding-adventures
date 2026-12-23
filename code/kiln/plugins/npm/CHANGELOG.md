@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The build tool now admits this unit as the Go package `go/kiln-plugins/npm`,
+  with `go.mod` dependency edges, so the BUILD no longer runs Kiln's pilot
+  tests itself: a change here selects `go/programs/kiln`, whose BUILD runs
+  them.
 - First version (KILN22 slice 1): the `npm-ci`, `ts-build` and `ts-node-test` rules and the test gate.
 - Compiler configurations must list exactly the declared sources
   (`compile-list-mismatch`); a `dep:` action takes its dependency's list.
