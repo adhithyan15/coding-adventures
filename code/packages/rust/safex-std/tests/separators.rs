@@ -2,12 +2,11 @@
 //!
 //! A user validates a list with `NAME_text, repeated, separated by "S"`, then
 //! splits the accepted text at `S` to read the items. That is safe only when
-//! no item can hold the separator. **Nothing in the compiler checks it**: its
-//! ambiguity check asks whether the *list* can be read two ways, which is a
-//! different question.
+//! no item can hold the separator, and `safex-lang` refuses a list that
+//! splits two ways (`SFX-AMBIG-004`, SAFEX20 §7.5):
 //!
 //! ```text
-//!   mime_type_text separated by ", "           compiles (SFX-LIM-007-W only)
+//!   mime_type_text separated by ", "           refused, SFX-AMBIG-004
 //!
 //!   the text       text/plain;x=", text/html, a/b;y="
 //!   as a list      ONE item: the commas are inside x's quoted string
@@ -33,7 +32,7 @@
 mod support;
 
 use safex_lang::safex_vm::ir::{NodeId, NodeKind, Pattern};
-use safex_lang::{compile_with, lower_ir, Modules, Options, Parameters};
+use safex_lang::{compile_with, lower_ir, Diagnostics, Modules, Options, Parameters};
 use safex_std::{lock, BuiltIn, CompiledPattern, StdLoader, BUILT_INS};
 use support::{accepts, generate, whole, Rng};
 
@@ -224,7 +223,7 @@ fn the_characters_an_item_can_hold_are_exactly_the_documented_ones() {
     }
 }
 
-fn list(item: &str, separator: &str) -> CompiledPattern {
+fn try_list(item: &str, separator: &str) -> Result<CompiledPattern, Diagnostics> {
     let module = BuiltIn::named(item)
         .unwrap_or_else(|| panic!("no built-in {item}"))
         .module();
@@ -245,14 +244,36 @@ fn list(item: &str, separator: &str) -> CompiledPattern {
         &Options::default(),
         &Modules::from_loader(&library).pinned(&lock),
     )
-    .unwrap_or_else(|e| panic!("{item} {separator:?}: {e}"))
+}
+
+fn list(item: &str, separator: &str) -> CompiledPattern {
+    try_list(item, separator).unwrap_or_else(|e| panic!("{item} {separator:?}: {e}"))
+}
+
+/// The compiler refuses this list, and for the list itself: not for something
+/// inside the item, which would refuse every separator alike.
+fn refused(item: &str, separator: &str) {
+    let Err(error) = try_list(item, separator) else {
+        panic!("{item} {separator:?} compiles");
+    };
+    let text = error.to_string();
+    let first = text.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with("error[SFX-AMBIG-004]") && !first.contains("(via "),
+        "{item} {separator:?}: {first}"
+    );
 }
 
 /// Every separator the documents name as safe: it holds, once, a character no
 /// item can. An accepted list splits into items each of which the capturing
 /// built-in accepts, and a list of items splits back into the same items.
-#[test]
-fn a_safe_separator_splits_into_the_items() {
+fn is_email_or_url(name: &str) -> bool {
+    name.contains("email") || name.contains("url")
+}
+
+/// Email addresses and URLs apart from the rest, so that a refusal of one of
+/// those built-ins does not hide what holds for the others.
+fn safe_separators_split_into_the_items(email_and_url: bool) {
     const EMAILS: &[&str] = &[",", ";", " ", "\t", "\n", ", ", "\r\n"];
     const DATES: &[&str] = &[",", ";", " ", "\t", "\n", ", ", "|", "/", "\r\n"];
     const URLS: &[&str] = &[" ", "\t", "\n", "\r\n", "|", ", "];
@@ -272,6 +293,9 @@ fn a_safe_separator_splits_into_the_items() {
         ("mime_type", MIMES, &["a/b", "a/b;x=\", ;\t|\"", "a/b ; "]),
     ];
     for (name, separators, items) in cases {
+        if is_email_or_url(name) != email_and_url {
+            continue;
+        }
         let variant = VARIANTS
             .iter()
             .find(|v| v.name.strip_suffix("_text") == Some(name))
@@ -309,6 +333,16 @@ fn a_safe_separator_splits_into_the_items() {
             assert!(accepted > 100, "{name} {separator:?}: {accepted}");
         }
     }
+}
+
+#[test]
+fn a_safe_separator_splits_into_the_items() {
+    safe_separators_split_into_the_items(false);
+}
+
+#[test]
+fn a_safe_separator_splits_emails_and_urls_into_the_items() {
+    safe_separators_split_into_the_items(true);
 }
 
 /// Unsafe separators, each with a text the list accepts whose split is not
@@ -373,43 +407,31 @@ const UNSAFE: &[(&str, &str, &str, &str, bool)] = &[
     ("semantic_version", ".", "1.0.0", "0", false),
 ];
 
-#[test]
-fn an_unsafe_separator_splits_into_something_else() {
+fn unsafe_separators_are_refused(email_and_url: bool) {
     for &(name, separator, item, piece, smuggled) in UNSAFE {
+        if is_email_or_url(name) != email_and_url {
+            continue;
+        }
         let text = format!("{name}_text");
-        // One item, so the split should give back that one item.
+        // One item, so a split should give back that one item. It does not.
         assert!(accepts(&whole(&text), item), "{name}: {item:?}");
-        assert!(accepts(&list(&text, separator), item), "{name}: {item:?}");
         let pieces: Vec<&str> = item.split(separator).collect();
         assert!(pieces.len() > 1 && pieces.contains(&piece), "{pieces:?}");
         // For `+` the second version is build metadata, itself a version.
         let accepted = accepts(&whole(name), piece);
         assert!(!smuggled || accepted, "{name}: {piece:?}");
+        refused(&text, separator);
     }
 }
 
-/// A report, or its absence, says nothing about whether splitting is safe.
-/// These are the warnings on lists that **cannot** be split.
 #[test]
-fn the_compiler_does_not_report_an_unsafe_separator() {
-    let codes = |name: &str, separator: &str| -> Vec<&'static str> {
-        list(name, separator)
-            .warnings
-            .iter()
-            .map(|d| d.code.as_str())
-            .collect()
-    };
-    // The check did not run at all.
-    for separator in [", ", ",", ";", " "] {
-        assert_eq!(codes("mime_type_text", separator), ["SFX-LIM-007-W"]);
-    }
-    assert_eq!(codes("full_date_text", "-"), ["SFX-LIM-007-W"]);
-    // A warning about splits that change nothing, not about this one.
-    assert_eq!(codes("http_url_text", ","), ["SFX-AMBIG-004-W"]);
-    // Nothing at all: the list does have only one reading.
-    assert!(codes("full_time_text", ":").is_empty());
-    assert_eq!(codes("semantic_version_text", "+"), ["SFX-AMBIG-004-W"]);
-    assert!(codes("email_address_text", "|").is_empty());
+fn an_unsafe_separator_is_refused() {
+    unsafe_separators_are_refused(false);
+}
+
+#[test]
+fn an_unsafe_separator_of_emails_or_urls_is_refused() {
+    unsafe_separators_are_refused(true);
 }
 
 /// A library's "split into lines" or "split on white space" breaks at more

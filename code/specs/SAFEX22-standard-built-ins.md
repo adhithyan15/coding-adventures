@@ -321,16 +321,28 @@ pattern recipients:
 
 To read the parts, a caller splits the accepted text at the separator and
 gives each piece to the capturing built-in. **This is safe only when no item
-can hold the separator. The compiler does not guarantee to detect that one
-can.** Its ambiguity check asks whether the *list* can be read two ways, which
-is a different question, and on some lists it does not run at all:
+can hold the separator, and the compiler refuses a list whose separator an
+item can hold**: `SFX-AMBIG-004`, or `SFX-LIM-007` where it cannot finish the
+check (SAFEX20 §7.5). Both are errors, not warnings.
 
-| List | What the compiler says | What splitting does |
+| List | Compiler | Why |
 |---|---|---|
-| `mime_type_text separated by ", "` | only `SFX-LIM-007-W`: **the check did not run.** It is not a pass | `text/plain;x=", text/html, a/b;y="` is one type; splitting it yields `text/html`, which nobody wrote |
-| `http_url_text separated by ","` | only `SFX-AMBIG-004-W`, about splits that change nothing | `http://a.com/?u=,http://evil.example` is one URL; it splits into two |
-| `full_date_text separated by "-"` | only `SFX-LIM-007-W` | one date splits into three pieces |
-| `full_time_text separated by ":"` | nothing: the list has one reading | one time splits into three pieces |
+| `mime_type_text separated by ", "` | `SFX-AMBIG-004` | `text/plain;x=", text/html, a/b;y="` is one type; splitting it yields `text/html`, which nobody wrote |
+| `http_url_text separated by ","` | `SFX-AMBIG-004` | `http://a.com/?u=,http://evil.example` is one URL; it splits into two |
+| `full_date_text separated by "-"` | `SFX-AMBIG-004` | one date splits into three pieces |
+| `full_time_text separated by ":"` | `SFX-AMBIG-004` | one time splits into three pieces |
+
+The check judges the list the pattern writes. A caller who splits at a string
+other than the separator is outside it.
+
+**Open (integration, 23 December 2026).** The same check also refuses the
+built-ins `email_address`, `dot_atom_email_address`, `host_name` and
+`http_url` (with their `_text` variants): it reads a domain label,
+`letter or digit, optional (between 0 and 61 of …, letter or digit)`, as a
+list whose separator can be empty. And it does not finish (`SFX-LIM-007`) on a
+list of `http_url_text` at a space, tab, line break or `|`, which the table
+below calls safe. Until both are fixed, the statements of this document about
+those built-ins are not met.
 
 **When a separator is safe.** Call the characters some item can consume the
 variant's *alphabet*. A separator that holds, **exactly once**, a character
@@ -512,7 +524,7 @@ standard can pass both.
 | 185, 186 wrong or over-narrow regex | No hand-written expression; structure in named snippets; both accept and reject vectors | As above | A misread standard |
 | 1286 improper syntax validation | Calendar, label, port and address-form rules are in the pattern | Edge tests for each limit | Leap seconds |
 | 190, 197 numeric overflow | **Not addressed**: numbers and versions have no size limit | none | The caller's parser must check |
-| 436 interpretation conflict | **Not prevented**: §5.1 states which separators a list may be split at; the compiler does not check it | `tests/separators.rs` | A caller who splits at another one |
+| 436 interpretation conflict | The compiler refuses a list that splits two ways at its own separator (SAFEX20 §7.5); §5.1 states which separators are safe | `tests/separators.rs` | A caller who splits at another one |
 | 248 uncaught exception | The crate denies `unwrap`, `expect` and `panic` outside tests and forbids `unsafe` | Fuzz targets | Dependencies are not covered by those lints |
 | 400, 1333 resource use | Linear VM; budgets; typed errors | Work-against-length tests | §6: large factor for `host_name` searches; `date_time` passes the `find` budget inside 1 MiB |
 | 601, 918 redirect and request forgery | **Not addressed**. `host_name` refuses address forms, which closes one bypass of a name check, and no more | Negative vectors | Names that resolve to private addresses; DNS rebinding; `http_url` accepts address hosts by design |

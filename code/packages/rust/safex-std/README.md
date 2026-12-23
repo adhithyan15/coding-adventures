@@ -215,12 +215,16 @@ assert!(pattern.is_match("1.0.0, 2.0.0-rc.1").unwrap());
 
 To read the parts you split the text at the separator and give each piece to
 the capturing built-in. **That is safe only if no item can hold the separator,
-and the compiler does not guarantee to tell you that one can.**
-`SFX-LIM-007-W` means its check did not run: it is not a pass.
+and the compiler refuses a list whose separator an item can hold**
+(`SFX-AMBIG-004`, or `SFX-LIM-007` if it cannot finish the check).
 
-`mime_type_text separated by ", "` compiles, yet `text/plain;x=", text/html,
-a/b;y="` is **one** type, and splitting it hands you `text/html`, which nobody
-wrote.
+`mime_type_text separated by ", "` is refused: `text/plain;x=", text/html,
+a/b;y="` is **one** type, and splitting it would hand you `text/html`, which
+nobody wrote.
+
+**Not working today:** the email, host name and URL built-ins are refused by
+the current compiler for their domain labels, and a list of URLs at a safe
+separator does not finish the check. See SAFEX22 §5.1.
 
 | Variant | Safe to split on | **Not** safe (examples) |
 |---|---|---|
