@@ -1669,6 +1669,7 @@ members = [
   "game-anim-tick",
   "audio-edit-core",
   "audio-restoration",
+  "audio-spectral-editor",
   "game-render-list",
   "game-asset-pack",
   "lighting2d-visibility",

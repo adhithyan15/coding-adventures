@@ -742,6 +742,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-spectral-editor"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_music_analysis",
+ "coding_adventures_test_bootstrap",
+ "dsp-fft",
+ "dsp-stft",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
