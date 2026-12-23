@@ -128,6 +128,44 @@ class ManifestAndRepositoryTests(unittest.TestCase):
             ):
                 representative.validate_workflow_policy_text(workflow)
 
+    def test_workflow_runs_macos_only_on_the_daily_schedule(self) -> None:
+        # Policy check, independent of the digest: Linux and Windows on every
+        # change, macOS only on the daily schedule and manual dispatch.
+        representative.validate_workflow_policy_text(self.workflow)
+        self.assertNotIn("- target: macos-arm64", self.workflow)
+        self.assertIn("  schedule:\n    - cron: '7 8 * * *'\n", self.workflow)
+        macos_row = (
+            '{"target":"macos-arm64","runner":"macos-15","runner-os":"macOS",'
+            '"runner-arch":"ARM64","build-file":"BUILD"},'
+        )
+        self.assertEqual(1, self.workflow.count(macos_row))
+        group = "group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}"
+        mutations = (
+            # macOS dropped from the daily run.
+            (self.workflow.replace(macos_row, "", 1), "scheduled target matrix"),
+            # macOS back on every pull request.
+            (
+                self.workflow.replace("|| '[", "|| '[" + macos_row, 1),
+                "scheduled target matrix",
+            ),
+            # Daily schedule removed, or moved to weekly.
+            (
+                self.workflow.replace("  schedule:\n    - cron: '7 8 * * *'\n", "", 1),
+                "on.schedule",
+            ),
+            (self.workflow.replace("'7 8 * * *'", "'7 8 * * 0'", 1), "on.schedule"),
+            # A push to main could cancel the scheduled run again.
+            (
+                self.workflow.replace(group, "group: ${{ github.workflow }}-${{ github.ref }}", 1),
+                "concurrency group",
+            ),
+        )
+        for index, (workflow, message) in enumerate(mutations):
+            with self.subTest(case=index):
+                self.assertNotEqual(self.workflow, workflow)
+                with self.assertRaisesRegex(representative.ContractError, message):
+                    representative.validate_workflow_policy_text(workflow)
+
     def test_workflow_rejects_windows_coverage_path_guard_drift(self) -> None:
         workflow = self.workflow.replace(
             representative.WINDOWS_COVERAGE_PREFIX_BLOCK,
