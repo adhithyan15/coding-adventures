@@ -398,6 +398,15 @@ impl Program {
                 Inst::Switch(i) if i >= self.tables.len() => return bad("no such switch table"),
                 Inst::Class(i) if i >= self.classes.len() => return bad("no such class"),
                 Inst::Scan(i) if i >= self.scans.len() => return bad("no such scan"),
+                // Before the shape: a cost that does not fit is over every
+                // step budget, which is a limit and not a compiler bug.
+                Inst::Look(i)
+                    if self.looks.get(i).is_some_and(|look| {
+                        look.exit > pc && self.look_cost(pc, look.exit, look.chars).is_none()
+                    }) =>
+                {
+                    return limit("one test of a window costs more than any step budget")
+                }
                 Inst::Look(i) if !self.look_is_well_formed(pc, i, limits) => {
                     return bad("a window is malformed")
                 }
@@ -621,6 +630,34 @@ mod tests {
         ] {
             assert_eq!(id_of(&p, limits), DiagnosticId::CompileLimit);
         }
+    }
+
+    /// A window whose test costs more than a `u64` is over every step budget,
+    /// a budget of `u64::MAX` included: a limit, not a compiler bug. No
+    /// lowered pattern that fits in memory gets there, so the program is
+    /// written by hand.
+    #[test]
+    fn a_window_cost_past_u64_is_a_compile_limit() {
+        let mut p = program(vec![
+            Inst::Look(0),
+            Inst::EqualText(0, u32::MAX),
+            Inst::Match,
+            Inst::Match,
+        ]);
+        p.looks = vec![Look {
+            behind: false,
+            negated: false,
+            exit: 3,
+            chars: u32::MAX,
+            cost: u64::MAX,
+        }];
+        p.history = true;
+        assert_eq!(p.look_cost(0, 3, u32::MAX), None);
+        let limits = Limits {
+            max_context_chars: u32::MAX,
+            ..Limits::default()
+        };
+        assert_eq!(id_of(&p, limits), DiagnosticId::CompileLimit);
     }
 
     #[test]
