@@ -112,11 +112,13 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<(Program, La
                 let mut entries = Vec::with_capacity(children.len());
                 let (last, rest) = children.split_last()?;
                 for child in rest {
-                    let after = at + size(child.0)? + 2;
-                    next.push(Task::Emit(Inst::Split(at + 1, after), index, end));
+                    let entry = at.checked_add(1)?;
+                    // Split, the branch, then the jump over the others.
+                    let after = at.checked_add(size(child.0)?)?.checked_add(2)?;
+                    next.push(Task::Emit(Inst::Split(entry, after), index, end));
                     next.push(Task::Node(child.0));
                     next.push(Task::Emit(Inst::Jmp(end), index, end));
-                    entries.push(at + 1);
+                    entries.push(entry);
                     at = after;
                 }
                 next.push(Task::Node(last.0));
@@ -136,28 +138,31 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<(Program, La
                 let each = size(child.0)?;
                 let end = start.checked_add(size(index)?)?;
                 next.extend((0..*min).map(|_| Task::Node(child.0)));
-                let mut at = start + each * (*min as usize);
+                let mandatory = each.checked_mul(usize::try_from(*min).ok()?)?;
+                let mut at = start.checked_add(mandatory)?;
                 match max {
                     None => {
-                        next.push(Task::Emit(Inst::Split(at + 1, end), index, end));
+                        let body = at.checked_add(1)?;
+                        next.push(Task::Emit(Inst::Split(body, end), index, end));
                         next.push(Task::Node(child.0));
                         next.push(Task::Emit(Inst::Jmp(at), index, end));
                     }
                     Some(max) => {
                         for _ in *min..*max {
-                            next.push(Task::Emit(Inst::Split(at + 1, end), index, end));
+                            let body = at.checked_add(1)?;
+                            next.push(Task::Emit(Inst::Split(body, end), index, end));
                             next.push(Task::Node(child.0));
-                            at += each + 1;
+                            at = body.checked_add(each)?;
                         }
                     }
                 }
             }
             NodeKind::Capture { child, .. } => {
-                let slot = 2 * facts.capture_index[index];
+                let slot = facts.capture_index[index].checked_mul(2)?;
                 let end = start.checked_add(size(index)?)?;
                 next.push(Task::Emit(Inst::Save(slot), index, end));
                 next.push(Task::Node(child.0));
-                next.push(Task::Emit(Inst::Save(slot + 1), index, end));
+                next.push(Task::Emit(Inst::Save(slot.checked_add(1)?), index, end));
             }
             NodeKind::Position(kind) => insts.push(Inst::Assert(match kind {
                 PositionKind::StartOfText => Assertion::StartOfText,
@@ -183,7 +188,7 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<(Program, La
         policies: pattern.policies,
         insts,
         classes,
-        slot_count: 2 * facts.capture_names.len(),
+        slot_count: facts.capture_names.len().checked_mul(2)?,
     };
     Some((program, layout))
 }
@@ -211,5 +216,25 @@ mod tests {
         assert_eq!(program.insts.len() as u64, facts.size[k.0] + 3);
         assert_eq!(program.classes.len(), 1, "copies share one class table");
         program.validate(&Limits::default()).unwrap();
+    }
+
+    /// The validator makes these sizes impossible. If it were ever wrong,
+    /// lowering must give up (reported as `SFX-INT-001`), not wrap or panic.
+    #[test]
+    fn impossible_sizes_stop_lowering_instead_of_overflowing() {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let b = ir.literal("b");
+        let choice = ir.choice(&[a, b]);
+        let choice = ir.finish(choice, Extent::Search);
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let repeat = ir.repeat(a, 2, Some(3));
+        let repeat = ir.finish(repeat, Extent::Search);
+        for pattern in [choice, repeat] {
+            let mut facts = validate(&pattern, &Limits::default()).unwrap();
+            facts.size[0] = usize::MAX as u64;
+            assert!(lower(&pattern, &facts).is_none(), "{pattern:?}");
+        }
     }
 }
