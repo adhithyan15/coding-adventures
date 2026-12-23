@@ -264,6 +264,17 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 		}
 		frag.Actions = append(frag.Actions, a)
 	}
+	// Before anything runs.  Judge looks again, at every file that is on disk,
+	// so one that cannot be read here is not passed over there.
+	for _, f := range sortedKeys(decl.Files) {
+		if strings.HasPrefix(f, "src/") || strings.HasPrefix(f, "tests/") {
+			if data, err := read.ReadFile(f); err == nil {
+				if found := mapComment(data); found != "" {
+					return kp.Fragment{}, errors.New("source-map-comment: " + f + " contains " + found)
+				}
+			}
+		}
+	}
 	if err := checkReferenced(decl, read); err != nil {
 		return kp.Fragment{}, err
 	}
@@ -422,6 +433,9 @@ func readChain(config string, read kp.Reader, allowed func(string) error) (compi
 		} else {
 			parents = append(parents, at)
 			first.Strict = first.Strict || cfg.Strict
+			if first.SourceMap == nil {
+				first.SourceMap = cfg.SourceMap // the nearest one that says wins
+			}
 		}
 		seen[at] = true
 		parent := cfg.Extends
@@ -632,6 +646,11 @@ func test(a *kp.Action, d kp.Declared, dir string, read kp.Reader, c compilation
 	cfg, err := readConfig(d, config, read)
 	if err != nil {
 		return err
+	}
+	// The runtime credits coverage through the source map.  The compiler's own
+	// is the only one that may say which lines ran.
+	if cfg.SourceMap == nil || !*cfg.SourceMap {
+		return mismatch(config + ` must have "sourceMap": true, itself or by what it extends`)
 	}
 	if err := c.inputsMayCompile(d, true); err != nil {
 		return err

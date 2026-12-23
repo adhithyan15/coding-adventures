@@ -6,6 +6,7 @@ package npm
 // that is exempt.
 
 import (
+	"bytes"
 	"errors"
 	"path"
 	"regexp"
@@ -21,6 +22,18 @@ const (
 	// nothing but re-exports.
 	barrel = "src/index.ts"
 )
+
+// mapComment returns the name of a source map directive if the bytes hold one,
+// in a comment, a string or anywhere else.  The runtime takes a script's map
+// from such a comment, and a hand-written map can credit lines that never ran.
+func mapComment(data []byte) string {
+	for _, name := range []string{"sourceMappingURL", "sourceURL"} {
+		if bytes.Contains(data, []byte(name)) {
+			return name
+		}
+	}
+	return ""
+}
 
 // walk returns every file under a top-level directory of the package, failing
 // on anything that is not a plain directory or regular file.
@@ -67,6 +80,18 @@ func walk(v *kp.Verdict, list kp.Lister, top string) []string {
 
 // judgeSources applies the rules for src/.
 func judgeSources(v *kp.Verdict, read kp.Reader, list kp.Lister) {
+	// What a source may import by name.  A manifest that cannot be read allows
+	// nothing.
+	packages := map[string]bool{}
+	if m, err := readManifest(read, "package.json"); err == nil {
+		packages[m.Name] = true // its own name, as documentation writes it
+		for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
+			for name := range group {
+				packages[name] = true
+			}
+		}
+	}
+	delete(packages, "")
 	for _, f := range walk(v, list, "src") {
 		if !strings.HasSuffix(f, ".ts") {
 			v.Fail("not-a-source-file", f+" is not a .ts file")
@@ -78,6 +103,9 @@ func judgeSources(v *kp.Verdict, read kp.Reader, list kp.Lister) {
 			continue
 		}
 		text := string(data)
+		if found := mapComment(data); found != "" {
+			v.Fail("source-map-comment", f+" contains "+found)
+		}
 		if strings.Contains(text, "node:coverage") {
 			v.Fail("coverage-comment", f+" contains a node:coverage comment, which hides code from the coverage gate")
 		}
@@ -88,7 +116,7 @@ func judgeSources(v *kp.Verdict, read kp.Reader, list kp.Lister) {
 				v.Fail("type-check-comment", f+" contains "+directive)
 			}
 		}
-		if err := staysInSrc(f, text); err != nil {
+		if err := staysInSrc(f, text, packages); err != nil {
 			v.Fail("import-leaves-src", f+": "+err.Error())
 		}
 		if f == barrel {
@@ -180,10 +208,37 @@ const interlude = `(?:\s|/\*(?s:.*?)\*/|//[^\n]*\n)*`
 var (
 	// import( and require( take one string literal and nothing computed.
 	call        = regexp.MustCompile(`\b(?:import|require)` + interlude + `\(`)
-	literalCall = regexp.MustCompile(`^` + interlude + "(?:\"[^\"\n]*\"|'[^'\n]*'|`[^`$\n]*`)" + interlude + `[),]`)
+	literalCall = regexp.MustCompile(`^` + interlude + "(\"[^\"\n]*\"|'[^'\n]*'|`[^`$\n]*`)" + interlude + `[),]`)
 	// What follows "from" or a bare "import".
 	named = regexp.MustCompile(`\b(?:from|import)` + interlude + `["']`)
+	// A directive that pulls a file into the compile.
+	reference = regexp.MustCompile(`///\s*<reference[^>\n]*\bpath\s*=`)
 )
+
+// loaders make ways of loading that the scan would not see.
+var loaders = []string{"createRequire", "getBuiltinModule"}
+
+// packageName is the package a bare specifier names: its first segment, or two
+// for a scoped one.
+func packageName(specifier string) string {
+	parts := strings.Split(specifier, "/")
+	if strings.HasPrefix(specifier, "@") && len(parts) > 1 {
+		return parts[0] + "/" + parts[1]
+	}
+	return parts[0]
+}
+
+// mayImport accepts a builtin by its "node:" name, or a path inside one of the
+// packages.  "node:module" makes loaders, so it is not among the builtins.
+func mayImport(specifier string, packages map[string]bool) bool {
+	if strings.ContainsAny(specifier, "%\\\n\r") || contains(strings.Split(specifier, "/"), "..") {
+		return false
+	}
+	if builtin, ok := strings.CutPrefix(specifier, "node:"); ok {
+		return builtin != "" && builtin != "module" && !strings.Contains(builtin, ":")
+	}
+	return packages[packageName(specifier)]
+}
 
 // literals calls visit with what follows each quote up to its partner on the
 // same line, escapes undone.  Every quote is tried, so no miscount of quotes
@@ -229,20 +284,33 @@ func literals(text string, visit func(at int, value string) error) error {
 	return nil
 }
 
-// staysInSrc refuses a relative specifier that leads out of src/, a computed
-// import, and a specifier that names a place rather than a package.
-func staysInSrc(file, text string) error {
-	for _, m := range call.FindAllStringIndex(text, -1) {
-		if !literalCall.MatchString(text[m[1]:]) {
-			return errors.New("import( and require( take one string literal, at " + clip(text[m[0]:]))
+// staysInSrc holds every specifier in a source, whether it follows "from", a
+// bare "import", "import(" or "require(", to a file of src/, a builtin or a
+// declared package.  A relative string anywhere must stay in src/ too.
+func staysInSrc(file, text string, packages map[string]bool) error {
+	for _, loader := range loaders {
+		if strings.Contains(text, loader) {
+			return errors.New("a source may not use " + loader)
 		}
 	}
-	specifiers := map[int]bool{}
+	if reference.MatchString(text) {
+		return errors.New("a source may not reference a path")
+	}
+	specifiers := map[int]bool{} // where each specifier's quote is
+	for _, m := range call.FindAllStringIndex(text, -1) {
+		literal := literalCall.FindStringSubmatchIndex(text[m[1]:])
+		if literal == nil {
+			return errors.New("import( and require( take one string literal, at " + clip(text[m[0]:]))
+		}
+		specifiers[m[1]+literal[2]] = true
+	}
 	for _, m := range named.FindAllStringIndex(text, -1) {
 		specifiers[m[1]-1] = true
 	}
-	return literals(text, func(at int, value string) error {
-		relative := value == ".." || strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../")
+	read := map[int]bool{}
+	err := literals(text, func(at int, value string) error {
+		read[at] = true
+		relative := value == "." || value == ".." || strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../")
 		if relative {
 			to := path.Join(path.Dir(file), value)
 			if (to != "src" && !strings.HasPrefix(to, "src/")) || strings.Contains(value, "%") {
@@ -250,12 +318,17 @@ func staysInSrc(file, text string) error {
 			}
 			return nil
 		}
-		if specifiers[at] && (strings.HasPrefix(value, "/") || strings.HasPrefix(value, "#") ||
-			strings.Contains(strings.TrimPrefix(value, "node:"), ":")) {
-			return errors.New(clip(value) + " names a place, not a package")
+		if specifiers[at] && !mayImport(value, packages) {
+			return errors.New(clip(value) + " is not a node: builtin or a declared dependency")
 		}
 		return nil
 	})
+	for at := range specifiers {
+		if err == nil && !read[at] {
+			return errors.New("a specifier cannot be read, at " + clip(text[at:]))
+		}
+	}
+	return err
 }
 
 // forbidden in any test file.
@@ -291,6 +364,9 @@ func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader, list kp.Lister) 
 		if err != nil {
 			v.Fail("source-unreadable", err.Error())
 			continue
+		}
+		if found := mapComment(data); found != "" {
+			v.Fail("source-map-comment", f+" contains "+found)
 		}
 		for _, re := range banned {
 			if found := re.Find(data); found != nil {

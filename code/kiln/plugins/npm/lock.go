@@ -6,6 +6,7 @@ package npm
 
 import (
 	"errors"
+	"path"
 	"regexp"
 	"strings"
 
@@ -14,7 +15,16 @@ import (
 
 const registry = "https://registry.npmjs.org/"
 
-var sha512 = regexp.MustCompile(`^sha512-[A-Za-z0-9+/]+={0,2}$`)
+var (
+	sha512  = regexp.MustCompile(`^sha512-[A-Za-z0-9+/]+={0,2}$`)
+	version = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+-]*$`)
+)
+
+// tarball is the registry's address for one version of a package, scoped or
+// not.
+func tarball(name, version string) string {
+	return registry + name + "/-/" + path.Base(name) + "-" + version + ".tgz"
+}
 
 // checkLock holds one lockfile to the registry.  siblings are the directories
 // the manifest names as "file:" dependencies: the only places a link may go.
@@ -55,7 +65,7 @@ func checkLock(read kp.Reader, name string, siblings map[string]string) error {
 		if !ok {
 			return bad(clip(key) + " is not an entry")
 		}
-		if err := exactKeys(entry, "resolved", "integrity", "link", "inBundle"); err != nil {
+		if err := exactKeys(entry, "name", "version", "resolved", "integrity", "link", "inBundle"); err != nil {
 			return bad(err.Error())
 		}
 		resolved, _ := entry["resolved"].(string)
@@ -66,8 +76,15 @@ func checkLock(read kp.Reader, name string, siblings map[string]string) error {
 			continue
 		}
 		integrity, _ := entry["integrity"].(string)
-		if !strings.HasPrefix(resolved, registry) || strings.Contains(resolved, "..") {
-			return bad(clip(key) + " does not come from " + registry)
+		// The entry's name is where it is installed.  An alias, which installs
+		// one package under another's name, is refused.
+		name := within[strings.LastIndex(within, "node_modules/")+len("node_modules/"):]
+		if other, present := entry["name"]; present && other != name {
+			return bad(clip(key) + " is an alias for another package")
+		}
+		at, _ := entry["version"].(string)
+		if !version.MatchString(at) || resolved != tarball(name, at) {
+			return bad(clip(key) + " does not come from " + registry + " under its own name and version")
 		}
 		if !sha512.MatchString(integrity) {
 			return bad(clip(key) + " has no single sha512 integrity")

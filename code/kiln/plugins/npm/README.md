@@ -59,6 +59,21 @@ re-exports only `./` paths, and no relative specifier in `src/` leads out of it
 `import(` and `require(` take one literal). The coverage records are of the
 declared sources and nothing else.
 
+A specifier in `src/`, after `from`, `import`, `import(` or `require(`, is a
+relative path, a `node:` builtin (not `node:module`), or a path inside a
+package the manifest lists in `dependencies` or `devDependencies`, or the
+package's own name. `data:`, `#`, absolute and other names are refused, as are
+`createRequire`, `getBuiltinModule` and `/// <reference path=`.
+
+## Source maps
+
+The runtime credits coverage through a script's source map, so only the
+compiler may write one. Every configuration a test action compiles with has
+`sourceMap: true`, itself or by what it extends (the nearest setting wins), and
+no file under `src/` or `tests/` contains `sourceMappingURL` or `sourceURL`
+anywhere (`source-map-comment`). The pack does not read the compiled output, so
+it does not check the map comment the compiler wrote.
+
 ## Configurations and manifests
 
 One strict reader (`strict.go`) reads them all: keys are exact, a repeated key
@@ -86,8 +101,10 @@ Everything else is refused, `noCheck`, `allowJs`, `paths`, `baseUrl`,
 
 It reads exactly the manifest, the lockfile and the sibling manifests; the
 package may have no `.npmrc` or `npm-shrinkwrap.json`. The lockfile is version
-3, every package in it comes from `https://registry.npmjs.org/` with one
-`sha512-` integrity, and a link goes only to a declared sibling.
+3, every package in it has one `sha512-` integrity and the registry's own
+address for its name and version
+(`https://registry.npmjs.org/<name>/-/<base>-<version>.tgz`; aliases are
+refused), and a link goes only to a declared sibling.
 
 ## Never-pass
 
@@ -101,6 +118,9 @@ rule runs it yet: the test library's preload is not on the main branch.
   error messages, or assert something trivial.
 - Code started by a test could overwrite the coverage file after the runner
   writes it.
+- The checks on sources are textual. A directive or loader name assembled at
+  run time (for instance a `sourceURL` inside a string given to `eval`) is not
+  seen: coverage is reported by the process under test.
 - A pull request can edit the declared names and the checks' inputs; judging
   from the base branch has to cover that.
 

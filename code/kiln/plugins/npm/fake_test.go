@@ -81,7 +81,7 @@ func newHost() fakeHost {
 		"package.json":                  `{"name":"@coding-adventures/lz77","devDependencies":{"typescript":"^5"}}`,
 		"package-lock.json":             goodLock,
 		"tsconfig.json":                 `{"compilerOptions":{"strict":true},"files":["src/lz77.ts","src/index.ts"],"include":[]}`,
-		"tsconfig.unit.json":            `{"compilerOptions":{"outDir":"dist-unit","rootDir":".","strict":true},"files":["src/index.ts","src/lz77.ts","tests/lz77.test.ts","tests/hostile_headers.test.ts"],"include":[]}`,
+		"tsconfig.unit.json":            `{"compilerOptions":{"outDir":"dist-unit","rootDir":".","strict":true,"sourceMap":true},"files":["src/index.ts","src/lz77.ts","tests/lz77.test.ts","tests/hostile_headers.test.ts"],"include":[]}`,
 		"src/index.ts":                  barrelText,
 		"src/lz77.ts":                   "export const compress = 1;\n",
 		"tests/lz77.test.ts":            "import { describe } from \"node:test\";\n",

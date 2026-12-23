@@ -264,9 +264,126 @@ func TestStrictReadersRefuseOtherShapes(t *testing.T) {
 	if err := checkLock(fakeHost{}, "absent", nil); err == nil {
 		t.Error("an absent lockfile passed")
 	}
-	ok := head + `{"":{},"../a":{},"../a/node_modules/x":{"resolved":"https://registry.npmjs.org/x","integrity":"sha512-AA=="},` +
+	ok := head + `{"":{},"../a":{},"../a/node_modules/x":{"version":"1.0.0","resolved":"https://registry.npmjs.org/x/-/x-1.0.0.tgz","integrity":"sha512-AA=="},` +
 		`"node_modules/a":{"resolved":"../a","link":true}}}`
 	if err := checkLock(fakeHost{files: map[string]string{"l": ok}}, "l", map[string]string{"a": "../a"}); err != nil {
 		t.Error(err)
+	}
+}
+
+// A source that names its own source map can have the runtime credit lines of
+// code that never ran.  The compiler writes the map, and nothing else may.
+func TestOnlyTheCompilerWritesSourceMaps(t *testing.T) {
+	const unitMap = `,"sourceMap":true`
+	with := func(unit, parent string) func(h fakeHost, d []kp.Declared, r map[string]string) {
+		return func(h fakeHost, d []kp.Declared, r map[string]string) {
+			h.files["tsconfig.unit.json"] = strings.Replace(h.files["tsconfig.unit.json"], unitMap, unit, 1)
+			if parent != "" {
+				h.files["tsconfig.unit.json"] = strings.Replace(h.files["tsconfig.unit.json"], `{"compilerOptions"`, `{"extends":"./tsconfig.json","compilerOptions"`, 1)
+				h.files["tsconfig.json"] = strings.Replace(h.files["tsconfig.json"], `"strict":true`, `"strict":true`+parent, 1)
+			}
+		}
+	}
+	for name, plant := range map[string]func(h fakeHost, d []kp.Declared, r map[string]string){
+		"no source map":               with("", ""),
+		"source map off":              with(`,"sourceMap":false`, ""),
+		"a map that is not a boolean": with(`,"sourceMap":"true"`, ""),
+		"the child turning a map off": with(`,"sourceMap":false`, unitMap),
+		"the parent's map being off":  with("", `,"sourceMap":false`),
+		"a map comment in a source": func(h fakeHost, _ []kp.Declared, _ map[string]string) {
+			h.files["src/lz77.ts"] += "//# sourceMappingURL=data:application/json;base64,e30=\n"
+		},
+		"a map name in a source string": func(h fakeHost, _ []kp.Declared, _ map[string]string) {
+			h.files["src/lz77.ts"] += "const s = \"sourceMappingURL\";\n"
+		},
+		"a source URL in a source": func(h fakeHost, _ []kp.Declared, _ map[string]string) {
+			h.files["src/lz77.ts"] += "//# sourceURL=x.ts\n"
+		},
+		"a map comment in a test": func(h fakeHost, _ []kp.Declared, _ map[string]string) {
+			h.files["tests/lz77.test.ts"] += "//@ sourceMappingURL=x.map\n"
+		},
+	} {
+		if err := expand(plant); err == nil {
+			t.Error("expanded with " + name)
+		}
+	}
+	for name, plant := range map[string]func(h fakeHost, d []kp.Declared, r map[string]string){
+		"the parent's map":           with("", unitMap),
+		"the child turning a map on": with(unitMap, `,"sourceMap":false`),
+	} {
+		if err := expand(plant); err != nil {
+			t.Error(name, err)
+		}
+	}
+	for file, text := range map[string]string{
+		"src/lz77.ts":        "//# sourceMappingURL=data:application/json;base64,e30=\n",
+		"tests/lz77.test.ts": "// sourceURL\n",
+	} {
+		h := newHost()
+		h.files[file] += text
+		refused(t, judge(t, h, tapOf(good()), goodRecords, nil), "source-map-comment")
+	}
+}
+
+// Every specifier in a source is a file of src/, a builtin by its node: name,
+// or a declared dependency, however it is written.
+func TestSourceImportsOnlyWhatIsDeclared(t *testing.T) {
+	for name, text := range map[string]string{
+		"an inline module":          "await import(\"data:text/javascript,1\");\n",
+		"an inline require":         "require('data:text/javascript,1');\n",
+		"a subpath import":          "await import(\"#inner\");\n",
+		"an absolute path":          "await import(\"/tmp/impl.js\");\n",
+		"an undeclared package":     "await import(\"left-pad\");\n",
+		"an undeclared import":      "import x from \"left-pad\";\n",
+		"an undeclared require":     "const x = require(/* a */ \"left-pad\");\n",
+		"an unprefixed builtin":     "import fs from \"fs\";\n",
+		"a way up in a package":     "import x from \"typescript/../../lib/impl.js\";\n",
+		"the module builtin":        "import m from \"node:module\";\n",
+		"a made require":            "const r = createRequire(here);\n",
+		"a builtin without imports": "process.getBuiltinModule(\"node:fs\");\n",
+		"a path reference":          "/// <reference path=\"./index.ts\" />\n",
+	} {
+		h := newHost()
+		h.files["src/lz77.ts"] += text
+		if v := judge(t, h, tapOf(good()), goodRecords, nil); v.Passed {
+			t.Error("passed with " + name)
+		}
+	}
+	h := newHost()
+	h.files["src/lz77.ts"] += "import a from \"typescript\";\nimport b from \"typescript/lib/x.js\";\nimport c from \"node:path\";\n" +
+		"await import(\"typescript\");\nimport d from \"@coding-adventures/lz77\";\nimport e from \".\";\n"
+	if v := judge(t, h, tapOf(good()), goodRecords, nil); !v.Passed {
+		t.Error(v.Failures)
+	}
+}
+
+// The address in the lockfile is the one the registry has for that name and
+// version, not some other package's.
+func TestLockedAddressIsTheEntrysOwn(t *testing.T) {
+	const head = `{"lockfileVersion":3,"packages":{"node_modules/`
+	const integrity = `,"integrity":"sha512-AA=="}}}`
+	at := func(key, rest, url string) error {
+		return checkLock(fakeHost{files: map[string]string{"l": head + key + `":{` + rest + `"resolved":"https://registry.npmjs.org/` + url + `"` + integrity}}, "l", nil)
+	}
+	for name, c := range map[string][3]string{
+		"another package":  {"left", `"version":"1.0.0",`, "right/-/right-1.0.0.tgz"},
+		"another version":  {"left", `"version":"1.0.0",`, "left/-/left-2.0.0.tgz"},
+		"no version":       {"left", ``, "left/-/left-1.0.0.tgz"},
+		"an alias":         {"left", `"name":"right","version":"1.0.0",`, "right/-/right-1.0.0.tgz"},
+		"the wrong scope":  {"@a/x", `"version":"1.0.0",`, "@b/x/-/x-1.0.0.tgz"},
+		"an unscoped twin": {"@a/x", `"version":"1.0.0",`, "x/-/x-1.0.0.tgz"},
+		"a query":          {"left", `"version":"1.0.0",`, "left/-/left-1.0.0.tgz?x=1"},
+		"a nested other":   {"a/node_modules/left", `"version":"1.0.0",`, "a/-/a-1.0.0.tgz"},
+	} {
+		if err := at(c[0], c[1], c[2]); err == nil {
+			t.Error("accepted " + name)
+		}
+	}
+	for key, url := range map[string]string{
+		"left": "left/-/left-1.0.0.tgz", "@a/x": "@a/x/-/x-1.0.0.tgz", "a/node_modules/@s/y": "@s/y/-/y-1.0.0.tgz",
+	} {
+		if err := at(key, `"version":"1.0.0",`, url); err != nil {
+			t.Error(err)
+		}
 	}
 }

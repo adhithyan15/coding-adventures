@@ -34,6 +34,7 @@ type compilerConfig struct {
 	Patterns        bool // it has a non-empty include, exclude or references
 	Strict          bool // it says "strict": true
 	OutDir, RootDir string
+	SourceMap       *bool // nil when this configuration does not say
 }
 
 func parseConfig(read kp.Reader, name string) (compilerConfig, error) {
@@ -82,6 +83,13 @@ func parseConfig(read kp.Reader, name string) (compilerConfig, error) {
 		}
 	}
 	c.Strict = options["strict"] == true
+	if v, present := options["sourceMap"]; present {
+		b, ok := v.(bool)
+		if !ok {
+			return bad(errors.New("sourceMap is true or false"))
+		}
+		c.SourceMap = &b
+	}
 	for key, into := range map[string]*string{"outDir": &c.OutDir, "rootDir": &c.RootDir} {
 		if v, present := options[key]; present {
 			s, ok := v.(string)
