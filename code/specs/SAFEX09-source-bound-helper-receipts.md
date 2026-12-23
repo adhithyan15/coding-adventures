@@ -212,7 +212,8 @@ multi-line anchors and scoped flags, #22595) the `ast.rs`, `lib.rs` and
 `program.rs` digests were refreshed, along with the byte offsets below; the
 same three digests were refreshed again within 0.9.0 when compile memory was
 bounded (#22626), where the caller's class parameter took the type that holds a
-shared range table. The text of the helper, module declaration, caller body and
+shared range table, and `program.rs` and its offsets once more when repeated bodies
+stopped being recompiled. The text of the helper, module declaration, caller body and
 call expression is unchanged. If the reviewed source head changes before implementation or
 publication, refresh the full table and selectors from that new reviewed Git
 tree before using the profile.
@@ -224,7 +225,7 @@ tree before using the profile.
 | `checked.rs` | `5b290573a6d1e666a203f2e56ffeb748ce13cbbdcecca7e517209163fc2e764c` |
 | `checked/runtime.rs` | `6d9ab1379c9659a1ae5213e51d7c376991ac8be156c9a63626c66074334b746c` |
 | `lib.rs` | `80ff150fb5f00b2fbda1634fe7f5c736a5d6a8d52f0bd15f309f330e66b6ae4a` |
-| `program.rs` | `5c53bc0a5a16b02dd96fcdf895e24ba7a8fc27afe7548690f89b706a824e998a` |
+| `program.rs` | `b5f8a72533b23fe622202aa24f01c6096597c22a4be78b22ceaa9b77690f012b` |
 | `scalar.rs` | `63a55c18738cd526119740be97b104b4f9d71c1c3560988855be8c66d01ebf23` |
 | `unicode_tables.rs` | `446973f7f740038a9c4be4e3460eaade43b85cd926865e9087ed078d2d91a69c` |
 
@@ -238,10 +239,10 @@ The adopter MUST compare both AST spans to these literal selector constants
 before lowering or constructing the symbolic model; it may not merely capture
 the parser-produced spans dynamically. The trusted `mod scalar;` declaration
 in `lib.rs` spans `[2310, 2321)`. In `program.rs`, the
-trusted `class_matches_checked` declaration begins at byte 69163, its body
-spans `[69366, 69951)`, and the unique call expression
+trusted `class_matches_checked` declaration begins at byte 71037, its body
+spans `[71240, 71825)`, and the unique call expression
 `scalar_range_relation(u32::from(ch), u32::from(range.start),
-u32::from(range.end))` spans `[69599, 69681)`. Whole-file pins for `lib.rs` and
+u32::from(range.end))` spans `[71473, 71555)`. Whole-file pins for `lib.rs` and
 `program.rs` detect source changes around these spans, including comments,
 raw-string decoys, call-before-charge edits, and mapping changes. This is a
 reviewed byte-pinned snapshot check, not a general parser-proven call graph or

@@ -15,9 +15,9 @@
 //! copy-on-write slot vector). The `Save` instructions the capture groups compile
 //! to are epsilon no-ops in the first two modes.
 
-use crate::ast::{Assertion, Ast, Class, ClassRange, Flags, ParseError};
+use crate::ast::{Assertion, Ast, ClassRange, Flags, ParseError};
 use crate::scalar::scalar_range_relation;
-use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -158,8 +158,6 @@ fn compile_with_anchor_static(
         dot_all: flags.dot_matches_new_line,
         fold: flags.case_insensitive,
         cap: max_insts,
-        classes: HashMap::new(),
-        tree: std::marker::PhantomData,
     };
     // Bracket the whole program with the overall-match saves (slots 0/1). These are
     // epsilon no-ops for `is_match`/`find`; only `captures` records them.
@@ -573,33 +571,16 @@ fn starts_with_start_anchor(ast: &Ast) -> bool {
     }
 }
 
-struct Compiler<'a> {
+struct Compiler {
     insts: Vec<Inst>,
     /// The `s` and `i` values for the instructions being emitted.
     dot_all: bool,
     fold: bool,
     cap: usize,
-    /// The table already built for each class atom. The key is the atom's
-    /// address in the tree, which a repetition visits again and again; the
-    /// tree is borrowed for as long as the map lives, so no address is reused.
-    classes: HashMap<*const Class, SharedClass>,
-    /// Ties the map's addresses to the borrowed tree.
-    tree: std::marker::PhantomData<&'a Ast>,
 }
 
-impl<'a> Compiler<'a> {
-    /// The instruction form of `class`, building its table on first sight only.
-    fn shared_class(&mut self, class: &'a Class) -> SharedClass {
-        self.classes
-            .entry(std::ptr::from_ref(class))
-            .or_insert_with(|| SharedClass {
-                negated: class.negated,
-                ranges: Arc::from(class.ranges.as_slice()),
-            })
-            .clone()
-    }
-
-    fn emit(&mut self, ast: &'a Ast) {
+impl Compiler {
+    fn emit(&mut self, ast: &Ast) {
         // Stop growing once over the cap; `compile` turns this into an error.
         // This bounds memory even for `{0,huge}` expansions.
         if self.insts.len() > self.cap {
@@ -611,10 +592,15 @@ impl<'a> Compiler<'a> {
             Ast::AnyChar => self.insts.push(Inst::Any {
                 dot_all: self.dot_all,
             }),
-            Ast::Class(class) => {
-                let class = self.shared_class(class);
-                self.insts.push(Inst::Class(class, self.fold));
-            }
+            // The one place a range table is built. A repetition duplicates the
+            // instruction, not the table (see `emit_copy`).
+            Ast::Class(class) => self.insts.push(Inst::Class(
+                SharedClass {
+                    negated: class.negated,
+                    ranges: Arc::from(class.ranges.as_slice()),
+                },
+                self.fold,
+            )),
             // A scoped flag change: emit the atom under it, then restore.
             Ast::Flagged {
                 case_insensitive,
@@ -657,7 +643,7 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn emit_alternation(&mut self, branches: &'a [Ast]) {
+    fn emit_alternation(&mut self, branches: &[Ast]) {
         // a|b|c  =>  split a, (split b, c). Jumps route each branch to the end.
         if branches.len() == 1 {
             self.emit(&branches[0]);
@@ -685,7 +671,70 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn emit_repeat(&mut self, inner: &'a Ast, min: u32, max: Option<u32>, greedy: bool) {
+    /// Append one more copy of a repeated body. The first call compiles
+    /// `inner`; later calls duplicate the instructions it produced.
+    ///
+    /// ## Why not compile the body again each time
+    ///
+    /// The instruction cap bounds what is *written*, but compiling also *reads*
+    /// the tree, and some trees write little or nothing:
+    ///
+    /// ```text
+    ///   (?:(?:){100000}){100000}    24 bytes, no instructions, 10^10 rounds
+    ///   (?:a(?:)(?:)...){100000}    one instruction, thousands of nodes per copy
+    /// ```
+    ///
+    /// Duplicating reads only instructions, so compiling visits every tree node
+    /// exactly once, however the repetitions are nested.
+    ///
+    /// ## Why a duplicate is the same program
+    ///
+    /// A body's instructions refer to one another only by `Split` and `Jmp`
+    /// targets, all between the body's start and its end. Moving the block
+    /// means adding the distance moved to each target; everything else
+    /// (characters, flags, shared class tables, capture slots) is identical in
+    /// every copy:
+    ///
+    /// ```text
+    ///   0: split 1, 3        3: split 4, 6     <- same instructions, +3
+    ///   1: char a            4: char a
+    ///   2: jmp 0             5: jmp 3
+    /// ```
+    fn emit_copy(&mut self, inner: &Ast, block: &mut Option<Range<usize>>) {
+        let start = self.insts.len();
+        match block {
+            None => {
+                self.emit(inner);
+                *block = Some(start..self.insts.len());
+            }
+            Some(first) => {
+                let moved = start - first.start;
+                for pc in first.clone() {
+                    let inst = match &self.insts[pc] {
+                        Inst::Split(a, b) => Inst::Split(a + moved, b + moved),
+                        Inst::Jmp(target) => Inst::Jmp(target + moved),
+                        other => other.clone(),
+                    };
+                    self.insts.push(inst);
+                }
+            }
+        }
+    }
+
+    /// `count` back-to-back copies of a body, stopping at the cap. A body that
+    /// compiles to nothing (`(?:)`, `x{0}`) also stops: more copies of nothing
+    /// are nothing. An assertion such as `^` or `\b` is one instruction, so the
+    /// cap stops it.
+    fn emit_mandatory(&mut self, inner: &Ast, count: u32, block: &mut Option<Range<usize>>) {
+        for _ in 0..count {
+            if self.insts.len() > self.cap || block.as_ref().is_some_and(Range::is_empty) {
+                return;
+            }
+            self.emit_copy(inner, block);
+        }
+    }
+
+    fn emit_repeat(&mut self, inner: &Ast, min: u32, max: Option<u32>, greedy: bool) {
         match max {
             None if min == 0 && is_nullable(inner) => {
                 // `e*` with a **nullable body** — compile as the optional plus
@@ -742,17 +791,13 @@ impl<'a> Compiler<'a> {
                 // is what makes the extent match for a nullable body — `(a??)+` on
                 // "aa" ⇒ `0..0`. (Looping to a separate entry split instead would
                 // rank the body's consume alternative above the exit and over-match.)
-                for _ in 0..(min - 1) {
-                    if self.insts.len() > self.cap {
-                        return;
-                    }
-                    self.emit(inner);
-                }
+                let mut block = None;
+                self.emit_mandatory(inner, min - 1, &mut block);
                 if self.insts.len() > self.cap {
                     return;
                 }
                 let body = self.insts.len();
-                self.emit(inner);
+                self.emit_copy(inner, &mut block);
                 if self.insts.len() > self.cap {
                     return;
                 }
@@ -768,11 +813,10 @@ impl<'a> Compiler<'a> {
             Some(max) => {
                 // Emit `min` mandatory copies, then the optional ones. The cap check
                 // bails early so a large `min` cannot spin past the program-size cap.
-                for _ in 0..min {
-                    if self.insts.len() > self.cap {
-                        return;
-                    }
-                    self.emit(inner);
+                let mut block = None;
+                self.emit_mandatory(inner, min, &mut block);
+                if self.insts.len() > self.cap {
+                    return;
                 }
                 // `{min,max}` — (max - min) optional copies. The cap check must be
                 // *inside* the loop and before the `Split` push, otherwise a large
@@ -787,7 +831,7 @@ impl<'a> Compiler<'a> {
                     self.insts.push(Inst::Split(0, 0));
                     split_positions.push(split_at);
                     let body = self.insts.len();
-                    self.emit(inner);
+                    self.emit_copy(inner, &mut block);
                     // Patch: on entry, try body (greedy) or skip to end.
                     self.insts[split_at] = if greedy {
                         Inst::Split(body, 0) // second target patched to end below

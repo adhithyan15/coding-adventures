@@ -133,6 +133,13 @@ several thousand `\w` written out reach the limit. The worst accepted patterns
 tested stay under 96 MiB of heap while compiling
 (`tests/compile_memory.rs`).
 
+Compile time is bounded by the same limits. Each repeated body is compiled once
+and its instructions are then duplicated, so compiling reads every part of the
+pattern once. A repetition of something that compiles to nothing, such as
+`(?:(?:){100000}){100000}`, finishes immediately, and one of an assertion, such
+as `(?:\b){100000}`, writes one instruction per copy and stops at the
+instruction limit (`tests/compile_time.rs`).
+
 The `checked` profile has its own caller-supplied limits.
 
 ## Match extents

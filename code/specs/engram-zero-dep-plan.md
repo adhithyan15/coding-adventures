@@ -154,6 +154,10 @@ DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
   *written* in the pattern once, however often it is repeated. It also bounds
   the parser's working memory, including inside one long bracket class. The
   checked profile keeps its own caller-supplied limits and is unchanged.
+
+  Compile time must be bounded too: a repeated body is compiled once and its
+  instructions duplicated, so a repetition of something that emits nothing,
+  such as `(?:(?:){100000}){100000}`, cannot spin.
 - **Escape rules (regex-engine 0.7.0, #22557; extended in 0.8.0).** These are
   the legacy `Regex`/`RegexBuilder` rules; the checked profile accepts none of
   the 0.8.0 additions. Inside a bracket class a shorthand or property escape

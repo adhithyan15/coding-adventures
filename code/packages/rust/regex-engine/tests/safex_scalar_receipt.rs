@@ -39,9 +39,9 @@ const MODULE_DECLARATION: &str = "mod scalar;";
 const PINNED_HELPER_FN_AST_SPAN: (usize, usize) = (303, 473);
 const PINNED_HELPER_BODY_AST_SPAN: (usize, usize) = (365, 473);
 const PINNED_MODULE_DECLARATION_SPAN: (usize, usize) = (2310, 2321);
-const PINNED_CALLER_HEADER_START: usize = 69163;
-const PINNED_CALLER_BODY_SPAN: (usize, usize) = (69366, 69951);
-const PINNED_CALLSITE_SPAN: (usize, usize) = (69599, 69681);
+const PINNED_CALLER_HEADER_START: usize = 71037;
+const PINNED_CALLER_BODY_SPAN: (usize, usize) = (71240, 71825);
+const PINNED_CALLSITE_SPAN: (usize, usize) = (71473, 71555);
 const KERNEL_NAME: &str = "drat-check";
 const KERNEL_VERSION: &str = "0.1.0";
 const PINNED_SOURCE_MANIFEST: [(&str, &str); 8] = [
@@ -67,7 +67,7 @@ const PINNED_SOURCE_MANIFEST: [(&str, &str); 8] = [
     ),
     (
         "program.rs",
-        "5c53bc0a5a16b02dd96fcdf895e24ba7a8fc27afe7548690f89b706a824e998a",
+        "b5f8a72533b23fe622202aa24f01c6096597c22a4be78b22ceaa9b77690f012b",
     ),
     (
         "scalar.rs",

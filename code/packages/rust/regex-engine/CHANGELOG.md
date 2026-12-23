@@ -40,6 +40,15 @@
   no spare capacity, so neither can grow past what the limit counts.
 - The `checked` profile's limits and refusals are unchanged.
 
+### Compile time is bounded
+
+- Fixed a hang: repeating something that compiles to no instructions never
+  reached the instruction cap, so `(?:(?:){100000}){100000}` (24 bytes) took
+  30 seconds, and one more level of nesting far longer. A large body writing few
+  instructions, such as thousands of `(?:)` repeated 100,000 times, took
+  seconds too. A repeated body is now compiled once and its instructions
+  duplicated. The compiled program, and so matching, is unchanged.
+
 ### Qualification pins
 
 - Refreshed the SafeX profile and scalar-receipt source identities for the
