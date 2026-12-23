@@ -32,7 +32,8 @@
 //!        │  CredentialSource::redeem . V-S3/S7 only now is a lease consumed (V-S6)
 //!        ▼
 //!   request bytes (zeroizing) ........ V-S2 secret in exactly one header
-//!        │  Transport::exchange ...... V-R1 TLS to the CHECKED address
+//!        │  Transport::exchange ...... V-R1 TLS to the CHECKED address,
+//!        │                             V-R5 all of it before one deadline
 //!        ▼
 //!   raw response (zeroizing)
 //!        │  mask_echoes .............. V-S4 every echo masked IN PLACE, first
@@ -60,7 +61,8 @@
 
 use std::fmt;
 use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::Arc;
 use std::time::Duration;
 
 use chief_of_staff_agent_manifest::Capability;
@@ -78,6 +80,12 @@ use operation_primitives::OperationHttpClient;
 /// The D18D tool id.
 pub const NET_FETCH_TOOL_ID: &str = "net.fetch";
 
+/// The longest one fetch may take, in seconds (V-R5).
+///
+/// One constant feeds both the declared `timeout_seconds` of
+/// [`tool_definition`] and the deadline [`Limits::default`] enforces, so the
+/// promise and the enforcement cannot drift apart.
+pub const NET_FETCH_TIMEOUT_SECONDS: u32 = 45;
 /// Longest accepted URL, in bytes.
 pub const MAX_URL_BYTES: usize = 2048;
 /// Most model-supplied request headers.
@@ -173,7 +181,8 @@ pub enum FetchError {
     Protocol,
     /// The body was not UTF-8 (V-R7).
     BinaryBody,
-    /// A connect, handshake, read, or write timed out.
+    /// A connect, handshake, read, or write timed out, or the fetch's total
+    /// deadline passed.
     Timeout,
 }
 
@@ -768,6 +777,59 @@ fn encode_request(
     out
 }
 
+// ── Time (V-R5) ──────────────────────────────────────────────────────────────
+
+/// A clock that only moves forward, as time elapsed since some fixed origin.
+///
+/// The pipeline never reads the time itself (CLAUDE.md rules 16 and 17): it is
+/// handed one of these. This crate ships no implementation: reading the time
+/// is an authority the application holds and passes in. The daemon adapts its
+/// monotonic process clock; a test hands in a clock it can move by hand, and
+/// "45 seconds later" costs nothing.
+pub trait MonotonicClock: Send + Sync {
+    /// Time elapsed since this clock's origin.
+    fn now(&self) -> Duration;
+}
+
+/// The moment by which one fetch must be over.
+///
+/// A socket timeout bounds one wait: a server sending a byte every 14 s never
+/// trips a 15 s read timeout. A deadline bounds their sum.
+///
+/// ```text
+///   start                                             expires_at
+///     │ connect │ handshake │ write │ read read read …    │
+///     └────────── each wait gets min(per-op, time left) ──┘
+/// ```
+#[derive(Clone)]
+pub struct Deadline {
+    clock: Arc<dyn MonotonicClock>,
+    expires_at: Duration,
+}
+
+impl Deadline {
+    /// A deadline `total` from the clock's present.
+    pub fn after(clock: Arc<dyn MonotonicClock>, total: Duration) -> Self {
+        let expires_at = clock.now().saturating_add(total);
+        Self { clock, expires_at }
+    }
+
+    /// Time left, or [`FetchError::Timeout`] when there is none. Never zero,
+    /// which `std` rejects as a socket timeout.
+    pub fn remaining(&self) -> Result<Duration, FetchError> {
+        match self.expires_at.checked_sub(self.clock.now()) {
+            Some(left) if !left.is_zero() => Ok(left),
+            _ => Err(FetchError::Timeout),
+        }
+    }
+
+    /// The timeout for the next blocking step: its own limit, or what is left
+    /// of the fetch, whichever is shorter.
+    pub fn clamp(&self, per_operation: Duration) -> Result<Duration, FetchError> {
+        Ok(self.remaining()?.min(per_operation))
+    }
+}
+
 /// Bounds and timeouts the transport must apply (V-R5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -777,6 +839,8 @@ pub struct Limits {
     pub handshake_timeout: Duration,
     /// Per-read and per-write timeout.
     pub io_timeout: Duration,
+    /// Longest the whole fetch may take; see [`Deadline`].
+    pub total_timeout: Duration,
     /// Most bytes to read from the wire.
     pub max_wire_bytes: usize,
 }
@@ -787,6 +851,7 @@ impl Default for Limits {
             connect_timeout: Duration::from_secs(10),
             handshake_timeout: Duration::from_secs(10),
             io_timeout: Duration::from_secs(15),
+            total_timeout: Duration::from_secs(u64::from(NET_FETCH_TIMEOUT_SECONDS)),
             max_wire_bytes: MAX_WIRE_BYTES,
         }
     }
@@ -797,13 +862,65 @@ pub trait Transport: Send + Sync {
     /// Send `request` over TLS to `address`, using `server_name` for SNI and
     /// certificate verification, and read the response up to
     /// `limits.max_wire_bytes`.
+    ///
+    /// Every blocking step must be bounded by `deadline` as well as by the
+    /// per-operation `limits`, and fail with [`FetchError::Timeout`] once it
+    /// has passed.
     fn exchange(
         &self,
         server_name: &str,
         address: SocketAddr,
         request: &[u8],
         limits: &Limits,
+        deadline: &Deadline,
     ) -> Result<Zeroizing<Vec<u8>>, FetchError>;
+}
+
+/// A TCP stream whose every read and write is bounded by a [`Deadline`].
+///
+/// The TLS layer sits *on top* of this, so the handshake, the request and the
+/// response all pass through these two methods. That matters because one TLS
+/// call can make any number of socket calls: a record arriving a byte at a
+/// time is thousands of successful reads inside a single `read`. Checking
+/// between TLS calls would never get a turn; checking between socket calls
+/// does.
+///
+/// ```text
+///   rustls  ── read ──▶ DeadlineStream ── set timeout = min(per-op, left) ──▶ socket
+///                              └── nothing left ──▶ TimedOut
+/// ```
+struct DeadlineStream {
+    tcp: TcpStream,
+    per_operation: Duration,
+    deadline: Deadline,
+}
+
+impl DeadlineStream {
+    /// The timeout for the next socket call, or the error that ends the fetch.
+    fn next_timeout(&self) -> std::io::Result<Option<Duration>> {
+        self.deadline
+            .clamp(self.per_operation)
+            .map(Some)
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))
+    }
+}
+
+impl Read for DeadlineStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.tcp.set_read_timeout(self.next_timeout()?)?;
+        self.tcp.read(buf)
+    }
+}
+
+impl Write for DeadlineStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.tcp.set_write_timeout(self.next_timeout()?)?;
+        self.tcp.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.tcp.flush()
+    }
 }
 
 /// The production transport: `tls-platform` over the checked address.
@@ -816,20 +933,42 @@ impl Transport for TlsTransport {
         address: SocketAddr,
         request: &[u8],
         limits: &Limits,
+        deadline: &Deadline,
     ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
-        let mut config = tls_platform::TlsConfig::https_default();
-        config.connect_timeout = limits.connect_timeout;
-        config.handshake_timeout = limits.handshake_timeout;
-        config.read_timeout = Some(limits.io_timeout);
-        config.write_timeout = Some(limits.io_timeout);
-        let connector = tls_platform::default_connector();
-        let mut stream = connector
-            .connect_addr(server_name, address, &config)
-            .map_err(map_tls_error)?;
-        stream.write_all(request).map_err(map_io_error)?;
-        stream.flush().map_err(map_io_error)?;
-        read_limited(&mut stream, limits.max_wire_bytes)
+        // A failure after the deadline is reported as the deadline: the layer
+        // that noticed may describe a cut-off socket as something else.
+        tls_exchange(server_name, address, request, limits, deadline)
+            .map_err(|error| deadline.remaining().err().unwrap_or(error))
     }
+}
+
+fn tls_exchange(
+    server_name: &str,
+    address: SocketAddr,
+    request: &[u8],
+    limits: &Limits,
+    deadline: &Deadline,
+) -> Result<Zeroizing<Vec<u8>>, FetchError> {
+    let endpoint =
+        tls_platform::TlsEndpoint::new(server_name, address.port()).map_err(map_tls_error)?;
+    let config = tls_platform::TlsConfig::https_default();
+
+    let tcp = TcpStream::connect_timeout(&address, deadline.clamp(limits.connect_timeout)?)
+        .map_err(map_io_error)?;
+    let stream = DeadlineStream {
+        tcp,
+        per_operation: limits.handshake_timeout,
+        deadline: deadline.clone(),
+    };
+    // `endpoint` carries the URL's host for SNI and certificate verification,
+    // while the socket above is already connected to the checked address.
+    let mut tls = tls_platform::RustlsConnector
+        .handshake_over(endpoint, stream, &config)
+        .map_err(map_tls_error)?;
+    tls.get_mut().per_operation = limits.io_timeout;
+    tls.write_all(request).map_err(map_io_error)?;
+    tls.flush().map_err(map_io_error)?;
+    read_limited(&mut tls, limits.max_wire_bytes)
 }
 
 /// Read until EOF or `limit` bytes, into one allocation made up front. A
@@ -866,6 +1005,7 @@ fn map_tls_error(error: tls_platform::TlsError) -> FetchError {
     use tls_platform::TlsError;
     match error {
         TlsError::TcpConnect { source, .. } => map_io_error(source),
+        TlsError::Timeout { .. } => FetchError::Timeout,
         TlsError::DnsResolutionFailed { .. } => FetchError::Network,
         _ => FetchError::Tls,
     }
@@ -1266,22 +1406,25 @@ pub struct NetFetch<R: Resolver, T: Transport> {
     resolver: R,
     transport: T,
     limits: Limits,
+    clock: Arc<dyn MonotonicClock>,
 }
 
 impl NetFetch<SystemResolver, TlsTransport> {
-    /// The production composition: system DNS and `tls-platform`.
-    pub fn production() -> Self {
-        Self::new(SystemResolver, TlsTransport)
+    /// The production composition: system DNS and `tls-platform`, timed by
+    /// the application's `clock`.
+    pub fn production(clock: Arc<dyn MonotonicClock>) -> Self {
+        Self::new(SystemResolver, TlsTransport, clock)
     }
 }
 
 impl<R: Resolver, T: Transport> NetFetch<R, T> {
     /// Compose a fetcher with the default [`Limits`].
-    pub fn new(resolver: R, transport: T) -> Self {
+    pub fn new(resolver: R, transport: T, clock: Arc<dyn MonotonicClock>) -> Self {
         Self {
             resolver,
             transport,
             limits: Limits::default(),
+            clock,
         }
     }
 
@@ -1296,8 +1439,13 @@ impl<R: Resolver, T: Transport> NetFetch<R, T> {
         request: &FetchRequest,
         credentials: Option<&dyn CredentialSource>,
     ) -> Result<FetchResponse, FetchError> {
+        // V-R5: one deadline for the whole fetch, fixed before any work.
+        let deadline = Deadline::after(Arc::clone(&self.clock), self.limits.total_timeout);
         let target = allowlist.authorize(&request.url)?;
         let address = checked_address(&self.resolver, &target)?;
+        // The system resolver cannot be interrupted, but its time counts. A
+        // fetch that is already over must not spend a lease (V-S6).
+        deadline.remaining()?;
 
         let redeemed = match &request.credential {
             None => None,
@@ -1317,9 +1465,9 @@ impl<R: Resolver, T: Transport> NetFetch<R, T> {
                 .as_ref()
                 .map(|(header, _, value)| (*header, value.as_slice())),
         );
-        let mut raw = self
-            .transport
-            .exchange(&target.host, address, &wire, &self.limits)?;
+        let mut raw =
+            self.transport
+                .exchange(&target.host, address, &wire, &self.limits, &deadline)?;
         drop(wire);
         let stream_was_cut = raw.len() >= self.limits.max_wire_bytes;
         let needles: Vec<&[u8]> = match &redeemed {
@@ -1454,7 +1602,7 @@ pub fn tool_definition() -> ToolDefinition {
         required_tier: PrivilegeTier::Tier1,
         required_capabilities: vec!["net:connect".to_string()],
         preferred_lock_scope: None,
-        timeout_seconds: Some(45),
+        timeout_seconds: Some(NET_FETCH_TIMEOUT_SECONDS),
         tags: vec!["net".to_string(), "vault".to_string()],
         stability: ToolStability::Experimental,
     }
@@ -1463,6 +1611,87 @@ pub fn tool_definition() -> ToolDefinition {
 #[cfg(test)]
 mod unit {
     use super::*;
+    use std::net::TcpListener;
+    use std::time::Instant;
+
+    /// Real elapsed time, for tests that wait on real sockets.
+    struct TestClock(Instant);
+
+    impl MonotonicClock for TestClock {
+        fn now(&self) -> Duration {
+            self.0.elapsed()
+        }
+    }
+
+    /// A plain-TCP stream to a loopback server, bounded by `total`. TLS sits
+    /// above this wrapper, so what holds for it holds for the TLS reads.
+    fn bounded_stream(
+        total: Duration,
+        serve: impl FnOnce(TcpStream) + Send + 'static,
+    ) -> DeadlineStream {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                serve(stream);
+            }
+        });
+        DeadlineStream {
+            tcp: TcpStream::connect(address).unwrap(),
+            per_operation: Duration::from_secs(15),
+            deadline: Deadline::after(Arc::new(TestClock(Instant::now())), total),
+        }
+    }
+
+    #[test]
+    fn a_response_trickled_byte_by_byte_hits_the_total_deadline() {
+        let mut stream = bounded_stream(Duration::from_millis(300), |mut server| {
+            for _ in 0..40 {
+                std::thread::sleep(Duration::from_millis(40));
+                if server.write_all(b"x").is_err() {
+                    return;
+                }
+            }
+        });
+        let started = Instant::now();
+        let outcome = read_limited(&mut stream, 1024).map(|bytes| bytes.len());
+        assert_eq!(outcome, Err(FetchError::Timeout));
+        assert!(started.elapsed() < Duration::from_millis(900));
+    }
+
+    #[test]
+    fn a_prompt_server_is_read_to_the_end() {
+        let mut stream = bounded_stream(Duration::from_millis(1500), |mut server| {
+            let mut request = [0_u8; 4];
+            server.read_exact(&mut request).unwrap();
+            server.write_all(b"pong").unwrap();
+        });
+        stream.write_all(b"ping").unwrap();
+        stream.flush().unwrap();
+        assert_eq!(&*read_limited(&mut stream, 1024).unwrap(), b"pong");
+    }
+
+    #[test]
+    fn nothing_is_written_once_the_deadline_has_passed() {
+        let mut stream = bounded_stream(Duration::from_millis(20), |server| {
+            std::thread::sleep(Duration::from_millis(500));
+            drop(server);
+        });
+        std::thread::sleep(Duration::from_millis(40));
+        let error = stream.write_all(b"ping").map_err(map_io_error);
+        assert_eq!(error, Err(FetchError::Timeout));
+    }
+
+    #[test]
+    fn a_handshake_timeout_is_a_timeout_not_a_tls_failure() {
+        assert_eq!(
+            map_tls_error(tls_platform::TlsError::Timeout {
+                phase: "tls-handshake",
+                elapsed_ms: 1,
+            }),
+            FetchError::Timeout
+        );
+    }
 
     #[test]
     fn chunked_decoding_handles_extensions_and_detects_truncation() {

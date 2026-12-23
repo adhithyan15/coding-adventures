@@ -62,30 +62,12 @@
 % `trust authoritative`. Each derived answer additionally carries the
 % citations of its two premises, so nothing it relied on goes uncited.
 %
-% *** A LIMITATION, STATED PLAINLY RATHER THAN LEFT TO BE DISCOVERED. ***
-% Provenance in this stdlib is attached at TABLE level: a table's `source`
-% envelope and its `cites` corroborations cover EVERY row, not the row that
-% happened to match. So the two answers here are provenanced IDENTICALLY.
-% The `cave_floor` answer carries the same citation list as the
-% `cave_ceiling` one — with the stalactite sentence as its primary citation
-% and the stalagmite sentence only as a corroboration — even though the
-% stalactite row played no part in deriving it.
-%
-% This is worth saying because the tempting claim is the opposite one: that
-% the ceiling answer traces to the stalactite sentence and the floor answer
-% to the stalagmite one. An earlier draft of this library's test asserted
-% exactly that, and the assertions PASSED — both sentences appear in the
-% output of any successful use of the growth-surface table, so the test
-% proved nothing while reading as though it proved per-answer attribution.
-% A library about provenance honesty does not get to overclaim its own
-% provenance. What holds is: BOTH PREMISES ARE CITED. What does not hold
-% is: each answer is cited with the sentence that produced it.
-%
-% `facts_compoundspeleothemsurface_e2e.rs` pins the limitation with a
-% floor-only query, which under row-level provenance would carry only the
-% stalagmite sentence and today carries the stalactite one too. If that
-% test ever fails, row-level provenance has landed and this header should
-% be revisited with it.
+% Each premise table attaches its sentence to the row it grounds where the rows
+% have different sentences (`speleothem_growth_surface`), so a derived answer
+% cites the sentence of the row it used: the `cave_floor` answer carries the
+% stalagmite sentence and not the stalactite one (#13893). Both
+% `speleothem_component` rows rest on the same two sentences about columns.
+% `facts_compoundspeleothemsurface_e2e.rs` pins this with a floor-only query.
 %
 % Honest abstention (inherited from the premises):
 %
