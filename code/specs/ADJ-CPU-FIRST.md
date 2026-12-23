@@ -677,7 +677,14 @@ exactly.
   yet superseded against the **current (or candidate) log state**, not the
   state at which it was first derived: comparing leaf lists alone, or replaying
   the old state, repeats the omission, because a second run of the same engine leaves out the
-  same slice. *Check:* a fixture engine omits one consulted slice and a
+  same slice. Two kinds of decision
+  are expected not to re-derive, and are not mismatches: those whose payload was
+  erased, which keep their stored output (8A.5-R3), and those depending on a
+  revoked producer that no correction has yet replaced (8A.4-R2). The replay
+  report MUST list and count them under their own classes (`payload_erased` or
+  `unverified_erased`, and `producer_revoked_dependency`), verifying each
+  classification from the log, never taking it from the engine. Any other
+  difference is a mismatch. *Check:* a fixture engine omits one consulted slice and a
   correction changes that slice so that a decision's output changes; the listed
   leaves still match, and the full replay detects it **through the output
   difference**. The sampled re-run detects it with a probability that is
