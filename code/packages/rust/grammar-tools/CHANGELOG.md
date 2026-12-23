@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.1] - 2026-12-23
+
+### Removed
+- The `serde_json` dependency (A8, zero third-party runtime dependencies;
+  issue #22231). `regex` is still required.
+
+### Changed
+- **Breaking:** `dump_spec::dump_language_spec` returns the new
+  `dump_spec::LanguageSpec` struct instead of a `serde_json::Value`. Its
+  fields are the schema's facts, and `to_json()` / `to_json_pretty()` write
+  the document with an in-crate writer.
+- The bytes are unchanged. Golden files written by the `serde_json`
+  implementation pin them, including the escaping of control characters,
+  quotes, backslashes and non-ASCII (`tests/dump_spec_golden.rs`).
+
 ## [Unreleased] - LANG84 E6 automatic insertion (`@asi`)
 
 ### Added

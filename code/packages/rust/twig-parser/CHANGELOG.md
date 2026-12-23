@@ -1,5 +1,13 @@
 # Changelog — twig-parser
 
+## Unreleased — `twig-spec-dump` without `serde_json`
+
+### Changed
+
+- `twig-spec-dump` writes its JSON with `grammar_tools`'
+  `LanguageSpec::to_json_pretty`, and the crate no longer depends on
+  `serde_json`. The output is byte-identical (A8, issue #22231).
+
 ## Unreleased — #18474 security review: name, token and generated-name budgets
 
 ### Added

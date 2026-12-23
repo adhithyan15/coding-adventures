@@ -115,6 +115,7 @@ transitions:
 - **`token_grammar`** — Parse `.tokens` files into `TokenGrammar` structs. Includes validation for duplicate names, invalid regex, and naming conventions.
 - **`parser_grammar`** — Parse `.grammar` files (EBNF) into `ParserGrammar` structs using a hand-written recursive descent parser. Includes validation for undefined references, duplicates, and unreachable rules.
 - **`cross_validator`** — Check that `.tokens` and `.grammar` files reference each other consistently.
+- **`dump_spec`** — Describe a language (keywords, brackets, comment markers, rule names) as a `LanguageSpec`, and write it as JSON with `to_json()` / `to_json_pretty()`. The byte format is fixed by `code/specs/LS04-vscode-extension-generator.md`.
 
 ## Running tests
 

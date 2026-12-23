@@ -205,14 +205,8 @@ fn main() {
     let token_grammar = twig_token_grammar_spec();
     let parser_grammar = twig_grammar();
 
-    let value = dump_language_spec(token_grammar, Some(parser_grammar), &meta);
-    let pretty = match serde_json::to_string_pretty(&value) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("twig-spec-dump: JSON serialisation failed: {}", e);
-            process::exit(1);
-        }
-    };
+    let spec = dump_language_spec(token_grammar, Some(parser_grammar), &meta);
+    let pretty = spec.to_json_pretty();
 
     match output_path {
         Some(p) => {

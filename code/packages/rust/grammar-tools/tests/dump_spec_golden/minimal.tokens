@@ -1,0 +1,2 @@
+# No keywords, no brackets: every optional list is empty.
+NAME = /[a-z]+/

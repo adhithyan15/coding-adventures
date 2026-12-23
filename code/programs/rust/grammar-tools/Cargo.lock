@@ -41,10 +41,9 @@ dependencies = [
 
 [[package]]
 name = "grammar-tools"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
- "serde_json",
 ]
 
 [[package]]
@@ -53,7 +52,7 @@ version = "2.3.0"
 dependencies = [
  "cli-builder",
  "coding_adventures_sha256",
- "grammar-tools 0.1.0",
+ "grammar-tools 0.1.1",
  "serde_json",
 ]
 

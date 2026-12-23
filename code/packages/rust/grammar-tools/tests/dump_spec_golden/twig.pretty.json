@@ -1,0 +1,75 @@
+{
+  "$schemaVersion": 1,
+  "blockComment": null,
+  "brackets": [
+    [
+      "(",
+      ")"
+    ]
+  ],
+  "caseSensitive": true,
+  "contextKeywords": [],
+  "declarationRules": [
+    "define",
+    "module_form"
+  ],
+  "fileExtensions": [
+    "twig",
+    "tw"
+  ],
+  "keywords": [
+    "define",
+    "lambda",
+    "let",
+    "if",
+    "begin",
+    "quote",
+    "nil",
+    "module",
+    "export",
+    "import",
+    "typed",
+    "type",
+    "record",
+    "union",
+    "match",
+    "let*"
+  ],
+  "languageId": "twig",
+  "languageName": "Twig",
+  "lineComment": ";",
+  "reservedKeywords": [],
+  "rules": [
+    "program",
+    "module_form",
+    "module_clause",
+    "export_clause",
+    "import_clause",
+    "typed_clause",
+    "form",
+    "type_alias",
+    "record_def",
+    "record_field",
+    "union_def",
+    "union_variant",
+    "define",
+    "name_or_signature",
+    "typed_param",
+    "type_annotation",
+    "expr",
+    "atom",
+    "quoted",
+    "compound",
+    "if_form",
+    "let_form",
+    "binding",
+    "let_star_form",
+    "begin_form",
+    "lambda_form",
+    "quote_form",
+    "match_form",
+    "match_arm",
+    "match_pat",
+    "apply"
+  ]
+}

@@ -7751,10 +7751,9 @@ dependencies = [
 
 [[package]]
 name = "grammar-tools"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
- "serde_json",
 ]
 
 [[package]]
@@ -16505,7 +16504,6 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
- "serde_json",
  "twig-lexer",
  "type-declarations",
 ]
