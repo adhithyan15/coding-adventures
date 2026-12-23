@@ -80,7 +80,8 @@ pub struct Limits {
     pub max_match_steps: u64,
     /// Threads in one VM thread list.
     pub max_live_threads: usize,
-    /// Conservative logical bytes of VM workspace.
+    /// Conservative logical bytes of VM workspace. What one search does not
+    /// need is the room an iteration has for its memo of dead states.
     pub max_vm_workspace_bytes: u64,
     /// Weighted VM work for a whole `find_all`, `split` or `replace`.
     pub max_iteration_steps: u64,

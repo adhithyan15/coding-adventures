@@ -64,7 +64,7 @@ pub(crate) enum Inst {
 
 /// A lowered program and its header. Never serialized, never loaded from
 /// outside this crate.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Program {
     pub version: u32,
     pub extent: Extent,

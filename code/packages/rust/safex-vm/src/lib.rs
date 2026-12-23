@@ -25,6 +25,9 @@ struct ReadmeDoctests;
 // ambiguity property tests live inside it, to reach the checker's internals.
 #[cfg(test)]
 extern crate self as safex_vm;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+pub(crate) mod support;
 
 mod ambiguity;
 mod checked;
@@ -33,6 +36,9 @@ mod error;
 pub mod ir;
 mod limits;
 mod lower;
+mod memo;
+#[cfg(test)]
+mod memo_tests;
 mod program;
 mod validate;
 mod vm;

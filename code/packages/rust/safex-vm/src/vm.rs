@@ -33,6 +33,11 @@
 //! started after the recorded start can no longer win and are dropped. The
 //! search ends when no thread is left.
 //!
+//! ## Iteration
+//!
+//! `find_all`, `split` and `replace` also remember the states that led nowhere
+//! (see [`crate::memo`]), so that the next search does not try them again.
+//!
 //! ## Meters
 //!
 //! Work is charged **before** it is done, to counters that belong to the whole
@@ -42,6 +47,7 @@
 
 use crate::error::{MatchError, MatchResource};
 use crate::limits::Limits;
+use crate::memo::{Memo, Rule};
 use crate::program::{Assertion, Inst, Program};
 use std::rc::Rc;
 
@@ -84,6 +90,10 @@ pub struct Usage {
     pub peak_threads: usize,
     /// Conservative workspace bytes reserved for a search.
     pub workspace_bytes: u64,
+    /// The most bytes an iteration's memo of dead states held at once, on top
+    /// of `workspace_bytes`; the two together stay within
+    /// `max_vm_workspace_bytes`.
+    pub memo_bytes: u64,
 }
 
 /// The call-wide counters.
@@ -184,6 +194,8 @@ pub(crate) struct Vm<'a> {
     generation: u64,
     stack: Vec<(usize, Slots)>,
     best: Option<Found>,
+    /// Only during an iteration that may search more than once.
+    memo: Option<Memo>,
 }
 
 /// The bytes one call's workspace takes for `program`. It depends only on the
@@ -247,7 +259,20 @@ impl<'a> Vm<'a> {
             generation: 0,
             stack: reserve(2 * n + 1)?,
             best: None,
+            memo: None,
         })
+    }
+
+    /// Remember dead states across the searches of this call, in what the
+    /// fixed workspace left of `max_vm_workspace_bytes`.
+    ///
+    /// Only for searches that all end their window at the same place: a state
+    /// dead under one end need not be dead under another.
+    pub(crate) fn remember_dead_states(&mut self, rule: Rule, limits: &Limits) {
+        let room = limits
+            .max_vm_workspace_bytes
+            .saturating_sub(workspace_bytes(self.program));
+        self.memo = (rule != Rule::Off).then(|| Memo::new(rule, room));
     }
 
     /// Follow every non-consuming instruction from `pc` at offset `at`, adding
@@ -267,6 +292,16 @@ impl<'a> Vm<'a> {
                 continue;
             }
             self.seen[pc] = self.generation;
+            if let Some(memo) = &mut self.memo {
+                // The program's length fits: it is bounded by the budget.
+                let state = pc as u32;
+                if memo.is_dead(state, at) {
+                    continue;
+                }
+                if let Some(best) = &self.best {
+                    memo.visited(state, at, best.end);
+                }
+            }
             let inst = self.program.insts[pc];
             match inst {
                 Inst::Char(_) | Inst::Class(_) => {
@@ -309,6 +344,9 @@ impl<'a> Vm<'a> {
                         .as_ref()
                         .is_none_or(|b| start < b.start || (start == b.start && at > b.end));
                     if better {
+                        if let Some(memo) = &mut self.memo {
+                            memo.extended();
+                        }
                         self.best = Some(Found {
                             start,
                             end: at,
@@ -332,6 +370,9 @@ impl<'a> Vm<'a> {
         self.current.clear();
         self.next.clear();
         self.stack.clear();
+        if let Some(memo) = &mut self.memo {
+            memo.begin(window.from);
+        }
         let before = meters.usage.steps;
         let mut positions = 1_u64;
         let mut at = window.from;
@@ -387,6 +428,10 @@ impl<'a> Vm<'a> {
             meters.usage.steps - before <= self.program.weighted_size().saturating_mul(positions),
             "metered steps exceeded the modelled P x (N + 1) bound"
         );
+        if let Some(memo) = &mut self.memo {
+            memo.commit();
+            meters.usage.memo_bytes = meters.usage.memo_bytes.max(memo.peak());
+        }
         Ok(self.best.take())
     }
 }

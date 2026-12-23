@@ -39,6 +39,7 @@ use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operat
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
 use crate::lower::lower;
+use crate::memo::Rule;
 use crate::program::Program;
 use crate::validate::validate;
 use crate::vm::{workspace_bytes, Found, Meters, Usage, Vm, Window};
@@ -154,6 +155,18 @@ impl CheckedPattern {
         })
     }
 
+    /// The same checked program under other run budgets, for tests.
+    #[cfg(test)]
+    pub(crate) fn with_limits(&self, limits: Limits) -> Self {
+        Self {
+            program: self.program.clone(),
+            capture_names: self.capture_names.clone(),
+            limits,
+            allowed: self.allowed,
+            ambiguity: self.ambiguity.clone(),
+        }
+    }
+
     /// The pattern's extent.
     pub fn extent(&self) -> Extent {
         self.program.extent
@@ -211,6 +224,7 @@ impl CheckedPattern {
         text: &str,
         meters: &mut Meters,
         first_is_enough: bool,
+        memo: Rule,
         visit: &mut Visit<'_, ControlFlow<()>>,
     ) -> Result<(), MatchError> {
         let mut vm = Vm::new(&self.program, text, &self.limits, meters)?;
@@ -248,6 +262,11 @@ impl CheckedPattern {
         }
 
         let unanchored = self.program.extent == Extent::Search;
+        // Only an unanchored search is repeated over text it has read, and
+        // every one of its windows ends at the end of the text.
+        if unanchored {
+            vm.remember_dead_states(memo, &self.limits);
+        }
         let mut from = 0;
         let mut previous_end = None;
         loop {
@@ -323,7 +342,7 @@ impl CheckedPattern {
         self.admit(Operation::Matches, text)?;
         let mut meters = Meters::new(&self.limits, false);
         let mut answer = false;
-        self.scan(text, &mut meters, true, &mut |_, _| {
+        self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
             answer = true;
             Ok(ControlFlow::Break(()))
         })?;
@@ -341,7 +360,7 @@ impl CheckedPattern {
         let mut meters = Meters::new(&self.limits, false);
         let mut first = None;
         let mut total = 0;
-        self.scan(text, &mut meters, false, &mut |found, _| {
+        self.scan(text, &mut meters, false, Rule::Off, &mut |found, _| {
             first = Some(self.to_match(&found, &mut total)?);
             Ok(ControlFlow::Break(()))
         })?;
@@ -353,10 +372,11 @@ impl CheckedPattern {
         &self,
         text: &str,
         meters: &mut Meters,
+        memo: Rule,
         visit: &mut Visit<'_, ()>,
     ) -> Result<(), MatchError> {
         let mut count = 0_usize;
-        self.scan(text, meters, false, &mut |found, meters| {
+        self.scan(text, meters, false, memo, &mut |found, meters| {
             if count >= self.limits.max_matches {
                 return Err(MatchError::LimitExceeded {
                     resource: MatchResource::Matches,
@@ -376,11 +396,21 @@ impl CheckedPattern {
 
     /// [`Self::find_all`], also reporting what it consumed.
     pub fn find_all_with_usage(&self, text: &str) -> Result<(Vec<Match>, Usage), MatchError> {
+        self.find_all_under(Rule::Sound, text)
+    }
+
+    /// [`Self::find_all_with_usage`] with the memo of dead states chosen by
+    /// the caller; only tests choose anything but `Sound`.
+    pub(crate) fn find_all_under(
+        &self,
+        memo: Rule,
+        text: &str,
+    ) -> Result<(Vec<Match>, Usage), MatchError> {
         self.admit(Operation::FindAll, text)?;
         let mut meters = Meters::new(&self.limits, true);
         let mut all = Vec::new();
         let mut total = 0;
-        self.each_match(text, &mut meters, &mut |found, _| {
+        self.each_match(text, &mut meters, memo, &mut |found, _| {
             let found = self.to_match(&found, &mut total)?;
             all.try_reserve(1)
                 .map_err(|_| MatchError::AllocationFailed)?;
@@ -406,12 +436,21 @@ impl CheckedPattern {
 
     /// The text between matches: always one more piece than there are matches.
     pub fn split<'t>(&self, text: &'t str) -> Result<Vec<&'t str>, MatchError> {
+        self.split_under(Rule::Sound, text)
+    }
+
+    /// [`Self::split`] with the memo chosen by the caller.
+    pub(crate) fn split_under<'t>(
+        &self,
+        memo: Rule,
+        text: &'t str,
+    ) -> Result<Vec<&'t str>, MatchError> {
         self.admit(Operation::Split, text)?;
         let mut meters = Meters::new(&self.limits, true);
         let mut pieces = Vec::new();
         let (mut last, mut total, mut listed) = (0, 0, 0);
         let entry = std::mem::size_of::<&str>();
-        self.each_match(text, &mut meters, &mut |found, _| {
+        self.each_match(text, &mut meters, memo, &mut |found, _| {
             let piece = &text[last..found.start];
             self.output(&mut total, piece.len())?;
             self.result(&mut listed, entry)?;
@@ -490,6 +529,16 @@ impl CheckedPattern {
 
     /// Replace every match. On any error there is no partial output.
     pub fn replace(&self, text: &str, template: &[TemplatePart]) -> Result<String, MatchError> {
+        self.replace_under(Rule::Sound, text, template)
+    }
+
+    /// [`Self::replace`] with the memo chosen by the caller.
+    pub(crate) fn replace_under(
+        &self,
+        memo: Rule,
+        text: &str,
+        template: &[TemplatePart],
+    ) -> Result<String, MatchError> {
         self.admit(Operation::Replace, text)?;
         if template.len() > self.limits.max_template_parts {
             return Err(MatchError::LimitExceeded {
@@ -506,7 +555,7 @@ impl CheckedPattern {
         let parts = self.resolve(template)?;
         let mut out = String::new();
         let (mut last, mut total) = (0, 0);
-        self.each_match(text, &mut meters, &mut |found, meters| {
+        self.each_match(text, &mut meters, memo, &mut |found, meters| {
             meters.charge(template_steps)?;
             let kept = &text[last..found.start];
             self.output(&mut total, kept.len())?;

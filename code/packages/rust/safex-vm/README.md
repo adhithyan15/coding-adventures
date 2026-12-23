@@ -120,8 +120,14 @@ assert_eq!(flipped, "1=a 2=b");
   A `replace` also pays one iteration step per template part to read the
   template, and again for every match, even for parts that write nothing.
 - **Cost.** One search is modelled as at most `P × (N + 1)` steps. `find_all`,
-  `split` and `replace` can be quadratic (for example `a|a*b` over `aaaa…`);
-  `max_iteration_steps` bounds them.
+  `split` and `replace` remember the states that led nowhere (Reps, TOPLAS
+  1998), so `a|a*b` over `aaaa…` is linear: modelled at `3 × P × (N + 1)`
+  steps while the marks fit in what one search leaves of
+  `max_vm_workspace_bytes`. Without room they are quadratic again and
+  `max_iteration_steps` bounds them; the results never change. Scalars decoded
+  are modelled at `(P + 2) × (N + 1)`: usually about `2N`, but a pattern that
+  repeats a word of `w` letters can need `w × N` before its marks cover the
+  text.
 - **Offsets** are UTF-8 byte ranges.
 
 ## How it fits

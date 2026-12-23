@@ -8,15 +8,13 @@
 //!
 //! They live inside the crate so that nothing public can switch a rule off.
 
-#[path = "../../tests/support/mod.rs"]
-mod support;
-
 use super::graph;
 use super::search::{holds, After, Before};
 use super::*;
 use crate::ir::{AmbiguityPolicy, LineFamily, PositionKind};
 use crate::lower::lower;
 use crate::program::Assertion;
+use crate::support;
 use crate::validate::validate;
 use crate::{CheckedPattern, Extent, Ir};
 use support::generate::Gen;

@@ -1,0 +1,363 @@
+//! # Remembering dead ends, so that iteration reads each stretch once
+//!
+//! `find_all` under leftmost-longest may read far past a match looking for a
+//! longer one, and then read the same text again for the next match. On
+//! `.*[^A-Z]|[A-Z]` and `AAAA…` every search reads to the end and reports one
+//! letter: `N` searches of length `N`.
+//!
+//! The cure is Reps' ("Maximal-munch tokenization in linear time", TOPLAS
+//! 1998): remember the places that led nowhere.
+//!
+//! ## Which states are dead
+//!
+//! A **state** is `(pc, p)`: an instruction and a byte offset. What a thread
+//! can still do depends on nothing else (no instruction looks at its history,
+//! and every search of one call ends its window at the end of the text).
+//! Call a state **dead** if no path from it reaches `Match`.
+//!
+//! Say search `i` reports `[s, e)`. Then every state it visited at `p > e`
+//! is dead:
+//!
+//! 1. Once search `i` has a match it starts no new thread, and drops the
+//!    threads that started later than the recorded start. So every thread at
+//!    `p > e` descends from a start `s' <= s`.
+//! 2. Suppose such a state could reach `Match` at `q >= p`. The search follows
+//!    every path (merging only threads with identical futures), so it would
+//!    have recorded a match `[s', q)`.
+//! 3. `s' < s` would beat `[s, e)` on leftmost, and `s' = s` with `q > e`
+//!    would beat it on longest. Either contradicts `[s, e)` being the answer.
+//!
+//! Being dead is a fact about the state alone, so it holds for every later
+//! search too, whatever its start: they drop any thread that would enter a
+//! recorded state. Nothing reachable from a dead state is live, so pruning one
+//! removes no path to any match and does not reorder the threads that remain.
+//! Spans and captures are exactly those of the search without the memo.
+//!
+//! By induction this also holds for a search that itself pruned: what it
+//! skipped was dead, so it still found the true answer.
+//!
+//! ## Why iteration is then linear (modelled)
+//!
+//! Search `i` covers the offsets from where it began to where its match ends,
+//! and the next one begins there (or one scalar later), so an offset lies
+//! within the covered stretch of at most two searches. Past the stretch a
+//! state is visited once, recorded, and never visited again. So each
+//! `(pc, p)` is visited at most three times, and a whole iteration takes at
+//! most `3 × P × (N + 1)` steps, while the marks fit in memory.
+//!
+//! ## Provisional marks
+//!
+//! While a search runs, `e` is not yet known: a longer match may still turn
+//! up. States past the best end so far are held as **pending**, thrown away
+//! when the match gets longer, and made permanent when the search ends.
+//!
+//! ## Memory
+//!
+//! A mark is one bit, in a word that covers one instruction at 64 consecutive
+//! offsets; words are kept in a table per block of 64 offsets, so that marks
+//! behind the next search can be dropped a block at a time. Each table entry
+//! is charged, before it is made, against what the VM's fixed workspace left
+//! of `max_vm_workspace_bytes`. When there is no room, the mark is simply
+//! **not recorded**: every recorded mark is still true, the search just may
+//! read some text again, and the step meter still bounds that.
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, VecDeque};
+use std::hash::BuildHasherDefault;
+use std::mem::size_of;
+
+/// Fixed hash keys: no ambient randomness. The tables are never iterated in a
+/// way that shows.
+type Words = HashMap<u32, u64, BuildHasherDefault<DefaultHasher>>;
+
+/// Offsets per block.
+const BLOCK: usize = 64;
+
+/// Charged per word: the key and value and its control byte, three times over
+/// because a growing table holds the old and the new one at once.
+const WORD_BYTES: u64 = 3 * (size_of::<(u32, u64)>() as u64 + 1);
+
+/// Charged once per table that holds anything: a small table's smallest
+/// allocation is larger than one entry.
+const TABLE_BYTES: u64 = 128;
+
+/// Charged per block position in the queue of tables, with the same headroom.
+const SLOT_BYTES: u64 = 3 * size_of::<Words>() as u64;
+
+/// How the memo behaves. Iteration uses [`Rule::Sound`]; the other values
+/// exist so that tests can compare against none, and against broken ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rule {
+    /// Remember nothing.
+    Off,
+    /// Remember the states past the match, which are dead.
+    Sound,
+    /// Broken on purpose: forget where a state was seen.
+    #[cfg(test)]
+    IgnorePosition,
+    /// Broken on purpose: file a state one offset early.
+    #[cfg(test)]
+    OneEarly,
+    /// Records the states **at** the match end too. Those are not all dead
+    /// (they can match the empty text at `e`), but the only match that loses
+    /// is one iteration skips anyway; a test shows no result changes.
+    #[cfg(test)]
+    AtTheEnd,
+}
+
+/// A set of `(pc, offset)`.
+#[derive(Default)]
+struct Marks {
+    /// `tables[i]` covers the offsets of block `first + i`.
+    tables: VecDeque<Words>,
+    first: usize,
+    /// What has been charged for what is held.
+    bytes: u64,
+}
+
+fn table_bytes(table: &Words) -> u64 {
+    if table.is_empty() {
+        0
+    } else {
+        TABLE_BYTES + WORD_BYTES * table.len() as u64
+    }
+}
+
+impl Marks {
+    fn contains(&self, pc: u32, at: usize) -> bool {
+        (at / BLOCK)
+            .checked_sub(self.first)
+            .and_then(|i| self.tables.get(i))
+            .and_then(|table| table.get(&pc))
+            .is_some_and(|word| word >> (at % BLOCK) & 1 == 1)
+    }
+
+    /// The position of `at`'s table in the queue, making it if `room` bytes
+    /// allow.
+    fn table(&mut self, at: usize, room: u64) -> Option<usize> {
+        if self.tables.is_empty() {
+            self.first = at / BLOCK;
+        }
+        let index = (at / BLOCK).checked_sub(self.first)?;
+        let missing = (index + 1).saturating_sub(self.tables.len());
+        if missing > 0 {
+            let cost = SLOT_BYTES.saturating_mul(missing as u64);
+            if cost > room || self.tables.try_reserve(missing).is_err() {
+                return None;
+            }
+            self.bytes += cost;
+            self.tables.resize_with(index + 1, Words::default);
+        }
+        Some(index)
+    }
+
+    /// Record a state, if there is room for it.
+    fn insert(&mut self, pc: u32, at: usize, room: u64) {
+        let before = self.bytes;
+        let Some(index) = self.table(at, room) else {
+            return;
+        };
+        let room = room.saturating_sub(self.bytes - before);
+        let Some(table) = self.tables.get_mut(index) else {
+            return;
+        };
+        let bit = 1_u64 << (at % BLOCK);
+        if let Some(word) = table.get_mut(&pc) {
+            *word |= bit;
+            return;
+        }
+        let cost = WORD_BYTES + if table.is_empty() { TABLE_BYTES } else { 0 };
+        if cost > room || table.try_reserve(1).is_err() {
+            return;
+        }
+        self.bytes += cost;
+        table.insert(pc, bit);
+    }
+
+    /// Drop the blocks that lie wholly before offset `at`.
+    fn forget_before(&mut self, at: usize) {
+        while self.first < at / BLOCK {
+            let Some(table) = self.tables.pop_front() else {
+                break;
+            };
+            self.bytes -= table_bytes(&table) + SLOT_BYTES;
+            self.first += 1;
+        }
+    }
+}
+
+/// The marks of one iteration.
+pub(crate) struct Memo {
+    rule: Rule,
+    dead: Marks,
+    pending: Marks,
+    limit: u64,
+    peak: u64,
+}
+
+impl Memo {
+    /// A memo that may hold `limit` bytes.
+    pub(crate) fn new(rule: Rule, limit: u64) -> Self {
+        Self {
+            rule,
+            dead: Marks::default(),
+            pending: Marks::default(),
+            limit,
+            peak: 0,
+        }
+    }
+
+    /// The most bytes charged at once.
+    pub(crate) fn peak(&self) -> u64 {
+        self.peak
+    }
+
+    /// Where a state is filed and looked up.
+    fn file(&self, at: usize) -> usize {
+        match self.rule {
+            #[cfg(test)]
+            Rule::IgnorePosition => 0,
+            _ => at,
+        }
+    }
+
+    pub(crate) fn is_dead(&self, pc: u32, at: usize) -> bool {
+        self.dead.contains(pc, self.file(at))
+    }
+
+    /// The search visited `(pc, at)` while its best match ends at `end`.
+    pub(crate) fn visited(&mut self, pc: u32, at: usize, end: usize) {
+        let past = at > end;
+        #[cfg(test)]
+        let past = past || (self.rule == Rule::AtTheEnd && at == end);
+        if !past {
+            return;
+        }
+        let at = self.file(at);
+        #[cfg(test)]
+        let at = if self.rule == Rule::OneEarly {
+            at - 1
+        } else {
+            at
+        };
+        let room = self
+            .limit
+            .saturating_sub(self.dead.bytes + self.pending.bytes);
+        self.pending.insert(pc, at, room);
+        self.peak = self.peak.max(self.dead.bytes + self.pending.bytes);
+    }
+
+    /// The match got longer: what was pending lay within it.
+    pub(crate) fn extended(&mut self) {
+        // Dropping costs what was inserted, and frees the memory.
+        self.pending = Marks::default();
+    }
+
+    /// A search begins at `from`; no search will look before it again.
+    pub(crate) fn begin(&mut self, from: usize) {
+        self.pending = Marks::default();
+        self.dead.forget_before(self.file(from));
+    }
+
+    /// The search ended: what is pending is dead.
+    pub(crate) fn commit(&mut self) {
+        let pending = std::mem::take(&mut self.pending);
+        for (i, mut table) in pending.tables.into_iter().enumerate() {
+            if table.is_empty() {
+                continue;
+            }
+            let at = (pending.first + i) * BLOCK;
+            // The room the table took is given back with `pending`, so only a
+            // new queue position can need any.
+            let room = self.limit.saturating_sub(self.dead.bytes);
+            let Some(index) = self.dead.table(at, room) else {
+                continue;
+            };
+            let Some(into) = self.dead.tables.get_mut(index) else {
+                continue;
+            };
+            if into.is_empty() {
+                // The whole table moves over.
+                let cost = table_bytes(&table);
+                if cost <= self.limit.saturating_sub(self.dead.bytes) {
+                    self.dead.bytes += cost;
+                    std::mem::swap(into, &mut table);
+                }
+                continue;
+            }
+            for (pc, bits) in table {
+                if let Some(word) = into.get_mut(&pc) {
+                    *word |= bits;
+                } else if WORD_BYTES <= self.limit.saturating_sub(self.dead.bytes)
+                    && into.try_reserve(1).is_ok()
+                {
+                    self.dead.bytes += WORD_BYTES;
+                    into.insert(pc, bits);
+                }
+            }
+        }
+        self.peak = self.peak.max(self.dead.bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marks_are_exact_and_charged() {
+        let mut marks = Marks::default();
+        marks.insert(3, 200, u64::MAX);
+        marks.insert(3, 201, u64::MAX);
+        marks.insert(4, 500, u64::MAX);
+        assert!(marks.contains(3, 200) && marks.contains(3, 201) && marks.contains(4, 500));
+        for (pc, at) in [(3, 202), (4, 200), (3, 136), (3, 264), (4, 100_000)] {
+            assert!(!marks.contains(pc, at), "{pc} {at}");
+        }
+        // Blocks 3..=7: five positions in the queue, two tables of one word.
+        assert_eq!(marks.bytes, 5 * SLOT_BYTES + 2 * (TABLE_BYTES + WORD_BYTES));
+        marks.forget_before(256);
+        assert!(!marks.contains(3, 200) && marks.contains(4, 500));
+        assert_eq!(marks.bytes, 4 * SLOT_BYTES + TABLE_BYTES + WORD_BYTES);
+        marks.forget_before(10_000);
+        assert_eq!(marks.bytes, 0);
+    }
+
+    #[test]
+    fn a_mark_that_does_not_fit_is_left_out() {
+        for room in [0, SLOT_BYTES, SLOT_BYTES + TABLE_BYTES + WORD_BYTES - 1] {
+            let mut marks = Marks::default();
+            marks.insert(1, 0, room);
+            assert!(!marks.contains(1, 0), "{room}");
+            assert!(marks.bytes <= room, "{room}");
+        }
+        let mut memo = Memo::new(Rule::Sound, SLOT_BYTES + TABLE_BYTES + WORD_BYTES);
+        memo.begin(0);
+        memo.visited(1, 5, 0);
+        memo.visited(2, 6, 0);
+        memo.commit();
+        assert!(memo.is_dead(1, 5) && !memo.is_dead(2, 6));
+        assert!(memo.peak() <= SLOT_BYTES + TABLE_BYTES + WORD_BYTES);
+    }
+
+    #[test]
+    fn pending_marks_count_only_once_the_search_ends() {
+        let mut memo = Memo::new(Rule::Sound, u64::MAX);
+        memo.begin(0);
+        memo.visited(7, 3, 3);
+        memo.visited(7, 4, 3);
+        assert!(!memo.is_dead(7, 4), "still pending");
+        memo.extended();
+        memo.visited(7, 9, 8);
+        memo.commit();
+        assert!(!memo.is_dead(7, 3), "at the end, not past it");
+        assert!(!memo.is_dead(7, 4), "the match grew over it");
+        assert!(memo.is_dead(7, 9));
+        // A second search adds to the same block.
+        memo.begin(4);
+        memo.visited(8, 10, 5);
+        memo.visited(7, 11, 5);
+        memo.commit();
+        assert!(memo.is_dead(7, 9) && memo.is_dead(8, 10) && memo.is_dead(7, 11));
+    }
+}

@@ -292,6 +292,30 @@ position. Work therefore stays within the `P × K × (N + 1)` model of SAFEX20
 stated there). Window work is charged to the match-step meter like any other
 VM work.
 
+**Iteration (modelled).** Under `leftmost-longest`, `find all`, `split` and
+`replace` may read past a match in search of a longer one, and repeating that
+for every match is quadratic in `N`. The VM therefore remembers failures
+(Reps, "Maximal-munch tokenization in linear time", TOPLAS 1998):
+- **Dead states.** If a search reports `[s, e)`, no state (instruction,
+  offset) that it visited at an offset greater than `e` can reach `Match`: it
+  starts no thread after its first match and drops threads that start later, so
+  such a match would have begun at or before `s` and ended after `e`, and
+  would have been reported instead. Later searches drop any thread entering a
+  recorded dead state. Results and captures do not change.
+- **Cost.** Each (instruction, offset) is then visited at most three times in
+  one call, so a whole iteration is modelled at `3 × P × (N + 1)` match steps,
+  and at most `(P + 2) × (N + 1)` decode steps (searches at different points of
+  a repeated word record different states, so up to `P` of them may read one
+  stretch).
+- **Memory.** The marks are charged, before they are made, to what one
+  search's workspace leaves of `max_vm_workspace_bytes`; marks behind the
+  current search are dropped. A mark that does not fit is not recorded. The
+  bounds above then no longer hold, the older `P × (N + 1)²` does, and
+  `max_iteration_steps` still ends the call with a typed error.
+- **Scope.** `v1` and `safex-vm` today: leftmost-longest, no `EqualText`. With
+  `EqualText` a thread's future also depends on a capture, so a mark would have
+  to include it. This has tests and no proof (§12).
+
 **What makes deduplication exact.** Merging two threads at one instruction is
 correct only if their futures are identical. In v1, a thread's future depends
 only on three things: its instruction, the position and, for `EqualText`, the

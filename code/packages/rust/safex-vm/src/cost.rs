@@ -15,10 +15,13 @@
 //! What this bound does **not** cover:
 //!
 //! - **Iteration.** Under leftmost-longest, `find_all` may read past a match
-//!   while looking for a longer one, then read the same text again. With up to
-//!   `N + 1` searches the modelled bound is `P × (N + 1)²`. `a` or `a*b` on
-//!   `"aaaa…"` really is quadratic (as it is for other automata engines).
-//!   `max_iteration_steps` turns that into a typed error.
+//!   while looking for a longer one. It remembers the states that led nowhere
+//!   ([`crate::memo`]), so while those marks fit in the workspace budget a
+//!   whole `find_all`, `split` or `replace` is modelled at `3 × P × (N + 1)`
+//!   steps. When they do not fit, the text may be read again by each of up to
+//!   `N + 1` searches: `P × (N + 1)²`, which
+//!   [`modelled_iteration_step_bound`] gives, and `max_iteration_steps` turns
+//!   into a typed error.
 //! - **Bookkeeping** that is bounded by a constant per metered step, such as
 //!   noticing that an instruction already has a thread.
 //!

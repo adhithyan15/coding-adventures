@@ -243,21 +243,38 @@ fn adversarial_inputs_stay_linear() {
     }
 }
 
-/// Recorded honestly: `find_all` under leftmost-longest is quadratic here.
-/// The meter is what bounds it.
+/// `a|a*b` on `aaaa…` reads to the end for every match. With the dead states
+/// remembered that happens once; with no memory to remember them it is
+/// quadratic, and the meter is what bounds it.
 #[test]
-fn iteration_can_be_quadratic_and_the_meter_stops_it() {
+fn iteration_is_linear_with_the_memo_and_metered_without() {
+    let steps = |p: &CheckedPattern| -> Vec<u64> {
+        [500, 1_000, 2_000]
+            .into_iter()
+            .map(|n| p.find_all_with_usage(&"a".repeat(n)).unwrap().1.steps)
+            .collect()
+    };
     let p = build(Extent::Search, Limits::default(), a_or_a_star_b);
-    let steps: Vec<u64> = [500, 1_000, 2_000]
-        .into_iter()
-        .map(|n| p.find_all_with_usage(&"a".repeat(n)).unwrap().1.steps)
-        .collect();
-    assert!(steps[2] as f64 / steps[1] as f64 > 3.5, "{steps:?}");
+    let linear = steps(&p);
+    assert!(linear[2] < 3 * linear[1], "{linear:?}");
+
+    // Exactly the workspace one search needs: nothing left for the memo.
+    let room = p.find_with_usage("a").unwrap().1.workspace_bytes;
+    let forgetful = Limits {
+        max_vm_workspace_bytes: room,
+        ..Limits::default()
+    };
+    let quadratic = steps(&build(Extent::Search, forgetful, a_or_a_star_b));
+    assert!(
+        quadratic[2] as f64 / quadratic[1] as f64 > 3.5,
+        "{quadratic:?}"
+    );
 
     let tight = build(
         Extent::Search,
         Limits {
             max_iteration_steps: 100_000,
+            max_vm_workspace_bytes: room,
             ..Limits::default()
         },
         a_or_a_star_b,

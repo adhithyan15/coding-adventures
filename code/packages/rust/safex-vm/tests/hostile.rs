@@ -33,7 +33,7 @@ use safex_vm::ir::{
 use safex_vm::{
     modelled_iteration_step_bound, modelled_step_bound, AmbiguityAnalysis, CheckedPattern,
     CompileError, Extent, Ir, Limits, MatchError, NodeId, NodeKind, Operation, Pattern,
-    TemplatePart,
+    TemplatePart, Usage,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -1193,34 +1193,98 @@ fn quadratic() -> Pattern {
     })
 }
 
-#[test]
-fn quadratic_iteration_ends_in_a_typed_error() {
-    let base = Limits::default();
-    let checked = accepted(".*[^A-Z]|[A-Z]", &quadratic(), base);
-    let mut steps = Vec::new();
-    for n in [250, 500, 1000, 2000] {
-        let text = "A".repeat(n);
-        let (all, usage) = case(&format!("find_all on A x {n}"), run_bound(&base), || {
+/// `quadratic()` under `limits` with no room for the memo of dead states:
+/// exactly the workspace one search needs.
+fn forgetful(limits: Limits) -> CheckedPattern {
+    let checked = accepted(".*[^A-Z]|[A-Z], for its size", &quadratic(), limits);
+    let (_, usage) = checked.find_with_usage("A").expect("within budget");
+    accepted(
+        ".*[^A-Z]|[A-Z], no memo",
+        &quadratic(),
+        Limits {
+            max_vm_workspace_bytes: usage.workspace_bytes,
+            ..limits
+        },
+    )
+}
+
+/// The steps of `find_all` on `A x n`, checking every match on the way.
+fn find_all_letters(name: &str, checked: &CheckedPattern, n: usize) -> Usage {
+    let text = "A".repeat(n);
+    let (all, usage) = case(
+        &format!("{name} on A x {n}"),
+        run_bound(&checked.limits()),
+        || {
             let r = checked.find_all_with_usage(&text);
             (show(&r), r)
-        })
-        .unwrap();
-        assert!(all
-            .iter()
-            .map(|m| m.span.clone())
-            .eq((0..n).map(|i| i..i + 1)));
+        },
+    )
+    .unwrap();
+    assert!(all
+        .iter()
+        .map(|m| m.span.clone())
+        .eq((0..n).map(|i| i..i + 1)));
+    usage
+}
+
+/// `find_all` used to read to the end of the text for every match. It now
+/// remembers that those reads led nowhere: at most `3 x P x (N + 1)` steps
+/// (SAFEX21 §5.2, modelled).
+#[test]
+fn iteration_is_linear_while_the_dead_states_fit() {
+    let base = Limits {
+        max_matches: 1_000_000,
+        ..Limits::default()
+    };
+    let checked = accepted(".*[^A-Z]|[A-Z]", &quadratic(), base);
+    let p = checked.weighted_size();
+    let mut steps = Vec::new();
+    for n in [250, 500, 1000, 2000, 100_000, 1_000_000] {
+        let usage = find_all_letters("find_all", &checked, n);
+        println!(
+            "HOSTILE | linear n={n} | {} steps | {} decodes | {} memo bytes",
+            usage.steps, usage.decode_steps, usage.memo_bytes
+        );
+        let bound = 3 * modelled_step_bound(p, n as u64).unwrap();
+        assert!(usage.steps <= bound, "{} > {bound}", usage.steps);
+        assert!(usage.memo_bytes + usage.workspace_bytes <= base.max_vm_workspace_bytes);
+        steps.push(usage.steps);
+    }
+    // Twice the input, twice the work (not four times).
+    assert!(steps[3] < 3 * steps[2], "{steps:?}");
+    assert!(steps[5] < 11 * steps[4], "{steps:?}");
+    // split and replace take the same path.
+    let text = "A".repeat(100_000);
+    let pieces = run("split A x 10^5", run_bound(&base), || checked.split(&text)).unwrap();
+    assert_eq!(pieces.len(), 100_001);
+    let out = run("replace A x 10^5", run_bound(&base), || {
+        checked.replace(&text, &[])
+    });
+    assert_eq!(out.as_deref(), Ok(""));
+}
+
+/// With no room to remember anything the old behaviour is back, step for
+/// step, and ends in a typed error, never in a different answer.
+#[test]
+fn quadratic_iteration_without_memory_ends_in_a_typed_error() {
+    let base = Limits::default();
+    let checked = forgetful(base);
+    let mut steps = Vec::new();
+    for n in [250, 500, 1000, 2000] {
+        let usage = find_all_letters("forgetful find_all", &checked, n);
+        assert_eq!(usage.memo_bytes, 0);
         let bound = modelled_iteration_step_bound(checked.weighted_size(), n as u64).unwrap();
         assert!(usage.steps <= bound);
         println!("HOSTILE | quadratic n={n} | {} steps", usage.steps);
         steps.push(usage.steps);
     }
     // The recorded behaviour: doubling the input about quadruples the work.
-    assert!(steps[3] > 3 * steps[2], "{steps:?}");
+    assert_eq!(steps, [283_627, 1_129_752, 4_509_502, 18_019_002]);
     let small = Limits {
         max_iteration_steps: 1_000_000,
         ..base
     };
-    let checked = accepted(".*[^A-Z]|[A-Z], small budget", &quadratic(), small);
+    let checked = forgetful(small);
     let text = "A".repeat(100_000);
     for (name, result) in [
         (
@@ -1244,12 +1308,109 @@ fn quadratic_iteration_ends_in_a_typed_error() {
     ] {
         assert_eq!(resource(result), "IterationSteps", "{name}");
     }
-    // Under the defaults the decode budget is what stops a long text.
-    let checked = accepted(".*[^A-Z]|[A-Z] again", &quadratic(), base);
+    // Under the default step budgets the decode budget stops a long text.
+    let checked = forgetful(base);
     let result = run("find_all A x 10^5, default", run_bound(&base), || {
         checked.find_all(&text)
     });
     assert_eq!(resource(result), "DecodeSteps");
+}
+
+// --- Trying to blow up the mark store ----------------------------------------
+
+/// `find_all` under watch, with the memo's peak checked against its room.
+fn marked(name: &str, checked: &CheckedPattern, text: &str) -> (Result<usize, MatchError>, Usage) {
+    let limits = checked.limits();
+    let result = case(name, run_bound(&limits), || {
+        let r = checked.find_all_with_usage(text);
+        let summary = r.map(|(all, usage)| (all.len(), usage));
+        (show(&summary), summary)
+    });
+    match result {
+        Ok((count, usage)) => {
+            println!(
+                "HOSTILE | {name} | {} steps | {} memo bytes",
+                usage.steps, usage.memo_bytes
+            );
+            assert!(usage.memo_bytes + usage.workspace_bytes <= limits.max_vm_workspace_bytes);
+            (Ok(count), usage)
+        }
+        Err(e) => (Err(e), Usage::default()),
+    }
+}
+
+/// `.*`, then a fixed run, then `!`; or one letter `a`. Every search reads to
+/// the end with a thread at every step of the run.
+fn wide_dead_states(width: u32) -> Pattern {
+    pattern(Extent::Search, |ir| {
+        let any = anything(ir);
+        let any = ir.repeat(any, 0, None);
+        let more = anything(ir);
+        let more = ir.repeat(more, 0, Some(width));
+        let stop = ir.literal("!");
+        let long = ir.seq(&[any, more, stop]);
+        let a = ir.literal("a");
+        ir.choice(&[long, a])
+    })
+}
+
+/// A word of `length` letters repeated, then `!`; or one letter. The one live
+/// state moves to a new instruction at every offset: one mark per table
+/// entry, the sparsest the store can be.
+fn sparse_dead_states(length: usize) -> Pattern {
+    pattern(Extent::Search, |ir| {
+        let word = ir.literal(&"a".repeat(length));
+        let words = ir.repeat(word, 0, None);
+        let stop = ir.literal("!");
+        let long = ir.seq(&[words, stop]);
+        let a = ir.literal("a");
+        ir.choice(&[long, a])
+    })
+}
+
+#[test]
+fn the_mark_store_stays_within_the_workspace() {
+    let base = Limits {
+        max_matches: 1_000_000,
+        ..Limits::default()
+    };
+    // Each search here is at its own point in the word, so the states one
+    // recorded are not the next one's: a hundred searches read the whole text
+    // before the marks cover it. Linear still, but the factor is the length of
+    // the word, and the decode budget is what says so.
+    let sparse = reporting(sparse_dead_states(100));
+    let checked = accepted("sparse marks", &sparse, base);
+    let (found, _) = marked("sparse marks, 10^5", &checked, &"a".repeat(100_000));
+    assert_eq!(resource(found), "DecodeSteps");
+    let long = Limits {
+        max_decode_steps: 100_000_000,
+        ..base
+    };
+    let checked = accepted("sparse marks, more decoding", &sparse, long);
+    let (found, usage) = marked("sparse marks, 10^5 allowed", &checked, &"a".repeat(100_000));
+    assert_eq!(found, Ok(100_000));
+    let p = checked.weighted_size();
+    assert!(usage.steps <= 3 * modelled_step_bound(p, 100_000).unwrap());
+    assert!(usage.decode_steps <= (p + 2) * 100_001);
+    // Wide: hundreds of distinct dead states at every offset.
+    let checked = accepted("wide marks", &reporting(wide_dead_states(200)), base);
+    let (found, _) = marked("wide marks, 2 x 10^4", &checked, &"a".repeat(20_000));
+    assert_eq!(found, Ok(20_000));
+    // Too wide and long for the memory: the marks stop, the meter answers.
+    let small = Limits {
+        max_vm_workspace_bytes: 1 << 20,
+        ..base
+    };
+    let checked = accepted(
+        "wide marks, 1 MiB",
+        &reporting(wide_dead_states(200)),
+        small,
+    );
+    let (found, _) = marked("wide marks, 1 MiB", &checked, &"a".repeat(200_000));
+    assert_eq!(resource(found), "IterationSteps");
+    let (found, usage) = marked("wide marks, 1 MiB, short", &checked, &"a".repeat(2_000));
+    assert_eq!(found, Ok(2_000));
+    assert!(usage.memo_bytes > 0);
 }
 
 #[test]
@@ -1583,4 +1744,27 @@ fn every_budget_at_zero_one_and_the_maximum() {
 
 fn size(v: u64) -> usize {
     usize::try_from(v).unwrap_or(usize::MAX)
+}
+
+/// One match and a long read past it: almost everything allocated is the
+/// memo, so the measured peak shows that its charge covers it.
+#[test]
+fn the_mark_charge_covers_its_allocations() {
+    for (name, width, n) in [("narrow", 0, 1_000_000), ("wide", 200, 20_000)] {
+        let p = reporting(wide_dead_states(width));
+        let checked = accepted(name, &p, Limits::default());
+        let text = format!("a{}", "x".repeat(n));
+        let (usage, peak) = case(&format!("{name}: one match, marks"), 80 * MIB, || {
+            let r = checked.find_all_with_usage(&text);
+            let peak = PEAK.with(Cell::get) as u64;
+            let summary = r.map(|(all, usage)| (all.len(), usage));
+            (show(&summary), (summary, peak))
+        });
+        let (matches, usage) = usage.expect("within budget");
+        assert_eq!(matches, 1);
+        let charged = usage.workspace_bytes + usage.memo_bytes;
+        println!("HOSTILE | {name} marks | measured {peak} of {charged} charged");
+        assert!(usage.memo_bytes > MIB as u64 / 8, "{usage:?}");
+        assert!(peak <= charged + BASE as u64, "{peak} > {charged}");
+    }
 }
