@@ -118,11 +118,22 @@ struct TestPackage {
     digest: [u8; 32],
 }
 
+/// A per-process counter for temporary directory names. Tests run in
+/// parallel, and on Windows two of them can read the same wall-clock
+/// nanoseconds, so the process id and time alone can name one directory
+/// twice (`TargetExists`). The counter makes every name in this process
+/// distinct; the time keeps names distinct across runs that reuse a pid.
+fn unique_suffix() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 impl TestPackage {
     fn new() -> (Self, PackageKeyring) {
         let path = std::env::temp_dir().join(format!(
-            "chief-level-one-host-{}-{}",
+            "chief-level-one-host-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
@@ -169,8 +180,9 @@ struct TestHome(PathBuf);
 impl TestHome {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
-            "chief-level-one-production-{}-{}",
+            "chief-level-one-production-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()

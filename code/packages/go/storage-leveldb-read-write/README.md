@@ -32,6 +32,19 @@ acknowledgement only and does not prove physical release. The receipt adds no
 retry, delete, or cleanup authority, and does not report internal errors hidden
 inside adapter Close methods.
 
+`CreateLockedRootWithDirectoryBudgetReceipt` bounds only the fresh-create
+inventory. Its entry limit includes LOCK, which is acquired before the
+directory stream is opened, and counts raw entries including duplicates. It
+uses the shared bounded directory collector, which reads at most one entry
+past the cap and returns sorted names only after clean EOF and successful
+Close. Over-cap refusal happens before name validation; a within-cap foreign
+name keeps the existing typed error. A refusal prevents bootstrap adapter
+open, publication, rotation open, and `OpenRoot`; existing files are never
+removed. The limit bounds entry count, not component-name bytes. The original
+create methods retain their existing unbounded freshness check. The budget
+does not apply to the later shared `OpenRoot` recovery discovery snapshot,
+which remains unchanged and unbounded by this cap.
+
 `OpenLockedRootWithRecoveryBudget` opts into a maximum number of directory
 entries for recovery while retaining the existing selected-WAL and active-WAL
 budget. It acquires LOCK first, then discovers catalogs from one sorted

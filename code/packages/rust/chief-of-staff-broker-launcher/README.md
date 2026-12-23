@@ -22,6 +22,11 @@ P2.6d-2a). It holds no channel key itself.
 - **The relay never blocks on the broker.** Writes go through a writer
   thread it only queues to. A broker that stops reading cannot hold the
   relay; it stops answering, and the deadline ends it.
+- **No request leaves the channel stuck.** After each response, and before
+  the host sees it, the relay gives back any reservation the request left
+  pending. If storage refuses, it tries again around later requests. When
+  the relay ends for any reason, including mid-request, it makes one more
+  pass.
 - **Anything wrong ends the broker:** a violating callback, a missed
   deadline, a response that does not answer its request, a broken or
   out-of-order frame, an exit, or a host that is gone.
