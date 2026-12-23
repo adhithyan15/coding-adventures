@@ -136,6 +136,14 @@ fn create(
         .map_err(|_| CredentialFileError::AccessFailed)?;
     match steps.link(parent, &temporary.name, name) {
         Ok(()) => {
+            // The link succeeded, so the final name should now be our own
+            // file. Confirm it by device and inode before relying on it: only
+            // someone able to rename entries in this directory could have
+            // swapped the temporary name, and then we fail closed rather than
+            // serve a credential that is not the one on disk.
+            if !names_this_file(parent, name, &file)? {
+                return Err(CredentialFileError::AccessFailed);
+            }
             // Remove the temporary name first so that one directory sync
             // records both the new name and the removal.
             drop(temporary);
@@ -190,6 +198,29 @@ fn create_temporary<'a>(
         }
     }
     Err(CredentialFileError::AccessFailed)
+}
+
+/// Whether `name` in `parent` is the very file `file` is open on.
+fn names_this_file(
+    parent: &OwnedFd,
+    name: &CString,
+    file: &File,
+) -> Result<bool, CredentialFileError> {
+    let opened = file_stat(file)?;
+    let mut linked = MaybeUninit::<libc::stat>::uninit();
+    let found = unsafe {
+        libc::fstatat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            linked.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if found != 0 {
+        return Err(CredentialFileError::AccessFailed);
+    }
+    let linked = unsafe { linked.assume_init() };
+    Ok(linked.st_dev == opened.st_dev && linked.st_ino == opened.st_ino)
 }
 
 /// Build `.<final-name>.tmp-<pid>-<sequence>`, shortening `<final-name>` if the
@@ -259,7 +290,11 @@ fn open_existing(parent: &OwnedFd, name: &CString) -> Result<File, OpenFailure> 
         libc::openat(
             parent.as_raw_fd(),
             name.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            // `O_NONBLOCK` keeps a FIFO planted at this name from blocking
+            // the open until a writer appears; it then fails the regular-file
+            // check like any other non-regular object. It changes nothing for
+            // a regular file.
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
         )
     };
     if raw < 0 {
@@ -427,6 +462,49 @@ mod tests {
             *self.winner.borrow_mut() = Some(load_or_create(&self.path).unwrap());
             SystemSteps.link(parent, temporary, name)
         }
+    }
+
+    #[test]
+    fn a_fifo_at_the_final_name_is_refused_without_blocking() {
+        let directory = TestDirectory::new("fifo");
+        let path = directory.credential();
+        let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        let started = Instant::now();
+        assert_eq!(
+            load_or_create(&path).err(),
+            Some(CredentialFileError::UnsafeFileType)
+        );
+        assert!(started.elapsed().as_secs() < 1);
+    }
+
+    /// Links our finished file, then swaps a different file in under the
+    /// final name, as someone who can rename entries in the directory could.
+    struct SwappedAfterLink {
+        path: PathBuf,
+    }
+
+    impl PublicationSteps for SwappedAfterLink {
+        fn link(&self, parent: &OwnedFd, temporary: &CString, name: &CString) -> io::Result<()> {
+            SystemSteps.link(parent, temporary, name)?;
+            fs::remove_file(&self.path)?;
+            fs::write(&self.path, b"someone else's file")?;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_final_name_that_is_not_our_file_fails_closed() {
+        let directory = TestDirectory::new("swapped");
+        let steps = SwappedAfterLink {
+            path: directory.credential(),
+        };
+        assert_eq!(
+            load_or_create_with(&directory.credential(), &steps).err(),
+            Some(CredentialFileError::AccessFailed)
+        );
+        // The guard still removes our temporary name.
+        assert_eq!(directory.entries(), ["operator.credential"]);
     }
 
     #[test]
