@@ -106,7 +106,7 @@ use crate::eval::{broadcast, io_lanes, one_bit_lanes, port_map};
 use crate::induct::{cone_inputs_within, eval_pred, instantiate_both, io_over, Point, Template};
 use crate::labels::{
     CollapseReason, LABEL_INIT_SYSTEM, LABEL_REFINE_NO_OBS, LABEL_REFINE_OBS, LABEL_REFINE_SYSTEM,
-    LABEL_SAT_DRAT,
+    LABEL_REFINE_WRAPPED, LABEL_SAT_DRAT,
 };
 use crate::limits::Limits;
 use crate::miter::{
@@ -1183,6 +1183,20 @@ enum Role {
 }
 
 impl Role {
+    /// A short, token-safe name of the witness (the `start-set` row's field).
+    fn name(self, cases: &[String]) -> String {
+        match self {
+            Role::RstSat => "rst".to_string(),
+            Role::NotRstSat => "not-rst".to_string(),
+            Role::BoundarySat => "boundary".to_string(),
+            Role::InvSat => "inv".to_string(),
+            Role::PremiseSat => "premise".to_string(),
+            Role::CaseSat(j) => format!("case-{}", cases.get(j).map_or("?", String::as_str)),
+            Role::ClockSat(k) => format!("clock-{}", k + 1),
+            Role::InitSat => "init".to_string(),
+        }
+    }
+
     fn complaint(self, cases: &[String]) -> String {
         match self {
             Role::RstSat => "the reset predicate (with the environment) is unsatisfiable: no input asserts reset, so every claim under it would hold vacuously".to_string(),
@@ -1221,6 +1235,9 @@ pub(crate) struct Rb {
     /// part of what a control must leave unchanged.
     sys_init: Option<String>,
     witnesses: Vec<(Role, Vec<Edge>)>,
+    /// The clock-count witnesses of a **netlist** claim: reported by [`start_set`], never
+    /// required (a netlist claim may name a bound larger than the machine needs).
+    clock_report: Vec<(Role, Vec<Edge>)>,
 }
 
 /// What kind of variable an AIG input index is.
@@ -1795,6 +1812,7 @@ impl Rb {
         // The frame, the constraints, the witnesses and Bad.
         let mut constraints: Vec<Edge> = Vec::new();
         let mut witnesses: Vec<(Role, Vec<Edge>)> = Vec::new();
+        let mut clock_report: Vec<(Role, Vec<Edge>)> = Vec::new();
         let env_first: Vec<Edge> = env0.into_iter().collect();
         let bits1 = |e: &[Edge]| -> Vec<BitVec> { e.iter().map(|&x| bit(x)).collect() };
         let nb = bnd_s.len();
@@ -1857,6 +1875,12 @@ impl Rb {
                     let mut v = constraints.clone();
                     v.push(one(ceq, "c = k")?);
                     witnesses.push((Role::ClockSat(k), v));
+                }
+            } else {
+                for (k, ceq) in g.ceq.iter().enumerate() {
+                    let mut v = constraints.clone();
+                    v.push(one(ceq, "c = k")?);
+                    clock_report.push((Role::ClockSat(k), v));
                 }
             }
             // One loop for the real obligation and for every control: a control differs from
@@ -1936,6 +1960,7 @@ impl Rb {
             digests,
             sys_init: sys_init_h,
             witnesses,
+            clock_report,
         })
     }
 
@@ -2926,7 +2951,9 @@ fn prove_form(
             LABEL_REFINE_SYSTEM.to_string()
         }
     } else if refine {
-        if memory {
+        if memory && rf.wrapped {
+            LABEL_REFINE_WRAPPED.to_string()
+        } else if memory {
             LABEL_REFINE_OBS.to_string()
         } else {
             LABEL_REFINE_NO_OBS.to_string()
@@ -3095,6 +3122,124 @@ pub(crate) fn prove_over(
 // Silence an unused import on the `Constraint` alias used only by the doc.
 #[allow(dead_code)]
 type _Unused<'a> = Constraint<'a>;
+
+/// The solver-only check of a `refine` claim (or the second form of `reset`) on `net`, for
+/// mutation adequacy (VER18 7.6): the same plan and miter as [`prove_form`], solved with no
+/// proof, no witnesses and no controls. SAT is replayed by the same `counterexample` code as a
+/// real obligation (concrete predicates, machine and the cycle model); UNSAT is "still holds".
+pub(crate) fn light_refine(
+    claim: &Claim<'_>,
+    net: &hnl_flat::FlatNetlist,
+    limits: &Limits,
+) -> crate::adequacy::Full {
+    use crate::adequacy::Full;
+    let run = || -> Result<Full, Failure> {
+        let rf = claim_refinement(claim)?;
+        check_citations(claim, true)?;
+        let sys = NetlistSystem::new(net)?;
+        let rules = sys.rules();
+        let cut = sys.transition();
+        let form = if claim.kind == Kind::Refine {
+            Form::Refine
+        } else {
+            Form::ResetSecondForm
+        };
+        let plan = plan(rf, cut, rules.requires_reset, limits, form)?;
+        let conjs = conj_list(form, &plan, rf.boundary.len(), rf.invs.len());
+        let rb = Rb::build(rf, &plan, form, cut, RMode::Real, limits)?;
+        let ctx = Ctx {
+            rf,
+            plan: &plan,
+            form,
+            sys: &sys,
+            limits,
+            reference: rb.digests.clone(),
+            conjs,
+        };
+        let enc = rb.encode();
+        check_checker_size(&enc.cnf)?;
+        match solve_cnf(&enc.cnf, limits.max_conflicts, false).verdict {
+            Verdict::Unsat => Ok(Full::Holds),
+            Verdict::Unknown => Ok(Full::Unknown("the conflict budget ran out".to_string())),
+            Verdict::Sat(model) => Ok(match counterexample(&ctx, &rb, &enc, &model, &claim.id) {
+                Failure::Counterexample(_) => Full::Killed,
+                other => Full::Unknown(other.to_string()),
+            }),
+        }
+    };
+    run().unwrap_or_else(|e| Full::Unknown(e.to_string()))
+}
+
+/// The `spec` digest the rows of a `refine` claim (or the second form of `reset`) print, derived
+/// without proving: the same plan, the same function, so a reader can match it with the row.
+pub(crate) fn claim_spec_digest(
+    claim: &Claim<'_>,
+    net: &hnl_flat::FlatNetlist,
+    limits: &Limits,
+) -> Result<String, Failure> {
+    let rf = claim_refinement(claim)?;
+    let sys = NetlistSystem::new(net)?;
+    let rules = sys.rules();
+    let cut = sys.transition();
+    let form = if claim.kind == Kind::Refine {
+        Form::Refine
+    } else {
+        Form::ResetSecondForm
+    };
+    let plan = plan(rf, cut, rules.requires_reset, limits, form)?;
+    Ok(spec_digest(rf, &plan, claim.kind == Kind::Refine))
+}
+
+/// The non-vacuity witnesses of a `refine` claim (or second-form `reset`), by name: for each,
+/// whether it is satisfiable, with the model replayed on the graph (VER18 7.6.4 `start-set`).
+/// The engine already requires every witness before it writes a refine row; this reports them.
+/// `Ok` is the list in witness order; an unsatisfiable witness is reported `false`, not an error.
+pub(crate) fn start_set(
+    claim: &Claim<'_>,
+    net: &hnl_flat::FlatNetlist,
+    limits: &Limits,
+) -> Result<Vec<(String, bool)>, Failure> {
+    let rf = claim_refinement(claim)?;
+    let sys = NetlistSystem::new(net)?;
+    let rules = sys.rules();
+    let cut = sys.transition();
+    let form = if claim.kind == Kind::Refine {
+        Form::Refine
+    } else {
+        Form::ResetSecondForm
+    };
+    let plan = plan(rf, cut, rules.requires_reset, limits, form)?;
+    let rb = Rb::build(rf, &plan, form, cut, RMode::Real, limits)?;
+    let mut out = Vec::new();
+    for (role, edges) in rb.witnesses.iter().chain(&rb.clock_report) {
+        let enc = rb.encode_edges(edges);
+        check_checker_size(&enc.cnf)?;
+        let name = role.name(&plan.cases);
+        match solve_cnf(&enc.cnf, limits.max_conflicts, false).verdict {
+            Verdict::Unknown => {
+                return Err(hw(
+                    Code::Hw05,
+                    "no verdict: the conflict budget ran out checking a start-set witness",
+                ))
+            }
+            Verdict::Unsat => out.push((name, false)),
+            Verdict::Sat(model) => {
+                let pt = rb.decode(&enc, &model);
+                let all = rb.assignment(&pt);
+                let holds = model_satisfies(&enc.cnf, &model)
+                    && edges.iter().all(|&e| rb.aig.eval(e, &all));
+                if !holds {
+                    return Err(Failure::Internal(
+                        "a start-set witness model does not satisfy its constraints when replayed"
+                            .to_string(),
+                    ));
+                }
+                out.push((name, true));
+            }
+        }
+    }
+    Ok(out)
+}
 
 #[cfg(test)]
 mod tests {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Tests only (NIB00 N1, N5, S8, #21479): `a_comparison_of_u4_or_u8_operands_is_typed_bool`
+  pins that every comparison over `u4` or `u8` operands is a `bool` (accepted by
+  `let b: bool = ..`, refused by `let r: u4 = ..` with E02), and
+  `true_and_false_are_bool_primaries_everywhere` pins `true` / `false` as `bool`
+  in a condition, `let`, argument, return, `!!` and `const`. The checker already
+  typed both correctly; the failures in #21479 were in the lowering.
+
 - N15 reserved words are scanned for before E28 (`let bool: u4 = lo(1 + 2 & 3);` is E26, as in nib-semantics where it is a parse error).  The other multi-violation orders are unchanged.
 
 - **NIB00 0.3.0 N17 (#21520): the four conversion built-ins and

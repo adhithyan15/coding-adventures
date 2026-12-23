@@ -1,0 +1,1 @@
+- Expose stable MQTT-broker and custom-HTTP-domain command labels.

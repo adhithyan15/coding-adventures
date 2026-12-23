@@ -170,6 +170,15 @@ func (c *Compiled) NewLexer(source string) *GrammarLexer {
 // first call), lowercased when the grammar is case-insensitive.
 func (l *GrammarLexer) Offset() int { return l.pos }
 
+// Claim marks the lexer as owned by one parser, for good (F12): it reports
+// true the first time it is called and false ever after, so a parser that
+// pulls tokens on demand can refuse a lexer another parser already pulls
+// from. Two parsers driving one lexer would each move it under the other.
+// Claiming changes nothing else: Tokenize, NextTokenInMode, Snapshot and
+// Restore work as before. Safe to call from several goroutines; exactly one
+// call reports true.
+func (l *GrammarLexer) Claim() bool { return l.claimed.CompareAndSwap(false, true) }
+
 // Snapshot records every piece of state the next token depends on (F12).
 // Restoring it and lexing again gives the same tokens, because lexing is
 // deterministic. O(1) in time and memory.
@@ -358,5 +367,8 @@ func (l *GrammarLexer) startIncremental() error {
 	}
 	l.source = source
 	l.incremental = true
+	// The source is final now, so what a scan finds at a position can be
+	// remembered (grammar_lexer_f12_scan.go).
+	l.scans = newScanCache()
 	return nil
 }
