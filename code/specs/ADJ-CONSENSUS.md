@@ -26,9 +26,11 @@ Proposed:
 
 ```
 consensus_decl = "consensus" "of" LBRACK IDENT { COMMA IDENT } RBRACK
-                 "on" QUESTION term
+                 "on" QUESTION asked
                  [ "quorum" NUMBER "of" NUMBER ]
                  [ "tolerance" tol { COMMA tol } ] ;
+asked          = term                                  % a binding or recall query
+               | LBRACE term COMMA term { COMMA term } RBRACE ;  % competing hypotheses
 tol            = IDENT NUMBER ;                     % IDENT names a numeric query variable
 ```
 
@@ -43,12 +45,12 @@ import package "triage/er-c" version "0.4" as c
 observe troponin(high)
 observe chest_pain(exertional)
 
-consensus of [a, b, c] on ? mi
+consensus of [a, b, c] on ? { mi, pe, gerd }
 consensus of [a, b, c] on ? dose($D) quorum 2 of 3 tolerance D 0.5
 ```
 
-The default is **unanimous**. `quorum k of n` requires `n` to equal the number of members
-and `k > n/2`, so two groups of members that do not overlap can never both reach quorum.
+The default is **unanimous**. A consensus needs at least two members. `quorum k of n`
+requires integers, `n` equal to the number of members and `n/2 < k <= n`, so two groups of members that do not overlap can never both reach quorum.
 
 ## 3. Semantics
 
@@ -59,10 +61,16 @@ For each member `m`, build a separate knowledge base from:
 1. the case: the root program's `observe`, `relate`, `let` and `define` clauses;
 2. member `m`'s package and its dependencies. Nothing else.
 
+The case may not answer the question it asks: a case clause that states or derives one of
+the asked names and arities is the error `CaseAnswers`, because it would be one opinion
+given to every voter. The case clauses are listed in the output.
+
 No member sees another's clauses, priors, `context_order`, `priority` or defeats. **No
-root rule is shared across members.** In a program with `consensus`, the root may contain
+root rule is shared across members.** In a program with `consensus`, the root program tree
+(the root file and everything it pulls in by relative import, checked after import
+resolution) may contain
 only `import`, `use`, `observe`, `relate`, `let`, `define` and queries. Everything else,
-including `rule`, `prior`, `contributes`, `interacts`, `uncertain`, `functional`,
+including any statement kind added later and including `rule`, `prior`, `contributes`, `interacts`, `uncertain`, `functional`,
 `context_order`, `table`, `formulabook` and `rulebook`, is an error, because it would add
 one opinion to every voter. (A clause addressed to one member, `a::...`, is also refused.)
 Logic the members should share goes in a common package they depend on, where it is
@@ -84,22 +92,36 @@ Each member is evaluated exactly as an ordinary program would be, giving one of:
 | `abstain` | no grounded answer, `empty`, `indeterminate` |
 | `failed` | compile, lowering or runtime error, truncation, budget exhausted |
 
-A member with several hypotheses must be asked through the same differential as the
-others: the query names the hypotheses (`? {mi, pe, gerd}` once LR differentials over an
-explicit set are expressible; in v1 a single hypothesis or a binding query).
+**Only some results are usable answers.** A recall or governing query gives `answers`
+when it has at least one governing binding and no unresolved conflict. A member with a
+conflict it cannot resolve, or whose conflict status is unknown, is `abstain`.
+
+**A yes-or-no likelihood question on one hypothesis is not supported.** Today the
+differential reports a single hypothesis as `determinate` with that hypothesis as leader
+whatever its posterior (`logic-engine/src/differential.rs`), so members that strongly
+reject it, or know nothing about it, would all "agree". Because posteriors are not
+compared, a `decision` consensus must name at least two competing hypotheses with the
+`{ ... }` form, and a single ground likelihood query is the error `NotComparable`. A
+member's `decision` is usable only when its type is `determinate` **and** its leader has at
+least one matching contribution or proof. A `kickback` (including a tie), or a leader with
+no support, is `abstain`, reported with its reason.
 
 ### 3.3 "Same answer"
 
 Two members agree when **all** hold:
 
 - same result kind;
-- for `decision`: same decision type and same leader, and **nothing else**. Posteriors are
+- for `decision`: same decision type (only `determinate` is usable) and same leader, and
+  **nothing else**. Posteriors are
   reported per member and never compared: different rulebooks are not calibrated to each
   other;
 - for `answers`: the same set of binding tuples. Order and duplicates do not matter.
   A subset is disagreement;
 - numbers in bindings: exact equality on ADJ exact values, including unit and currency. No
-  unit conversion. `tolerance D e` allows `max - min <= e`, same unit only.
+  unit conversion. `tolerance D e` allows `max - min <= e`, same unit only. With a
+  tolerance, members must have the same number of tuples, and the tuples must match one
+  to one and unambiguously on every column that has no tolerance; otherwise they disagree.
+  A tolerance naming an unbound or non-numeric variable is an error.
 
 Tolerance is on the whole group (`max - min`), not pairwise, so agreement cannot chain
 from 1.0 to 1.4 to 1.8 under a tolerance of 0.5. Proofs, citations and annotations are
@@ -124,19 +146,25 @@ group is picked. A determinate numeric answer reports every member's value and t
 It does not average.
 
 ```json
-{"consensus":{"query":"mi","required":2,"of":3,"outcome":"kickback",
+{"consensus":{"query":["mi","pe","gerd"],"required":2,"of":3,"outcome":"kickback",
   "members":[
    {"member":"a","package":{"name":"triage/er-a","hash":"sha256:..."},
     "result":"decision","type":"determinate","leader":"mi","posterior":0.91,"proof":[]},
    {"member":"b","result":"abstain","reason":"no_support","proof":[]},
-   {"member":"c","result":"decision","type":"determinate","leader":"not_mi","proof":[]}],
+   {"member":"c","result":"decision","type":"determinate","leader":"pe","proof":[]}],
   "disagreement":[{"between":["a","c"],"field":"leader"}],
   "shared":[{"package":"facts/anatomy","hash":"sha256:...","members":["a","c"]}]}}
 ```
 
 The CLI exit code for a non-determinate consensus follows whatever an ordinary
-indeterminate or kickback run uses (today 0, with the outcome in the JSON). A consensus
+indeterminate or kickback run uses (today 0, with the outcome in the JSON). Because a
+script that checks only the status would read that as success, the CLI also offers
+`--require-determinate`, which exits non-zero unless every consensus is `determinate`. A consensus
 result **cannot be used in a rule body** in v1.
+
+On a sensitive run (`ADJ_SENSITIVE_INPUT`), the query echo, leaders, bindings, case
+clauses, member proofs, reasons, errors and disagreements are redacted by the existing
+mechanism, in JSON, `--explain` and `adj-verify`.
 
 ## 4. Independence
 
@@ -145,9 +173,15 @@ A vote is only worth something if it is a different opinion.
 | Check | Action |
 |---|---|
 | Two members have the same content hash (any names or aliases) | error `DuplicateMember` |
-| Two members' own deciding clauses (rules, priors, contributions, formulas, tables reached by the query) lower to the same canonical set | error `DuplicateMember`: a renamed copy is one vote |
-| One member depends on another | error `DependentMember` |
-| Members share a dependency | allowed, listed in `shared`, with a flag when a shared clause appears in the agreeing proofs |
+| Two members' deciding clauses (rules, priors, contributions, formulas, tables reached by the query), in canonical form, are the same set: either their own clauses (when both have some) or their whole set including dependencies | error `DuplicateMember`: a renamed copy or a thin wrapper is one vote |
+| One member depends on another, directly, transitively or through a re-export | error `DependentMember` |
+| Members share a dependency but decide with clauses of their own | allowed, listed in `shared`, with a flag when a shared clause appears in the agreeing proofs |
+
+**Canonical form**, used only for this comparison: replace each owning package name and
+alias with a placeholder, rename variables by order of first appearance, drop citations and
+annotations, keep weights and numbers exact, and sort. A *forwarding rule*, whose body is a
+single positive literal with the same arguments as its head, is followed to its target and
+not counted.
 
 These catch copies, not correlation. Rulebooks written from the same guideline, by the
 same author or the same model will agree and be wrong together. ADJ cannot detect that.
@@ -160,18 +194,18 @@ Every member's proof is kept in full, including members that lost or abstained.
 `adj-verify`:
 
 1. recomputes each package hash against the lockfile;
-2. rebuilds each isolated knowledge base and re-checks every member's proof with the
-   existing step checker;
-3. re-applies sections 3.3, 3.4 and 4 to the re-derived results and compares with the
-   reported outcome;
+2. rebuilds each isolated knowledge base, re-runs every member and re-checks each proof
+   with the existing step checker;
+3. applies sections 3.3, 3.4 and 4 to those results and reports **its own** outcome;
 4. reports `verified: false` if any member, step or comparison is unchecked. It never
    reports success because nothing was checked.
 
 Today `adj-verify` re-derives from the program rather than reading a saved proof, does not
-check defeat, and can report `verified: true` when it checked nothing. **Consensus must not
-ship before `adj-verify` checks defeat** and fails closed on zero checks. It must list
-anything it does not check in `unchecked`. As in ADJ-PACKAGES, it checks the program against
-the lock it is given and does not attest an earlier run's output.
+check defeat, and does not yet fail closed when it checks nothing. **Consensus must not
+ship before `adj-verify` checks defeat** and fails closed. It must list anything it does
+not check in `unchecked`. It checks the program against the lock it is given and does
+**not** verify an outcome that an earlier run printed; comparing with a saved result needs
+a later proof-format design.
 
 ## 6. Relation to other mechanisms
 
@@ -191,25 +225,32 @@ the lock it is given and does not attest an earlier run's output.
 
 | Risk (CWE) | Control |
 |---|---|
-| Resource use (400, 674) | at most 16 members and 32 consensus queries per program; one total step budget split evenly, plus the existing depth limits per member. An exhausted member is `failed`; it cannot take another's share |
+| Resource use (400, 674) | at most 16 members and 32 consensus queries per program; each member knowledge base is built once; lowering, likelihood aggregation, the duplicate check and total output bytes are capped, and exceeding a cap yields no consensus object; one total step budget split evenly, plus the existing depth limits per member. An exhausted member is `failed`; it cannot take another's share |
 | Hostile package forcing agreement or blocking | it has exactly one vote, in an isolated knowledge base; it cannot add clauses elsewhere. It can always block unanimity, which fails closed |
 | Hostile package padded to look distinct (349) | section 4 compares reached clauses, not only hashes. A determined author can still write an equivalent different-looking copy: the host must choose members |
 | Name capture | members are root imports, chosen by the root program only; a package may not declare `consensus` over packages in v1 |
 | Partial output read as agreement | outcome is computed after all members finish; a crash yields no consensus object |
-| Output injection (116) | member reasons and errors are escaped as other output is |
+| Output injection (116) | JSON uses the existing escaper; `--explain` and error text use `cite_text`, which also neutralises bidirectional controls |
 
 ## 8. Tests
 
 - unanimous agree, disagree, one abstains, all abstain;
-- `2 of 3`; `k <= n/2` rejected; `of n` mismatch rejected;
+- `2 of 3`; `k <= n/2`, `k > n`, non-integers, one member and `of n` mismatch rejected;
+- a single ground likelihood query is rejected; members that all `kickback` on one leader
+  do not agree; an unsupported leader abstains; unresolved conflict abstains;
+- a case clause answering the question is rejected; a rule in an imported helper file is
+  rejected;
 - one member errors, truncates, or exhausts its budget: visible and never a vote;
 - isolation: a member's prior, `context_order` or `mandatory` rule changes no other result;
 - shuffling member order changes nothing but list order;
 - numbers: exact, within, outside, the 1.0/1.4/1.8 chain, unit mismatch;
 - answer sets: equal in another order; subset;
-- duplicates: same hash, renamed copy, dependent member; shared dependency reported;
+- duplicates: same hash, copy under a new package name, thin forwarding wrappers,
+  transitively dependent member; shared dependency reported;
 - root rule with `consensus` rejected;
-- `adj-verify` mutation: alter one member's step, the outcome, or a hash, and it fails;
+- `adj-verify` mutation: alter a package byte or a locked hash, or seed a fault in a
+  re-checked step, and it fails;
+- sensitive run: no marked value appears on any output path;
 - independent oracle: run each member as a standalone program and compare results.
 
 ## 9. Decisions (owner, 2026-12-22)
@@ -218,7 +259,8 @@ the lock it is given and does not attest an earlier run's output.
 2. **A quorum must satisfy `k > n/2`.**
 3. **An erroring or truncated member counts against agreement.** It does not shrink `n`.
 4. **Agreement compares the decision type and the leader only.** Posteriors are not
-   compared. (Binding-query answers are compared as sets, with the optional per-variable
+   compared. So that this cannot agree vacuously, v1 requires at least two named
+   hypotheses for a likelihood consensus (§3.2). (Binding-query answers are compared as sets, with the optional per-variable
    numeric `tolerance` of §2.)
 5. **No root rules shared across members.** Shared logic goes in a common package.
 6. **No declaring or nesting consensus inside packages in v1.**
