@@ -7,7 +7,7 @@
 
 use crate::ast::*;
 use crate::check::max_chars;
-use crate::compiler::{compared, compile_pattern, file_rules, Options, Parameters};
+use crate::compiler::{analyse, compared, file_rules, Options, Parameters, MAX_COMPARED};
 use crate::diag::{Code, Diagnostic, Diagnostics};
 use crate::front;
 use crate::print::{self, literal};
@@ -224,11 +224,12 @@ fn captures(steps: &[Step]) -> Vec<String> {
         .collect()
 }
 
-/// Asked of the tree, never of printed text: a literal may say anything.
-fn uses_parameter(steps: &[Step]) -> bool {
+/// Does the pattern use a parameter that has no value? Asked of the tree,
+/// never of printed text: a literal may say anything.
+fn waits(steps: &[Step], parameters: &Parameters) -> bool {
     every_step(steps)
         .iter()
-        .any(|s| matches!(s.kind, StepKind::Param(_)))
+        .any(|s| matches!(&s.kind, StepKind::Param(name) if !parameters.contains_key(&name.text)))
 }
 
 /// Does a capture hold `rest of line`?
@@ -296,7 +297,7 @@ pub fn explain(
         .patterns
         .iter()
         .take(limits.max_patterns)
-        .map(|p| 2 + compared(&p.steps).len() as u64)
+        .map(|p| 2 + compared(&p.steps).len().min(MAX_COMPARED) as u64)
         .sum();
     let share =
         (limits.max_ambiguity_check_steps / runs.max(1)).min(options.vm.max_ambiguity_check_steps);
@@ -341,21 +342,24 @@ pub fn explain(
         }
 
         let mut issues: Vec<Diagnostic>;
-        let waiting = uses_parameter(&pattern.steps)
-            && file
-                .parameters
-                .iter()
-                .any(|p| !parameters.contains_key(&p.text));
+        // What was not looked at. A pattern is called clean only if this is
+        // empty.
+        let mut skipped: Vec<&str> = Vec::new();
         // A stand-in value would prove nothing about the real one, so nothing
         // is compiled until the values are there.
-        if waiting {
+        if waits(&pattern.steps, parameters) {
             issues = crate::check::check(pattern, &file.parameters, options.max_same_text_length);
-            report.out.push_str(
-                "  deferred until the parameters have values: the ambiguity check, \
-                 expansion and every budget\n",
-            );
+            report
+                .out
+                .push_str("  deferred until the parameters have values\n");
+            skipped.extend(["the ambiguity check", "expansion", "every budget"]);
         } else {
-            match compile_pattern(pattern, &file.parameters, parameters, &shared) {
+            let (result, unchecked_prefix) =
+                analyse(pattern, &file.parameters, parameters, &shared);
+            if unchecked_prefix {
+                skipped.push("how the text before a compared capture can be split");
+            }
+            match result {
                 Ok(c) => {
                     let p = c.checked.weighted_size();
                     report.out.push_str(&format!(
@@ -365,14 +369,22 @@ pub fn explain(
                         c.checked.policies().match_policy
                     ));
                     issues = c.warnings;
+                    if !shared.warnings
+                        || issues.iter().any(|d| d.code == Code::WarningsNotAnalysed)
+                    {
+                        skipped.push("harmless splits (warnings)");
+                    }
                 }
                 Err(e) => {
                     report.out.push_str("  refused\n");
-                    if reduced && e.0.iter().any(|d| d.code == Code::AmbiguityCheckLimit) {
-                        report.out.push_str(
-                            "  NOT ANALYSED: the share of explain's budget was too small; \
-                             compile this pattern on its own\n",
-                        );
+                    if e.0.iter().any(|d| d.code == Code::AmbiguityCheckLimit) {
+                        skipped.push("the ambiguity check, which ran out of budget");
+                        if reduced {
+                            skipped.push(
+                                "explain's share of the budget was small: compile this pattern \
+                                 on its own",
+                            );
+                        }
                     }
                     issues = e.0;
                 }
@@ -388,11 +400,23 @@ pub fn explain(
                 ));
             }
         }
-        if issues.is_empty() {
-            report.out.push_str("  issues: none found\n");
-        } else {
+        let skipped = skipped.join("; ");
+        if !issues.is_empty() {
             report.out.push_str("  issues:\n");
             report.diagnostics(&issues);
+            if !skipped.is_empty() {
+                report.out.push_str(&format!("  NOT ANALYSED: {skipped}\n"));
+            }
+        } else if !skipped.is_empty() {
+            report.out.push_str(&format!(
+                "  issues: none from the language rules; NOT ANALYSED: {skipped}\n"
+            ));
+        } else if !file_issues.is_empty() {
+            report.out.push_str(
+                "  issues: none in this pattern, but the file is refused (see the top)\n",
+            );
+        } else {
+            report.out.push_str("  issues: none found\n");
         }
     }
     Ok(report.out)

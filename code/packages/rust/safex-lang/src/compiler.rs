@@ -500,7 +500,7 @@ fn up_to_capture(steps: &[Step], name: &str) -> Option<Vec<Step>> {
 
 /// The most compared captures one pattern may have. Each needs its own run of
 /// the ambiguity check.
-const MAX_COMPARED: usize = 8;
+pub(crate) const MAX_COMPARED: usize = 8;
 
 /// The captures `the same text as` refers to, each once, with the first step
 /// that does.
@@ -524,37 +524,42 @@ fn prefix_splits(
     pattern: &PatternDecl,
     parameters: &Parameters,
     options: &Options,
-) -> Option<Diagnostic> {
+) -> Option<(Diagnostic, bool)> {
     for (index, (name, span)) in compared(&pattern.steps).into_iter().enumerate() {
-        let refuse = |why: &str| {
-            Some(Diagnostic::new(
+        // The flag says the check did not finish.
+        let refuse = |why: &str, unchecked: bool| {
+            let d = Diagnostic::new(
                 Code::SameTextPrefixSplit,
                 span,
                 format!(
                     "the steps up to the capture {} {why}, so it cannot be compared",
                     quoted(&name.text)
                 ),
-            ))
+            );
+            Some((d, unchecked))
         };
         if index >= MAX_COMPARED {
-            return refuse("are one comparison too many to check");
+            return refuse("are one comparison too many to check", true);
         }
         let Some(prefix) = up_to_capture(&pattern.steps, &name.text) else {
-            return refuse("could not be found");
+            return refuse("could not be found", true);
         };
         if !prefix.iter().all(probe_sees) {
-            return refuse("repeat something that can itself be split, which is not checked");
+            return refuse(
+                "repeat something that can itself be split, which is not checked",
+                true,
+            );
         }
         // Whole text, so that every split must account for the same span.
         match probe(Scope::WholeText, &prefix, span, parameters, options) {
             Probe::Clean => {}
-            Probe::Unbuilt(d) => return Some(d),
+            Probe::Unbuilt(d) => return Some((d, true)),
             Probe::Refused(refused) => {
-                return refuse(if refused.0.ambiguity.is_some() {
-                    "can match the same text in two ways"
+                return if refused.0.ambiguity.is_some() {
+                    refuse("can match the same text in two ways", false)
                 } else {
-                    "could not be checked within the budget"
-                });
+                    refuse("could not be checked within the budget", true)
+                };
             }
         }
     }
@@ -572,6 +577,17 @@ pub fn compile_pattern(
     parameters: &Parameters,
     options: &Options,
 ) -> Result<CompiledPattern, Diagnostics> {
+    analyse(pattern, declared, parameters, options).0
+}
+
+/// [`compile_pattern`], and whether it was refused because `SFX-PRIM-006`
+/// could not be checked (as opposed to being found broken).
+pub(crate) fn analyse(
+    pattern: &PatternDecl,
+    declared: &[Name],
+    parameters: &Parameters,
+    options: &Options,
+) -> (Result<CompiledPattern, Diagnostics>, bool) {
     let found = check::check(pattern, declared, options.max_same_text_length);
     let (mut warnings, errors): (Vec<_>, Vec<_>) = found
         .into_iter()
@@ -581,34 +597,35 @@ pub fn compile_pattern(
         Err(Diagnostics(errors))
     };
     let Some(scope) = pattern.scope else {
-        return fail(errors, warnings);
+        return (fail(errors, warnings), false);
     };
     if !errors.is_empty() {
-        return fail(errors, warnings);
+        return (fail(errors, warnings), false);
     }
-    if let Some(d) = prefix_splits(pattern, parameters, options) {
-        return fail(vec![d], warnings);
+    if let Some((d, unchecked)) = prefix_splits(pattern, parameters, options) {
+        return (fail(vec![d], warnings), unchecked);
     }
     let span = pattern.name.span;
     let lowered =
         match Lowerer::new(budget(options), parameters, false).pattern(scope, &pattern.steps, span)
         {
             Ok(l) => l,
-            Err(d) => return fail(vec![d], warnings),
+            Err(d) => return (fail(vec![d], warnings), false),
         };
     let checked = match CheckedPattern::compile(&lowered.pattern, options.vm) {
         Ok(c) => c,
-        Err(e) => return fail(vec![from_vm(&e, span, &lowered)], warnings),
+        Err(e) => return (fail(vec![from_vm(&e, span, &lowered)], warnings), false),
     };
     if options.warnings {
         warnings.extend(warnings_of(scope, pattern, parameters, options));
     }
-    Ok(CompiledPattern {
+    let compiled = CompiledPattern {
         name: pattern.name.text.clone(),
         checked,
         warnings,
         syntax: pattern.clone(),
-    })
+    };
+    (Ok(compiled), false)
 }
 
 /// Rules about the file as a whole: unique names, and parameter values.

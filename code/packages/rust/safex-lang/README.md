@@ -75,7 +75,8 @@ Source is at most 64 KiB and 16,384 tokens by default (hard ceilings 1 MiB and
 character-range and program-size budgets as it goes. One `explain` call
 compiles at most 64 patterns, shares 32,000,000 ambiguity-check steps between
 them and writes at most 256 diagnostics; what it skips is marked
-`NOT ANALYSED`.
+`NOT ANALYSED`. It says `issues: none found` about a pattern only when all of it
+was analysed and the file as a whole is accepted.
 
 The parser and the tree walks recurse, to a depth the nesting limit bounds.
 Call this crate with at least **256 KiB** of stack in a release build, or

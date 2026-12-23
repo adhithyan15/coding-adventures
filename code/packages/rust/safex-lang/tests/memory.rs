@@ -1,8 +1,9 @@
 //! H3 of the security review: small source must not expand into large memory
 //! or long work (CWE-409, CWE-770).
 //!
-//! A counting allocator measures the peak while each shape compiles. It is one
-//! test function, so that nothing else allocates while it measures.
+//! A counting allocator measures the peak while each shape compiles. The file
+//! holds **one** `#[test]`: a second would run beside it and its allocations
+//! and frees would be counted, or subtracted, here.
 
 use safex_lang::{compile, explain, Options, Parameters};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -29,8 +30,10 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// The stated bound on peak memory for one call with default limits.
-const BOUND: usize = 64 << 20;
+/// The stated bound on peak memory for one call with default limits. The
+/// largest shape takes 27 MB; with the lowering's charges switched off the
+/// copied literals take 63 MB, so the bound sits between them.
+const BOUND: usize = 32 << 20;
 
 fn peak(work: impl FnOnce()) -> usize {
     let base = LIVE.load(SeqCst);
@@ -60,6 +63,27 @@ fn h3_expansion_stays_bounded() {
         (
             "wrapped sets",
             format!("{head}{}({})\n", wrap(6), letters(1000)),
+        ),
+        // Separated repetition copies its item without counting a choice, so
+        // only the charge on set ranges stops these three thousand of them.
+        (
+            "copied wide set",
+            format!("{head}{}\n", separate(12, distinct.clone())),
+        ),
+        // Each copy costs much arithmetic and stores almost nothing, so only
+        // the charge on set work stops it.
+        (
+            "costly set copied",
+            format!(
+                "{head}{}\n",
+                separate(
+                    12,
+                    format!(
+                        "\"a\"{} except letter or \"a\"",
+                        " except letter or letter".repeat(1_000)
+                    )
+                )
+            ),
         ),
         (
             "separated sets",
@@ -158,14 +182,16 @@ fn h3_expansion_stays_bounded() {
         if used.max(explained) > BOUND {
             worst.push(format!("{what}: {} bytes", used.max(explained)));
         }
-        assert!(took.as_secs() < 60, "{what} took {took:?}");
+        if took.as_secs() >= 10 {
+            worst.push(format!("{what}: took {took:?}"));
+        }
     }
-    assert!(worst.is_empty(), "over {BOUND} bytes: {worst:?}");
+    assert!(worst.is_empty(), "over {BOUND} bytes or 10 s: {worst:?}");
+    explain_has_a_file_budget();
 }
 
 /// `explain` has one budget for the whole file, however many patterns.
-#[test]
-fn h3_explain_has_a_file_budget() {
+fn explain_has_a_file_budget() {
     let source: String = (0..400)
         .map(|i| format!("pattern p{i}:\n whole text\n capture aa: letters\n \"-\"\n digits\n"))
         .collect();

@@ -42,6 +42,10 @@ struct Checker<'a> {
     captures: BTreeMap<String, Seen>,
     /// Captures certainly present where the walk is.
     present: BTreeSet<String>,
+    /// The names put into `present`, oldest first. Leaving an optional part or
+    /// a branch takes back what it added, so no copy of the set is ever made:
+    /// copying it at each one is quadratic.
+    added: Vec<String>,
     max_same_text_length: u32,
     /// Every error. There is no cap: what was not recorded would be
     /// accepted. Their number is bounded by the source's tokens.
@@ -64,6 +68,7 @@ pub(crate) fn check(
         names: BTreeSet::new(),
         captures: BTreeMap::new(),
         present: BTreeSet::new(),
+        added: Vec::new(),
         max_same_text_length,
         errors: Vec::new(),
         warnings: Vec::new(),
@@ -143,6 +148,21 @@ impl<'a> Checker<'a> {
         } else if self.warnings.len() < MAX_WARNINGS {
             self.warnings.push(d);
         }
+    }
+
+    fn now_present(&mut self, name: String) {
+        if self.present.insert(name.clone()) {
+            self.added.push(name);
+        }
+    }
+
+    /// Forget what was added since `added` had `mark` names, and return it.
+    fn take_back(&mut self, mark: usize) -> Vec<String> {
+        let taken = self.added.split_off(mark);
+        for name in &taken {
+            self.present.remove(name);
+        }
+        taken
     }
 
     fn sequence(&mut self, steps: &'a [Step], at: At<'a>) {
@@ -376,9 +396,9 @@ impl<'a> Checker<'a> {
             | StepKind::Position(_)
             | StepKind::RunSame(_) => {}
             StepKind::Optional(x) => {
-                let before = self.present.clone();
+                let mark = self.added.len();
                 self.step(x, inside);
-                self.present = before;
+                self.take_back(mark);
             }
             StepKind::Repeat {
                 count,
@@ -402,13 +422,13 @@ impl<'a> Checker<'a> {
                 } else {
                     inside
                 };
-                let before = self.present.clone();
+                let mark = self.added.len();
                 self.step(item, inner);
                 if let Some(s) = separator {
                     self.step(s, inner);
                 }
                 if min == 0 {
-                    self.present = before;
+                    self.take_back(mark);
                 }
             }
             StepKind::Separated { item, separator } => {
@@ -459,7 +479,7 @@ impl<'a> Checker<'a> {
                         max_chars: if *count { None } else { max_chars(body) },
                     },
                 );
-                self.present.insert(name.text.clone());
+                self.now_present(name.text.clone());
             }
             StepKind::Context { child, .. } => self.step(child, inside),
             StepKind::UpTo { include, stops } => {
@@ -534,17 +554,21 @@ impl<'a> Checker<'a> {
     /// Each branch starts from the same captures; afterwards only those in
     /// every branch are surely present.
     fn branches(&mut self, branches: impl Iterator<Item = &'a [Step]>, at: At<'a>) {
-        let before = self.present.clone();
+        // Only what the branches add differs between them, so only that is
+        // intersected.
         let mut common: Option<BTreeSet<String>> = None;
         for branch in branches {
-            self.present = before.clone();
+            let mark = self.added.len();
             self.sequence(branch, at);
-            common = Some(match common {
-                None => self.present.clone(),
-                Some(c) => c.intersection(&self.present).cloned().collect(),
-            });
+            let new: BTreeSet<String> = self.take_back(mark).into_iter().collect();
+            match &mut common {
+                None => common = Some(new),
+                Some(c) => c.retain(|name| new.contains(name)),
+            }
         }
-        self.present = common.unwrap_or(before);
+        for name in common.unwrap_or_default() {
+            self.now_present(name);
+        }
     }
 }
 
@@ -553,7 +577,7 @@ fn matches_stops(step: &Step, wanted: &[&str]) -> bool {
     match &step.kind {
         StepKind::Text(t, Case::Exact) => wanted == [t.as_str()],
         StepKind::Set(SetExpr { first, rest }) if rest.is_empty() => match &first.kind {
-            AtomKind::OneOf(list) => {
+            AtomKind::OneOf(list) if list.len() == wanted.len() => {
                 let mut a: Vec<&str> = list.iter().map(String::as_str).collect();
                 let mut b = wanted.to_vec();
                 a.sort_unstable();
@@ -563,12 +587,16 @@ fn matches_stops(step: &Step, wanted: &[&str]) -> bool {
             _ => false,
         },
         StepKind::InlineEither(branches) => {
-            branches.len() == wanted.len()
-                && wanted.iter().all(|w| {
-                    branches
-                        .iter()
-                        .any(|b| matches!(&b.kind, StepKind::Text(t, Case::Exact) if t == w))
-                })
+            branches.len() == wanted.len() && {
+                let texts: BTreeSet<&str> = branches
+                    .iter()
+                    .filter_map(|b| match &b.kind {
+                        StepKind::Text(t, Case::Exact) => Some(t.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                wanted.iter().all(|w| texts.contains(w))
+            }
         }
         StepKind::Group(steps) => steps.first().is_some_and(|s| matches_stops(s, wanted)),
         StepKind::Capture { body, .. } => matches_stops(body, wanted),

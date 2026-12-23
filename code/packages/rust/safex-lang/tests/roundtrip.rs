@@ -135,6 +135,51 @@ fn no_plausible_source_reaches_an_internal_error() {
     assert!(accepted > WRITTEN / 10, "{accepted}");
 }
 
+/// `explain` says "none found" about a pattern only when nothing about it was
+/// left out: not deferred, not over budget, not with warnings off.
+#[test]
+fn explain_never_calls_an_unfinished_pattern_clean() {
+    let (mut clean, mut unfinished) = (0, 0);
+    for seed in 0..WRITTEN / 4 {
+        let mut rng = support::Rng::new(seed);
+        let mut source = "parameter p\n".to_owned();
+        // Sometimes two patterns, sometimes with one name.
+        for _ in 0..1 + rng.below(2) {
+            let name = if rng.chance(50) { "q" } else { "r" };
+            source.push_str(&format!(
+                "pattern {name}:\n    whole text\n    {}\n",
+                plausible(&mut rng, 0)
+            ));
+        }
+        let parameters: Parameters = if rng.chance(50) {
+            [("p".to_owned(), "v".to_owned())].into()
+        } else {
+            Parameters::new()
+        };
+        let mut options = Options::default();
+        if rng.chance(30) {
+            options.vm.max_ambiguity_check_steps = 1 + rng.below(200) as u64;
+        }
+        options.warnings = !rng.chance(10);
+        let Ok(out) = safex_lang::explain(&source, &parameters, &options) else {
+            continue;
+        };
+        let refused_file = out.contains("patterns are named");
+        for block in out.split("\npattern ") {
+            let says_clean = block.contains("none found");
+            let left_out = block.contains("NOT ANALYSED") || block.contains("deferred");
+            assert!(
+                !(says_clean && (left_out || refused_file)),
+                "seed {seed}:\n{source}\n{out}"
+            );
+            clean += usize::from(says_clean);
+            unfinished += usize::from(left_out);
+        }
+    }
+    println!("{clean} clean, {unfinished} unfinished");
+    assert!(clean > 100 && unfinished > 100, "{clean} {unfinished}");
+}
+
 /// Negative control: a printer that loses a construct must be caught.
 #[test]
 fn the_round_trip_can_fail() {

@@ -867,7 +867,9 @@ Modules (SAFEX23) are not part of this milestone.
   a budget running out, or a repetition of something that can itself be split.
 - **`explain`** has one budget per file (patterns compiled, shared
   ambiguity-check steps, diagnostics written). What it skips is marked
-  `NOT ANALYSED`, never "none found".
+  `NOT ANALYSED`, never "none found". The same holds for a pattern that waits
+  for a parameter it uses, one whose comparisons or warnings could not be
+  checked, and every pattern of a file that is refused.
 
 ### 15.4 Weakness matrix for the front end
 
