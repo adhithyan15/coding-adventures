@@ -98,6 +98,7 @@
 % SOURCES REPLACED (#15199). This note supersedes what the header above says
 % about sources, spans and rows. The old pages refused automated access, so the
 % table's sentences were re-taken from pages that allow it. `trust` is unchanged.
+% One value is no longer verbatim: the rain sentence says "droplets", not "drops".
 
 table precip_form {
     columns precip, form

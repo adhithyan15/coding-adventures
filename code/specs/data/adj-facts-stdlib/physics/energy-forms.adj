@@ -91,6 +91,8 @@
 % about sources, spans and rows. The old pages refused automated access, so the
 % table's sentences were re-taken from pages that allow it. `trust` is unchanged.
 % REMOVED, no replacement sentence was found: (mechanical, tension).
+% One token is no longer verbatim: the motion sentence says "movement", not
+% "moving".
 
 table energy_form_token {
     columns form, token

@@ -50,9 +50,8 @@
 % StatPearls one, from a page that answers automated access with a browser
 % check -- copied and not re-checked against the page at authoring; only the
 % schema differs, decoding a different clause of each already-verified quote.
-% `trust authoritative` -- the same tier the parent table already carries
-% (MedlinePlus and StatPearls are both primary U.S. government NIH/NLM
-% resources).
+% `trust authoritative` -- MedlinePlus and StatPearls are both primary U.S.
+% government NIH/NLM resources, and the parent table carries the same tier.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

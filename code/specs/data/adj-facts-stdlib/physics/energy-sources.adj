@@ -99,6 +99,8 @@
 % about sources, spans and rows. The old pages refused automated access, so the
 % table's sentences were re-taken from pages that allow it. `trust` is unchanged.
 % REMOVED, no replacement sentence was found: (biomass, renewable); (nuclear, nonrenewable).
+% The new sentences do not all use the row's own word. The table reads "sunlight"
+% as solar, "water" as hydropower and "oil" as petroleum.
 
 table energy_source_class {
     columns energy_source, class
