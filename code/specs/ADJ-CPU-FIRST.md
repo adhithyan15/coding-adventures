@@ -681,8 +681,9 @@ exactly.
   are expected not to re-derive, and are not mismatches: those whose payload was
   erased, which keep their stored output (8A.5-R3), and those depending on a
   revoked producer that no correction has yet replaced (8A.4-R2). The replay
-  report MUST list and count them under their own classes (`payload_erased` or
-  `unverified_erased`, and `producer_revoked_dependency`), verifying each
+  report MUST list and count them under their own classes (`verified_pre_erasure`,
+  `payload_erased` or `unverified_erased` for erasure, and
+  `producer_revoked_dependency`), verifying each
   classification from the log, never taking it from the engine. Any other
   difference is a mismatch. *Check:* a fixture engine omits one consulted slice and a
   correction changes that slice so that a decision's output changes; the listed
