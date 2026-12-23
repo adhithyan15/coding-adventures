@@ -122,8 +122,11 @@ impl CheckedPattern {
         })?;
         program.validate(&limits)?;
         let ambiguity = ambiguity::analyse(pattern, &program, &layout, &limits)?;
-        if pattern.policies.ambiguity == AmbiguityPolicy::Reject {
-            ambiguity::reject(&ambiguity)?;
+        // Exhaustive on purpose: a new policy must say what it does with an
+        // ambiguous pattern before this compiles. It cannot fail open.
+        match pattern.policies.ambiguity {
+            AmbiguityPolicy::Reject => ambiguity::reject(&ambiguity)?,
+            AmbiguityPolicy::Report => {}
         }
         Ok(Self {
             ambiguity,

@@ -9,13 +9,25 @@
 //! | `max_ast_nodes`, `max_nesting_depth`, `max_class_ranges`, `max_name_bytes` | an oversized IR | validation |
 //! | `max_repeat`, `max_capture_slots` | wide counts | validation |
 //! | `max_compile_steps`, `max_instructions`, `max_program_bytes` | expansion blow-up | before lowering emits anything |
-//! | `max_ambiguity_check_steps` | an expensive ambiguity check | at compile time, after lowering |
+//! | `max_ambiguity_check_steps`, `max_ambiguity_check_bytes` | an expensive ambiguity check | at compile time, after lowering |
 //! | `max_input_bytes` | oversized input | before the input is read |
 //! | `max_decode_steps`, `max_match_steps`, `max_live_threads`, `max_vm_workspace_bytes` | runtime work and memory | while matching |
 //! | `max_iteration_steps`, `max_matches` | `find_all`, `split`, `replace` | across the whole call |
 //! | `max_output_bytes` | large `split` and `replace` results | before appending |
 //! | `max_template_parts` | huge `replace` templates | before the template is read |
 //! | `max_result_bytes` | many matches with many captures | before each result is built |
+//!
+//! ## Why the ambiguity check has two budgets
+//!
+//! A step budget does not bound memory tightly enough. The worst step is one
+//! that discovers a new state: the checker keeps the state (about 90 bytes)
+//! and its visited key (about 56), and charges both twice for container
+//! growth, roughly **300 bytes per step** on a 64-bit target. The default
+//! 2,000,000 steps would therefore allow about 600 MB. So every byte the
+//! check holds on to is also charged to `max_ambiguity_check_bytes`, before
+//! the allocation, and running out of it is "not analysed" like running out
+//! of steps. The charge is **modelled** from type sizes; the hostile tests
+//! measure the real peak with a counting allocator.
 
 /// Finite ceilings for compiling and running one pattern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +51,8 @@ pub struct Limits {
     /// Work in the ambiguity check (SAFEX20 §7). Running out is "not
     /// analysed", which refuses compilation under `ambiguity: reject`.
     pub max_ambiguity_check_steps: u64,
+    /// Bytes the ambiguity check may keep. Running out is "not analysed".
+    pub max_ambiguity_check_bytes: u64,
     /// Conservative bytes for the program and its tables.
     pub max_program_bytes: u64,
     /// UTF-8 bytes of input.
@@ -76,6 +90,7 @@ impl Default for Limits {
             max_compile_steps: 262_144,
             max_instructions: 8_192,
             max_ambiguity_check_steps: 2_000_000,
+            max_ambiguity_check_bytes: 67_108_864,
             max_program_bytes: 4_194_304,
             max_input_bytes: 1_048_576,
             max_decode_steps: 8_388_608,

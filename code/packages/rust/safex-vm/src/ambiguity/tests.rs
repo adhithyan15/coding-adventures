@@ -489,6 +489,9 @@ struct Stats {
 
 /// One comparison. `Err` is a disagreement between checker and brute force.
 fn judge(case: &Case, rules: Rules, stats: &mut Stats) -> Result<(), String> {
+    // Only a disagreement between the two judges is an `Err`. A checker that
+    // errors, breaks its own bound or a brute force that is broken is a bug
+    // in its own right and panics, so no negative control can count it.
     let (analysis, size) = analyse_with(
         &case.pattern,
         &case.program,
@@ -496,10 +499,11 @@ fn judge(case: &Case, rules: Rules, stats: &mut Stats) -> Result<(), String> {
         &Limits::default(),
         rules,
     )
-    .map_err(|e| e.to_string())?;
-    if size.states > state_bound(&case.program, &case.layout) {
-        return Err(format!("{size:?} exceeds the modelled bound"));
-    }
+    .unwrap_or_else(|e| panic!("checker error: {e}: {:?}", case.pattern.nodes));
+    assert!(
+        size.states <= state_bound(&case.program, &case.layout),
+        "{size:?} exceeds the modelled bound"
+    );
     match analysis {
         AmbiguityAnalysis::NotAnalysed => stats.not_analysed += 1,
         AmbiguityAnalysis::Unambiguous => {
@@ -529,7 +533,7 @@ fn judge(case: &Case, rules: Rules, stats: &mut Stats) -> Result<(), String> {
                 DiagnosticId::AmbiguousSteps => 0,
                 DiagnosticId::AmbiguousChoice => 1,
                 DiagnosticId::AmbiguousRepetition => 2,
-                other => return Err(format!("unexpected id {other:?}")),
+                other => panic!("unexpected id {other:?}"),
             }] += 1;
             let length = witness.chars().count();
             match &case.brute {
@@ -543,7 +547,7 @@ fn judge(case: &Case, rules: Rules, stats: &mut Stats) -> Result<(), String> {
                     // the brute force is broken.
                     let longest = if case.alphabet.len() > 2 { 6 } else { 7 };
                     if length <= longest && witness.chars().all(|c| case.alphabet.contains(&c)) {
-                        return Err(format!("brute force missed {witness:?}"));
+                        panic!("brute force missed {witness:?}");
                     }
                     stats.beyond_brute_force += 1;
                 }
@@ -613,4 +617,164 @@ fn negative_controls_broken_checkers_are_caught() {
         println!("mutant that {name}: caught on {count} of 2000 cases");
         assert!(*count > 10, "the harness missed a checker that {name}");
     }
+}
+
+/// A checker that *errors* must not look like a checker that was caught.
+/// Here the replay is handed a tree that does not match its program, which it
+/// reports as `SFX-INT-001`.
+#[test]
+#[should_panic(expected = "checker error")]
+fn a_checker_error_is_never_counted_as_caught() {
+    let either = pattern(Extent::Search, |ir| {
+        let x = ir.literal("a");
+        let y = ir.literal("a");
+        ir.choice(&[x, y])
+    });
+    let (program, layout) = parts(&either);
+    let other = pattern(Extent::Search, |ir| {
+        ir.literal("a");
+        ir.literal("a");
+        ir.literal("a")
+    });
+    let case = Case {
+        pattern: other,
+        program,
+        layout,
+        alphabet: &['a'],
+        brute: None,
+    };
+    let _ = judge(&case, Rules::default(), &mut Stats::default());
+}
+
+// --- The check's own budgets -------------------------------------------------
+
+fn analysis_under(p: &Pattern, limits: Limits) -> (AmbiguityAnalysis, usize) {
+    let (program, layout) = parts(p);
+    let (analysis, size) =
+        analyse_with(p, &program, &layout, &limits, Rules::default()).expect("no internal error");
+    (analysis, size.states)
+}
+
+/// Every step budget from nothing to plenty: the answer is "not analysed" or
+/// the true one, never an internal error. In particular the VM run that
+/// confirms a witness draws on the same budget, so running out there is "not
+/// analysed" and not "the witness could not be confirmed".
+#[test]
+fn every_step_budget_gives_not_analysed_or_the_truth() {
+    let p = pattern(Extent::Search, |ir| {
+        let n = digits(ir);
+        let n = ir.capture("n", n);
+        let m = digits(ir);
+        let m = ir.capture("m", m);
+        ir.seq(&[n, m])
+    });
+    let (truth, _) = analysis_under(&p, Limits::default());
+    assert!(matches!(truth, AmbiguityAnalysis::Ambiguous(_)));
+    let mut needed = None;
+    for steps in 0..2_000 {
+        let limits = Limits {
+            max_ambiguity_check_steps: steps,
+            ..Limits::default()
+        };
+        let (analysis, _) = analysis_under(&p, limits);
+        if analysis == AmbiguityAnalysis::NotAnalysed {
+            assert_eq!(needed, None, "a bigger budget did worse at {steps}");
+        } else {
+            assert_eq!(analysis, truth);
+            needed.get_or_insert(steps);
+        }
+    }
+    assert!(needed.is_some());
+}
+
+/// The confirmation run is not free: its steps are charged, so a budget that
+/// is just big enough for the search is not enough for the whole check.
+#[test]
+fn the_confirmation_run_draws_on_the_budget() {
+    let p = pattern(Extent::Search, |ir| {
+        let x = ir.literal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        let y = ir.literal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        ir.choice(&[x, y])
+    });
+    let (program, layout) = parts(&p);
+    let limits = Limits::default();
+    let mut search_budget = search::Budget::new(u64::MAX, u64::MAX);
+    let (verdict, _) = search::search(&program, &layout, &mut search_budget, Rules::default());
+    let Verdict::Found(found) = verdict else {
+        panic!("{verdict:?}");
+    };
+    let searching = u64::MAX - search_budget.left();
+    // Enough to search and to start confirming, not enough to finish.
+    for extra in [0, 70, 100] {
+        let mut budget = search::Budget::new(extra, u64::MAX);
+        assert!(
+            matches!(
+                confirm::confirm(&p, &program, &layout, &found, &mut budget),
+                Err(confirm::Failure::OutOfBudget)
+            ),
+            "{extra}"
+        );
+        let short = Limits {
+            max_ambiguity_check_steps: searching + extra,
+            ..limits
+        };
+        assert_eq!(
+            analysis_under(&p, short).0,
+            AmbiguityAnalysis::NotAnalysed,
+            "{extra}"
+        );
+    }
+}
+
+/// An outer-loop iteration with nothing to pair it with is still work: one
+/// reader here reaches many instructions and the other reaches none.
+#[test]
+fn unpaired_leaves_are_charged() {
+    let p = pattern(Extent::Search, |ir| ir.literal("a"));
+    let (program, layout) = parts(&p);
+    let many = search::Closure {
+        leaves: (0..1_000)
+            .map(|_| (search::Leaf::Consume(0), Default::default()))
+            .collect(),
+        sites: Vec::new(),
+    };
+    let none = search::Closure {
+        leaves: Vec::new(),
+        sites: Vec::new(),
+    };
+    for (steps, enough) in [(999, false), (1_000, true)] {
+        let mut budget = search::Budget::new(steps, u64::MAX);
+        let paired = search::pair_alone(&program, &layout, &mut budget, (&many, &none));
+        assert_eq!(paired, enough, "{steps}");
+    }
+}
+
+/// Memory has its own budget, and running out of it is "not analysed".
+#[test]
+fn the_memory_budget_stops_the_check() {
+    let p = pattern(Extent::Search, |ir| {
+        let mut steps: Vec<NodeId> = (0..30).map(|_| optional(ir, "a")).collect();
+        steps.push(ir.literal("b"));
+        ir.seq(&steps)
+    });
+    let (truth, states) = analysis_under(&p, Limits::default());
+    assert_eq!(truth, AmbiguityAnalysis::Unambiguous);
+    for bytes in [0, 1_000, (states * search::STATE_BYTES) as u64] {
+        let limits = Limits {
+            max_ambiguity_check_bytes: bytes,
+            ..Limits::default()
+        };
+        let (analysis, seen) = analysis_under(&p, limits);
+        assert_eq!(analysis, AmbiguityAnalysis::NotAnalysed, "{bytes}");
+        assert!(seen as u64 <= bytes / search::STATE_BYTES as u64, "{seen}");
+    }
+    let error = CheckedPattern::compile(
+        &p,
+        Limits {
+            max_ambiguity_check_bytes: 1_000,
+            ..Limits::default()
+        },
+    )
+    .expect_err("fails closed");
+    assert_eq!(error.id, DiagnosticId::AmbiguityCheckLimit);
 }

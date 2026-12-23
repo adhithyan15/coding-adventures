@@ -32,7 +32,8 @@
 //! | this one | turns the result into an [`AmbiguityAnalysis`] |
 //!
 //! Every step of work in the first two is charged to
-//! [`Limits::max_ambiguity_check_steps`]. Running out gives
+//! [`Limits::max_ambiguity_check_steps`], and the memory they keep to
+//! [`Limits::max_ambiguity_check_bytes`]. Running out of either gives
 //! [`AmbiguityAnalysis::NotAnalysed`], which is **not** "no ambiguity".
 
 mod confirm;
@@ -128,7 +129,10 @@ fn analyse_with(
     limits: &Limits,
     rules: Rules,
 ) -> Result<(AmbiguityAnalysis, search::Size), CompileError> {
-    let mut budget = search::Budget::new(limits.max_ambiguity_check_steps);
+    let mut budget = search::Budget::new(
+        limits.max_ambiguity_check_steps,
+        limits.max_ambiguity_check_bytes,
+    );
     let (verdict, size) = search::search(program, layout, &mut budget, rules);
     let analysis = match verdict {
         Verdict::None => AmbiguityAnalysis::Unambiguous,

@@ -59,20 +59,53 @@
 use crate::ir::Extent;
 use crate::lower::{Layout, Site};
 use crate::program::{Assertion, Inst, Program};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::BuildHasherDefault;
+use std::mem::size_of;
 use std::rc::Rc;
 
-/// The work left.
+/// A hash builder with fixed keys: no ambient randomness in the core, and
+/// (unlike a B-tree) a table that can be grown fallibly. Nothing iterates over
+/// these tables, so their order is never observable.
+type Fixed = BuildHasherDefault<DefaultHasher>;
+
+/// The work and the memory left.
 pub(super) struct Budget {
     left: u64,
+    bytes_left: u64,
 }
 
-/// The budget ran out.
+/// The work budget or the memory budget ran out, or the allocator refused.
+/// All three mean "not analysed".
 pub(super) struct Exhausted;
 
 impl Budget {
-    pub(super) fn new(steps: u64) -> Self {
-        Self { left: steps }
+    pub(super) fn new(steps: u64, bytes: u64) -> Self {
+        Self {
+            left: steps,
+            bytes_left: bytes,
+        }
+    }
+
+    /// Work still allowed.
+    pub(super) fn left(&self) -> u64 {
+        self.left
+    }
+
+    /// Charge memory the check is about to hold on to. It is never refunded,
+    /// so the total bounds the peak.
+    pub(super) fn keep(&mut self, bytes: usize) -> Result<(), Exhausted> {
+        match self.bytes_left.checked_sub(bytes as u64) {
+            Some(left) => {
+                self.bytes_left = left;
+                Ok(())
+            }
+            None => {
+                self.bytes_left = 0;
+                Err(Exhausted)
+            }
+        }
     }
 
     pub(super) fn charge(&mut self, steps: u64) -> Result<(), Exhausted> {
@@ -145,7 +178,7 @@ pub(super) struct Size {
 }
 
 /// The class of the character before a position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Before {
     Start,
     Cr,
@@ -154,7 +187,7 @@ pub(super) enum Before {
 }
 
 /// The class of the character after a position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum After {
     End,
     Cr,
@@ -180,7 +213,7 @@ pub(super) fn holds(assertion: Assertion, before: Before, after: After) -> bool 
 
 /// Where a reader stops between two characters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Leaf {
+pub(super) enum Leaf {
     /// At an instruction that consumes a character.
     Consume(usize),
     /// Accepted.
@@ -193,11 +226,11 @@ enum Leaf {
 type Saved = Rc<Vec<usize>>;
 
 /// Everything one reader can do without consuming.
-struct Closure {
+pub(super) struct Closure {
     /// At most two different `Saved` per leaf.
-    leaves: Vec<(Leaf, Saved)>,
+    pub leaves: Vec<(Leaf, Saved)>,
     /// Choices reached.
-    sites: Vec<usize>,
+    pub sites: Vec<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -236,6 +269,11 @@ fn key(pcs: (usize, usize), before: Before, mode: &Mode) -> Key {
     (pcs.0, pcs.1, before, tag)
 }
 
+/// Bytes charged for one stored state: the state and its visited key, twice.
+pub(super) const STATE_BYTES: usize = 2 * (size_of::<State>() + size_of::<Key>());
+
+type ClosureKey = (usize, Before, After, Option<usize>);
+
 struct Search<'a> {
     program: &'a Program,
     sites: &'a [Site],
@@ -244,9 +282,9 @@ struct Search<'a> {
     budget: &'a mut Budget,
     rules: Rules,
     states: Vec<State>,
-    visited: BTreeSet<Key>,
+    visited: HashSet<Key, Fixed>,
     /// Closures by (pc, before, after, stop).
-    closures: BTreeMap<(usize, Before, After, Option<usize>), Rc<Closure>>,
+    closures: HashMap<ClosureKey, Rc<Closure>, Fixed>,
     /// A shared character for two consuming instructions, by class.
     common: BTreeMap<(usize, usize, After), Option<char>>,
     /// Scratch for `closure`: per instruction, the generation it was last
@@ -259,7 +297,28 @@ struct Search<'a> {
 /// for differing captures.
 type Accept = Option<Option<Overlap>>;
 
-impl Search<'_> {
+impl<'a> Search<'a> {
+    fn new(program: &'a Program, layout: &'a Layout, budget: &'a mut Budget, rules: Rules) -> Self {
+        let length = program.insts.len();
+        let mut site_at = vec![None; length];
+        for (index, site) in layout.sites.iter().enumerate() {
+            site_at[site.start] = Some(index);
+        }
+        Self {
+            program,
+            sites: &layout.sites,
+            site_at,
+            budget,
+            rules,
+            states: Vec::new(),
+            visited: HashSet::default(),
+            closures: HashMap::default(),
+            common: BTreeMap::new(),
+            seen: vec![(0, Vec::new()); length],
+            generation: 0,
+        }
+    }
+
     fn closure(
         &mut self,
         from: usize,
@@ -309,6 +368,8 @@ impl Search<'_> {
                     }
                 }
                 Inst::Save(slot) => {
+                    // The new set, with its `Rc` counters and `Vec` header.
+                    self.budget.keep((saved.len() + 6) * size_of::<usize>())?;
                     let mut grown = (*saved).clone();
                     if let Err(at) = grown.binary_search(&slot) {
                         grown.insert(at, slot);
@@ -317,6 +378,16 @@ impl Search<'_> {
                 }
             }
         }
+        // Two table slots (a hash table is at most doubled) and the leaves.
+        // Each `Saved` was charged where it was made.
+        let leaf = size_of::<(Leaf, Saved)>();
+        self.budget.keep(
+            2 * size_of::<(ClosureKey, Rc<Closure>)>()
+                + size_of::<Closure>()
+                + 2 * leaf * out.leaves.len()
+                + 2 * size_of::<usize>() * out.sites.len(),
+        )?;
+        self.closures.try_reserve(1).map_err(|_| Exhausted)?;
         let out = Rc::new(out);
         self.closures
             .insert((from, before, after, stop), out.clone());
@@ -379,6 +450,8 @@ impl Search<'_> {
                 })
             }
         };
+        self.budget
+            .keep(2 * size_of::<((usize, usize, After), Option<char>)>())?;
         self.common.insert((a, b, after), found);
         Ok(found)
     }
@@ -393,11 +466,14 @@ impl Search<'_> {
         {
             return Ok(());
         }
-        if self
-            .visited
-            .insert(key(state.pcs, state.before, &state.mode))
-        {
+        let key = key(state.pcs, state.before, &state.mode);
+        if !self.visited.contains(&key) {
             self.budget.charge(1)?;
+            // Twice each: growing a table or a vector can double it.
+            self.budget.keep(STATE_BYTES)?;
+            self.visited.try_reserve(1).map_err(|_| Exhausted)?;
+            self.states.try_reserve(1).map_err(|_| Exhausted)?;
+            self.visited.insert(key);
             self.states.push(state);
         }
         Ok(())
@@ -445,6 +521,8 @@ impl Search<'_> {
         conflict: Accept,
     ) -> Result<Accept, Exhausted> {
         for (x, saved_x) in &closures.0.leaves {
+            // The outer step is work too, even if there is nothing to pair.
+            self.budget.charge(1)?;
             for (y, saved_y) in &closures.1.leaves {
                 self.budget.charge(1)?;
                 let differ = self.rules.capture_tags && saved_x != saved_y;
@@ -479,6 +557,7 @@ impl Search<'_> {
         let x = self.closure(pcs.0, before, after, Some(exit))?;
         let y = self.closure(pcs.1, before, after, Some(exit))?;
         for (a, saved_a) in &x.leaves {
+            self.budget.charge(1)?;
             for (b, saved_b) in &y.leaves {
                 self.budget.charge(1)?;
                 match (*a, *b) {
@@ -596,6 +675,19 @@ impl Search<'_> {
     }
 }
 
+/// Run `pair` once on two given closures, with nothing else in the search.
+/// `false` if the budget ran out.
+#[cfg(test)]
+pub(super) fn pair_alone(
+    program: &Program,
+    layout: &Layout,
+    budget: &mut Budget,
+    closures: (&Closure, &Closure),
+) -> bool {
+    let mut search = Search::new(program, layout, budget, Rules::default());
+    search.pair(0, closures, After::Other, None).is_ok()
+}
+
 /// Search for a shortest text with two results.
 pub(super) fn search(
     program: &Program,
@@ -608,23 +700,7 @@ pub(super) fn search(
     if budget.charge(length as u64).is_err() {
         return (Verdict::OutOfBudget, Size::default());
     }
-    let mut site_at = vec![None; length];
-    for (index, site) in layout.sites.iter().enumerate() {
-        site_at[site.start] = Some(index);
-    }
-    let mut search = Search {
-        program,
-        sites: &layout.sites,
-        site_at,
-        budget,
-        rules,
-        states: Vec::new(),
-        visited: BTreeSet::new(),
-        closures: BTreeMap::new(),
-        common: BTreeMap::new(),
-        seen: vec![(0, Vec::new()); length],
-        generation: 0,
-    };
+    let mut search = Search::new(program, layout, budget, rules);
     let verdict = match search.run() {
         Ok(Some(found)) => Verdict::Found(found),
         Ok(None) => Verdict::None,

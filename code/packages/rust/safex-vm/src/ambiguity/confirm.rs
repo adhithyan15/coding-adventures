@@ -35,6 +35,7 @@ use crate::program::{Inst, Program};
 use crate::validate::{children, path_to};
 use crate::vm::{holds, Meters, Vm, Window, UNSET};
 use std::collections::BTreeMap;
+use std::mem::size_of;
 use std::rc::Rc;
 
 pub(super) enum Failure {
@@ -120,6 +121,9 @@ fn walk(
                 continue;
             }
             known.push(reader.slots.clone());
+            // The visit (doubled, for vector growth) and its `seen` entry.
+            budget.keep(2 * size_of::<Visit>() + 4 * size_of::<usize>())?;
+            visits.try_reserve(1).map_err(|_| Exhausted)?;
             visits.push(Visit {
                 parent: reader.visit,
                 pc: reader.pc,
@@ -158,6 +162,7 @@ fn walk(
                     }
                 }
                 Inst::Save(slot) => {
+                    budget.keep((program.slot_count + 5) * size_of::<usize>())?;
                     let mut follow = go(reader.pc + 1);
                     Rc::make_mut(&mut follow.slots)[slot] = at;
                     stack.push(follow);
@@ -273,11 +278,14 @@ fn classify(
     }
 }
 
-/// The VM, run on the witness as a user would, must match all of it.
-fn vm_matches(program: &Program, text: &str) -> bool {
-    // The witness is already bounded by the check's budget.
+/// The VM, run on the witness as a user would, must match all of it. The run
+/// draws on what is left of the checker's budget: if that is not enough, the
+/// answer is "out of budget", not "the VM disagrees".
+fn vm_matches(program: &Program, text: &str, budget: &mut Budget) -> Result<(), Failure> {
+    // The witness is already bounded by the check's budget, and the lists by
+    // the program's length.
     let limits = Limits {
-        max_match_steps: u64::MAX,
+        max_match_steps: budget.left(),
         max_decode_steps: u64::MAX,
         max_live_threads: usize::MAX,
         max_vm_workspace_bytes: u64::MAX,
@@ -290,9 +298,14 @@ fn vm_matches(program: &Program, text: &str) -> bool {
         unanchored: false,
         first_is_enough: false,
     };
-    Vm::new(program, text, &limits, &mut meters)
+    let found = Vm::new(program, text, &limits, &mut meters)
         .and_then(|mut vm| vm.search(&mut meters, &window))
-        .is_ok_and(|found| found.is_some_and(|f| f.start == 0 && f.end == text.len()))
+        .map_err(|_| Failure::OutOfBudget)?;
+    budget.charge(meters.usage.steps)?;
+    match found {
+        Some(f) if f.start == 0 && f.end == text.len() => Ok(()),
+        _ => Err(Failure::Unconfirmed),
+    }
 }
 
 fn step_of(pattern: &Pattern, node: usize) -> AmbiguousStep {
@@ -326,9 +339,7 @@ pub(super) fn confirm(
 ) -> Result<Ambiguity, Failure> {
     let text = found.witness.as_str();
     budget.charge(1 + text.len() as u64)?;
-    if !vm_matches(program, text) {
-        return Err(Failure::Unconfirmed);
-    }
+    vm_matches(program, text, budget)?;
     let (id, steps, a, b) = match found.overlap {
         None => {
             let mut readings = walk(program, text, None, budget)?.into_iter();
