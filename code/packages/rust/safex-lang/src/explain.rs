@@ -79,6 +79,7 @@ fn sequence(steps: &[Step]) -> String {
 
 /// One step in words.
 pub fn step(s: &Step) -> String {
+    crate::work::tick(1);
     match &s.kind {
         StepKind::Text(t, k) => format!("{}{}", literal(t), case(*k)),
         StepKind::Param(n) => format!("the value of parameter {}, taken literally", n.text),

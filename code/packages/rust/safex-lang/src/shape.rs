@@ -510,7 +510,8 @@ impl Reader<'_> {
             // of the item is no separator: `digit, optional (digit, digit)`
             // is one digit or three.
             if reads(item) && !copies(separator, item) {
-                let likeness = i16::from(separator_like(separator)) - i16::from(separator_like(item));
+                let likeness =
+                    i16::from(separator_like(separator)) - i16::from(separator_like(item));
                 readings.push((likeness, flip, k));
             }
         }
@@ -750,15 +751,18 @@ fn separator_like(seq: &[El]) -> u8 {
                 if ranges.iter().map(|&(a, b)| b - a + 1).sum::<u32>() > FEW {
                     0
                 } else {
-                    let marks = |&(a, b): &(u32, u32)| {
-                        (a..=b).all(|c| char::from_u32(c).is_some_and(mark))
-                    };
+                    let marks =
+                        |&(a, b): &(u32, u32)| (a..=b).all(|c| char::from_u32(c).is_some_and(mark));
                     let all = ranges.iter().all(marks);
                     text_like(all, all)
                 }
             }
             Kind::Text(text) => text_like(text.chars().all(mark), text.chars().any(mark)),
-            Kind::Choice(branches) => branches.iter().map(|b| separator_like(b)).min().unwrap_or(0),
+            Kind::Choice(branches) => branches
+                .iter()
+                .map(|b| separator_like(b))
+                .min()
+                .unwrap_or(0),
             Kind::Repeat { max, body, .. } => {
                 let inner = separator_like(body);
                 if max.is_none() && inner < 3 {

@@ -240,6 +240,7 @@ const VERSION_WORD: usize = 16;
 /// lexer, so the answer does not depend on how far apart they stand, and
 /// lexing a long line never comes before the token budget (LOW-5).
 fn version_line(source: &str, positions: &Positions<'_>) -> Result<(), Diagnostics> {
+    crate::work::tick(source.len());
     let mut start = 0;
     for line in source.split_inclusive('\n') {
         let text = line.trim();
@@ -298,6 +299,7 @@ struct Positions<'a> {
 
 impl<'a> Positions<'a> {
     fn new(source: &'a str) -> Self {
+        crate::work::tick(source.len());
         let mut offsets = Vec::new();
         let mut lines = vec![0];
         for (index, (at, c)) in source.char_indices().enumerate() {
@@ -336,6 +338,7 @@ impl<'a> Positions<'a> {
 }
 
 fn tokenize(source: &str, positions: &Positions<'_>) -> Result<Vec<Token>, Diagnostics> {
+    crate::work::tick(source.len());
     let grammar = _tokens::token_grammar();
     GrammarLexer::new(source, &grammar).tokenize().map_err(|e| {
         let start = positions.offset(e.line, e.column);
@@ -382,6 +385,8 @@ fn count_tokens(source: &str, max: usize, positions: &Positions<'_>) -> Result<(
         while !source.is_char_boundary(end) {
             end += 1;
         }
+        // The prefix is lexed from its start.
+        crate::work::tick(end);
         let tokens = GrammarLexer::new(&source[..end], &grammar)
             .tokenize()
             .or_else(|e| {
@@ -422,6 +427,7 @@ fn check_nesting(
     // the list and not steps.
     let mut in_list = false;
     for (i, token) in tokens.iter().enumerate() {
+        crate::work::tick(1);
         let after_one = i > 0 && tokens[i - 1].value == "one";
         let next_is_text = tokens
             .get(i + 1)
@@ -500,6 +506,7 @@ fn check_nesting(
 
 /// `capture text: …` would otherwise be a bare syntax error.
 fn reserved_names(tokens: &[Token], positions: &Positions<'_>) -> Result<(), Diagnostics> {
+    crate::work::tick(tokens.len());
     for pair in tokens.windows(2) {
         let introduces = matches!(pair[0].value.as_str(), "pattern" | "parameter" | "capture")
             && pair[0].type_ == TokenType::Keyword;
@@ -520,6 +527,7 @@ fn reserved_names(tokens: &[Token], positions: &Positions<'_>) -> Result<(), Dia
 
 /// The names SAFEX23 introduces may not be keywords either (`SFX-COMP-005`).
 fn reserved_snippet_names(tokens: &[Token], positions: &Positions<'_>) -> Result<(), Diagnostics> {
+    crate::work::tick(tokens.len());
     let refuse = |t: &Token| {
         Err(Diagnostic::new(
             Code::ReservedSnippetName,
@@ -580,8 +588,12 @@ struct Converter<'p, 'a> {
 
 /// The child rules of a node, in order.
 fn nodes(node: &GrammarASTNode) -> impl Iterator<Item = &GrammarASTNode> {
+    // Every child looked at is a step, so a walk repeated is counted again.
     node.children.iter().filter_map(|c| match c {
-        ASTNodeOrToken::Node(n) => Some(n),
+        ASTNodeOrToken::Node(n) => {
+            crate::work::tick(1);
+            Some(n)
+        }
         ASTNodeOrToken::Token(_) => None,
     })
 }
@@ -589,7 +601,10 @@ fn nodes(node: &GrammarASTNode) -> impl Iterator<Item = &GrammarASTNode> {
 /// The direct tokens of a node, in order.
 fn words(node: &GrammarASTNode) -> impl Iterator<Item = &Token> {
     node.children.iter().filter_map(|c| match c {
-        ASTNodeOrToken::Token(t) => Some(t),
+        ASTNodeOrToken::Token(t) => {
+            crate::work::tick(1);
+            Some(t)
+        }
         ASTNodeOrToken::Node(_) => None,
     })
 }

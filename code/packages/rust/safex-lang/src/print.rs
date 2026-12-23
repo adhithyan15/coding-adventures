@@ -89,6 +89,7 @@ fn anchor(a: Anchor) -> &'static str {
 
 /// A step that is not a block, on one line.
 pub fn step(s: &Step) -> String {
+    crate::work::tick(1);
     match &s.kind {
         StepKind::Text(t, k) => format!("{}{}", literal(t), case(*k)),
         StepKind::Param(n) => format!("the text of {}", n.text),

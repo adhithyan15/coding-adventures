@@ -717,6 +717,7 @@ impl Library {
     /// The size `step` has once written out. No argument is ever copied: a
     /// use adds its snippet's size, plus each argument's times its count.
     fn size(&self, m: usize, step: &Step, formals: &[Name]) -> Size {
+        crate::work::tick(1 + formals.len());
         let mut total = Size {
             steps: 1,
             bytes: payload(step),
@@ -923,6 +924,7 @@ impl<'a> Expander<'a> {
     }
 
     fn sequence(&mut self, steps: &'a [Step], context: &Rc<Context<'a>>) -> Expanded<Vec<Step>> {
+        crate::work::tick(steps.len());
         let mut out = Vec::with_capacity(steps.len());
         for step in steps {
             match &step.kind {
@@ -1076,6 +1078,7 @@ impl<'a> Expander<'a> {
 
     /// Copy one step that is not a use. Every variant is named.
     fn step(&mut self, step: &'a Step, context: &Rc<Context<'a>>) -> Expanded<Step> {
+        crate::work::tick(1);
         if matches!(step.kind, StepKind::Use { .. }) {
             return self.one(step, context, None);
         }

@@ -517,6 +517,7 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(crate) fn step(&mut self, step: &Step) -> Result<NodeId> {
+        crate::work::tick(1);
         let span = step.span;
         #[cfg(feature = "observe")]
         if self.note.is_some() {

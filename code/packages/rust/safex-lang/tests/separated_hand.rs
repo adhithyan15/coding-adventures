@@ -16,11 +16,7 @@ fn refusal(body: &str) -> Diagnostic {
     let Err(Diagnostics(found)) = built(body) else {
         panic!("accepted, but it splits two ways: {body}");
     };
-    assert_eq!(
-        found[0].code,
-        Code::AmbiguousSeparator,
-        "{body}: {found:?}"
-    );
+    assert_eq!(found[0].code, Code::AmbiguousSeparator, "{body}: {found:?}");
     found[0].clone()
 }
 
@@ -45,7 +41,9 @@ fn a_trailing_terminator_does_not_hide_the_list() {
 #[test]
 fn a_leading_separator_does_not_hide_the_list() {
     let x = "(either \"a, b\" or \"c\")";
-    refusal(&format!("{x}, repeated, separated by (\",\", optional \" \")"));
+    refusal(&format!(
+        "{x}, repeated, separated by (\",\", optional \" \")"
+    ));
     refusal(&format!(
         "\",\", optional \" \", any number of ({x}, \",\", optional \" \"), {x}"
     ));
@@ -55,7 +53,9 @@ fn a_leading_separator_does_not_hide_the_list() {
 #[test]
 fn a_second_written_copy_does_not_hide_the_list() {
     let x = "(at least 1 of (letter or \" \"))";
-    refusal(&format!("{x}, repeated, separated by (\",\", optional \" \")"));
+    refusal(&format!(
+        "{x}, repeated, separated by (\",\", optional \" \")"
+    ));
     refusal(&format!(
         "{x}, \",\", optional \" \", {x}, any number of (\",\", optional \" \", {x})"
     ));
@@ -66,7 +66,9 @@ fn a_second_written_copy_does_not_hide_the_list() {
 #[test]
 fn an_optional_part_of_the_separator_is_not_read_only_as_item() {
     let x = "(optional \" \", \"x\")";
-    refusal(&format!("{x}, repeated, separated by (\"-\", optional \" \")"));
+    refusal(&format!(
+        "{x}, repeated, separated by (\"-\", optional \" \")"
+    ));
     refusal(&format!(
         "\"-\", optional \" \", {x}, any number of (\"-\", optional \" \", {x})"
     ));
