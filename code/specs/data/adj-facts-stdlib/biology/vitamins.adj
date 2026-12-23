@@ -99,11 +99,12 @@
 %     "Vitamin B12 also helps prevent megaloblastic anemia, a blood condition that
 %      makes people tired and weak."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the NIH ODS Vitamin C statement,
-% which fixes the flagship row (vitamin_c -> scurvy) in one sentence. Every other
-% row's per-fact source and verbatim span is listed above, so each value remains
-% independently checkable.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the NIH
+% ODS Vitamin C statement, which fixes the flagship row (vitamin_c -> scurvy)
+% in one sentence. Every other row's per-fact source and verbatim span is
+% listed above, so each value remains independently checkable.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
