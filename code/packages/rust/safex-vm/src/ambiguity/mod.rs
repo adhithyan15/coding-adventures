@@ -205,16 +205,14 @@ pub(crate) fn analyse_equality(
     saves: &[usize],
     limits: &Limits,
 ) -> Result<(), CompileError> {
-    let budget = || {
-        search::Budget::new(
-            limits.max_ambiguity_check_steps,
-            limits.max_ambiguity_check_bytes,
-        )
-    };
     let limit = |why| CompileError::global(DiagnosticId::AmbiguityCheckLimit, why);
     let out_of_budget = "the ambiguity check ran out of budget, so the pattern was not analysed";
-    // One budget for all the prefixes together.
-    let mut shared = budget();
+    // One budget for all the prefixes and the search after them: the check of
+    // one pattern never spends more than the configured steps and bytes.
+    let mut shared = search::Budget::new(
+        limits.max_ambiguity_check_steps,
+        limits.max_ambiguity_check_bytes,
+    );
     for &slot in saves {
         let target = program.insts.iter().position(|&i| i == Inst::Save(slot));
         // A capture under `{0,0}` is never written out, nor is its reader.
@@ -233,8 +231,7 @@ pub(crate) fn analyse_equality(
             Err(search::Exhausted) => return Err(limit(out_of_budget)),
         }
     }
-    let mut own = budget();
-    match search::search(program, layout, &mut own, Rules::default()).0 {
+    match search::search(program, layout, &mut shared, Rules::default()).0 {
         Verdict::None => Ok(()),
         Verdict::OutOfBudget => Err(limit(out_of_budget)),
         Verdict::Found(_) => Err(limit(

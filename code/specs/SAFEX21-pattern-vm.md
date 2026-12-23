@@ -189,6 +189,9 @@ core through a native extension. The core treats it as **untrusted input**:
 - cumulative expansion accounting, charged before anything is materialized;
 - capture-slot limits.
 
+For a pattern with `SameText`, the derivation check and the search that
+follows it draw on **one** pair of those budgets.
+
 ### 4.2 Policies a front end declares
 
 | Policy | Values | SafeX (SAFEX20) | Regex dialect front ends |
@@ -406,6 +409,11 @@ longer match (behind a later `start of text`, say) are not merged, their
 captures differ, and their number grows with the input. An implementation of
 this spec did that and exceeded `P x (N + 1)`. This is an argument, not a
 proof. The step bound does not depend on it; the results do.
+
+Merging mid-comparison only ever involves threads that were already merged at
+entry: two threads at one `EqualText` with the same progress have read the
+same characters since they entered it, so they entered at the same position,
+where they shared one state.
 
 A program holding `EqualText` is searched from one start (per line under
 `each line`) and never uses the memo.

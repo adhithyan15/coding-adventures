@@ -69,7 +69,9 @@ use crate::ir::MatchPolicy;
 use crate::limits::Limits;
 use crate::memo::{Memo, Rule};
 use crate::program::{is_word, Assertion, Inst, Program};
-use std::collections::BTreeSet;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::BuildHasherDefault;
 use std::rc::Rc;
 
 /// An unset capture slot.
@@ -245,9 +247,14 @@ pub(crate) struct Vm<'a> {
     seen: Vec<u64>,
     generation: u64,
     stack: Vec<(usize, Slots)>,
-    /// The `EqualText` states that have a thread at the position being built.
-    /// Every other instruction is marked in `seen`.
-    states: BTreeSet<State>,
+    /// For each `EqualText` state ever met, the last position (generation)
+    /// that had a thread in it. Every other instruction is marked in `seen`.
+    /// Never cleared, so beginning a position costs nothing; its entries are
+    /// bounded by the program (`K` per `EqualText`) and charged to the
+    /// workspace. It grows only through `try_reserve`.
+    states: HashMap<State, u64, BuildHasherDefault<DefaultHasher>>,
+    /// The `EqualText` states that have a thread at this position.
+    live_states: u64,
     best: Option<Found>,
     /// Under `leftmost-first`: a match was just recorded, so every thread of
     /// lower priority than the one that made it is to be dropped.
@@ -347,7 +354,8 @@ impl<'a> Vm<'a> {
             seen,
             generation: 0,
             stack: reserve(2 * n + 1)?,
-            states: BTreeSet::new(),
+            states: HashMap::default(),
+            live_states: 0,
             best: None,
             cut: false,
             memo: None,
@@ -418,8 +426,7 @@ impl<'a> Vm<'a> {
     /// Begin the thread list of a new position.
     fn advance(&mut self) {
         self.generation += 1;
-        // Dropping the entries costs what inserting them did.
-        self.states.clear();
+        self.live_states = 0;
     }
 
     /// Is this the first thread in this state at this position?
@@ -458,7 +465,8 @@ impl<'a> Vm<'a> {
             return Ok(true);
         }
         let state = (pc, progress);
-        if self.states.contains(&state) {
+        let known = self.states.get(&state).copied();
+        if known == Some(self.generation) {
             return Ok(false);
         }
         // This state and, in the lists for this position and the last, its
@@ -467,14 +475,24 @@ impl<'a> Vm<'a> {
         let slot_vector = (self.program.slot_count as u64 + 5) * word;
         let each = 3 * (std::mem::size_of::<State>() + 2 * std::mem::size_of::<Thread>()) as u64
             + 2 * slot_vector;
+        // And an entry for every state met before, which the table keeps.
+        let entry = 3 * std::mem::size_of::<(State, u64)>() as u64;
+        let entries = self.states.len() as u64 + u64::from(known.is_none());
         let needed = self
             .workspace
-            .saturating_add(each.saturating_mul(self.states.len() as u64 + 1));
+            .saturating_add(each.saturating_mul(self.live_states + 1))
+            .saturating_add(entry.saturating_mul(entries));
         if needed > self.max_workspace {
             return Err(exceeded(MatchResource::WorkspaceBytes, self.max_workspace));
         }
         meters.usage.workspace_bytes = meters.usage.workspace_bytes.max(needed);
-        self.states.insert(state);
+        if known.is_none() {
+            self.states
+                .try_reserve(1)
+                .map_err(|_| MatchError::AllocationFailed)?;
+        }
+        self.states.insert(state, self.generation);
+        self.live_states += 1;
         Ok(true)
     }
 

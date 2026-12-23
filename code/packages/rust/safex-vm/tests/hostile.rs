@@ -2267,9 +2267,13 @@ fn equality_on_the_longest_captures() {
         base,
         "SFX-PRIM-005",
     );
+    // The derivation check and the search after it share one budget, and at
+    // this length the two together need more than the default.
     let long = Limits {
         max_same_text_length: 16_000,
         max_repeat: 16_000,
+        max_ambiguity_check_steps: 2 * base.max_ambiguity_check_steps,
+        max_ambiguity_check_bytes: 2 * base.max_ambiguity_check_bytes,
         ..base
     };
     for (name, limits, k) in [
