@@ -51,15 +51,17 @@ Proposed:
 ```
 annotation      = source_annotation | locator_annotation | cites_annotation
                 | quote_annotation  | meta_annotation ;
-meta_annotation = AT IDENT [ LPAREN ( IDENT | STRING | NUMBER ) RPAREN ] ;
+meta_annotation = AT key [ LPAREN ( IDENT | STRING | NUMBER ) RPAREN ] ;
+key             = IDENT [ "::" IDENT ] ;
 ```
 
-`@key` alone means `@key("true")`. `AT` is a new token.
+`@key` alone means `@key("true")`. `AT` is a new token, and so is `::` (shared with
+ADJ-PACKAGES; today's `IDENT` cannot contain it).
 
 ```
 relate part_of(cusp, tooth)
     source "..." locator "https://..."
-    @trust(authoritative) @reviewed_by("A. R.") @checked("2026-12-22")
+    @trust(authoritative) @reviewed_by("Example Reviewer") @checked("2026-12-22")
 
 table planet_type {
   columns planet, kind
@@ -90,7 +92,11 @@ Rules:
 3. A block annotation (`rulebook`, `argument`, package) stays on the block. It is **not**
    copied onto the clauses inside. Output names the block once.
 4. Keys may be qualified (`er::grade`) so packages do not collide. Nothing enforces it.
-5. Bounds: key 64 bytes, value 4 KiB, 32 per element.
+5. Bounds: key 64 bytes, value 4 KiB, 32 per element, and 16 MiB of annotation bytes per
+   program counted **after** table annotations are applied to rows (or the table's map
+   is shared, not copied, and output is bounded the same way). A small source file must
+   not expand without limit. A package manifest's `annotations` object is not lowered,
+   so the manifest loader applies the same key, value, count and duplicate checks.
 6. No inheritance from premises to conclusions, ever.
 
 ## 4. Invariant
@@ -127,8 +133,13 @@ JSON, keys sorted, field omitted when empty:
 {"source":"...","locator":null,"annotations":{"trust":"inferred"},"corroborations":[]}
 ```
 
-`--explain` prints `@trust(inferred)` after the citation, escaped by `cite_text`. The
-decision line loses `; trust X`. `[unattributed]` now means only "no `source`".
+`--explain` prints `@trust("inferred")` after the citation. The value is **always
+quoted** and passed through `cite_text`, which is safe only between double quotes:
+unquoted, a value such as `x) @trust(authoritative` would print as a second label. The
+decision line loses `; trust X`. `[unattributed]` now means only "no `source`". This
+changes one shipped clause that writes `trust unattributed` next to a `source`
+(`specs/data/adj52/cases/case-23/rulebook.adj`): it will print as cited, which is
+intended, and the value survives as an annotation.
 `adj-formula-audit` compares annotations as part of exact provenance identity (equality,
 not ranking). `adj-verify` carries and does not check them.
 
@@ -166,14 +177,25 @@ relate weaker_than(inferred, empirical)
 relate weaker_than(empirical, authoritative)
 relate weaker_than(inferred, authoritative)
 
+% A premise (a dependency that depends on nothing) with no trust, or with a value
+% this package does not rank, counts as "missing", the weakest.
+rule { head: derived($C) when: depends_on($C, $P) }
+rule { head: ranked($P) when: annotation($P, trust, authoritative) }
+rule { head: ranked($P) when: annotation($P, trust, empirical) }
+rule { head: ranked($P) when: annotation($P, trust, inferred) }
+rule { head: has($C, missing) when: reaches($C, $P), not derived($P), not ranked($P) }
+relate weaker_than(missing, inferred)
+relate weaker_than(missing, empirical)
+relate weaker_than(missing, authoritative)
+
 rule { head: beaten($C, $T)  when: has($C, $T), has($C, $W), weaker_than($W, $T) }
 rule { head: weakest($C, $T) when: has($C, $T), not beaten($C, $T) }
 ```
 
 It is stratified: `beaten` does not depend on `weakest`. It covers `argument` chains. It
 does not cover dependencies created by ordinary rule firing, because a rule cannot see its
-own proof. For that, use the outside form. A premise with no `trust` annotation is ignored
-here; a package that wants "missing is weakest" adds that rule.
+own proof. For that, use the outside form. An unrecognised value on a premise is also
+reported by `has`, and a real package would have to exclude it from the answer.
 
 ## 7. What happens to `trust <tier>`
 
@@ -183,8 +205,8 @@ conflict with every citation PR, so:
 
 | Stage | Change |
 |---|---|
-| 1 | Add `@key(value)` and the `annotations` map. `trust X` becomes sugar for `@trust(X)`; `X` is any identifier. Remove `TrustTier`, the default, the closed set, the ordering and the `--explain` weakest link. Writing both `trust` and `@trust` is a duplicate error. Premise kind accepts any identifier |
-| 2 | Output: `"trust":"x"` becomes `"annotations":{"trust":"x"}`, with the test codemod in the same PR |
+| 1 | Add `@key(value)` and the `annotations` map (`: inferred` and `@kind` on one premise is a duplicate error). `trust X` becomes sugar for `@trust(X)`; `X` is any identifier. Remove `TrustTier`, the default, the closed set, the ordering and the `--explain` weakest link. Writing both `trust` and `@trust` is a duplicate error. Premise kind accepts any identifier |
+| 2 | Output: `"trust":"x"` becomes `"annotations":{"trust":"x"}`, with the test codemod and every reader in section 7.2 updated in the same PR |
 | 3 | Deferred, not in v1: `reify annotations` and `label` |
 | 4 | As each package moves (ADJ-PACKAGES section 8), a separate mechanical PR rewrites `trust X` to `@trust(X)` |
 | 5 | After the codemod, remove the `trust` sugar and the tier keywords; the old form is an error that names the new one |
@@ -211,6 +233,27 @@ reference"; where one means "several societies agree" (the engine's doc comment,
 `provenance.rs:333`), it writes `@trust(multi_society)`. From stage 5 the word
 `consensus` is no longer a tier keyword; it only starts the construct, and
 `@trust(consensus)` gets no special treatment.
+
+### 7.2 Readers and writers outside Rust
+
+Removing the `trust` output field or the `trust X` text must not silently turn a real
+label into "unattributed". `mycin-2026/treatment/antibiotics/contraindications.py` and
+`dose_caps.py` read `cite.get("trust", "unattributed")` today, so after stage 2 they would
+report every contraindication and dose cap as unattributed without failing.
+
+Stage 2 and stage 4 each start with an inventory (search `specs/data` for `trust` in
+Python and other scripts), and update every hit in the same PR. Known at the time of
+writing:
+
+| Kind | Examples, under `specs/data/` |
+|---|---|
+| Reads the JSON `trust` field | `mycin-2026/treatment/antibiotics/{contraindications,dose_caps,chart_to_cop}.py`, `mycin-2026/board/board_eval.py` |
+| Parses `trust X` from `.adj` text | `mycin-2026/recall/recall.py`, `mycin-prototype/cas_write_gate.py`, `mycin-prototype/proofs/cost_to_correct.py` |
+| Generates `trust X` (would undo the codemod if rerun) | the `*_build.py` and `*_ground.py` scripts under `mycin-2026/` |
+
+A reader that does not find the value it expects must fail, not substitute a default. The
+`mycin-2026` workflow runs only the `recall` tests and one `board` test, so the antibiotic
+tests are run by hand in that PR; this design adds no job to every PR.
 
 ## 8. Tests that must change
 
@@ -269,7 +312,7 @@ Annotations are author text that reaches output, so they are treated like quoted
 |---|---|---|
 | Output injection (116, 117) | JSON output uses the existing escaper for **keys and values**; `--explain` and error messages use `cite_text`, which neutralises control and bidirectional characters. A `STRING` value cannot forge a line of the trail | newlines, quotes and bidi controls in a value |
 | Resource use (400) | the section 3 bounds are enforced during lowering, before anything is stored | one over each bound |
-| Sensitive input | annotations on a case's own clauses can hold chart text. On a sensitive run (`ADJ_SENSITIVE_INPUT`) annotation values are redacted like other echoed payloads | a marked value never appears |
+| Sensitive input | annotations can hold chart text. On a sensitive run (`ADJ_SENSITIVE_INPUT`) **every** annotation value is redacted, with no case or library distinction, in every output and error path: JSON, `--explain`, `adj-verify`, `adj-formula-audit` and lowering errors | a marked value never appears, one test per path |
 | A reader mistakes a label for a check | the documentation and `--explain` present annotations as the author's claim; nothing in ADJ verifies them | |
 
 A tool that applies a policy to annotations is trusting whoever wrote the program. A
