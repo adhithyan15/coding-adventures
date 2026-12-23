@@ -159,8 +159,8 @@ fn which_built_ins_fit_in_a_window() {
 fn every_exported_snippet_is_a_built_in() {
     let mut exported = Vec::new();
     for (module, text) in safex_std::MODULES {
-        let file =
-            safex_lang::parse(text, &Default::default()).unwrap_or_else(|e| panic!("{module}: {e}"));
+        let file = safex_lang::parse(text, &Default::default())
+            .unwrap_or_else(|e| panic!("{module}: {e}"));
         for snippet in file.snippets.iter().filter(|s| !s.private) {
             let name = snippet.name.text.as_str();
             let found = BuiltIn::named(name).map(BuiltIn::module);
