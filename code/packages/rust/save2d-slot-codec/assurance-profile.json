@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "save2d-slot-codec",
+  "kind": "codec",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded save-slot metadata, ASCII labels, opaque save payloads, and unkeyed FIPS 180-4 SHA-256 integrity digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure deterministic save-slot codec with SHA-256 integrity verification: package implements canonical little-endian GSS1/GSB1 framing and FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: slot capacity is capped at MAX_SLOTS (16), per-slot payload at MAX_SLOT_PAYLOAD (65_536), label length at MAX_LABEL_LEN (32), with single-pass bounded decoding and no recursion"
+    }
+  }
+}

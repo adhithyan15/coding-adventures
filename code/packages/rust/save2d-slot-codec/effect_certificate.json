@@ -1,0 +1,207 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/save2d-slot-codec",
+  "source_digest": "66f78dfbed7470468196306a3d604324377ba53be47bb02090bf2d3cf7860a88",
+  "manifest_digest": "b4a9aed9321b9d1297e8dfa453385b82c0f7a7cf6c44a1115d135a418e0c14ba",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_slot_capacity",
+      "signature": "pub const fn validate_slot_capacity(slot_cap: usize) -> Result<bool, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "validate_payload_capacity",
+      "signature": "pub const fn validate_payload_capacity(max_payload_bytes: usize) -> Result<bool, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "validate_slot_id",
+      "signature": "pub const fn validate_slot_id(slot_id: u8, slot_cap: u8) -> Result<bool, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "validate_label_len",
+      "signature": "pub const fn validate_label_len(len: usize) -> Result<bool, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "validate_schema_version",
+      "signature": "pub const fn validate_schema_version( version: u16, min_supported: u16, current: u16, ) -> Result<bool, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "empty",
+      "signature": "pub const fn empty() -> Self",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(bytes: &[u8]) -> Result<Self, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "from_ascii_str",
+      "signature": "pub fn from_ascii_str(s: &str) -> Result<Self, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "as_bytes",
+      "signature": "pub fn as_bytes(&self) -> &[u8]",
+      "effects": []
+    },
+    {
+      "name": "as_str",
+      "signature": "pub fn as_str(&self) -> &str",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub const fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(min_supported: u16, current: u16) -> Result<Self, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "exact",
+      "signature": "pub const fn exact(version: u16) -> Result<Self, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "min_supported",
+      "signature": "pub const fn min_supported(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "current",
+      "signature": "pub const fn current(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "contains",
+      "signature": "pub const fn contains(&self, version: u16) -> bool",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(slot_cap: usize, max_payload_bytes: usize) -> Result<Self, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "slot_capacity",
+      "signature": "pub const fn slot_capacity(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "max_payload_bytes",
+      "signature": "pub const fn max_payload_bytes(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "occupied_mask",
+      "signature": "pub fn occupied_mask(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "occupied_count",
+      "signature": "pub fn occupied_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "slot_meta",
+      "signature": "pub fn slot_meta(&self, slot_id: u8) -> Result<SlotMeta, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "write_slot",
+      "signature": "pub fn write_slot( &mut self, slot_id: u8, schema_version: u16, playtime_ticks: u64, save_seq: u64, label: &FixedLabel, payload: &[u8], ) -> Result<SlotMeta, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "read_slot",
+      "signature": "pub fn read_slot(&self, slot_id: u8, out_payload: &mut [u8]) -> Result<SlotMeta, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "delete_slot",
+      "signature": "pub fn delete_slot(&mut self, slot_id: u8) -> Result<bool, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "copy_slot",
+      "signature": "pub fn copy_slot(&mut self, src_slot_id: u8, dst_slot_id: u8) -> Result<SlotMeta, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "clear",
+      "signature": "pub fn clear(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "bank_digest",
+      "signature": "pub fn bank_digest(&self) -> [u8; SHA256_LEN]",
+      "effects": []
+    },
+    {
+      "name": "encoded_slot_len",
+      "signature": "pub fn encoded_slot_len(&self, slot_id: u8) -> Result<usize, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "encoded_bank_len",
+      "signature": "pub fn encoded_bank_len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "encode_slot",
+      "signature": "pub fn encode_slot(&self, slot_id: u8, out_wire: &mut [u8]) -> Result<usize, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "encode_bank",
+      "signature": "pub fn encode_bank(&self, out_wire: &mut [u8]) -> Result<usize, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "decode_bank",
+      "signature": "pub fn decode_bank(&mut self, wire: &[u8], schema_range: SchemaRange) -> Result<(), SaveError>",
+      "effects": []
+    },
+    {
+      "name": "decode_bank_with_migration",
+      "signature": "pub fn decode_bank_with_migration( &mut self, wire: &[u8], schema_range: SchemaRange, migration: &impl SaveMigration, ) -> Result<(), SaveError>",
+      "effects": []
+    },
+    {
+      "name": "gss1_frame_len",
+      "signature": "pub fn gss1_frame_len(label_len: usize, payload_len: usize) -> Result<usize, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "encode_slot_record",
+      "signature": "pub fn encode_slot_record( meta: &SlotMeta, payload: &[u8], out_wire: &mut [u8], ) -> Result<usize, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "decode_slot",
+      "signature": "pub fn decode_slot( wire: &[u8], schema_range: SchemaRange, out_payload: &mut [u8], ) -> Result<SlotMeta, SaveError>",
+      "effects": []
+    },
+    {
+      "name": "decode_slot_with_migration",
+      "signature": "pub fn decode_slot_with_migration( wire: &[u8], schema_range: SchemaRange, out_payload: &mut [u8], migration: &impl SaveMigration, ) -> Result<SlotMeta, SaveError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

@@ -1,0 +1,135 @@
+-- ITEM-43 -- Pure Tier 0 deterministic multi-slot 2D save-game codec (`save2d-slot-codec`).
+--
+-- Warrant document for save2d-slot-codec (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded slot capacity, per-slot payload capacity,
+-- slot index bounds, fixed ASCII label length bounds, and schema version range
+-- validation (CWE-20 / CWE-117 / CWE-190 / CWE-400 / CWE-835).
+
+warrant save2d_slot_codec v1
+  error SaveError = InvalidSlotCapacity | InvalidPayloadCapacity | InvalidSlotId | InvalidLabel | UnsupportedSchemaVersion
+
+  model Unit = Bool
+
+  -- Slot bank capacity bounded to [1, MAX_SLOTS = 16] (CWE-400 / CWE-20).
+  model valid_slot_capacity(slot_cap: Nat) -> Bool = slot_cap >= 1 and slot_cap <= 16
+  -- Per-slot payload capacity bounded to [1, MAX_SLOT_PAYLOAD = 65_536] (CWE-400 / CWE-20).
+  model valid_payload_capacity(max_payload_bytes: Nat) -> Bool = max_payload_bytes >= 1 and max_payload_bytes <= 65536
+  -- Slot index requires valid bank capacity [1, 16] and slot_id < slot_cap (CWE-20 / CWE-125).
+  model valid_slot_id(slot_id: Nat, slot_cap: Nat) -> Bool = slot_cap >= 1 and slot_cap <= 16 and slot_id < slot_cap
+  -- Fixed inline label length bounded to [0, MAX_LABEL_LEN = 32] (CWE-20 / CWE-117).
+  model valid_label_len(label_len: Nat) -> Bool = label_len <= 32
+  -- Schema version requires 1 <= min_supported <= current and version in [min_supported, current] (CWE-20).
+  model valid_schema_version(version: Nat, min_supported: Nat, current: Nat) -> Bool = min_supported >= 1 and min_supported <= current and version >= min_supported and version <= current
+
+  op validate_slot_capacity(slot_cap: Nat) -> Result<Unit, SaveError>
+  op validate_payload_capacity(max_payload_bytes: Nat) -> Result<Unit, SaveError>
+  op validate_slot_id(slot_id: Nat, slot_cap: Nat) -> Result<Unit, SaveError>
+  op validate_label_len(label_len: Nat) -> Result<Unit, SaveError>
+  op validate_schema_version(version: Nat, min_supported: Nat, current: Nat) -> Result<Unit, SaveError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_slot_capacity:
+    slot_cap public
+  labels validate_payload_capacity:
+    max_payload_bytes public
+  labels validate_slot_id:
+    slot_id public
+    slot_cap public
+  labels validate_label_len:
+    label_len public
+  labels validate_schema_version:
+    version public
+    min_supported public
+    current public
+
+  input validate_slot_capacity.slot_cap:
+    hostile
+    ensures no_panic, terminates
+  input validate_payload_capacity.max_payload_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_slot_id.slot_id:
+    hostile
+    ensures no_panic, terminates
+  input validate_slot_id.slot_cap:
+    hostile
+    ensures no_panic, terminates
+  input validate_label_len.label_len:
+    hostile
+    ensures no_panic, terminates
+  input validate_schema_version.version:
+    hostile
+    ensures no_panic, terminates
+  input validate_schema_version.min_supported:
+    hostile
+    ensures no_panic, terminates
+  input validate_schema_version.current:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_slot_capacity:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_payload_capacity:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_slot_id:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_label_len:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_schema_version:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example slot_cap_min:
+    validate_slot_capacity(1) == Ok(true)
+  example slot_cap_max:
+    validate_slot_capacity(16) == Ok(true)
+  example slot_cap_zero:
+    validate_slot_capacity(0) == Err(SaveError.InvalidSlotCapacity)
+  example slot_cap_over:
+    validate_slot_capacity(17) == Err(SaveError.InvalidSlotCapacity)
+  example payload_cap_min:
+    validate_payload_capacity(1) == Ok(true)
+  example payload_cap_max:
+    validate_payload_capacity(65536) == Ok(true)
+  example payload_cap_zero:
+    validate_payload_capacity(0) == Err(SaveError.InvalidPayloadCapacity)
+  example payload_cap_over:
+    validate_payload_capacity(65537) == Err(SaveError.InvalidPayloadCapacity)
+  example slot_id_ok:
+    validate_slot_id(0, 4) == Ok(true)
+  example slot_id_oob:
+    validate_slot_id(4, 4) == Err(SaveError.InvalidSlotId)
+  example label_len_ok:
+    validate_label_len(32) == Ok(true)
+  example label_len_over:
+    validate_label_len(33) == Err(SaveError.InvalidLabel)
+  example schema_ok:
+    validate_schema_version(2, 1, 3) == Ok(true)
+  example schema_future:
+    validate_schema_version(4, 1, 3) == Err(SaveError.UnsupportedSchemaVersion)
+  example schema_too_old:
+    validate_schema_version(1, 2, 3) == Err(SaveError.UnsupportedSchemaVersion)
+
+  claim validate_slot_capacity_agrees:
+    forall c: Nat. validate_slot_capacity(c) == (if valid_slot_capacity(c) then Ok(true) else Err(SaveError.InvalidSlotCapacity))
+  claim validate_payload_capacity_agrees:
+    forall p: Nat. validate_payload_capacity(p) == (if valid_payload_capacity(p) then Ok(true) else Err(SaveError.InvalidPayloadCapacity))
+  claim validate_slot_id_agrees:
+    forall id: Nat, cap: Nat. validate_slot_id(id, cap) == (if valid_slot_id(id, cap) then Ok(true) else Err(SaveError.InvalidSlotId))
+  claim validate_label_len_agrees:
+    forall n: Nat. validate_label_len(n) == (if valid_label_len(n) then Ok(true) else Err(SaveError.InvalidLabel))
+  claim validate_schema_version_agrees:
+    forall v: Nat, lo: Nat, hi: Nat. validate_schema_version(v, lo, hi) == (if valid_schema_version(v, lo, hi) then Ok(true) else Err(SaveError.UnsupportedSchemaVersion))

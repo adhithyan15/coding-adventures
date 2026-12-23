@@ -1674,6 +1674,7 @@ members = [
   "particles2d-pool",
   "ui2d-hud-layout",
   "dialogue-quest-vm",
+  "save2d-slot-codec",
 ]
 
 # Hashing is optimized in dev and test builds too.
