@@ -32,6 +32,9 @@
 //!   [`LRAggregateResult::suggest_kickback`](crate::lr_aggregate::LRAggregateResult::suggest_kickback),
 //!   which only looked *within* a single hypothesis.
 //!
+//! - **`Indeterminate`** — the ranking is not actionable: a predicate could
+//!   not be evaluated, or nothing supports the leader ([`NO_SUPPORT_REASON`]).
+//!
 //! The decision is **argmax + sensitivity** — the ADJ65 uncertainty
 //! primitive applied *between* hypotheses, not just inside one — and it is
 //! deterministic and CPU-only: no softmax, no temperature, same input +
@@ -55,6 +58,10 @@ use logic_core::Term;
 use crate::lr_aggregate::{lr_aggregate, LRAggregateResult, LrAggregateWarning};
 use crate::KnowledgeBase;
 use crate::UncertaintyMarkerId;
+
+/// The stable [`DifferentialDecision::Indeterminate`] reason for a leader
+/// that nothing in the knowledge base supports (ADJ14, "The decision").
+pub const NO_SUPPORT_REASON: &str = "no_support";
 
 /// One hypothesis's place in the ranked differential, with its full
 /// aggregation result (and therefore its proof DAG) preserved.
@@ -89,8 +96,9 @@ pub enum DifferentialDecision {
         margin_posterior: f64,
         margin_logit: f64,
     },
-    /// A numeric predicate could not be evaluated without narrowing an exact
-    /// source. The ranking remains visible for audit, but it is not actionable.
+    /// The ranking remains visible for audit, but it is not actionable: a
+    /// numeric predicate could not be evaluated without narrowing an exact
+    /// source, or nothing supports the leader ([`NO_SUPPORT_REASON`]).
     Indeterminate {
         leader: Term,
         posterior: f64,
@@ -146,6 +154,19 @@ fn voi_band(result: &LRAggregateResult) -> (f64, f64) {
         hi += mx;
     }
     (lo, hi)
+}
+
+/// Does anything in `kb` back this hypothesis? A prior or a fired LR clause
+/// shows up as a step in the aggregation's proof; otherwise the hypothesis
+/// must be an observed fact or derivable by rules.
+fn has_support(ranked: &RankedHypothesis, kb: &KnowledgeBase) -> bool {
+    let lr_applied = ranked
+        .result
+        .dag
+        .proofs
+        .iter()
+        .any(|proof| !proof.steps.is_empty());
+    lr_applied || kb.observed_evidence(&ranked.hypothesis).is_some()
 }
 
 /// Run a differential over `hypotheses` against `kb`.
@@ -220,6 +241,40 @@ pub fn differential(hypotheses: &[Term], kb: &KnowledgeBase) -> Differential {
                 leader: leader.hypothesis.clone(),
                 posterior: leader.posterior,
                 reason,
+            },
+            ranked,
+        };
+    }
+
+    // Support gate (ADJ14, "The decision"). With no prior and nothing fired,
+    // `lr_aggregate` reports the uniform default, logit 0 = posterior 0.5.
+    // That number is the absence of information, not a finding, so it can
+    // never be acted on:
+    //
+    //   what backs the hypothesis            supported?
+    //   -----------------------------------  ----------
+    //   a `prior`                               yes
+    //   a fired contribution/joint/predicate    yes
+    //   an observed fact or an SLD proof        yes
+    //   only unfired clauses, or nothing        no
+    //
+    // Only the hypotheses tied for the top matter: if none of them is
+    // supported, the argmax is a default. If any one is, we fall through and
+    // the ordinary margin test applies (a tie still kicks back), so the
+    // verdict does not depend on the order the queries were written in.
+    // Asking for an SLD proof is a search, so it is done only here.
+    let top_logit = ranked[0].posterior_logit;
+    let top_is_supported = ranked
+        .iter()
+        .take_while(|r| r.posterior_logit == top_logit)
+        .any(|r| has_support(r, kb));
+    if !top_is_supported {
+        let leader = &ranked[0];
+        return Differential {
+            decision: DifferentialDecision::Indeterminate {
+                leader: leader.hypothesis.clone(),
+                posterior: leader.posterior,
+                reason: NO_SUPPORT_REASON.to_string(),
             },
             ranked,
         };
@@ -481,6 +536,90 @@ mod tests {
             .warnings
             .iter()
             .any(|warning| matches!(warning, LrAggregateWarning::PredicateEvaluationError { .. })));
+    }
+
+    fn assert_no_support(diff: &Differential) {
+        match &diff.decision {
+            DifferentialDecision::Indeterminate { reason, .. } => {
+                assert_eq!(reason, NO_SUPPORT_REASON)
+            }
+            other => panic!("expected Indeterminate(no_support), got {other:?}"),
+        }
+    }
+
+    /// The `? flu` probe: nothing in the KB can conclude the hypothesis, so
+    /// the uniform default of 0.5 must not be reported as a decision.
+    #[test]
+    fn single_unsupported_hypothesis_is_indeterminate() {
+        let kb = KnowledgeBase::new();
+        assert_no_support(&differential(&[atom("flu")], &kb));
+    }
+
+    /// A declared contribution whose evidence was never observed adds
+    /// nothing, so it is not support either.
+    #[test]
+    fn unfired_contribution_is_not_support() {
+        let mut kb = KnowledgeBase::new();
+        kb.add_contribution(ContributionClause::from_lr(atom("flu"), atom("fever"), 5.0));
+        assert_no_support(&differential(&[atom("flu")], &kb));
+    }
+
+    #[test]
+    fn all_unsupported_hypotheses_are_indeterminate_not_a_tie() {
+        let kb = KnowledgeBase::new();
+        assert_no_support(&differential(&[atom("flu"), atom("cold")], &kb));
+    }
+
+    /// The unsupported default (0.5) out-ranks a hypothesis the rulebook
+    /// argues AGAINST. It must not win by default.
+    #[test]
+    fn unsupported_leader_over_supported_runner_up_is_indeterminate() {
+        let mut kb = KnowledgeBase::new();
+        kb.add_prior(PriorClause::from_probability(atom("cold"), 0.2))
+            .unwrap();
+        assert_no_support(&differential(&[atom("flu"), atom("cold")], &kb));
+    }
+
+    /// A supported leader still wins over an unsupported runner-up.
+    #[test]
+    fn supported_leader_over_unsupported_runner_up_is_determinate() {
+        let mut kb = KnowledgeBase::new();
+        kb.add_prior(PriorClause::from_probability(atom("cold"), 0.8))
+            .unwrap();
+        let diff = differential(&[atom("flu"), atom("cold")], &kb);
+        assert!(matches!(
+            diff.decision,
+            DifferentialDecision::Determinate { .. }
+        ));
+    }
+
+    /// A tie between a supported and an unsupported hypothesis is a tie
+    /// (kickback), whichever order the queries were written in.
+    #[test]
+    fn tie_with_a_supported_hypothesis_kicks_back_in_either_order() {
+        let mut kb = KnowledgeBase::new();
+        kb.add_prior(PriorClause::from_probability(atom("cold"), 0.5))
+            .unwrap();
+        for order in [["flu", "cold"], ["cold", "flu"]] {
+            let diff = differential(&[atom(order[0]), atom(order[1])], &kb);
+            assert!(matches!(
+                diff.decision,
+                DifferentialDecision::Kickback { .. }
+            ));
+        }
+    }
+
+    /// A hypothesis the KB proves outright (a fact) has support even with no
+    /// likelihood-ratio clause at all.
+    #[test]
+    fn provable_hypothesis_without_lr_clauses_keeps_its_decision() {
+        let mut kb = KnowledgeBase::new();
+        kb.add_fact(Fact::certain(atom("flu")));
+        let diff = differential(&[atom("flu")], &kb);
+        assert!(matches!(
+            diff.decision,
+            DifferentialDecision::Determinate { .. }
+        ));
     }
 
     /// No hypotheses → Empty.
