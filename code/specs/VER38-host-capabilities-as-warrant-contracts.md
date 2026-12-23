@@ -26,6 +26,14 @@ touches the host.
 | H4 | "test/bootstrap should not be talking to things like console directly. Instead, we can use a wrapper interfaces to call into them. And you can add interfaces for it through Warrant" | §9.3, §9.4 |
 | H5 | "make sure you are using CLI builder to build the test/bootstrap CLI. And move things like calling unit test to be plugins. If no source code changes, we shouldn't be running unit tests. All of these should be Kiln plugins or something like that." (P23) | §9.2, §9.4 |
 | H6 | P26, answering this draft's questions: "No factory" (should host ports have a factory port?), "Keep the JSON until a check exists" (what stops a pull request widening a grant?), and "Empty environment everywhere" (should test files see the user's environment?) | §3.3, §7.2, §9.4 |
+| H7 | "test-bootstrap can be its own package. And the test-bootstrap-cli should be a separate package. And then we can a cli-builder-test program that performs the tests for cli-builder." (P24) | §6.2, §9.4, §9.6 |
+| H8 | "directed-graph-test-cli for example is how I would name it. The same goes for CLI builder and others. And we probably would have to model things through Warrant as well and then check them in as well. And we probably have to get all of those to meet VER backlog" (P25) | §9.6 |
+
+P24 and P25 also settle, as the coordinator recorded them: `test-bootstrap` has no dependencies;
+the CLI's runtime closure (`cli-builder`, `directed-graph`, `state-machine`) is tested from outside,
+so the test runner never tests its own dependencies; `cli-builder` leaves vitest for
+`test-bootstrap`; and the test programs are `code/programs/typescript/<pkg>-test-cli` (P25's name,
+in place of P24's `cli-builder-test`), with no dependency on `cli-builder` or `test-bootstrap-cli`.
 
 P23 also settles, as the coordinator recorded it: the CLI is rebuilt on `typescript/cli-builder` in
 a separate composition package `typescript/test-bootstrap-cli`; running and judging unit tests is a
@@ -215,16 +223,26 @@ code/packages/typescript/host-<name>-contracts/src/port.ts     interface, error 
 code/packages/go/host-<name>-contracts/port.go                 the same, in Go
 ```
 
-Mirrors are hand-written, contain no behaviour beyond the generated-style error class, and depend
-on nothing. In particular they MUST NOT have a `devDependency` on `test-bootstrap`, which depends
-on them. Test kits (`host-<name>-test-kit`, in-memory fakes) are written when the first core needs
-one and follow VER37's roles.
+Mirrors are hand-written and contain no behaviour beyond the generated-style error class. Test
+kits (`host-<name>-test-kit`, in-memory fakes) and conformance suites are written when the first
+core needs them, follow VER37's roles, and **run on `test-bootstrap`**.
+
+**The test runner's closure takes in-package mirrors** (P27, which the coordinator derived from
+H7). `test-bootstrap`, `pbt`, `fuzz`, `test-bootstrap-cli` and everything in its dependency closure
+MUST NOT depend on any `*-contracts` package, **not even type-only or as a `devDependency`**: the
+runner would then depend on something it is used to test. Such a package keeps its own copy of the
+interfaces it needs in `src/host-ports.ts`. Each mirrored interface there is preceded by the name of
+its contract (`warrant: host-tap-out`) and that file's `warrant-sha256:`. `test-bootstrap` mirrors
+`host-tap-out` and `host-report`; `test-bootstrap-cli` mirrors what its host file binds. TypeScript
+types are structural, so one adapter serves both a mirror and the `*-contracts` interface.
 
 ### 6.2 The drift check
 
 `code/scripts/check_host_contract_drift.py`, a required CI step on **every** pull request,
 independent of build selection (as VER37 slice G0). It finds contracts and mirrors by path, with no
-list, and fails closed:
+list, and fails closed. A mirror is a `port.ts` or `port.go` of a `host-*-contracts` package, **or a
+`src/host-ports.ts` inside any package**, and every check below applies to both. A package on the
+closure list above that depends on a `*-contracts` package also fails.
 
 1. **Inside the `.warrant`:** the `--|` port and the `v1` part agree on operations, parameter names
    and types (through §3.4's stand-ins), results and error cases, in order.
@@ -263,8 +281,8 @@ digest. A generated interface that differs from the mirror is a reviewed change,
 The manifest stays the grant record (H3, VER04z §1). A check, in the same CI step, compares it with
 the host files both ways:
 
-- the **ports a package wires** are the `host-*-contracts` packages its host files import
-  (`import type`, or a JSDoc `import()`);
+- the **ports a package wires** are the `host-*-contracts` packages, or the mirrored interfaces of
+  its `src/host-ports.ts`, that its host files import (`import type`, or a JSDoc `import()`);
 - **every wired port has its pairs declared**, and **every declared pair has a wired port** or a
   direct host import in a host file that needs it.
 
@@ -376,6 +394,7 @@ the drift check cannot tie it. It is the step before, not the end.
 
 | Site (`src/`, at `467fbf6c4af`) | Today | Becomes |
 |---|---|---|
+| `src/host-ports.ts` `HostReport` | raw-line port | the in-package mirrors of `TapOut` and `Reporter` (§6.1); no package dependency |
 | `harness.ts:128,140,191,210` (before that change, four `console.log` loops) | `report?.info(line)` with a raw TAP line | `TapOut.header/plan/ok/not_ok/bail`; `Summary.tapOutput` stays, rendered by the same pure function the adapter uses |
 | `harness.ts:179` (was `console.error(err)`) | `report?.problem(stack)` | `Reporter.problem`, which escapes it to one line |
 | `harness.ts` `silent` | suppresses the report | passing no ports; the option is removed |
@@ -391,10 +410,10 @@ escapes it.
 ### 9.4 `test-bootstrap-cli`
 
 A new composition package, `code/packages/typescript/test-bootstrap-cli`, on
-`typescript/cli-builder`, depending on `test-bootstrap`. The library stays dependency-free, which
-avoids a cycle: `cli-builder` needs `directed-graph` and `state-machine`, which test with
-`test-bootstrap`. `test-bootstrap/bin/cli.mjs`, `src/cli_builder.ts` and `src/cli_spec.ts` (a
-private copy of the parser) are removed; [TF01b](TF01b-typescript-cli-runner.md) is updated then.
+`typescript/cli-builder`, depending on `test-bootstrap`, which stays dependency-free (H7). The CLI
+and its whole closure take host interfaces as in-package mirrors (§6.1), and are tested from outside
+(§9.6). `test-bootstrap/bin/cli.mjs`, `src/cli_builder.ts` and `src/cli_spec.ts` (a private copy of
+the parser) are removed; [TF01b](TF01b-typescript-cli-runner.md) is updated then.
 
 Three files: `cli.ts` (core: `plan(argv) → Plan`, `execute(plan, ports) → status`), `cli.host.ts`
 (grants and adapters), and the spec object passed to `new Parser(spec, argv)`.
@@ -446,12 +465,42 @@ not see it.
 
 ### 9.5 `cli-builder`
 
-`src/spec-loader.ts:35,91` imports `readFileSync` from `"fs"` and reads the spec file itself,
-although its manifest declares no capabilities. Migration: `SpecLoader` and `Parser` accept the
-spec **object or text** (both `loadFromObject` and the object constructor exist); the path form
-moves to a host file that reads through `host-text-read` and passes the text. Existing programs call
-the path form, so it is removed package by package under §8's ratchet; `test-bootstrap-cli` never
-uses it.
+`cli-builder` reaches the file system in three files, although its manifest declares no
+capabilities. It is in the runner's closure, so it depends on no contracts package: its composer
+gives it values and functions.
+
+| Site | Today | Becomes | Who supplies it |
+|---|---|---|---|
+| `src/spec-loader.ts:35,91` | `readFileSync` of a spec **path** | `SpecLoader` and `Parser` take the spec **text** (or the object, which `loadFromObject` and the object constructor already accept) | the composer's host file reads it (`host-text-read`, mirrored there) |
+| `src/validate.ts:44,102-103` | `validateSpec(path)`; a `readFileSync` import | `validateSpec(text)`; the import goes | the composer |
+| `src/positional-resolver.ts:41,156,180` | `statSync` for `file` and `directory` arguments | an injected `pathKind(value)`; with none, such arguments are refused, never assumed to exist | the composer (Q7) |
+| `package.json`, `vitest.config.ts`, `src/tests/*` | vitest | `test-bootstrap`, run from `cli-builder-test-cli` (§9.6) | |
+
+Existing programs call the path form, so it is removed package by package under §8's ratchet;
+`test-bootstrap-cli` passes its spec object and never uses it.
+
+### 9.6 Testing the runner's dependencies (H7, H8)
+
+```text
+code/programs/typescript/cli-builder-test-cli      ---> cli-builder      + test-bootstrap
+code/programs/typescript/directed-graph-test-cli   ---> directed-graph   + test-bootstrap
+code/programs/typescript/state-machine-test-cli    ---> state-machine    + test-bootstrap
+                                                   never ---> cli-builder (as its own parser)
+                                                   never ---> test-bootstrap-cli
+```
+
+Each program holds the tests of one package and a **minimal entry of its own**, a host file that
+needs no argument parser. The two that do not test `cli-builder` MUST NOT depend on it at all;
+`cli-builder-test-cli` depends on it only as the subject under test. The package under test keeps no
+dependency on `test-bootstrap`, so nothing tests itself.
+
+`cli-builder` **leaves vitest** for `test-bootstrap`, in the same move.
+
+**Warrant contracts** for `state-machine`, `directed-graph` and `cli-builder`, under
+`code/specs/contracts/<pkg>/` and committed, in the style of lz77, are **in progress** as separate
+work. They are ordinary contracts, not host contracts: `cli-builder`'s takes spec text and no host
+port (W3709). Each package then climbs the VER00 §3 ladder (E0–E5, bounds, benchmarks, a CWE
+matrix, at least 95% line and branch).
 
 ## 10. Slices
 
@@ -459,8 +508,9 @@ uses it.
 |---|---|---|---|
 | S1 | This spec and the five contracts | the five files parse and check | — |
 | S2 | TypeScript mirrors, drift check, §7.1 check | required CI step passes | a renamed operation, a changed constant and a prose-only contract edit each fail |
-| S3 | `test-bootstrap` takes `TapOut` and `Reporter`; `pbt` takes `isCi` | TAP byte-identical on the corpus | a hostile test id forges nothing |
+| S3 | `test-bootstrap` takes in-package mirrors of `TapOut` and `Reporter`; `pbt` takes `isCi` | TAP byte-identical on the corpus | a hostile test id forges nothing |
 | S4 | `test-bootstrap-cli` on `cli-builder` | parity with today's CLI tests, except the empty environment | each §9.4 refusal; a marker variable is not seen |
+| S4a | `cli-builder` takes text and `pathKind`, leaves vitest; the three `-test-cli` programs (§9.6) | the moved tests pass from outside; no `fs` import left in `cli-builder/src` | a closure package gaining a `*-contracts` dependency fails |
 | S5 | Source scan and `types: []` | clean on the above | §8's fixtures |
 | S6 | Go mirrors, Judge ports and moved checks (KILN22 slices 1–2) | every row of §9.2 | a planted case per row |
 | S7 | G4 grammar with W3709–W3718; uncomment the ports | both front ends agree on fixtures | one failing fixture per code |
@@ -486,6 +536,7 @@ Q1, Q4 and Q5 are answered (H6); the other numbers are kept.
 | Q2 | D16 lets only `*-composition` import `*-implementation`, and P23 names the CLI package `test-bootstrap-cli`. Where do adapters live? | In host files for now. When two programs need the same one, move it to `host-<name>-node-implementation` and rename the importers `*-composition`. |
 | Q3 | Should `node:test` and `node:async_hooks` get Warrant ports? | No. They are the test framework's backend, not a resource to narrow. Keep them in host files. |
 | Q6 | Is it acceptable that lz77 has only Node's thresholds until the shadow job is required? | P23 says yes; keep the window short by making S6 the next Kiln work. |
+| Q7 | `cli-builder` checks that `file` and `directory` arguments exist. A function that takes a user's path is not a host port (W3713). How is it injected? | As a plain `pathKind` function from the composer, refused when absent. The alternative is to drop the check and let each program make it. |
 
 ### Where existing specs differ
 
