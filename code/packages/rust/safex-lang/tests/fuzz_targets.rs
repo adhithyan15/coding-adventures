@@ -193,7 +193,7 @@ impl Campaign {
 
 fn seeds(name: &str) -> Vec<Vec<u8>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fuzz_seeds");
-    let found = files(&root.join(name));
+    let found = files(&root.join(name)).expect("seed files");
     assert!(!found.is_empty());
     found
 }
@@ -353,4 +353,30 @@ fn long_parse_modules_guided() {
 #[ignore = "about ten minutes"]
 fn long_parse_modules_blind() {
     long("parse_modules", parse_modules, false);
+}
+
+/// What `replay_corpus` reads: small regular files and nothing else. A link
+/// could name a device that never ends, or a file outside the directory.
+#[cfg(unix)]
+#[test]
+fn a_replay_reads_only_small_regular_files() {
+    let directory = std::env::temp_dir().join(format!("safex-replay-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir(&directory).expect("a scratch directory");
+    let good = directory.join("good");
+    std::fs::write(&good, "pattern p:").expect("an input");
+    assert_eq!(files(&directory).map(|f| f.len()), Ok(1));
+
+    let odd = directory.join("odd");
+    std::os::unix::fs::symlink("good", &odd).expect("a link");
+    assert!(files(&directory).is_err(), "a link was followed");
+    std::fs::remove_file(&odd).expect("removed");
+
+    std::fs::create_dir(&odd).expect("a directory");
+    assert!(files(&directory).is_err(), "a directory was accepted");
+    std::fs::remove_dir(&odd).expect("removed");
+
+    std::fs::write(&odd, vec![b'a'; targets::MAX_INPUT + 1]).expect("a big input");
+    assert!(files(&directory).is_err(), "too much was read");
+    std::fs::remove_dir_all(&directory).expect("cleaned up");
 }

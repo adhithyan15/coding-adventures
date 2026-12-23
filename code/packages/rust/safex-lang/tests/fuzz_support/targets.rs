@@ -10,6 +10,7 @@ use safex_lang::{
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::io::Read;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -232,14 +233,42 @@ pub fn execute(target: Target, data: &[u8]) -> (FuzzOutcome, Vec<usize>, Duratio
     (outcome, reached, took)
 }
 
-pub fn files(directory: &Path) -> Vec<Vec<u8>> {
+/// The most bytes of one input file.
+pub const MAX_INPUT: usize = 2 << 20;
+
+/// The inputs in `directory`, in name order.
+///
+/// Only regular files are read, and each only up to [`MAX_INPUT`]: a link
+/// could name a device that never ends or a file outside the directory, and a
+/// corpus may come from somewhere else (CWE-59, CWE-400). Anything else in the
+/// directory is an error, not skipped, so that a replay never silently runs
+/// less than it was given.
+pub fn files(directory: &Path) -> Result<Vec<Vec<u8>>, String> {
+    let failed = |e: std::io::Error| format!("the directory cannot be read: {e}");
     let mut paths: Vec<PathBuf> = std::fs::read_dir(directory)
-        .expect("a directory of inputs")
-        .map(|entry| entry.expect("an entry").path())
-        .collect();
+        .map_err(failed)?
+        .map(|entry| entry.map(|e| e.path()))
+        .collect::<Result<_, _>>()
+        .map_err(failed)?;
     paths.sort();
-    paths
-        .iter()
-        .map(|p| std::fs::read(p).expect("an input"))
-        .collect()
+    paths.iter().map(|p| input(p)).collect()
+}
+
+fn input(path: &Path) -> Result<Vec<u8>, String> {
+    let shown = path.display();
+    let failed = |e: std::io::Error| format!("{shown}: {e}");
+    // The name itself is asked: a link is not followed.
+    if !std::fs::symlink_metadata(path).map_err(failed)?.is_file() {
+        return Err(format!("{shown} is not a regular file"));
+    }
+    let mut data = Vec::new();
+    std::fs::File::open(path)
+        .map_err(failed)?
+        .take(MAX_INPUT as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(failed)?;
+    if data.len() > MAX_INPUT {
+        return Err(format!("{shown} holds more than {MAX_INPUT} bytes"));
+    }
+    Ok(data)
 }

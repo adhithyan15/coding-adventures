@@ -2,14 +2,14 @@
 //! different tools, or to re-run one input.
 //!
 //! ```text
-//! SAFEX_FUZZ_REPLAY=DIR SAFEX_FUZZ_TARGET=parse_source|parse_modules \\
+//! SAFEX_FUZZ_REPLAY=DIR SAFEX_FUZZ_TARGET=parse_source|parse_modules \
 //!     cargo run --release -p safex-lang --example replay_corpus
 //! ```
 //!
 //! This is a tool and not a test, so that `cargo test -- --ignored` needs no
-//! settings. It never succeeds without having run something: a missing setting
-//! or an empty directory exits with status 2, and an input that fails its
-//! target exits with status 1.
+//! settings. It never succeeds without having run something: a missing setting,
+//! an empty directory, or anything in it that is not a small regular file exits
+//! with status 2, and an input that fails its target exits with status 1.
 
 #[path = "../tests/fuzz_support/targets.rs"]
 mod targets;
@@ -41,7 +41,10 @@ fn main() -> ExitCode {
         "parse_modules" => parse_modules,
         _ => return usage("there is no such target"),
     };
-    let inputs = files(Path::new(&directory));
+    let inputs = match files(Path::new(&directory)) {
+        Ok(inputs) => inputs,
+        Err(problem) => return usage(&problem),
+    };
     if inputs.is_empty() {
         return usage("the directory holds no inputs");
     }

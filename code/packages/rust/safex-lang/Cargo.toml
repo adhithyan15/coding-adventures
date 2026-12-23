@@ -18,7 +18,8 @@ coding_adventures_sha256 = { path = "../sha256" }
 
 [features]
 # `observe` reports what the front end did with a source, for the fuzz tests.
-# Only the crate's own dev-dependency on itself turns it on.
+# Only the crate's own dev-dependency on itself turns it on, so it is on for
+# the tests and the examples.
 observe = []
 
 [dev-dependencies]
