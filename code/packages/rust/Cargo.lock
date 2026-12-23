@@ -13035,6 +13035,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "safex-std"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "safex-lang",
+]
+
+[[package]]
 name = "safex-vm"
 version = "0.1.0"
 dependencies = [

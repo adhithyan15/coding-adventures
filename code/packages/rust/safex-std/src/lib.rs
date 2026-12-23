@@ -1,0 +1,199 @@
+//! # safex-std: SafeX's built-ins (milestone M6)
+//!
+//! People keep rewriting the same few patterns: an IP address, a UUID, a date.
+//! They get them wrong often enough to matter. This crate writes each one
+//! **once**, in SafeX, from the standard that defines the format.
+//!
+//! A built-in is an ordinary SafeX [module](MODULES): text, compiled into this
+//! crate with `include_str!`, holding `snippet`s. There is no special engine
+//! support and no hand-written matcher behind any of them, so what `explain`
+//! says about one is what runs.
+//!
+//! ```text
+//!   your source:  use ipv4_address from "safex-std/ipv4"
+//!                                 │
+//!        safex-lang ── ModuleId ──▶ StdLoader ──▶ the embedded text
+//!                                      │
+//!                                      └── any other name ──▶ your loader,
+//!                                          if you gave one
+//! ```
+//!
+//! ## Why not `std/…`?
+//!
+//! SAFEX23 §7.2 reserves `std/` for modules built into the **core**, and the
+//! core never asks a loader for one. These modules live outside the core, so
+//! their names begin `safex-std/`.
+//!
+//! ## What a built-in checks, and what it does not
+//!
+//! Each one decides whether text **has the form** its standard gives. It does
+//! not say that an address is reachable, that a mailbox exists or that a host
+//! name resolves. Each module's comments state its limits.
+//!
+//! A snippet has no scope (SAFEX23 §2). Used in a `whole text` pattern it
+//! validates a value. Used in a search, it finds the text of that form
+//! wherever it starts, **including inside a longer run**: a search for an IPv4
+//! address finds `56.1.1.1` inside `256.1.1.1`. Say what may surround it.
+//!
+//! ## Evidence
+//!
+//! Tested, not proved (SAFEX21 §12). The README has the table.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+// Panics on untrusted input would be a denial of service (CWE-248).
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+// The README's examples are compiled and run as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
+use safex_lang::{
+    compile_with, CompiledPattern, Diagnostics, LoadError, Lock, ModuleId, ModuleLoader, Modules,
+    Options, Parameters,
+};
+
+/// The first segment of every name this crate serves.
+const PREFIX: &str = "safex-std/";
+
+/// Declares [`MODULES`]: each name with the file that holds its text.
+macro_rules! modules {
+    ($($name:literal),* $(,)?) => {
+        /// Every built-in module: its name and its SafeX source.
+        pub const MODULES: &[(&str, &str)] = &[
+            $((
+                concat!("safex-std/", $name),
+                include_str!(concat!("../modules/", $name, ".safex")),
+            )),*
+        ];
+    };
+}
+
+modules![];
+
+/// One thing this library can validate: a public snippet of a module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuiltIn {
+    /// The snippet's name, unique across the library.
+    pub name: &'static str,
+    /// The module that exports it.
+    pub module: &'static str,
+    /// What it accepts, in a few words.
+    pub accepts: &'static str,
+}
+
+/// Every built-in.
+pub const BUILT_INS: &[BuiltIn] = &[];
+
+impl BuiltIn {
+    /// The built-in of this name.
+    #[must_use]
+    pub fn named(name: &str) -> Option<&'static BuiltIn> {
+        BUILT_INS.iter().find(|b| b.name == name)
+    }
+
+    /// SafeX source for a pattern that accepts a whole text of this form. The
+    /// snippet's captures are under `value`, for example `value.major`.
+    #[must_use]
+    pub fn whole_text_source(&self) -> String {
+        format!(
+            "use {name} from \"{module}\"\n\npattern built_in:\n    whole text\n    \
+             capture value: {name}\n",
+            name = self.name,
+            module = self.module,
+        )
+    }
+
+    /// [`Self::whole_text_source`], compiled with every module pinned.
+    ///
+    /// # Errors
+    ///
+    /// A budget in `options` too small for the pattern.
+    pub fn compile(&self, options: &Options) -> Result<CompiledPattern, Diagnostics> {
+        let library = StdLoader::new();
+        let lock = lock();
+        compile_with(
+            &self.whole_text_source(),
+            None,
+            &Parameters::new(),
+            options,
+            &Modules::from_loader(&library).pinned(&lock),
+        )
+    }
+}
+
+/// The SafeX source of a built-in module.
+#[must_use]
+pub fn source(module: &str) -> Option<&'static str> {
+    MODULES
+        .iter()
+        .find(|(name, _)| *name == module)
+        .map(|&(_, text)| text)
+}
+
+/// Record in `lock` what every built-in module must hash to.
+///
+/// The hashes are of the text this build of the crate holds. A lock made here
+/// therefore guards against a *different* loader answering with other text,
+/// not against a changed build of this crate; a release that wants that keeps
+/// the lock it made.
+pub fn pin(lock: &mut Lock) {
+    for (name, text) in MODULES {
+        // Every name in the table is valid; a test checks each.
+        let _ = lock.pin(name, text.as_bytes());
+    }
+}
+
+/// A lock for the current core holding every built-in module.
+#[must_use]
+pub fn lock() -> Lock {
+    let mut lock = Lock::current();
+    pin(&mut lock);
+    lock
+}
+
+/// Serves the built-in modules, and passes every other name to the loader the
+/// caller injected, if any.
+///
+/// A `safex-std/` name is **never** passed on, known or not, so no other
+/// loader can stand in for a built-in.
+#[derive(Clone, Copy, Default)]
+pub struct StdLoader<'a> {
+    fallback: Option<&'a dyn ModuleLoader>,
+}
+
+impl<'a> StdLoader<'a> {
+    /// The built-ins and nothing else.
+    #[must_use]
+    pub fn new() -> Self {
+        StdLoader::default()
+    }
+
+    /// The built-ins, and `fallback` for every other name.
+    #[must_use]
+    pub fn with_fallback(fallback: &'a dyn ModuleLoader) -> Self {
+        StdLoader {
+            fallback: Some(fallback),
+        }
+    }
+}
+
+impl ModuleLoader for StdLoader<'_> {
+    fn load(&self, id: &ModuleId, max_bytes: usize) -> Result<Vec<u8>, LoadError> {
+        if id.as_str().starts_with(PREFIX) || id.as_str() == "safex-std" {
+            return match source(id.as_str()) {
+                None => Err(LoadError::NotFound),
+                Some(text) if text.len() > max_bytes => Err(LoadError::TooLarge),
+                Some(text) => Ok(text.as_bytes().to_vec()),
+            };
+        }
+        match self.fallback {
+            Some(other) => other.load(id, max_bytes),
+            None => Err(LoadError::NotFound),
+        }
+    }
+}
