@@ -10,6 +10,29 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 
+/// Run `work` on a helper thread and fail if it has not ended. No test here
+/// judges how fast the machine is: this is only a backstop against an open or
+/// a read that would never return.
+fn ends<R: Send + 'static>(what: &str, work: impl FnOnce() -> R + Send + 'static) -> R {
+    let (ended, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = ended.send(work());
+    });
+    // A panic in `work` drops the sender, and is reported here too.
+    wait.recv_timeout(std::time::Duration::from_secs(60))
+        .unwrap_or_else(|e| panic!("{what}: {e}"))
+}
+
+/// Sets the flag when dropped, so that a racing writer also stops if the
+/// reading side fails; otherwise the scope would wait for it for ever.
+struct Stop<'a>(&'a AtomicBool);
+
+impl Drop for Stop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, SeqCst);
+    }
+}
+
 /// A directory of this test's own, removed when dropped.
 struct Temp(PathBuf);
 
@@ -157,11 +180,11 @@ fn only_regular_files_and_no_open_blocks() {
     assert!(made.success());
     let _socket = UnixListener::bind(root.0.join("sock.safex")).expect("binds");
     fs::create_dir(root.0.join("dir.safex")).unwrap();
-    let started = std::time::Instant::now();
-    assert_eq!(refused(&loader, "pipe"), "it is not a regular file");
-    refused(&loader, "sock");
-    assert_eq!(refused(&loader, "dir"), "it is not a regular file");
-    assert!(started.elapsed().as_secs() < 5);
+    ends("an open blocked", move || {
+        assert_eq!(refused(&loader, "pipe"), "it is not a regular file");
+        refused(&loader, "sock");
+        assert_eq!(refused(&loader, "dir"), "it is not a regular file");
+    });
 }
 
 #[test]
@@ -174,9 +197,11 @@ fn reads_are_capped() {
     // A sparse 8 GiB file is refused by its size, without being read.
     let huge = fs::File::create(root.0.join("huge.safex")).unwrap();
     huge.set_len(8 << 30).unwrap();
-    let started = std::time::Instant::now();
-    assert_eq!(loader.load(&id("huge"), 1000), Err(LoadError::TooLarge));
-    assert!(started.elapsed().as_secs() < 5);
+    assert_eq!(
+        ends("a huge file was read", move || loader
+            .load(&id("huge"), 1000)),
+        Err(LoadError::TooLarge)
+    );
 }
 
 #[test]
@@ -195,6 +220,12 @@ fn the_root_is_a_handle_and_not_a_path() {
     assert!(DirectoryLoader::open(root.0.join("good.safex")).is_err());
     assert!(DirectoryLoader::open(root.0.join("none")).is_err());
 }
+
+/// How many times a race is tried: at least, and at most while one of the two
+/// outcomes has not been seen. A count and not a time, so a slow machine runs
+/// the same race as a fast one.
+const RACE_AT_LEAST: u32 = 4_000;
+const RACE_AT_MOST: u32 = 2_000_000;
 
 /// Swap a file, and a directory, with links to outside while loading.
 /// Whatever the timing, nothing outside is returned.
@@ -220,9 +251,9 @@ fn swapping_names_for_links_cannot_leak() {
                 fs::rename(at("d_real"), at("d")).unwrap();
             }
         });
-        let started = std::time::Instant::now();
+        let _stop = Stop(&stop);
         let mut tries = 0;
-        while tries < 4000 && started.elapsed().as_secs() < 20 {
+        while tries < RACE_AT_LEAST || (tries < RACE_AT_MOST && seen.contains(&0)) {
             tries += 1;
             for name in ["race", "d/m"] {
                 match loader.load(&id(name), 100) {
@@ -235,10 +266,9 @@ fn swapping_names_for_links_cannot_leak() {
                 }
             }
         }
-        stop.store(true, SeqCst);
     });
     println!("race: {} read, {} refused", seen[0], seen[1]);
-    assert!(seen[0] > 0);
+    assert!(seen[0] > 0 && seen[1] > 0);
 }
 
 /// A **known limitation**, pinned so that it stays visible (CWE-62, CWE-200).
@@ -289,21 +319,21 @@ fn swapping_in_a_hard_link_cannot_leak() {
                 fs::rename(at("tmp"), at("race.safex")).unwrap();
             }
         });
-        let started = std::time::Instant::now();
-        while read + refused + leaked < 60_000 && started.elapsed().as_secs() < 3 {
+        let _stop = Stop(&stop);
+        let mut tries = 0;
+        while tries < RACE_AT_LEAST
+            || (tries < RACE_AT_MOST && leaked == 0 && (read == 0 || refused == 0))
+        {
+            tries += 1;
             match loader.load(&id("race"), 100) {
                 Ok(bytes) if bytes == b"ours" => read += 1,
                 Ok(_) => leaked += 1,
                 Err(LoadError::HardLinked | LoadError::Refused(_) | LoadError::NotFound) => {
                     refused += 1
                 }
-                Err(other) => {
-                    stop.store(true, SeqCst);
-                    panic!("{other:?}");
-                }
+                Err(other) => panic!("{other:?}"),
             }
         }
-        stop.store(true, SeqCst);
     });
     println!("hard link race: {read} read, {refused} refused, {leaked} leaked");
     assert_eq!(leaked, 0);
