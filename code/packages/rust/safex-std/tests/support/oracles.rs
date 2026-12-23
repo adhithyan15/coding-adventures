@@ -165,3 +165,26 @@ pub fn semantic_version(s: &str) -> bool {
         && pre.is_none_or(|p| p.split('.').all(prerelease_identifier))
         && build.is_none_or(|b| b.split('.').all(build_identifier))
 }
+
+/// RFC 8259 §6 `int` without the sign: the same rule as a SemVer number.
+pub fn unsigned_integer(s: &str) -> bool {
+    numeric(s)
+}
+
+pub fn integer(s: &str) -> bool {
+    unsigned_integer(s.strip_prefix('-').unwrap_or(s))
+}
+
+pub fn decimal_number(s: &str) -> bool {
+    s.split_once('.')
+        .is_some_and(|(whole, fraction)| integer(whole) && digits(fraction))
+}
+
+pub fn json_number(s: &str) -> bool {
+    let (mantissa, exponent) = match s.split_once(['e', 'E']) {
+        Some((m, e)) => (m, Some(e)),
+        None => (s, None),
+    };
+    exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)))
+        && (integer(mantissa) || decimal_number(mantissa))
+}

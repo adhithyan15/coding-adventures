@@ -279,4 +279,8 @@ targets! {
     short_full_time, long_full_time: full_time;
     short_date_time, long_date_time: date_time;
     short_semantic_version, long_semantic_version: semantic_version;
+    short_unsigned_integer, long_unsigned_integer: unsigned_integer;
+    short_integer, long_integer: integer;
+    short_decimal_number, long_decimal_number: decimal_number;
+    short_json_number, long_json_number: json_number;
 }

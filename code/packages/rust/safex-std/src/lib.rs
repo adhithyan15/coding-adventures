@@ -101,7 +101,7 @@ macro_rules! modules {
     };
 }
 
-modules!["ipv4", "uuid", "colour", "email", "rfc3339", "semver"];
+modules!["ipv4", "uuid", "colour", "email", "rfc3339", "semver", "number"];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +165,26 @@ pub const BUILT_INS: &[BuiltIn] = &[
         name: "semantic_version",
         module: "safex-std/semver",
         accepts: "a SemVer 2.0.0 version",
+    },
+    BuiltIn {
+        name: "unsigned_integer",
+        module: "safex-std/number",
+        accepts: "0 or a number with no leading zero",
+    },
+    BuiltIn {
+        name: "integer",
+        module: "safex-std/number",
+        accepts: "an optionally negative integer",
+    },
+    BuiltIn {
+        name: "decimal_number",
+        module: "safex-std/number",
+        accepts: "an integer, a point and digits",
+    },
+    BuiltIn {
+        name: "json_number",
+        module: "safex-std/number",
+        accepts: "a JSON number",
     },
 ];
 
