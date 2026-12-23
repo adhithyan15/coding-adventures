@@ -101,7 +101,7 @@ fn a_premise_or_asserted_fact_with_a_variable_is_rejected() {
     rejected_with(
         "observe go\nstatemachine m {\n    initial s0\n    state s0 {\n        \
          transition on go to s1 do assert flag($Z)\n    }\n    state s1 { }\n    \
-         budget 3 steps\n    source \"example\"\n    trust authoritative\n}\n",
+         exit when go yield done\n    budget 3 steps\n    source \"example\"\n    trust authoritative\n}\n",
         "UnsafeVariable",
     );
 }
