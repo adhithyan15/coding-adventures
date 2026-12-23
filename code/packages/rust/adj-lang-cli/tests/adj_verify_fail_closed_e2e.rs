@@ -437,3 +437,86 @@ fn the_cli_crowns_no_answer_when_the_context_order_is_truncated() {
     assert!(out.contains("\"has_conflict\":null"), "{out}");
     assert!(out.contains("search_limit_exceeded"), "{out}");
 }
+
+/// A symbolic solve folds its observed inputs into literals, so no
+/// computation names them. Their quotes are still audited.
+#[test]
+fn fabricated_inputs_to_a_symbolic_solve_fail() {
+    let (code, out) = verify_pinned(
+        "fc_quote_symbolic",
+        "formulabook demo {\n    symbolic r(voltage, current) { voltage == current * resistance } \
+         for resistance{good}\n}\nobserve v(1200){bad}\nobserve i(3){bad}\n? r(v, i)\n",
+    );
+    assert_rejected(code, &out, "step_failed");
+}
+
+#[test]
+fn a_fabricated_gate_threshold_fails() {
+    let (code, out) = verify_pinned(
+        "fc_quote_rhs",
+        "prior 0.1 for flu{good}\nobserve temp(104){good}\nobserve cutoff(1){bad}\n\
+         contributes 9 from temp > cutoff to flu{good}\n? flu\n",
+    );
+    assert_rejected(code, &out, "step_failed");
+}
+
+fn run_bounded(tag: &str, src: &str) -> (i32, String) {
+    let dir = scratch(tag);
+    let program = dir.join("case.adj");
+    std::fs::write(&program, src).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_adj-verify"))
+        .arg(&program)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn adj-verify");
+    // The output is small for these programs, so it fits the pipe buffer.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    while child.try_wait().expect("poll").is_none() {
+        if std::time::Instant::now() > deadline {
+            child.kill().expect("kill");
+            child.wait().expect("reap");
+            panic!("adj-verify did not give up");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let out = child.wait_with_output().expect("output");
+    (
+        out.status.code().unwrap(),
+        String::from_utf8(out.stdout).unwrap(),
+    )
+}
+
+/// Aggregation never searches a joint member after a missing one, so neither
+/// does the verifier.
+#[test]
+fn a_joint_member_after_a_missing_one_is_not_searched() {
+    let mut src = String::new();
+    for i in 0..300 {
+        src.push_str(&format!("relate d(x{i})\n"));
+    }
+    src.push_str(
+        "rule { head: e0(yes) when: d($a), d($b), d($c), nope($a, $b, $c) }\n\
+         prior 0.5 for h\ninteracts 2 when missing and e0(yes) for h\n? h\n",
+    );
+    let (code, out) = run_bounded("fc_joint_stop", &src);
+    assert_eq!(code, 0, "{out}");
+}
+
+/// A clause holding a very large term is charged for its size, not as one unit.
+#[test]
+fn a_precedence_search_over_huge_terms_gives_up() {
+    let args: Vec<String> = (0..20_000).map(|i| format!("a{i}")).collect();
+    let mut src = format!(
+        "functional p(x)\nrelate big(f({}))\nrelate q(yyy)\nrelate p(zzz)\n",
+        args.join(", ")
+    );
+    for i in 0..300 {
+        src.push_str(&format!("relate d(x{i})\n"));
+    }
+    src.push_str(
+        "rule { head: p($r) when: q($r), big($h), d($a), d($b), d($c), nope($a, $b, $c) }\n\
+         ? p(zzz)\n",
+    );
+    let (code, out) = run_bounded("fc_huge_terms", &src);
+    assert_rejected(code, &out, "unchecked_constructs");
+}

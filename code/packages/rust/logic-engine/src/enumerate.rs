@@ -144,9 +144,10 @@ pub struct ResolutionLimitExceeded;
 /// query, say) needs a cap on those too.
 #[derive(Debug, Clone, Copy)]
 pub struct SearchBudget {
-    /// Clause attempts and term nodes examined.
+    /// Term nodes examined: every clause attempted and the bindings copied to
+    /// attempt it.
     pub work: u64,
-    /// Proof steps kept in partial and finished results.
+    /// Proof steps and bound term nodes held by partial and finished results.
     pub kept: u64,
     /// Largest goal or answer, in term nodes once its bindings are applied.
     pub max_term_nodes: usize,
@@ -170,10 +171,54 @@ impl SearchBudget {
         Ok(())
     }
 
-    fn keep(&mut self, steps: usize) -> Result<(), ResolutionLimitExceeded> {
+    fn limited(&self) -> bool {
+        self.max_term_nodes != usize::MAX
+    }
+
+    /// What copying `subst` costs, or zero when nothing is being counted.
+    fn size_of(&self, subst: &Substitution) -> usize {
+        if !self.limited() {
+            return 0;
+        }
+        subst.term_nodes(usize::try_from(self.work).unwrap_or(usize::MAX))
+    }
+
+    /// Charge for attempting a clause: its own terms, which are renamed, and
+    /// the bindings unification copies.
+    fn attempt<'t>(
+        &mut self,
+        bindings: usize,
+        clause: impl Iterator<Item = &'t Term>,
+    ) -> Result<(), ResolutionLimitExceeded> {
+        if !self.limited() {
+            return Ok(());
+        }
+        self.spend(1 + bindings)?;
+        for term in clause {
+            let mut stack = vec![term];
+            while let Some(term) = stack.pop() {
+                self.spend(1)?;
+                if let Term::Compound { args, .. } = term {
+                    stack.extend(args);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Charge for holding one more result.
+    fn keep(
+        &mut self,
+        steps: usize,
+        subst: &Substitution,
+    ) -> Result<(), ResolutionLimitExceeded> {
+        if !self.limited() {
+            return Ok(());
+        }
+        let held = steps + subst.term_nodes(usize::try_from(self.kept).unwrap_or(usize::MAX));
         self.kept = self
             .kept
-            .checked_sub(steps as u64)
+            .checked_sub(held as u64)
             .ok_or(ResolutionLimitExceeded)?;
         Ok(())
     }
@@ -186,14 +231,14 @@ impl SearchBudget {
         term: &Term,
         subst: &Substitution,
     ) -> Result<(), ResolutionLimitExceeded> {
-        if self.max_term_nodes == usize::MAX {
+        if !self.limited() {
             return Ok(());
         }
-        let mut stack = vec![term.clone()];
+        let mut stack = vec![term];
         let mut nodes = 0usize;
         while let Some(term) = stack.pop() {
             nodes += 1;
-            if let Term::Compound { args, .. } = subst.walk(&term) {
+            if let Term::Compound { args, .. } = subst.resolve_ref(term) {
                 stack.extend(args);
             }
             if nodes + stack.len() > self.max_term_nodes {
@@ -274,11 +319,12 @@ fn solve(
     }
     let resolved = subst.walk(goal);
     budget.measure(&resolved, subst)?;
+    let bindings = budget.size_of(subst);
     let mut results: Vec<(Substitution, Vec<ProofStep>)> = Vec::new();
 
     // Try every matching Fact.
     for fact in kb.facts_for(&resolved) {
-        budget.spend(1)?;
+        budget.attempt(bindings, std::iter::once(&fact.term))?;
         let mut renames = HashMap::new();
         let renamed = rename_term(&fact.term, &mut renames);
         if let Some(s) = unify(&resolved, &renamed, subst) {
@@ -287,14 +333,17 @@ fn solve(
                 origin: DerivationOrigin::FromFact(fact.id),
                 depth,
             };
-            budget.keep(1)?;
+            budget.keep(1, &s)?;
             results.push((s, vec![step]));
         }
     }
 
     // Try every matching Rule.
     for rule in kb.rules_for(&resolved) {
-        budget.spend(1 + rule.body.len())?;
+        let body_terms = rule.body.iter().map(|lit| match lit {
+            BodyLiteral::Pos(t) | BodyLiteral::Neg(t) => t,
+        });
+        budget.attempt(bindings, std::iter::once(&rule.head).chain(body_terms))?;
         let mut renames = HashMap::new();
         let renamed_head = rename_term(&rule.head, &mut renames);
         let renamed_body: Vec<BodyLiteral> = rule
@@ -317,7 +366,7 @@ fn solve(
                     depth,
                 });
                 steps.extend(body_steps);
-                budget.keep(steps.len())?;
+                budget.keep(steps.len(), &body_subst)?;
                 results.push((body_subst, steps));
             }
         }
@@ -360,7 +409,7 @@ fn solve_body(
                     let mut all_steps = Vec::with_capacity(steps_first.len() + steps_rest.len());
                     all_steps.extend(steps_first.iter().cloned());
                     all_steps.extend(steps_rest);
-                    budget.keep(all_steps.len())?;
+                    budget.keep(all_steps.len(), &after_rest)?;
                     results.push((after_rest, all_steps));
                 }
             }
@@ -400,7 +449,7 @@ fn solve_body(
                         depth,
                     });
                     all_steps.extend(steps_rest);
-                    budget.keep(all_steps.len())?;
+                    budget.keep(all_steps.len(), &after_rest)?;
                     results.push((after_rest, all_steps));
                 }
             }
@@ -550,6 +599,7 @@ mod tests {
         assert!(!limited(100, 100, 100));
         assert!(limited(2, 100, 100), "work");
         assert!(limited(100, 2, 100), "kept results");
+        assert!(limited(5, 100, 100), "clause terms count as work");
         assert!(limited(100, 100, 1), "term size");
     }
 

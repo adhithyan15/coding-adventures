@@ -66,10 +66,10 @@ use cli_builder::{load_spec_from_str, Parser};
 use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
     enumerate_all, enumerate_governing_within, recheck_narrowings, verify_derived, verify_proof,
-    ComputationFailure, ComputationStatus, ContentHash, DerivedVerification, GovernStatus,
-    KnowledgeBase, LogicFailure, LogicStatus, LrAggregateWarning, NarrowingCheck, Proof, QuoteMiss,
-    QuoteStatus, SearchBudget, SnapshotStore, StepVerification, TraceVerification,
-    UnverifiedReason,
+    verify_quote, ComputationFailure, ComputationStatus, ContentHash, DerivedVerification,
+    EvidenceGroup, GovernStatus, KnowledgeBase, LogicFailure, LogicStatus, LrAggregateWarning,
+    NarrowingCheck, Proof, QuoteMiss, QuoteStatus, SearchBudget, SnapshotStore, StepVerification,
+    TraceVerification, UnverifiedReason,
 };
 
 const SPEC: &str = r#"{
@@ -438,8 +438,8 @@ const MAX_PRECEDENCE_PROOFS: usize = 256;
 /// program asked, so without a cap a cheap program can be made to search for
 /// hours.
 const PRECEDENCE_WORK: u64 = 5_000_000;
-/// Proof steps one precedence search may hold in memory.
-const PRECEDENCE_KEPT: u64 = 100_000;
+/// Proof steps and bound term nodes one search may hold in memory.
+const PRECEDENCE_KEPT: u64 = 2_000_000;
 /// Largest goal or answer, in term nodes, a precedence search will build.
 const PRECEDENCE_TERM_NODES: usize = 10_000;
 
@@ -527,6 +527,25 @@ fn resolve_group(widened: &Term, kb: &KnowledgeBase, work: &mut u64) -> Option<V
             })
             .collect(),
     )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EvidenceOutcome {
+    Observed,
+    NotObserved,
+    GaveUp,
+}
+
+/// What searching for one evidence term comes to, within `budget`.
+fn evidence_outcome(term: &Term, kb: &KnowledgeBase, budget: &mut SearchBudget) -> EvidenceOutcome {
+    if kb.evidence_search_truncated(term, budget) {
+        EvidenceOutcome::GaveUp
+    } else if kb.observed_evidence(term).is_some() {
+        // The unbounded call is safe here: the bounded one just finished.
+        EvidenceOutcome::Observed
+    } else {
+        EvidenceOutcome::NotObserved
+    }
 }
 
 #[derive(Default)]
@@ -757,6 +776,8 @@ fn main() -> ExitCode {
     // evidence whose search gave up as not observed. Either way the posterior
     // was computed without something the program says bears on it.
     let mut skipped: Vec<String> = Vec::new();
+    let mut searched: HashMap<String, EvidenceOutcome> = HashMap::new();
+    let mut evidence_work = PRECEDENCE_WORK;
     for r in &diff.ranked {
         for warning in &r.result.warnings {
             if let LrAggregateWarning::PredicatePrecisionLoss { slot, .. }
@@ -765,10 +786,32 @@ fn main() -> ExitCode {
                 skipped.push(format!("evaluation:{slot}"));
             }
         }
-        for term in lowered.kb.lr_evidence_terms(&r.hypothesis) {
-            let entry = format!("evidence:{term}");
-            if !skipped.contains(&entry) && lowered.kb.evidence_search_truncated(&term) {
-                skipped.push(entry);
+        for (group, terms) in lowered.kb.lr_evidence_groups(&r.hypothesis) {
+            for term in terms {
+                let observed = *searched.entry(format!("{term:?}")).or_insert_with(|| {
+                    let mut budget = SearchBudget {
+                        work: evidence_work,
+                        kept: PRECEDENCE_KEPT,
+                        max_term_nodes: PRECEDENCE_TERM_NODES,
+                    };
+                    let outcome = evidence_outcome(&term, &lowered.kb, &mut budget);
+                    evidence_work = budget.work;
+                    outcome
+                });
+                if observed == EvidenceOutcome::GaveUp {
+                    let entry = format!("evidence:{term}");
+                    if !skipped.contains(&entry) {
+                        skipped.push(entry);
+                    }
+                }
+                let stop = match group {
+                    EvidenceGroup::All => false,
+                    EvidenceGroup::UntilUnobserved => observed != EvidenceOutcome::Observed,
+                    EvidenceGroup::UntilObserved => observed == EvidenceOutcome::Observed,
+                };
+                if stop {
+                    break;
+                }
             }
         }
     }
@@ -891,6 +934,28 @@ fn main() -> ExitCode {
         ));
     }
 
+    // Audit every observed fact's quote. Proof steps and computations check the
+    // facts they name, but some readers leave no name behind: a symbolic solve
+    // folds its inputs into literals, and a gate's threshold or a formula's
+    // `requires` guard reads values no step records. A fabricated span anywhere
+    // fails the run; an unconfirmed one withholds `fully_verified`.
+    let mut unconfirmed_facts = 0usize;
+    for fact in lowered.kb.all_facts() {
+        match verify_quote(&fact.provenance, store.as_ref()) {
+            QuoteStatus::Verified { .. } => {}
+            QuoteStatus::QuoteMissing(miss) => {
+                if first_failure.is_none() {
+                    first_failure = Some(format!(
+                        "{{\"pass\":\"fact_quote\",\"fact_id\":{},\"quote\":{}}}",
+                        fact.id.0,
+                        quote_json(&QuoteStatus::QuoteMissing(miss))
+                    ));
+                }
+            }
+            _ => unconfirmed_facts += 1,
+        }
+    }
+
     // Label defeated and conflicting answers, and collect what was not checked.
     let mut unchecked = unchecked_constructs(&lowered);
     unchecked.append(&mut skipped);
@@ -991,9 +1056,10 @@ fn main() -> ExitCode {
         && (totals.computations == 0 || totals.computations_fully_verified == totals.computations)
         && (totals.query_computations == 0
             || totals.query_computations_fully_verified == totals.query_computations)
-        && totals.quotes_verified > 0;
+        && totals.quotes_verified > 0
+        && unconfirmed_facts == 0;
     println!(
-        "{{\"verified\":{},\"fully_verified\":{},\"reason\":{},\"unchecked\":[{}],\"unproven_queries\":[{}],\"precedence\":[{}],\"totals\":{{\"proofs\":{},\"proofs_fully_verified\":{},\"steps\":{},\"rechecked\":{},\"quotes_verified\":{},\"quotes_unverified\":{},\"defeated_answers\":{},\"conflicting_answers\":{},\"computations\":{},\"computations_rechecked\":{},\"computations_fully_verified\":{},\"query_computations\":{},\"query_computations_fully_verified\":{},\"narrowings_rechecked\":{},\"narrowings_unverifiable\":{},\"narrowings_mismatched\":{}}},\"truncated_queries\":[{}],\"computations\":[{}],\"narrowings\":[{}],\"first_failure\":{},\"queries\":[{}]}}",
+        "{{\"verified\":{},\"fully_verified\":{},\"reason\":{},\"unchecked\":[{}],\"unproven_queries\":[{}],\"precedence\":[{}],\"totals\":{{\"proofs\":{},\"proofs_fully_verified\":{},\"steps\":{},\"rechecked\":{},\"quotes_verified\":{},\"quotes_unverified\":{},\"facts_unconfirmed\":{},\"defeated_answers\":{},\"conflicting_answers\":{},\"computations\":{},\"computations_rechecked\":{},\"computations_fully_verified\":{},\"query_computations\":{},\"query_computations_fully_verified\":{},\"narrowings_rechecked\":{},\"narrowings_unverifiable\":{},\"narrowings_mismatched\":{}}},\"truncated_queries\":[{}],\"computations\":[{}],\"narrowings\":[{}],\"first_failure\":{},\"queries\":[{}]}}",
         verified,
         fully,
         reason_json,
@@ -1006,6 +1072,7 @@ fn main() -> ExitCode {
         totals.rechecked,
         totals.quotes_verified,
         totals.quotes_unverified,
+        unconfirmed_facts,
         defeated_answers,
         conflicting_answers,
         totals.computations,

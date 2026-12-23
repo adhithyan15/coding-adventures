@@ -179,6 +179,14 @@ impl Probability {
     }
 }
 
+/// Where LR aggregation stops while looking up a group of evidence terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvidenceGroup {
+    All,
+    UntilUnobserved,
+    UntilObserved,
+}
+
 /// Every context reachable from `from` along `higher -> lower` edges, i.e.
 /// everything `from` outranks. `from` itself is included only if it lies on a
 /// cycle. Cycle-safe, with an explicit stack.
@@ -1204,20 +1212,30 @@ impl KnowledgeBase {
         self.computation_plans.get(id.0)
     }
 
-    /// Every evidence term that LR aggregation for `conclusion` looks up:
-    /// single and joint contributions, and uncertainty-marker domains.
-    pub fn lr_evidence_terms(&self, conclusion: &Term) -> Vec<Term> {
-        let mut terms: Vec<Term> = Vec::new();
-        for c in self.contributions_for(conclusion) {
-            terms.push(c.evidence_term.clone());
-        }
-        for j in self.joint_contributions_for(conclusion) {
-            terms.extend(j.evidence_set.iter().cloned());
-        }
-        for marker in self.uncertainty_markers_for(conclusion) {
-            terms.extend(marker.domain.iter().cloned());
-        }
-        terms
+    /// The evidence terms LR aggregation for `conclusion` looks up, grouped as
+    /// it looks them up: it abandons a joint set at its first unobserved member,
+    /// and an uncertainty domain at its first observed one.
+    pub fn lr_evidence_groups(&self, conclusion: &Term) -> Vec<(EvidenceGroup, Vec<Term>)> {
+        let single = self
+            .contributions_for(conclusion)
+            .into_iter()
+            .map(|c| (EvidenceGroup::All, vec![c.evidence_term.clone()]));
+        let joint = self
+            .joint_contributions_for(conclusion)
+            .into_iter()
+            .map(|j| (EvidenceGroup::UntilUnobserved, j.evidence_set.clone()));
+        let marker = self
+            .uncertainty_markers_for(conclusion)
+            .into_iter()
+            .map(|m| (EvidenceGroup::UntilObserved, m.domain.clone()));
+        single.chain(joint).chain(marker).collect()
+    }
+
+    /// Every provenanced fact, in insertion order.
+    pub fn all_facts(&self) -> Vec<&Fact> {
+        let mut facts: Vec<&Fact> = self.facts.values().flatten().collect();
+        facts.sort_by_key(|f| f.id);
+        facts
     }
 
     /// True iff at least one contribution (single or joint) names
@@ -1260,12 +1278,16 @@ impl KnowledgeBase {
 
     /// Whether [`Self::observed_evidence`] would answer from a search that
     /// gave up. It then reports "not observed", which is not what happened.
-    pub fn evidence_search_truncated(&self, evidence_term: &Term) -> bool {
+    pub fn evidence_search_truncated(
+        &self,
+        evidence_term: &Term,
+        budget: &mut enumerate::SearchBudget,
+    ) -> bool {
         let observed_directly = self
             .facts_for(evidence_term)
             .iter()
             .any(|f| f.probability == Probability::Certain && &f.term == evidence_term);
-        !observed_directly && enumerate_all(evidence_term, self).truncated
+        !observed_directly && enumerate_within(evidence_term, self, budget).truncated
     }
 
     /// LP19e "observation gate." If `evidence_term` is asserted in the KB as a

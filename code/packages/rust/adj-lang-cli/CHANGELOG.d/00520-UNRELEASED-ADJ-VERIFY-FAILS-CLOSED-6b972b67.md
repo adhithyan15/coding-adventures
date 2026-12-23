@@ -23,4 +23,7 @@
   or whose context order was truncated, a truncated evidence search
   (`evidence:<term>`) and a gate that could not be evaluated
   (`evaluation:<slot>`).
+- Every observed fact's quote is audited, so a fabricated input to a symbolic
+  solve, gate threshold or formula guard fails; `totals.facts_unconfirmed` is
+  new. Search budgets charge term sizes.
 

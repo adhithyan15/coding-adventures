@@ -667,6 +667,15 @@ fact in the evidence proof. A missing span anywhere outranks an unchecked one.
 Not quote-checked: corroborating `cites`, uncertainty markers, and the clauses
 that define or derive the context order.
 
+**Every observed fact is audited**, whether or not a step names it, because a
+symbolic solve, a gate's threshold and a formula's `requires` guard read values
+that leave no step behind. A span missing from any fact fails the run
+(`first_failure.pass` = `fact_quote`); `totals.facts_unconfirmed` counts facts
+whose quote could not be checked, and any such fact withholds `fully_verified`.
+
+Evidence searches are budgeted like the precedence search and follow
+aggregation's own early stops.
+
 **A missing pin is visible, not fatal.** An `unverified` quote does not fail a
 run. `totals.quotes_unverified` counts them and `fully_verified` stays `false`
 unless every quote was confirmed.
