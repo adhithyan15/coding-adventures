@@ -398,6 +398,15 @@ Every arm is paired with a case that must FAIL — including a reconstruction of
 security review caught in installment 4h, which the script requires to fail exactly three of the
 six arms.
 
+### Say what was counted
+
+A span count such as "occurs exactly once" is almost always taken from the page's **tag-stripped
+text**, not from its raw bytes, so write it that way: "once in the page's tag-stripped text", never
+"once on the page". A raw search can find more. A page's opening sentence is often repeated in its
+`<meta name="description">`, `og:description`, `twitter:description` and JSON-LD blocks, all of which
+tag stripping removes (#15391). That matters most for an envelope `source`, which is usually exactly
+such a framing sentence: record the raw count beside the stripped one when you have it.
+
 **The controls are built from the page, never from the fields under test**, and that is the whole
 design. An earlier version sliced its control out of the value it was checking, so any defect that
 broke a property broke the control too — and twelve of thirteen defect shapes, including the exact

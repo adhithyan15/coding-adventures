@@ -8,9 +8,10 @@
 % pattern)`, the 26 letter→dot/dash mappings): a new `morse_code_standard
 % (code_system, standard_id)` table names the international standard that
 % fixes those codes, decoded from a clause already sitting unused inside that
-% table's own `source` field -- no new WebFetch. That table's schema has room
-% for only a letter and its pattern; the already-quoted sentence also names
-% the standard document itself, which never made it into a row:
+% table's own `source` field -- copied, not re-checked against the page at
+% authoring. That table's schema has room for only a letter and its pattern;
+% the already-quoted sentence also names the standard document itself, which
+% never made it into a row:
 %
 %   international_morse_code → itu_r_m_1677_1
 %     "The Morse code, as specified in the current international standard,
@@ -42,10 +43,10 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME span already quoted inside
 % `morse-code.adj`'s own `source` field, from the SAME Wikipedia "Morse code"
-% article that table already cites -- no new WebFetch, only a different
-% schema decoding a part of that quote -- verified against the page
-% byte-for-byte as of installment 4f, which restored an NBSP earlier sweeps
-% could not see. `trust consensus`
+% article that table already cites -- copied and not re-checked against the
+% page at authoring; only the schema differs, decoding a part of that quote --
+% verified against the page byte-for-byte as of installment 4f, which restored
+% an NBSP earlier sweeps could not see. `trust consensus`
 % -- the same tier the parent table already carries (an encyclopedia
 % reproducing the ITU chart is a secondary reference, not the primary ITU
 % document itself).

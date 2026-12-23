@@ -90,12 +90,14 @@
 % "This activity centers on the five major vertebrate classes: fish, amphibian,
 % reptile, bird, and mammal.")
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the NPS statement that fixes the
-% first row (fish → gills). Every OTHER row's verbatim span is listed above, so
-% each trait remains independently checkable. The source is the NPS "Vertebrate
-% Grab Bag" lesson plan, a primary U.S. government (National Park Service)
-% teaching resource, so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/ `trust` below hold the single cleanest span: the NPS
+% statement that fixes the first row (fish → gills). Every OTHER row's verbatim
+% span is listed above, so each trait remains independently checkable. The
+% source is the NPS "Vertebrate Grab Bag" lesson plan, a primary U.S.
+% government (National Park Service) teaching resource, so `trust
+% authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

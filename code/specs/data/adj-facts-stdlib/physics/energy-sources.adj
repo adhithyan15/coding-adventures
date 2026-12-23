@@ -85,12 +85,13 @@
 % shipped as a row because it is not one of the everyday energy sources this
 % table enumerates — an intentional drop, not an oversight.)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the EIA statement that fixes the
-% first row (solar → renewable). Every OTHER row is grounded by one of the two
-% spans above, so each class remains independently checkable. The source is the
-% U.S. Energy Information Administration, a primary U.S. government teaching
-% resource, so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/ `trust` below hold the single cleanest span: the EIA
+% statement that fixes the first row (solar → renewable). Every OTHER row is
+% grounded by one of the two spans above, so each class remains independently
+% checkable. The source is the U.S. Energy Information Administration, a
+% primary U.S. government teaching resource, so `trust authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

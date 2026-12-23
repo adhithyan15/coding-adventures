@@ -76,12 +76,14 @@
 %   https://math.libretexts.org/Bookshelves/Geometry/Elementary_College_Geometry_(Africk)/01:_Lines_Angles_and_Triangles/1.03:_Angle_Classifications
 %   (Mathematics LibreTexts — Elementary College Geometry, Africk)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the LibreTexts statement that
-% fixes the first row (acute → between_0_and_90). Every OTHER row's verbatim
-% span is listed above, so each condition remains independently checkable. The
-% source is a Mathematics LibreTexts teaching text (an open educational
-% resource, not a primary standards body), so `trust consensus`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/ `trust` below hold the single cleanest span: the
+% LibreTexts statement that fixes the first row (acute → between_0_and_90).
+% Every OTHER row's verbatim span is listed above, so each condition remains
+% independently checkable. The source is a Mathematics LibreTexts teaching text
+% (an open educational resource, not a primary standards body), so `trust
+% consensus`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

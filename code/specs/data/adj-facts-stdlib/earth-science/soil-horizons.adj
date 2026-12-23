@@ -94,12 +94,14 @@
 % separately as bedrock, another span of the same primary university teaching
 % resource.)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the passel statement that fixes
-% the first row (o → organic_matter). Every OTHER row's per-fact source and
-% verbatim span is listed above, so each material remains independently
-% checkable. All sources are the UNL passel Plant & Soil Sciences eLibrary, a
-% university soil-science teaching resource, so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/ `trust` below hold the single cleanest span: the
+% passel statement that fixes the first row (o → organic_matter). Every OTHER
+% row's per-fact source and verbatim span is listed above, so each material
+% remains independently checkable. All sources are the UNL passel Plant & Soil
+% Sciences eLibrary, a university soil-science teaching resource, so `trust
+% authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

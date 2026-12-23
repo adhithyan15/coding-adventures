@@ -8,8 +8,9 @@
 %       % red
 %
 % A native `table` (ADJ-TABLES RS-5) with THREE columns, so each row lowers
-% to `sign_element_color(sign, element, color)` carrying the source
-% citation. The third column is why the table exists.
+% to `sign_element_color(sign, element, color)` carrying the provenance that
+% row states in its own `{ … }` block, and the envelope's for whatever the row
+% does not state. The third column is why the table exists.
 %
 % *** WHICH PART OF THE SIGN IS PART OF THE FACT. ***
 %

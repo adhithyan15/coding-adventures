@@ -73,7 +73,8 @@
 %   scalene → three_unequal_sides
 %     https://mathworld.wolfram.com/ScaleneTriangle.html
 %     (Wolfram MathWorld — scalene triangle)
-%     "A scalene triangle is a triangle that has three unequal sides."
+%     "A scalene triangle is a triangle that has three unequal sides, such as
+%      those illustrated above."
 %
 % An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
 % `trust` below hold the single cleanest span: the MathWorld statement that

@@ -77,12 +77,13 @@
 %      with the page's CURLY quotes restored)
 %     — https://www.readingrockets.org/reading-101/reading-101-learning-modules/course-modules/phonological-and-phonemic-awareness/practice
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single strongest span: the original `sleep` sentence
-% from the "Tuning In to the Sounds in Words" article. Every OTHER row's
-% per-fact source and verbatim span is listed above, so each split remains
-% independently checkable. `trust consensus` — Reading Rockets is a
-% widely-used literacy parent/educator resource, the same tier
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/ `trust` below hold the single strongest span: the
+% original `sleep` sentence from the "Tuning In to the Sounds in Words"
+% article. Every OTHER row's per-fact source and verbatim span is listed above,
+% so each split remains independently checkable. `trust consensus` — Reading
+% Rockets is a widely-used literacy parent/educator resource, the same tier
 % `word-families.adj`'s and `syllable-count.adj`'s Reading Rockets sources
 % earned. A future slice can add a fifth split once a comparably clean
 % citation is found. (See ../README.md; feedback_nothing_human_authored,
