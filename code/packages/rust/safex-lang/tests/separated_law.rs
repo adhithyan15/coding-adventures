@@ -13,8 +13,13 @@
 //! An item may look one character behind and one ahead, so the brute force
 //! also puts every short surrounding text around the list.
 //!
-//! The same law is asked of the lists **written out by hand**:
-//! `X, any number of (S, X)` and `any number of (X, S), X`.
+//! The same law is asked of the lists **written out by hand**,
+//! `X, any number of (S, X)` and `any number of (X, S), X`, in one direction
+//! strictly: none that splits two ways is accepted. The other direction is
+//! only counted. Grouping does not hide a shape, so the end of one part and
+//! the start of the next can read as a second, smaller list (`"ab", optional
+//! ("aa", "ab")` across two parts), which is then refused though the whole
+//! list splits one way.
 
 mod support;
 
@@ -78,6 +83,37 @@ impl G {
             G::Many(set) => {
                 let list: Vec<String> = set.iter().map(|c| format!("\"{c}\"")).collect();
                 format!("(at least 1 of ({}))", list.join(" or "))
+            }
+        }
+    }
+
+    /// The steps as written, groups opened: what two pieces are compared
+    /// by when a list is written out.
+    fn steps(&self) -> Vec<String> {
+        match self {
+            G::Seq(a, b) => [a.steps(), b.steps()].concat(),
+            // `optional optional x` is `optional x`.
+            G::Optional(x) => match x.steps().as_slice() {
+                [one] if one.starts_with("(optional ") => vec![one.clone()],
+                inner => vec![format!("(optional {})", inner.join(", "))],
+            },
+            G::Either(a, b) => {
+                let (a, b) = (a.steps(), b.steps());
+                // A choice of two characters is the set of them.
+                let one = |x: &[String]| x.len() == 1 && x[0].len() == 3;
+                if one(&a) && one(&b) {
+                    let mut set = [a[0].clone(), b[0].clone()];
+                    set.sort();
+                    vec![set.join("")]
+                } else {
+                    vec![format!("(either {a:?} or {b:?})")]
+                }
+            }
+            G::Text(_) => vec![self.source()],
+            G::Many(set) => {
+                let mut set = set.clone();
+                set.sort_unstable();
+                vec![format!("many {set:?}")]
             }
         }
     }
@@ -172,6 +208,15 @@ impl Case {
         (item, self.separator.source())
     }
 
+    /// Is the item refused by itself? It then holds a list of its own, such
+    /// as `"ba", optional ("a", "ba")`, which is judged wherever it stands
+    /// (SAFEX20 §7.5) and is not what the brute force writes out.
+    fn item_holds_a_list(&self, options: &Options) -> bool {
+        let source = format!("pattern p:\n    whole text\n    {}\n", self.parts().0);
+        compile(&source, None, &Parameters::new(), options)
+            .is_err_and(|e| e.0[0].code == Code::AmbiguousSeparator)
+    }
+
     /// The list written out, if its bounds need a repetition to say: a
     /// fixed pair, `X, S, X`, is a sequence and is not judged as a list.
     fn by_hand(&self, form: Form) -> Option<String> {
@@ -182,12 +227,14 @@ impl Case {
         if min == 0 && self.item.words(0).contains("") {
             return None;
         }
-        // `X, any number of (X, X)` is a repetition in steps, not a list.
-        if self.behind.is_none()
-            && self.ahead.is_none()
-            && self.item.words(LENGTH) == self.separator.words(LENGTH)
-        {
-            return None;
+        // `X, any number of (X, X)` is a repetition in steps, not a list: a
+        // separator that is only copies of the item, step for step.
+        if self.behind.is_none() && self.ahead.is_none() {
+            let (item, separator) = (self.item.steps(), self.separator.steps());
+            if separator.len() % item.len() == 0 && separator.chunks(item.len()).all(|c| c == item)
+            {
+                return None;
+            }
         }
         // The copies besides the one written out.
         let (least, most) = (min.saturating_sub(1), max.map(|m| m - 1));
@@ -316,7 +363,8 @@ fn run(seed: u64, cases: usize, form: Form) {
     let mut rng = Rng::new(seed);
     let options = Options::default();
     let (mut clean, mut cuts, mut twos, mut longer, mut other) = (0, 0, 0, 0, 0);
-    let (mut looked, mut judged) = (0, 0);
+    let (mut looked, mut judged, mut over) = (0, 0, 0);
+    let by_hand = !matches!(form, Form::Declared);
     for index in 0..cases {
         let case = Case::random(&mut rng);
         let source = match form {
@@ -327,6 +375,10 @@ fn run(seed: u64, cases: usize, form: Form) {
             },
         };
         judged += 1;
+        if case.item_holds_a_list(&options) {
+            other += 1;
+            continue;
+        }
         let verdict = compile(&source, None, &Parameters::new(), &options);
         let found = match &verdict {
             Ok(p) => {
@@ -367,13 +419,18 @@ fn run(seed: u64, cases: usize, form: Form) {
             (None, _, _) => panic!("accepted, but {cut:?} {two:?}\n{at}"),
             // A witness past the brute force's reach cannot be judged here.
             (Some(n), None, _) if n > REACH => longer += 1,
+            (Some(_), None, None) if by_hand => over += 1,
             (Some(_), None, None) => panic!("refused, but it splits one way\n{at}"),
             (Some(n), Some(shortest), _) => {
-                assert_eq!(n, shortest, "not a shortest cut\n{at}");
+                // Written out, a smaller list inside may be the one reported.
+                assert!(by_hand || n == shortest, "not a shortest cut\n{at}");
                 cuts += 1;
             }
             (Some(n), None, Some(shortest)) => {
-                assert_eq!(n, shortest, "not a shortest second reading\n{at}");
+                assert!(
+                    by_hand || n == shortest,
+                    "not a shortest second reading\n{at}"
+                );
                 twos += 1;
             }
         }
@@ -381,14 +438,14 @@ fn run(seed: u64, cases: usize, form: Form) {
     println!(
         "{form:?}, seed {seed}: {judged} cases, {clean} one way, {cuts} by a cut, {twos} by two readings, \
          {longer} past the bound, {other} refused by another rule, {looked} judged with a \
-         look-around"
+         look-around, {over} refused though the whole list splits one way"
     );
     assert!(
         clean * 20 > judged && cuts * 4 > judged && twos > 0,
         "a weak sample"
     );
     assert!(
-        judged * 2 > cases && longer * 33 < judged && other * 3 < judged,
+        judged * 2 > cases && longer * 33 < judged && other * 3 < judged && over * 100 <= judged,
         "too many unjudged"
     );
 }
@@ -421,6 +478,9 @@ fn holds_a_separator_of_its_own(seed: u64, cases: usize) {
             && case.ahead.is_none()
             && case.item.words(0).contains("");
         let source = case.source();
+        if case.item_holds_a_list(&options) {
+            continue;
+        }
         match compile(&source, None, &Parameters::new(), &options) {
             Ok(_) => {
                 assert!(!empty_twice, "no item, or one empty item\n{source}");
