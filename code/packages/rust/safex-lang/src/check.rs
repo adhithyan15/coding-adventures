@@ -38,6 +38,8 @@ struct Seen {
 }
 
 struct Checker<'a> {
+    /// Stop lists already compared.
+    stop_lists: BTreeSet<&'a [String]>,
     scope: Option<Scope>,
     parameters: BTreeSet<&'a str>,
     /// Every capture name met, reserved before its body is walked.
@@ -66,6 +68,7 @@ pub(crate) fn check(
     max_same_text_length: u32,
 ) -> Vec<Diagnostic> {
     let mut checker = Checker {
+        stop_lists: BTreeSet::new(),
         scope: pattern.scope,
         parameters: parameters.iter().map(|p| p.text.as_str()).collect(),
         names: BTreeSet::new(),
@@ -276,7 +279,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn stops(&mut self, stops: &Stops, span: Span) {
+    fn stops(&mut self, stops: &'a Stops, span: Span) {
         let list: &[String] = match stops {
             Stops::One(s) | Stops::LineStartingWith(s) => std::slice::from_ref(s),
             Stops::OneOf(l) => l,
@@ -295,6 +298,12 @@ impl<'a> Checker<'a> {
                 span,
                 "`text up to` accepts at most 256 stops",
             ));
+            return;
+        }
+        // The pairwise test is work for the step that was written, not for
+        // each place a snippet puts it (LOW-4): a list already looked at has
+        // had its finding.
+        if !self.stop_lists.insert(list) {
             return;
         }
         for (i, a) in list.iter().enumerate() {
@@ -531,7 +540,15 @@ impl<'a> Checker<'a> {
                 }
             }
             StepKind::Except { item, except } => {
-                self.step(item, inside);
+                // Either side of `except` is refused a capture by the VM; a
+                // hidden one must be refused here (SAFEX23 §4.4).
+                self.step(
+                    item,
+                    At {
+                        windowed: true,
+                        ..inside
+                    },
+                );
                 self.step(
                     except,
                     At {
@@ -583,7 +600,13 @@ impl<'a> Checker<'a> {
             StepKind::Wrapped { open, close, item } => {
                 self.literal(open, span);
                 self.literal(close, span);
-                self.step(item, inside);
+                self.step(
+                    item,
+                    At {
+                        windowed: true,
+                        ..inside
+                    },
+                );
             }
         }
     }

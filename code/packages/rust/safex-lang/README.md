@@ -117,8 +117,10 @@ Source is at most 64 KiB and 16,384 tokens by default (hard ceilings 1 MiB and
 65,536), nesting at most 32, and lowering is charged against the VM's node,
 character-range and program-size budgets as it goes. One `explain` call
 compiles at most 64 patterns, shares 32,000,000 ambiguity-check steps between
-them and writes at most 256 diagnostics; what it skips is marked
-`NOT ANALYSED`. It says `issues: none found` about a pattern only when all of it
+them, writes at most 256 diagnostics and at most 256 KiB of report
+(`ExplainLimits::max_report_bytes`); it names at most 32 captures of a pattern
+and says how many more there are. What it skips is marked `NOT ANALYSED` or
+`NOT SHOWN`. It says `issues: none found` about a pattern only when all of it
 was analysed and the file as a whole is accepted.
 
 The parser and the tree walks recurse, to a depth the nesting limit bounds.

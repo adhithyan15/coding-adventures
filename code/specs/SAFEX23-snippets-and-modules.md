@@ -148,7 +148,7 @@ without its capture names colliding.
      under any repetition that can match more than once.
    - The SAFEX21 §3.4 placement rules reject a snippet whose body contains a
      capture or an equality node, if it is used inside `before`/`after`,
-     `all of` or `except`.
+     `all of`, `except` (either side) or `wrapped`.
 5. **Qualified names are structured.** In the IR, a capture name is a path
    of segments, and each segment is checked against the name grammar. A dot
    inside a segment is impossible, so `day.year` can never be confused with a
@@ -227,7 +227,11 @@ so on. Thirty levels of either give more than a billion nodes. So:
   `max_inline_expansion` (§9) **before** any linked IR is materialized.
   Overflow, or a total over the budget, is a typed `CompileLimit`
   (`SFX-COMP-004`), and nothing is allocated for it.
-- **All linking work is charged** to `max_compile_steps`.
+- **All linking work is bounded** by its own budgets (§9),
+  `max_inline_expansion` and `max_inline_bytes`, and is not charged to
+  `max_compile_steps`, which counts the work of the VM's checks on one linked
+  pattern. Checks of a written step, such as comparing the stops of one list,
+  are done once, not once per place a snippet puts the step.
 
 Linking then produces one SAFEX21 IR tree, so the VM sees an ordinary
 program. Composition needs no new VM instruction and no change to the VM's
@@ -304,7 +308,8 @@ host loader can shadow the standard library.
 The core declares one capability in `required_capabilities.json`:
 
 ```text
-ModuleLoader.load(module_id, max_bytes) -> bytes | NotFound | TooLarge
+ModuleLoader.load(module_id, max_bytes)
+    -> bytes | NotFound | TooLarge | HardLinked | Refused
 ```
 
 - **The core never acquires a loader itself.** The host injects one at the
@@ -325,6 +330,10 @@ ModuleLoader.load(module_id, max_bytes) -> bytes | NotFound | TooLarge
   - open without blocking. It then checks, **through the opened handle**,
     that the target is a regular file, and refuses FIFOs, sockets and
     devices;
+  - refuse, by default, a file with more than one name (a **hard link**,
+    `st_nlink > 1`, asked of the handle), since another of its names may be
+    outside the root. A host may opt out. A file system mounted under the
+    root, bind mounts included, is still followed into;
   - map an ID to `<root>/<id>.safex` and nothing else.
 - **The reference in-memory loader** serves tests and bindings that embed
   their modules.
@@ -415,9 +424,11 @@ spec adds:
 | `max_use_depth` | Longest chain of snippet uses | `CompileLimit` |
 | `max_modules` | Distinct modules loaded | `CompileLimit` (`SFX-MOD-005`) |
 | `max_import_depth` | Longest import chain | `CompileLimit` (`SFX-MOD-005`) |
-| `max_total_source_bytes` | Source bytes across all loaded modules, enforced through the loader's `max_bytes` (§7.3) | `InputLimit` |
+| `max_total_source_bytes` | Source bytes across all loaded modules, enforced through the loader's `max_bytes` (§7.3) | the loader's `TooLarge` (`SFX-MOD-006`) |
+| `max_inline_bytes` | Bytes of literals and names in the linked tree | `CompileLimit` (`SFX-COMP-004`) |
 
-Linking work is charged to the existing `max_compile_steps`.
+Linking is bounded by these budgets and is not charged to `max_compile_steps`
+(§6.2).
 
 ## 10. Diagnostics
 
@@ -477,8 +488,8 @@ Linking work is charged to the existing `max_compile_steps`.
    - a `std/` ID never reaching the loader;
    - budgets at the limit and one past it.
 7. **Placement through snippets.** A snippet with a capture or equality node,
-   used inside `before`/`after`, `all of` or `except`, is rejected after
-   linking.
+   used inside `before`/`after`, `all of`, `except` or `wrapped`,
+   is rejected after linking.
 8. **Provenance.** The tests cover:
    - a Ruby fragment inside a SafeX pattern, rejected with `SFX-COMP-007`;
    - the same fragment under `mixed provenance`, accepted, with the
@@ -506,7 +517,7 @@ Every claim here is held to the VER ladder exactly as SAFEX21 §12 describes.
 | CWE | How it is met | Tests | Left open |
 |---|---|---|---|
 | 22 path traversal | A module ID is a validated name with no `.`; the loader walks it segment by segment from a handle | `module_names_are_names`, `bad_names_never_reach_a_loader`, `names_cannot_climb_out` | A custom loader is the host's to get right |
-| 59 link following | Every open below the root is no-follow | `every_symbolic_link_is_refused` | Hard links and mounts under the root; the root path itself is followed |
+| 59 link following | Every open below the root is no-follow | `every_symbolic_link_is_refused`, `a_hard_link_is_refused` | Mounts (bind mounts too) under the root; a host that allows hard links; the root path itself is followed |
 | 367 check/use race | The type and size are asked of the opened handle; each ID is loaded once and the hashed buffer is the parsed one | `swapping_names_for_links_cannot_leak`, `a_module_is_read_once_and_what_is_hashed_is_what_is_parsed` | Content can change between two compilations; a lock detects it |
 | 400, 770 resource use | Module, depth, byte, token, size and argument budgets; sizes computed before building; each ID loaded once | `tests/modules_memory.rs`, `tests/modules_hostile.rs` | No time limit on a loader |
 | 674 recursion | Import and snippet cycles are found with explicit stacks; substitution is bounded while it runs | `import_cycles_of_every_length`, `the_documented_stack_is_enough_for_the_deepest_linking` | The stack figures are measured, not proved |
@@ -526,10 +537,9 @@ Where this document is silent, the implementation refuses:
    `capture d: optional date`, the snippet's captures are hidden.
 4. **Exceeding `max_total_source_bytes` is `SFX-MOD-006`**, the loader's
    `TooLarge`, not a separate input limit.
-5. **Linking is bounded by its own budgets**, not charged to
-   `max_compile_steps`. `max_inline_expansion` counts linked steps rather than
-   IR nodes. Added: `max_inline_bytes` (1 MiB of literals and names), at most 8
-   arguments to a snippet, and a linked tree at most 64 deep.
+5. **`max_inline_expansion` counts linked steps** rather than IR nodes. Added:
+   `max_inline_bytes` (1 MiB of literals and names), at most 8 arguments to a
+   snippet, and a linked tree at most 64 deep.
 6. **A loader has no timeout.** The core has no clock or threads, so "do not
    block" is part of the loader's contract.
 7. **A lock is consulted only for imports.** The core version is the crate's

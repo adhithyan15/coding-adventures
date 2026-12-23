@@ -188,6 +188,25 @@ fn h3_expansion_stays_bounded() {
     }
     assert!(worst.is_empty(), "over {BOUND} bytes or 10 s: {worst:?}");
     explain_has_a_file_budget();
+    a_long_first_line_is_counted_before_it_is_lexed();
+}
+
+/// LOW-5: the look for a version line must not lex a whole line first.
+fn a_long_first_line_is_counted_before_it_is_lexed() {
+    let limits = safex_lang::SourceLimits {
+        max_source_bytes: 1 << 20,
+        ..Default::default()
+    };
+    for source in [
+        ",".repeat((1 << 20) - 1),
+        format!("safex 1 {}", ",".repeat((1 << 20) - 9)),
+    ] {
+        let used = peak(|| {
+            assert!(safex_lang::parse(&source, &limits).is_err());
+        });
+        println!("first line of commas: peak {:.1} MB", used as f64 / 1e6);
+        assert!(used < BOUND, "{used} bytes");
+    }
 }
 
 /// `explain` has one budget for the whole file, however many patterns.

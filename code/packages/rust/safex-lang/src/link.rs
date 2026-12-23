@@ -368,6 +368,12 @@ impl Library {
                 return fail(Code::Loader, format!("it holds more than {max} bytes"))
             }
             Err(LoadError::NotFound) => return fail(Code::Loader, "not found".to_owned()),
+            Err(LoadError::HardLinked) => {
+                return fail(
+                    Code::Loader,
+                    "it is a hard link: the file has another name".to_owned(),
+                )
+            }
             Err(LoadError::Refused(why)) => {
                 let short: String = why.chars().take(120).collect();
                 return fail(Code::Loader, escape(&short));

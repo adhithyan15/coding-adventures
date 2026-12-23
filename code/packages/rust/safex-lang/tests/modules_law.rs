@@ -40,6 +40,10 @@ enum G {
     /// Each branch is written in parentheses: the list inside them.
     Either(Vec<Vec<G>>),
     Group(Vec<G>),
+    /// `X, except "zz"`: no capture may be in X, hidden or not.
+    Except(Box<G>),
+    /// `optionally wrapped in "<" and ">": X`: likewise.
+    Wrapped(Box<G>),
     Capture(String, Box<G>),
     Use(usize, Vec<G>),
     Formal(usize),
@@ -88,6 +92,16 @@ impl Maker {
         depth: usize,
         plain: bool,
     ) -> G {
+        // Windows are kept rare: a program with one is often refused, and
+        // refused programs compare little.
+        if depth < 3 && self.rng.below(40) == 0 {
+            let inner = Box::new(self.step(snippets, first, formals, depth + 1, plain));
+            return if self.rng.below(3) == 0 {
+                G::Except(inner)
+            } else {
+                G::Wrapped(inner)
+            };
+        }
         let top = if depth >= 3 { 3 } else { 12 };
         match self.rng.below(top) {
             3 => G::Optional(Box::new(self.step(
@@ -188,7 +202,9 @@ impl Maker {
 fn children(g: &G) -> Vec<&G> {
     match g {
         G::Atom(_) | G::Formal(_) => Vec::new(),
-        G::Optional(x) | G::Count(_, x) | G::Capture(_, x) => vec![x],
+        G::Optional(x) | G::Count(_, x) | G::Capture(_, x) | G::Except(x) | G::Wrapped(x) => {
+            vec![x]
+        }
         G::Either(b) => b.iter().flatten().collect(),
         G::Group(b) | G::Use(_, b) => b.iter().collect(),
     }
@@ -232,6 +248,15 @@ impl Program {
             G::Atom(a) => (*a).to_owned(),
             G::Optional(x) => format!("optional {}", item(x)),
             G::Count(c, x) => format!("{c}{}", item(x)),
+            G::Except(x) => {
+                let text = format!("({}), except \"zz\"", item(x));
+                if sequence {
+                    text
+                } else {
+                    format!("({text})")
+                }
+            }
+            G::Wrapped(x) => format!("optionally wrapped in \"<\" and \">\": {}", item(x)),
             G::Either(b) => {
                 let text = format!("either ({}) or ({})", list(&b[0]), list(&b[1]));
                 if sequence {
@@ -366,6 +391,8 @@ impl Program {
             G::Atom(a) => G::Atom(a),
             G::Optional(x) => G::Optional(item(x)),
             G::Count(c, x) => G::Count(c, item(x)),
+            G::Except(x) => G::Except(item(x)),
+            G::Wrapped(x) => G::Wrapped(item(x)),
             G::Either(b) => G::Either(
                 b.iter()
                     .map(|branch| {
@@ -444,6 +471,29 @@ impl Program {
     }
 }
 
+impl Program {
+    /// Does writing the pattern out, hidden captures and all, put a capture
+    /// under `except` or `wrapped`? Then it must be refused, though the
+    /// by-hand form without the hidden capture would not be.
+    fn captures_in_a_window(&self) -> bool {
+        fn holds(g: &G) -> bool {
+            matches!(g, G::Capture(..)) || children(g).into_iter().any(holds)
+        }
+        fn walk(g: &G) -> bool {
+            matches!(g, G::Except(x) | G::Wrapped(x) if holds(x))
+                || children(g).into_iter().any(walk)
+        }
+        let env = Env {
+            naming: Some(String::new()),
+            arguments: &[],
+        };
+        self.pattern
+            .iter()
+            .flat_map(|g| self.inline(g, &env, Broken::KeepsHidden))
+            .any(|g| walk(&g))
+    }
+}
+
 // ----------------------------------------------------------- comparison
 
 /// The tree below `id`, written out, spans left behind.
@@ -488,6 +538,8 @@ struct Tally {
     ran: usize,
     used_modules: usize,
     captured: usize,
+    /// Refused for a capture under `except` or `wrapped`.
+    windowed: usize,
 }
 
 fn check(seed: u64, broken: Broken, tally: &mut Tally) -> Result<(), String> {
@@ -505,12 +557,22 @@ fn check(seed: u64, broken: Broken, tally: &mut Tally) -> Result<(), String> {
     let none = Parameters::new();
     let linked = lower_ir(&source, None, &none, &options, &modules);
     let written = lower_ir(&flat, None, &none, &options, &Modules::none());
+    let window = broken == Broken::No && program.captures_in_a_window();
     let context = || {
         let files: Vec<String> = (1..4)
             .map(|m| format!("--- m{m}\n{}", program.file(m)))
             .collect();
         format!("seed {seed}\n{source}{}--- by hand\n{flat}", files.concat())
     };
+    if window {
+        return match linked {
+            Ok(_) => Err(format!("a capture was accepted in a window\n{}", context())),
+            Err(_) => {
+                tally.windowed += 1;
+                Ok(())
+            }
+        };
+    }
     match (linked, written) {
         (Ok(a), Ok(b)) => {
             let (a, b) = (normal(&a), normal(&b));
@@ -562,12 +624,14 @@ fn linking_is_inlining_by_hand() {
             panic!("{why}");
         }
     }
+    println!("{} refused for a capture in a window", tally.windowed);
     println!(
         "{CASES} programs: {} equal IR ({} with imports, {} with qualified captures, {} run), {} refused by both",
         tally.equal, tally.used_modules, tally.captured, tally.ran, tally.both_refused
     );
     // A law over programs that are all refused would prove nothing.
     assert!(tally.equal > 5000, "{}", tally.equal);
+    assert!(tally.windowed > 100, "{}", tally.windowed);
     assert!(tally.used_modules > 1000, "{}", tally.used_modules);
     assert!(tally.captured > 500, "{}", tally.captured);
     assert!(tally.ran > 2000, "{}", tally.ran);

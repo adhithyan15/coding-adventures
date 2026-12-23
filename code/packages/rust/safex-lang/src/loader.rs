@@ -112,6 +112,9 @@ pub enum LoadError {
     NotFound,
     /// It holds more than `max_bytes`.
     TooLarge,
+    /// It is one of several names for the same file (a hard link), so it may
+    /// be a file from somewhere the loader was not given.
+    HardLinked,
     /// It will not be read, and why.
     Refused(String),
 }

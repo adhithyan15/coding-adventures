@@ -219,21 +219,45 @@ pub fn step(s: &Step) -> String {
     }
 }
 
-/// Captures in source order with their length bound.
-fn captures(steps: &[Step]) -> Vec<String> {
-    every_step(steps)
-        .into_iter()
-        .filter_map(|s| match &s.kind {
-            StepKind::Capture { name, body, .. } if !hidden(&name.text) => {
-                let bound = max_chars(body).map_or_else(
-                    || "no length bound".to_owned(),
-                    |n| format!("at most {n} characters"),
-                );
-                Some(format!("{} ({bound})", name.text))
-            }
-            _ => None,
-        })
-        .collect()
+/// The most capture names listed for one pattern, and the most characters of
+/// one. Linking can make far more of both than the source has.
+const MAX_LISTED_CAPTURES: usize = 32;
+const MAX_LISTED_NAME: usize = 80;
+
+/// The captures line: the first names, then how many more there are. Only the
+/// listed ones are ever built.
+fn captures(steps: &[Step]) -> Option<String> {
+    let mut listed = Vec::new();
+    let mut more = 0_usize;
+    for s in every_step(steps) {
+        let StepKind::Capture { name, body, .. } = &s.kind else {
+            continue;
+        };
+        if hidden(&name.text) {
+            continue;
+        }
+        if listed.len() == MAX_LISTED_CAPTURES {
+            more += 1;
+            continue;
+        }
+        let bound = max_chars(body).map_or_else(
+            || "no length bound".to_owned(),
+            |n| format!("at most {n} characters"),
+        );
+        let shown = match name.text.char_indices().nth(MAX_LISTED_NAME) {
+            Some((end, _)) => format!("{}…", &name.text[..end]),
+            None => name.text.clone(),
+        };
+        listed.push(format!("{shown} ({bound})"));
+    }
+    if listed.is_empty() {
+        return None;
+    }
+    let mut line = listed.join("; ");
+    if more > 0 {
+        line.push_str(&format!("; and {more} more"));
+    }
+    Some(line)
 }
 
 /// Does the pattern use a parameter that has no value? Asked of the tree,
@@ -261,6 +285,8 @@ fn captures_rest_of_line(steps: &[Step]) -> Option<Span> {
 /// with issues never reads as one without.
 struct Report<'a> {
     source: &'a str,
+    /// [`crate::ExplainLimits::max_report_bytes`].
+    limit: usize,
     left: usize,
     out: String,
 }
@@ -270,6 +296,10 @@ impl Report<'_> {
         let shown = found.len().min(self.left);
         self.left -= shown;
         for d in &found[..shown] {
+            if self.out.len() >= self.limit {
+                // `cut` says that the rest is missing.
+                return;
+            }
             self.out.push_str(&d.render(self.source));
             self.out.push('\n');
         }
@@ -345,6 +375,7 @@ pub fn explain_with(
     let mut report = Report {
         source,
         left: limits.max_diagnostics,
+        limit: limits.max_report_bytes,
         out: String::new(),
     };
     report.diagnostics(&file_issues);
@@ -363,6 +394,13 @@ pub fn explain_with(
         }
     }
     for (index, pattern) in file.patterns.iter().enumerate() {
+        if report.out.len() >= limits.max_report_bytes {
+            report.out.push_str(&format!(
+                "{} more patterns NOT SHOWN\n",
+                file.patterns.len() - index
+            ));
+            break;
+        }
         let scope = pattern.scope.map_or("no scope", print::scope);
         report
             .out
@@ -395,11 +433,8 @@ pub fn explain_with(
             }
         };
         let pattern = &linked.pattern;
-        let names = captures(&pattern.steps);
-        if !names.is_empty() {
-            report
-                .out
-                .push_str(&format!("  captures: {}\n", names.join("; ")));
+        if let Some(names) = captures(&pattern.steps) {
+            report.out.push_str(&format!("  captures: {names}\n"));
         }
         let mut issues: Vec<Diagnostic>;
         // What was not looked at. A pattern is called clean only if this is
@@ -481,5 +516,23 @@ pub fn explain_with(
             report.out.push_str("  issues: none found\n");
         }
     }
-    Ok(report.out)
+    Ok(cut(report.out, limits.max_report_bytes))
+}
+
+/// The report, no longer than `limit` and the notice. A report that was cut
+/// says so: a pattern whose issues were cut off must not read as clean.
+fn cut(mut report: String, limit: usize) -> String {
+    if report.len() <= limit {
+        return report;
+    }
+    let mut end = limit;
+    while !report.is_char_boundary(end) {
+        end -= 1;
+    }
+    report.truncate(end);
+    report.push_str(
+        "\n… the report is cut at its size limit: what follows was NOT SHOWN, and may hold \
+         issues. Explain or compile those patterns on their own.\n",
+    );
+    report
 }

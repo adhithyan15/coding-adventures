@@ -179,6 +179,9 @@ pub(crate) fn parse_counted(
     Ok((file, count))
 }
 
+/// The bytes of a line the version check lexes: `safex` and a number.
+const VERSION_PREFIX: usize = 64;
+
 /// A module of a later language version is refused before the rest of it is
 /// read, since its syntax may be unknown here (SAFEX23 §7.1). Only the first
 /// line that says something is lexed, by the shared lexer.
@@ -190,8 +193,14 @@ fn version_line(source: &str, positions: &Positions<'_>) -> Result<(), Diagnosti
             start += line.len();
             continue;
         }
+        // Only the start of the line: lexing all of it would come before the
+        // token budget is counted (LOW-5).
+        let mut cut = line.len().min(VERSION_PREFIX);
+        while !line.is_char_boundary(cut) {
+            cut -= 1;
+        }
         let grammar = _tokens::token_grammar();
-        let Ok(tokens) = GrammarLexer::new(line, &grammar).tokenize() else {
+        let Ok(tokens) = GrammarLexer::new(&line[..cut], &grammar).tokenize() else {
             return Ok(());
         };
         let mut words = tokens.iter().filter(|t| t.type_ != TokenType::Indent);
@@ -600,7 +609,17 @@ impl Converter<'_, '_> {
         let mut file = File::default();
         for declaration in nodes(root) {
             if declaration.rule_name == "version_line" {
-                file.version = Some(self.number(declaration, 0)?);
+                let version = self.number(declaration, 0)?;
+                // `version_line` looks only at the start of the line.
+                if version != 1 {
+                    return Err(Diagnostic::new(
+                        Code::LanguageVersion,
+                        self.span(declaration),
+                        "this core reads only `safex 1`",
+                    )
+                    .into());
+                }
+                file.version = Some(version);
                 continue;
             }
             let d = self.only(declaration)?;

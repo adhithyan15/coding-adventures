@@ -107,6 +107,23 @@ fn cases() -> Vec<Case> {
         )
     });
     // Just inside the size budget: it is built, and the VM's budgets refuse.
+    // LOW-3: every linked name was listed.
+    let n = "n".repeat(200);
+    let mut names = format!("snippet c0:\n    capture {n}: \"a\"\n");
+    for i in 1..6 {
+        names.push_str(&format!("snippet c{i}:\n    capture {n}: c{}\n", i - 1));
+    }
+    names.push_str("snippet dd:\n");
+    for i in 0..20 {
+        names.push_str(&format!("    capture g{i}: c5\n"));
+    }
+    for p in 0..64 {
+        names.push_str(&format!("pattern p{p}:\n    whole text\n"));
+        for i in 0..3 {
+            names.push_str(&format!("    capture h{i}: dd\n"));
+        }
+    }
+    add(case("long qualified names, 64 patterns", names));
     add(case(
         "expansion near the budget",
         format!("{}{P}s0\n", doubling(12, "\"a\"")),

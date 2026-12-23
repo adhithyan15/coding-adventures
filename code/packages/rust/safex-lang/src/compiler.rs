@@ -53,6 +53,9 @@ pub struct ExplainLimits {
     pub max_ambiguity_check_steps: u64,
     /// Diagnostics written out. The rest are counted.
     pub max_diagnostics: usize,
+    /// Bytes of report for one file. What does not fit is said to be **not
+    /// shown**; a snippet can name far more than its source holds.
+    pub max_report_bytes: usize,
 }
 
 impl Default for ExplainLimits {
@@ -61,6 +64,7 @@ impl Default for ExplainLimits {
             max_patterns: 64,
             max_ambiguity_check_steps: 32_000_000,
             max_diagnostics: 256,
+            max_report_bytes: 256 * 1024,
         }
     }
 }
@@ -346,8 +350,11 @@ fn budget(options: &Options) -> Budget {
     }
 }
 
-/// The most repetitions whose single round is probed by itself.
-pub(crate) const MAX_ROUND_PROBES: usize = 8;
+/// The most probes of repetitions taken alone.
+pub(crate) const MAX_ROUND_PROBES: usize = 16;
+/// Up to this many rounds after the first are probed as written; more are
+/// probed as `any number of`, which finds no less.
+const MAX_EXACT_ROUNDS: u32 = 8;
 
 /// Has this exactly one way to match any text it matches?
 fn fixed(step: &Step) -> bool {
@@ -365,34 +372,94 @@ fn fixed(step: &Step) -> bool {
     }
 }
 
-/// One round of each repetition that runs more than once and can split its
-/// text: the separator, if any, then the item. The probe of the whole pattern
-/// puts no capture inside a round, so a split there is invisible to it.
-pub(crate) fn rounds_to_probe(steps: &[Step]) -> Vec<(Vec<Step>, Span)> {
-    every_step(steps)
-        .into_iter()
-        .filter_map(|step| {
-            let parts: [Option<&Step>; 2] = match &step.kind {
-                StepKind::Repeat {
-                    count,
-                    item,
-                    separator,
-                } if count.bounds().1.is_none_or(|max| max > 1) => {
-                    [separator.as_deref(), Some(item)]
-                }
-                StepKind::Separated { item, separator } => [Some(separator), Some(item)],
-                _ => return None,
-            };
-            let mut round = Vec::new();
-            for part in parts.into_iter().flatten() {
-                match &part.kind {
-                    StepKind::Group(inner) => round.extend(inner.iter().cloned()),
-                    _ => round.push(part.clone()),
-                }
+/// Something to probe by itself, borrowed from the tree. It is built only
+/// when it is probed, one at a time.
+pub(crate) struct Round<'a> {
+    /// The separator, if there is one, then the item.
+    parts: [Option<&'a Step>; 2],
+    /// `None`: one round. `Some`: several rounds one after another, at most
+    /// that many or, if `None` inside, any number.
+    several: Option<Option<u32>>,
+    span: Span,
+}
+
+impl Round<'_> {
+    /// The steps to probe.
+    fn steps(&self) -> Vec<Step> {
+        let mut round = Vec::new();
+        for part in self.parts.into_iter().flatten() {
+            match &part.kind {
+                StepKind::Group(inner) => round.extend(inner.iter().cloned()),
+                _ => round.push(part.clone()),
             }
-            (!round.iter().all(fixed)).then_some((round, step.span))
-        })
-        .collect()
+        }
+        let Some(most) = self.several else {
+            return round;
+        };
+        vec![Step {
+            span: self.span,
+            kind: StepKind::Repeat {
+                count: most.map_or(Count::Any, Count::AtMost),
+                item: Box::new(Step {
+                    span: self.span,
+                    kind: StepKind::Group(round),
+                }),
+                separator: None,
+            },
+        }]
+    }
+}
+
+/// What to probe for each repetition that runs more than once and can split
+/// its text more than one way:
+///
+/// ```text
+///   item (sep item) (sep item) …
+///        └───1───┘                 one round: a split inside it
+///        └───────2──────────┘      several: a split **between** rounds
+/// ```
+///
+/// The second is only needed with a separator: `a`, then rounds of
+/// `a+ a`, reads `aaaaa` as `a|aa a|a` or `a|aaa a`, and no single round
+/// shows it.
+pub(crate) fn rounds_to_probe(steps: &[Step]) -> Vec<Round<'_>> {
+    let mut found = Vec::new();
+    for step in every_step(steps) {
+        // The most rounds after the first item, where there is a separator.
+        let (parts, after) = match &step.kind {
+            StepKind::Repeat {
+                count,
+                item,
+                separator,
+            } if count.bounds().1.is_none_or(|max| max > 1) => (
+                [separator.as_deref(), Some(&**item)],
+                separator
+                    .is_some()
+                    .then(|| count.bounds().1.map(|max| max - 1)),
+            ),
+            StepKind::Separated { item, separator } => {
+                ([Some(&**separator), Some(&**item)], Some(None))
+            }
+            _ => continue,
+        };
+        if parts.iter().flatten().all(|p| fixed(p)) {
+            continue;
+        }
+        found.push(Round {
+            parts,
+            several: None,
+            span: step.span,
+        });
+        // With one round after the first item there is nothing between.
+        if let Some(most) = after.filter(|most| *most != Some(1)) {
+            found.push(Round {
+                parts,
+                several: Some(most.filter(|&m| m <= MAX_EXACT_ROUNDS)),
+                span: step.span,
+            });
+        }
+    }
+    found
 }
 
 /// Would a round match differently on its own than inside the pattern?
@@ -417,16 +484,22 @@ fn not_analysed(span: Span) -> Diagnostic {
     )
 }
 
-/// Probe one round of each repetition alone. A split found there is a split of
-/// the whole pattern, and a harmless one, since the pattern compiled.
+/// Probe each repetition alone. A split found there is a split of the whole
+/// pattern, and a harmless one, since the pattern compiled.
 fn round_warnings(
     pattern: &PatternDecl,
     parameters: &Parameters,
     options: &Options,
 ) -> Option<Diagnostic> {
     let mut unfinished = None;
-    for (index, (round, span)) in rounds_to_probe(&pattern.steps).into_iter().enumerate() {
-        if index >= MAX_ROUND_PROBES || looks_around(&round) {
+    for (index, probed) in rounds_to_probe(&pattern.steps).into_iter().enumerate() {
+        if index >= MAX_ROUND_PROBES {
+            unfinished = Some(not_analysed(pattern.name.span));
+            break;
+        }
+        let span = probed.span;
+        let round = probed.steps();
+        if looks_around(&round) {
             unfinished = Some(not_analysed(pattern.name.span));
             continue;
         }
@@ -437,14 +510,18 @@ fn round_warnings(
                 d.code = Code::AmbiguousRepetitionW;
                 d.span = span;
                 d.related.clear();
-                d.message = "one round of this repetition can be split in more than one way; \
-                             every split gives the same result"
-                    .to_owned();
+                let (what, example) = match probed.several {
+                    None => ("one round of this repetition", "a round matching"),
+                    Some(_) => ("the rounds of this repetition", "rounds matching"),
+                };
+                d.message = format!(
+                    "{what} can be split in more than one way; every split gives the same result"
+                );
                 d.help = refused
                     .0
                     .ambiguity
                     .as_ref()
-                    .map(|a| format!("for example a round matching {}", quoted(&a.witness)));
+                    .map(|a| format!("for example {example} {}", quoted(&a.witness)));
                 return Some(d);
             }
             Probe::Refused(_) | Probe::Unbuilt(_) => {
