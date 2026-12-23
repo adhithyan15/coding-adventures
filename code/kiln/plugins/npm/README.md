@@ -49,6 +49,46 @@ A `ts-node-test` action passes only if all of this holds:
 `controls_test.go` plants each fault; `../../../programs/go/kiln/pilotcmd_test.go`
 plants the main ones against the real runtime.
 
+## What is shipped is what is measured
+
+A file has the role `source` if and only if it is under `src/`; test `.ts`
+files are under `tests/`. A compile or test run stages, from the package, only
+sources, test sources and JSON, and no code from outside it. The barrel
+re-exports only `./` paths, and no relative specifier in `src/` leads out of it
+(a textual scan, which also reads comments and errs towards refusing;
+`import(` and `require(` take one literal). The coverage records are of the
+declared sources and nothing else.
+
+## Configurations and manifests
+
+One strict reader (`strict.go`) reads them all: keys are exact, a repeated key
+or a known key in another case is refused. A `tsconfig` may hold only the keys
+`$schema`, `extends`, `files`, `include`, `exclude`, `references` and
+`compilerOptions` (the three lists empty), and is `strict` itself or by what it
+extends. The compiler options taken:
+
+- any value: `target`, `module`, `moduleResolution`, `lib`, `types`, `outDir`,
+  `rootDir`, `declaration`, `declarationMap`, `sourceMap`, `removeComments`,
+  `noEmitOnError`, `esModuleInterop`, `allowSyntheticDefaultImports`,
+  `isolatedModules`, `verbatimModuleSyntax`, `resolveJsonModule`,
+  `forceConsistentCasingInFileNames`, `skipLibCheck`;
+- only `true`: `strict`, `noImplicitAny`, `noImplicitThis`,
+  `strictNullChecks`, `strictFunctionTypes`, `strictBindCallApply`,
+  `strictPropertyInitialization`, `alwaysStrict`,
+  `useUnknownInCatchVariables`, `noUncheckedIndexedAccess`,
+  `exactOptionalPropertyTypes`, `noImplicitReturns`, `noImplicitOverride`,
+  `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`.
+
+Everything else is refused, `noCheck`, `allowJs`, `paths`, `baseUrl`,
+`rootDirs` and `typeRoots` among it. `outDir` is a plain directory of its own.
+
+## The install
+
+It reads exactly the manifest, the lockfile and the sibling manifests; the
+package may have no `.npmrc` or `npm-shrinkwrap.json`. The lockfile is version
+3, every package in it comes from `https://registry.npmjs.org/` with one
+`sha512-` integrity, and a link goes only to a declared sibling.
+
 ## Never-pass
 
 `judgeNeverPass` (in `neverpass.go`) holds the rules for the sabotage run. No

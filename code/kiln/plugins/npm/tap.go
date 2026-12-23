@@ -105,7 +105,8 @@ func parseReport(out string) (report, error) {
 		return rep, errors.New("the output does not start with a TAP version 13 header")
 	}
 	var pending []*node
-	planned := map[int]int{} // depth -> count promised by the last plan line
+	planned := map[int]int{}  // depth -> count promised by the last plan line
+	siblings := map[int]int{} // depth -> results seen at it under one parent
 	for i := 1; i < len(lines); i++ {
 		line := lines[i]
 		depth := indentOf(line)
@@ -154,13 +155,16 @@ func parseReport(out string) (report, error) {
 		}
 		delete(planned, depth+4)
 		// Numbering restarts at each level and must have no gaps.
-		siblings := 0
-		for j := len(pending) - 1; j >= 0 && pending[j].depth == depth; j-- {
-			siblings++
+		// The results below this one are now its own, so their counts end.
+		for d := range siblings {
+			if d > depth {
+				delete(siblings, d)
+			}
 		}
-		if number != siblings+1 {
+		if number != siblings[depth]+1 {
 			return rep, errors.New("result numbers are out of order")
 		}
+		siblings[depth]++
 		// The YAML block that follows says whether this is a suite.  Its
 		// closing "..." is at the same indentation as its opening "---", and
 		// anything a message contains is indented further.

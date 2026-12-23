@@ -6,11 +6,11 @@ package npm
 // that is exempt.
 
 import (
-	"encoding/json"
 	"errors"
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
@@ -88,6 +88,9 @@ func judgeSources(v *kp.Verdict, read kp.Reader, list kp.Lister) {
 				v.Fail("type-check-comment", f+" contains "+directive)
 			}
 		}
+		if err := staysInSrc(f, text); err != nil {
+			v.Fail("import-leaves-src", f+": "+err.Error())
+		}
 		if f == barrel {
 			if err := onlyReexports(text); err != nil {
 				v.Fail("barrel-has-code", f+": "+err.Error())
@@ -156,13 +159,103 @@ func onlyReexports(src string) error {
 			return bad
 		}
 		take(gap)
-		if take(specifier) == "" {
+		from := take(specifier)
+		if from == "" {
 			return bad
+		}
+		if to := from[1 : len(from)-1]; !strings.HasPrefix(to, "./") || strings.Contains(to, "..") || strings.Contains(to, "%") {
+			return errors.New("a re-export names a file of src/, starting ./ with no .., not " + clip(to))
 		}
 		take(gap)
 		rest = strings.TrimPrefix(rest, ";")
 	}
 	return nil
+}
+
+// Imports.  The inputs are what keep other code out (only sources are staged
+// beside the tests); this scan is a second, textual line.  It does not parse,
+// so it reads comments too and errs towards refusing.
+const interlude = `(?:\s|/\*(?s:.*?)\*/|//[^\n]*\n)*`
+
+var (
+	// import( and require( take one string literal and nothing computed.
+	call        = regexp.MustCompile(`\b(?:import|require)` + interlude + `\(`)
+	literalCall = regexp.MustCompile(`^` + interlude + "(?:\"[^\"\n]*\"|'[^'\n]*'|`[^`$\n]*`)" + interlude + `[),]`)
+	// What follows "from" or a bare "import".
+	named = regexp.MustCompile(`\b(?:from|import)` + interlude + `["']`)
+)
+
+// literals calls visit with what follows each quote up to its partner on the
+// same line, escapes undone.  Every quote is tried, so no miscount of quotes
+// in a comment or a pattern can hide a string.
+func literals(text string, visit func(at int, value string) error) error {
+	for i := 0; i < len(text); i++ {
+		quote := text[i]
+		if quote != '"' && quote != '\'' && quote != '`' {
+			continue
+		}
+		var b strings.Builder
+		for j := i + 1; j < len(text) && text[j] != '\n' && j-i < 4096; j++ {
+			if text[j] == quote {
+				if err := visit(i, b.String()); err != nil {
+					return err
+				}
+				break
+			}
+			if text[j] != '\\' || j+1 == len(text) {
+				b.WriteByte(text[j])
+				continue
+			}
+			j++
+			digits := ""
+			switch {
+			case text[j] == 'x' && j+2 < len(text):
+				digits, j = text[j+1:j+3], j+2
+			case text[j] == 'u' && j+1 < len(text) && text[j+1] == '{':
+				if end := strings.IndexByte(text[j:], '}'); end > 2 {
+					digits, j = text[j+2:j+end], j+end
+				}
+			case text[j] == 'u' && j+4 < len(text):
+				digits, j = text[j+1:j+5], j+4
+			default:
+				b.WriteByte(text[j])
+				continue
+			}
+			if n, err := strconv.ParseUint(digits, 16, 32); err == nil {
+				b.WriteRune(rune(n))
+			}
+		}
+	}
+	return nil
+}
+
+// staysInSrc refuses a relative specifier that leads out of src/, a computed
+// import, and a specifier that names a place rather than a package.
+func staysInSrc(file, text string) error {
+	for _, m := range call.FindAllStringIndex(text, -1) {
+		if !literalCall.MatchString(text[m[1]:]) {
+			return errors.New("import( and require( take one string literal, at " + clip(text[m[0]:]))
+		}
+	}
+	specifiers := map[int]bool{}
+	for _, m := range named.FindAllStringIndex(text, -1) {
+		specifiers[m[1]-1] = true
+	}
+	return literals(text, func(at int, value string) error {
+		relative := value == ".." || strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../")
+		if relative {
+			to := path.Join(path.Dir(file), value)
+			if (to != "src" && !strings.HasPrefix(to, "src/")) || strings.Contains(value, "%") {
+				return errors.New(clip(value) + " leaves src/")
+			}
+			return nil
+		}
+		if specifiers[at] && (strings.HasPrefix(value, "/") || strings.HasPrefix(value, "#") ||
+			strings.Contains(strings.TrimPrefix(value, "node:"), ":")) {
+			return errors.New(clip(value) + " names a place, not a package")
+		}
+		return nil
+	})
 }
 
 // forbidden in any test file.
@@ -182,11 +275,7 @@ const testLibrary = "@coding-adventures/test-bootstrap"
 // nothing in them that lets a run prove less than it shows.
 func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader, list kp.Lister) {
 	banned := forbiddenInTests
-	var m manifest
-	data, err := read.ReadFile("package.json")
-	if err == nil {
-		err = json.Unmarshal(data, &m)
-	}
+	m, err := readManifest(read, "package.json")
 	if err != nil {
 		v.Fail("source-unreadable", "package.json cannot be read")
 	}

@@ -70,7 +70,7 @@ func TestNeverPass(t *testing.T) {
 // Until the run is wired, a declaration that asks for it must fail.
 func TestSabotageRuleIsRefusedUntilJudged(t *testing.T) {
 	d := append(declared(), kp.Declared{Name: "sabotage", Rule: "ts-never-pass", Uses: []string{"install"}})
-	if _, err := New().Expand(kp.Declaration{Actions: d}, newHost()); err == nil || !strings.Contains(err.Error(), "unknown rule") {
+	if _, err := New().Expand(kp.Declaration{Actions: d, Files: roles()}, newHost()); err == nil || !strings.Contains(err.Error(), "unknown rule") {
 		t.Fatal(err)
 	}
 }

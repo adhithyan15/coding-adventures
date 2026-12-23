@@ -56,11 +56,6 @@ func judgeNeverPass(v *kp.Verdict, out string, want []string) {
 		if marked[name] {
 			v.Fail("bad-marker", "two markers for "+clip(name))
 		}
-		// A test can print a marker itself, so anything beyond exactly one per
-		// expected name is taken as forgery.
-		if !contains(want, name) {
-			v.Fail("unexpected-marker", "a marker names no expected test: "+clip(name))
-		}
 		if !contains(want, name) {
 			v.Fail("unexpected-marker", "a marker names no expected test: "+clip(name))
 		}

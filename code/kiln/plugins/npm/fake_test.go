@@ -72,12 +72,16 @@ const barrelText = "/** The package.\n * Not code: console.log(1)\n */\n\n// re-
 
 var names = []string{"RoundTrip > empty", "RoundTrip > single bytes"}
 
+// goodLock is a lockfile as the package manager writes one.
+const goodLock = `{"name":"@coding-adventures/lz77","lockfileVersion":3,"requires":true,"packages":{"":{"name":"x"},` +
+	`"node_modules/typescript":{"version":"5.9.3","resolved":"https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz","integrity":"sha512-AAAA"}}}`
+
 func newHost() fakeHost {
 	return fakeHost{kinds: map[string]kp.EntryKind{}, files: map[string]string{
 		"package.json":                  `{"name":"@coding-adventures/lz77","devDependencies":{"typescript":"^5"}}`,
-		"package-lock.json":             `{}`,
-		"tsconfig.json":                 `{"files":["src/lz77.ts","src/index.ts"],"include":[]}`,
-		"tsconfig.unit.json":            `{"compilerOptions":{"outDir":"dist-unit","rootDir":"."},"files":["src/index.ts","src/lz77.ts","tests/lz77.test.ts","tests/hostile_headers.test.ts"],"include":[]}`,
+		"package-lock.json":             goodLock,
+		"tsconfig.json":                 `{"compilerOptions":{"strict":true},"files":["src/lz77.ts","src/index.ts"],"include":[]}`,
+		"tsconfig.unit.json":            `{"compilerOptions":{"outDir":"dist-unit","rootDir":".","strict":true},"files":["src/index.ts","src/lz77.ts","tests/lz77.test.ts","tests/hostile_headers.test.ts"],"include":[]}`,
 		"src/index.ts":                  barrelText,
 		"src/lz77.ts":                   "export const compress = 1;\n",
 		"tests/lz77.test.ts":            "import { describe } from \"node:test\";\n",
@@ -99,7 +103,7 @@ func declared() []kp.Declared {
 // unit expands the fake package and returns its test action.
 func unit(t *testing.T) kp.Action {
 	t.Helper()
-	frag, err := New().Expand(kp.Declaration{Actions: declared()}, newHost())
+	frag, err := New().Expand(kp.Declaration{Actions: declared(), Files: roles()}, newHost())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +172,14 @@ var goodRecords = "TN:\n" + rec("src/lz77.ts", 314, 314, 32, 31)
 func judge(t *testing.T, host fakeHost, tap, records string, change func(*kp.TestRunResult)) kp.Verdict {
 	t.Helper()
 	a := unit(t)
+	// The core holds the tracked files and the declarations equal, so every
+	// source on disk is an input.
+	planted, _ := host.Glob("src/**")
+	for _, f := range planted {
+		if !contains(a.Inputs, f) && strings.HasSuffix(f, ".ts") {
+			a.Inputs = append(a.Inputs, f)
+		}
+	}
 	r := kp.TestRunResult{TAP: []byte(tap), LCOV: []byte(records)}
 	if change != nil {
 		change(&r)

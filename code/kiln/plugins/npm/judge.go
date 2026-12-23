@@ -27,7 +27,7 @@ func (Pack) Judge(a kp.Action, r kp.TestRunResult, read kp.Reader, list kp.Liste
 		judgeSources(&v, read, list)
 		judgeTestFiles(&v, a, read, list)
 		judgeReport(&v, a, string(r.TAP))
-		judgeCoverage(&v, r, read)
+		judgeCoverage(&v, r, a.Inputs)
 		return v, nil
 	}
 	return kp.Verdict{}, errors.New("unknown rule " + a.Rule)

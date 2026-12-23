@@ -63,7 +63,9 @@ func sibling() (fakeHost, []kp.Declared) {
 	h := newHost()
 	h.files["package.json"] = `{"dependencies":{"x":"^1"},"devDependencies":{"@c/pbt":"file:../pbt"}}`
 	h.files["../pbt/tsconfig.json"] = `{"extends":"../tsconfig.base.json","files":["src/i.ts"]}`
-	h.files["../tsconfig.base.json"] = `{}`
+	h.files["../tsconfig.base.json"] = `{"compilerOptions":{"strict":true}}`
+	h.files["../pbt/package.json"] = `{"name":"pbt"}`
+	h.files["../pbt/package-lock.json"] = goodLock
 	d := declared()
 	d[1].Inputs = append(d[1].Inputs, "../pbt/package.json")
 	d = append(d, kp.Declared{Name: "install:pbt", Rule: ruleInstall, Outputs: []string{"../pbt/node_modules/**"},
@@ -229,7 +231,7 @@ func TestExpandRefusals(t *testing.T) {
 			if c.decl != nil {
 				c.decl(d)
 			}
-			if _, err := New().Expand(kp.Declaration{Actions: d}, h); err == nil {
+			if _, err := New().Expand(kp.Declaration{Actions: d, Files: roles()}, h); err == nil {
 				t.Fatal("expanded")
 			}
 		})
@@ -238,7 +240,7 @@ func TestExpandRefusals(t *testing.T) {
 	d[2].Name = "unit:x"
 	h := newHost()
 	h.files["package.json"] = `{"dependencies":{"x":"file:../x"}}`
-	if _, err := New().Expand(kp.Declaration{Actions: d[2:]}, h); err == nil {
+	if _, err := New().Expand(kp.Declaration{Actions: d[2:], Files: roles()}, h); err == nil {
 		t.Fatal("tests ran in a sibling")
 	}
 }

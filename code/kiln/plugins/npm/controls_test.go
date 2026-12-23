@@ -74,7 +74,7 @@ func TestControls(t *testing.T) {
 			delete(h.files, "src/lz77.ts")
 			delete(h.files, "src/index.ts")
 		}},
-		"only the barrel": {code: "source-not-measured", plant: func(h fakeHost) { delete(h.files, "src/lz77.ts") }},
+		"only the barrel": {code: "source-not-measured", records: rec("src/index.ts", 1, 1, 1, 1)},
 		"mode check":      {code: "forbidden-in-test", plant: add("tests/lz77.test.ts", "process.env.TF_SABOTAGE;\n")},
 		"runtime assertion": {code: "forbidden-in-test", plant: func(h fakeHost) {
 			h.files["package.json"] = `{"devDependencies":{"@coding-adventures/test-bootstrap":"file:../test-bootstrap"}}`
@@ -206,8 +206,8 @@ func TestRecordParser(t *testing.T) {
 }
 
 func TestBarrelGrammar(t *testing.T) {
-	for _, src := range []string{"", barrelText, "export * from 'a'", "export * as x from \"a\";export type * from \"b\"",
-		"/* a */ export type { A, B as C } from \"a\" // b", "\ufeffexport {} from \"a\";"} {
+	for _, src := range []string{"", barrelText, "export * from './a'", "export * as x from \"./a\";export type * from \"./b\"",
+		"/* a */ export type { A, B as C } from \"./a\" // b", "\ufeffexport {} from \"./a\";"} {
 		if err := onlyReexports(src); err != nil {
 			t.Errorf("%q: %v", src, err)
 		}

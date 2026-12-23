@@ -50,9 +50,9 @@
 package npm
 
 import (
-	"encoding/json"
 	"errors"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -93,6 +93,9 @@ const locateManager = `require("path").join(require("path").dirname(require.reso
 const installRoot = `require("path").basename(require("path").dirname(process.execPath))==="bin"?` +
 	`require("path").dirname(require("path").dirname(process.execPath)):require("path").dirname(process.execPath)`
 
+// plainDir is what an outDir may be: it goes onto a command line.
+var plainDir = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
+
 // Pack is the npm and TypeScript pack.  It holds no state.
 type Pack struct{}
 
@@ -107,19 +110,29 @@ func (Pack) Describe() kp.Description {
 
 // manifest is the part of package.json the pack reads.
 type manifest struct {
-	Name            string            `json:"name"`
-	Dependencies    map[string]string `json:"dependencies"`
-	DevDependencies map[string]string `json:"devDependencies"`
+	Name            string
+	Dependencies    map[string]string
+	DevDependencies map[string]string
 }
+
+var manifestKeys = []string{"name", "dependencies", "devDependencies", "optionalDependencies",
+	"peerDependencies", "bundleDependencies", "overrides", "workspaces", "scripts", "type"}
 
 func readManifest(read kp.Reader, name string) (manifest, error) {
 	var m manifest
-	data, err := read.ReadFile(name)
+	o, err := readObject(read, name)
 	if err != nil {
 		return m, err
 	}
-	if err := json.Unmarshal(data, &m); err != nil {
-		return m, errors.New(name + " is not valid JSON: " + err.Error())
+	if err = exactKeys(o, manifestKeys...); err != nil {
+		return m, errors.New(name + ": " + err.Error())
+	}
+	m.Name, _ = o["name"].(string)
+	if m.Dependencies, err = stringMap(o, "dependencies"); err != nil {
+		return m, errors.New(name + ": " + err.Error())
+	}
+	if m.DevDependencies, err = stringMap(o, "devDependencies"); err != nil {
+		return m, errors.New(name + ": " + err.Error())
 	}
 	return m, nil
 }
@@ -216,7 +229,13 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 			installs[d.Name] = dir
 		}
 	}
-	compile := compilation{lists: compileLists{}, configs: map[string][]string{}, built: map[string]bool{}, tested: map[string]bool{}}
+	compile := compilation{lists: compileLists{}, configs: map[string][]string{}, built: map[string]bool{},
+		tested: map[string]bool{}, roles: decl.Files}
+	for _, f := range sortedKeys(decl.Files) {
+		if base := path.Base(f); base == ".npmrc" || base == "npm-shrinkwrap.json" {
+			return kp.Fragment{}, errors.New(f + " would change what the install does, so the package may not have one")
+		}
+	}
 	for _, d := range decl.Actions {
 		dir, err := directoryOf(d.Name, deps)
 		if err != nil {
@@ -229,7 +248,7 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 		}
 		switch d.Rule {
 		case ruleInstall:
-			err = install(&a, d, dir, deps)
+			err = install(&a, d, dir, deps, read)
 		case ruleBuild:
 			err = build(&a, d, dir, read, compile)
 		case ruleTest:
@@ -274,10 +293,11 @@ func need(d kp.Declared, files ...string) error {
 }
 
 // install is the only rule with network access.  Lifecycle scripts never run.
-func install(a *kp.Action, d kp.Declared, dir string, deps map[string]string) error {
+func install(a *kp.Action, d kp.Declared, dir string, deps map[string]string, read kp.Reader) error {
 	a.Kind, a.Network = kp.Fetch, true
 	a.PassEnv = []string{"NODE_EXTRA_CA_CERTS"}
-	a.Argv = [][]string{{"node", "{npm-cli}", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}}
+	a.Argv = [][]string{{"node", "{npm-cli}", "ci", "--ignore-scripts", "--no-audit", "--no-fund",
+		"--registry=" + registry}}
 	want := path.Join(dir, dependencies)
 	if len(d.Outputs) != 1 || d.Outputs[0] != want {
 		return errors.New("outputs must be exactly " + want)
@@ -293,7 +313,14 @@ func install(a *kp.Action, d kp.Declared, dir string, deps map[string]string) er
 			files = append(files, path.Join(deps[name], "package.json"))
 		}
 	}
-	return need(d, files...)
+	got := append([]string(nil), d.Inputs...)
+	sort.Strings(got)
+	listed := append([]string(nil), files...)
+	sort.Strings(listed)
+	if strings.Join(got, "\n") != strings.Join(listed, "\n") {
+		return errors.New("an install reads exactly " + strings.Join(listed, ", "))
+	}
+	return checkLock(read, path.Join(dir, "package-lock.json"), deps)
 }
 
 func build(a *kp.Action, d kp.Declared, dir string, read kp.Reader, c compilation) error {
@@ -309,6 +336,9 @@ func build(a *kp.Action, d kp.Declared, dir string, read kp.Reader, c compilatio
 	if dir != "." {
 		return dependencySources(a, d, dir, cfg)
 	}
+	if err := c.inputsMayCompile(d, false); err != nil {
+		return err
+	}
 	c.note(d, config, cfg.Files, c.built)
 	return nil
 }
@@ -321,8 +351,8 @@ func dependencySources(a *kp.Action, d kp.Declared, dir string, cfg compilerConf
 		return errors.New("only a dep: action builds another directory")
 	}
 	for _, in := range d.Inputs {
-		if strings.HasPrefix(in, dir+"/") && isSource(in) {
-			return mismatch(in + " is listed by the dependency, not by this declaration")
+		if isCode(in) {
+			return mismatch(in + " is code: a dependency lists its own, and nothing else brings any")
 		}
 	}
 	inputs := append([]string(nil), d.Inputs...)
@@ -335,19 +365,6 @@ func dependencySources(a *kp.Action, d kp.Declared, dir string, cfg compilerConf
 	}
 	a.Inputs = inputs
 	return nil
-}
-
-// compilerConfig is the part of a compiler configuration the pack checks.
-type compilerConfig struct {
-	Files           []string `json:"files"`
-	Include         []string `json:"include"`
-	Exclude         []string `json:"exclude"`
-	Extends         string   `json:"extends"`
-	References      []any    `json:"references"`
-	CompilerOptions struct {
-		OutDir  string `json:"outDir"`
-		RootDir string `json:"rootDir"`
-	} `json:"compilerOptions"`
 }
 
 // compileLists gathers, for each compiler configuration of the package, the
@@ -364,6 +381,18 @@ func isSource(name string) bool {
 	return false
 }
 
+// isCode reports whether the runtime or the compiler could run or read a file
+// as code.
+func isCode(name string) bool {
+	lower := strings.ToLower(name)
+	for _, ext := range []string{".js", ".mjs", ".cjs", ".jsx", ".node", ".wasm"} {
+		if strings.HasSuffix(lower, ext) {
+			return true
+		}
+	}
+	return isSource(lower)
+}
+
 func mismatch(detail string) error { return errors.New("compile-list-mismatch: " + detail) }
 
 // readChain reads one configuration and everything it extends, returning the
@@ -375,27 +404,24 @@ func readChain(config string, read kp.Reader, allowed func(string) error) (compi
 	var parents []string
 	seen := map[string]bool{}
 	for at := config; at != ""; {
-		var cfg compilerConfig
 		if seen[at] || len(seen) == 8 {
 			return first, nil, mismatch(config + " extends itself or too many")
 		}
 		if err := allowed(at); err != nil {
 			return first, nil, err
 		}
-		data, err := read.ReadFile(at)
+		cfg, err := parseConfig(read, at)
 		if err != nil {
 			return first, nil, err
 		}
-		if err := json.Unmarshal(data, &cfg); err != nil {
-			return first, nil, errors.New(at + " is not plain JSON: " + err.Error())
-		}
-		if len(cfg.Include) != 0 || len(cfg.Exclude) != 0 || len(cfg.References) != 0 {
+		if cfg.Patterns {
 			return first, nil, mismatch(at + ` may not have "include", "exclude" or "references"`)
 		}
 		if len(seen) == 0 {
 			first = cfg
 		} else {
 			parents = append(parents, at)
+			first.Strict = first.Strict || cfg.Strict
 		}
 		seen[at] = true
 		parent := cfg.Extends
@@ -416,6 +442,9 @@ func readConfig(d kp.Declared, config string, read kp.Reader) (compilerConfig, e
 	first, _, err := readChain(config, read, func(at string) error { return need(d, at) })
 	if err == nil && len(first.Files) == 0 {
 		err = mismatch(config + ` must state "files"`)
+	}
+	if err == nil && !first.Strict {
+		err = mismatch(config + ` must be "strict": true, itself or by what it extends`)
 	}
 	return first, err
 }
@@ -462,6 +491,9 @@ func checkReferenced(decl kp.Declaration, read kp.Reader) error {
 		if len(files) == 0 && !extended[name] {
 			return mismatch(name + ` must state "files"`)
 		}
+		if !extended[name] && !configs[name].Strict {
+			return mismatch(name + ` must be "strict": true, itself or by what it extends`)
+		}
 		if _, ours := decl.Files[name]; !ours {
 			continue // a dependency's: its list is its own package's
 		}
@@ -501,6 +533,27 @@ type compilation struct {
 	lists         compileLists
 	configs       map[string][]string // configuration -> its "files"
 	built, tested map[string]bool     // package files a build or a test reads
+	roles         map[string]string   // every declared file of the package
+}
+
+// inputsMayCompile keeps out of a compile or a test run every file that could
+// put code there that is neither a source nor a test: in the package, only
+// sources, a test run's test sources, and JSON; from outside it, no code.
+// Nothing else is staged, so an import cannot reach it.
+func (c compilation) inputsMayCompile(d kp.Declared, tests bool) error {
+	for _, in := range d.Inputs {
+		rel, ours := inPackage(".", in)
+		role := c.roles[rel]
+		switch {
+		case !ours && isCode(in):
+			return mismatch(in + " is code from outside the package")
+		case !ours || role == "source" || strings.HasSuffix(in, ".json"):
+		case tests && role == "test" && isSource(in):
+		default:
+			return mismatch(in + " is not a source, a test or JSON")
+		}
+	}
+	return nil
 }
 
 func (c compilation) note(d kp.Declared, config string, files []string, read map[string]bool) {
@@ -528,8 +581,10 @@ func (l compileLists) check(files map[string]string, configs map[string][]string
 	}
 	for _, f := range sortedKeys(files) {
 		switch {
-		case strings.HasPrefix(f, "src/") && files[f] != "source":
-			return mismatch(f + " is under src/ and must have the role source")
+		case strings.HasPrefix(f, "src/") != (files[f] == "source"):
+			return mismatch(f + ": a file has the role source if and only if it is under src/")
+		case files[f] == "test" && isSource(f) && !strings.HasPrefix(f, "tests/"):
+			return mismatch(f + " is a test and must be under tests/")
 		case files[f] == "source" && !built[f]:
 			return mismatch(f + " is a source that no build reads")
 		case files[f] == "test" && isSource(f) && !tested[f]:
@@ -578,10 +633,20 @@ func test(a *kp.Action, d kp.Declared, dir string, read kp.Reader, c compilation
 	if err != nil {
 		return err
 	}
+	if err := c.inputsMayCompile(d, true); err != nil {
+		return err
+	}
+	for _, f := range sortedKeys(c.roles) {
+		if c.roles[f] == "source" && !contains(d.Inputs, f) {
+			return mismatch(f + " is a source the test run does not stage")
+		}
+	}
 	c.note(d, config, cfg.Files, c.tested)
-	out := cfg.CompilerOptions.OutDir
-	if out == "" || out != path.Clean(out) || out == "." || strings.HasPrefix(out, "..") || cfg.CompilerOptions.RootDir != "." {
-		return errors.New(config + ` must set rootDir "." and an outDir inside the package`)
+	out := cfg.OutDir
+	top, _, _ := strings.Cut(out, "/")
+	if !plainDir.MatchString(out) || out != path.Clean(out) || top == "src" || top == "tests" || top == "node_modules" ||
+		cfg.RootDir != "." {
+		return errors.New(config + ` must set rootDir "." and an outDir that is a plain directory of its own`)
 	}
 	for _, o := range d.Outputs {
 		if !strings.HasPrefix(o, out+"/") {

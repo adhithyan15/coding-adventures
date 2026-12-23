@@ -80,9 +80,11 @@ func hundredths(hit, found int) int {
 // enough reports hit/found >= 95%, in integers, and false for nothing found.
 func enough(hit, found int) bool { return found > 0 && hit*100 >= found*minPercent }
 
-// judgeCoverage requires every source file but the barrel to have a record at
-// or above both floors.
-func judgeCoverage(v *kp.Verdict, r kp.TestRunResult, read kp.Reader) {
+// judgeCoverage holds the report to the declared sources exactly: every record
+// is for one of them, and every one but the barrel has a record at or above
+// both floors.  inputs are the test action's declared inputs, which Expand has
+// held to include every source of the package.
+func judgeCoverage(v *kp.Verdict, r kp.TestRunResult, inputs []string) {
 	if r.LCOV == nil {
 		v.Fail("unparseable-coverage", "the coverage report was not written")
 		return
@@ -92,14 +94,20 @@ func judgeCoverage(v *kp.Verdict, r kp.TestRunResult, read kp.Reader) {
 		v.Fail("unparseable-coverage", err.Error())
 		return
 	}
-	sources, err := read.Glob("src/**")
-	if err != nil {
-		v.Fail("source-unreadable", err.Error())
-		return
+	declared := map[string]bool{}
+	for _, in := range inputs {
+		if strings.HasPrefix(in, "src/") && isSource(in) {
+			declared[in] = true
+		}
+	}
+	for _, f := range sortedKeys(records) {
+		if !declared[f] {
+			v.Fail("measured-not-declared", clip(f)+" is measured and is not a declared source")
+		}
 	}
 	measured := 0
-	for _, f := range sources {
-		if !strings.HasSuffix(f, ".ts") || f == barrel {
+	for _, f := range sortedKeys(declared) {
+		if f == barrel {
 			continue
 		}
 		measured++
