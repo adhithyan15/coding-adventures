@@ -78,8 +78,8 @@ func TraceNames() []string { return append([]string{}, straceNames...) }
 //     bare address.  It is an in/out struct, so strace prints half of it when
 //     the call starts and the rest when it returns; if another thread's line
 //     lands in between, the "<unfinished ...>" marker falls inside the braces,
-//     a shape the parser refuses (Node's libuv makes this call on every
-//     thread start, so a Node step was refused at random).  The parser never
+//     a shape the parser refuses (Node's libuv makes this call when it sets
+//     up an event loop, so a Node step was refused at random).  The parser never
 //     reads a refused call's arguments, only its result, so nothing it judges
 //     is lost, and its grammar stays as strict as before;
 //   - -o writes ONE file for every process, so events stay in the order the

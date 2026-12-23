@@ -225,8 +225,9 @@ them are in the classes already; they are listed too so that the set names
 
 - `-e verbose=!io_uring_setup` (recorder version 22) prints that call's
   parameter block as a bare address. The block is in/out, so strace could
-  split the line inside its braces, which the parser refuses; Node makes the
-  call on each thread start. The parser reads only its result.
+  split the line inside its braces, which the parser refuses; Node's libuv
+  makes this call when it sets up an event loop. The parser reads only its
+  result.
 - `--pidns-translation` (strace 5.9 or later) makes strace print the pid a
   tracee gets back from `fork`, `vfork`, `clone` and `clone3` **inside the
   sandbox's PID namespace** with its host pid:
