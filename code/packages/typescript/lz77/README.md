@@ -82,7 +82,16 @@ thresholds and then also fails if any file in `src/` (other than the re-export
 only `index.ts`) is missing from the report, or is below 95% by itself. Node's
 flags alone would report an empty measurement as 100%.
 
-The gate also fails if any file in `src/` contains `node:coverage`, if
-`src/index.ts` holds anything but comments and `export ... from` statements, or
-if the `*.test.ts` files under `tests/` differ from the list in the gate. Add a
-new test file to `EXPECTED_TESTS` there.
+Before the tests run, the gate also fails if:
+
+- `src/` holds anything but directories and regular `.ts` files (symlinks are
+  rejected);
+- a file in `src/` contains `node:coverage`, `@ts-ignore`, `@ts-nocheck` or
+  `@ts-expect-error`;
+- `src/index.ts` holds anything but comments and `export ... from` statements;
+- the `*.test.ts` files under `tests/` differ from `EXPECTED_TESTS` in the gate.
+
+After the tests, it fails if any test failed, was cancelled, skipped or marked
+todo, or if the passing test names differ from `tests/expected-tests.txt`. This
+catches a test that calls `process.exit(0)`, which Node reports as success.
+When you add, rename or remove a test, edit that file too.
