@@ -413,8 +413,8 @@ times 1.3, the Windows/Linux ratio of two daily cross-OS full builds; uniform
 scaling never moves a package between shards, it only shifts the 1,800-second
 floor. A selected Windows split is written as `windows_pr_sharding_selected`
 and `windows_pr_shards` and published as `windows_pr_sharded=true`. A pull
-request gets a macOS leg only when the macOS-only suites gate selects it, and
-that leg stays unsharded.
+request never gets a macOS leg; macOS is covered by the daily cross-OS full
+build.
 
 For strict Starlark packages with declared sources, diff selection recognizes
 only the exact recursive build fronts `BUILD`, `BUILD_windows`, `BUILD_mac`,
@@ -1174,8 +1174,8 @@ summary.
 
 The main CI workflow uses the same build planner:
 
-- pull requests build affected packages across Linux, macOS, and Windows when
-  the selected languages require those runners;
+- pull requests build affected packages on Linux, and on Windows when the
+  selected languages or suites require it, never on macOS;
 - pushes to `main` run the same incremental, affected-package plan as pull
   requests, so merges do not each consume a full build's worth of runners;
 - a forced sharded full build runs every 6 hours on Linux, plus once a day

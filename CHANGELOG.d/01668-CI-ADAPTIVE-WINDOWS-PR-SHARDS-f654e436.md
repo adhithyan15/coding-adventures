@@ -4,8 +4,9 @@
   three `windows-2025 pr-shard-i-of-N` rows when the build tool's adaptive
   policy proves a useful split of the Windows affected set (see
   `code/specs/build-plan-sharding.md`, "Adaptive Windows pull-request
-  sharding"). Small changes keep today's single `windows-2025` row unchanged,
-  and macOS stays unsharded on purpose because its runners are saturated.
+  sharding"). Small changes keep today's single `windows-2025` row unchanged.
+  Pull requests have no macOS rows (#22594), so there is nothing to split
+  there.
 - The matrix planner revalidates the persisted Windows partition, keeps one
   row when the Windows package build step would not run, fails closed when
   detect and the plan disagree, and asserts exactly one primary Windows row.

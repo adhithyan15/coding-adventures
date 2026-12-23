@@ -45,9 +45,9 @@
 # - Feature branches: one authoritative pull-request suite. A second push event
 #   for the same commit used to duplicate Linux work and pollute the PR rollup.
 # - Main pushes: repeat the committed squash with the full forced build.
-# - PRs to main: Linux + Windows. macOS only for the narrow macOS-only
-#   suites gate; everything else on macOS runs in the daily cross-OS build,
-#   because hosted macOS runners are too scarce to gate every PR on.
+# - PRs to main: Linux + Windows, never macOS. Every macOS leg runs in the
+#   daily cross-OS build, because hosted macOS runners are too scarce to gate
+#   any pull request or main push on.
 
 name: CI
 
@@ -190,7 +190,6 @@ jobs:
       run_contracts_capability_cage: ${{ steps.detect.outputs.run_contracts_capability_cage }}
       run_ocaml_capability_gate: ${{ steps.detect.outputs.run_ocaml_capability_gate }}
       run_build_linux_os_suites: ${{ steps.detect.outputs.run_build_linux_os_suites }}
-      run_build_macos_os_suites: ${{ steps.detect.outputs.run_build_macos_os_suites }}
       run_build_windows_os_suites: ${{ steps.detect.outputs.run_build_windows_os_suites }}
       run_build_windows_recipes: ${{ steps.detect.outputs.run_build_windows_recipes }}
       run_human_language_corpus: ${{ steps.detect.outputs.run_human_language_corpus }}
@@ -577,7 +576,6 @@ jobs:
           NEEDS_LANG_WINDOWS: ${{ steps.lang-windows.outputs.required }}
           NEEDS_VENTURE_WINDOWS: ${{ steps.venture-windows.outputs.required }}
           NEEDS_MOSAIC_XAML_WINDOWS: ${{ steps.mosaic-xaml-windows.outputs.required }}
-          RUN_MACOS_OS_SUITES: ${{ steps.detect.outputs.run_build_macos_os_suites }}
           RUN_WINDOWS_OS_SUITES: ${{ steps.detect.outputs.run_build_windows_os_suites }}
           RUN_WINDOWS_RECIPES: ${{ steps.detect.outputs.run_build_windows_recipes }}
         run: |
@@ -597,27 +595,6 @@ jobs:
             if override is None:
               return plan.get("affected_packages")
             return override.get("affected_packages")
-
-          def needs_macos():
-            """Pull requests no longer get a macOS build leg by default.
-
-            GitHub-hosted macOS runners are scarce: PR macOS legs queued for
-            one to five hours, and most were cancelled by a newer push before
-            a runner ever picked them up, which held every PR behind them.
-            Rust/Swift/C/.NET/OCaml changes (and unknown or platform-overridden
-            plans) used to add the leg; they now rely on the daily cross-OS
-            full build (`cross_os_full`, 00:00 UTC), which repeats every Linux
-            shard on macOS. A macOS-only regression therefore reaches main and
-            is caught by that run, up to a day later, and is fixed forward.
-
-            The one exception is the `build-macos-os-suites` registry gate: a
-            few suites (the ADJ POSIX process-tree containment tests, the
-            Forme macOS sandbox, the Go capability analyzer's macOS path and
-            architecture checks) run only on a Mac, and the gate's paths are
-            narrow, so those changes keep their macOS leg
-            (ci-gate-registry.md, "Go capability analyzer native macOS
-            tests")."""
-            return flag("RUN_MACOS_OS_SUITES")
 
           def needs_windows():
             """The Windows leg's *build* step is guarded to Swift/Elixir/.NET and its
@@ -656,7 +633,7 @@ jobs:
           # Each leg adaptive PR sharding may split: (name in messages, plan
           # selection field, plan partition field, runner of its rows). The two
           # partitions are independent; each is checked against its own
-          # platform state. macOS is never split (its runners are saturated).
+          # platform state. There is no macOS leg: pull requests get no macOS row.
           PR_SHARD_LEGS = {
             "linux": ("Linux", "pr_sharding_selected", "pr_shards", "ubuntu-latest"),
             "windows": ("Windows", "windows_pr_sharding_selected", "windows_pr_shards", "windows-2025"),
@@ -916,8 +893,12 @@ jobs:
                 raise SystemExit("build plan selected PR shards but detect did not report them")
               entries = [LINUX]
               pr_sharded = False
-            if needs_macos():
-              entries.append(MACOS)
+            # No macOS row, ever: hosted macOS runners are too scarce to gate a
+            # pull request on (legs queued one to five hours and were mostly
+            # cancelled by a newer push before a runner picked them up). The
+            # daily cross-OS full build above repeats every shard on macOS, so
+            # a macOS-only regression is caught there, up to a day later, and
+            # fixed forward.
             windows_candidates, windows_split = windows_pr_rows(plan)
             if needs_windows():
               entries.extend(windows_candidates)
