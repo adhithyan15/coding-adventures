@@ -35,12 +35,17 @@ program's `BUILD` in `publish.yml` and passes that file to the release gate.
 | `tests/` | the tests; they import `@coding-adventures/directed-graph/src/...` |
 | `hooks/resolve-ts.mjs` | lets Node follow a `.js` import to the `.ts` source |
 | `hooks/load-package.mjs` | loads the package entry point, so an untested module is still counted |
-| `hooks/coverage-guard.mjs` | fails the run if any source file on disk is missing from the coverage report |
+| `hooks/coverage-guard.mjs` | fails the run if any listed source file is missing from the coverage report |
 
 The guard exists because Node treats a coverage report that matched no files as
 100 %, and leaves a file nothing imports out of the report altogether. The guard
-lists the package's `src/` on disk, so a new source file is checked without
-anyone editing a list.
+reads the package's hand-written source list (`"files"` in its `tsconfig.json`)
+and requires every entry in the report. The package's `BUILD` checks that list
+against `src/`.
+
+The list is interim: the package's Kiln change-log declarations take it over
+when the package joins Kiln (KILN22 slice 2 onward), with tombstones for removed
+files.
 
 ## Limits
 

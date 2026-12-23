@@ -8,20 +8,16 @@
  *
  * This is a second test reporter. A reporter is just a function that reads the
  * runner's events; the `test:coverage` event carries the list of measured
- * files. We compare that list with the source files that are *on disk* and
- * throw if any is missing, which fails the run.
+ * files. We compare that list with the package's own hand-written source list
+ * (the "files" of its tsconfig.json, checked against `src/` by the package's
+ * BUILD) and throw if any is missing, which fails the run.
  *
- * Its one host call is listing the package's `src/` directory. It reads no
- * file contents and touches no console or process: Node does the writing of
- * whatever it yields.
+ * It makes no host call: the list arrives as a JSON module import, and Node
+ * does the writing of whatever this yields.
  */
-import { readdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import packageConfig from "../../../../packages/typescript/directed-graph/tsconfig.json" with { type: "json" };
 
 const SOURCE_DIRECTORY = "/packages/typescript/directed-graph/src/";
-
-/** The same directory on disk, found relative to this hook. */
-const SOURCE_ROOT = fileURLToPath(new URL("../../../../packages/typescript/directed-graph/src/", import.meta.url));
 
 /**
  * Files that may be absent from the report, each with its reason. Keep it
@@ -29,17 +25,11 @@ const SOURCE_ROOT = fileURLToPath(new URL("../../../../packages/typescript/direc
  */
 const DECLARATION_ONLY = {};
 
-/** Anything Node could run. `.d.ts` files hold no code, only declarations. */
-function isSource(path) {
-  return /\.[cm]?[jt]sx?$/.test(path) && !/\.d\.[cm]?ts$/.test(path);
-}
-
-/** Every source file under `src/`, as `/`-separated paths relative to it. */
+/** The declared sources, as paths relative to `src/`. `.d.ts` files hold no code. */
 function sourceFiles() {
-  return readdirSync(SOURCE_ROOT, { recursive: true })
-    .map((path) => path.replaceAll("\\", "/"))
-    .filter(isSource)
-    .sort();
+  return (packageConfig.files ?? [])
+    .map((path) => path.slice("src/".length))
+    .filter((path) => !/\.d\.[cm]?ts$/.test(path));
 }
 
 export default async function* coverageGuard(events) {
@@ -56,11 +46,11 @@ export default async function* coverageGuard(events) {
   const present = sourceFiles();
   const stale = Object.keys(DECLARATION_ONLY).filter((name) => !present.includes(name));
   if (stale.length > 0) {
-    throw new Error(`coverage guard: excluded but not there: ${stale.join(", ")}`);
+    throw new Error(`coverage guard: excluded but not listed: ${stale.join(", ")}`);
   }
   const expected = present.filter((name) => !Object.hasOwn(DECLARATION_ONLY, name));
   if (expected.length === 0) {
-    throw new Error(`coverage guard: no source files found in ${SOURCE_ROOT}`);
+    throw new Error(`coverage guard: the package's source list is empty`);
   }
   const missing = expected.filter(
     (name) => !measured.some((path) => path.endsWith(SOURCE_DIRECTORY + name)),
