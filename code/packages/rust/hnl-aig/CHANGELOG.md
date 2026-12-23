@@ -60,6 +60,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name-byte count are claims about the ceiling itself; the budget's shape is
   also checked at 4,096 symbols.
 
+## [Unreleased] - issue #22493, earlier fix (superseded above)
+
+The timing bar described here was later removed: the work budget in the
+section above replaces it.
+
+### CI
+
+- The ceiling symbol-view time bar compares like with like (#22493). The floor
+  was the least of three samples, but the view was a single sample taken
+  afterwards, so one burst of runner load on that sample failed the bar: on a
+  shared Linux runner the view took 2.09 s on a 0.34 s floor and then 4.04 s on
+  a 0.55 s floor (6-7 x), against 2.2-2.7 x on a quiet machine. The test now
+  runs five rounds, each timing the floor and then the view back to back, and
+  compares the least view with the least floor. The bar itself,
+  `max(2 s, 4 x floor)`, is unchanged, and every round's answer and heap are
+  still checked. A slow algorithm is slow in every round, so it still fails.
+
 ## [0.1.0] - issue #20799 (review fixes included)
 
 ### CI

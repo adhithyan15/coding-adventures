@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/ingot4-tt-package",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "gen and check read the golden corpus directory named by --golden (default code/specs/data/ingot4/golden): <name>.expect.json and <name>.hex for the nine fixed program names, and, in check, the files of the package directory named by --out. File names come from a fixed list or from the generated package's own path list; no file name comes from the command line."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "gen writes the package files (src, test, docs, info.yaml, LICENSE, workflow) under the --out directory. The file names are fixed in the source; nothing is written outside --out and no existing file is read back and executed."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "gen creates the --out directory and its subdirectories (create_dir_all) when they do not exist."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "check lists the package directory tree only to refuse a stray file or a symlink beside the generated files; it reads no listed file that is not in the generated set."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the command line (std::env::args): the subcommand and the --golden and --out directories. No environment variable is read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints one summary line per command."
+    }
+  ],
+  "justification": "A host gen/check program: writes a Tiny Tapeout project layout from a fixed in-source template and the committed golden corpus, and checks it byte for byte. No network, no subprocess (the Icarus, Verilator and Yosys runs are done by hand, outside this crate), no unsafe code."
+}

@@ -11,8 +11,8 @@ needs. `CallbackServer::serve` answers, in three steps:
    request id and the same channel, an operation allowed for that kind of
    request, and budget left (16 per request). A Publish gets its grant
    lookups and saves at most once each, then one reservation, then one
-   commit attempt. A refused commit may still be abandoned, once, so the
-   channel is not left stuck.
+   commit attempt. A refused commit may still be abandoned, and a refused
+   abandon repeated; once an abandon is asked for, no commit is admitted.
 
    No means a `Violation`: an honest broker never does this, so the caller
    ends the broker.
@@ -33,6 +33,16 @@ needs. `CallbackServer::serve` answers, in three steps:
 
 It cannot check whether a ciphertext decrypts; that needs the channel key.
 D18S P2.6d records what follows from that.
+
+## Reservations left open
+
+A broker's abandon can be refused by the same fault that refused its commit.
+So the daemon does not depend on it. When a request is over, note it in
+`LeftOpen` and call `CallbackServer::give_back`, and call that again before
+later requests, and once when the broker's relay ends. It abandons only
+reservations carrying a message id this daemon minted, and keeps those
+storage will not yet let go of: at most 64 ids per channel, oldest dropped
+first.
 
 ## Identity
 

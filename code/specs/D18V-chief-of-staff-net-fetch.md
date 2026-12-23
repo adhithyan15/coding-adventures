@@ -312,9 +312,27 @@ Tool-specific conditions apply on top:
 If any step fails, this source offers that binding nothing, and executing
 one of its tools is `Unauthorized`. Other sources, such as smart home, do their
 own authorization and are not affected: this source can only add tools to a
-surface, so failing closed here means adding none. The supervisor refuses to
-spawn a package that fails these checks, so a failure here means the package
-changed on disk after registration.
+surface, so failing closed here means adding none.
+
+**V-D2a: spawn admission.** The process supervisor runs steps 1 to 3 itself,
+after the signature and digest checks and before it launches a broker or a
+host, and refuses the package with a typed error: the signed manifest must
+parse and derive a `HostProfile`, and its `privilege_tier` must not be above
+the signing key's `maximum_tier`. The Level 1 host repeats the check when it
+builds its launch plan, so a host started some other way refuses too. Both use
+one function, `check_package_manifest` in `chief-of-staff-host-runtime`.
+
+One refusal from `HostProfile` derivation is not a spawn failure: an empty
+tool catalogue. An agent with no tools is a valid agent (v1 and v2 manifests,
+and a skill with "Tools needed: none"). It is admitted and offered nothing.
+The tier ceiling still applies to it.
+
+Step 4 and the tool-specific conditions below are decided per tool, not at
+spawn. A malformed `net` target (V-A1) is one of them: it withholds this
+source's tools but does not stop the spawn.
+
+An earlier version of this section said the supervisor already refused such
+packages. It checked only the signature and the digest (#22147).
 
 The result is cached under the host name, package path and package hash, at
 most 256 entries. A cached entry was computed from bytes whose digest is that
