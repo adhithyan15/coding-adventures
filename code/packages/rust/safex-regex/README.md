@@ -75,7 +75,10 @@ It reports, without running the regex on any host engine:
 - whether a **backtracking** engine could take exponential or polynomial time
   on it. This fails closed: "no blow-up found" is said only when the whole
   structure was analysed; a refused part or a budget gives "not analysed".
-  It is still a structural check, not a safety verdict;
+  It is still a structural check, not a safety verdict. A finding that shows
+  only in the model of a large count says "possible", with no degree. "No
+  blow-up" is about growth and a small fixed number of ways: a host engine can
+  still be slow by a constant factor on a long text;
 - whether two parts can read the same text (SafeX's ambiguity check);
 - a text on which leftmost-longest, SafeX's rule, finds something else;
 - a SafeX source rendering, where one exists (not compiled here);

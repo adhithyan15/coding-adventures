@@ -47,6 +47,8 @@ pub enum FindingKind {
     Unanchored,
     /// `SFX-RX-PARTIAL-ANCHOR`: an anchor that binds only one branch.
     PartialAnchor,
+    /// `SFX-RX-POSSIBLE`: a blow-up that shows only in a modelled count.
+    Possible,
     /// `SFX-RX-UNICODE-VERSION`: the classes are those of Unicode 16.0.
     UnicodeVersion,
     /// `SFX-RX-SHORTHAND`: `\d`, `\w`, `\s`, `\b` differ by dialect.
@@ -67,6 +69,7 @@ impl FindingKind {
             Self::Overlap => "SFX-RX-OVERLAP",
             Self::Unanchored => "SFX-RX-UNANCHORED",
             Self::PartialAnchor => "SFX-RX-PARTIAL-ANCHOR",
+            Self::Possible => "SFX-RX-POSSIBLE",
             Self::UnicodeVersion => "SFX-RX-UNICODE-VERSION",
             Self::Shorthand => "SFX-RX-SHORTHAND",
             Self::EndAnchor => "SFX-RX-END-ANCHOR",
@@ -97,6 +100,10 @@ impl FindingKind {
                  anything around a match"
             }
             Self::PartialAnchor => "an anchor binds one branch only, not the whole alternation",
+            Self::Possible => {
+                "a large count was modelled as a loop, and the model can blow up; \
+                 the regex itself may or may not"
+            }
             Self::UnicodeVersion => {
                 "Unicode classes and case folding here are those of Unicode 16.0; \
                  the host engine may use another version"
@@ -218,6 +225,11 @@ impl fmt::Display for Explanation {
             Exposure::Rescan { .. } => {
                 writeln!(f, "backtracking engines: quadratic time possible")?;
             }
+            Exposure::Possible { .. } => writeln!(
+                f,
+                "backtracking engines: a blow-up is possible; it depends on a large count \
+                 that was only modelled"
+            )?,
         }
         match &self.overlap {
             Overlap::NoneFound => writeln!(f, "overlap: none; every text has one reading")?,
@@ -424,7 +436,9 @@ fn exposure(ast: &Ast, search: bool, exact: bool) -> Exposure {
         .find(|e| {
             matches!(
                 e,
-                Exposure::Exponential { .. } | Exposure::Polynomial { .. }
+                Exposure::Exponential { .. }
+                    | Exposure::Polynomial { .. }
+                    | Exposure::Possible { .. }
             )
         });
     match (inside, found) {
@@ -503,6 +517,7 @@ pub fn explain(pattern: &str, options: &Options<'_>) -> Explanation {
             Exposure::Exponential { span } => explanation.find(FindingKind::Exponential, span),
             Exposure::Polynomial { span, .. } => explanation.find(FindingKind::Polynomial, span),
             Exposure::Rescan { span } => explanation.find(FindingKind::Rescan, span),
+            Exposure::Possible { span } => explanation.find(FindingKind::Possible, span),
             Exposure::NoneFound | Exposure::NotAnalysed => {}
         }
         if options.api == ApiMode::Search {

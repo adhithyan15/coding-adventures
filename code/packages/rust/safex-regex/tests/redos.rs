@@ -54,7 +54,7 @@ fn every_classic_is_flagged_and_runs_in_linear_work() {
                 Exposure::Exponential { .. } => Some(Exponential),
                 Exposure::Polynomial { .. } => Some(Polynomial),
                 Exposure::Rescan { .. } => Some(Rescan),
-                Exposure::NoneFound | Exposure::NotAnalysed => None,
+                Exposure::Possible { .. } | Exposure::NoneFound | Exposure::NotAnalysed => None,
             };
             assert_eq!(got, Some(expected), "{pattern}: {report}");
             let text = format!("{report}");

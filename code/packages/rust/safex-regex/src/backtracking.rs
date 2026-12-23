@@ -28,11 +28,20 @@
 //!
 //! ```text
 //! x{3}, a{0,200}       written out copy by copy
-//! (a|a){30}            large count of a part with choices: modelled as a loop
-//! (a+){10}             also cut to 3 copies, to read a degree: "at least"
+//! (a|a){30}            large count of a part with choices: modelled as a loop,
+//!                      and cut to 3 copies; only what the copies show too is
+//!                      stated, the rest is "possible"
 //! (?:b?|c?)*           two ways to match nothing, in a loop: exponential
+//! (?:|||){13}          the ways to match nothing multiply: not analysed
 //! a?a?a?...a?          no loop, but too many ways to walk: not analysed
 //! ```
+//!
+//! ## Constant factors
+//!
+//! "Nothing found" means no growth was found **and** the fixed number of ways
+//! times the length of each is small, more so for a search, which pays it at
+//! every start. It does not mean fast: a host engine can still be slow by a
+//! constant factor on a long text.
 //!
 //! ## What it is not
 //!
@@ -55,6 +64,12 @@ const COPIES: u32 = 3;
 /// More ways than this to walk the loop-free part of a pattern is not called
 /// clean. Node needs tens of milliseconds from about a million.
 const MAX_PATHS: u64 = 10_000;
+/// Ways times length for one attempt, when the pattern is tied to the start.
+const MAX_ATTEMPT_WORK: u64 = 100_000;
+/// The same for a search, which makes an attempt at every start.
+const MAX_SEARCH_ATTEMPT_WORK: u64 = 2_000;
+/// What a loop adds to the length of a way: it reads on through the text.
+const LOOP_LENGTH: u64 = 100;
 
 /// The worst behaviour found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,6 +93,12 @@ pub enum Exposure {
         /// Bytes of the pattern.
         span: Range<usize>,
     },
+    /// A blow-up shows only in the model of a count too large to write out:
+    /// no degree and no certainty.
+    Possible {
+        /// Bytes of the pattern.
+        span: Range<usize>,
+    },
     /// Nothing found. This is **not** a safety verdict.
     NoneFound,
     /// Too large for the analysis budget. Not the same as nothing found.
@@ -97,8 +118,9 @@ struct Automaton {
     work: u64,
     /// A position in a loop that has two ways to read nothing.
     ambiguous_empty: Option<usize>,
-    /// Alternations with two or more ways to read nothing.
-    forks: u32,
+    /// The product, over alternations, of their branches that can match
+    /// nothing; saturating.
+    empty_ways: u64,
     /// Some count was modelled by a loop or cut short.
     approximated: bool,
 }
@@ -224,24 +246,19 @@ enum Task {
 struct Facts {
     /// One path only: no branches and no variable counts.
     simple: Vec<bool>,
-    /// Has a repetition with no upper bound inside.
-    unbounded: Vec<bool>,
 }
 
 fn facts(ast: &Ast) -> Facts {
     let mut simple: Vec<bool> = Vec::with_capacity(ast.nodes.len());
-    let mut unbounded: Vec<bool> = Vec::with_capacity(ast.nodes.len());
     for node in &ast.nodes {
-        let kids = children(&node.kind);
-        let (own_simple, own_unbounded) = match &node.kind {
-            Kind::Alt(_) => (false, false),
-            Kind::Repeat { min, max, .. } => (*max == Some(*min), max.is_none()),
-            _ => (true, false),
+        let own = match &node.kind {
+            Kind::Alt(_) => false,
+            Kind::Repeat { min, max, .. } => *max == Some(*min),
+            _ => true,
         };
-        simple.push(own_simple && kids.iter().all(|&c| simple[c]));
-        unbounded.push(own_unbounded || kids.iter().any(|&c| unbounded[c]));
+        simple.push(own && children(&node.kind).iter().all(|&c| simple[c]));
     }
-    Facts { simple, unbounded }
+    Facts { simple }
 }
 
 /// How large counts of a part with choices are modelled.
@@ -249,22 +266,19 @@ fn facts(ast: &Ast) -> Facts {
 enum Model {
     /// As a loop, which has every path the count has.
     Over,
-    /// Where the part has a loop of its own, cut to a few copies, which has
-    /// only paths the count has.
+    /// Cut to a few copies, which has only paths the count has.
     Under,
 }
 
 /// Build the position automaton with an explicit stack. A counted repetition
-/// is written out: `x{2,4}` as `x x (x (x)?)?`, `x{2,}` as `x x+`. The second
-/// result says whether a finite count of a looping part was modelled.
+/// is written out: `x{2,4}` as `x x (x (x)?)?`, `x{2,}` as `x x+`.
 fn build(
     ast: &Ast,
     root: usize,
     model: Model,
     facts: &Facts,
     automaton: &mut Automaton,
-) -> Result<(Fragment, bool), Out> {
-    let mut shortened = false;
+) -> Result<Fragment, Out> {
     let mut done: Vec<Fragment> = Vec::new();
     let mut tasks = vec![Task::Enter(root)];
     while let Some(task) = tasks.pop() {
@@ -299,11 +313,9 @@ fn build(
                         let mut fixed = min;
                         if !exact {
                             automaton.approximated = true;
-                            let looping = facts.unbounded[child];
-                            shortened |= looping && max.is_some();
                             fixed = min.min(COPIES);
                             max = match max {
-                                Some(m) if model == Model::Under && looping => {
+                                Some(m) if model == Model::Under => {
                                     Some(fixed + (m - min).min(COPIES))
                                 }
                                 _ => None,
@@ -356,19 +368,19 @@ fn build(
                     first: Vec::new(),
                     last: Vec::new(),
                 };
-                let mut one_alone = false;
+                let mut nullable_branches = 0_u64;
                 for part in parts {
                     automaton.charge(part.first.len() + part.last.len())?;
                     either.nullable |= part.nullable;
-                    one_alone |= part.empties > 1;
+                    nullable_branches += u64::from(part.nullable);
                     either.empties = (either.empties + part.empties).min(2);
                     either.multi |= part.multi;
                     either.first.extend(part.first);
                     either.last.extend(part.last);
                 }
-                if either.empties > 1 {
-                    either.multi = true;
-                    automaton.forks += u32::from(!one_alone);
+                either.multi |= either.empties > 1;
+                if nullable_branches > 1 {
+                    automaton.empty_ways = automaton.empty_ways.saturating_mul(nullable_branches);
                 }
                 done.push(either);
             }
@@ -382,7 +394,7 @@ fn build(
             }
         }
     }
-    Ok((done.pop().ok_or(Out)?, shortened))
+    done.pop().ok_or(Out)
 }
 
 /// Strongly connected components, iteratively (Tarjan). Returns each node's
@@ -754,7 +766,7 @@ fn has_test(ast: &Ast, root: usize) -> bool {
     false
 }
 
-/// One model's answer, and whether a finite count of a loop was modelled.
+/// One model's answer, and whether any count was modelled.
 fn analyse_model(
     ast: &Ast,
     root: usize,
@@ -762,8 +774,12 @@ fn analyse_model(
     model: Model,
     facts: &Facts,
 ) -> Result<(Exposure, bool), Out> {
-    let mut automaton = Automaton::default();
-    let (whole, shortened) = build(ast, root, model, facts, &mut automaton)?;
+    let mut automaton = Automaton {
+        empty_ways: 1,
+        ..Automaton::default()
+    };
+    let whole = build(ast, root, model, facts, &mut automaton)?;
+    let approximated = automaton.approximated;
     let loops = loops(&automaton);
     let meet = meets(&mut automaton)?;
     let exposed = match exponential(&mut automaton, &loops, &meet)? {
@@ -772,46 +788,69 @@ fn analyse_model(
     };
     if let Some(p) = exposed {
         let span = automaton.span[p].clone();
-        return Ok((Exposure::Exponential { span }, shortened));
+        return Ok((Exposure::Exponential { span }, approximated));
     }
     if let Some((degree, p)) = polynomial(&mut automaton, &loops)? {
         let span = automaton.span[p].clone();
         let found = Exposure::Polynomial {
             degree,
-            at_least: shortened,
+            at_least: false,
             span,
         };
-        return Ok((found, shortened));
+        return Ok((found, approximated));
     }
-    if search && !anchored(ast, root) {
-        let can_fail = automaton.approximated || has_test(ast, root);
+    let retried = search && !anchored(ast, root);
+    if retried {
+        let can_fail = approximated || has_test(ast, root);
         if let Some(p) = rescan(&mut automaton, &loops, &meet, &whole, can_fail)? {
             let span = automaton.span[p].clone();
-            return Ok((Exposure::Rescan { span }, shortened));
+            return Ok((Exposure::Rescan { span }, approximated));
         }
     }
-    let many = paths(&mut automaton, &loops, &meet, &whole.first)?
-        .saturating_mul(1 << automaton.forks.min(40));
-    if many > MAX_PATHS {
-        return Ok((Exposure::NotAnalysed, shortened));
+    // No growth found. What is left is the constant factor.
+    let ways =
+        paths(&mut automaton, &loops, &meet, &whole.first)?.saturating_mul(automaton.empty_ways);
+    let looping = loops.cyclic.iter().any(|&c| c);
+    let length = automaton.class.len() as u64 + if looping { LOOP_LENGTH } else { 0 };
+    let cap = if retried {
+        MAX_SEARCH_ATTEMPT_WORK
+    } else {
+        MAX_ATTEMPT_WORK
+    };
+    // With one way, an attempt is no more than its length.
+    let costly = ways > 1 && ways.saturating_mul(length) > cap;
+    if ways > MAX_PATHS || costly {
+        return Ok((Exposure::NotAnalysed, approximated));
     }
-    Ok((Exposure::NoneFound, shortened))
+    Ok((Exposure::NoneFound, approximated))
 }
 
 /// Analyse the tree under `root`, used as a search or anchored at the start.
 pub(crate) fn analyse(ast: &Ast, root: usize, search: bool) -> Exposure {
     let facts = facts(ast);
     let run = |model| analyse_model(ast, root, search, model, &facts);
-    let Ok((over, shortened)) = run(Model::Over) else {
+    let Ok((over, approximated)) = run(Model::Over) else {
         return Exposure::NotAnalysed;
     };
-    if !shortened || !matches!(over, Exposure::Exponential { .. }) {
+    if !approximated {
         return over;
     }
-    // The loop stands for a finite count: say "exponential" only if the
-    // part is so on its own.
-    match run(Model::Under) {
-        Ok((found @ (Exposure::Exponential { .. } | Exposure::Polynomial { .. }), _)) => found,
-        _ => Exposure::NotAnalysed,
+    let span = match &over {
+        Exposure::Exponential { span }
+        | Exposure::Polynomial { span, .. }
+        | Exposure::Rescan { span } => span.clone(),
+        _ => return over,
+    };
+    // The model has more paths than the regex. State only what the copies,
+    // which have fewer, show as well.
+    match (run(Model::Under), over) {
+        (Ok((found @ Exposure::Exponential { .. }, _)), _) => found,
+        (Ok((Exposure::Polynomial { degree, span, .. }, _)), _) => Exposure::Polynomial {
+            degree,
+            at_least: true,
+            span,
+        },
+        (Ok((found @ Exposure::Rescan { .. }, _)), Exposure::Rescan { .. }) => found,
+        _ => Exposure::Possible { span },
     }
 }

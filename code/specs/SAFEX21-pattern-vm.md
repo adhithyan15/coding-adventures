@@ -789,9 +789,18 @@ match, and these findings: `SFX-RX-EXPONENTIAL`, `-POLYNOMIAL`, `-RESCAN`,
 - **It fails closed.** "Nothing found" is reported only when every part of the
   regex is in the analysed structure, written out exactly or through a loop
   that has at least the same paths. Otherwise the report is a finding or "not
-  analysed": a refused construct (its body is still looked into), a budget, or
-  more than 10,000 ways to walk the loop-free part. A degree read from a count
-  cut to three copies is reported as "at least".
+  analysed": a refused construct (its body is still looked into) or a budget.
+- **Modelled counts.** A large count of a part with choices is modelled as a
+  loop. A growth is stated ("exponential", "about n^d") only if it does not
+  depend on that model. If it also shows in three copies of the part, which
+  have fewer paths than the regex, it is stated, with the degree as "at
+  least". Otherwise the report is "possible" (`SFX-RX-POSSIBLE`).
+- **Constant factors.** With no growth, the report is still "not analysed"
+  when the fixed number of ways to walk the pattern exceeds 10,000, or when
+  ways times length exceeds 100,000 for an anchored pattern and 2,000 for a
+  search (a loop adds 100 to the length). Empty alternatives count: the ways
+  to match nothing multiply. "Nothing found" therefore does **not** mean fast:
+  a host engine can still be slow by a constant factor on a long text.
 - **Differs from SAFEX20 §8:** the SafeX source rendering is offered only when
   the ambiguity check passes and every construct has a spelling, and it is
   **not** compiled by this crate, which does not depend on the SafeX front

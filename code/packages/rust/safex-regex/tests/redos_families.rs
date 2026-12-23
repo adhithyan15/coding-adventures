@@ -33,7 +33,10 @@ fn mutations(pattern: &str) -> Vec<String> {
 fn flagged(report: &Explanation) -> bool {
     matches!(
         report.backtracking,
-        Exposure::Exponential { .. } | Exposure::Polynomial { .. } | Exposure::Rescan { .. }
+        Exposure::Exponential { .. }
+            | Exposure::Polynomial { .. }
+            | Exposure::Rescan { .. }
+            | Exposure::Possible { .. }
     )
 }
 
@@ -242,4 +245,65 @@ fn many_uses_of_one_table_are_still_analysed() {
     // The engine's own budget for set ranges still applies to compiling.
     let options = Options::rust().captures(CaptureMode::Discard);
     assert!(compile(&pattern, &options).is_err());
+}
+
+/// Each empty branch is one more way through: they multiply.
+#[test]
+fn many_ways_to_match_nothing_are_counted() {
+    let ten = "(?:|||||||||)";
+    let wide = format!("(?:{})", "|".repeat(1_000));
+    for pattern in [
+        format!("^{}b", ten.repeat(13)),
+        format!("^{ten}{{13}}b"),
+        format!("^{wide}{wide}{wide}b"),
+        format!("^{}b", "(?:(?:(?:|)|)|)".repeat(20)),
+    ] {
+        for options in both() {
+            let report = explain(&pattern, &options);
+            assert_ne!(
+                report.backtracking,
+                Exposure::NoneFound,
+                "{}: {report}",
+                &pattern[..pattern.len().min(60)]
+            );
+        }
+    }
+}
+
+/// A bounded number of ways can still be too much work, when each is long
+/// and a search tries them from every start.
+#[test]
+fn a_large_constant_factor_is_not_called_clean() {
+    let ways = "(?:a|a){3}".repeat(4);
+    for pattern in [
+        format!("{ways}a{{200}}b"),
+        format!("^{ways}a{{200}}b"),
+        format!("^{ways}a*b"),
+    ] {
+        let report = explain(&pattern, &Options::rust());
+        assert_ne!(
+            report.backtracking,
+            Exposure::NoneFound,
+            "{pattern}: {report}"
+        );
+    }
+}
+
+/// A finding read from a count that was modelled gives no degree and no
+/// certainty.
+#[test]
+fn a_modelled_count_is_worded_as_possible() {
+    for pattern in [r"^(?:a|b){10}(?:a|c){10}z", r"^(?:a|aa){5}b"] {
+        for options in both() {
+            let report = explain(pattern, &options).to_string();
+            let line = report
+                .lines()
+                .find(|l| l.starts_with("backtracking engines:"))
+                .unwrap_or("");
+            assert!(
+                !line.contains("n^") && !line.contains("exponential"),
+                "{pattern}: {line}"
+            );
+        }
+    }
 }
