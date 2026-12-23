@@ -112,6 +112,29 @@ class. `\0` outside a class is NUL, which the `regex` crate rejects.
 Character classes and `\b` are **Unicode-aware by default** (matching `regex`);
 `(?-u)` selects the ASCII sets. `(?i)` uses Unicode simple case folding.
 
+## Compile limits
+
+`re:` patterns are typed by users, so `Regex`/`RegexBuilder` compile under
+fixed ceilings. Exceeding one is an `Error`, never a truncated pattern.
+
+| Limit | Value |
+| --- | --- |
+| Pattern length | 65,536 bytes of UTF-8 |
+| Compiled instructions | 200,000 |
+| Character-class ranges held by the parsed pattern | 4,194,304 (32 MiB) |
+| Capture groups | 1,000 |
+| Repetition bound | 100,000 |
+| Group nesting | 250 |
+
+A repeated class shares one range table between all its copies, so
+`\p{Alphabetic}{100000}` compiles in about 6 MB. The range limit counts each
+class atom written in the pattern, once: `\w{100000}` is one table, while
+several thousand `\w` written out reach the limit. The worst accepted patterns
+tested stay under 96 MiB of heap while compiling
+(`tests/compile_memory.rs`).
+
+The `checked` profile has its own caller-supplied limits.
+
 ## Match extents
 
 `is_match` (boolean), `find` (the overall match extent), `captures` (per-group

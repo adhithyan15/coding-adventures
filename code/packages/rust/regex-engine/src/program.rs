@@ -15,9 +15,38 @@
 //! copy-on-write slot vector). The `Save` instructions the capture groups compile
 //! to are epsilon no-ops in the first two modes.
 
-use crate::ast::{Assertion, Ast, Class, Flags, ParseError};
+use crate::ast::{Assertion, Ast, Class, ClassRange, Flags, ParseError};
 use crate::scalar::scalar_range_relation;
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
+
+/// A character class as an instruction holds it: the range table is shared.
+///
+/// ## Why sharing matters
+///
+/// `x{n}` compiles to `n` copies of `x`'s instructions. If each copy owned the
+/// table, memory would be *copies x ranges*, while the program-size cap counts
+/// only *copies*. For `\p{Alphabetic}{100000}`, about 750 ranges of 8 bytes:
+///
+/// ```text
+///   copied:  100,000 x (750 x 8 B)         = about 600 MB
+///   shared:  750 x 8 B + 100,000 x 24 B    = about 2.4 MB
+/// ```
+///
+/// ## Why sharing is safe
+///
+/// A table is read-only from the moment it is built: the VM only binary- or
+/// linear-searches it, and no instruction ever writes to it. So a thousand
+/// instructions reading one table behave exactly like a thousand private
+/// copies. What may differ between copies, `negated` and the case-folding flag,
+/// is stored in the instruction. `Arc` rather than `Rc` keeps [`Program`]
+/// `Send + Sync`, which a `static` regex needs.
+#[derive(Debug, Clone)]
+struct SharedClass {
+    negated: bool,
+    ranges: Arc<[ClassRange]>,
+}
 
 /// One VM instruction.
 #[derive(Debug, Clone)]
@@ -29,7 +58,7 @@ enum Inst {
     Any { dot_all: bool },
     /// Consume one character that is a member of the class, ignoring case if the
     /// `bool` is set.
-    Class(Class, bool),
+    Class(SharedClass, bool),
     /// Zero-width assertion.
     Assert(Assertion),
     /// Continue at both targets, `a` before `b` in priority order.
@@ -129,6 +158,8 @@ fn compile_with_anchor_static(
         dot_all: flags.dot_matches_new_line,
         fold: flags.case_insensitive,
         cap: max_insts,
+        classes: HashMap::new(),
+        tree: std::marker::PhantomData,
     };
     // Bracket the whole program with the overall-match saves (slots 0/1). These are
     // epsilon no-ops for `is_match`/`find`; only `captures` records them.
@@ -318,7 +349,7 @@ fn validate_checked_program(
                     return Err(ProgramInvariant::RangeCount);
                 }
                 let mut previous_end: Option<u32> = None;
-                for range in &class.ranges {
+                for range in class.ranges.iter() {
                     let start = range.start as u32;
                     let end = range.end as u32;
                     if start > end
@@ -542,16 +573,33 @@ fn starts_with_start_anchor(ast: &Ast) -> bool {
     }
 }
 
-struct Compiler {
+struct Compiler<'a> {
     insts: Vec<Inst>,
     /// The `s` and `i` values for the instructions being emitted.
     dot_all: bool,
     fold: bool,
     cap: usize,
+    /// The table already built for each class atom. The key is the atom's
+    /// address in the tree, which a repetition visits again and again; the
+    /// tree is borrowed for as long as the map lives, so no address is reused.
+    classes: HashMap<*const Class, SharedClass>,
+    /// Ties the map's addresses to the borrowed tree.
+    tree: std::marker::PhantomData<&'a Ast>,
 }
 
-impl Compiler {
-    fn emit(&mut self, ast: &Ast) {
+impl<'a> Compiler<'a> {
+    /// The instruction form of `class`, building its table on first sight only.
+    fn shared_class(&mut self, class: &'a Class) -> SharedClass {
+        self.classes
+            .entry(std::ptr::from_ref(class))
+            .or_insert_with(|| SharedClass {
+                negated: class.negated,
+                ranges: Arc::from(class.ranges.as_slice()),
+            })
+            .clone()
+    }
+
+    fn emit(&mut self, ast: &'a Ast) {
         // Stop growing once over the cap; `compile` turns this into an error.
         // This bounds memory even for `{0,huge}` expansions.
         if self.insts.len() > self.cap {
@@ -563,7 +611,10 @@ impl Compiler {
             Ast::AnyChar => self.insts.push(Inst::Any {
                 dot_all: self.dot_all,
             }),
-            Ast::Class(class) => self.insts.push(Inst::Class(class.clone(), self.fold)),
+            Ast::Class(class) => {
+                let class = self.shared_class(class);
+                self.insts.push(Inst::Class(class, self.fold));
+            }
             // A scoped flag change: emit the atom under it, then restore.
             Ast::Flagged {
                 case_insensitive,
@@ -606,7 +657,7 @@ impl Compiler {
         }
     }
 
-    fn emit_alternation(&mut self, branches: &[Ast]) {
+    fn emit_alternation(&mut self, branches: &'a [Ast]) {
         // a|b|c  =>  split a, (split b, c). Jumps route each branch to the end.
         if branches.len() == 1 {
             self.emit(&branches[0]);
@@ -634,7 +685,7 @@ impl Compiler {
         }
     }
 
-    fn emit_repeat(&mut self, inner: &Ast, min: u32, max: Option<u32>, greedy: bool) {
+    fn emit_repeat(&mut self, inner: &'a Ast, min: u32, max: Option<u32>, greedy: bool) {
         match max {
             None if min == 0 && is_nullable(inner) => {
                 // `e*` with a **nullable body** — compile as the optional plus
@@ -1245,7 +1296,7 @@ impl Program {
         }
     }
 
-    fn class_matches(&self, class: &Class, input: char, fold: bool) -> bool {
+    fn class_matches(&self, class: &SharedClass, input: char, fold: bool) -> bool {
         let mut hit = class_contains(class, input);
         if !hit && fold {
             if self.unicode {
@@ -1264,7 +1315,7 @@ impl Program {
 
 /// Binary-search membership over a class's sorted, merged ranges (built by
 /// `ast::make_class`), so Unicode classes with hundreds of ranges stay fast.
-fn class_contains(class: &Class, c: char) -> bool {
+fn class_contains(class: &SharedClass, c: char) -> bool {
     class
         .ranges
         .binary_search_by(|r| {
@@ -1697,7 +1748,7 @@ impl Program {
     /// comparison so long classes cannot hide work inside one VM transition.
     fn class_matches_checked(
         &self,
-        class: &Class,
+        class: &SharedClass,
         ch: char,
         meter: &mut crate::checked::runtime::WorkMeter,
     ) -> Result<bool, crate::checked::runtime::MatchError> {
@@ -1775,9 +1826,9 @@ mod checked_program_validation_tests {
     use super::{
         anchor_after_group_limit, compile_with_anchor_static, map_checked_emit_error,
         validate_checked_program, CheckedCompileError, Inst, Program, ProgramInvariant,
-        StaticCompileError, MAX_GROUPS,
+        SharedClass, StaticCompileError, MAX_GROUPS,
     };
-    use crate::ast::{self, Assertion, Class, ClassRange};
+    use crate::ast::{self, Assertion, ClassRange};
 
     fn program(body: Vec<Inst>) -> Program {
         let mut insts = Vec::with_capacity(body.len() + 3);
@@ -1839,9 +1890,9 @@ mod checked_program_validation_tests {
 
     fn class(ranges: Vec<ClassRange>) -> Inst {
         Inst::Class(
-            Class {
+            SharedClass {
                 negated: false,
-                ranges,
+                ranges: ranges.into(),
             },
             false,
         )
@@ -1965,9 +2016,9 @@ mod checked_program_validation_tests {
         for folded in [
             Inst::Char('a', true),
             Inst::Class(
-                Class {
+                SharedClass {
                     negated: false,
-                    ranges: vec![range('a', 'b')],
+                    ranges: vec![range('a', 'b')].into(),
                 },
                 true,
             ),

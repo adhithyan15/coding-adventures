@@ -25,6 +25,21 @@
   `x` have no effect; `regex` accepts them anywhere and implements them.
 - The `checked` profile is unchanged and refuses every flag group.
 
+### Compile memory is bounded (#22626, legacy profile)
+
+- Repeating a class no longer copies its range table: every instruction
+  compiled from one class atom shares one table. Compiling
+  `\p{Alphabetic}{100000}` (also under `(?i:…)`) took about 600 MB and now
+  takes about 6 MB. Matching is unchanged.
+- New limit: a pattern may be at most 65,536 bytes.
+- New limit: the class atoms written in a pattern may hold at most 4,194,304
+  ranges between them (32 MiB). A repetition counts its atom once. A pattern of
+  several thousand `\w`-sized atoms, which compiled before, is now a "compiled
+  program too large" error.
+- A long bracket class is merged while it is read, and a finished class keeps
+  no spare capacity, so neither can grow past what the limit counts.
+- The `checked` profile's limits and refusals are unchanged.
+
 ### Qualification pins
 
 - Refreshed the SafeX profile and scalar-receipt source identities for the

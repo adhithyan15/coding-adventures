@@ -234,6 +234,37 @@ pub(crate) const NEST_LIMIT: u32 = 250;
 /// to expand billions of copies (a memory / CPU DoS).
 pub(crate) const REPEAT_LIMIT: u32 = 100_000;
 
+/// The most character-class ranges one parsed pattern may hold (legacy profile).
+///
+/// ## Why count ranges
+///
+/// A class is stored as a table of [`ClassRange`]s, 8 bytes each, and a short
+/// escape can name a big table: `\w` is 2 bytes of pattern and roughly 800
+/// ranges, or 6 KB. Each class *atom written in the pattern* owns one table in
+/// the syntax tree, so a 64 KiB pattern of `\w` would hold about 25 million
+/// ranges (200 MB). Capping the total at `2^22` holds that to 32 MiB.
+///
+/// ## Why this also bounds the compiled program
+///
+/// Repeating an atom does not repeat its table: the compiler makes at most one
+/// shared copy per atom in the tree (see `program::SharedClass`). So:
+///
+/// ```text
+///   tree tables     <= 2^22 ranges x 8 bytes = 32 MiB
+///   program tables  <= 2^22 ranges x 8 bytes = 32 MiB
+///   instructions    <= 200,000 x 24 bytes    = under 5 MiB
+/// ```
+///
+/// The value leaves room for every pattern that fits in the length limit and is
+/// built from Engram's widest glob atom, `[\p{Alphabetic}\p{Mark}\p{Nd}_]`.
+pub(crate) const MAX_CLASS_RANGES: usize = 1 << 22;
+
+/// While reading one bracket class, merge the ranges collected so far once
+/// there are this many. `[\w\w\w…]` adds a whole table per item, so without
+/// merging, one 64 KiB class would collect 25 million ranges before the final
+/// merge, and the limit above would be checked too late to help.
+const CLASS_COMPACT_AT: usize = 1 << 16;
+
 /// Parse `pattern` into an [`Ast`], returning the tree, the number of capturing
 /// groups, and the pattern's base flags.
 ///
@@ -259,6 +290,7 @@ pub fn parse(pattern: &str, initial: Flags) -> Result<(Ast, usize, Flags), Parse
         checked_failure: None,
         max_repeat: None,
         number_overflow: false,
+        class_ranges: 0,
     };
     p.parse_all()
 }
@@ -314,6 +346,7 @@ pub(crate) fn parse_checked(
         checked_failure: None,
         max_repeat: Some(max_repeat),
         number_overflow: false,
+        class_ranges: 0,
     };
     let parsed = p.parse_all();
     if let Some(resource) = p.budget_failure {
@@ -374,6 +407,8 @@ struct Parser {
     checked_failure: Option<CheckedFailureKind>,
     max_repeat: Option<u32>,
     number_overflow: bool,
+    /// Ranges held by the class atoms parsed so far (legacy profile only).
+    class_ranges: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -711,6 +746,27 @@ impl Parser {
         Ok(true)
     }
 
+    /// Count a class atom's ranges against [`MAX_CLASS_RANGES`], as soon as the
+    /// atom is built, so at most one table past the limit is ever held. The
+    /// checked profile budgets class storage itself and is not affected.
+    fn charge_class_ranges(&mut self, atom: &Ast) -> Result<(), ParseError> {
+        let Ast::Class(class) = atom else {
+            return Ok(());
+        };
+        if self.checked_profile {
+            return Ok(());
+        }
+        // Cannot overflow: the running total is at most the limit, and one
+        // class has fewer ranges than there are code points.
+        self.class_ranges += class.ranges.len();
+        if self.class_ranges > MAX_CLASS_RANGES {
+            return Err(ParseError(format!(
+                "compiled program too large (> {MAX_CLASS_RANGES} character-class ranges)"
+            )));
+        }
+        Ok(())
+    }
+
     /// Record on a character-consuming atom any `i`/`s` value that differs from
     /// the program-wide one. Everything else passes through untouched.
     fn apply_scoped_flags(&mut self, atom: Ast) -> Result<Ast, ParseError> {
@@ -774,6 +830,7 @@ impl Parser {
     fn parse_repeat(&mut self, depth: u32) -> Result<Ast, ParseError> {
         self.charge_node()?;
         let atom = self.parse_atom(depth)?;
+        self.charge_class_ranges(&atom)?;
         let atom = self.apply_scoped_flags(atom)?;
         let (min, max) = match self.peek() {
             Some('*') => {
@@ -1266,7 +1323,15 @@ impl Parser {
         let mut ranges: Vec<ClassRange> = Vec::new();
         // A `]` immediately after `[` or `[^` is a literal `]`.
         let mut first = true;
+        let mut compact_at = CLASS_COMPACT_AT;
         loop {
+            // A union does not care when it is merged, so merging early changes
+            // no match. Doubling the threshold keeps the total work linear-ish.
+            // The checked profile counts its merge steps, so it is left alone.
+            if !self.checked_profile && ranges.len() >= compact_at {
+                ranges = make_class(false, ranges).ranges;
+                compact_at = CLASS_COMPACT_AT.max(ranges.len() * 2);
+            }
             match self.peek() {
                 None => {
                     if self.checked_profile {
@@ -1477,6 +1542,9 @@ fn make_class(negated: bool, mut ranges: Vec<ClassRange>) -> Class {
         }
         merged.push(r);
     }
+    // Give back the room merging freed. The class limit counts ranges held, so
+    // spare capacity (ten `\w` in one class reserve ten tables) must not stay.
+    merged.shrink_to_fit();
     Class {
         negated,
         ranges: merged,

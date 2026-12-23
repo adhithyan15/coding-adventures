@@ -274,3 +274,15 @@ fn checked_profile_still_refuses_flags_and_has_no_lines() {
         assert_eq!(found, Ok(false), "{pattern:?} on {text:?}");
     }
 }
+
+/// `*`, `+` and `?` after a flag directive are errors, but a `{` there has
+/// nothing to repeat and is read as text, as this profile reads any such `{`.
+#[test]
+fn brace_after_a_flag_directive_is_literal_text() {
+    for pattern in ["a(?m)*", "a(?m)+", "a(?m)?"] {
+        assert!(Regex::new(pattern).is_err(), "{pattern}");
+    }
+    let regex = Regex::new("a(?m){2}").unwrap();
+    assert_eq!(regex.find("xa{2}").map(|m| m.as_str()), Some("a{2}"));
+    assert!(!regex.is_match("aa"));
+}

@@ -64,6 +64,15 @@ impl std::error::Error for Error {}
 /// mirroring the `regex` crate's compile-size limit.
 const MAX_PROGRAM_INSTS: usize = 200_000;
 
+/// The longest pattern [`RegexBuilder::build`] reads, in bytes of UTF-8.
+///
+/// Instructions and class ranges have their own caps, but parsing costs time
+/// and memory before either is reached (each `[\P{M}]` under `(?i)` takes tens
+/// of microseconds), and that cost grows with the pattern. 64 KiB is far longer
+/// than any search typed by hand or built from one. The other limits are 200,000
+/// instructions, `ast::MAX_CLASS_RANGES` and 1,000 capture groups.
+const MAX_PATTERN_BYTES: usize = 64 * 1024;
+
 /// A compiled regular expression.
 #[derive(Debug, Clone)]
 pub struct Regex {
@@ -71,8 +80,9 @@ pub struct Regex {
 }
 
 impl Regex {
-    /// Compile `pattern`. Returns [`Error`] on invalid syntax or an over-large
-    /// program.
+    /// Compile `pattern`. Returns [`Error`] on invalid syntax, on a pattern
+    /// longer than 65,536 bytes, or on an over-large program (more than 200,000
+    /// instructions or 4,194,304 character-class ranges).
     pub fn new(pattern: &str) -> Result<Regex, Error> {
         RegexBuilder::new(pattern).build()
     }
@@ -499,6 +509,12 @@ impl<'a> RegexBuilder<'a> {
 
     /// Compile the configured pattern.
     pub fn build(&self) -> Result<Regex, Error> {
+        // Checked first, before anything is allocated for the pattern.
+        if self.pattern.len() > MAX_PATTERN_BYTES {
+            return Err(Error(format!(
+                "pattern too large (> {MAX_PATTERN_BYTES} bytes)"
+            )));
+        }
         // The builder sets the starting flags; inline `(?…)` flags override
         // them. `unicode` and `multi_line` are controlled by the pattern only.
         let initial = Flags {

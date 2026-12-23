@@ -157,7 +157,7 @@ EXPECTED_CONFIG_SHA256 = {
 }
 EXPECTED_INPUT_IDENTITIES = {
     "code/packages/rust/regex-engine/src/ast.rs": {
-        "git_blob": "2bea04dcfdf11dafeed887e98ee4235fcf7661c6",
+        "git_blob": "2e5319e0ef1b2a2ac05f3e349d56e63a3df2e271",
     },
     "code/packages/rust/regex-engine/src/casefold.rs": {
         "git_blob": "c4e34c7977a53011dd6952a88c116988e45a5a31",
@@ -169,10 +169,10 @@ EXPECTED_INPUT_IDENTITIES = {
         "git_blob": "b37f8d4ed592248f7c9cae8d577d7f40134b0d97",
     },
     "code/packages/rust/regex-engine/src/lib.rs": {
-        "git_blob": "0c5dfee9b2f2dd47fd3b0886e13e65a4e399dc6e",
+        "git_blob": "6f2638a0a0878157f22c001b622e30ca37baad73",
     },
     "code/packages/rust/regex-engine/src/program.rs": {
-        "git_blob": "bc4e48bba07483be7722147eee75d7f3a0e8bb7e",
+        "git_blob": "de549556cdd6ac9c39a25c21bda7ddb27a8fa64f",
     },
     "code/packages/rust/regex-engine/src/scalar.rs": {
         "git_blob": "448cbc1408977511b1077ed573b1dd9eee160d32",

@@ -108,7 +108,8 @@ only; the checked profile still returns `Unsupported` for all of them.
 regex-engine 0.9.0, issue #22595, adds multi-line `^`/`$` under `(?m)` and
 scoped flag groups to the legacy parser only; the checked profile still returns
 `Unsupported` for every flag group, and its `^`/`$` still mean the start and end
-of the text.)
+of the text. 0.9.0 also bounds legacy compile memory, issue #22626; the checked
+limits on this page are unchanged.)
 
 ## Evidence and limits
 
