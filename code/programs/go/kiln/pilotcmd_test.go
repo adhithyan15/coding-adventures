@@ -180,14 +180,13 @@ func runLeaf(t *testing.T, root, pkg string, packs []kp.Pack, rewrite func(pilot
 
 var pilotCache string
 
+// sharedCache is one download cache for a test and its subtests, removed when
+// that test ends.
 func sharedCache(t *testing.T) string {
 	t.Helper()
 	if pilotCache == "" {
-		dir, err := os.MkdirTemp("", "kiln-pilot-cache-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		pilotCache = dir
+		pilotCache = t.TempDir()
+		t.Cleanup(func() { pilotCache = "" })
 	}
 	return pilotCache
 }
@@ -236,6 +235,7 @@ func TestPilotRunsThePilotPackage(t *testing.T) {
 }
 
 func TestPilotNegativeControls(t *testing.T) {
+	sharedCache(t)
 	const testFile = "tests/leaf.test.ts"
 	cases := []struct {
 		name  string
@@ -373,6 +373,7 @@ func TestPilotUsageAndRefusals(t *testing.T) {
 // Either include pattern alone gives an empty coverage report that the runtime
 // passes at 100%.  Removing one must be refused.
 func TestPilotEitherIncludeRemovedFails(t *testing.T) {
+	sharedCache(t)
 	for _, include := range []string{"--test-coverage-include=dist-unit/src/**", "--test-coverage-include=src/**/*.ts"} {
 		l := newLeaf(t)
 		var out bytes.Buffer
@@ -381,5 +382,33 @@ func TestPilotEitherIncludeRemovedFails(t *testing.T) {
 		if code == 0 || !strings.Contains(out.String(), "unparseable-coverage") {
 			t.Errorf("without %s: exit %d\n%s", include, code, out.String())
 		}
+	}
+}
+
+// Head code's output reaches this log, so no line may start a CI command, forge
+// a second line or reorder what a reader sees.
+func TestPilotConsoleEscapes(t *testing.T) {
+	var out, problems bytes.Buffer
+	c := console{&out, &problems}
+	if err := c.Info("::error::x\r\nok 1 \\ ##[group] \x1b[31m\u2028\u202e"); err != nil {
+		t.Fatal(err)
+	}
+	want := "kiln pilot: ::error::x\\u000d\\u000aok 1 \\\\ #\\u0023[group] \\u001b[31m\\u2028\\u202e\n"
+	if out.String() != want {
+		t.Errorf("%q", out.String())
+	}
+	if err := c.Problem(strings.Repeat("é", maxLine)); err != nil {
+		t.Fatal(err)
+	}
+	if got := problems.String(); !strings.HasPrefix(got, "kiln pilot problem: é") || !strings.HasSuffix(got, " [truncated]\n") || len(got) > maxLine+64 {
+		t.Error(len(got))
+	}
+}
+
+func TestPilotReportThatCannotBeWritten(t *testing.T) {
+	l := newLeaf(t)
+	code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil, "--report", l.root)
+	if code != 1 {
+		t.Fatalf("exit %d\n%s", code, out)
 	}
 }
