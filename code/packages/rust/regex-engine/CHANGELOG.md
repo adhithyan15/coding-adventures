@@ -56,6 +56,10 @@
   `DEFAULT_MATCH_LIMIT`, 100,000,000; 0 refuses everything). `MatchBudget` and
   `try_is_match_with` share one budget across calls. A unit is one thread step;
   see the README.
+- New: `Regex::program_size` and `Regex::class_range_count` report a compiled
+  pattern's instructions and class-table ranges, for callers that limit what
+  many patterns hold together.
+- `captures_iter` and `replace_all` have no budgeted form.
 - `find_iter`, `captures_iter` and `replace_all` now make one pass over the
   text, so `a*b|a` is linear: 20,000 characters took about 20 s and now take
   4 ms. Capture groups are read by a second run limited to each match. Matches

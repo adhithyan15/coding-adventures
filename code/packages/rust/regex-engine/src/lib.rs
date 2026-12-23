@@ -123,6 +123,10 @@ impl std::error::Error for MatchBudgetExceeded {}
 /// documents is bounded as a whole. Once a call has failed, the budget is empty.
 /// A budget of 0 allows nothing; there is no "unlimited" value.
 ///
+/// Not every method can be given one: [`Regex::captures_iter`] and
+/// [`Regex::replace_all`] have no budgeted form, so they are unbudgeted. Do not
+/// run them with an untrusted pattern or on untrusted text of unbounded size.
+///
 /// ```
 /// use regex_engine::{MatchBudget, Regex};
 ///
@@ -193,6 +197,35 @@ impl Regex {
     /// instructions or 4,194,304 character-class ranges).
     pub fn new(pattern: &str) -> Result<Regex, Error> {
         RegexBuilder::new(pattern).build()
+    }
+
+    /// The number of instructions in the compiled program. Each is a few dozen
+    /// bytes, and every call pays one work unit per instruction before reading
+    /// any text. A caller that compiles many patterns it does not trust can add
+    /// these up, with [`class_range_count`](Self::class_range_count), to bound
+    /// the memory they hold together.
+    ///
+    /// ```
+    /// use regex_engine::Regex;
+    ///
+    /// let one = Regex::new("x").unwrap().program_size();
+    /// assert_eq!(Regex::new("x{100}").unwrap().program_size(), one + 99);
+    /// ```
+    pub fn program_size(&self) -> usize {
+        self.program.len()
+    }
+
+    /// The number of ranges in the program's character-class tables, 8 bytes
+    /// each. A class that a repetition copies has one table, counted once.
+    ///
+    /// ```
+    /// use regex_engine::Regex;
+    ///
+    /// let class = Regex::new("[a-cx]{100}").unwrap();
+    /// assert_eq!(class.class_range_count(), 2);
+    /// ```
+    pub fn class_range_count(&self) -> usize {
+        self.program.class_range_count()
     }
 
     /// Whether the pattern matches anywhere in `text`.

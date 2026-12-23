@@ -212,3 +212,26 @@ fn one_budget_can_be_shared_and_topped_up() {
     budget.grant(u64::MAX);
     assert_eq!(budget.remaining(), u64::MAX);
 }
+
+#[test]
+fn a_compiled_pattern_reports_its_size() {
+    let size = |pattern: &str| {
+        let re = Regex::new(pattern).unwrap();
+        (re.program_size(), re.class_range_count())
+    };
+    let (literal, none) = size("x");
+    assert_eq!(none, 0);
+    assert_eq!(size("x{100}").0, literal + 99);
+    // A repetition copies instructions but shares the class table.
+    assert_eq!(size("[a-cx]").1, 2);
+    assert_eq!(size("[a-cx]{100}"), (literal + 99, 2));
+    // Two classes written are two tables, even when they are equal.
+    assert_eq!(size("[a-cx][a-cx]").1, 4);
+}
+
+#[test]
+fn a_rejected_empty_match_drops_the_branches_after_it() {
+    // The worked example beside `Scan::step`.
+    let re = Regex::new("a|(?:)|b").unwrap();
+    assert_eq!(spans(&re, "ab"), [(0, 1), (2, 2)]);
+}

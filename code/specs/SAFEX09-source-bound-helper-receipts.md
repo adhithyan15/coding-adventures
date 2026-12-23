@@ -215,8 +215,9 @@ bounded (#22626), where the caller's class parameter took the type that holds a
 shared range table, and `program.rs` and its offsets once more when repeated bodies
 stopped being recompiled. Bounded matching (#22639) refreshed
 `lib.rs` and `program.rs` again, with the offsets, the module declaration's
-included. The text of the helper, module declaration, caller body and
-call expression is unchanged. If the reviewed source head changes before implementation or
+included. Reporting a program's size (#22639, `program_size` and
+`class_range_count`) refreshed them once more. The text of the helper, module
+declaration, caller body and call expression is unchanged. If the reviewed source head changes before implementation or
 publication, refresh the full table and selectors from that new reviewed Git
 tree before using the profile.
 
@@ -226,8 +227,8 @@ tree before using the profile.
 | `casefold.rs` | `cea5cea92cf3ec66cd5ee4241bc6f97099d273dcdb4258e7fc66612f590f7f7e` |
 | `checked.rs` | `5b290573a6d1e666a203f2e56ffeb748ce13cbbdcecca7e517209163fc2e764c` |
 | `checked/runtime.rs` | `6d9ab1379c9659a1ae5213e51d7c376991ac8be156c9a63626c66074334b746c` |
-| `lib.rs` | `ac6342a35615b4e9fc2e082c09369967b856fc44f8dc523479632d801fbb8db1` |
-| `program.rs` | `8ce4c56338881b37c2f92486354d558475f0a67311457347213d401d86cdc8d3` |
+| `lib.rs` | `ef62fda4679d3b16fa2f35991be0efe2061fed370d7ca201db434dd613c7b540` |
+| `program.rs` | `27dc2ee05ff9789604074e2d841178070bc59c1a4801a4eb891f0862165d969a` |
 | `scalar.rs` | `63a55c18738cd526119740be97b104b4f9d71c1c3560988855be8c66d01ebf23` |
 | `unicode_tables.rs` | `446973f7f740038a9c4be4e3460eaade43b85cd926865e9087ed078d2d91a69c` |
 
@@ -241,10 +242,10 @@ The adopter MUST compare both AST spans to these literal selector constants
 before lowering or constructing the symbolic model; it may not merely capture
 the parser-produced spans dynamically. The trusted `mod scalar;` declaration
 in `lib.rs` spans `[2746, 2757)`. In `program.rs`, the
-trusted `class_matches_checked` declaration begins at byte 80198, its body
-spans `[80401, 80986)`, and the unique call expression
+trusted `class_matches_checked` declaration begins at byte 83023, its body
+spans `[83226, 83811)`, and the unique call expression
 `scalar_range_relation(u32::from(ch), u32::from(range.start),
-u32::from(range.end))` spans `[80634, 80716)`. Whole-file pins for `lib.rs` and
+u32::from(range.end))` spans `[83459, 83541)`. Whole-file pins for `lib.rs` and
 `program.rs` detect source changes around these spans, including comments,
 raw-string decoys, call-before-charge edits, and mapping changes. This is a
 reviewed byte-pinned snapshot check, not a general parser-proven call graph or

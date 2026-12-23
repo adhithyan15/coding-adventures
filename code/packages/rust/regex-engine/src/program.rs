@@ -28,7 +28,7 @@
 
 use crate::ast::{Assertion, Ast, ClassRange, Flags, ParseError};
 use crate::scalar::scalar_range_relation;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::convert::Infallible;
 use std::ops::Range;
 use std::rc::Rc;
@@ -53,8 +53,13 @@ impl Meter for Unmetered {
     }
 }
 
-/// Work units charged for copying one capture slot. A slot is 16 bytes, so this
-/// also keeps the slot vectors alive at once under four bytes per unit of limit.
+/// Work units charged for copying one capture slot.
+///
+/// The charge bounds memory as well as time. A slot is an `Option<usize>`, 16
+/// bytes on a 64-bit target, and a copy of it costs 4 units, so
+/// 16 bytes / 4 units = at most 4 bytes of copied slot vectors for each unit of
+/// the limit: 400 MB even if all of the default 100,000,000 units went on
+/// copies that stayed alive at once.
 const UNITS_PER_COPIED_SLOT: usize = 4;
 
 /// A character class as an instruction holds it: the range table is shared.
@@ -888,6 +893,22 @@ impl Compiler {
     }
 }
 
+/// Start a new generation of a thread list: forget which instructions are taken.
+///
+/// `seen[pc] == generation` means "`pc` is taken in the current generation", so
+/// moving to a number no entry holds empties the set without touching it. A long
+/// enough run could use up all the numbers (a `u32` takes one per character per
+/// list). Wrapping around would make an entry left from long ago look current,
+/// so on the wrap the entries are cleared and counting starts again at 1, above
+/// the cleared value 0.
+fn next_generation(generation: &mut u32, seen: &mut [u32]) {
+    *generation = generation.wrapping_add(1);
+    if *generation == 0 {
+        seen.fill(0);
+        *generation = 1;
+    }
+}
+
 /// A priority-ordered set of program counters with O(1) "already added" dedup.
 ///
 /// For `is_match` a thread is just a program counter — no capture slots are
@@ -911,7 +932,7 @@ impl PcList {
     }
     fn clear(&mut self) {
         self.dense.clear();
-        self.generation += 1;
+        next_generation(&mut self.generation, &mut self.seen);
     }
     fn contains(&self, pc: usize) -> bool {
         self.seen[pc] == self.generation
@@ -954,7 +975,7 @@ impl StartList {
     }
     fn clear(&mut self) {
         self.dense.clear();
-        self.generation += 1;
+        next_generation(&mut self.generation, &mut self.seen);
     }
     fn contains(&self, pc: usize) -> bool {
         self.seen[pc] == self.generation
@@ -966,7 +987,7 @@ impl StartList {
     /// taken, so that a new search can be seeded at the same position.
     fn cut(&mut self, keep: usize) {
         self.dense.truncate(keep);
-        self.generation += 1;
+        next_generation(&mut self.generation, &mut self.seen);
     }
 }
 
@@ -1054,8 +1075,13 @@ impl Scan {
     ) -> Result<Option<(usize, usize)>, M::Stop> {
         loop {
             if let Some(&(start, end)) = self.pending.front() {
-                // Threads are ordered by search, so the first one tells whether
-                // the oldest candidate can still change.
+                // Invariant: between steps `clist` is ordered by search number,
+                // oldest first. A step runs the threads in list order, so their
+                // successors reach `nlist` in that order, and a new search is
+                // seeded only after every thread it must outrank. So the first
+                // thread belongs to the oldest search still alive; if that is
+                // newer than the oldest candidate's (`emitted`), no thread can
+                // change that candidate any more.
                 let settled = self
                     .clist
                     .dense
@@ -1112,7 +1138,18 @@ impl Scan {
                         None => self.last_end,
                     };
                     // An empty match where the previous one ended is not a match.
-                    // It still outranks the rest of this step.
+                    // It still outranks the rest of this step: the threads after
+                    // it are dropped, not given another try.
+                    //
+                    // Example: `a|(?:)|b` on "ab" gives 0..1 and 2..2, not
+                    // 0..1 and 1..2. The first match is `a`, so the next search
+                    // starts at 1. There the empty branch matches at once, and
+                    // it is preferred to the `b` branch written after it. The
+                    // empty match touches the previous one and is not reported,
+                    // but it was still this search's preference at position 1,
+                    // so the lower-priority `b` thread is dropped. The search
+                    // tries again at position 2, where the empty branch gives
+                    // 2..2. The `regex` crate answers the same.
                     if start == pos && previous_end == Some(pos) {
                         break;
                     }
@@ -1185,7 +1222,7 @@ impl CaptureList {
     }
     fn clear(&mut self) {
         self.dense.clear();
-        self.generation += 1;
+        next_generation(&mut self.generation, &mut self.seen);
     }
     fn contains(&self, pc: usize) -> bool {
         self.seen[pc] == self.generation
@@ -1693,6 +1730,21 @@ impl Program {
     /// The number of instructions.
     pub(crate) fn len(&self) -> usize {
         self.insts.len()
+    }
+
+    /// The ranges in the class tables this program holds. The copies of a
+    /// repeated class share one table, so each table is counted once.
+    pub(crate) fn class_range_count(&self) -> usize {
+        let mut counted = HashSet::new();
+        self.insts
+            .iter()
+            .filter_map(|inst| match inst {
+                Inst::Class(class, _) => counted
+                    .insert(Arc::as_ptr(&class.ranges))
+                    .then_some(class.ranges.len()),
+                _ => None,
+            })
+            .sum()
     }
 
     /// Whether the pattern matches `input` at or after char index `from`.
@@ -2780,6 +2832,19 @@ mod micro_nfa_model_tests {
         eprintln!(
             "bounded VM live-state boundary: a|a on a peak-per-list={peak}; exact limit completed and one-under returned MatchStateLimitExceeded."
         );
+    }
+
+    #[test]
+    fn a_generation_that_wraps_forgets_every_mark() {
+        let mut list = super::PcList::new(2);
+        list.generation = u32::MAX - 1;
+        list.clear();
+        list.mark(0);
+        assert!(list.contains(0) && !list.contains(1));
+        // The next number would be 0, which an untouched entry holds.
+        list.clear();
+        assert!(!list.contains(0) && !list.contains(1));
+        assert_eq!(list.generation, 1);
     }
 
     #[test]

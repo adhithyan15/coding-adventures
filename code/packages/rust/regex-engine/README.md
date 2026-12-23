@@ -171,6 +171,10 @@ A **work unit** is:
 | starting a search, per byte of text | 1 |
 | copying one capture slot when threads' groups diverge | 4 |
 
+`captures_iter` and `replace_all` have no budgeted form. `program_size` and
+`class_range_count` report how large a compiled pattern is, so that a caller
+compiling many of them can bound their memory together.
+
 `cat` costs a few units per character. The slot charge is what bounds
 `try_captures` on patterns with many groups, in memory too (under four bytes of
 slot vectors per unit of limit). A charge is taken after each thread is
