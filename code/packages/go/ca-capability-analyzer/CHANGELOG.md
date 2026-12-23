@@ -62,6 +62,13 @@
 
 ### Fixed
 
+- The public-pipeline regression test built its analyzer binary as
+  `ca-capability-analyzer` with no `.exe`. On Windows `os/exec` cannot start
+  an extensionless path (it only tries the PATHEXT suffixes), so every CLI
+  run failed before the program started and read as `exit=-1` with empty
+  output. Both tests that build and then run the CLI now name the binary
+  through one `hostExecutableName` helper, which appends `.exe` on Windows;
+  `hostGoTool` uses it too. No assertion changed.
 - Ordinary findings now sort by normalized path, physical byte offset, source
   namespace, alias rank among equivalent keys, and semantic fields. Relative
   sources precede absolute sources on an equal normalized path and offset.

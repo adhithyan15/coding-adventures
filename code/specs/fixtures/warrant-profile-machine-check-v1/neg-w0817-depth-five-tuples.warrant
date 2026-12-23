@@ -1,0 +1,18 @@
+-- expect: W0817
+-- row: VER04y 3.2 depth counts tuples too
+-- phase: check
+-- message: the state type: nesting deeper than 4 levels is not a hardware value
+warrant t v1 profile machine
+  model P1 = (Bool, Bool)
+  model P2 = (P1, Bool)
+  model P3 = (P2, Bool)
+  model P4 = (P3, Bool)
+  model P5 = (P4, Bool)
+  record I(x: Bits<4>)
+  model s_init(s: P5) -> Bool = true
+  model s_step(s: P5, e: I) -> P5 = s
+  machine M:
+    state P5
+    inputs I
+    init s_init
+    step s_step
