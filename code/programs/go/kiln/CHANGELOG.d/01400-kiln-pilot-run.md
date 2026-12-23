@@ -15,6 +15,10 @@
   written by rename and states that network isolation is not enforced.
 - From the second review: a fetch uses no other action, and a `.git` that is a
   dangling link no longer selects folder mode.
+- The 95/95 gate counts lines, branches and functions as Node reports them
+  (every function must be called), so it catches missing tests but not code
+  deliberately hidden on a line inside a called function; a range-based judge
+  using raw V8 coverage is tracked as follow-up work.
 - A core string check: no core source names a language or its tools.
 
 ### Changed

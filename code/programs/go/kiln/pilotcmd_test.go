@@ -426,6 +426,19 @@ func TestPilotNegativeControls(t *testing.T) {
 			}
 			l.write("src/leaf.ts", string(wide))
 		}},
+		// The fourth review's reproduction: lines are counted, so a function on
+		// one line that nothing calls cost no line and added no branch.
+		{"an uncalled function on its own line", "function-coverage: src/leaf.ts: never called: neverRan", func(l leaf) {
+			l.append("src/leaf.ts", oneLineFunction()+"\n")
+		}},
+		{"an uncalled function after a line that runs", "function-coverage: src/leaf.ts: never called: neverRan", func(l leaf) {
+			l.replace("src/leaf.ts", "  return sum;\n}", "  return sum;\n} "+oneLineFunction())
+		}},
+		// The runner leaves a script's first range out of its function counts,
+		// taking it for the module's own.
+		{"an uncalled function first in its file", "function-coverage: src/leaf.ts: never called: neverRan", func(l leaf) {
+			l.replace("src/leaf.ts", "// A few branches", oneLineFunction()+"\n// A few branches")
+		}},
 		{"an import of a file that is not an input", "Cannot find module '../../shared.js'", func(l leaf) {
 			l.write("../shared.ts", "export const shared = 1;\n")
 			l.append("src/leaf.ts", "export { shared } from \"../../shared.js\";\n")
@@ -465,6 +478,12 @@ func forgedCoverage() string {
 	m := `{"version":3,"sources":["../../src/leaf.ts"],"sourcesContent":["export {};\n"],"names":[],"mappings":"AAAA;AAAU` +
 		strings.Repeat(";AAAA", 3000) + `"}`
 	return body + "//# sourceMappingURL=data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(m)) + "\n"
+}
+
+// oneLineFunction is 200 branches that nothing calls, written as one line.
+func oneLineFunction() string {
+	return "export function neverRan(x: number): number { " +
+		strings.Repeat("if (x > 0) { x += 1; } else { x += 2; } ", 200) + "return x; }"
 }
 
 // hiddenFunction is a function of 200 lines that nothing calls, after a type
