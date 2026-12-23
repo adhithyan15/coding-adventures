@@ -32,7 +32,9 @@
 //! `X` and `S` are lowered to the VM's IR, and the list is written out as one
 //! nondeterministic automaton, with its bounds, and with a **mark** where an
 //! item begins and ends. Then two readers run over the same characters,
-//! breadth first, so the first accepting state gives a shortest text:
+//! breadth first, so the first accepting state gives a short witness. (It is
+//! not always the shortest list text: the search counts the characters around
+//! the list too, and the cut search runs before the readings search.)
 //!
 //! | Search | Reader 1 | Reader 2 |
 //! |---|---|---|
@@ -78,17 +80,17 @@ pub(crate) struct Budget {
 
 /// A budget ran out, or the list holds something the search cannot read.
 #[derive(Debug)]
-struct Exhausted;
+pub(crate) struct Exhausted;
 
-type Done<T> = Result<T, Exhausted>;
+pub(crate) type Done<T> = Result<T, Exhausted>;
 
 impl Budget {
-    fn step(&mut self, n: usize) -> Done<()> {
+    pub(crate) fn step(&mut self, n: usize) -> Done<()> {
         self.steps = self.steps.checked_sub(n as u64).ok_or(Exhausted)?;
         Ok(())
     }
 
-    fn keep(&mut self, n: usize) -> Done<()> {
+    pub(crate) fn keep(&mut self, n: usize) -> Done<()> {
         self.bytes = self.bytes.checked_sub(n as u64).ok_or(Exhausted)?;
         Ok(())
     }
@@ -105,6 +107,9 @@ pub(crate) struct Witness {
     pub other: Vec<String>,
     /// The other split is a cut at the separator, not a second reading.
     pub cut: bool,
+    /// The characters the text needs before it and after it, for a
+    /// look-around; usually none.
+    pub around: (String, String),
 }
 
 /// What the check concluded.
@@ -1007,7 +1012,8 @@ impl Search<'_> {
         let classes = self.alphabet.classes.len();
         // Without look-arounds, only the kind of a character matters.
         let by_kind = self.nfa.windows.is_empty();
-        let kinds = [Next::Cr, Next::Lf, Next::Other].map(|next| {
+        // A plain character first, so that a witness reads well.
+        let kinds = [Next::Other, Next::Lf, Next::Cr].map(|next| {
             let of_kind = (0..classes)
                 .filter(|&c| self.alphabet.classes[c].next == next)
                 .collect::<Vec<usize>>();
@@ -1313,6 +1319,7 @@ fn witness(backs: &[Back], last: usize, cutting: bool) -> Witness {
         listed: items(&listed),
         other,
         cut: cutting,
+        around: (whole[..began].to_owned(), whole[end..].to_owned()),
     }
 }
 
@@ -1387,7 +1394,10 @@ fn search(list: &List<'_>, budget: &mut Budget) -> Done<Option<Witness>> {
         if let Some((backs, last)) = search.run()? {
             search.budget.keep(8 * backs.len())?;
             let mut found = witness(&backs, last, cutting);
-            if cutting && found.text.chars().count() <= CONSUMED {
+            // With text around it, a cut of the list text alone would lose
+            // what the look-arounds see; the one cut found is kept.
+            let alone = found.around.0.is_empty() && found.around.1.is_empty();
+            if cutting && alone && found.text.chars().count() <= CONSUMED {
                 // What a consumer would really get, where that differs.
                 // Otherwise, or if the budget is gone, the one cut already
                 // shows a second split: the list is refused either way.

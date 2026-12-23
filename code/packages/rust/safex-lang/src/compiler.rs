@@ -19,7 +19,7 @@ use crate::front::SourceLimits;
 use crate::link::{strip_hidden, Library};
 use crate::loader::{ModuleLimits, Modules};
 use crate::lower::{Budget, Lowered, Lowerer};
-use crate::split;
+use crate::{shape, split};
 use safex_vm::{
     CheckedPattern, CompileError, DiagnosticId, Limits, Match, MatchError, TemplatePart,
 };
@@ -503,6 +503,23 @@ fn drop_look_arounds(step: &mut Step) {
     }
 }
 
+/// Does a step test where it is: an anchor, `rest of`, or a look-around? A
+/// round probed alone is at the start and the end of its own text, so such a
+/// test may hold there and in no round of the whole pattern.
+fn tests_position(steps: &[Step]) -> bool {
+    looks_around(steps)
+        || every_step(steps).iter().any(|s| {
+            matches!(
+                s.kind,
+                StepKind::Position(_) | StepKind::RestOfLine | StepKind::RestOfText
+            )
+        })
+}
+
+/// How a split found in a round with a position test is worded.
+const MAY_HERE: &str =
+    "may be split in more than one way (it was checked apart from the text around it)";
+
 /// How a split that may be ruled out by a look-around is worded.
 const MAY: &str = "may be split in more than one way (look-arounds were set aside to check it)";
 
@@ -529,6 +546,7 @@ fn round_warnings(
         }
         let span = probed.span;
         let mut round = probed.steps();
+        let tested = tests_position(&round);
         let looked = looks_around(&round);
         if looked {
             round = without_look_arounds(&round);
@@ -546,6 +564,8 @@ fn round_warnings(
                 };
                 let how = if looked {
                     MAY
+                } else if tested {
+                    MAY_HERE
                 } else {
                     "can be split in more than one way"
                 };
@@ -832,57 +852,108 @@ fn as_list(step: &Step) -> Option<ListParts<'_>> {
     }
 }
 
-/// Does the pattern have a separated list?
+/// Might the pattern hold a list: one written with `separated by`, or one
+/// written out by hand, which needs a repetition?
 pub(crate) fn has_list(steps: &[Step]) -> bool {
-    every_step(steps).into_iter().any(|s| as_list(s).is_some())
+    every_step(steps).into_iter().any(|s| {
+        matches!(
+            s.kind,
+            StepKind::Optional(_) | StepKind::Repeat { .. } | StepKind::Separated { .. }
+        )
+    })
 }
 
-/// SAFEX20 §7.5: every separated list splits one way only. **Anything that
+/// One list to judge, however it was written.
+struct Candidate {
+    item: safex_vm::ir::Pattern,
+    separator: safex_vm::ir::Pattern,
+    bounds: (u32, Option<u32>),
+    span: Span,
+    item_span: Span,
+    separator_span: Span,
+}
+
+/// SAFEX20 §7.5: every separated list splits one way only, written with
+/// `separated by` or written out (see [`crate::shape`]). **Anything that
 /// could not be checked is refused.** All the lists of a pattern share one
 /// budget.
 fn split_lists(
     scope: Scope,
     pattern: &PatternDecl,
+    lowered: &Lowered,
     parameters: &Parameters,
     options: &Options,
 ) -> Option<Diagnostic> {
+    if !has_list(&pattern.steps) {
+        return None;
+    }
     let mut left = split::Budget {
         steps: options.vm.max_ambiguity_check_steps,
         bytes: options.vm.max_ambiguity_check_bytes,
     };
-    for step in every_step(&pattern.steps) {
-        let Some((item, separator, bounds)) = as_list(step) else {
-            continue;
-        };
-        let alone = |part: &Step| {
-            Lowerer::new(budget(options), parameters, false)
-                .pattern(Scope::WholeText, std::slice::from_ref(part), part.span)
-                .map(|l| l.pattern)
-        };
-        let (lowered_item, lowered_separator) = match (alone(item), alone(separator)) {
-            (Ok(a), Ok(b)) => (a, b),
-            (Err(d), _) | (_, Err(d)) => return Some(d),
+    let unfinished = |span: Span| {
+        Diagnostic::new(
+            Code::AmbiguityCheckLimit,
+            span,
+            "the check that this separated list splits one way only could not be \
+             completed within the budget, so the pattern was not analysed",
+        )
+    };
+    let Ok(hand) = shape::hand_written(&lowered.pattern, &lowered.lists, &mut left) else {
+        return Some(unfinished(pattern.name.span));
+    };
+    let span_of = |s: safex_vm::ir::Span| Span {
+        start: s.start,
+        end: s.end,
+    };
+    let written = every_step(&pattern.steps)
+        .into_iter()
+        .filter_map(|step| Some((step.span, as_list(step)?)))
+        .map(|(span, (item, separator, bounds))| {
+            let alone = |part: &Step| {
+                Lowerer::new(budget(options), parameters, false)
+                    .pattern(Scope::WholeText, std::slice::from_ref(part), part.span)
+                    .map(|l| l.pattern)
+            };
+            Ok(Candidate {
+                item: alone(item)?,
+                separator: alone(separator)?,
+                bounds,
+                span,
+                item_span: item.span,
+                separator_span: separator.span,
+            })
+        });
+    let found = hand.into_iter().map(|found| {
+        Ok(Candidate {
+            item: found.item,
+            separator: found.separator,
+            bounds: found.bounds,
+            span: span_of(found.span),
+            item_span: span_of(found.item_span),
+            separator_span: span_of(found.separator_span),
+        })
+    });
+    for candidate in written.chain(found) {
+        let candidate: Candidate = match candidate {
+            Ok(c) => c,
+            Err(d) => return Some(d),
         };
         let list = split::List {
-            item: &lowered_item,
-            separator: &lowered_separator,
-            bounds,
+            item: &candidate.item,
+            separator: &candidate.separator,
+            bounds: candidate.bounds,
             one_line: matches!(scope, Scope::EachLine | Scope::EachLineUnicode),
         };
         match split::check(&list, &mut left) {
             split::Outcome::OneWay => {}
             split::Outcome::NotAnalysed => {
-                return Some(Diagnostic::new(
-                    Code::AmbiguityCheckLimit,
-                    step.span,
-                    "the check that this separated list splits one way only could not be \
-                     completed within the budget, so the pattern was not analysed",
-                ));
+                return Some(unfinished(candidate.span));
             }
             split::Outcome::TwoWays(witness) => {
                 let mut d = Diagnostic::new(
                     Code::AmbiguousSeparator,
-                    step.span,
+                    candidate.span,
                     if witness.cut {
                         "this separated list can be split in more than one way: a text that \
                          matches the separator can reach into an item; keep it out of the item"
@@ -892,8 +963,9 @@ fn split_lists(
                     },
                 )
                 .with_help(split_help(&witness));
-                d.related.push((item.span, "the item".into()));
-                d.related.push((separator.span, "the separator".into()));
+                d.related.push((candidate.item_span, "the item".into()));
+                d.related
+                    .push((candidate.separator_span, "the separator".into()));
                 return Some(d);
             }
         }
@@ -922,8 +994,18 @@ fn split_help(witness: &split::Witness) -> String {
         };
         format!("{}{more}", shown.join(" | "))
     };
+    let around: Vec<String> = [(&witness.around.0, "before"), (&witness.around.1, "after")]
+        .into_iter()
+        .filter(|(text, _)| !text.is_empty())
+        .map(|(text, side)| format!("{} {side} it", show(text)))
+        .collect();
+    let around = if around.is_empty() {
+        String::new()
+    } else {
+        format!(" (with {})", around.join(" and "))
+    };
     format!(
-        "the text {} splits two ways:\n      as the list reads it: {}\n      {}: {}",
+        "the text {}{around} splits two ways:\n      as the list reads it: {}\n      {}: {}",
         show(&witness.text),
         pieces(&witness.listed),
         if witness.cut {
@@ -989,7 +1071,7 @@ pub(crate) fn analyse(
         Ok(c) => c,
         Err(e) => return (fail(vec![from_vm(&e, span, &lowered)], warnings), None),
     };
-    if let Some(d) = split_lists(scope, pattern, parameters, options) {
+    if let Some(d) = split_lists(scope, pattern, &lowered, parameters, options) {
         return (fail(vec![d], warnings), None);
     }
     if options.warnings {

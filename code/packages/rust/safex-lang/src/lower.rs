@@ -114,6 +114,18 @@ pub(crate) struct Budget {
     pub max_choice_expansion: u32,
 }
 
+/// The nodes of one `separated by` list, which lowers to `X (S X)*`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ListNodes {
+    /// The sequence of the first item and the rounds after it.
+    pub whole: usize,
+    /// S and X, as copied into a round.
+    pub separator: NodeId,
+    pub item: NodeId,
+    /// The count of items, at least one (none is an `optional` around it).
+    pub bounds: (u32, Option<u32>),
+}
+
 /// The finished IR and where its repetitions are, for diagnostics.
 #[derive(Debug)]
 pub(crate) struct Lowered {
@@ -122,6 +134,8 @@ pub(crate) struct Lowered {
     pub repetitions: Vec<(usize, usize, bool)>,
     /// Node ranges made by separators, both ends included.
     pub separators: Vec<(usize, usize)>,
+    /// The `separated by` lists.
+    pub lists: Vec<ListNodes>,
 }
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -137,6 +151,7 @@ pub(crate) struct Lowerer<'a> {
     parameters: &'a BTreeMap<String, String>,
     repetitions: Vec<(usize, usize, bool)>,
     separators: Vec<(usize, usize)>,
+    lists: Vec<ListNodes>,
     /// Probe mode: wrap steps in captures so that splits that no result
     /// shows become visible to the ambiguity check (the `-W` warnings).
     probe: bool,
@@ -164,6 +179,7 @@ impl<'a> Lowerer<'a> {
             parameters,
             repetitions: Vec::new(),
             separators: Vec::new(),
+            lists: Vec::new(),
             probe,
             probes: 0,
             closed: 0,
@@ -212,6 +228,7 @@ impl<'a> Lowerer<'a> {
             },
             repetitions: self.repetitions,
             separators: self.separators,
+            lists: self.lists,
         })
     }
 
@@ -395,6 +412,7 @@ impl<'a> Lowerer<'a> {
             let head = self.closed(item)?;
             let head = self.probed(head, item.span)?;
             self.closed += 1;
+            let mut copied = None;
             let tail = (|| {
                 let again = self.step(item)?;
                 match separator {
@@ -402,6 +420,7 @@ impl<'a> Lowerer<'a> {
                         let first = self.nodes.len();
                         let s = self.step(s)?;
                         self.separators.push((first, s.0));
+                        copied = Some((s, again));
                         self.seq(vec![s, again], span)
                     }
                     None => Ok(again),
@@ -410,6 +429,14 @@ impl<'a> Lowerer<'a> {
             self.closed -= 1;
             let rest = self.repeat(tail?, min.saturating_sub(1), max.map(|m| m - 1), span)?;
             let one_or_more = self.seq(vec![head, rest], span)?;
+            if let Some((separator, item)) = copied {
+                self.lists.push(ListNodes {
+                    whole: one_or_more.0,
+                    separator,
+                    item,
+                    bounds: (min.max(1), max),
+                });
+            }
             if min == 0 {
                 self.repeat(one_or_more, 0, Some(1), span)?
             } else {

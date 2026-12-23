@@ -12,6 +12,9 @@
 //!
 //! An item may look one character behind and one ahead, so the brute force
 //! also puts every short surrounding text around the list.
+//!
+//! The same law is asked of the lists **written out by hand**:
+//! `X, any number of (S, X)` and `any number of (X, S), X`.
 
 mod support;
 
@@ -113,6 +116,17 @@ impl G {
 /// `(negated, character)`.
 type Look = Option<(bool, char)>;
 
+/// How a list is written.
+#[derive(Clone, Copy, Debug)]
+enum Form {
+    /// `separated by`
+    Declared,
+    /// `X, … of (S, X)`
+    Forward,
+    /// `… of (X, S), X`
+    Mirrored,
+}
+
 struct Case {
     item: G,
     behind: Look,
@@ -144,7 +158,7 @@ impl Case {
         }
     }
 
-    fn source(&self) -> String {
+    fn parts(&self) -> (String, String) {
         let word = |negated: bool| if negated { "not " } else { "" };
         let mut item = Vec::new();
         if let Some((negated, c)) = self.behind {
@@ -155,7 +169,50 @@ impl Case {
             item.push(format!("{}before \"{c}\"", word(negated)));
         }
         let item = format!("({})", item.join(", "));
-        let separator = self.separator.source();
+        (item, self.separator.source())
+    }
+
+    /// The list written out, if its bounds need a repetition to say: a
+    /// fixed pair, `X, S, X`, is a sequence and is not judged as a list.
+    fn by_hand(&self, form: Form) -> Option<String> {
+        let (item, separator) = self.parts();
+        let (min, max) = self.bounds;
+        // An `optional` around the list is not counted in its bounds, so an
+        // empty item read as no item is not seen (SAFEX20 §7.5).
+        if min == 0 && self.item.words(0).contains("") {
+            return None;
+        }
+        // `X, any number of (X, X)` is a repetition in steps, not a list.
+        if self.behind.is_none()
+            && self.ahead.is_none()
+            && self.item.words(LENGTH) == self.separator.words(LENGTH)
+        {
+            return None;
+        }
+        // The copies besides the one written out.
+        let (least, most) = (min.saturating_sub(1), max.map(|m| m - 1));
+        let count = match (least, most) {
+            (0, None) => "any number of".to_owned(),
+            (a, None) => format!("at least {a} of"),
+            (0, Some(b)) => format!("at most {b} of"),
+            (a, Some(b)) if a == b => return None,
+            (a, Some(b)) => format!("between {a} and {b} of"),
+        };
+        let list = match form {
+            Form::Declared => return None,
+            Form::Forward => format!("{item}, {count} ({separator}, {item})"),
+            Form::Mirrored => format!("{count} ({item}, {separator}), {item}"),
+        };
+        let list = if min == 0 {
+            format!("optional ({list})")
+        } else {
+            list
+        };
+        Some(format!("pattern p:\n    whole text\n    {list}\n"))
+    }
+
+    fn source(&self) -> String {
+        let (item, separator) = self.parts();
         let list = match self.bounds {
             (1, None) => format!("{item}, repeated, separated by {separator}"),
             (0, None) => format!("any number of {item}, separated by {separator}"),
@@ -251,18 +308,25 @@ impl Case {
 fn witness_length(help: &str) -> usize {
     let line = help.lines().next().expect("a line");
     let from = line.find('"').expect("a quote") + 1;
-    let to = line.rfind('"').expect("a quote");
-    to - from
+    // The next one closes it: the letters here need no escape.
+    line[from..].find('"').expect("a quote")
 }
 
-fn run(seed: u64, cases: usize) {
+fn run(seed: u64, cases: usize, form: Form) {
     let mut rng = Rng::new(seed);
     let options = Options::default();
     let (mut clean, mut cuts, mut twos, mut longer, mut other) = (0, 0, 0, 0, 0);
-    let mut looked = 0;
+    let (mut looked, mut judged) = (0, 0);
     for index in 0..cases {
         let case = Case::random(&mut rng);
-        let source = case.source();
+        let source = match form {
+            Form::Declared => case.source(),
+            _ => match case.by_hand(form) {
+                Some(source) => source,
+                None => continue,
+            },
+        };
+        judged += 1;
         let verdict = compile(&source, None, &Parameters::new(), &options);
         let found = match &verdict {
             Ok(p) => {
@@ -315,16 +379,16 @@ fn run(seed: u64, cases: usize) {
         }
     }
     println!(
-        "seed {seed}: {cases} cases, {clean} one way, {cuts} by a cut, {twos} by two readings, \
+        "{form:?}, seed {seed}: {judged} cases, {clean} one way, {cuts} by a cut, {twos} by two readings, \
          {longer} past the bound, {other} refused by another rule, {looked} judged with a \
          look-around"
     );
     assert!(
-        clean * 20 > cases && cuts * 4 > cases && twos > 0,
+        clean * 20 > judged && cuts * 4 > judged && twos > 0,
         "a weak sample"
     );
     assert!(
-        longer * 33 < cases && other * 3 < cases,
+        judged * 2 > cases && longer * 33 < judged && other * 3 < judged,
         "too many unjudged"
     );
 }
@@ -384,7 +448,13 @@ fn a_character_no_item_holds_makes_the_list_split_one_way() {
 
 #[test]
 fn the_verdict_is_the_brute_force_verdict() {
-    run(1, 400);
+    run(1, 400, Form::Declared);
+}
+
+#[test]
+fn a_list_written_out_by_hand_gets_the_brute_force_verdict() {
+    run(1, 400, Form::Forward);
+    run(1, 400, Form::Mirrored);
 }
 
 /// The same over many more cases; a gate, not part of the ordinary run.
@@ -392,7 +462,9 @@ fn the_verdict_is_the_brute_force_verdict() {
 #[ignore = "long: run in release"]
 fn the_verdict_is_the_brute_force_verdict_at_length() {
     for seed in 2..12 {
-        run(seed, 2000);
+        for form in [Form::Declared, Form::Forward, Form::Mirrored] {
+            run(seed, 2000, form);
+        }
         holds_a_separator_of_its_own(seed, 2000);
     }
 }

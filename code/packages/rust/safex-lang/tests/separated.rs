@@ -188,3 +188,154 @@ fn a_look_around_no_longer_stops_the_warning_check() {
         assert_eq!(codes, expected, "{body}");
     }
 }
+
+/// Is `body` refused by the list check, with these many items each way?
+fn hand_refused(body: &str) {
+    let (_, one, two) = split_refusal(body);
+    assert!(!one.is_empty() && !two.is_empty(), "{body}");
+}
+
+const DAY: &str = "(exactly 4 of digit, \"-\", exactly 2 of digit)";
+const QUERY: &str = "(\"http://\", letters, optional (\"?\", at least 1 of (letter or \",\")))";
+const QUOTED: &str = "(\"\\\"\", any number of (any character except \"\\\"\"), \"\\\"\")";
+
+/// A quoted value that holds no comma, so no cut at a comma reaches into it.
+const PLAIN: &str =
+    "(\"\\\"\", any number of (any character except \"\\\"\" except \",\"), \"\\\"\")";
+
+/// `X, any number of (S, X)` is the same list as `X, repeated, separated by
+/// S`, and lowers to the same IR. Writing it out must not turn the check off
+/// (CWE-436, CWE-20).
+#[test]
+fn a_list_written_out_by_hand_is_judged() {
+    // The third: a quoted value that may hold the separator.
+    let value = "(letters, \"=\", either letters or (\"\\\"\", \
+         any number of (any character except \"\\\"\"), \"\\\"\"))";
+    for (item, separator) in [
+        (DAY, "\"-\""),
+        (QUERY, "\",\""),
+        (QUOTED, "\",\""),
+        (value, "\", \""),
+    ] {
+        hand_refused(&format!("{item}, any number of ({separator}, {item})"));
+    }
+}
+
+/// A quoted item that cannot hold the separator splits one way, written
+/// either way.
+#[test]
+fn a_safe_list_written_out_by_hand_compiles() {
+    for body in [
+        format!("{PLAIN}, any number of (\",\", {PLAIN})"),
+        format!("{PLAIN}, any number of (\",\", {PLAIN}), \",\""),
+        "digits, any number of (\",\", digits)".to_owned(),
+        "any number of (letters, \",\"), letters".to_owned(),
+        "optional (letters, any number of (\", \", letters))".to_owned(),
+        "\"a=\", digits, any number of (\"&a=\", digits)".to_owned(),
+        "\"<\", any number of (letters, \"/\"), \">\"".to_owned(),
+        "digits, \"-\", digits, any number of (\",\", digits, \"-\", digits)".to_owned(),
+        "letter, any number of (letter or digit)".to_owned(),
+        // A repetition in steps, not a list: one digit or three.
+        "digit, optional (digit, digit)".to_owned(),
+        "\"-\", any number of (\"-\", \"-\")".to_owned(),
+    ] {
+        match built(&body) {
+            Ok(p) => assert!(p.warnings.is_empty(), "{body}: {:?}", p.warnings),
+            Err(e) => panic!("{body}: {e}"),
+        }
+    }
+}
+
+#[test]
+fn every_way_of_writing_the_list_out_is_judged() {
+    let d = DAY;
+    for body in [
+        // The mirrored form.
+        format!("any number of ({d}, \"-\"), {d}"),
+        format!("\"-\", any number of ({d}, \"-\"), {d}"),
+        // Wrapped in `optional`, whole or in part.
+        format!("optional ({d}, any number of (\"-\", {d}))"),
+        format!("{d}, optional (any number of (\"-\", {d}))"),
+        format!("{d}, optional (\"-\", {d}, any number of (\"-\", {d}))"),
+        format!("{d}, optional (\"-\", {d}, optional (\"-\", {d}))"),
+        // Bounded, and with copies written out before or after.
+        format!("{d}, at most 3 of (\"-\", {d})"),
+        format!("{d}, \"-\", {d}, optional (\"-\", {d})"),
+        format!("{d}, optional (\"-\", {d}), optional (\"-\", {d})"),
+        format!("{d}, any number of (\"-\", {d}), \"-\", {d}"),
+        // Groups, captures and literals cut differently.
+        "(capture y: exactly 4 of digit), \"-\", exactly 2 of digit, \
+         any number of (\"-\", (exactly 4 of digit, \"-\"), exactly 2 of digit)"
+            .to_owned(),
+        "\"ab\", any number of (\"b\", \"ab\")".to_owned(),
+        // A declared list, then more of it.
+        format!("({d}, repeated, separated by \"-\"), any number of (\"-\", {d})"),
+    ] {
+        hand_refused(&body);
+    }
+}
+
+/// The same item through a snippet on one side and written out on the other.
+#[test]
+fn a_hand_written_list_is_seen_through_snippets() {
+    let source = format!(
+        "snippet day:\n    exactly 4 of digit, \"-\", exactly 2 of digit\n\n\
+         pattern p:\n    whole text\n    day, any number of (\"-\", {DAY})\n"
+    );
+    let refused = compile(&source, None, &Parameters::new(), &Options::default())
+        .expect_err("split two ways");
+    assert_eq!(refused.codes(), [Code::AmbiguousSeparator]);
+}
+
+/// Every list of a pattern is judged, not only the first.
+#[test]
+fn a_second_list_after_a_safe_one_is_judged() {
+    split_refusal(
+        "(letters, repeated, separated by \",\"), \";\", \
+         ((letters, optional \"-\"), repeated, separated by \"-\")",
+    );
+}
+
+/// `each line` takes CR and LF out of the alphabet, and nothing else.
+#[test]
+fn a_list_on_each_line_is_judged_with_every_other_character() {
+    let source = "pattern p:\n    each line\n    \
+        (at least 1 of \"7\", optional \" 7\"), repeated, separated by \" \"\n";
+    let refused =
+        compile(source, None, &Parameters::new(), &Options::default()).expect_err("split two ways");
+    assert_eq!(refused.codes(), [Code::AmbiguousSeparator]);
+}
+
+/// A position test does not hold in every round, so a split found in one
+/// round alone is one that **may** be there.
+#[test]
+fn a_split_past_a_position_test_is_one_that_may_be_there() {
+    for body in [
+        "\"x\", any number of (optional (start of text, \"q\"), optional \"q\", \";\")",
+        "\"x\", any number of (optional (start of line, \"q\"), optional \"q\", \";\")",
+    ] {
+        let p = built(body).unwrap_or_else(|e| panic!("{body}: {e}"));
+        assert_eq!(p.warnings.len(), 1, "{body}: {:?}", p.warnings);
+        let message = &p.warnings[0].message;
+        assert!(message.contains("may be split"), "{body}: {message}");
+    }
+}
+
+/// A witness that needs characters around the list shows them.
+#[test]
+fn a_witness_that_needs_surrounding_text_shows_it() {
+    let Err(Diagnostics(found)) = built("\"a\", repeated, separated by (\"a\", before \",,,\")")
+    else {
+        panic!("accepted");
+    };
+    let help = found[0].help.clone().expect("a witness");
+    assert!(help.contains("\",,,\" after it"), "{help}");
+}
+
+/// A character that reads plainly is preferred to a line break.
+#[test]
+fn a_witness_does_not_use_a_line_break_it_does_not_need() {
+    let (text, _, _) =
+        split_refusal("(exactly 2 of (any character except \";\")), repeated, separated by \",\"");
+    assert!(!text.contains("\\u{d}") && !text.contains("\\n"), "{text}");
+}

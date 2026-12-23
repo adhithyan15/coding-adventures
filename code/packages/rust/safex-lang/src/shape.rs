@@ -1,0 +1,707 @@
+//! # Lists written out by hand (SAFEX20 §7.5)
+//!
+//! `H, any number of (S, H)` **is** `H, repeated, separated by S`: the same
+//! texts, read the same way, and the same IR. A check that only looked for
+//! `separated by` could be turned off by writing the list out, so the shape is
+//! looked for where it cannot be disguised by syntax: in the **lowered IR**,
+//! after snippets are expanded.
+//!
+//! ```text
+//!   H (S H)*        forward: the body of a repetition ends in what precedes it
+//!   (H S)* H        mirrored: the body begins with what follows it
+//!   └──┬──┘
+//!      └─ either one, with more copies written out before or after it,
+//!         counts them all
+//! ```
+//!
+//! ## The canonical form
+//!
+//! Two pieces of IR that say the same thing in different shapes must compare
+//! equal, so the IR is first rewritten:
+//!
+//! | IR | canonical |
+//! |---|---|
+//! | `Seq` inside `Seq` | one flat sequence |
+//! | `Capture` | its child (captures do not change what matches) |
+//! | `Literal "a"` | `Set [a]` (a longer literal is kept whole) |
+//! | a choice of single characters | one `Set` |
+//! | `Repeat{1,1}` | its child |
+//! | a repetition of a repetition of B | one repetition of B |
+//! | `optional (B, any number of B)` | `any number of B` |
+//!
+//! Spans are kept for the diagnostic and ignored by `==`.
+//!
+//! A longer literal is **not** cut into characters. If it were, the end of one
+//! literal would be taken for an item: in a list whose separator is `",ba"`,
+//! an item holding `optional (word, "ba")` would look like a second list of
+//! `"ba"`, and a list that splits one way would be refused.
+//!
+//! ## Which part is the item
+//!
+//! `H` is the **longest** run that the body shares with its neighbour, with at
+//! least one element left over for `S`, and `S` must be more than copies of
+//! `H`. In `"a=", x, any number of
+//! ("&a=", x)` that makes the item `a=x` and the separator `&`.
+//!
+//! What is not recognized is listed in SAFEX20 §7.5.
+
+use crate::lower::ListNodes;
+use crate::sets;
+use crate::split::{Budget, Done, Exhausted};
+use safex_vm::ir::{
+    CaseMode, Extent, Node, NodeId, NodeKind, Pattern, Policies, PositionKind, Span, IR_VERSION,
+};
+use std::collections::HashMap;
+
+/// One element of a canonical sequence.
+#[derive(Debug)]
+struct El {
+    kind: Kind,
+    span: Span,
+}
+
+#[derive(Debug, PartialEq)]
+enum Kind {
+    Set(Vec<(u32, u32)>),
+    /// A literal of two characters or more, kept whole.
+    Text(String),
+    Choice(Vec<Vec<El>>),
+    Repeat {
+        min: u32,
+        max: Option<u32>,
+        body: Vec<El>,
+    },
+    Position(PositionKind),
+    Context {
+        behind: bool,
+        negated: bool,
+        body: Vec<El>,
+    },
+    /// A `separated by` list, kept whole: its insides are never matched
+    /// against what stands beside it. It is judged as written.
+    List {
+        item: Vec<El>,
+        separator: Vec<El>,
+        bounds: (u32, Option<u32>),
+    },
+    Scan {
+        stops: Vec<String>,
+        include: bool,
+    },
+}
+
+/// Equality is of what is matched: neither the span nor how it was written.
+impl PartialEq for El {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+    }
+}
+
+/// A hand-written list, ready to be judged.
+pub(crate) struct Found {
+    pub item: Pattern,
+    pub separator: Pattern,
+    pub bounds: (u32, Option<u32>),
+    /// The repetition, the item and the separator.
+    pub span: Span,
+    pub item_span: Span,
+    pub separator_span: Span,
+}
+
+/// Deeper than any IR the VM accepts.
+const DEPTH: usize = 1024;
+
+/// What one canonical element is charged in memory.
+const ELEMENT: usize = 96;
+
+struct Reader<'a> {
+    pattern: &'a Pattern,
+    /// The `separated by` lists, by the sequence each lowers to.
+    declared: HashMap<usize, ListNodes>,
+    budget: &'a mut Budget,
+}
+
+impl Reader<'_> {
+    fn push(&mut self, out: &mut Vec<El>, kind: Kind, span: Span) -> Done<()> {
+        self.budget.step(1)?;
+        self.budget.keep(ELEMENT)?;
+        out.push(El { kind, span });
+        Ok(())
+    }
+
+    fn sequence(&mut self, id: NodeId, depth: usize) -> Done<Vec<El>> {
+        let mut out = Vec::new();
+        self.node(id, &mut out, depth)?;
+        Ok(out)
+    }
+
+    /// Append node `id` to `out`, in canonical form.
+    fn node(&mut self, id: NodeId, out: &mut Vec<El>, depth: usize) -> Done<()> {
+        let pattern = self.pattern;
+        let node = pattern.nodes.get(id.0).ok_or(Exhausted)?;
+        let depth = depth.checked_sub(1).ok_or(Exhausted)?;
+        let span = node.span;
+        self.budget.step(1)?;
+        match &node.kind {
+            NodeKind::Literal { text, case } => {
+                // SafeX lowers `ignoring case` to sets.
+                if *case != CaseMode::Exact {
+                    return Err(Exhausted);
+                }
+                let mut chars = text.chars();
+                match (chars.next(), chars.next()) {
+                    (None, _) => {}
+                    // One character is the set of that character.
+                    (Some(c), None) => {
+                        self.push(out, Kind::Set(vec![(c.into(), c.into())]), span)?;
+                    }
+                    _ => {
+                        self.budget.keep(text.len())?;
+                        self.push(out, Kind::Text(text.clone()), span)?;
+                    }
+                }
+            }
+            NodeKind::Set { ranges } => {
+                self.budget.keep(8 * ranges.len())?;
+                self.push(out, Kind::Set(ranges.clone()), span)?;
+            }
+            NodeKind::Seq(_) if self.declared.contains_key(&id.0) => {
+                let list = self.declared[&id.0];
+                let kind = Kind::List {
+                    item: self.sequence(list.item, depth)?,
+                    separator: self.sequence(list.separator, depth)?,
+                    bounds: list.bounds,
+                };
+                self.push(out, kind, span)?;
+            }
+            NodeKind::Seq(children) => {
+                for &child in children {
+                    self.node(child, out, depth)?;
+                }
+            }
+            NodeKind::Capture { child, .. } => self.node(*child, out, depth)?,
+            NodeKind::Choice(children) => {
+                let mut branches = Vec::with_capacity(children.len());
+                for &child in children {
+                    branches.push(self.sequence(child, depth)?);
+                }
+                self.choice(out, branches, span)?;
+            }
+            NodeKind::Repeat {
+                child, min, max, ..
+            } => {
+                let body = self.sequence(*child, depth)?;
+                self.repeat(out, body, (*min, *max), span)?;
+            }
+            NodeKind::Position(kind) => self.push(out, Kind::Position(*kind), span)?,
+            NodeKind::Context {
+                behind,
+                negated,
+                child,
+            } => {
+                let body = self.sequence(*child, depth)?;
+                let kind = Kind::Context {
+                    behind: *behind,
+                    negated: *negated,
+                    body,
+                };
+                self.push(out, kind, span)?;
+            }
+            NodeKind::ScanUpTo { stops, include } => {
+                self.budget.keep(stops.iter().map(String::len).sum())?;
+                let kind = Kind::Scan {
+                    stops: stops.clone(),
+                    include: *include,
+                };
+                self.push(out, kind, span)?;
+            }
+            NodeKind::NotInM1(_) => return Err(Exhausted),
+        }
+        Ok(())
+    }
+
+    fn choice(&mut self, out: &mut Vec<El>, mut branches: Vec<Vec<El>>, span: Span) -> Done<()> {
+        if branches.len() == 1 {
+            out.append(&mut branches[0]);
+            return Ok(());
+        }
+        // `either "a" or "b"` is the set `"a" or "b"`.
+        let mut union = Vec::new();
+        for branch in &branches {
+            match branch.as_slice() {
+                [El {
+                    kind: Kind::Set(ranges),
+                    ..
+                }] => {
+                    self.budget.step(ranges.len())?;
+                    union.extend_from_slice(ranges);
+                }
+                _ => return self.push(out, Kind::Choice(branches), span),
+            }
+        }
+        self.push(out, Kind::Set(sets::normalize(union)), span)
+    }
+
+    fn repeat(
+        &mut self,
+        out: &mut Vec<El>,
+        mut body: Vec<El>,
+        (mut min, mut max): (u32, Option<u32>),
+        span: Span,
+    ) -> Done<()> {
+        // A repetition of a repetition. With an inner minimum of at most one,
+        // the counts it can reach have no gap.
+        while let [El {
+            kind: Kind::Repeat { min: inner, .. },
+            ..
+        }] = body.as_slice()
+        {
+            if *inner > 1 {
+                break;
+            }
+            let Some(El {
+                kind:
+                    Kind::Repeat {
+                        min: c,
+                        max: d,
+                        body: deeper,
+                    },
+                ..
+            }) = body.pop()
+            else {
+                return Err(Exhausted);
+            };
+            min = min.saturating_mul(c);
+            max = max.zip(d).map(|(a, b)| a.saturating_mul(b));
+            body = deeper;
+        }
+        // `optional (B, at most k of B)` is `at most k + 1 of B`, and the
+        // same with the copy written after.
+        if (min, max) == (0, Some(1)) {
+            if let Some((more, at_start)) = self.one_more(&body)? {
+                let mut taken = body.remove(if at_start { 0 } else { body.len() - 1 });
+                let Kind::Repeat {
+                    body: ref mut deeper,
+                    ..
+                } = taken.kind
+                else {
+                    return Err(Exhausted);
+                };
+                body = std::mem::take(deeper);
+                max = more.map(|k| k.saturating_add(1));
+            }
+        }
+        if max == Some(0) || body.is_empty() {
+            return Ok(());
+        }
+        if (min, max) == (1, Some(1)) {
+            out.append(&mut body);
+            return Ok(());
+        }
+        self.push(out, Kind::Repeat { min, max, body }, span)
+    }
+
+    /// Is `body` a repetition of B from zero, beside exactly one copy of B?
+    /// If so, its maximum, and whether the repetition comes first.
+    fn one_more(&mut self, body: &[El]) -> Done<Option<(Option<u32>, bool)>> {
+        for (at_start, repeat, copy) in [
+            (false, body.last(), body.get(..body.len().saturating_sub(1))),
+            (true, body.first(), body.get(1..)),
+        ] {
+            let (
+                Some(El {
+                    kind:
+                        Kind::Repeat {
+                            min: 0,
+                            max,
+                            body: deeper,
+                        },
+                    ..
+                }),
+                Some(copy),
+            ) = (repeat, copy)
+            else {
+                continue;
+            };
+            self.budget.step(size(copy))?;
+            if copy == deeper.as_slice() {
+                return Ok(Some((*max, at_start)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Every list in `seq` and inside it.
+    fn lists(&mut self, seq: &[El], found: &mut Vec<Found>) -> Done<()> {
+        let mut stack = vec![seq];
+        while let Some(seq) = stack.pop() {
+            self.budget.step(seq.len())?;
+            // Repetitions already counted into an earlier list here.
+            let mut counted = vec![false; seq.len()];
+            for (i, el) in seq.iter().enumerate() {
+                match &el.kind {
+                    Kind::Choice(branches) => stack.extend(branches.iter().map(Vec::as_slice)),
+                    Kind::Context { body, .. } => stack.push(body),
+                    Kind::List {
+                        item, separator, ..
+                    } => stack.extend([item.as_slice(), separator]),
+                    Kind::Repeat { body, .. } => {
+                        stack.push(body);
+                        let extended = self.extended(seq, i, found)?;
+                        if !extended && !counted[i] && body.len() > 1 {
+                            self.around(seq, i, &mut counted, found)?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Is the repetition at `seq[i]` more of a `separated by` list beside
+    /// it? `(X, repeated, separated by S), any number of (S, X)`.
+    fn extended(&mut self, seq: &[El], i: usize, found: &mut Vec<Found>) -> Done<bool> {
+        let Kind::Repeat { min, max, body } = &seq[i].kind else {
+            return Ok(false);
+        };
+        let mut extended = false;
+        for (beside, after) in [(i.checked_sub(1), true), (Some(i + 1), false)] {
+            let Some(El {
+                kind:
+                    Kind::List {
+                        item,
+                        separator,
+                        bounds,
+                    },
+                ..
+            }) = beside.and_then(|at| seq.get(at))
+            else {
+                continue;
+            };
+            self.budget.step(size(body))?;
+            let (first, second) = if after {
+                (separator, item)
+            } else {
+                (item, separator)
+            };
+            if body.len() != first.len() + second.len()
+                || !body.starts_with(first)
+                || !body.ends_with(second)
+            {
+                continue;
+            }
+            let bounds = (
+                bounds.0.saturating_add(*min),
+                bounds.1.zip(*max).map(|(a, b)| a.saturating_add(b)),
+            );
+            let list = self.found(item, separator, bounds, seq[i].span)?;
+            found.push(list);
+            extended = true;
+        }
+        Ok(extended)
+    }
+
+    fn found(
+        &mut self,
+        item: &[El],
+        separator: &[El],
+        bounds: (u32, Option<u32>),
+        span: Span,
+    ) -> Done<Found> {
+        Ok(Found {
+            bounds,
+            span,
+            item_span: hull(item),
+            separator_span: hull(separator),
+            item: self.build(item)?,
+            separator: self.build(separator)?,
+        })
+    }
+
+    /// Is the repetition at `seq[i]` the tail of a list?
+    fn around(
+        &mut self,
+        seq: &[El],
+        i: usize,
+        counted: &mut [bool],
+        found: &mut Vec<Found>,
+    ) -> Done<()> {
+        let Kind::Repeat { body, .. } = &seq[i].kind else {
+            return Ok(());
+        };
+        // At least one element of the body is left for the separator.
+        let most = body.len() - 1;
+        self.budget.step(2 * size(body))?;
+        let mut forward = body
+            .iter()
+            .rev()
+            .zip(seq[..i].iter().rev())
+            .take(most)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let mut mirrored = body
+            .iter()
+            .zip(&seq[i + 1..])
+            .take(most)
+            .take_while(|(a, b)| a == b)
+            .count();
+        // An item reads something. And a "separator" that is only more of
+        // the item is no separator: `digit, optional (digit, digit)` is one
+        // digit or three.
+        let (s, x) = body.split_at(body.len() - forward);
+        if !reads(x) || copies(s, x) {
+            forward = 0;
+        }
+        let (x, s) = body.split_at(mirrored);
+        if !reads(x) || copies(s, x) {
+            mirrored = 0;
+        }
+        if forward > 0 && forward >= mirrored {
+            self.list(seq, i, forward, false, counted, found)?;
+        }
+        if mirrored > 0 && mirrored >= forward {
+            self.list(seq, i, mirrored, true, counted, found)?;
+        }
+        Ok(())
+    }
+
+    /// Count the copies around `seq[i]`, whose item is the `h` elements at
+    /// the end of its body, or (`mirrored`) at the start.
+    fn list(
+        &mut self,
+        seq: &[El],
+        i: usize,
+        h: usize,
+        mirrored: bool,
+        counted: &mut [bool],
+        found: &mut Vec<Found>,
+    ) -> Done<()> {
+        let Kind::Repeat { min, max, body } = &seq[i].kind else {
+            return Ok(());
+        };
+        let (n, cost) = (body.len(), size(body));
+        let (item, separator) = if mirrored {
+            body.split_at(h)
+        } else {
+            let (s, x) = body.split_at(n - h);
+            (x, s)
+        };
+        // The item beside the repetition, and the repetition itself.
+        let (mut min, mut max) = (min.saturating_add(1), max.map(|m| m.saturating_add(1)));
+        // More of the same: a copy written out counts one, another
+        // repetition of the same body its own bounds.
+        let mut count = |times: (u32, Option<u32>)| {
+            min = min.saturating_add(times.0);
+            max = max.zip(times.1).map(|(a, b)| a.saturating_add(b));
+        };
+        let again = |at: usize| match seq.get(at).map(|el| &el.kind) {
+            Some(Kind::Repeat {
+                min,
+                max,
+                body: other,
+            }) if other == body => Some((*min, *max)),
+            _ => None,
+        };
+        // Before the repetition.
+        let mut from = i;
+        while from > 0 {
+            self.budget.step(cost)?;
+            // Mirrored, an earlier repetition is one more of `H S`.
+            if let Some(times) = again(from - 1).filter(|_| mirrored) {
+                from -= 1;
+                count(times);
+                counted[from] = true;
+            } else {
+                let Some(start) = from.checked_sub(n) else {
+                    break;
+                };
+                // Forward, an item must still stand before the copy.
+                if seq[start..from] != body[..] || !(mirrored || seq[..start].ends_with(item)) {
+                    break;
+                }
+                from = start;
+                count((1, Some(1)));
+            }
+        }
+        // After it.
+        let mut to = i + 1;
+        while to < seq.len() {
+            self.budget.step(cost)?;
+            // Forward, a later repetition is one more of `S H`.
+            if let Some(times) = again(to).filter(|_| !mirrored) {
+                count(times);
+                counted[to] = true;
+                to += 1;
+            } else {
+                // Mirrored, an item must still follow the copy.
+                if seq.get(to..to + n) != Some(&body[..])
+                    || (mirrored && !seq[to + n..].starts_with(item))
+                {
+                    break;
+                }
+                to += n;
+                count((1, Some(1)));
+            }
+        }
+        let list = self.found(item, separator, (min, max), seq[i].span)?;
+        found.push(list);
+        Ok(())
+    }
+
+    /// A canonical sequence as IR.
+    fn build(&mut self, seq: &[El]) -> Done<Pattern> {
+        let mut nodes = Vec::new();
+        let root = self.emit(&mut nodes, seq)?;
+        Ok(Pattern {
+            ir_version: IR_VERSION,
+            extent: Extent::WholeText,
+            policies: Policies::default(),
+            nodes,
+            root,
+        })
+    }
+
+    fn add(&mut self, nodes: &mut Vec<Node>, kind: NodeKind, span: Span) -> Done<NodeId> {
+        self.budget.step(1)?;
+        self.budget.keep(ELEMENT)?;
+        nodes.push(Node { span, kind });
+        Ok(NodeId(nodes.len() - 1))
+    }
+
+    fn emit(&mut self, nodes: &mut Vec<Node>, seq: &[El]) -> Done<NodeId> {
+        let mut children = Vec::with_capacity(seq.len());
+        for el in seq {
+            let kind = match &el.kind {
+                Kind::Set(ranges) => {
+                    self.budget.keep(8 * ranges.len())?;
+                    NodeKind::Set {
+                        ranges: ranges.clone(),
+                    }
+                }
+                Kind::Text(text) => {
+                    self.budget.keep(text.len())?;
+                    NodeKind::Literal {
+                        text: text.clone(),
+                        case: CaseMode::Exact,
+                    }
+                }
+                Kind::Choice(branches) => {
+                    let mut made = Vec::with_capacity(branches.len());
+                    for branch in branches {
+                        made.push(self.emit(nodes, branch)?);
+                    }
+                    NodeKind::Choice(made)
+                }
+                Kind::Repeat { min, max, body } => NodeKind::Repeat {
+                    child: self.emit(nodes, body)?,
+                    min: *min,
+                    max: *max,
+                    lazy: false,
+                },
+                Kind::Position(kind) => NodeKind::Position(*kind),
+                Kind::Context {
+                    behind,
+                    negated,
+                    body,
+                } => NodeKind::Context {
+                    behind: *behind,
+                    negated: *negated,
+                    child: self.emit(nodes, body)?,
+                },
+                // Rounds after the first, as the list was lowered.
+                Kind::List {
+                    item,
+                    separator,
+                    bounds,
+                } => {
+                    let head = self.emit(nodes, item)?;
+                    let next = self.emit(nodes, separator)?;
+                    let again = self.emit(nodes, item)?;
+                    let round = self.add(nodes, NodeKind::Seq(vec![next, again]), el.span)?;
+                    let rest = NodeKind::Repeat {
+                        child: round,
+                        min: bounds.0.saturating_sub(1),
+                        max: bounds.1.map(|m| m.saturating_sub(1)),
+                        lazy: false,
+                    };
+                    let rest = self.add(nodes, rest, el.span)?;
+                    NodeKind::Seq(vec![head, rest])
+                }
+                Kind::Scan { stops, include } => {
+                    self.budget.keep(stops.iter().map(String::len).sum())?;
+                    NodeKind::ScanUpTo {
+                        stops: stops.clone(),
+                        include: *include,
+                    }
+                }
+            };
+            children.push(self.add(nodes, kind, el.span)?);
+        }
+        let span = hull(seq);
+        self.add(nodes, NodeKind::Seq(children), span)
+    }
+}
+
+/// The elements in `seq`, however deep.
+fn size(seq: &[El]) -> usize {
+    seq.iter()
+        .map(|el| {
+            1 + match &el.kind {
+                Kind::Set(ranges) => ranges.len(),
+                Kind::Text(text) => text.len(),
+                Kind::Choice(branches) => branches.iter().map(|b| size(b)).sum(),
+                Kind::Repeat { body, .. } | Kind::Context { body, .. } => size(body),
+                Kind::List {
+                    item, separator, ..
+                } => size(item) + size(separator),
+                Kind::Scan { stops, .. } => stops.iter().map(String::len).sum(),
+                Kind::Position(_) => 0,
+            }
+        })
+        .sum()
+}
+
+/// Is `seq` nothing but copies of `of`?
+fn copies(seq: &[El], of: &[El]) -> bool {
+    !of.is_empty() && seq.len().is_multiple_of(of.len()) && seq.chunks(of.len()).all(|c| c == of)
+}
+
+/// Can some part of `seq` take a character?
+fn reads(seq: &[El]) -> bool {
+    seq.iter().any(|el| match &el.kind {
+        Kind::Set(_) | Kind::Text(_) | Kind::Scan { .. } => true,
+        Kind::Choice(branches) => branches.iter().any(|b| reads(b)),
+        Kind::Repeat { body, .. } => reads(body),
+        Kind::List {
+            item, separator, ..
+        } => reads(item) || reads(separator),
+        Kind::Position(_) | Kind::Context { .. } => false,
+    })
+}
+
+/// From the start of the first to the end of the last.
+fn hull(seq: &[El]) -> Span {
+    Span {
+        start: seq.iter().map(|el| el.span.start).min().unwrap_or(0),
+        end: seq.iter().map(|el| el.span.end).max().unwrap_or(0),
+    }
+}
+
+/// The lists of `pattern` that were not written with `separated by`, or that
+/// extend one. `declared` holds the ones that were.
+pub(crate) fn hand_written(
+    pattern: &Pattern,
+    declared: &[ListNodes],
+    budget: &mut Budget,
+) -> Done<Vec<Found>> {
+    let mut reader = Reader {
+        pattern,
+        declared: declared.iter().map(|list| (list.whole, *list)).collect(),
+        budget,
+    };
+    let root = reader.sequence(pattern.root, DEPTH)?;
+    let mut found = Vec::new();
+    reader.lists(&root, &mut found)?;
+    Ok(found)
+}

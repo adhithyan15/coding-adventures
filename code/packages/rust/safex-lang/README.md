@@ -68,6 +68,25 @@ assert_eq!(refused.codes(), [Code::AmbiguousSeparator]);
 
 There is no switch that turns this into a warning.
 
+The list written out, `X, any number of (S, X)` or `any number of (X, S), X`,
+is judged the same way. That recognition has limits. These are **not** read as
+that list, and can split two ways with no error:
+
+- copies of the item that match the same text but are written with different
+  steps (`digit, any number of digit` written for `digits` on one side,
+  or `"ab"` beside `"a", "b"`),
+  or anything, even a look-around, between the item and the repetition;
+- a choice as the repeated body, or between the item and the repetition;
+- two or more rounds in one body (`X, any number of (S, X, S, X)`), or a
+  separator that is only copies of the item (`X, any number of (X, X)`);
+- a repetition of the rounds repeated again with a minimum above one;
+- a fixed number of copies with no repetition (`X, S, X`);
+- a terminated list with no item beside it (`any number of (X, ";")`);
+- a `separated by` list joined to hand-written copies, other than by a
+  repetition of `(S, X)` just after it or of `(X, S)` just before it;
+- the empty text, where the list is `optional` as a whole and its item may be
+  empty.
+
 ## Snippets and modules (SAFEX23)
 
 ```rust
