@@ -23,7 +23,9 @@
 //! Nothing is canonicalised, prefix-checked and then opened by path: that
 //! order can be raced. What is checked is the handle that is read, so there is
 //! no moment between check and use (CWE-367). Every symbolic link below the
-//! root is refused, wherever it points (CWE-59). Names cannot climb out
+//! root is refused, wherever it points (CWE-59), and so is a file with more
+//! than one name: a **hard link** to a file elsewhere is otherwise an ordinary
+//! file, whose first line a diagnostic would show (CWE-209). Names cannot climb out
 //! (CWE-22): a [`ModuleId`] has no `.`, no `..` and no absolute form. The open
 //! does not block on a FIFO, and at most `max_bytes + 1` bytes are read.
 //!
@@ -32,8 +34,8 @@
 //! Someone who can **write** inside the directory chooses what is loaded;
 //! pin the set with a [`safex_lang::Lock`]. Also:
 //!
-//! - a **hard link** to a file elsewhere is a regular file, and is read;
-//! - a **file system mounted** below the root is followed into;
+//! - a **file system mounted** below the root (a bind mount too) is followed
+//!   into, so files from elsewhere can appear there, hard-link count and all;
 //! - on a **case-insensitive** file system the name `a` also opens `A.safex`
 //!   (two module names still never mean one file, since names are lowercase);
 //! - the path given to [`DirectoryLoader::open`] is the application's own and
@@ -78,7 +80,7 @@ impl Root {
         ))
     }
 
-    fn load(&self, _: &ModuleId, _: usize) -> Result<Vec<u8>, LoadError> {
+    fn load(&self, _: &ModuleId, _: usize, _: bool) -> Result<Vec<u8>, LoadError> {
         match *self {}
     }
 }
@@ -87,6 +89,7 @@ impl Root {
 #[derive(Debug)]
 pub struct DirectoryLoader {
     root: Root,
+    hard_links: bool,
 }
 
 impl DirectoryLoader {
@@ -97,12 +100,25 @@ impl DirectoryLoader {
     ///
     /// It is not a directory that can be opened, or the system is not Unix.
     pub fn open(root: impl AsRef<Path>) -> io::Result<DirectoryLoader> {
-        Root::open(root.as_ref()).map(|root| DirectoryLoader { root })
+        Root::open(root.as_ref()).map(|root| DirectoryLoader {
+            root,
+            hard_links: false,
+        })
+    }
+
+    /// Also load a module whose file has other names (hard links). By
+    /// default such a file is [`LoadError::HardLinked`], because one of its
+    /// names may be outside the directory. Some tools hard-link whole trees;
+    /// use this only when no one else can create files in the directory.
+    #[must_use]
+    pub fn allowing_hard_links(mut self) -> DirectoryLoader {
+        self.hard_links = true;
+        self
     }
 }
 
 impl ModuleLoader for DirectoryLoader {
     fn load(&self, id: &ModuleId, max_bytes: usize) -> Result<Vec<u8>, LoadError> {
-        self.root.load(id, max_bytes)
+        self.root.load(id, max_bytes, self.hard_links)
     }
 }

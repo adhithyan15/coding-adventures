@@ -32,7 +32,12 @@ impl Root {
         Ok(Root(open(path, flags, Mode::empty())?))
     }
 
-    pub(crate) fn load(&self, id: &ModuleId, max_bytes: usize) -> Result<Vec<u8>, LoadError> {
+    pub(crate) fn load(
+        &self,
+        id: &ModuleId,
+        max_bytes: usize,
+        hard_links: bool,
+    ) -> Result<Vec<u8>, LoadError> {
         let mut segments = id.as_str().split('/');
         // A `ModuleId` has at least one segment, and none is `.` or `..`.
         let mut last = segments.next().unwrap_or_default();
@@ -58,6 +63,11 @@ impl Root {
         let stat = fstat(&file).map_err(refused)?;
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
             return Err(LoadError::Refused("it is not a regular file".to_owned()));
+        }
+        // Also asked of the handle. Another name may be anywhere on the
+        // same file system.
+        if stat.st_nlink > 1 && !hard_links {
+            return Err(LoadError::HardLinked);
         }
         if u64::try_from(stat.st_size).map_or(true, |size| size > max_bytes as u64) {
             return Err(LoadError::TooLarge);

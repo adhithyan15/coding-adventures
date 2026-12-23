@@ -116,6 +116,36 @@ fn every_symbolic_link_is_refused() {
     assert_eq!(loader.load(&id("real/m"), 10), Ok(b"m".to_vec()));
 }
 
+/// A second name for a file outside the root reads as that file.
+#[test]
+fn a_hard_link_is_refused() {
+    let (root, outside, loader) = world();
+    fs::hard_link(outside.0.join("secret.safex"), root.0.join("hard.safex")).unwrap();
+    assert_eq!(loader.load(&id("hard"), 1000), Err(LoadError::HardLinked));
+
+    // The diagnostic holds nothing of the file.
+    let source = "use x from \"hard\"\npattern p:\n    whole text\n    x\n";
+    let e = compile_with(
+        source,
+        None,
+        &Parameters::new(),
+        &Options::default(),
+        &Modules::from_loader(&loader),
+    )
+    .map(|_| ())
+    .expect_err("refused");
+    assert_eq!(e.codes(), [Code::Loader]);
+    assert!(!e.render(source).contains("SECRET"), "{e}");
+
+    let trusting = DirectoryLoader::open(&root.0)
+        .expect("opens")
+        .allowing_hard_links();
+    assert_eq!(trusting.load(&id("hard"), 1000), Ok(b"SECRET".to_vec()));
+    // Links are still refused by the loader that trusts hard links.
+    symlink(outside.0.join("secret.safex"), root.0.join("soft.safex")).unwrap();
+    assert!(trusting.load(&id("soft"), 1000).is_err());
+}
+
 #[test]
 fn only_regular_files_and_no_open_blocks() {
     let (root, _outside, loader) = world();

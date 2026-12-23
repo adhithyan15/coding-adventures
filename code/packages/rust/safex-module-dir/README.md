@@ -33,13 +33,16 @@ let pattern = compile_with(
 
 Read access to regular `.safex` files beneath one directory, named by module
 ID. The directory is opened once; every symbolic link below it is refused; the
-opened handle is what is checked and read; reads stop at `max_bytes + 1`.
+opened handle is what is checked and read; reads stop at `max_bytes + 1`. A
+file with more than one name (a hard link) is refused unless you opt out with
+`allowing_hard_links`.
 
 ## What it does not cover
 
 - Whoever can write in the directory chooses what is loaded. Use a
   `safex_lang::Lock`.
-- Hard links and mounted file systems under the root are followed.
+- A file system mounted under the root, bind mounts included, is followed.
+  This is the gap the hard-link check does not close.
 - On a case-insensitive file system, `a` also opens `A.safex`.
 - The root path you pass is followed as given.
 - No timeout: a hung network file system hangs the compilation.
