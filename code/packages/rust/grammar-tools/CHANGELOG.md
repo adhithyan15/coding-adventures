@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.1.1] - 2026-12-23
+## [0.2.0] - 2026-12-23
 
 ### Removed
 - The `serde_json` dependency (A8, zero third-party runtime dependencies;

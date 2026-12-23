@@ -1,6 +1,6 @@
 [package]
 name = "grammar-tools"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "Parser and validator for .tokens and .grammar files — the bridge between human-readable grammar specifications and machine-usable parse tables"
 
