@@ -249,6 +249,11 @@ symlinks on the way), or the launch is refused. That set is:
 On Windows, owner-only means the directory's access list names only the
 user, SYSTEM and Administrators (D18S P2.8b-1).
 
+Every vault, the pairing vaults included, needs its KEK's directory to be
+owner-only with or without a broker: the daemon and `chief-of-staff vault`
+refuse to open it otherwise (`ChiefVaultKekDirectory`), because the vault's
+freshness anchor is kept there (VLT01 F11).
+
 The daemon checks them at startup too (`BrokerSecretDirectory`), so give
 the KEK and the key files directories of their own rather than `$HOME`. A
 directory that does not exist yet is skipped until it does.
@@ -258,3 +263,12 @@ directory that does not exist yet is skipped until it does.
 ```sh
 sh chief-of-staff-daemon/BUILD
 ```
+
+## Reconcile failures in the log
+
+Lines on standard error beginning `chief daemon reconcile:` say that a host
+started failing, fails differently or recovered, that a registry record cannot be
+read, or that storage looks unhealthy (D18R R2c). Repeats are summarised hourly
+at a five-second tick. A repeatedly failing host is retried less often, up to 60
+ticks apart; setting its desired state, or asking for `reconcile_once`, retries
+it at once.

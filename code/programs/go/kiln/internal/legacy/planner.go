@@ -3,7 +3,6 @@ package legacy
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"path"
 	"runtime"
 	"sort"
@@ -60,7 +59,7 @@ func HostArch() (string, error) {
 	case "arm64":
 		return "arm64", nil
 	}
-	return "", fmt.Errorf("unsupported architecture %q", runtime.GOARCH)
+	return "", errUnsupportedArch(runtime.GOARCH)
 }
 
 // cell memoises one computation; concurrent callers share a single run.
@@ -367,7 +366,7 @@ func (pl *planner) entryFull(p string) (entryResult, error) {
 		defer rc.Close()
 		facts, err := hashAndScan(rc, h, info.Exec, path.Dir(p))
 		if err != nil {
-			return entryResult{}, fmt.Errorf("%s: %w", short(p), err)
+			return entryResult{}, wrap(short(p), err)
 		}
 		e := key.FileEntry{Path: p, Kind: key.KindFile, Digest: h.Sum(nil)}
 		if info.Exec {
@@ -407,7 +406,7 @@ func (pl *planner) computeOwn() error {
 	return forEach(len(pl.g.Packages), pl.opt.workers(), func(i int) error {
 		d, err := pl.treeDigest(pl.own[i])
 		if err != nil {
-			return fmt.Errorf("package %s: %w", short(pl.g.Packages[i].Name), err)
+			return errPackage(short(pl.g.Packages[i].Name), err)
 		}
 		pl.ownDigest[i] = d
 		return nil
