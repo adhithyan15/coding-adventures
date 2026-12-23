@@ -176,7 +176,8 @@ feature: a clear rejection at sign time instead of an opaque `EPERM` at runtime.
 
 Every agent is launched with no network, no filesystem, no subprocess
 execution, no FFI or dynamic loading, and no environment inheritance, except
-what S-I6 grants explicitly.
+what S-I6 grants explicitly. The deny-all does **not** cover randomness or the
+clock: every agent has both, whatever its manifest says (S-P1a).
 
 The design makes this cheap: because capabilities are exercised by asking the
 broker, the sandbox never has to express "allow reading this path" in OS terms.
@@ -502,7 +503,8 @@ anywhere without these preconditions.
 ### S-I6 — capabilities are brokered by default; direct grants are opt-in and bounded
 
 A declared capability defaults to **brokered**: denied at the OS level,
-available only by asking. A capability may be promoted to a **direct grant**
+available only by asking. (`rand` and `time` are the recorded exception: they
+are **ambient**, S-P1a.) A capability may be promoted to a **direct grant**
 only where the OS can enforce it narrowly and a measurement justifies it —
 brokering per-read over a large data directory is the motivating case.
 
@@ -918,14 +920,23 @@ is not a boundary; that is the S-B1 error this spec exists to prevent.
 ### S-P1 — every capability maps to a primitive with an honest coverage label
 
 `capability-os-sandbox` lowers manifests into per-platform plans labelled
-`direct`, `brokered`, `launch_time`, or `unsupported`. (`advisory` exists to
-be refused: S-P2.) Those labels are load-bearing and are never rounded up.
+`direct`, `brokered`, `launch_time`, `ambient`, or `unsupported`. (`advisory`
+exists to be refused: S-P2.) Those labels are load-bearing and are never
+rounded up.
+
+| Label | What it claims |
+|---|---|
+| `direct` | a kernel primitive names the exact declared target |
+| `brokered` | the base denies the operation; a broker performs it after checking the manifest |
+| `launch_time` | the boundary is set when the process is spawned |
+| `ambient` | **no claim**: the base sandbox grants it to every agent, declared or not (S-P1a) |
+| `unsupported` | the platform cannot enforce it; the launch fails (S-P3) |
 
 | Platform | Primitives | Privilege | Floor |
 |---|---|---|---|
 | **OpenBSD** | `pledge`, `unveil`, `fd_inheritance` | none | 5.9 / 6.4 |
 | **FreeBSD** | Capsicum `capability_mode`, `cap_rights`, `fd_rights`; jail `rctl`, `vnet_firewall` | none | **11+** |
-| **Linux** | `seccomp` (process, clock, brokered resolver), `landlock.path_beneath`, `fd_table` | none | 3.5 seccomp; Landlock ABI-negotiated |
+| **Linux** | `seccomp` (process, brokered resolver; clock and entropy are ambient, S-P1a), `landlock.path_beneath`, `fd_table` | none | 3.5 seccomp; Landlock ABI-negotiated |
 | **Linux, privileged mode only** | `mount_namespace`, `cgroup_bpf.sock_addr` | `CAP_BPF`/`CAP_NET_ADMIN`, cgroup delegation | — |
 | **macOS** | `seatbelt.profile`, `posix_spawn.file_actions`, env allowlist | none | 10.5+ |
 | **Windows** | AppContainer ACL and network capability, `restricted_token`, `job_object`, `process_mitigation.dll_policy`, `handle_inheritance` | none for AppContainer | 8+ |
@@ -1009,6 +1020,63 @@ on failure.** `ENOSYS` from `cap_enter` on a kernel without `options
 CAPABILITIES`, `EOPNOTSUPP` from `landlock_create_ruleset`, and `EINVAL` from
 `seccomp` are launch failures under S-P3, never warnings. An unchecked return
 leaves the process entirely unsandboxed while the plan reports success.
+
+### S-P1a — randomness and the clock are ambient in the base sandbox
+
+**Recorded exception (#22161).** `rand:read`, `time:read` and `time:sleep` are
+not enforced per capability. They are lowered to `ambient` on every platform,
+Portable included, under the primitives `<os>.base.ambient_entropy` and
+`<os>.base.ambient_clock`. Every agent has them, with or without the
+capability:
+
+| Platform | What the base grants every agent |
+|---|---|
+| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`; Landlock grants read of `/dev/urandom` |
+| macOS | Seatbelt allows reading `/dev/urandom` and `/dev/random`; it does not mediate the clock or `getentropy` |
+| Windows, FreeBSD, OpenBSD | AppContainer, Capsicum capability mode and `pledge("stdio")` all leave randomness and the clock available |
+
+An earlier draft of the lowering labelled these `brokered` ("the broker serves
+entropy", "the broker answers them"). That was false: no applier denied them,
+so no broker was ever in the path.
+
+**Why they stay granted.**
+
+- Rust std, libc and the dynamic loader call `getrandom` at start and at
+  run time (hash map seeds, allocator hardening). A program without it does
+  not run.
+- The same is true of the clock. On Linux most clock reads are answered by
+  the vDSO with no syscall at all, so a seccomp filter cannot see them, and
+  CPU instructions such as `rdtsc` and `rdrand` are outside any syscall
+  filter.
+
+**What the label means.** A manifest that declares `rand:read` or `time:*`
+is accurate, and it launches: `launch_preconditions` accepts an `ambient`
+rule. The rule restricts nothing and grants nothing the agent did not already
+have. A summary counts it in `ambient_rules`, never as brokered or native
+enforcement.
+
+**The D21 consequence.** D21 gives `rand` and `time` capabilities so that a
+simulated host can control every source of nondeterminism. The kernel sandbox
+does not deliver that. **The absence of a `rand` or `time` capability does not
+make an agent deterministic or replayable**, and no consumer may infer it from
+a manifest or from a sandbox plan. If determinism is ever required it needs a
+separate mechanism: for example, code reaching clocks and entropy only through
+its generated capability interface, with brokered implementations behind it
+(#22142), backed by build-time checks against direct use.
+
+The same caution applies to scheduling: the Linux base allows
+`clone(CLONE_THREAD)` to every agent. `thread:*` is still `unsupported`, so a
+manifest that *declares* a thread role cannot launch, but an agent that
+declares none is not thereby single-threaded.
+
+**The rule that keeps this honest.** A capability class other than `fs` may be
+labelled `brokered` only if the base filter gives every agent no syscall and no
+file path that performs it. `fs` is the exception: the base already lets every
+agent read the runtime library trees and a few fixed device files
+(`LIBRARY_DIRECTORIES` and `BASE_FILES` on Linux), so an `fs:read` grant inside
+those paths adds nothing beyond the base. On Linux and macOS a test pins the
+base grants of entropy and clock to the classes labelled `ambient`. The
+Windows applier has no such test yet.
 
 ### S-P2 — advisory coverage is not a grant
 
@@ -1163,7 +1231,9 @@ through S-I3 before two weeks are spent on Windows.
      - All `net:*` grants are brokered. No unprivileged primitive scopes a
        socket or a lookup to one host.
      - A wildcard or glob target is brokered.
-     - Time grants are brokered too.
+     - `rand` and `time` grants are `ambient`: the base grants them to every
+       agent, so no rule restricts them (S-P1a, #22161). P2.1 first labelled
+       them brokered, which no applier made true.
    - What stays `Direct` is exact-path filesystem rules: Landlock, Seatbelt
      literals, AppContainer ACLs, Capsicum and unveil. The Linux applier must
      probe the Landlock ABI and refuse the launch when the kernel cannot
@@ -1860,6 +1930,9 @@ through S-I3 before two weeks are spent on Windows.
         the building:
         - The channel store gained `abandon_pending_at(sequence)`, so an
           abandon gives back only the reservation it names.
+        - The in-process path (no `[hosts.broker]`) publishes with the store's
+          one-call append, which settles its own reservation when the commit
+          fails (D18P, "One-call append").
         - A second acknowledgement of the same message is refused, as the
           old dispatcher refused it, because its receipt is gone once
           acknowledged.

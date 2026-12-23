@@ -1,0 +1,39 @@
+Behaviour › compression is deterministic
+Behaviour › incompressible data does not expand beyond 4N+10 bytes
+Behaviour › repetitive data compresses significantly
+EdgeCases › binary data with nulls
+EdgeCases › exact window boundary match
+EdgeCases › initial buffer seed is used in decode
+EdgeCases › long run of identical bytes compresses well
+EdgeCases › overlapping match decoded byte-by-byte
+EdgeCases › single byte encodes as literal
+EdgeCases › very long input round-trips correctly
+Parameters › lengths below minMatch are not emitted as backreferences
+Parameters › lengths never exceed maxMatch
+Parameters › offsets never exceed windowSize
+RoundTrip › 0xFF bytes round-trip
+RoundTrip › all 256 byte values round-trip
+RoundTrip › compress/decompress round-trip
+RoundTrip › empty
+RoundTrip › null bytes round-trip
+RoundTrip › round-trip: "aaaaaaaaaa"
+RoundTrip › round-trip: "ababababab"
+RoundTrip › round-trip: "hello world"
+RoundTrip › round-trip: "the quick brown fox"
+RoundTrip › single bytes
+Serialisation › compress/decompress all spec vectors
+Serialisation › empty data deserialises to empty array
+Serialisation › serialise/deserialise is a no-op
+Serialisation › serialised format is 4 + N*4 bytes
+SpecVectors › AABCBBABC with min_match=2 → round-trip holds
+SpecVectors › AABCBBABC with min_match=3 → all literals
+SpecVectors › all identical bytes exploit overlap mechanism
+SpecVectors › empty input produces no tokens
+SpecVectors › no repetition → all literal tokens
+SpecVectors › repeated pair uses backreference
+lz77 hostile headers › count larger than remaining bytes yields the present tokens
+lz77 hostile headers › count smaller than remaining bytes stops at the count
+lz77 hostile headers › invalid offsets do not read undefined bytes
+lz77 hostile headers › max count header only
+lz77 round trips › round-trips a seeded random sample
+lz77 round trips › round-trips every input of length <= 2
