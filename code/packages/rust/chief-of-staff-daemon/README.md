@@ -249,6 +249,11 @@ symlinks on the way), or the launch is refused. That set is:
 On Windows, owner-only means the directory's access list names only the
 user, SYSTEM and Administrators (D18S P2.8b-1).
 
+Every vault, the pairing vaults included, needs its KEK's directory to be
+owner-only with or without a broker: the daemon and `chief-of-staff vault`
+refuse to open it otherwise (`ChiefVaultKekDirectory`), because the vault's
+freshness anchor is kept there (VLT01 F11).
+
 The daemon checks them at startup too (`BrokerSecretDirectory`), so give
 the KEK and the key files directories of their own rather than `$HOME`. A
 directory that does not exist yet is skipped until it does.
