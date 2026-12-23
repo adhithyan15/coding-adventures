@@ -86,3 +86,28 @@ fn explain_says_when_a_search_was_cut_short() {
     let out = String::from_utf8(out.stdout).unwrap();
     assert!(out.contains("Search limit reached for \"p\""), "{out}");
 }
+
+/// A query with a prior is decided from its evidence, so no extra search is
+/// spent on proving the query itself.
+#[test]
+fn an_aggregated_query_is_not_searched_on_its_own() {
+    let (code, out) = run(
+        "gt_prior_self",
+        "prior 0.9 for p\nrule { head: p when: p }\n? p\n",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("truncated_queries"), "{out}");
+}
+
+/// Without clauses the query is probed, within a budget.
+#[test]
+fn a_runaway_join_behind_a_plain_query_is_flagged_not_exhausted() {
+    let mut src = String::new();
+    for i in 0..200 {
+        src.push_str(&format!("relate d(x{i})\n"));
+    }
+    src.push_str("rule { head: h when: d($a), d($b), d($c), nope($a, $b, $c) }\n? h\n");
+    let (code, out) = run("gt_join", &src);
+    assert_eq!(code, 0, "{}", &out[..out.len().min(400)]);
+    assert!(out.contains("\"truncated_queries\":[\"h\"]"), "{out}");
+}

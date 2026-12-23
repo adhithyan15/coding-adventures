@@ -4,3 +4,6 @@
   limit, the output carries `truncated_queries` and the decision is not
   `determinate` (reason `search_limit_exceeded`).
 
+- The extra search that looks for a truncated ground query is bounded, and runs
+  only for queries with no prior or contribution clauses.
+

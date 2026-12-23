@@ -40,9 +40,9 @@ use adj_lang_cli::{contains_var, esc, payload, query_echo, sensitive_input, FsPr
 use logic_core::{atom, compound, var, LogicVar, Term};
 use logic_engine::govern::Standing;
 use logic_engine::{
-    enumerate_all, enumerate_governing, numeric_exact_magnitude, DerivationOrigin,
-    DifferentialDecision, Fact, GovernStatus, GovernedResult, KnowledgeBase, LRAggregateResult,
-    LrAggregateWarning, Proof, Provenance, TrustTier,
+    enumerate_all, enumerate_governing, enumerate_within, numeric_exact_magnitude,
+    DerivationOrigin, DifferentialDecision, Fact, GovernStatus, GovernedResult, KnowledgeBase,
+    LRAggregateResult, LrAggregateWarning, Probability, Proof, Provenance, SearchBudget, TrustTier,
 };
 
 mod explain;
@@ -1388,15 +1388,26 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Whether a search that a ground query's decision rests on gave up: the search
-/// for the query itself, or for any evidence its likelihood clauses name. A
-/// term asserted outright as a certain fact needs no search.
+/// Whether a search that a ground query's decision rests on gave up: a search
+/// for any evidence its likelihood clauses name, or, when it has no such
+/// clauses, the search for the query itself. A term asserted outright as a
+/// certain fact needs no search.
 fn ground_search_gave_up(query: &Term, kb: &KnowledgeBase) -> bool {
     // A directly observed term answers without a search; a search that gave up
     // returns nothing.
     let gave_up =
         |term: &Term| kb.observed_evidence(term).is_none() && enumerate_all(term, kb).truncated;
-    let mut terms: Vec<&Term> = vec![query];
+    // A query with likelihood clauses is decided by aggregating its evidence;
+    // whether SLD could also prove it has no bearing, and finding out can cost
+    // far more than the program's own answer.
+    let aggregated = kb.prior_for(query).is_some()
+        || !kb.contributions_for(query).is_empty()
+        || !kb.joint_contributions_for(query).is_empty()
+        || !kb.predicate_contributions_for(query).is_empty();
+    if !aggregated && own_search_gave_up(query, kb) {
+        return true;
+    }
+    let mut terms: Vec<&Term> = Vec::new();
     terms.extend(kb.contributions_for(query).iter().map(|c| &c.evidence_term));
     for marker in kb.uncertainty_markers_for(query) {
         terms.extend(marker.domain.iter());
@@ -1415,6 +1426,28 @@ fn ground_search_gave_up(query: &Term, kb: &KnowledgeBase) -> bool {
         false
     })
 }
+
+/// The query's own search, bounded: this probe is extra work, so it must not
+/// cost more than a fixed amount however the rules multiply.
+fn own_search_gave_up(query: &Term, kb: &KnowledgeBase) -> bool {
+    let observed = kb
+        .all_facts()
+        .iter()
+        .any(|fact| fact.probability == Probability::Certain && &fact.term == query);
+    let mut budget = SearchBudget {
+        work: PROBE_WORK,
+        kept: PROBE_KEPT,
+        max_term_nodes: PROBE_TERM_NODES,
+    };
+    !observed && enumerate_within(query, kb, &mut budget).truncated
+}
+
+/// Clause attempts and term nodes one probe may examine.
+const PROBE_WORK: u64 = 5_000_000;
+/// Proof steps and bound term nodes one probe may hold.
+const PROBE_KEPT: u64 = 2_000_000;
+/// Largest goal or answer a probe follows.
+const PROBE_TERM_NODES: usize = 10_000;
 
 /// Downgrade a decision reached without a finished search. `Empty` has nothing
 /// to downgrade.
