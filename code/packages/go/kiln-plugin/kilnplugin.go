@@ -40,15 +40,40 @@ type Description struct {
 	Rules   []string
 }
 
+// EntryKind is what a directory entry is.  Links are never followed.
+type EntryKind string
+
+const (
+	File    EntryKind = "file"
+	Dir     EntryKind = "dir"
+	Symlink EntryKind = "symlink"
+	// Other is anything else, including an entry that cannot be read.
+	Other EntryKind = "other"
+)
+
+// Entry is one name in a directory.
+type Entry struct {
+	Name string
+	Kind EntryKind
+}
+
 // Reader gives a pack read access to the candidate package, and nothing else.
 // Paths are relative to the package directory and use "/".  A path that leaves
 // the directory with "../" is served only when the core has declared it as an
 // input.
+//
+// hand-written mirror of the planned VER38 Warrant host contracts
+// (host-text-read for ReadFile, host-entry-list for List); to be replaced by
+// generated interfaces.
 type Reader interface {
 	// ReadFile returns the bytes of one tracked file.
 	ReadFile(path string) ([]byte, error)
 	// Glob returns the tracked files matching a pattern, sorted.
 	Glob(pattern string) ([]string, error)
+	// List returns the tracked entries directly under a directory of the
+	// package ("." for the package itself), sorted by name.  A directory with
+	// nothing tracked under it is empty.
+	List(dir string) ([]Entry, error)
 }
 
 // FileList is the tracked files under a candidate directory, relative to it,
@@ -152,8 +177,9 @@ type Action struct {
 	// TestFiles are the compiled test files handed to the runner.  A runner
 	// result named after one of them is a file with no tests of its own.
 	TestFiles []string
-	// Measured are source files that must appear in the coverage table.
-	Measured []string
+	// Reports are files the argv write, under an output, that the core hands
+	// to Judge.  None may exist before the run.
+	Reports []string
 }
 
 // Fragment is what one package expands to.
@@ -174,8 +200,13 @@ type StepResult struct {
 
 // Result is what an action's argv did, in order.  A short Steps means a step
 // failed and the rest did not run.
+//
+// Together with the last step's exit status and standard output, Reports is
+// the planned host-test-run result {status, tap, lcov}.
 type Result struct {
 	Steps []StepResult
+	// Reports holds each of Action.Reports that was written as a regular file.
+	Reports map[string][]byte
 }
 
 // Test is one leaf test result, named "suite > test".
@@ -219,5 +250,6 @@ type Pack interface {
 	Describe() Description
 	Claim(files FileList, read Reader) (Claim, bool)
 	Expand(decl Declaration, read Reader) (Fragment, error)
-	Judge(action Action, result Result) (Verdict, error)
+	// Judge reads the same view of the sources Claim and Expand do.
+	Judge(action Action, result Result, read Reader) (Verdict, error)
 }

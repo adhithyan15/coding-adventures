@@ -1,0 +1,370 @@
+// Package npm is Kiln's language pack for TypeScript packages installed with a
+// package manager and tested with the runtime's built-in runner (KILN22
+// sections 3 and 4).  Every fact about that ecosystem that Kiln needs lives
+// here and nowhere else: the tool pins and probes, the environment pair that
+// keeps the runtime off io_uring, the dependency directory, the install
+// command, the compiler's path and how to read the test runner's report.
+//
+// The pack is pure.  It is given bytes and gives back values.
+//
+// # Rules
+//
+//	rule          kind   what it runs
+//	npm-ci        fetch  npm ci --ignore-scripts in a package directory
+//	ts-build      exec   tsc -p tsconfig.json
+//	ts-node-test  exec   tsc -p tsconfig.<action>.json, then the test runner
+//
+// An action named "dep:<name>" or "install:<name>" runs in the sibling
+// directory that the package's manifest references as "file:../<name>".
+//
+// # Why this is strict
+//
+// A test run can exit 0 while proving nothing: a file with no tests, a suite
+// that only skips, process.exit in the middle, or a coverage table that never
+// loaded the source.  Judge refuses each of these, and refuses any output it
+// does not understand.
+//
+// # Where the checks live
+//
+// Expand decides what runs.  Judge decides whether it proved anything, from
+// the exit status, the runner's report (tap.go), its coverage records
+// (lcov.go) and the sources themselves (sources.go).
+//
+// # Not yet here: the sabotage run
+//
+// The never-pass run loads the test library's preload, which makes every
+// assertion fail:
+//
+//	node --import @coding-adventures/test-bootstrap/never-pass --test <files>
+//
+// Its rules are written and tested (neverpass.go) but no rule runs it yet:
+// the preload is not on the main branch.  TODO(KILN22 P19): add the rule, run
+// the preload by package name from the package's own dependencies (two copies
+// of the library mean no test gets its marker, which fails), and call
+// judgeNeverPass.  Until then the rule name is unknown, so a declaration that
+// asks for it fails; it can never read as a pass.
+package npm
+
+import (
+	"encoding/json"
+	"errors"
+	"path"
+	"sort"
+	"strings"
+
+	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
+)
+
+// Pins.  The repository's toolchain file pins the runtime; the package
+// manager is the one that release bundles.
+const (
+	runtimeVersion = "v22.23.5"
+	managerVersion = "10.9.9"
+	ruleVersion    = "1"
+
+	ruleInstall = "npm-ci"
+	ruleBuild   = "ts-build"
+	ruleTest    = "ts-node-test"
+
+	// minPercent is the line and branch floor, per source file.
+	minPercent = 95
+
+	compiler = "node_modules/typescript/bin/tsc"
+)
+
+// locateManager evaluates to the path of the package manager's entry script,
+// which sits beside the runtime in a different place on Windows
+// (<dir>/node_modules) than elsewhere (<dir>/../lib/node_modules).  It is run
+// with "-p", which prints the value; the snippet itself writes nothing.
+const locateManager = `require("path").join(require("path").dirname(require.resolve("npm/package.json",` +
+	`{paths:[require("path").join(require("path").dirname(process.execPath),"..","lib"),` +
+	`require("path").dirname(process.execPath)]})),"bin","npm-cli.js")`
+
+// installRoot evaluates to the runtime's installation directory, a place its
+// processes may read.
+const installRoot = `require("path").basename(require("path").dirname(process.execPath))==="bin"?` +
+	`require("path").dirname(require("path").dirname(process.execPath)):require("path").dirname(process.execPath)`
+
+// Pack is the npm and TypeScript pack.  It holds no state.
+type Pack struct{}
+
+// New returns the pack.
+func New() Pack { return Pack{} }
+
+// Describe names the pack and its rules.
+func (Pack) Describe() kp.Description {
+	return kp.Description{Name: "npm", Version: "1", Rules: []string{ruleInstall, ruleBuild, ruleTest}}
+}
+
+// manifest is the part of package.json the pack reads.
+type manifest struct {
+	Name            string            `json:"name"`
+	Dependencies    map[string]string `json:"dependencies"`
+	DevDependencies map[string]string `json:"devDependencies"`
+}
+
+func readManifest(read kp.Reader, name string) (manifest, error) {
+	var m manifest
+	data, err := read.ReadFile(name)
+	if err != nil {
+		return m, err
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return m, errors.New(name + " is not valid JSON: " + err.Error())
+	}
+	return m, nil
+}
+
+// Claim takes any directory that has a manifest.
+func (Pack) Claim(files kp.FileList, read kp.Reader) (kp.Claim, bool) {
+	if !files.Contains("package.json") {
+		return kp.Claim{}, false
+	}
+	m, err := readManifest(read, "package.json")
+	if err != nil {
+		return kp.Claim{}, false
+	}
+	return kp.Claim{Package: m.Name}, true
+}
+
+// localDependencies maps a sibling directory's base name to its relative path,
+// for every "file:" dependency.  Anything else under "file:" is refused: the
+// pilot stages only siblings.
+func localDependencies(m manifest) (map[string]string, error) {
+	var specs []string
+	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
+		for _, spec := range group {
+			specs = append(specs, spec)
+		}
+	}
+	sort.Strings(specs)
+	out := map[string]string{}
+	for _, spec := range specs {
+		rel, ok := strings.CutPrefix(spec, "file:")
+		if !ok {
+			continue
+		}
+		clean := path.Clean(rel)
+		base := path.Base(clean)
+		if clean != "../"+base || base == ".." {
+			return nil, errors.New("a file: dependency must name a sibling directory, not " + spec)
+		}
+		out[base] = clean
+	}
+	return out, nil
+}
+
+// directoryOf says where an action runs: "." for a plain name, or the sibling
+// named after the colon.
+func directoryOf(name string, deps map[string]string) (string, error) {
+	_, dep, has := strings.Cut(name, ":")
+	if !has {
+		return ".", nil
+	}
+	dir, ok := deps[dep]
+	if !ok {
+		return "", errors.New("action " + name + ": the manifest has no file: dependency named " + dep)
+	}
+	return dir, nil
+}
+
+func contains(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
+
+// Expand turns declared rules into argv.
+func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
+	m, err := readManifest(read, "package.json")
+	if err != nil {
+		return kp.Fragment{}, err
+	}
+	deps, err := localDependencies(m)
+	if err != nil {
+		return kp.Fragment{}, err
+	}
+	frag := kp.Fragment{
+		Tools: []kp.Tool{
+			{Name: "node", Version: runtimeVersion, Probe: []string{"node", "--version"}},
+			{Name: "npm-cli", Version: managerVersion,
+				Locate: []string{"node", "-p", locateManager},
+				Probe:  []string{"node", "{npm-cli}", "--version"}},
+		},
+		ToolRoots:       []kp.Root{{Name: "node", Probe: []string{"node", "-p", installRoot}}},
+		DependencyRoots: []string{"node_modules"},
+	}
+	installs := map[string]string{} // install action name -> directory
+	for _, d := range decl.Actions {
+		if d.Rule == ruleInstall {
+			dir, err := directoryOf(d.Name, deps)
+			if err != nil {
+				return kp.Fragment{}, err
+			}
+			installs[d.Name] = dir
+		}
+	}
+	for _, d := range decl.Actions {
+		dir, err := directoryOf(d.Name, deps)
+		if err != nil {
+			return kp.Fragment{}, err
+		}
+		a := kp.Action{
+			Name: d.Name, Rule: d.Rule, RuleVersion: ruleVersion, Kind: kp.Exec, Dir: dir,
+			Env:    []kp.Env{{Name: "UV_USE_IO_URING", Value: "0"}},
+			Inputs: d.Inputs, Uses: d.Uses, Outputs: d.Outputs,
+		}
+		switch d.Rule {
+		case ruleInstall:
+			err = install(&a, d, dir, deps)
+		case ruleBuild:
+			err = build(&a, d, dir)
+		case ruleTest:
+			err = test(&a, d, dir, read)
+		default:
+			err = errors.New("unknown rule " + d.Rule)
+		}
+		if err == nil && d.Rule != ruleInstall && !usesInstallIn(d.Uses, installs, dir) {
+			err = errors.New("must use the " + ruleInstall + " action of its directory")
+		}
+		if err != nil {
+			return kp.Fragment{}, errors.New("action " + d.Name + ": " + err.Error())
+		}
+		frag.Actions = append(frag.Actions, a)
+	}
+	return frag, nil
+}
+
+func usesInstallIn(uses []string, installs map[string]string, dir string) bool {
+	for _, u := range uses {
+		if d, ok := installs[u]; ok && d == dir {
+			return true
+		}
+	}
+	return false
+}
+
+// need reports the first of files that is not a declared input.
+func need(d kp.Declared, files ...string) error {
+	for _, f := range files {
+		if !contains(d.Inputs, f) {
+			return errors.New(f + " must be a declared input")
+		}
+	}
+	return nil
+}
+
+// install is the only rule with network access.  Lifecycle scripts never run.
+func install(a *kp.Action, d kp.Declared, dir string, deps map[string]string) error {
+	a.Kind, a.Network = kp.Fetch, true
+	a.PassEnv = []string{"NODE_EXTRA_CA_CERTS"}
+	a.Argv = [][]string{{"node", "{npm-cli}", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}}
+	want := path.Join(dir, "node_modules") + "/**"
+	if len(d.Outputs) != 1 || d.Outputs[0] != want {
+		return errors.New("outputs must be exactly " + want)
+	}
+	files := []string{path.Join(dir, "package.json"), path.Join(dir, "package-lock.json")}
+	if dir == "." {
+		var names []string
+		for name := range deps {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			files = append(files, path.Join(deps[name], "package.json"))
+		}
+	}
+	return need(d, files...)
+}
+
+func build(a *kp.Action, d kp.Declared, dir string) error {
+	a.Argv = [][]string{{"node", compiler, "-p", "tsconfig.json"}}
+	return need(d, path.Join(dir, "package.json"), path.Join(dir, "package-lock.json"), path.Join(dir, "tsconfig.json"))
+}
+
+// testConfig is the part of a test tsconfig the pack checks.
+type testConfig struct {
+	Files           []string `json:"files"`
+	Include         []string `json:"include"`
+	CompilerOptions struct {
+		OutDir  string `json:"outDir"`
+		RootDir string `json:"rootDir"`
+	} `json:"compilerOptions"`
+}
+
+// test compiles exactly the declared test files and runs them with the two
+// coverage floors.
+func test(a *kp.Action, d kp.Declared, dir string, read kp.Reader) error {
+	if dir != "." {
+		return errors.New("tests run in the package itself")
+	}
+	if len(d.Tests) == 0 {
+		return errors.New("a test action must declare its test names")
+	}
+	config := "tsconfig." + d.Name + ".json"
+	if err := need(d, "package.json", "package-lock.json", "tsconfig.json", config); err != nil {
+		return err
+	}
+	if len(d.Outputs) != 1 || !strings.HasSuffix(d.Outputs[0], "/**") {
+		return errors.New("outputs must be one directory pattern")
+	}
+	out := strings.TrimSuffix(d.Outputs[0], "/**")
+	var files []string
+	for _, in := range d.Inputs {
+		if strings.HasSuffix(in, ".test.ts") {
+			if strings.ContainsAny(in, "*?") || !strings.HasPrefix(in, "tests/") {
+				return errors.New("test files must be named one by one under tests/, not " + in)
+			}
+			files = append(files, in)
+		}
+	}
+	if len(files) == 0 {
+		return errors.New("no test files are declared")
+	}
+	sort.Strings(files)
+	data, err := read.ReadFile(config)
+	if err != nil {
+		return err
+	}
+	var cfg testConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return errors.New(config + " is not plain JSON: " + err.Error())
+	}
+	listed := append([]string(nil), cfg.Files...)
+	sort.Strings(listed)
+	if strings.Join(listed, "\n") != strings.Join(files, "\n") {
+		return errors.New(config + ` "files" must list exactly the declared test files`)
+	}
+	for _, inc := range cfg.Include {
+		if strings.Contains(inc, "tests") {
+			return errors.New(config + ` "include" must not add tests`)
+		}
+	}
+	if cfg.CompilerOptions.OutDir != out || cfg.CompilerOptions.RootDir != "." {
+		return errors.New(config + ` must set rootDir "." and outDir "` + out + `"`)
+	}
+	// The coverage records go to a file the runner writes after the tests end.
+	// Excluding is used rather than including: the runtime applies an include
+	// pattern to both the compiled and the mapped path, and a pattern that
+	// matches only one gives an empty report that reads as 100%.
+	records := out + "/lcov.info"
+	a.Reports = []string{records}
+	run := []string{"node", "--enable-source-maps", "--test",
+		"--test-reporter=tap", "--test-reporter-destination=stdout",
+		"--test-reporter=lcov", "--test-reporter-destination=" + records,
+		"--experimental-test-coverage",
+		"--test-coverage-lines=95", "--test-coverage-branches=95",
+		"--test-coverage-exclude=../**", "--test-coverage-exclude=tests/**",
+		"--test-coverage-exclude=" + out + "/tests/**"}
+	for _, f := range files {
+		js := out + "/" + strings.TrimSuffix(f, ".ts") + ".js"
+		a.TestFiles = append(a.TestFiles, js)
+		run = append(run, js)
+	}
+	a.Argv = [][]string{{"node", compiler, "-p", config}, run}
+	a.Tests = d.Tests
+	return nil
+}
