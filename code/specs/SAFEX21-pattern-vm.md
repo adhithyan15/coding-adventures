@@ -462,10 +462,13 @@ constant too. The longest stop's length is needed at every position, so it is
 computed once, when the automaton is built, and the program validator checks
 it. An earlier build recomputed it over all the automaton's states at each
 position, which nothing charged: one 131,000-letter stop on 1 MiB took 16 s
-while staying far inside `max_match_steps`. The hostile suite now holds every
-matching call to a wall time proportional to the units it charged. That is a
-test with a generous threshold, not a proof, and it does not see unmetered
-work below its two-second floor.
+while staying far inside `max_match_steps`. The hostile suite now holds the
+matching calls it watches to a wall time proportional to the units they
+charged. That is a test with a generous threshold, not a proof, and it does not
+see unmetered work below its two-second floor. It does not pace `compile`, the
+sweep over every budget at zero, one and the maximum, the all-maximum `replace`
+in that sweep, or the sizing calls of its `forgetful()` helper. A build without
+optimisation is allowed eight times as long (`build.rs` tells the suite).
 
 The stops may be refused for two reasons: an empty set or empty stop
 (`SFX-IR-001`), and `SFX-PRIM-004`. The **program** validator checks that each
@@ -721,7 +724,7 @@ modelled. For `text up to` they are:
 
 | Weakness | What is meant to prevent it | Tests that ran | Status |
 |---|---|---|---|
-| CWE-1333 (super-linear time) | One forward pass per stop set; the meter; constant unmetered work per position | 1 MiB with no stop and with a near-stop everywhere; a repeated scan that never stops, linear over `find_all`; a 131,000-letter stop on 1 MiB under both match policies; wall time against charged units on the hostile suite's matching calls | Modelled |
+| CWE-1333 (super-linear time) | One forward pass per stop set; the meter; constant unmetered work per position | 1 MiB with no stop and with a near-stop everywhere; a repeated scan that never stops, linear over `find_all`; a 131,000-letter stop on 1 MiB under both match policies; wall time against charged units on the matching calls the hostile suite watches (not `compile`, the budget sweep, the all-maximum `replace`, or `forgetful()`) | Modelled |
 | CWE-400/770 (memory) | Table priced before building; bits charged per call | Counting allocator in the hostile suite | `not-live` |
 | CWE-129/125 (indexing) | Table shape checked by the program validator; no `unsafe` | Malformed tables refused; fuzzing | `not-live` |
 

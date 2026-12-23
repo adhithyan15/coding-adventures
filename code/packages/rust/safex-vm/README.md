@@ -196,6 +196,10 @@ cargo test -p safex-vm
   large and quadratic inputs, huge templates, budgets at 0, 1 and maximum.
   Every case runs on a 64 KiB stack with this binary's counting allocator
   watching its peak memory.
+  The matching calls made through its helpers are also paced: wall time
+  against metered units (eight times as long in an unoptimised build). Not
+  paced: `compile`, the sweep over every budget at zero, one and the maximum,
+  the all-maximum `replace`, and `forgetful()`'s sizing calls.
 - `examples/hostile_heavy.rs`: sizes too large for every run (10^8 bytes,
   10^7-deep trees). Run by hand:
   `cargo run -p safex-vm --release --example hostile_heavy`.

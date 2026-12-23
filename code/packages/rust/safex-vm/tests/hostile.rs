@@ -16,8 +16,12 @@
 //!
 //! The **pace** watch is for work the meters do not see: a matching call may
 //! take `PACE_FLOOR` plus `NANOS_PER_UNIT` for each unit (step or decoded
-//! scalar) it is known to have charged, and no longer. It covers the matching
-//! calls, not `compile`, whose work is not reported in units.
+//! scalar) it is known to have charged, and no longer (times `PACE_FACTOR`
+//! when built without optimisation). It covers the matching calls this file
+//! makes through its `is_match`, `find`, `find_all`, `split`, `replace` and
+//! `marked` helpers. **Not paced**: `compile`; the direct calls of the sweep
+//! over every budget at zero, one and the maximum; the all-maximum `replace`
+//! there; and the calls `forgetful()` makes to size the workspace.
 //!
 //! The memory bounds are made of the configured budgets plus the constants
 //! below. A budget says what one part may keep; the constants cover the
@@ -206,6 +210,20 @@ const NANOS_PER_UNIT: u64 = 500;
 /// it is not seen.
 const PACE_FLOOR: Duration = Duration::from_secs(2);
 
+/// What the whole allowance is multiplied by when this crate is built without
+/// optimisation (`build.rs` reads `OPT_LEVEL`). Measured on the same machine
+/// on 22 December 2026, the calls that take long enough to time ran 10 to 14
+/// times slower at opt-level 0 than at 2, and the worst of them needed 3.1
+/// times the opt-level 2 allowance; 8 leaves that one a margin of over two.
+/// The BUILD profile is opt-level 2, so its allowance is unchanged.
+const UNOPTIMISED_FACTOR: u32 = 8;
+
+const PACE_FACTOR: u32 = if cfg!(safex_unoptimised) {
+    UNOPTIMISED_FACTOR
+} else {
+    1
+};
+
 /// Steps plus decoded scalars.
 fn spent(usage: Usage) -> u64 {
     usage.steps.saturating_add(usage.decode_steps)
@@ -226,7 +244,8 @@ fn spent_before(error: &MatchError) -> u64 {
 }
 
 fn pace(name: &str, time: Duration, units: u64) {
-    let allowed = PACE_FLOOR + Duration::from_nanos(units.saturating_mul(NANOS_PER_UNIT));
+    let allowed =
+        (PACE_FLOOR + Duration::from_nanos(units.saturating_mul(NANOS_PER_UNIT))) * PACE_FACTOR;
     println!(
         "PACE | {name} | {units} units | {} ns/unit | {} ms of {} ms",
         time.as_nanos() / u128::from(units.max(1)),
@@ -305,12 +324,42 @@ fn find_all(
 }
 
 /// What `find_all` charges on `text`, run again for the calls that do not
-/// report usage (`split`, `replace`). They make the same searches, so this is
-/// no more than they charged; zero if it cannot be had.
+/// report usage (`split`, `replace`). They make the same searches, so a
+/// successful one charged no less; zero if it cannot be had.
 fn searches(checked: &CheckedPattern, text: &str) -> u64 {
     checked
         .find_all_with_usage(text)
         .map_or(0, |(_, usage)| spent(usage))
+}
+
+/// [`operate`] for `split` and `replace`. Running out of `max_output_bytes`
+/// says nothing about the units charged, although the searches up to that
+/// point were real work, so that error is counted like a success: by what
+/// `find_all` charges on the same text. That is at most the whole of the
+/// searching, never more.
+fn rewrite<T: Send>(
+    name: &str,
+    bound: usize,
+    checked: &CheckedPattern,
+    text: &str,
+    call: impl FnOnce() -> Result<T, MatchError> + Send,
+) -> Result<T, MatchError> {
+    let (result, time) = case(name, bound, || {
+        let started = Instant::now();
+        let result = call();
+        let time = started.elapsed();
+        (show(&result), (result, time))
+    });
+    let charged = match &result {
+        Ok(_)
+        | Err(MatchError::LimitExceeded {
+            resource: MatchResource::OutputBytes,
+            ..
+        }) => searches(checked, text),
+        Err(e) => spent_before(e),
+    };
+    pace(name, time, charged);
+    result
 }
 
 fn split<'t>(
@@ -319,12 +368,7 @@ fn split<'t>(
     checked: &CheckedPattern,
     text: &'t str,
 ) -> Result<Vec<&'t str>, MatchError> {
-    operate(
-        name,
-        bound,
-        |_| searches(checked, text),
-        || checked.split(text),
-    )
+    rewrite(name, bound, checked, text, || checked.split(text))
 }
 
 fn replace(
@@ -334,12 +378,9 @@ fn replace(
     text: &str,
     template: &[TemplatePart],
 ) -> Result<String, MatchError> {
-    operate(
-        name,
-        bound,
-        |_| searches(checked, text),
-        || checked.replace(text, template),
-    )
+    rewrite(name, bound, checked, text, || {
+        checked.replace(text, template)
+    })
 }
 
 /// Compile under watch.
