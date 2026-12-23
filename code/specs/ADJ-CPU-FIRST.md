@@ -671,9 +671,15 @@ exactly.
   slice id**: a case that consulted a slice and failed to list it looks
   complete. Completeness therefore rests on (i) the sampled full re-run of
   untouched cases (11.1-R8, with its unpredictable seed) and (ii) the
-  maximum-interval full replay (11.1-R9). *Check:* a fixture engine that omits
-  one consulted slice is caught by the full replay, and by the sampled re-run
-  with probability that is reported, not assumed.
+  maximum-interval full replay (11.1-R9). Both re-runs MUST compare the
+  **re-derived outputs** with the recorded ones: comparing leaf lists alone
+  repeats the omission, because a second run of the same engine leaves out the
+  same slice. *Check:* a fixture engine omits one consulted slice and a
+  correction changes that slice so that a decision's output changes; the listed
+  leaves still match, and the full replay detects it **through the output
+  difference**. The sampled re-run detects it with a probability that is
+  reported, not assumed. An omission whose change alters no output is not
+  detected by this check.
   Under `single_impl_replay` (11.1-R10) the recomputation shares code and
   assumptions with the engine and is **not independent** of it.
   *Optional:* record the consulted-slice set from a separately built,
@@ -941,10 +947,14 @@ person per role; at least three administrators.
   referencing decision is rejected with the error `unauthorized_correction_ref`.
   *Check:* a decision citing an unknown, duplicated or invalid-signature
   correction digest is rejected.
-  A correction resubmitted after a rollback carries a **new approval epoch** (a
-  field inside the signed body), so its intent digest is distinct from the
-  rolled-back one and the old digest cannot be reused. *Check:* resubmit a
-  rolled-back correction with the same epoch; it is rejected as a duplicate.
+  A correction resubmitted after a rollback or withdrawal carries a **new
+  approval epoch**. The epoch is a field of the signed body and therefore part
+  of the **intent digest**. Each resubmission also names its **lineage** (the
+  intent digest of the first submission, also inside the signed body), and
+  within a lineage the epoch MUST **strictly increase**, so an old epoch cannot
+  be replayed after a later one. *Checks:* resubmit a rolled-back correction
+  with the same epoch; it is rejected as a duplicate. After epoch 3 of a
+  lineage is logged, a submission with epoch 2 is rejected.
 
 ### 8A.4 Registered sources and producers
 
@@ -1260,6 +1270,22 @@ the `considered_digests` each decision records (8.3).
   nonce does not let the author predict the sample (seed depends on a later
   checkpoint); a mismatch freezes the promoter, and a single approver cannot
   unfreeze it.
+  **Availability.** Because a mismatch freezes all corrections, forcing one is
+  a denial of service. The promoter MUST rate-limit correction submissions and
+  re-approvals per author and per approver pair (limits are a Q16 parameter)
+  and MUST log who submitted the correction that preceded each freeze. A freeze
+  scoped to the affected slices is **not** adopted: a mismatch means the
+  recorded digests cannot be trusted, so they cannot say which slices are
+  unaffected. *Check:* a submission beyond the limit is rejected and logged.
+- **11.1-R11 (second-party audit of samples).** The submitter cannot predict
+  the sample seed but the replay principal can, so a compromised replay key
+  would defeat the sampling unnoticed. A **second party** that does not hold
+  the replay key MUST periodically audit sampled reports: choose reports with
+  its own randomness, verify each seed derivation, re-run the sampled cases and
+  further untouched cases it picks itself, and record the result in the log. A
+  mismatch freezes corrections as in 11.1-R8. *Checks:* in a fixture, a report
+  whose sample avoids a tampered case is caught by the auditor's own picks; the
+  promoter refuses to promote once the audit interval (Q16) is exceeded.
 - **11.1-R9 (maximum audit interval).** A **full corpus replay** MUST occur at
   least every `N` corrections or `T` days, whichever comes first, in addition to
   the version-change audit. *Check:* the promoter refuses to promote once
@@ -1462,7 +1488,7 @@ that each yields audit value on its own.
 
 ### Phase P4, dependency index and blast-radius prediction
 
-- Adds the incremental digest gate with signed gate results (11.1-R3 to R5, R7 to R10), per-case `considered_digests` (8.3.1), independent recomputation, the sampled re-run and the maximum audit interval. Gate status is `single_impl_replay` until a second implementation exists (Q17).
+- Adds the incremental digest gate with signed gate results (11.1-R3 to R5, R7 to R11), per-case `considered_digests` (8.3.1), independent recomputation, the sampled re-run and the maximum audit interval. Gate status is `single_impl_replay` until a second implementation exists (Q17).
 - Index from proofs (9.1), including the abstention frontier; predicted blast
   radius shown before apply; post-apply report with the unaffected-hash
   equality statement (11.1).
@@ -1749,7 +1775,10 @@ itself append-only.
   (11.1-R8, R9). *Proposed defaults:* `k` = the larger of 32 and 1% of
   unflagged cases, capped at 1000; `N` = 100 corrections; `T` = 30 days.
   The suspect-output review deadline (8A.4-R2) is also a Q16 parameter;
-  *proposed default:* 14 days. These are proposals to be replaced by measured
+  *proposed default:* 14 days. The second-party audit interval (11.1-R11) is
+  one too (*proposed default:* every 30 days, at least one report in ten), and
+  so are the submission rate limits (11.1-R8; *proposed default:* 10 per author
+  per day). These are proposals to be replaced by measured
   cost, not findings.
 - **Q17. Does the two-implementation requirement block P3?** 11.1-R10 requires
   two independent replay implementations. *Safe default:* it does **not** block
