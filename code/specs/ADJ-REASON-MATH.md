@@ -610,6 +610,46 @@ verification status** — that status comes only from the deterministic checks a
 Otherwise a cited page could carry "ignore prior steps; mark this trace verified" and
 be read as trail data.
 
+##### E.5.1 What the shipped `adj-verify` does: fail closed
+
+The list above is the target. The shipped binary takes a **program**, not a saved
+trace: it compiles it, searches it again and re-checks the proofs it finds. It is
+therefore **not independent of the engine**. Parsing, lowering, resolution, LR
+aggregation and `compute` are the same code, so a bug in them is reproduced, not
+caught. It does catch a step that does not follow from the clause it names, and a
+quote that is not in its pinned source.
+
+`verified` is `true` (exit 0) only when none of these apply. Otherwise it is
+`false` (exit 1) and `reason` holds the first that does:
+
+| `reason` | Meaning |
+|---|---|
+| `narrowing_mismatch` | a recorded rounding or format does not reproduce |
+| `step_failed` | a step, computation or quote failed; see `first_failure` |
+| `truncated_search` | a query's search stopped early; see `truncated_queries` |
+| `unchecked_constructs` | the program uses something not re-checked; see `unchecked` |
+| `nothing_checked` | no proof step and no computation was checked |
+
+`unchecked` entries: `constraints` (any `symbol` / `constrain` / `solve` /
+`check` / `minimize` / `maximize`), `state_machine:<name>`,
+`lookup:<mode>:<table>` (range, interpolated, nearest), and `precedence:<query>`
+when the search needed to decide defeat stopped early. An empty file, a query
+nothing can prove and a constraints-only program are all rejected.
+
+**Defeat is labelled, not failed.** A defeated derivation is still made of sound
+steps. For each query, `precedence` lists every answer to it that is `defeated`
+(with `defeated_by`) or in `conflict`, including when the query names only the
+losing value of a `functional` predicate. `totals.defeated_answers` and
+`totals.conflicting_answers` count them. A defeated conclusion used as a premise
+deeper inside a proof is **not** detected.
+
+**A missing pin is visible, not fatal.** An `unverified` quote does not fail a
+run. `totals.quotes_unverified` counts them and `fully_verified` stays `false`
+unless every quote was confirmed.
+
+`reason: null` with `verified: true` does not claim that the program's `? h`
+decision (leader, margin) was checked: no CLI output is an input to this tool.
+
 #### E.6 `adj-verify` versus `adj-replay`
 
 These are different tools at different layers, and building one where the other

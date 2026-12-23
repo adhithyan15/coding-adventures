@@ -1,0 +1,14 @@
+## [Unreleased] - adj-verify fails closed
+
+- `adj-verify` fails closed (ADJ-REASON-MATH §E.5.1). It now reports
+  `verified: false`, exit 1, with a `reason`, when no proof step or computation
+  was checked (empty file, a query nothing can prove) and when the program uses
+  constructs it does not re-check, listed in `unchecked` (constraints, state
+  machines, range/interpolated/nearest lookups).
+- Defeated and conflicting answers are listed in `precedence` and counted in
+  `totals`, including for a query that names only the defeated value.
+- `totals.quotes_unverified` makes missing quote pins visible. They still do not
+  fail a run.
+- One existing test changed: a formula program with no query computes nothing, so
+  it is now `nothing_checked` rather than `verified: true`.
+

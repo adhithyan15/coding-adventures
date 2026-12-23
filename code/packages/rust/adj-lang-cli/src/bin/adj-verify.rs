@@ -38,8 +38,18 @@
 //!   "queries": [ {"query":"...", "proofs":[ {"steps":[ ... ]} ]} ] }
 //! ```
 //!
-//! Exit status is **1 when anything failed**, so this composes into CI as a gate
-//! rather than as something a human has to read.
+//! Exit status is **1 unless everything the program asks for was re-checked and
+//! held**, so this composes into CI as a gate rather than as something a human
+//! has to read. It fails closed (§E.5.1): a run that checked nothing, or a
+//! program using a construct this tool does not re-check (listed in
+//! `unchecked`), is not `verified`.
+//!
+//! # It is not independent of the engine
+//!
+//! The program is parsed, lowered, searched and computed by the same crates the
+//! CLI used. A bug in lowering, resolution or `compute` is reproduced here, not
+//! caught. What this tool does catch is a step that does not follow from the
+//! clause it names, and a quote that is not in its pinned source.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -48,15 +58,17 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use adj_lang::lower::LoweredProgram;
 use adj_lang::{compile_with_imports, decide, ImportLimits};
 use adj_lang_cli::{contains_var, esc, payload, query_echo, FsProvider};
 use cli_builder::types::ParserOutput;
 use cli_builder::{load_spec_from_str, Parser};
+use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
-    enumerate_all, recheck_narrowings, verify_derived, verify_proof, ComputationFailure,
-    ComputationStatus, ContentHash, DerivedVerification, LogicFailure, LogicStatus, NarrowingCheck,
-    Proof, QuoteMiss, QuoteStatus, SnapshotStore, StepVerification, TraceVerification,
-    UnverifiedReason,
+    enumerate_all, enumerate_governing, recheck_narrowings, verify_derived, verify_proof,
+    ComputationFailure, ComputationStatus, ContentHash, DerivedVerification, GovernStatus,
+    KnowledgeBase, LogicFailure, LogicStatus, NarrowingCheck, Proof, QuoteMiss, QuoteStatus,
+    SnapshotStore, StepVerification, TraceVerification, UnverifiedReason,
 };
 
 const SPEC: &str = r#"{
@@ -347,11 +359,106 @@ fn derived_json(report: &DerivedVerification) -> String {
     )
 }
 
+// ---------------------------------------------------------------------------
+// What this tool does not check
+// ---------------------------------------------------------------------------
+
+/// Name every construct in the program whose result the CLI would report but
+/// this tool never re-runs. Any entry makes the run unverified (§E.5.1).
+///
+/// ```text
+///   constraints            symbol / constrain / solve / check / optimize
+///   state_machine:<name>   the CLI runs the machine; nothing here replays it
+///   lookup:<mode>:<table>  range / interpolated / nearest rows are selected
+///                          and blended in the CLI, not in the engine
+/// ```
+fn unchecked_constructs(lowered: &LoweredProgram) -> Vec<String> {
+    let mut unchecked = Vec::new();
+    if !lowered.constraints.is_empty() {
+        unchecked.push("constraints".to_string());
+    }
+    for machine in &lowered.state_machines {
+        unchecked.push(format!("state_machine:{}", machine.name));
+    }
+    for lookup in &lowered.range_lookups {
+        unchecked.push(format!("lookup:{}:{}", lookup.mode, lookup.table));
+    }
+    unchecked
+}
+
+// ---------------------------------------------------------------------------
+// Defeasible precedence
+// ---------------------------------------------------------------------------
+
+/// `query` with its last argument replaced by a fresh variable.
+///
+/// A `functional` predicate conflicts on its last argument, so asking only for
+/// `dose(high)` never meets the rival `dose(low)` that may defeat it. Widening
+/// that one position brings the rivals into view.
+fn widen_last_argument(query: &Term) -> Term {
+    match query {
+        Term::Compound { functor, args } if !args.is_empty() => {
+            let mut args = args.clone();
+            if let Some(last) = args.last_mut() {
+                *last = Term::Var(LogicVar::fresh(Some("Rival")));
+            }
+            Term::Compound {
+                functor: functor.clone(),
+                args,
+            }
+        }
+        _ => query.clone(),
+    }
+}
+
+/// An answer to a query that does not simply govern.
+struct Overruled {
+    answer: Term,
+    status: &'static str,
+    defeated_by: Option<Term>,
+}
+
+/// Which answers to `query` are defeated or in unresolved conflict (ADJ73).
+///
+/// Their derivations are still sound steps, so they are labelled rather than
+/// failed. `None` means the widened search stopped early, so the status is
+/// unknown. Only the query's own answers are examined; a defeated conclusion
+/// used as a premise deeper inside a proof is not detected.
+fn overruled_answers(query: &Term, kb: &KnowledgeBase) -> Option<Vec<Overruled>> {
+    let governed = enumerate_governing(&widen_last_argument(query), kb);
+    if governed.dag.truncated {
+        return None;
+    }
+    let asked = |answer: &Term| unify(query, answer, &Substitution::empty()).is_some();
+    Some(
+        governed
+            .answers
+            .into_iter()
+            .filter(|a| asked(&a.term))
+            .filter_map(|a| {
+                let (status, defeated_by) = match a.status {
+                    GovernStatus::Governing => return None,
+                    GovernStatus::Defeated { by } => ("defeated", Some(by)),
+                    GovernStatus::ConflictPeer => ("conflict", None),
+                };
+                Some(Overruled {
+                    answer: a.term,
+                    status,
+                    defeated_by,
+                })
+            })
+            .collect(),
+    )
+}
+
 #[derive(Default)]
 struct Totals {
     steps: usize,
     rechecked: usize,
     quotes_verified: usize,
+    /// Quotes that could not be checked (no pin, no snapshot, no offset).
+    /// They do not fail the run, so they are counted where a reader sees them.
+    quotes_unverified: usize,
     proofs: usize,
     proofs_fully_verified: usize,
     computations: usize,
@@ -374,6 +481,9 @@ impl Totals {
             }
             if matches!(s.quote, QuoteStatus::Verified { .. }) {
                 self.quotes_verified += 1;
+            }
+            if matches!(s.quote, QuoteStatus::Unverified(_)) {
+                self.quotes_unverified += 1;
             }
         }
     }
@@ -401,6 +511,12 @@ impl Totals {
             .input_quotes
             .iter()
             .filter(|input| matches!(input.quote, QuoteStatus::Verified { .. }))
+            .count();
+        self.quotes_unverified += report
+            .formula_quotes
+            .iter()
+            .chain(report.input_quotes.iter().map(|input| &input.quote))
+            .filter(|quote| matches!(quote, QuoteStatus::Unverified(_)))
             .count();
     }
 }
@@ -663,8 +779,59 @@ fn main() -> ExitCode {
         ));
     }
 
-    let verified =
-        first_failure.is_none() && truncated_queries.is_empty() && narrowings_mismatched == 0;
+    // Label defeated and conflicting answers, and collect what was not checked.
+    let mut unchecked = unchecked_constructs(&lowered);
+    let mut precedence: Vec<String> = Vec::new();
+    let mut defeated_answers = 0usize;
+    let mut conflicting_answers = 0usize;
+    for query in &lowered.queries {
+        let text = format!("{query}");
+        let Some(overruled) = overruled_answers(query, &lowered.kb) else {
+            unchecked.push(format!("precedence:{text}"));
+            continue;
+        };
+        for o in overruled {
+            if o.defeated_by.is_some() {
+                defeated_answers += 1;
+            } else {
+                conflicting_answers += 1;
+            }
+            let by = o
+                .defeated_by
+                .map(|by| format!(",\"defeated_by\":\"{}\"", payload(&format!("{by}"))))
+                .unwrap_or_default();
+            precedence.push(format!(
+                "{{\"query\":\"{}\",\"answer\":\"{}\",\"status\":\"{}\"{}}}",
+                query_echo(&text),
+                payload(&format!("{}", o.answer)),
+                o.status,
+                by
+            ));
+        }
+    }
+
+    // §E.5.1: the first reason that applies. A run is `verified` only when none
+    // does. A found failure outranks an incomplete check.
+    let reason = if narrowings_mismatched > 0 {
+        Some("narrowing_mismatch")
+    } else if first_failure.is_some() {
+        Some("step_failed")
+    } else if !truncated_queries.is_empty() {
+        Some("truncated_search")
+    } else if !unchecked.is_empty() {
+        Some("unchecked_constructs")
+    } else if totals.steps == 0 && totals.computations == 0 {
+        Some("nothing_checked")
+    } else {
+        None
+    };
+    let verified = reason.is_none();
+    let reason_json = reason.map_or_else(|| "null".to_string(), |r| format!("\"{r}\""));
+    let unchecked_json = unchecked
+        .iter()
+        .map(|u| format!("\"{}\"", payload(u)))
+        .collect::<Vec<_>>()
+        .join(",");
     // `fully_verified` is NOT `verified` with extra steps counted. It requires
     // that every proof had its quotes affirmatively confirmed against a pinned
     // snapshot — and that there was something to check at all. An earlier draft
@@ -680,14 +847,20 @@ fn main() -> ExitCode {
             || totals.query_computations_fully_verified == totals.query_computations)
         && totals.quotes_verified > 0;
     println!(
-        "{{\"verified\":{},\"fully_verified\":{},\"totals\":{{\"proofs\":{},\"proofs_fully_verified\":{},\"steps\":{},\"rechecked\":{},\"quotes_verified\":{},\"computations\":{},\"computations_rechecked\":{},\"computations_fully_verified\":{},\"query_computations\":{},\"query_computations_fully_verified\":{},\"narrowings_rechecked\":{},\"narrowings_unverifiable\":{},\"narrowings_mismatched\":{}}},\"truncated_queries\":[{}],\"computations\":[{}],\"narrowings\":[{}],\"first_failure\":{},\"queries\":[{}]}}",
+        "{{\"verified\":{},\"fully_verified\":{},\"reason\":{},\"unchecked\":[{}],\"precedence\":[{}],\"totals\":{{\"proofs\":{},\"proofs_fully_verified\":{},\"steps\":{},\"rechecked\":{},\"quotes_verified\":{},\"quotes_unverified\":{},\"defeated_answers\":{},\"conflicting_answers\":{},\"computations\":{},\"computations_rechecked\":{},\"computations_fully_verified\":{},\"query_computations\":{},\"query_computations_fully_verified\":{},\"narrowings_rechecked\":{},\"narrowings_unverifiable\":{},\"narrowings_mismatched\":{}}},\"truncated_queries\":[{}],\"computations\":[{}],\"narrowings\":[{}],\"first_failure\":{},\"queries\":[{}]}}",
         verified,
         fully,
+        reason_json,
+        unchecked_json,
+        precedence.join(","),
         totals.proofs,
         totals.proofs_fully_verified,
         totals.steps,
         totals.rechecked,
         totals.quotes_verified,
+        totals.quotes_unverified,
+        defeated_answers,
+        conflicting_answers,
         totals.computations,
         totals.computations_rechecked,
         totals.computations_fully_verified,
