@@ -21,14 +21,18 @@
 //! - an instruction of the lowered program: its opcode and what it did (ran,
 //!   waited, passed, failed), alone, after the previous opcode, and by program
 //!   counter (the first 64). This comes from `CheckedPattern::visited`, which
-//!   only the `trace` feature has.
+//!   only the `trace` feature has. **Without it these edges are missing**: the
+//!   same targets run with the same assertions, but the search is steered by
+//!   the first two kinds alone, so it keeps fewer inputs and reaches less of
+//!   the VM. There is no stand-in signal.
 //!
 //! It is far coarser than instrumented edge coverage: two paths through the
 //! validator that end in the same diagnostic look alike.
 //!
 //! ## Running
 //!
-//! The bounded campaigns run with the other tests. The long ones are ignored:
+//! The bounded campaigns run with the other tests, with `--features trace`
+//! or without it. The long ones are ignored (and should have the feature):
 //!
 //! ```text
 //! SAFEX_FUZZ_ITERATIONS=1000000 cargo test --release -p safex-vm --features trace \
@@ -104,7 +108,13 @@ impl Edges {
         }
     }
 
+    /// What the program did on `text`. Without the `trace` feature the
+    /// library does not record it, so nothing is added.
+    #[cfg(not(feature = "trace"))]
+    fn run(&mut self, _: &CheckedPattern, _: &str) {}
+
     /// What the program did on `text`.
+    #[cfg(feature = "trace")]
     fn run(&mut self, checked: &CheckedPattern, text: &str) {
         let mut before = "";
         for (pc, (opcode, did)) in checked.visited(text).into_iter().enumerate() {

@@ -8,7 +8,8 @@ license = "MIT"
 [features]
 # What each instruction did in a run (`CheckedPattern::visited`), the coverage
 # signal of `tests/fuzz_targets.rs`. Only tests turn it on: `BUILD` tests the
-# crate both with it and, as it ships, without it.
+# crate both with it and, as it ships, without it. Without it the fuzz targets
+# still build and run, on a coarser signal.
 trace = []
 
 [dependencies]
@@ -18,8 +19,5 @@ regex = "1"
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 
 # No self dev-dependency turns `trace` on: it would be on in every test build,
-# and the configuration that ships would never be tested. Without
-# `--features trace`, cargo skips this target.
-[[test]]
-name = "fuzz_targets"
-required-features = ["trace"]
+# and the configuration that ships would never be tested. No test target has
+# `required-features`: cargo skips such a target without saying so.

@@ -296,7 +296,10 @@ cargo test -p safex-vm
   typed error. The
   coverage signal is the targets' own: IR node kinds, diagnostics, and what
   each instruction of the program did (the `trace` feature, which only the
-  tests turn on). Bounded campaigns run with the other tests; negative
+  tests turn on). Without the feature the targets and their assertions are the
+  same, but the last kind of signal is missing, so the search is steered less
+  well and reaches less of the VM. Bounded campaigns run with the other tests,
+  with the feature or without; negative
   controls check that a planted fault is found and that the feedback steers.
   Seeds are in `tests/fuzz_seeds`. Long campaigns:
 
@@ -308,9 +311,8 @@ cargo test -p safex-vm
   ```
 
   Keep the two `--config` flags: without them a release build wraps on
-  overflow and has no `debug_assert!`s. `--features trace` is what builds this
-  target at all; without the feature cargo skips it, so that the library's
-  tests also run as the crate ships.
+  overflow and has no `debug_assert!`s. Keep `--features trace` too, for the
+  full coverage signal.
 
   Not caught: a hang, running out of memory, and memory errors (the crate
   forbids `unsafe`).
