@@ -28,6 +28,7 @@ touches the host.
 | H6 | P26, answering this draft's questions: "No factory" (should host ports have a factory port?), "Keep the JSON until a check exists" (what stops a pull request widening a grant?), and "Empty environment everywhere" (should test files see the user's environment?) | §3.3, §7.2, §9.4 |
 | H7 | "test-bootstrap can be its own package. And the test-bootstrap-cli should be a separate package. And then we can a cli-builder-test program that performs the tests for cli-builder." (P24) | §6.2, §9.4, §9.6 |
 | H8 | "directed-graph-test-cli for example is how I would name it. The same goes for CLI builder and others. And we probably would have to model things through Warrant as well and then check them in as well. And we probably have to get all of those to meet VER backlog" (P25) | §9.6 |
+| H9 | P28, answering this draft's questions: "Inject a pathKind function" (how does `cli-builder` check `file` and `directory` arguments?), "*.host.* files for now" (where do real adapters live?), and "Keep them in host files" (do `node:test` and `async_hooks` get Warrant ports?) | §2, §9.3, §9.5 |
 
 P24 and P25 also settle, as the coordinator recorded them: `test-bootstrap` has no dependencies;
 the CLI's runtime closure (`cli-builder`, `directed-graph`, `state-machine`) is tested from outside,
@@ -62,6 +63,10 @@ Kiln npm-plugin action whose Go Judge is the one canonical judge; lz77's hand-wr
 A **host file** is named `*.host.ts`, `*.host.mts`, `*.host.mjs`, `*.host.js`, or in Go `host.go`
 or `*_host.go`. The name is the whole rule, as with VER37's package roles: there is no list to
 merge-conflict on. A file that is not a host file MUST NOT import one.
+
+**Real adapters live in host files for now** (H9), and host files are the only files the source
+scan lets touch the platform. When two programs need the same adapter, it moves to
+`host-<name>-node-implementation`, imported by `*-composition` packages (D16).
 
 An implementation package that needs authority exports a factory function whose parameters are
 host ports and whose result is the factory its ordinary contract declares (VER37 D17), for example
@@ -399,7 +404,7 @@ the drift check cannot tie it. It is the step before, not the end.
 | `harness.ts:179` (was `console.error(err)`) | `report?.problem(stack)` | `Reporter.problem`, which escapes it to one line |
 | `harness.ts` `silent` | suppresses the report | passing no ports; the option is removed |
 | `sabotage.ts`, `never-pass.ts` | preload arms a one-shot | stays: an injected value, no port |
-| `sabotage.ts` `node:async_hooks`; `runner.ts` `node:test` | the framework's backend | move behind host files (`*.host.ts`); no Warrant port (Q3) |
+| `sabotage.ts` `node:async_hooks`; `runner.ts` `node:test` | the framework's backend | move behind host files (`*.host.ts`); no Warrant port; they stay confined to host files (H9) |
 | `pbt.ts:477-479` | `globalThis.process?.env?.CI` | `options.isCi`, set by a preload like never-pass; the ambient read is deleted |
 
 With no ports the library writes nothing and never defaults to a native backend (rule 17). TAP
@@ -473,11 +478,15 @@ gives it values and functions.
 |---|---|---|---|
 | `src/spec-loader.ts:35,91` | `readFileSync` of a spec **path** | `SpecLoader` and `Parser` take the spec **text** (or the object, which `loadFromObject` and the object constructor already accept) | the composer's host file reads it (`host-text-read`, mirrored there) |
 | `src/validate.ts:44,102-103` | `validateSpec(path)`; a `readFileSync` import | `validateSpec(text)`; the import goes | the composer |
-| `src/positional-resolver.ts:41,156,180` | `statSync` for `file` and `directory` arguments | an injected `pathKind(value)`; with none, such arguments are refused, never assumed to exist | the composer (Q7) |
+| `src/positional-resolver.ts:41,156,180` | `statSync` for `file` and `directory` arguments | an injected `pathKind(path) -> file \| dir \| missing`; with none, `file` and `directory` arguments are refused (H9) | the composer |
 | `package.json`, `vitest.config.ts`, `src/tests/*` | vitest | `test-bootstrap`, run from `cli-builder-test-cli` (§9.6) | |
 
 Existing programs call the path form, so it is removed package by package under §8's ratchet;
 `test-bootstrap-cli` passes its spec object and never uses it.
+
+`pathKind` is a plain function, not a Warrant host port: it takes a path the user typed, which no
+grant made in advance can hold (W3713). The composer implements it in a host file and declares the
+file system access it needs in its own manifest.
 
 ### 9.6 Testing the runner's dependencies (H7, H8)
 
@@ -529,14 +538,10 @@ matrix, at least 95% line and branch).
 
 ## 12. Open questions for the owner
 
-Q1, Q4 and Q5 are answered (H6); the other numbers are kept.
-
-| # | Question | Recommendation |
-|---|---|---|
-| Q2 | D16 lets only `*-composition` import `*-implementation`, and P23 names the CLI package `test-bootstrap-cli`. Where do adapters live? | In host files for now. When two programs need the same one, move it to `host-<name>-node-implementation` and rename the importers `*-composition`. |
-| Q3 | Should `node:test` and `node:async_hooks` get Warrant ports? | No. They are the test framework's backend, not a resource to narrow. Keep them in host files. |
-| Q6 | Is it acceptable that lz77 has only Node's thresholds until the shadow job is required? | P23 says yes; keep the window short by making S6 the next Kiln work. |
-| Q7 | `cli-builder` checks that `file` and `directory` arguments exist. A function that takes a user's path is not a host port (W3713). How is it injected? | As a plain `pathKind` function from the composer, refused when absent. The alternative is to drop the check and let each program make it. |
+None are open. P26 (H6) answered Q1, Q4 and Q5; P28 (H9) answered Q2, Q3 and Q7. Q6, whether
+lz77 may have only Node's thresholds until the shadow job is required, is closed by P23 (H5): "until
+the shadow job (slice 2) is required, lz77's BUILD uses Node's built-in 95/95 thresholds. The
+interim gap is stated in the PR." (the coordinator's record of P23, §9.2).
 
 ### Where existing specs differ
 
