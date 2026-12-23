@@ -117,6 +117,9 @@ snippet date_time:
 # `NAME_text` is `NAME` without its captures, so that it can be repeated
 # (`SFX-CAP-002` forbids that of a capturing snippet). Both are built from the
 # same parts and recognise exactly the same texts.
+# SPLITTING A LIST. Split only at a character no item holds: not "-" for
+# dates, nor ":", ".", "+" or "-" for times. The compiler does not report the
+# mistake (`safex-std`'s README has the table).
 snippet full_date_text:
     year_number
     "-"

@@ -52,6 +52,14 @@ snippet mime_type:
     capture subtype: token
     capture parameters: parameter_list
 
+# A QUOTED STRING HOLDS COMMAS, SEMICOLONS AND SPACES. So one type can look
+# like a list: `text/plain;x=", text/html, a/b;y="` is ONE type, and cutting
+# it at ", " hands the caller `text/html`, which nobody wrote. A list of
+# `mime_type_text` may be split only where a character no type can hold
+# stands, such as a line break (LF or CR). The compiler does not report the
+# mistake: `SFX-LIM-007-W` means its check did not run. A list in HTTP's comma
+# style needs a real parser.
+#
 # `mime_type` without its captures, so that it can be repeated (`SFX-CAP-002`
 # forbids that of a capturing snippet). Both are built from the same parts and
 # recognise exactly the same texts.

@@ -2,7 +2,7 @@
 //! check). These pin what a user can and cannot do with them.
 
 use safex_lang::{compile_with, Diagnostics, LoadError, ModuleId, ModuleLoader, Modules};
-use safex_std::{lock, CompiledPattern, StdLoader, BUILT_INS};
+use safex_std::{lock, BuiltIn, CompiledPattern, StdLoader, BUILT_INS};
 
 fn compile_from(
     loader: &dyn ModuleLoader,
@@ -11,7 +11,7 @@ fn compile_from(
 ) -> Result<CompiledPattern, Diagnostics> {
     let mut source = String::new();
     for name in uses {
-        let b = safex_std::BuiltIn::named(name).unwrap();
+        let b = BuiltIn::named(name).unwrap();
         source.push_str(&format!("use {name} from \"{}\"\n", b.module()));
     }
     source.push_str(&format!("\npattern p:\n    whole text\n{steps}"));
@@ -78,11 +78,91 @@ fn only_built_ins_without_captures_repeat() {
     );
 }
 
-/// A built-in that looks ahead or behind cannot go inside `after`
-/// (`SFX-IR-003`, SAFEX21 §3.4).
+/// What may stand inside `after`, `before` and `not before` (SAFEX22 §5).
+/// A built-in that captures, or that itself looks ahead or behind, is refused
+/// with `SFX-IR-003` (SAFEX21 §3.4). Of the rest, `before` and `after` take
+/// only those of bounded length (`SFX-LIM-003`).
 #[test]
-fn a_window_cannot_hold_a_window() {
-    assert!(codes(&["host_name"], "    after host_name\n    \"x\"\n").contains(&"SFX-IR-003"));
+fn which_built_ins_fit_in_a_window() {
+    let (mut fits, mut unbounded, mut forbidden) = (Vec::new(), Vec::new(), Vec::new());
+    for b in BUILT_INS {
+        let name = b.name();
+        let outcomes: Vec<Vec<&str>> = [
+            format!("    after {name}\n    \"x\"\n"),
+            format!("    \"x\"\n    before {name}\n    any number of any character\n"),
+            format!("    \"x\"\n    not before {name}\n    any number of any character\n"),
+        ]
+        .iter()
+        .map(|steps| match compile(&[name], steps) {
+            Ok(_) => Vec::new(),
+            Err(e) => {
+                let mut codes: Vec<&str> = e.0.iter().map(|d| d.code.as_str()).collect();
+                codes.dedup();
+                codes
+            }
+        })
+        .collect();
+        assert!(
+            outcomes.iter().all(|o| *o == outcomes[0]),
+            "{name}: {outcomes:?}"
+        );
+        match outcomes[0].as_slice() {
+            [] => fits.push(name),
+            ["SFX-LIM-003"] => unbounded.push(name),
+            ["SFX-IR-003"] => forbidden.push(name),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+    assert_eq!(
+        fits,
+        ["ipv4_address", "uuid", "versioned_uuid", "hex_colour"]
+    );
+    assert_eq!(
+        unbounded,
+        [
+            "email_address_text",
+            "dot_atom_email_address_text",
+            "full_time_text",
+            "semantic_version_text",
+            "unsigned_integer",
+            "integer",
+            "decimal_number",
+            "json_number",
+        ]
+    );
+    assert_eq!(
+        forbidden,
+        [
+            // Every built-in that captures, and the variants that look
+            // ahead or behind, with `host_name`.
+            "email_address",
+            "dot_atom_email_address",
+            "full_date",
+            "full_date_text",
+            "full_time",
+            "date_time",
+            "date_time_text",
+            "semantic_version",
+            "host_name",
+            "http_url",
+            "http_url_text",
+            "mime_type",
+            "mime_type_text",
+        ]
+    );
+}
+
+/// The exported snippets of the modules are the built-ins and no others:
+/// every other snippet is private.
+#[test]
+fn every_exported_snippet_is_a_built_in() {
+    for (module, text) in safex_std::MODULES {
+        for name in text.lines().filter_map(|l| l.strip_prefix("snippet ")) {
+            let name = name.trim_end_matches(':');
+            let found = BuiltIn::named(name).map(BuiltIn::module);
+            assert_eq!(found, Some(*module), "{module} exports {name}");
+        }
+    }
 }
 
 /// A split that appears only where two pieces meet is found (SAFEX23 §5).

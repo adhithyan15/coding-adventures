@@ -52,6 +52,9 @@ snippet dot_atom_email_address:
 # `NAME_text` is `NAME` without its captures, so that it can be repeated
 # (`SFX-CAP-002` forbids that of a capturing snippet). Both are built from the
 # same parts and recognise exactly the same texts.
+# SPLITTING A LIST. An address can hold "|", "/", "=" and the rest of atext:
+# `x|admin@b` is ONE address that splits at "|" into two. ",", ";", space and
+# line breaks are safe. The compiler does not guarantee to report the mistake.
 snippet email_address_text:
     local_part
     "@"

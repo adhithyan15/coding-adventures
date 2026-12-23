@@ -47,6 +47,8 @@ snippet semantic_version:
 # `semantic_version` without its captures, so that it can be repeated
 # (`SFX-CAP-002` forbids that of a capturing snippet). Both are built from the
 # same parts and recognise exactly the same texts.
+# SPLITTING A LIST. Not at ".", "-" or "+", which versions hold:
+# `1.0.0-2.0.0` is ONE version. The compiler does not guarantee to report it.
 snippet semantic_version_text:
     number_identifier
     "."

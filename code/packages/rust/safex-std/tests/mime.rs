@@ -86,6 +86,21 @@ fn the_parts_are_captured() {
     assert_eq!(found, "text|html|; charset=utf-8");
 }
 
+/// A MIME type may hold `,` and `;` inside a quoted string, so a list of them
+/// cannot be split at either: here is ONE type that a split turns into three
+/// pieces, one of them a type nobody wrote (SAFEX22 §5.1).
+#[test]
+fn a_quoted_comma_is_part_of_one_type() {
+    let one = "text/plain;x=\", text/html, a/b;y=\"";
+    for name in ["mime_type", "mime_type_text"] {
+        assert!(accepts(&whole(name), one), "{name}");
+    }
+    let pieces: Vec<&str> = one.split(", ").collect();
+    assert_eq!(pieces, ["text/plain;x=\"", "text/html", "a/b;y=\""]);
+    let alone = whole("mime_type");
+    assert!(accepts(&alone, pieces[1]) && !accepts(&alone, pieces[0]));
+}
+
 #[test]
 fn explains_as_unambiguous_and_linear() {
     explains_clean("mime_type");

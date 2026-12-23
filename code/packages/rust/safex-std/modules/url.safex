@@ -103,8 +103,14 @@ snippet http_url:
 
 # `http_url` without its captures, so that it can be repeated (`SFX-CAP-002`
 # forbids that of a capturing snippet). Both are built from the same parts and
-# recognise exactly the same texts. A list of URLs needs a separator that
-# cannot be inside one, such as a space or a line end: "," can.
+# recognise exactly the same texts.
+#
+# SPLITTING A LIST. "," and ";" are URL characters, so
+# `http://a.com/?u=,http://evil.example` is ONE URL that splits into two.
+# Split a list only at a separator no URL can hold, such as a space or a line
+# feed. The compiler does not guarantee to report the mistake. Split at that
+# character itself: a URL can hold U+00A0 and U+2028, which "split on white
+# space" or "split lines" functions break at.
 snippet http_url_text:
     url_scheme
     "://"

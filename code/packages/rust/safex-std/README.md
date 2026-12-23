@@ -137,11 +137,13 @@ address. A search can still find a name *inside* such a text (`x7f` in
 `0x7f.0.0.1`), so validate with `whole text`.
 
 The look-ahead makes the cost factor large. Over long runs of name characters
-`find_all` costs about 1,270 metered steps a byte (`explain` bounds it at
-`326138 x (N + 1)`), so under the default budgets it completes up to 157,103
-bytes (about 153 KiB; 147,456 B completes) and beyond that ends in a typed
-budget error. Text with breaks in it is far cheaper (about 30 steps a byte for
-`example.com ` repeated). Validating a whole text looks ahead once.
+`find_all` costs about 1,274 metered steps a byte (`explain` bounds it at
+`326136 x (N + 1)`; a whole-text pattern at `326138 x (N + 1)`), so under the
+default budgets it completes up to about 157,000 bytes (about 153 KiB),
+depending on the text, and beyond that ends in a typed budget error. Text with
+breaks in it is far cheaper (about 30 steps a byte for `example.com `
+repeated). Validating a whole text looks ahead once. SAFEX22 §6 has the
+measured cost of every built-in.
 
 ### `http_url` (`safex-std/url`)
 
@@ -203,9 +205,35 @@ let pattern = compile_with(
 assert!(pattern.is_match("1.0.0, 2.0.0-rc.1").unwrap());
 ```
 
-To read the parts, find each item and parse it with the capturing built-in.
-The separator must be one an item cannot hold, or `safex-lang` reports an
-ambiguity: a URL can contain `,`, so separate URLs with a space or line end.
+### Splitting an accepted list: check the separator first
+
+To read the parts you split the text at the separator and give each piece to
+the capturing built-in. **That is safe only if no item can hold the separator,
+and the compiler does not guarantee to tell you that one can.**
+`SFX-LIM-007-W` means its check did not run: it is not a pass.
+
+`mime_type_text separated by ", "` compiles, yet `text/plain;x=", text/html,
+a/b;y="` is **one** type, and splitting it hands you `text/html`, which nobody
+wrote.
+
+| Variant | Safe to split on | **Not** safe (examples) |
+|---|---|---|
+| `email_address_text`, `dot_atom_email_address_text` | `,` `;` space, tab, line break | `\|` `/` `.` `-` `@` |
+| `full_date_text` | `,` `;` space, tab, line break, `\|` `/` `:` | `-` |
+| `full_time_text` | `,` `;` space, tab, line break, `\|` `/` | `:` `.` `+` `-` |
+| `date_time_text` | `,` `;` space, tab, line break, `\|` `/` | `:` `.` `+` `-` `T` |
+| `semantic_version_text` | `,` `;` space, tab, line break, `\|` `/` `:` | `.` `-` `+` |
+| `http_url_text` | space, tab, line break, `\|` | `,` `;` `.` `-` `:` `/` |
+| `mime_type_text` | **a line break only** | `,` `;` space, tab, `\|` `.` `-` `:` `/` |
+
+The exact rule, for any separator: it is safe if it holds, exactly once, a
+character no item can hold (so `, ` is safe between URLs). SAFEX22 §5.1 gives
+each variant's full alphabet; `tests/separators.rs` checks it over every
+Unicode scalar value.
+
+Split at that string, not with "split lines" or "split on white space": URLs
+can hold U+2028 and U+00A0, and quoted MIME values U+0085 and U+00A0.
+HTTP-style comma lists of MIME types need a real parser.
 
 ## Read this before using one
 
@@ -217,8 +245,10 @@ ambiguity: a URL can contain `,`, so separate URLs with a space or line end.
   counts name characters after the name too.** It is a look-ahead over ASCII
   letters, digits, `-` and `.`: in a whole-text pattern `host_name ".z"`, the
   name may be at most 251 characters.
-- A snippet with `before` or `after` in it cannot itself be put inside
-  `before` or `after` (SAFEX21 §3.4).
+- **Inside `before` or `after`** only `ipv4_address`, `uuid`,
+  `versioned_uuid` and `hex_colour` are accepted. Every capturing built-in is
+  refused, as are those that look ahead or behind (`mime_type_text` and
+  `date_time_text` among them) and those of unbounded length (SAFEX22 §5).
 - **A built-in with captures cannot be repeated** (`SFX-CAP-002`): the email,
   date and time, version, URL and MIME built-ins. Use the `_text` variant for
   a list. The others repeat.
@@ -248,7 +278,7 @@ been shown. Nothing here is proved.
 | the four number forms | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain` finds no issue | Modelled |
 | the four number forms | 190, 197 | **Not addressed**: the size of a number is unbounded | none | `not-live` |
 | `host_name` | 20, 185, 1286, 918 | RFC 1123 labels, both length limits, and no IP-address form is a name (not a claim about where a name resolves) | Label lengths 1 to 130; name lengths 1 to 600; address forms as negative vectors; all strings to 9 characters over `a1-._` and over `07xf.`; differential with two controls | Modelled |
-| `host_name` | 1333, 400 | Work is linear in the input, about 1,270 steps a byte in a search of a long run | Metered steps, the per-byte figure pinned; budget errors are typed; `explain` finds no issue | Modelled |
+| `host_name` | 1333, 400 | Work is linear in the input, about 1,274 steps a byte in a search of a long run | Metered steps, the per-byte figure pinned; budget errors are typed; `explain` finds no issue | Modelled |
 | `http_url` | 20, 185, 186 | Every accepted text has the form of the stated subset | Vectors; every port to 99,999; every scalar value in a path and a query; differential with a control | Modelled |
 | `http_url` | 1333, 400 | Work is linear in the input, with a large factor in a search | Metered steps; budget errors are typed; harmless-split warnings are not analysed | Modelled |
 | `http_url` | 601, 918 | **Not addressed**: a well-formed URL may lead anywhere | none | `not-live` |
@@ -256,6 +286,8 @@ been shown. Nothing here is proved.
 | `mime_type` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, long blank and quoted runs included; `explain` finds no issue | Modelled |
 | the eight `_text` variants | 185 | Each recognises exactly the language of the built-in it is named after | `tests/capture_free.rs`: equal lowered trees once capture nodes are removed; differential against that built-in and its oracle; exhaustive sweeps; vectors | Modelled |
 | the eight `_text` variants | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain`, as for the built-in | Modelled |
+| The separator table | 436, 20 | A safe separator splits an accepted list into its items; the listed unsafe ones do not | `tests/separators.rs`: every scalar value, round trips, counterexamples | Modelled |
+| Cost per byte | 400, 1333 | The SAFEX22 §6 figures: worst shapes found, not bounds | `tests/costs.rs` | Modelled |
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The built-ins together | 185 | Composing them does not weaken a check: seams are judged, the lock refuses altered text | `tests/compose.rs` | Modelled |
 | The fuzz targets | 20, 185 | No panic, difference from the oracle or budget error on mutated inputs | Short campaigns in `BUILD`, with a sabotage control; byte mutation and no code coverage, so weak | Modelled |

@@ -81,6 +81,11 @@
 //! assert!(!pattern.is_match("a@example.org, ").unwrap());
 //! ```
 //!
+//! **Splitting an accepted list is safe only when no item can hold the
+//! separator, and the compiler does not guarantee to detect that one can.**
+//! A quoted MIME value holds `,` and `;`, and a URL holds both. The README
+//! and SAFEX22 §5.1 say which separators are safe for each variant.
+//!
 //! ## What a built-in checks, and what it does not
 //!
 //! Each one decides whether text **has the form** its standard gives. It does
