@@ -2,6 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/test-bootstrap",
-  "capabilities": [],
-  "justification": "Pure computation. The test harness library and matcher core perform in-memory evaluation with zero ambient OS capabilities required."
+  "capabilities": [
+    {
+      "category": "env",
+      "action": "read",
+      "target": "TF_SABOTAGE",
+      "justification": "The never-pass sabotage switch (src/sabotage.ts) is read once at import; node --test offers no other way to reach test files."
+    }
+  ],
+  "justification": "Unsigned proposal. The harness library and matcher core perform in-memory evaluation; the single ambient read is the TF_SABOTAGE switch."
 }

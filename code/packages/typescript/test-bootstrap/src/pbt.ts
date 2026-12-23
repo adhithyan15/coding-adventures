@@ -9,6 +9,8 @@
 import { Value, Verdict } from "./types.js";
 import { SplitMix64, fnv1a64 } from "./prng.js";
 import { isRegisteredFailureId } from "./verdict.js";
+import { AssertionError } from "./matchers.js";
+import { assertionMustFail, NEVER_PASS_MESSAGE } from "./sabotage.js";
 
 // --- Closed Failure Vocabulary (VER05 §5.1) --------------------------------
 
@@ -544,6 +546,8 @@ export function assertProperty<T>(
   prop: (val: T) => boolean | void,
   options?: PbtOptions,
 ): void {
+  // Sabotage (see sabotage.ts): a property assertion is an assertion too.
+  if (assertionMustFail()) throw new AssertionError(NEVER_PASS_MESSAGE);
   const seed = options?.seed ?? 42n;
   const verdict = checkProperty(
     seed,

@@ -29,6 +29,13 @@ declare module "node:test" {
   export default nodeTest;
 }
 
+declare module "node:async_hooks" {
+  export class AsyncLocalStorage<T> {
+    getStore(): T | undefined;
+    run<R>(store: T, callback: () => R): R;
+  }
+}
+
 declare module "node:fs" {
   export function readFileSync(path: string, options?: { encoding?: string; flag?: string } | string): string;
   export function existsSync(path: string): boolean;

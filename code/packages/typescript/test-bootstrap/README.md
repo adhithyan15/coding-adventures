@@ -11,6 +11,49 @@ Zero-dependency TypeScript/JavaScript Level 0 bootstrap harness, TFV v1 parser, 
 5. **Drop-in Matchers:** Familiar `describe`, `it`, and `expect` assertions to retire third-party test runners cleanly.
 6. **Declarative CLI Runner:** Built with internal `@coding-adventures/cli-builder` supporting `--seed`, `--sabotage`, `--reporter`, `--filter`, and `--bail`.
 
+## Sabotage: proving a suite can fail (`never-pass`)
+
+A suite that passes proves little until it has been seen to fail. Run it with
+`TF_SABOTAGE=never-pass` and every assertion fails: each `expect` matcher
+(negated or not, `.resolves`/`.rejects` too), `expect.fail`,
+`expectCallOrder`, `assertProperty`, `Ctx.deepEqual` and `Ctx.errorIs`.
+
+```sh
+TF_SABOTAGE=never-pass node --experimental-strip-types --test --test-reporter=tap tests/*.test.ts
+```
+
+**The run must fail, but a non-zero exit is not enough.** One real assertion
+anywhere makes the exit non-zero. A judge must require **every test name** to
+report `not ok`. A test that still reports `ok` either made no assertion or
+caught its own assertion error. Tests that reached no assertion are also named
+in a TAP diagnostic, which a judge should treat as a failure by itself:
+
+```text
+# tf-never-pass: no-assertion "lz77 > empty input"
+```
+
+Rules:
+
+- The switch is an environment variable, read **once at import**, because a test
+  runner is plain `node --test` and each test file runs in its own process. The
+  CLI's `--sabotage never-pass FILES` sets it for you (the flag decides: without
+  it the CLI sets `none`). Any other `--sabotage` mode with test files is a
+  usage error (exit 2); it used to be accepted and ignored.
+- Any value other than exactly `never-pass` means normal mode.
+- Assertions in hooks and directly in `describe` bodies keep their real
+  verdict. Otherwise one `expect` in a `beforeEach` would make every empty test
+  in the suite look checked.
+- Only tests defined with this package's `it`/`test` are reported by name, and
+  only hooks from this package get the rule above.
+- Assertions made by `node:assert`, or by another package's own helpers, are not
+  affected, so tests using only those report `ok` and fail the judge's rule.
+  Subtests made with `t.test` count towards their parent and are not reported
+  separately.
+- It detects tests that assert **nothing**, not tests that assert too little.
+
+`--filter`, `--reporter` and `--bail` are still ignored when the CLI is given
+test files.
+
 ## Frozen public objects (CI-S16 R5)
 
 `Expectation` (constructor and prototype), `expect`, the asymmetric matcher

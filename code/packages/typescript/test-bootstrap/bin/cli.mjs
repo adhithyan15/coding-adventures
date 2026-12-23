@@ -61,6 +61,12 @@ async function main() {
 
   // If specific files are given and --self-corpus is not forced, execute files
   if (files.length > 0 && !forceSelfCorpus) {
+    // Test files understand only `never-pass` (src/sabotage.ts).  Accepting any
+    // other mode here would run them unsabotaged and report that as a result.
+    if (sabotage !== "none" && sabotage !== "never-pass") {
+      console.error(`usage error: --sabotage ${sabotage} does not apply to test files; use never-pass`);
+      process.exit(USAGE_EXIT);
+    }
     const resolvedFiles = files.map((f) => path.resolve(process.cwd(), f));
     for (const f of resolvedFiles) {
       if (!fs.existsSync(f)) {

@@ -122,6 +122,18 @@ Every harness must prove it detects failures. Running with `--sabotage` intentio
 2. The exit code is strictly non-zero (1).
 3. The failure ID matches the closed failure vocabulary.
 
+### 6.1 `never-pass` for real test files
+
+The corpus sabotage above says nothing about a package's own test files. For
+those, `TF_SABOTAGE=never-pass`, read once at import, makes every assertion
+helper of this package fail (KILN22 §4.2, decision P19). A judge requires every
+test name to report `not ok`. A test that reaches no assertion stays `ok` and is
+also named in a `# tf-never-pass: no-assertion "<full name>"` diagnostic.
+Assertions in hooks and `describe` bodies keep their real verdict, so that a
+setup check cannot make an empty test look checked. The CLI passes
+`--sabotage never-pass` to test files and rejects every other mode there (exit
+2). The package README lists the limits.
+
 ---
 
 ## 7. Migration Pilot: `code/packages/typescript/bitset`

@@ -2,6 +2,7 @@ import { Verdict, pass, isRegisteredFailureId, fail } from "./verdict.js";
 import { Value } from "./types.js";
 import { deepEqual as coreDeepEqual, errorIs as coreErrorIs } from "./verdict.js";
 import { subSeed, shuffleOrder } from "./prng.js";
+import { NEVER_PASS, NEVER_PASS_MESSAGE } from "./sabotage.js";
 
 export const LANE = "typescript";
 export const USAGE_EXIT = 2;
@@ -31,6 +32,9 @@ export class Ctx {
   }
 
   deepEqual(actual: Value, expected: Value): Verdict {
+    if (NEVER_PASS) {
+      return fail("not-deep-equal", NEVER_PASS_MESSAGE);
+    }
     if (this.sabotage) {
       return pass();
     }
@@ -38,6 +42,9 @@ export class Ctx {
   }
 
   errorIs(raised: string | null, expectedId: string): Verdict {
+    if (NEVER_PASS) {
+      return fail("wrong-error", NEVER_PASS_MESSAGE);
+    }
     if (this.sabotage) {
       return pass();
     }
