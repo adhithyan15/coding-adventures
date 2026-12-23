@@ -2924,3 +2924,44 @@ fn repeating_nothing_lists_no_rounds() {
         }
     }
 }
+
+/// `worst_case` builds a text of the length asked for. It must charge the
+/// work for it first: with a long length and the default work budget the
+/// answer is a refusal, with next to nothing allocated. Both ways of
+/// stretching a text: repeating the tree's derivation, and repeating the tail
+/// of a grown text where the derivation is empty.
+#[test]
+fn worst_case_charges_for_a_text_before_building_it() {
+    // Both past the default `max_work`. The smaller runs first, so a
+    // regression fails there instead of allocating gigabytes.
+    for length in [1_usize << 25, 1 << 31] {
+        for min in [1, 0] {
+            let a = pattern(Extent::Search, |ir| {
+                let a = ir.literal("a");
+                ir.repeat(a, min, None)
+            });
+            let limits = Limits {
+                max_input_bytes: length,
+                ..Limits::default()
+            };
+            let budget = GenerationLimits {
+                max_text_bytes: length,
+                ..GenerationLimits::default()
+            };
+            let generator = Generator::new(&reporting(a), limits, budget).expect("compiles");
+            let name = format!("worst_case of \"a\"{{{min},}}, {length} bytes");
+            case(&name, 4 * MIB, || {
+                let result = generator.worst_case(length, Work::Find);
+                let refused = matches!(
+                    result,
+                    Err(GenerateError::Budget {
+                        resource: GenerateResource::Work,
+                        ..
+                    })
+                );
+                assert!(refused, "{result:?}");
+                ("Work budget".to_string(), ())
+            });
+        }
+    }
+}

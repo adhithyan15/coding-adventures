@@ -54,6 +54,32 @@ const PERIODS: usize = 8;
 /// The most characters tried.
 const ALPHABET: usize = 12;
 
+/// `head`, then `more` characters of `tail`, over and over.
+///
+/// The length is the caller's number, so the whole text is charged (as
+/// [`Generator::cost`] charges a text) **before** any of it is allocated, and
+/// then reserved fallibly. `tail` is not empty.
+fn stretch(
+    head: &str,
+    tail: &[char],
+    more: usize,
+    meter: &mut Meter,
+) -> Result<String, GenerateError> {
+    let size = |chars: &[char]| chars.iter().map(|c| c.len_utf8()).sum::<usize>();
+    // Within the byte cap: the caller divided it by the widest character.
+    let bytes = (more / tail.len())
+        .saturating_mul(size(tail))
+        .saturating_add(size(&tail[..more % tail.len()]))
+        .saturating_add(head.len());
+    meter.work(1_u64.saturating_add(bytes as u64))?;
+    let mut out = String::new();
+    out.try_reserve_exact(bytes)
+        .map_err(|_| GenerateError::AllocationFailed)?;
+    out.push_str(head);
+    out.extend(tail.iter().cycle().take(more));
+    Ok(out)
+}
+
 impl Generator {
     /// The measured steps of one run, charged to the call.
     pub(super) fn cost(
@@ -63,6 +89,11 @@ impl Generator {
         meter: &mut Meter,
     ) -> Result<u64, GenerateError> {
         meter.work(1 + text.len() as u64)?;
+        self.measure(text, work, meter)
+    }
+
+    /// [`Self::cost`] of a text whose reading is already paid for.
+    fn measure(&self, text: &str, work: Work, meter: &mut Meter) -> Result<u64, GenerateError> {
         let checked = &self.checked;
         let own = match work {
             Work::Find => checked.limits().max_match_steps,
@@ -166,8 +197,8 @@ impl Generator {
             beam = grown;
         }
         if !derived.is_empty() {
-            let repeated: String = derived.iter().cycle().take(length).collect();
-            beam.push((self.cost(&repeated, work, meter)?, repeated));
+            let repeated = stretch("", &derived, length, meter)?;
+            beam.push((self.measure(&repeated, work, meter)?, repeated));
         }
         // Stretch each survivor to the full length by repeating its tail.
         for (cost, text) in beam {
@@ -180,9 +211,8 @@ impl Generator {
             }
             for period in 1..=PERIODS.min(chars.len()) {
                 let tail = &chars[chars.len() - period..];
-                let mut long = text.clone();
-                long.extend(tail.iter().cycle().take(length - chars.len()));
-                let cost = self.cost(&long, work, meter)?;
+                let long = stretch(&text, tail, length - chars.len(), meter)?;
+                let cost = self.measure(&long, work, meter)?;
                 if cost > best.0 {
                     best = (cost, long);
                 }
