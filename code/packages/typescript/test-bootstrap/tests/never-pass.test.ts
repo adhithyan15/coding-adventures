@@ -5,6 +5,11 @@
  * child `node --test` and reads its TAP.  The last two cases are negative
  * controls: they break a copy of the built package and require the same checks
  * to notice.
+ *
+ * One specimen, the todo-and-skip one, is deliberately stored as data
+ * (`todo-skip.ts.txt`).  It is full of disabled tests, which the repository's
+ * silent-skip gate (CI-S15) rightly refuses in committed test source.  `stage`
+ * writes it out as `.ts` in a temporary directory, where it really runs.
  */
 import { describe, it } from "node:test";
 import * as fs from "node:fs";
@@ -28,6 +33,8 @@ interface Run {
   unasserted: string[];
   /** The raw marker lines, as node wrote them. */
   markerLines: string[];
+  /** Every skipped or todo line, as `status name # DIRECTIVE`, in TAP order. */
+  disabled: string[];
   stderr: string;
 }
 
@@ -46,6 +53,7 @@ function run(command: string[], extraEnv: Record<string, string> = {}): Run {
   const asserted: string[] = [];
   const unasserted: string[] = [];
   const markerLines: string[] = [];
+  const disabled: string[] = [];
   const kinds = [
     [ASSERTED_MARKER, asserted],
     [NO_ASSERTION_MARKER, unasserted],
@@ -53,6 +61,8 @@ function run(command: string[], extraEnv: Record<string, string> = {}): Run {
   for (const line of String(child.stdout).split("\n")) {
     const result = /^\s*(ok|not ok) \d+ - ((?:asserts|empty|swallows): .*?)(?: # (?:TODO|SKIP).*)?$/.exec(line);
     if (result) results.set(result[2], result[1] as "ok" | "not ok");
+    const off = /^\s*(ok|not ok) \d+ - (.*? # (?:TODO|SKIP).*)$/.exec(line);
+    if (off) disabled.push(`${off[1]} ${off[2].trimEnd()}`);
     const wire = line.trim();
     for (const [marker, names] of kinds) {
       if (!wire.startsWith(`# ${marker} `)) continue;
@@ -62,7 +72,7 @@ function run(command: string[], extraEnv: Record<string, string> = {}): Run {
       names.push(JSON.parse(json) as string);
     }
   }
-  return { status: child.status, results, asserted, unasserted, markerLines, stderr: String(child.stderr) };
+  return { status: child.status, results, asserted, unasserted, markerLines, disabled, stderr: String(child.stderr) };
 }
 
 /** Run a specimen file; `preload` is what `--import` names, if anything. */
@@ -98,18 +108,50 @@ const UNASSERTED = [
   "specimens > empty: only calls expect()",
 ];
 
-/** Copy the built package and specimens, then plant a fault in one module. */
-function mutant(module: string, from: string, to: string): string {
+/**
+ * Copy the built package and specimens to a temporary directory, turning each
+ * `*.ts.txt` specimen into the `.ts` file that node can run.
+ */
+function stage(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tb-mutant-"));
   fs.cpSync(path.join(PACKAGE, "dist"), path.join(root, "dist"), { recursive: true });
   fs.cpSync(path.join(PACKAGE, "tests", "fixtures"), path.join(root, "tests", "fixtures"), { recursive: true });
   fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
+  const specimens = path.join(root, "tests", "fixtures", "never-pass");
+  for (const name of fs.readdirSync(specimens)) {
+    if (name.endsWith(".ts.txt")) fs.renameSync(path.join(specimens, name), path.join(specimens, name.slice(0, -4)));
+  }
+  return root;
+}
+
+/** A staged copy with a fault planted in one built module. */
+function mutant(module: string, from: string, to: string): string {
+  const root = stage();
   const file = path.join(root, "dist", module);
   const source = fs.readFileSync(file, "utf-8");
   if (!source.includes(from)) throw new Error(`mutation target not found in ${module}`);
   fs.writeFileSync(file, source.replace(from, to));
   return root;
 }
+
+/**
+ * How `never-pass` reports the todo-and-skip specimen.  A skipped body never
+ * runs, so node says `ok`; a todo body runs and fails.  Neither may be marked
+ * as asserted, which is what lets a judge count each one as a violation.
+ */
+const DISABLED = [
+  "not ok empty: it.todo # TODO",
+  "not ok empty: todo option # TODO",
+  "not ok empty: todo reason # TODO later",
+  "not ok empty: t.todo() # TODO",
+  "not ok empty: t.skip() # SKIP why",
+  "ok empty: it.skip # SKIP",
+  "ok empty: skip option # SKIP",
+  "not ok empty: inside describe.todo # TODO",
+  "ok todo suite # TODO",
+  "not ok empty: inside an async todo suite # TODO",
+  "ok todo option suite # TODO",
+];
 
 describe("never-pass sabotage mode (P19)", () => {
   it("normal mode: every specimen passes and nothing is reported", () => {
@@ -150,13 +192,40 @@ describe("never-pass sabotage mode (P19)", () => {
     ["node-before-each.ts", "a node:test beforeEach"],
     ["async-describe.ts", "an assertion after await in describe"],
     ["shared-fixture.ts", "a module-level fixture awaited from before"],
-    ["todo-skip.ts", "todo and skip"],
   ]) {
     it(`no asserted marker from ${what}`, () => {
       const outcome = sabotaged(PACKAGE, file);
       expect(outcome.asserted).toEqual(["asserts: witness"]);
     });
   }
+
+  it("no asserted marker from todo and skip", () => {
+    const root = stage();
+    try {
+      const outcome = sabotaged(root, "todo-skip.ts");
+      expect(outcome.status).toBe(1);
+      expect(outcome.asserted).toEqual(["asserts: witness"]);
+      expect(outcome.disabled).toEqual(DISABLED);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("negative control: a specimen whose skip is re-enabled is noticed", () => {
+    const root = stage();
+    try {
+      const file = path.join(root, "tests", "fixtures", "never-pass", "todo-skip.ts");
+      const source = fs.readFileSync(file, "utf-8");
+      const enabled = source.replace(/^it\.skip\b/m, "it");
+      expect(enabled === source).toBe(false);
+      fs.writeFileSync(file, enabled);
+      const outcome = sabotaged(root, "todo-skip.ts");
+      expect(outcome.asserted).toContain("empty: it.skip");
+      expect(outcome.disabled).toEqual(DISABLED.filter((line) => line !== "ok empty: it.skip # SKIP"));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("subtests and subtest hooks do not count for the parent body", () => {
     const outcome = sabotaged(PACKAGE, "subtests.ts");

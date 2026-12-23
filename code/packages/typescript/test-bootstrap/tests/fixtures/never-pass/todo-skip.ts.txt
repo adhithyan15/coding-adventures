@@ -1,4 +1,8 @@
-/** `todo` and `skip` tests are never reported as asserted.  Run by tests/never-pass.test.ts. */
+/**
+ * `todo` and `skip` tests are never reported as asserted.  Run by
+ * tests/never-pass.test.ts, which writes this file out as `.ts` first: kept as
+ * data so that CI-S15 does not mistake a specimen for a disabled test.
+ */
 import { describe, expect, it, test } from "../../../dist/index.js";
 // The witness: proves that markers are being emitted at all, so that "no marker"
 // elsewhere in this file means something.
