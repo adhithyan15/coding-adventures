@@ -1023,3 +1023,18 @@ other fixed identities are unchanged. The replaced identities are:
 | `code/packages/rust/regex-engine/src/lib.rs` | `83b7b0fd6fd56bfb7526615fdd4f2db948c07d41` | `9bee73b00a6b2dbb5593732c62765738ab6e4133bf2a7fc69436573896895d58` |
 | `code/packages/rust/regex-engine/Cargo.toml` | `09dd6f700b75eb82ec1713b5d4baa0f3e607d638` | `fcdc1038d2d46e5c8a7137d48f8c809e5ab5b8b7beaac94291d7b2e8922ff3a6` |
 | `code/packages/rust/Cargo.lock` | `9713595b3c5a12f2b4908d24c96c56b0c46cbbbc` | `de65b12583ce8beffeca4449c45437f74e522f42cc41f3e7e5efe2252db41e33` |
+
+### regex-engine 0.8.0 legacy-parser reconciliation
+
+regex-engine 0.8.0 adds `\A`, `\z` and the `\x`, `\u`, `\U` code-point escapes to
+the legacy `Regex` profile. It changes `ast.rs` (the parser shared with the
+checked profile; checked parsing refuses all of the new forms, as before), the
+engine manifest version and the workspace lock's `regex-engine` version. The
+profile's targets, inventory and other fixed identities are unchanged. The
+replaced identities are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/regex-engine/src/ast.rs` | `9cff8cc28d9b5087d1ddd41b32445f7daaededd3` | `c79b3f95d72c80d0075dd623b74679d6af79b32fb7302fe304930094495808ea` |
+| `code/packages/rust/regex-engine/Cargo.toml` | `bfd4c5ebb162a380308790ea3d35ccc6689370c5` | `eb386790e648cf55c9459abaab48e21439219e8fdafa10e5525f7b50b926ddfe` |
+| `code/packages/rust/Cargo.lock` | `01fe59447a7682688c579eea20ea6468ba58aed0` | `aa60c3f2bc998ad7ba4eb84035f91d42bc0c166e744dab94769b097d69539f66` |

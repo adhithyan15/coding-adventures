@@ -9,7 +9,8 @@
 //! (`\d \w \s` and their negations, plus escaped metacharacters), character
 //! classes `[...]`/`[^...]` with ranges, groups `(...)`/`(?:...)`, alternation
 //! `|`, the quantifiers `* + ?` and `{m}`/`{m,}`/`{m,n}` (greedy or lazy), the
-//! anchors `^ $`, and word boundaries `\b \B`. Character classes (`\d\w\s`,
+//! anchors `^ $ \A \z`, word boundaries `\b \B`, and code-point escapes
+//! (`\x41`, `\u0041`, `\U{41}`; see [`HexKind`]). Character classes (`\d\w\s`,
 //! `\p{Alphabetic|Mark|Nd}`) are Unicode-aware by default (backed by generated
 //! tables in `crate::unicode_tables`); `(?-u)` selects the ASCII sets.
 
@@ -88,9 +89,11 @@ pub struct Class {
 /// An assertion is a zero-width condition on a position in the input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Assertion {
-    /// `^` — start of the input (this engine is not multi-line).
+    /// `^` or `\A` — start of the input. This engine is not multi-line, so the
+    /// two mean the same. If `(?m)` is ever implemented, `^` needs its own
+    /// variant: `\A` must stay here.
     StartText,
-    /// `$` — end of the input.
+    /// `$` or `\z` — end of the input (the same note applies to `\z`).
     EndText,
     /// `\b` — a word boundary (Unicode word set by default; ASCII under `(?-u)`).
     WordBoundary,
@@ -110,7 +113,7 @@ pub enum Ast {
     AnyChar,
     /// A character class (`[...]`, or an escape like `\d`).
     Class(Class),
-    /// A zero-width assertion (`^ $ \b \B`).
+    /// A zero-width assertion (`^ $ \A \z \b \B`).
     Assert(Assertion),
     /// A sequence: match each child in turn.
     Concat(Vec<Ast>),
@@ -958,11 +961,82 @@ impl Parser {
             'f' => Ast::Literal('\u{0C}'),
             'v' => Ast::Literal('\u{0B}'),
             '0' => Ast::Literal('\0'),
+            // Not available inside a class: a class holds characters, and an
+            // anchor is a position.
+            'A' => Ast::Assert(Assertion::StartText),
+            'z' => Ast::Assert(Assertion::EndText),
+            'x' => Ast::Literal(self.parse_hex_escape(HexKind::X)?),
+            'u' => Ast::Literal(self.parse_hex_escape(HexKind::UnicodeShort)?),
+            'U' => Ast::Literal(self.parse_hex_escape(HexKind::UnicodeLong)?),
             // Escaped punctuation is that literal character (this covers every
             // metacharacter); anything else is an error.
             other if is_escapable_literal(other) => Ast::Literal(other),
             other => return Err(unknown_escape(other)),
         })
+    }
+
+    /// Read the digits of a `\x`, `\u` or `\U` escape, the letter already
+    /// consumed, and return the character it names. Only the legacy profile gets
+    /// here: the checked profile refuses the letter first.
+    fn parse_hex_escape(&mut self, kind: HexKind) -> Result<char, ParseError> {
+        let letter = kind.letter();
+        let braced = self.eat('{');
+        let max_digits = if braced {
+            MAX_BRACED_DIGITS
+        } else {
+            kind.digits()
+        };
+        // At most eight hex digits are ever accumulated, and `FFFF_FFFF` is
+        // `u32::MAX`, so this cannot overflow.
+        let mut value = 0u32;
+        let mut count = 0usize;
+        // The brace-less form stops after its fixed width, so that in `\x414`
+        // the last `4` is an ordinary literal. The braced form runs to `}`.
+        while braced || count < max_digits {
+            let Some(c) = self.bump() else {
+                if braced {
+                    return Err(ParseError(format!("unclosed `\\{letter}{{`")));
+                }
+                return Err(too_few_digits(kind));
+            };
+            if braced && c == '}' {
+                break;
+            }
+            let Some(digit) = c.to_digit(16) else {
+                return Err(ParseError(format!(
+                    "invalid hex digit `{c}` in `\\{letter}` escape"
+                )));
+            };
+            if count == max_digits {
+                return Err(ParseError(format!(
+                    "too many hex digits in `\\{letter}{{…}}` (at most {MAX_BRACED_DIGITS})"
+                )));
+            }
+            value = value * 16 + digit;
+            count += 1;
+        }
+        if count == 0 {
+            return Err(ParseError(format!("empty braces in `\\{letter}{{}}`")));
+        }
+        let Some(c) = char::from_u32(value) else {
+            let why = if (0xD800..=0xDFFF).contains(&value) {
+                "is a surrogate, not a character"
+            } else {
+                "is above U+10FFFF"
+            };
+            return Err(ParseError(format!(
+                "`\\{letter}` escape U+{value:04X} {why}"
+            )));
+        };
+        // `(?-u)\xFF` means "the raw byte FF" to `regex`, which refuses it when
+        // matching a `&str`. Matching U+00FF instead would be a different
+        // answer, so refuse it too.
+        if !self.flags.unicode && !braced && kind == HexKind::X && value > 0x7F {
+            return Err(ParseError(format!(
+                "`\\x{value:02X}` is a raw byte under `(?-u)`, which cannot match text"
+            )));
+        }
+        Ok(c)
     }
 
     /// Parse the `{Name}` after a `\p`/`\P` into a (possibly negated) class. Only
@@ -1165,6 +1239,11 @@ impl Parser {
                     't' => ClassItem::Char('\t'),
                     'f' => ClassItem::Char('\u{0C}'),
                     'v' => ClassItem::Char('\u{0B}'),
+                    // A code point is an ordinary class character, so it can
+                    // also be either end of a range: `[\x00-\x1F]`.
+                    'x' => ClassItem::Char(self.parse_hex_escape(HexKind::X)?),
+                    'u' => ClassItem::Char(self.parse_hex_escape(HexKind::UnicodeShort)?),
+                    'U' => ClassItem::Char(self.parse_hex_escape(HexKind::UnicodeLong)?),
                     // `\b`, `\B` and `\0` end up here too: inside a class they
                     // are not literals, and there is no position to assert.
                     other if is_escapable_literal(other) => ClassItem::Char(other),
@@ -1213,6 +1292,63 @@ fn make_class(negated: bool, mut ranges: Vec<ClassRange>) -> Class {
         negated,
         ranges: merged,
     }
+}
+
+/// The three spellings of a code-point escape. They differ only in how many
+/// digits the brace-less form takes; all three share the braced form.
+///
+/// | escape       | brace-less digits | example      | braced (1 to 8 digits) |
+/// |--------------|-------------------|--------------|------------------------|
+/// | `\x`         | exactly 2         | `\x41`       | `\x{41}`               |
+/// | `\u`         | exactly 4         | `\u0041`     | `\u{41}`               |
+/// | `\U`         | exactly 8         | `\U00000041` | `\U{41}`               |
+///
+/// All six examples are `A`. Hex digits may be either case.
+///
+/// ## Why surrogates are refused
+///
+/// U+D800..=U+DFFF are reserved for UTF-16, which uses them in pairs to encode
+/// characters above U+FFFF. Alone they are not characters ("Unicode scalar
+/// values"): a Rust `char` cannot hold one and a `str` cannot contain one. A
+/// pattern naming one could never match, and is almost certainly a mistake
+/// (often an attempt to write a surrogate pair), so it is an error. Values above
+/// U+10FFFF lie outside Unicode and are refused for the same reason.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HexKind {
+    X,
+    UnicodeShort,
+    UnicodeLong,
+}
+
+impl HexKind {
+    fn letter(self) -> char {
+        match self {
+            HexKind::X => 'x',
+            HexKind::UnicodeShort => 'u',
+            HexKind::UnicodeLong => 'U',
+        }
+    }
+
+    /// Digits taken by the brace-less form.
+    fn digits(self) -> usize {
+        match self {
+            HexKind::X => 2,
+            HexKind::UnicodeShort => 4,
+            HexKind::UnicodeLong => 8,
+        }
+    }
+}
+
+/// Most digits accepted between braces: enough for any `u32`. (`regex` also
+/// accepts longer runs padded with leading zeros.)
+const MAX_BRACED_DIGITS: usize = 8;
+
+fn too_few_digits(kind: HexKind) -> ParseError {
+    ParseError(format!(
+        "too few hex digits in `\\{}` escape: expected {}",
+        kind.letter(),
+        kind.digits()
+    ))
 }
 
 /// An element parsed inside `[...]`.

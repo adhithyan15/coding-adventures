@@ -206,14 +206,15 @@ following eight sorted `.rs` paths. These digests were derived from Git blobs
 at reviewed source commit `5fb91839cbbd9cdbc734f8f97d326314e1b29b4a`; they are
 trusted profile inputs, not values learned from an incoming source frame or
 receipt. The `ast.rs`, `checked.rs` and `lib.rs` digests were refreshed for regex-engine
-0.7.0 (issue #22557, a legacy-parser fix); the helper, module declaration,
-caller and their selectors are unchanged. If the reviewed source head changes before implementation or
+0.7.0 (issue #22557, a legacy-parser fix), and the `ast.rs` digest again for
+0.8.0 (legacy-parser anchors and code-point escapes); the helper, module
+declaration, caller and their selectors are unchanged. If the reviewed source head changes before implementation or
 publication, refresh the full table and selectors from that new reviewed Git
 tree before using the profile.
 
 | Frame path (relative to `src/`) | SHA-256 |
 | --- | --- |
-| `ast.rs` | `781608362866efe46695447e9e9fcd0465345fb062f788db094f16479295f393` |
+| `ast.rs` | `c79b3f95d72c80d0075dd623b74679d6af79b32fb7302fe304930094495808ea` |
 | `casefold.rs` | `cea5cea92cf3ec66cd5ee4241bc6f97099d273dcdb4258e7fc66612f590f7f7e` |
 | `checked.rs` | `5b290573a6d1e666a203f2e56ffeb748ce13cbbdcecca7e517209163fc2e764c` |
 | `checked/runtime.rs` | `6d9ab1379c9659a1ae5213e51d7c376991ac8be156c9a63626c66074334b746c` |

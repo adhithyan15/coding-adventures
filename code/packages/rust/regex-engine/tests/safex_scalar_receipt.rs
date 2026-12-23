@@ -47,7 +47,7 @@ const KERNEL_VERSION: &str = "0.1.0";
 const PINNED_SOURCE_MANIFEST: [(&str, &str); 8] = [
     (
         "ast.rs",
-        "781608362866efe46695447e9e9fcd0465345fb062f788db094f16479295f393",
+        "c79b3f95d72c80d0075dd623b74679d6af79b32fb7302fe304930094495808ea",
     ),
     (
         "casefold.rs",

@@ -60,11 +60,28 @@ punctuation; the Unicode property classes `\p{Alphabetic}`, `\p{Mark}`,
 `\p{Nd}` (and `\P{…}`); `[...]`/`[^...]` with ranges, where the shorthand and
 property escapes (negated ones included) add their set to the class;
 `(...)`/`(?:...)`; `|`; `* + ?` and `{m}`/`{m,}`/`{m,n}` (greedy or lazy);
-`^ $`; `\b \B`; leading `(?i)`/`(?s)`/`(?u)`.
+`^ $ \A \z`; `\b \B`; code-point escapes (below); leading
+`(?i)`/`(?s)`/`(?u)`.
+
+`\A` and `\z` are the start and end of the text, unaffected by any flag. (`^`
+and `$` are too: `(?m)` is accepted but does nothing here.)
+
+A code-point escape works inside and outside classes, including as a range
+endpoint (`[\x00-\x1F]`), and case-folds under `(?i)`:
+
+| Form | Hex digits |
+| --- | --- |
+| `\xNN` | exactly 2 |
+| `\uNNNN` | exactly 4 |
+| `\UNNNNNNNN` | exactly 8 |
+| `\x{…}`, `\u{…}`, `\U{…}` | 1 to 8 |
+
+Surrogates, values above U+10FFFF, and malformed forms are compile errors, as
+is `\x80`–`\xFF` under `(?-u)`. The `checked` profile accepts none of these.
 
 Any other escape is a compile error. That covers unknown ones (`\q`),
 backreferences (`\1`), escapes the `regex` crate has and this engine does not
-(`\a \A \z \x.. \u.... \< \>`), non-ASCII characters, and `\b \B \0` inside a
+(`\a \< \>`), non-ASCII characters, and `\b \B \0` inside a
 class. `\0` outside a class is NUL, which the `regex` crate rejects.
 
 Character classes and `\b` are **Unicode-aware by default** (matching `regex`);
