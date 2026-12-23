@@ -108,6 +108,33 @@ Effort: S ≈ ½ day, M ≈ 1–2 days, L ≈ several days / multiple PRs.
 ### Phase D — zero-dep regex engine (removes `regex` entirely) — L (PRs D0–D4)
 Build a small zero-dep **Pike VM** (Thompson NFA) regex engine — linear-time, so
 DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
+- **Flags and line anchors (regex-engine 0.9.0, #22595).** Legacy
+  `Regex`/`RegexBuilder` only; this follows the `regex` crate.
+  - **Anchors.** There are four, and only `(?m)` changes any of them. A *line
+    terminator* is `\n` and nothing else (no CRLF mode; `\r` is an ordinary
+    character).
+
+    | Anchor | Without `(?m)` | Under `(?m)` |
+    | --- | --- | --- |
+    | `^` | start of text | start of text, or right after a `\n` |
+    | `$` | very end of text | end of text, or right before a `\n` |
+    | `\A` | start of text | start of text |
+    | `\z` | very end of text | very end of text |
+
+    Without `(?m)`, `$` does not match before a trailing `\n` (unlike Perl and
+    PCRE, like `regex`).
+  - **Where a flag applies.** `(?flags)` applies from that point to the end of
+    the enclosing group, across any later `|` branches of that group.
+    `(?flags:…)` is a non-capturing group with the flags applied inside it only.
+    A `-` turns off the letters after it: `(?-m)`, `(?i-m:…)`. An inline flag
+    overrides the matching `RegexBuilder` setting.
+  - **Letters.** `i`, `m` and `s` work in every position. `u`, `U` and `x` are
+    accepted only in a `(?…)` group at the very start of the pattern, as before
+    (`U` and `x` there still have no effect); anywhere else they are a compile
+    error. Outside that leading position, an empty directive `(?)`, a repeated
+    letter, a repeated or dangling `-`, and a quantifier applied to a
+    directive are compile errors. `(?:…)` is the plain group.
+  - The checked profile is unchanged and refuses every flag group.
 - **Escape rules (regex-engine 0.7.0, #22557; extended in 0.8.0).** These are
   the legacy `Regex`/`RegexBuilder` rules; the checked profile accepts none of
   the 0.8.0 additions. Inside a bracket class a shorthand or property escape
@@ -132,8 +159,7 @@ DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
     above `\x7F` is also an error: in `regex` it names a raw byte, which a
     `&str` matcher cannot match.
   - **Differences from `regex`.** `regex` takes any number of braced digits if
-    the value fits (leading zeros); this engine stops at eight. `(?m)` is
-    accepted here but does not change `^`/`$`.
+    the value fits (leading zeros); this engine stops at eight.
   - Apart from the supported classes, assertions, the forms above and `\n \r \t
     \f \v \0`, only ASCII punctuation (not `<` `>`) may be escaped; every other
     escape, and `\b \B \0` inside a class, is a compile error. This is narrower

@@ -104,7 +104,11 @@ behavior is not inherited by the checked profile. Legacy `Regex::new` and
 0.7.0, issue #22557, made the legacy parser refuse unknown escapes too; it
 still takes escaped ASCII punctuation literally. regex-engine 0.8.0 adds
 `\A`, `\z` and the `\x`, `\u`, `\U` code-point escapes to the legacy parser
-only; the checked profile still returns `Unsupported` for all of them.)
+only; the checked profile still returns `Unsupported` for all of them.
+regex-engine 0.9.0, issue #22595, adds multi-line `^`/`$` under `(?m)` and
+scoped flag groups to the legacy parser only; the checked profile still returns
+`Unsupported` for every flag group, and its `^`/`$` still mean the start and end
+of the text.)
 
 ## Evidence and limits
 
