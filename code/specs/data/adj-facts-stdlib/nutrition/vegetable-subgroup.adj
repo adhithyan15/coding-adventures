@@ -39,6 +39,11 @@
 % different schema decoding the subgroup half of that already-verified
 % quote. `trust authoritative` — the same tier `food-groups.adj` already
 % carries (USDA MyPlate, a primary U.S. government source).
+% UNVERIFIABLE (#13902): the `source` string below is a summary written by this
+% library's author, not text quoted from the page, and it could not be checked:
+% www.myplate.gov did not allow its robots.txt to be read. Do not treat it as a
+% verbatim span.
+%
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

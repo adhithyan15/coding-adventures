@@ -69,10 +69,10 @@
 % dispensing verbs already covered — so they are omitted to keep one distinct
 % verb per row rather than padded in.)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold that single page's title and three representative verbatim
-% sentences; every other row's verbatim span is listed above, so each use-verb
-% remains independently checkable. LibreTexts is a SECONDARY teaching reference
+% Each row carries its own description sentence as `source`; the envelope
+% repeats the beaker's. The sentences do not name the tool: the name is the
+% heading above the sentence on the page, and a heading plus a sentence is not
+% quoted as one span (#13934).
 % (a college course lab text, not a primary standards body), so `trust
 % consensus` — the honest tier for a teaching summary, per the standard-library
 % trust convention. (See ../README.md; feedback_nothing_human_authored,
@@ -83,14 +83,26 @@ table equipment_use {
     columns equipment, purpose
 
     row (beaker, hold)
-    row (graduated_cylinder, measuring)
-    row (bunsen_burner, heat)
-    row (test_tube, mix)
-    row (funnel, transfer)
-    row (buret, dispensing)
-    row (watch_glass, evaporate)
+    row (graduated_cylinder, measuring) {
+        source "Used for measuring many different volumes"
+    }
+    row (bunsen_burner, heat) {
+        source "Used to heat things"
+    }
+    row (test_tube, mix) {
+        source "Used to hold and mix small samples"
+    }
+    row (funnel, transfer) {
+        source "Used to aide in the transfer of liquids"
+    }
+    row (buret, dispensing) {
+        source "Often used for titrations or dispensing specific volumes of liquids"
+    }
+    row (watch_glass, evaporate) {
+        source "Used to evaporate a liquid, to heat small portions of a substance"
+    }
 
-    source "Lab Equipment (Bethune-Cookman University CHL-141 General Chemistry 1 Lab, Laboratory 1: Basic Lab Techniques) — Beaker: \"Used to hold varying volumes of liquid\" … Bunsen burner: \"Used to heat things\" … Funnel: \"Used to aide in the transfer of liquids\""
+    source "Used to hold varying volumes of liquid"
     locator "https://chem.libretexts.org/Courses/BethuneCookman_University/B-CU:_CHL-141_General_Chemistry_1_Lab/Labs/Laboratory_1:_Basic_Lab_Techniques/Lab_Equipment"
     trust consensus
 }
