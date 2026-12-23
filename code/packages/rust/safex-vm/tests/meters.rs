@@ -17,6 +17,13 @@ fn build(extent: Extent, limits: Limits, f: impl FnOnce(&mut Ir) -> NodeId) -> C
     CheckedPattern::compile(&pattern, limits).expect("valid")
 }
 
+/// SafeX's own policies, which patterns with captures need.
+fn checked(extent: Extent, limits: Limits, f: impl FnOnce(&mut Ir) -> NodeId) -> CheckedPattern {
+    let mut ir = Ir::new();
+    let root = f(&mut ir);
+    CheckedPattern::compile(&ir.finish(root, extent), limits).expect("unambiguous")
+}
+
 /// `(a|a)*`
 fn a_or_a_star(ir: &mut Ir) -> NodeId {
     let x = ir.literal("a");
@@ -251,5 +258,87 @@ fn iteration_can_be_quadratic_and_the_meter_stops_it() {
     assert_eq!(
         resource(tight.find_all(&"a".repeat(10_000))),
         MatchResource::IterationSteps
+    );
+}
+
+/// `a | (256 captures)`: a one-character match still returns 256 slots. The
+/// result list is memory too, and has its own budget.
+#[test]
+fn many_matches_with_many_captures_hit_the_result_budget() {
+    let limits = Limits {
+        max_result_bytes: 100_000,
+        ..Limits::default()
+    };
+    let p = checked(Extent::Search, limits, |ir| {
+        let a = ir.literal("a");
+        let mut steps = vec![ir.literal("\u{1}")];
+        for i in 0..256 {
+            let x = ir.literal("x");
+            steps.push(ir.capture(&format!("c{i}"), x));
+        }
+        let long = ir.seq(&steps);
+        ir.choice(&[a, long])
+    });
+    // Each result costs over 6 KB, so a few fit and a thousand do not.
+    assert_eq!(p.find_all("aaaa").unwrap().len(), 4);
+    let text = "a".repeat(1_000);
+    assert_eq!(resource(p.find_all(&text)), MatchResource::ResultBytes);
+    // `replace` returns no list, so it is not held to this budget.
+    assert!(p.replace(&text, &[]).is_ok());
+
+    // `split` pieces are a list too.
+    let limits = Limits {
+        max_result_bytes: 64,
+        ..Limits::default()
+    };
+    let p = build(Extent::Search, limits, |ir| ir.literal("a"));
+    assert_eq!(resource(p.split(&text)), MatchResource::ResultBytes);
+    assert_eq!(resource(p.find_all(&text)), MatchResource::ResultBytes);
+}
+
+/// Template parts that write nothing must still cost iteration steps.
+#[test]
+fn empty_template_parts_are_charged_to_the_iteration_budget() {
+    let limits = Limits {
+        max_iteration_steps: 20_000,
+        ..Limits::default()
+    };
+    let p = build(Extent::Search, limits, |ir| ir.literal("a"));
+    let text = "a".repeat(100);
+    let empty = |n| vec![TemplatePart::Literal(String::new()); n];
+    assert_eq!(p.replace(&text, &empty(1)), Ok(String::new()));
+    assert_eq!(
+        resource(p.replace(&text, &empty(1_000))),
+        MatchResource::IterationSteps
+    );
+    // Resolving the template is charged even when nothing matches.
+    let tiny = Limits {
+        max_iteration_steps: 500,
+        ..Limits::default()
+    };
+    let p = build(Extent::Search, tiny, |ir| ir.literal("a"));
+    assert_eq!(
+        resource(p.replace("", &empty(1_000))),
+        MatchResource::IterationSteps
+    );
+}
+
+#[test]
+fn a_template_has_a_part_limit_and_joined_literals_read_the_same() {
+    let limits = Limits {
+        max_template_parts: 3,
+        ..Limits::default()
+    };
+    let p = checked(Extent::Search, limits, |ir| {
+        let a = ir.literal("a");
+        ir.capture("x", a)
+    });
+    let text = |s: &str| TemplatePart::Literal(s.to_owned());
+    let x = TemplatePart::Capture(vec!["x".to_owned()]);
+    let three = [text("<"), text(">"), x.clone()];
+    assert_eq!(p.replace("a-a", &three), Ok("<>a-<>a".to_owned()));
+    assert_eq!(
+        resource(p.replace("a", &[x.clone(), x.clone(), x.clone(), x])),
+        MatchResource::TemplateParts
     );
 }

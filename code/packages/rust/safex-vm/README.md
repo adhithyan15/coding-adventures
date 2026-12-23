@@ -97,6 +97,22 @@ assert_eq!(flipped, "1=a 2=b");
   means some line matches.
 - **Budgets** are in `Limits`, shared by the whole call, and never reset per
   start position or line. Running out is a typed error, never "no match".
+
+| `Limits` field | Bounds | Default |
+|---|---|---|
+| `max_ast_nodes`, `max_nesting_depth`, `max_class_ranges`, `max_name_bytes` | IR size | 16,384; 256; 65,536; 8,192 |
+| `max_repeat`, `max_capture_slots` | wide counts | 100,000; 512 |
+| `max_compile_steps`, `max_instructions`, `max_program_bytes` | expansion | 262,144; 8,192; 4 MiB |
+| `max_ambiguity_check_steps` | the ambiguity check | 2,000,000 |
+| `max_input_bytes`, `max_decode_steps` | input | 1 MiB; 8,388,608 |
+| `max_match_steps`, `max_live_threads`, `max_vm_workspace_bytes` | one search | 100,000,000; 100,000; 64 MiB |
+| `max_iteration_steps`, `max_matches` | `find_all`, `split`, `replace` | 200,000,000; 100,000 |
+| `max_output_bytes` | `split` pieces and `replace` text | 4 MiB |
+| `max_result_bytes` | the returned list: matches and their capture slots | 64 MiB |
+| `max_template_parts` | parts in a `replace` template | 4,096 |
+
+  A `replace` also pays one iteration step per template part to read the
+  template, and again for every match, even for parts that write nothing.
 - **Cost.** One search is modelled as at most `P × (N + 1)` steps. `find_all`,
   `split` and `replace` can be quadratic (for example `a|a*b` over `aaaa…`);
   `max_iteration_steps` bounds them.

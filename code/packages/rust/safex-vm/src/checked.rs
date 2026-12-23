@@ -42,6 +42,8 @@ use crate::lower::lower;
 use crate::program::Program;
 use crate::validate::validate;
 use crate::vm::{Found, Meters, Usage, Vm, Window};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::ops::{ControlFlow, Range};
 
 /// The operations a pattern permits.
@@ -86,9 +88,13 @@ pub enum TemplatePart {
     Capture(CapturePath),
 }
 
+/// What is told about each match, with the call's meters so that work done
+/// per match can be charged.
+type Visit<'v, R> = dyn FnMut(Found, &mut Meters) -> Result<R, MatchError> + 'v;
+
 /// A template part with its capture name already resolved to an index.
 enum Resolved<'a> {
-    Text(&'a str),
+    Text(Cow<'a, str>),
     Group(usize),
 }
 
@@ -185,7 +191,7 @@ impl CheckedPattern {
         text: &str,
         meters: &mut Meters,
         first_is_enough: bool,
-        visit: &mut dyn FnMut(Found) -> Result<ControlFlow<()>, MatchError>,
+        visit: &mut Visit<'_, ControlFlow<()>>,
     ) -> Result<(), MatchError> {
         let mut vm = Vm::new(&self.program, text, &self.limits, meters)?;
         if matches!(self.program.extent, Extent::EachLine(_)) {
@@ -210,7 +216,7 @@ impl CheckedPattern {
                     first_is_enough: false,
                 };
                 if let Some(found) = vm.search(meters, &window)? {
-                    if visit(found)?.is_break() {
+                    if visit(found, meters)?.is_break() {
                         return Ok(());
                     }
                 }
@@ -239,7 +245,7 @@ impl CheckedPattern {
             // One scalar past `end`, or past the text to finish.
             let step = text[end..].chars().next().map(char::len_utf8);
             if !(empty && previous_end == Some(end)) {
-                if visit(found)?.is_break() {
+                if visit(found, meters)?.is_break() {
                     return Ok(());
                 }
                 previous_end = Some(end);
@@ -255,13 +261,36 @@ impl CheckedPattern {
         }
     }
 
-    fn to_match(&self, found: &Found) -> Match {
-        Match {
-            span: found.start..found.end,
-            captures: (0..self.capture_names.len())
-                .map(|i| found.capture(i).map(|(a, b)| a..b))
-                .collect(),
+    /// Charge `more` bytes of result memory, **before** it is allocated.
+    fn result(&self, total: &mut usize, more: usize) -> Result<(), MatchError> {
+        match total.checked_add(more) {
+            Some(next) if next <= self.limits.max_result_bytes => {
+                *total = next;
+                Ok(())
+            }
+            _ => Err(MatchError::LimitExceeded {
+                resource: MatchResource::ResultBytes,
+                limit: self.limits.max_result_bytes as u64,
+            }),
         }
+    }
+
+    /// Copy a VM result out. Its size is `Match` plus one slot per capture,
+    /// whether or not the capture took part, so it is charged first and
+    /// reserved fallibly.
+    fn to_match(&self, found: &Found, total: &mut usize) -> Result<Match, MatchError> {
+        let count = self.capture_names.len();
+        let slots = count.saturating_mul(std::mem::size_of::<Option<Range<usize>>>());
+        self.result(total, std::mem::size_of::<Match>().saturating_add(slots))?;
+        let mut captures = Vec::new();
+        captures
+            .try_reserve_exact(count)
+            .map_err(|_| MatchError::AllocationFailed)?;
+        captures.extend((0..count).map(|i| found.capture(i).map(|(a, b)| a..b)));
+        Ok(Match {
+            span: found.start..found.end,
+            captures,
+        })
     }
 
     /// Does the pattern match?
@@ -274,7 +303,7 @@ impl CheckedPattern {
         self.admit(Operation::Matches, text)?;
         let mut meters = Meters::new(&self.limits, false);
         let mut answer = false;
-        self.scan(text, &mut meters, true, &mut |_| {
+        self.scan(text, &mut meters, true, &mut |_, _| {
             answer = true;
             Ok(ControlFlow::Break(()))
         })?;
@@ -291,8 +320,9 @@ impl CheckedPattern {
         self.admit(Operation::Find, text)?;
         let mut meters = Meters::new(&self.limits, false);
         let mut first = None;
-        self.scan(text, &mut meters, false, &mut |found| {
-            first = Some(self.to_match(&found));
+        let mut total = 0;
+        self.scan(text, &mut meters, false, &mut |found, _| {
+            first = Some(self.to_match(&found, &mut total)?);
             Ok(ControlFlow::Break(()))
         })?;
         Ok((first, meters.usage))
@@ -303,10 +333,10 @@ impl CheckedPattern {
         &self,
         text: &str,
         meters: &mut Meters,
-        visit: &mut dyn FnMut(Found) -> Result<(), MatchError>,
+        visit: &mut Visit<'_, ()>,
     ) -> Result<(), MatchError> {
         let mut count = 0_usize;
-        self.scan(text, meters, false, &mut |found| {
+        self.scan(text, meters, false, &mut |found, meters| {
             if count >= self.limits.max_matches {
                 return Err(MatchError::LimitExceeded {
                     resource: MatchResource::Matches,
@@ -314,7 +344,7 @@ impl CheckedPattern {
                 });
             }
             count += 1;
-            visit(found)?;
+            visit(found, meters)?;
             Ok(ControlFlow::Continue(()))
         })
     }
@@ -329,8 +359,12 @@ impl CheckedPattern {
         self.admit(Operation::FindAll, text)?;
         let mut meters = Meters::new(&self.limits, true);
         let mut all = Vec::new();
-        self.each_match(text, &mut meters, &mut |found| {
-            all.push(self.to_match(&found));
+        let mut total = 0;
+        self.each_match(text, &mut meters, &mut |found, _| {
+            let found = self.to_match(&found, &mut total)?;
+            all.try_reserve(1)
+                .map_err(|_| MatchError::AllocationFailed)?;
+            all.push(found);
             Ok(())
         })?;
         Ok((all, meters.usage))
@@ -355,46 +389,93 @@ impl CheckedPattern {
         self.admit(Operation::Split, text)?;
         let mut meters = Meters::new(&self.limits, true);
         let mut pieces = Vec::new();
-        let (mut last, mut total) = (0, 0);
-        self.each_match(text, &mut meters, &mut |found| {
+        let (mut last, mut total, mut listed) = (0, 0, 0);
+        let entry = std::mem::size_of::<&str>();
+        self.each_match(text, &mut meters, &mut |found, _| {
             let piece = &text[last..found.start];
             self.output(&mut total, piece.len())?;
+            self.result(&mut listed, entry)?;
+            pieces
+                .try_reserve(1)
+                .map_err(|_| MatchError::AllocationFailed)?;
             pieces.push(piece);
             last = found.end;
             Ok(())
         })?;
         self.output(&mut total, text.len() - last)?;
+        self.result(&mut listed, entry)?;
+        pieces
+            .try_reserve(1)
+            .map_err(|_| MatchError::AllocationFailed)?;
         pieces.push(&text[last..]);
         Ok(pieces)
+    }
+
+    /// Look every capture name up once, drop empty literals and join
+    /// neighbouring ones, so that no match repeats that work.
+    fn resolve<'t>(&self, template: &'t [TemplatePart]) -> Result<Vec<Resolved<'t>>, MatchError> {
+        let names: BTreeMap<&[String], usize> = self
+            .capture_names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (name.as_slice(), index))
+            .collect();
+        let mut parts = Vec::new();
+        parts
+            .try_reserve_exact(template.len())
+            .map_err(|_| MatchError::AllocationFailed)?;
+        for (part, piece) in template.iter().enumerate() {
+            match piece {
+                TemplatePart::Literal(s) if s.is_empty() => {}
+                TemplatePart::Literal(s) => match parts.last_mut() {
+                    Some(Resolved::Text(joined)) => {
+                        let joined = joined.to_mut();
+                        joined
+                            .try_reserve(s.len())
+                            .map_err(|_| MatchError::AllocationFailed)?;
+                        joined.push_str(s);
+                    }
+                    _ => parts.push(Resolved::Text(Cow::Borrowed(s))),
+                },
+                TemplatePart::Capture(name) => parts.push(Resolved::Group(
+                    *names
+                        .get(name.as_slice())
+                        .ok_or(MatchError::UnknownCapture { part })?,
+                )),
+            }
+        }
+        Ok(parts)
     }
 
     /// Replace every match. On any error there is no partial output.
     pub fn replace(&self, text: &str, template: &[TemplatePart]) -> Result<String, MatchError> {
         self.admit(Operation::Replace, text)?;
-        // Resolve names before doing any matching.
-        let mut parts = Vec::with_capacity(template.len());
-        for (part, piece) in template.iter().enumerate() {
-            parts.push(match piece {
-                TemplatePart::Literal(s) => Resolved::Text(s),
-                TemplatePart::Capture(name) => Resolved::Group(
-                    self.capture_names
-                        .iter()
-                        .position(|n| n == name)
-                        .ok_or(MatchError::UnknownCapture { part })?,
-                ),
+        if template.len() > self.limits.max_template_parts {
+            return Err(MatchError::LimitExceeded {
+                resource: MatchResource::TemplateParts,
+                limit: self.limits.max_template_parts as u64,
             });
         }
+        // Template work draws on the iteration budget (SAFEX00): one step per
+        // part to resolve it, and one per part for every match. Parts that
+        // write nothing still cost this.
+        let template_steps = template.len() as u64;
         let mut meters = Meters::new(&self.limits, true);
+        meters.charge(template_steps)?;
+        let parts = self.resolve(template)?;
         let mut out = String::new();
         let (mut last, mut total) = (0, 0);
-        self.each_match(text, &mut meters, &mut |found| {
+        self.each_match(text, &mut meters, &mut |found, meters| {
+            meters.charge(template_steps)?;
             let kept = &text[last..found.start];
             self.output(&mut total, kept.len())?;
             out.push_str(kept);
             for part in &parts {
-                let s = match *part {
-                    Resolved::Text(literal) => literal,
-                    Resolved::Group(index) => found.capture(index).map_or("", |(a, b)| &text[a..b]),
+                let s = match part {
+                    Resolved::Text(literal) => literal.as_ref(),
+                    Resolved::Group(index) => {
+                        found.capture(*index).map_or("", |(a, b)| &text[a..b])
+                    }
                 };
                 self.output(&mut total, s.len())?;
                 out.push_str(s);

@@ -128,6 +128,10 @@ pub enum MatchResource {
     Matches,
     /// `max_output_bytes`.
     OutputBytes,
+    /// `max_result_bytes`.
+    ResultBytes,
+    /// `max_template_parts`.
+    TemplateParts,
 }
 
 /// An operation on a checked pattern.
