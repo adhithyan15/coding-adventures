@@ -3,7 +3,7 @@
 use adj_lang::compile;
 
 fn rejected_with(src: &str, variant: &str) {
-    let error = format!("{:?}", compile(src).err().expect("must be rejected"));
+    let error = format!("{:?}", compile(src).expect_err("must be rejected"));
     assert!(error.contains(variant), "{error}");
 }
 

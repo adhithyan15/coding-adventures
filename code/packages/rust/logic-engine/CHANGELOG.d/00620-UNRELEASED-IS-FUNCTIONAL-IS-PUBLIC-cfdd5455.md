@@ -32,3 +32,8 @@
 - Budgeted searches charge the goal on every clause attempt and count long text
   by its length; one oversized result no longer spends the whole work budget.
 
+- Security: the differential's support gate searches under a budget. A search
+  that gives up leaves the decision `indeterminate` with
+  `search_limit_exceeded`; it no longer runs without a work bound.
+- `enumerate_governing_within` also charges for each proof step's goal written
+  out under the proof's bindings, and gives up if one is too large.

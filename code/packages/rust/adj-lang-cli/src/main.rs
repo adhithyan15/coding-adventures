@@ -23,7 +23,7 @@
 //! fired, so the audit trail is reconstructable without re-running the model.
 //! Argument parsing is declarative via `cli-builder`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::process::ExitCode;
 
@@ -41,7 +41,8 @@ use adj_lang_cli::{contains_var, esc, payload, query_echo, sensitive_input, FsPr
 use logic_core::{atom, compound, var, LogicVar, Term};
 use logic_engine::govern::Standing;
 use logic_engine::{
-    enumerate_all, enumerate_governing, numeric_exact_magnitude, DerivationOrigin,
+    enumerate_all, enumerate_governing, enumerate_governing_within, numeric_exact_magnitude,
+    ContextOrder, DerivationOrigin,
     DifferentialDecision, Fact, GovernStatus, GovernedResult, KnowledgeBase, LRAggregateResult,
     LrAggregateWarning, Proof, Provenance, SearchBudget, TrustTier,
 };
@@ -1119,11 +1120,35 @@ fn main() -> ExitCode {
     // A ground query whose search gave up: its evidence, or the query itself,
     // was read as "not there" when nobody finished looking. No decision that
     // rests on that reads as settled.
+    // The differential's own support search can give up too, on a query the
+    // probe does not search (one with likelihood clauses that never fired). Its
+    // reason does not say which tied hypothesis it was, so all of them are
+    // listed.
+    let unsettled: HashSet<String> = match &diff.decision {
+        DifferentialDecision::Indeterminate { reason, .. } if reason == "search_limit_exceeded" => {
+            let top = diff.ranked.first().map(|r| r.posterior_logit);
+            diff.ranked
+                .iter()
+                .take_while(|r| Some(r.posterior_logit) == top)
+                .map(|r| format!("{:?}", r.hypothesis))
+                .collect()
+        }
+        _ => HashSet::new(),
+    };
     let mut probe = TruncationProbe::new(&lowered.kb);
+    // Which queries those are, by term: their echoes may be redacted, and so
+    // do not tell one query from another.
+    let mut truncated_terms: HashSet<String> = HashSet::new();
     let truncated_queries: Vec<String> = lowered
         .queries
         .iter()
-        .filter(|query| probe.gave_up(query))
+        .filter(|query| {
+            let gave_up = probe.gave_up(query) || unsettled.contains(&format!("{query:?}"));
+            if gave_up {
+                truncated_terms.insert(format!("{query:?}"));
+            }
+            gave_up
+        })
         .map(|query| format!("\"{}\"", query_echo(&format!("{query}"))))
         .collect();
     if !truncated_queries.is_empty() {
@@ -1344,10 +1369,38 @@ fn main() -> ExitCode {
         // a ground query only when SLD actually proved it, so plain
         // hypotheses, computations, and unprovable goals render exactly as
         // before. Same projection-only justification as the binding path.
+        // These searches are extra work the program did not ask for, so they
+        // share one budget, which also bounds what the chains kept for
+        // rendering hold between them. A query whose chain could not be
+        // finished is named below instead of rendered; that says nothing about
+        // its decision, so it is listed apart from `truncated_queries`.
+        let mut searched: HashSet<String> = HashSet::new();
+        let mut unrendered: Vec<String> = Vec::new();
+        let mut budget = SearchBudget {
+            work: PROBE_WORK,
+            kept: PROBE_KEPT,
+            max_term_nodes: PROBE_TERM_NODES,
+        };
+        let mut order = ContextOrder::default();
         for q in &lowered.queries {
-            let gov = enumerate_governing(q, &lowered.kb);
-            if gov.dag.has_proof() {
-                argument_chains.push((q.clone(), gov));
+            // A repeated query has the same chain.
+            if !searched.insert(format!("{q:?}")) {
+                continue;
+            }
+            match enumerate_governing_within(
+                q,
+                &lowered.kb,
+                &mut budget,
+                &mut order,
+                EXPLAIN_PROOFS,
+            ) {
+                Some(gov) if gov.dag.has_proof() => argument_chains.push((q.clone(), gov)),
+                Some(_) => {}
+                None => {
+                    if !truncated_terms.contains(&format!("{q:?}")) {
+                        unrendered.push(format!("\"{}\"", query_echo(&format!("{q}"))));
+                    }
+                }
             }
         }
         println!(
@@ -1366,6 +1419,12 @@ fn main() -> ExitCode {
             println!(
                 "Search limit reached for {}: no decision about it is settled.",
                 truncated_queries.join(", ")
+            );
+        }
+        if !unrendered.is_empty() {
+            println!(
+                "Argument chain not rendered (search limit) for {}.",
+                unrendered.join(", ")
             );
         }
         return ExitCode::SUCCESS;
@@ -1508,6 +1567,9 @@ const PROBE_WORK: u64 = 20_000_000;
 const PROBE_KEPT: u64 = 2_000_000;
 /// Largest goal or answer such a search follows.
 const PROBE_TERM_NODES: usize = 10_000;
+/// Most proofs `--explain` resolves precedence over for one ground query; the
+/// cost is about their square.
+const EXPLAIN_PROOFS: usize = 1_000;
 
 /// Downgrade a decision reached without a finished search. `Empty` has nothing
 /// to downgrade.

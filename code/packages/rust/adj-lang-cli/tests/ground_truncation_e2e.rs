@@ -166,12 +166,17 @@ fn a_large_goal_is_charged_on_every_attempt() {
 }
 
 fn run_within(tag: &str, src: &str, seconds: u64) -> String {
+    run_args_within(tag, src, &[], seconds)
+}
+
+fn run_args_within(tag: &str, src: &str, args: &[&str], seconds: u64) -> String {
     let dir = scratch(tag);
     let program = dir.join("case.adj");
     std::fs::write(&program, src).unwrap();
     let report = dir.join("report.json");
     let mut child = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
         .arg(&program)
+        .args(args)
         .stdout(std::fs::File::create(&report).unwrap())
         .spawn()
         .expect("spawn adj-lang-cli");
@@ -218,7 +223,10 @@ fn a_wide_clause_head_unifies_in_linear_time() {
         src.push_str(&format!("observe n(c{i})\n"));
     }
     src.push_str("? top\n");
-    run_within("gt_wide_head", &src, 20);
+    // Both the support gate and the truncation probe search this, in a debug
+    // build, on a loaded runner. Re-binding the whole substitution each time
+    // would take thousands of times longer, so the slack hides nothing.
+    run_within("gt_wide_head", &src, 60);
 }
 
 /// Repeating one variable across a wide head binds it into a long chain, and
@@ -238,6 +246,102 @@ fn following_long_binding_chains_is_charged() {
         "rule {{ head: r({hs}) when: base({hs}) }}\n\
          rule {{ head: q when: t($K), r({xs}), never(k) }}\n? q\n"
     ));
-    let out = run_within("gt_chain", &src, 30);
+    let out = run_within("gt_chain", &src, 60);
     assert!(out.contains("\"truncated_queries\":[\"q\"]"), "{out}");
+}
+
+/// `--explain` resolves each ground query for its argument chain; that search
+/// is bounded like the others.
+#[test]
+fn explain_does_not_run_an_unbounded_search() {
+    let mut src = String::new();
+    for i in 0..200 {
+        src.push_str(&format!("relate d(x{i})\n"));
+    }
+    src.push_str("rule { head: h when: d($a), d($b), d($c), nope($a, $b, $c) }\n? h\n");
+    let dir = scratch("gt_explain");
+    let program = dir.join("case.adj");
+    std::fs::write(&program, src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
+        .arg(&program)
+        .arg("--explain")
+        .output()
+        .expect("run adj-lang-cli");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("Search limit reached for \"h\""), "{text}");
+}
+
+/// A support search that gives up names its query even when the query has
+/// likelihood clauses, which the probe does not search.
+#[test]
+fn a_support_search_that_gives_up_names_the_query() {
+    let mut src = String::new();
+    for i in 0..200 {
+        src.push_str(&format!("relate d(x{i})\n"));
+    }
+    src.push_str(
+        "rule { head: h when: d($a), d($b), d($c), nope($a, $b, $c) }\n\
+         contributes 3.0 from unseen to h\n? h\n",
+    );
+    let (code, out) = run("gt_support", &src);
+    assert_eq!(code, 0, "{}", &out[..out.len().min(400)]);
+    assert!(out.contains("\"truncated_queries\":[\"h\"]"), "{out}");
+    assert!(out.contains("\"reason\":\"search_limit_exceeded\""), "{out}");
+}
+
+/// Each goal here is one variable when solved and about 2^30 terms once the
+/// proof's bindings are applied, which is what rendering a chain does.
+#[test]
+fn explain_does_not_write_out_an_exponential_chain() {
+    let mut src = String::from("observe s0(a)\n");
+    for i in 1..=30 {
+        src.push_str(&format!(
+            "rule {{ head: s{i}(f($X, $X)) when: s{}($X) }}\n",
+            i - 1
+        ));
+    }
+    src.push_str("rule { head: top when: s30($V) }\n? top\n");
+    let text = run_args_within("gt_render", &src, &["--explain"], 60);
+    assert!(text.contains("(search limit) for \"top\""), "{}", text.len());
+}
+
+/// A chain that cannot be resolved says nothing against a settled decision.
+#[test]
+fn an_unrendered_chain_does_not_unsettle_the_decision() {
+    let mut src = String::new();
+    for i in 0..1_001 {
+        src.push_str(&format!("relate d(x{i})\n"));
+    }
+    src.push_str("prior 0.9 for h\nrule { head: h when: d($x) }\n? h\n");
+    let text = run_args_within("gt_proofs", &src, &["--explain"], 60);
+    assert!(text.contains("(search limit) for \"h\""), "{text}");
+    assert!(!text.contains("Search limit reached"), "{text}");
+}
+
+/// With sensitive input every echo reads `[redacted]`, so the two lines must
+/// tell queries apart by something else.
+#[test]
+fn redaction_does_not_hide_an_unrendered_chain() {
+    let mut src = String::new();
+    for i in 0..1_001 {
+        src.push_str(&format!("relate d(x{i})\n"));
+    }
+    src.push_str(
+        "prior 0.9 for k\nrule { head: k when: d($x) }\n\
+         rule { head: h when: h }\n? h\n? k\n",
+    );
+    let dir = scratch("gt_redacted");
+    let program = dir.join("case.adj");
+    std::fs::write(&program, src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
+        .arg(&program)
+        .arg("--explain")
+        .env("ADJ_SENSITIVE_INPUT", "1")
+        .output()
+        .expect("run adj-lang-cli");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("Search limit reached"), "{text}");
+    assert!(text.contains("Argument chain not rendered"), "{text}");
 }

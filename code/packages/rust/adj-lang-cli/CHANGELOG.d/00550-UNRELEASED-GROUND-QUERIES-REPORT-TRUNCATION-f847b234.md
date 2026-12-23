@@ -10,3 +10,5 @@
 - Those searches share one budget, uncertainty domains are probed as
   aggregation reads them, and each term is searched once.
 
+- Security: `--explain` searches ground queries under a budget, and a query
+  whose support search gave up is listed in `truncated_queries`.

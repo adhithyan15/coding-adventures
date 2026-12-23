@@ -278,4 +278,12 @@ The exit status stays 0, as for a recall query that abstains with
 A `statemachine` presence guard whose search gave up ends the run with outcome
 `search_limit_exceeded`; it is never read as "does not hold".
 
-With `--explain`, a line names the ground queries whose search gave up.
+When the differential's own support search gives up (ADJ14, "The decision"),
+every query tied for the top posterior is listed.
+
+With `--explain`, a line names the ground queries whose search gave up. The
+searches behind its argument chains share one budget of the same size, which
+also covers writing each step's goal out under its bindings, and resolve
+precedence over at most 1,000 proofs of one query. A query whose chain could
+not be finished is named on a separate "Argument chain not rendered" line,
+which says nothing about its decision.
