@@ -1,0 +1,46 @@
+safex 1
+
+# Host names: RFC 1123 section 2.1 and RFC 1035 section 2.3.4,
+# https://www.rfc-editor.org/rfc/rfc1123#section-2.1
+# https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4
+#
+#     label = let-dig [ [ ldh-str ] let-dig ]      at most 63 characters
+#     name  = *( label "." ) top                   at most 253 characters
+#     top   = a label that starts with a letter
+#
+# A label is ASCII letters, digits and hyphens, with a letter or digit at each
+# end. 253 is what the 255 octets of RFC 1035 leave for the text of a name.
+#
+# NO ADDRESS IS A NAME. RFC 1123 section 2.1: "a valid host name can never
+# have the dotted-decimal form #.#.#.#, since at least the highest-level
+# component label will be alphabetic." So the last label must start with a
+# letter, as in `safex-std/url`. That refuses `127.0.0.1`, and also the forms
+# a WHATWG URL parser reads as the same address, `2130706433` and
+# `0x7f.0.0.1`. "Holds a letter somewhere" would not be enough: `0x7f000001`
+# holds two. It is stricter than the RFC's sentence: a last label such as
+# `1a` is refused too.
+#
+# BOTH LIMITS ARE IN THE PATTERN. 63 is a repetition bound. 253 is a
+# look-ahead at the start: "there are not 254 name characters here". It looks
+# at the whole run of name characters from where the name starts, which in a
+# `whole text` pattern that ends with the name is the name's length. In a
+# search, or before further name characters, a long run is refused at its
+# start and a later part of it can still match: say what may surround a name.
+# A search can also find a name inside a longer text that is not one, such as
+# `x7f` in `0x7f.0.0.1`: to validate a value, use `whole text`.
+#
+# NOT ACCEPTED: a trailing dot (the absolute form of a domain name), "_",
+# and non-ASCII (encode internationalized names first).
+
+private snippet label:
+    ascii letter or digit
+    optional (between 0 and 61 of (ascii letter or digit or "-"), ascii letter or digit)
+
+private snippet top_label:
+    ascii letter
+    optional (between 0 and 61 of (ascii letter or digit or "-"), ascii letter or digit)
+
+snippet host_name:
+    not before (exactly 254 of (ascii letter or digit or one of "-", "."))
+    any number of (label, ".")
+    top_label

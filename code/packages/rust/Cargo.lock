@@ -13032,7 +13032,6 @@ version = "0.1.0"
 dependencies = [
  "rustix",
  "safex-lang",
- "safex-vm",
 ]
 
 [[package]]
@@ -13042,6 +13041,14 @@ dependencies = [
  "coding_adventures_test_bootstrap",
  "regex",
  "safex-vm",
+]
+
+[[package]]
+name = "safex-std"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "safex-lang",
 ]
 
 [[package]]

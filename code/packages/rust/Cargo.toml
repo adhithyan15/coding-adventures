@@ -802,6 +802,7 @@ members = [
     "safex-lang",
     "safex-module-dir",
     "safex-regex",
+    "safex-std",
     "python-bridge",
     "python-lexer",
     "python-parser",
