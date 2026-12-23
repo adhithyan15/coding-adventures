@@ -376,6 +376,22 @@ pub fn conflict(pattern: &Pattern, text: &str) -> bool {
 /// The capture assignments, in byte offsets, of the parses covering all of
 /// `text`.
 pub fn whole_parses(pattern: &Pattern, text: &str) -> Vec<Caps> {
+    parses_between(pattern, text, 0, |end, n| end == n)
+}
+
+/// The capture assignments of every parse, from every start to every end.
+pub fn every_parse(pattern: &Pattern, text: &str) -> Vec<Caps> {
+    (0..=text.chars().count())
+        .flat_map(|start| parses_between(pattern, text, start, |_, _| true))
+        .collect()
+}
+
+fn parses_between(
+    pattern: &Pattern,
+    text: &str,
+    start: usize,
+    keep: impl Fn(usize, usize) -> bool,
+) -> Vec<Caps> {
     let mut oracle = Oracle::new(pattern, text);
     let bytes: Vec<usize> = text
         .char_indices()
@@ -384,9 +400,9 @@ pub fn whole_parses(pattern: &Pattern, text: &str) -> Vec<Caps> {
         .collect();
     let n = oracle.chars.len();
     oracle
-        .parses(pattern.root, 0)
+        .parses(pattern.root, start)
         .iter()
-        .filter(|p| p.0 == n)
+        .filter(|p| keep(p.0, n))
         .map(|p| {
             p.1.iter()
                 .map(|c| c.map(|(a, b)| (bytes[a], bytes[b])))
