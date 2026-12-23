@@ -71,14 +71,18 @@ first (the `BUILD` file does exactly this):
 npm ci --prefix ../test-bootstrap
 npm run build --prefix ../test-bootstrap
 npm ci
-npm test                 # tests only
-npm run test:coverage    # tests plus the coverage gate
+npm test                 # tests plus the coverage gate
 ```
 
 ### Coverage gate
 
-`test:coverage` requires at least **95% of lines and 95% of branches**, measured
+`npm test` (the same as `npm run test:coverage`) requires at least **95% of lines and 95% of branches**, measured
 by Node's built-in coverage. `tests/coverage_gate.mjs` passes Node the two
 thresholds and then also fails if any file in `src/` (other than the re-export
 only `index.ts`) is missing from the report, or is below 95% by itself. Node's
 flags alone would report an empty measurement as 100%.
+
+The gate also fails if any file in `src/` contains `node:coverage`, if
+`src/index.ts` holds anything but comments and `export ... from` statements, or
+if the `*.test.ts` files under `tests/` differ from the list in the gate. Add a
+new test file to `EXPECTED_TESTS` there.

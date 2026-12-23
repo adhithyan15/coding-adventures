@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Tests now import `describe`, `it` and `expect` from our own `@coding-adventures/test-bootstrap` (a new in-repo dev dependency) instead of `node:test` and `node:assert`. The same 39 tests run, with every assertion kept. `BUILD` builds test-bootstrap first.
 - The coverage gate is raised from 80% of lines to at least 95% of lines and 95% of branches. The new `tests/coverage_gate.mjs` also fails when a source file is missing from the coverage report, so an empty measurement cannot pass as 100%.
+- The gate also rejects `node:coverage` comments in `src/`, anything but comments and re-exports in the unmeasured `src/index.ts`, and a set of `tests/**/*.test.ts` files that differs from the gate's list. `npm test` now runs the gate.
 - `tsconfig.test.json` emits source maps, so coverage is reported against `src/lz77.ts`.
 
 ### Security

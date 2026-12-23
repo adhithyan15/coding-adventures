@@ -17,6 +17,14 @@
  * The one exception is src/index.ts, which only re-exports lz77.ts and is not
  * loaded by the unit tests.
  *
+ * Before anything runs, three checks close the ways around the measurement:
+ *
+ *   1. no file in src/ may mention "node:coverage", the comment that tells Node
+ *      to leave code out of the report;
+ *   2. the unmeasured src/index.ts may hold only comments and re-exports;
+ *   3. the test files in tests/ must be exactly the ones listed below, so a
+ *      new one cannot sit there without ever running.
+ *
  * Run it after `tsc -p tsconfig.test.json`; the source maps that compile writes
  * are what let the report name `src/lz77.ts` rather than the compiled file.
  */
@@ -28,6 +36,74 @@ import { fileURLToPath } from "node:url";
 const MINIMUM = 95;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const report = resolve(root, "dist-test/coverage.lcov");
+
+// The unit test files, relative to tests/.  Adding or removing a test file
+// means editing this list; check 3 below fails until you do.
+const EXPECTED_TESTS = ["hostile_headers.test.ts", "lz77.test.ts"];
+
+// Every file below a directory, as sorted "/"-separated paths relative to it.
+const filesUnder = (directory) =>
+  readdirSync(resolve(root, directory), { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => relative(resolve(root, directory), resolve(entry.parentPath, entry.name)))
+    .map((name) => name.replaceAll("\\", "/"))
+    .sort();
+
+function fail(problems) {
+  for (const problem of problems) console.error(`coverage gate FAILED: ${problem}`);
+  process.exit(1);
+}
+
+const sources = filesUnder("src");
+const tests = filesUnder("tests").filter((name) => name.endsWith(".test.ts"));
+const blocked = [];
+
+// Check 1: no coverage-suppressing comments.  A plain substring search is
+// deliberately blunt: there is no reason for the text to appear in src/ at all.
+for (const name of sources) {
+  if (readFileSync(resolve(root, "src", name), "utf8").includes("node:coverage")) {
+    blocked.push(`src/${name}: "node:coverage" comments are not allowed`);
+  }
+}
+
+// Check 2: src/index.ts is re-export only.  We read it from the start, one
+// piece at a time, and every piece must be one of these three:
+//
+//   white space,  a comment,  or  export [type] * | * as N | { ... } from "m"
+//
+// Braces may not contain "/", so no comment can hide inside them and make us
+// disagree with the compiler about where code begins.  Anything else, however
+// harmless it looks, is rejected.
+const ALLOWED = [
+  /\s+/y,
+  /\/\/[^\n\r\u2028\u2029]*/y,
+  /\/\*[\s\S]*?\*\//y,
+  /export(?:\s+type)?\s*(?:\*(?:\s+as\s+[A-Za-z_$][\w$]*)?|\{[^{}/]*\})\s*from\s*(?:"[^"\\\n\r]*"|'[^'\\\n\r]*')[ \t]*;?/y,
+];
+const index = readFileSync(resolve(root, "src/index.ts"), "utf8");
+for (let at = 0; at < index.length; ) {
+  const match = ALLOWED.map((pattern) => {
+    pattern.lastIndex = at;
+    return pattern.exec(index);
+  }).find(Boolean);
+  if (!match) {
+    const number = index.slice(0, at).split("\n").length;
+    const text = index.slice(at).split("\n", 1)[0];
+    blocked.push(`src/index.ts:${number}: only comments and "export ... from" are allowed: ${text}`);
+    break;
+  }
+  at += match[0].length;
+}
+
+// Check 3: the directory and the list must agree, in both directions.
+for (const name of tests.filter((name) => !EXPECTED_TESTS.includes(name))) {
+  blocked.push(`tests/${name}: not in EXPECTED_TESTS, so it would never run`);
+}
+for (const name of EXPECTED_TESTS.filter((name) => !tests.includes(name))) {
+  blocked.push(`tests/${name}: listed in EXPECTED_TESTS but missing`);
+}
+
+if (blocked.length > 0) fail(blocked);
 
 // A report left over from an earlier run must not be able to satisfy this one.
 rmSync(report, { force: true });
@@ -49,8 +125,8 @@ const run = spawnSync(
     "--test-reporter-destination=stdout",
     "--test-reporter=lcov",
     `--test-reporter-destination=${report}`,
-    "dist-test/tests/lz77.test.js",
-    "dist-test/tests/hostile_headers.test.js",
+    // Compiled from the directory listing that check 3 has just verified.
+    ...tests.map((name) => `dist-test/tests/${name.replace(/\.ts$/, ".js")}`),
   ],
   { cwd: root, stdio: "inherit" },
 );
@@ -73,8 +149,8 @@ for (const line of readFileSync(report, "utf8").split(/\r?\n/)) {
   }
 }
 
-const required = readdirSync(resolve(root, "src"), { recursive: true })
-  .map((name) => `src/${name.replaceAll("\\", "/")}`)
+const required = sources
+  .map((name) => `src/${name}`)
   .filter((name) => name.endsWith(".ts") && name !== "src/index.ts");
 
 const problems = required.length === 0 ? ["no source files found under src/"] : [];
@@ -98,7 +174,4 @@ for (const file of required) {
   }
 }
 
-if (problems.length > 0) {
-  for (const problem of problems) console.error(`coverage gate FAILED: ${problem}`);
-  process.exit(1);
-}
+if (problems.length > 0) fail(problems);

@@ -6,7 +6,7 @@
   "main": "src/index.ts",
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
-    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/lz77.test.js dist-test/tests/hostile_headers.test.js",
+    "test": "npm run test:coverage",
     "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node tests/coverage_gate.mjs"
   },
   "author": "Adhithya Rajasekaran",
