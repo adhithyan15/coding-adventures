@@ -290,6 +290,29 @@ impl CheckedPattern {
         Ok(())
     }
 
+    /// The coverage signal of the fuzz targets: every instruction of the
+    /// program, by opcode, with what it did while all of `text` was searched
+    /// (bits: 1 ran, 2 waited, 4 passed, 8 failed). A run that ends in a
+    /// budget error reports what it did first.
+    #[cfg(feature = "trace")]
+    #[doc(hidden)]
+    pub fn visited(&self, text: &str) -> Vec<(&'static str, u8)> {
+        let mut meters = Meters::new(&self.limits, true);
+        meters.trace = vec![0; self.program.insts.len()];
+        if text.len() <= self.limits.max_input_bytes {
+            // The outcome is beside the point: a budget error still traced.
+            let _ = self.scan(text, &mut meters, false, Rule::Off, &mut |_, _| {
+                Ok(ControlFlow::Continue(()))
+            });
+        }
+        self.program
+            .insts
+            .iter()
+            .zip(&meters.trace)
+            .map(|(inst, &bits)| (inst.name(), bits))
+            .collect()
+    }
+
     /// Visit matches left to right until the visitor says stop. This is the
     /// one place that knows about extents and iteration.
     fn scan(

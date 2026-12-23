@@ -1,0 +1,977 @@
+//! # Fuzz targets on the repository's own engine (VER06)
+//!
+//! Four targets, each a way of reading the fuzzer's bytes:
+//!
+//! | Target | The bytes become | It fails if |
+//! |---|---|---|
+//! | `ir_bytes` | an IR arena, built with as little care as possible | anything panics, or the compiler blames itself |
+//! | `smith_ops` | a valid pattern, mutated | an operation panics, `split` and `find_all` disagree, or a refusal is of an unexpected kind |
+//! | `differential` | a small pattern and text | the VM or the ambiguity check disagrees with the oracle |
+//! | `generate` | two patterns | generation panics or reports a text the oracle contradicts |
+//!
+//! ## The coverage signal
+//!
+//! `coding_adventures_test_bootstrap::fuzz` has no compiler instrumentation: a
+//! target says which "edges" it saw (VER06 §9.4 #10). Here an edge is a hash
+//! of one of:
+//!
+//! - an IR node kind with its parent's kind, and whether the pattern compiled;
+//! - a diagnostic, an extent, a match policy, an analysis;
+//! - an instruction of the lowered program: its opcode and what it did (ran,
+//!   waited, passed, failed), alone, after the previous opcode, and by program
+//!   counter (the first 64). This comes from `CheckedPattern::visited`, which
+//!   only the `trace` feature has.
+//!
+//! It is far coarser than instrumented edge coverage: two paths through the
+//! validator that end in the same diagnostic look alike.
+//!
+//! ## Running
+//!
+//! The bounded campaigns run with the other tests. The long ones are ignored:
+//!
+//! ```text
+//! SAFEX_FUZZ_ITERATIONS=1000000 cargo test --release -p safex-vm \
+//!     --test fuzz_targets -- --ignored --nocapture long_
+//! ```
+//!
+//! A failing input is written under the target directory and reported as a
+//! TAP line holding only the target, the kind and a signature.
+//!
+//! Not caught: a hang (an execution is only timed after it ends), running out
+//! of memory, and memory errors (the crate forbids `unsafe`).
+
+#[allow(dead_code)]
+#[path = "support/oracle.rs"]
+mod oracle;
+#[allow(dead_code)]
+#[path = "support/smith.rs"]
+mod smith;
+
+use coding_adventures_test_bootstrap::fuzz::{
+    self, format_tap_failure, CoverageBitmap, FuzzOptions, FuzzOutcome, FuzzReport, FID_FUZZ_CRASH,
+    FID_FUZZ_PANIC,
+};
+use coding_adventures_test_bootstrap::prng::fnv1a64;
+use oracle::{all_matches, conflict, Policy};
+use safex_vm::generate::{
+    compare, Coverage, GenerateError, GenerationLimits, Generator, Rng, Work,
+};
+use safex_vm::ir::{
+    AmbiguityPolicy, CaseMode, LineFamily, MatchPolicy, NotInM1, PositionKind, ValueModifier,
+};
+use safex_vm::{
+    CheckedPattern, Extent, Ir, Limits, NodeId, NodeKind, Operation, Pattern, TemplatePart,
+};
+use smith::{feature, Choices, Config, Tree, MUTATIONS};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::time::{Duration, Instant};
+
+// --- What a target reports ----------------------------------------------------
+
+/// The edges one execution saw.
+#[derive(Default)]
+struct Edges(Vec<usize>);
+
+impl Edges {
+    fn add(&mut self, parts: &[&str], number: u64) {
+        let mut key = Vec::with_capacity(64);
+        for part in parts {
+            key.extend_from_slice(part.as_bytes());
+            key.push(0);
+        }
+        key.extend_from_slice(&number.to_le_bytes());
+        self.0.push(fnv1a64(&key) as usize);
+    }
+
+    /// The node kinds the validator is about to walk.
+    fn tree(&mut self, pattern: &Pattern, compiled: bool) {
+        for node in &pattern.nodes {
+            let parent = kind(&node.kind);
+            self.add(&["node", parent], u64::from(compiled));
+            for child in children(&node.kind) {
+                if let Some(child) = pattern.nodes.get(child.0) {
+                    self.add(&["under", parent, kind(&child.kind)], u64::from(compiled));
+                }
+            }
+        }
+    }
+
+    /// What the program did on `text`.
+    fn run(&mut self, checked: &CheckedPattern, text: &str) {
+        let mut before = "";
+        for (pc, (opcode, did)) in checked.visited(text).into_iter().enumerate() {
+            let did = u64::from(did);
+            self.add(&["did", opcode], did);
+            self.add(&["after", before, opcode], did);
+            self.add(&["at", opcode], (pc.min(63) as u64) << 4 | did);
+            before = opcode;
+        }
+    }
+
+    fn compiled(&mut self, pattern: &Pattern, result: &Compiled) {
+        self.tree(pattern, result.is_ok());
+        let policy = format!("{:?}{:?}", pattern.extent, pattern.policies.match_policy);
+        match result {
+            Ok(checked) => {
+                let analysis = format!("{:?}", checked.ambiguity_analysis());
+                let analysis = analysis.split(['(', ' ']).next().unwrap_or("");
+                self.add(&["ok", &policy, analysis], 0);
+            }
+            Err(e) => self.add(&["refused", &policy, e.id.as_str()], 0),
+        }
+    }
+}
+
+type Compiled = Result<CheckedPattern, safex_vm::CompileError>;
+
+fn kind(node: &NodeKind) -> &'static str {
+    match node {
+        NodeKind::Literal { .. } => "Literal",
+        NodeKind::Set { .. } => "Set",
+        NodeKind::Seq(_) => "Seq",
+        NodeKind::Choice(_) => "Choice",
+        NodeKind::Repeat { max: None, .. } => "Loop",
+        NodeKind::Repeat { .. } => "Repeat",
+        NodeKind::Capture { .. } => "Capture",
+        NodeKind::Position(_) => "Position",
+        NodeKind::ScanUpTo { .. } => "ScanUpTo",
+        NodeKind::SameText { .. } => "SameText",
+        NodeKind::Context { .. } => "Context",
+        NodeKind::Nested { .. } => "Nested",
+        NodeKind::NotInM1(_) => "NotInM1",
+    }
+}
+
+fn children(node: &NodeKind) -> &[NodeId] {
+    match node {
+        NodeKind::Seq(c) | NodeKind::Choice(c) => c,
+        NodeKind::Repeat { child, .. }
+        | NodeKind::Capture { child, .. }
+        | NodeKind::Context { child, .. }
+        | NodeKind::Nested { content: child, .. } => std::slice::from_ref(child),
+        _ => &[],
+    }
+}
+
+/// A target: `Err` is an oracle's complaint, named; a panic is caught.
+type Target = fn(&[u8], &mut Edges) -> Result<(), &'static str>;
+
+fn ensure(holds: bool, complaint: &'static str) -> Result<(), &'static str> {
+    holds.then_some(()).ok_or(complaint)
+}
+
+// --- The bytes as decisions -----------------------------------------------------
+
+/// The bytes, read from the front. Exhausted input answers zero, so every
+/// generator built on it terminates.
+struct Bytes<'a>(&'a [u8]);
+
+impl Bytes<'_> {
+    fn byte(&mut self) -> u8 {
+        let Some((&first, rest)) = self.0.split_first() else {
+            return 0;
+        };
+        self.0 = rest;
+        first
+    }
+
+    /// A number in `0..n`.
+    fn pick(&mut self, n: u64) -> u64 {
+        if n <= 1 {
+            return 0;
+        }
+        let mut value = u64::from(self.byte());
+        if n > 256 {
+            value = value << 8 | u64::from(self.byte());
+        }
+        value % n
+    }
+}
+
+impl Choices for Bytes<'_> {
+    fn below(&mut self, n: u64) -> u64 {
+        self.pick(n)
+    }
+}
+
+impl Rng for Bytes<'_> {
+    fn below(&mut self, n: u64) -> u64 {
+        self.pick(n)
+    }
+}
+
+/// Small budgets: the fuzzer should spend its time on shapes, not sizes.
+fn limits() -> Limits {
+    Limits {
+        max_ast_nodes: 512,
+        max_repeat: 1_000,
+        max_compile_steps: 20_000,
+        max_instructions: 2_000,
+        max_ambiguity_check_steps: 100_000,
+        max_ambiguity_check_bytes: 4 << 20,
+        max_input_bytes: 4_096,
+        max_match_steps: 500_000,
+        max_iteration_steps: 500_000,
+        max_vm_workspace_bytes: 4 << 20,
+        max_matches: 1_000,
+        max_output_bytes: 8_192,
+        max_result_bytes: 1 << 20,
+        max_template_parts: 64,
+        ..Limits::default()
+    }
+}
+
+/// Run every operation; each may fail with a typed error, none may panic.
+/// What does succeed must hang together.
+fn operations(checked: &CheckedPattern, text: &str) -> Result<(), &'static str> {
+    let _ = checked.is_match(text);
+    let _ = checked.find(text);
+    let all = checked.find_all(text);
+    let pieces = checked.split(text);
+    let template: Vec<TemplatePart> = checked
+        .capture_names()
+        .iter()
+        .take(8)
+        .cloned()
+        .map(TemplatePart::Capture)
+        .chain([TemplatePart::Literal("$1".into())])
+        .collect();
+    let _ = checked.replace(text, &template);
+    if let (Ok(all), Ok(pieces)) = (all, pieces) {
+        ensure(pieces.len() == all.len() + 1, "split-count")?;
+        let mut rebuilt = pieces[0].to_string();
+        for (found, piece) in all.iter().zip(&pieces[1..]) {
+            rebuilt.push_str(&text[found.span.clone()]);
+            rebuilt.push_str(piece);
+        }
+        ensure(rebuilt == text, "split-does-not-rebuild")?;
+    }
+    Ok(())
+}
+
+// --- ir_bytes -----------------------------------------------------------------
+
+/// Mostly an unused earlier node (so that trees happen), sometimes anything.
+fn child(b: &mut Bytes, free: &mut Vec<usize>, count: usize) -> NodeId {
+    let roll = b.byte();
+    if roll < 240 && !free.is_empty() {
+        return NodeId(free.swap_remove(usize::from(roll) % free.len()));
+    }
+    NodeId(match roll {
+        255 => usize::MAX,
+        _ => usize::from(b.byte()) % (count + 2),
+    })
+}
+
+fn scalar(b: &mut Bytes) -> u32 {
+    match b.byte() {
+        0 => 0xD7FF,
+        1 => 0xD800,
+        2 => 0xE000,
+        3 => 0x10_FFFF,
+        4 => 0x11_0000,
+        5 => u32::MAX,
+        6 => 10,
+        7 => 13,
+        n => u32::from(b'a' + n % 6),
+    }
+}
+
+fn letters(b: &mut Bytes, longest: u64) -> String {
+    const LETTERS: [char; 10] = [
+        'a',
+        'b',
+        'c',
+        '\n',
+        '\r',
+        '\u{301}',
+        '\u{10FFFF}',
+        '.',
+        '0',
+        '_',
+    ];
+    let length = b.pick(longest + 1);
+    (0..length).map(|_| LETTERS[b.pick(10) as usize]).collect()
+}
+
+fn line(b: &mut Bytes) -> LineFamily {
+    if b.byte() < 250 {
+        LineFamily::Safex
+    } else {
+        LineFamily::Lf
+    }
+}
+
+fn arbitrary_node(b: &mut Bytes, free: &mut Vec<usize>, index: usize) -> NodeKind {
+    match b.pick(16) {
+        0..=2 => NodeKind::Literal {
+            text: letters(b, 4),
+            case: if b.byte() < 250 {
+                CaseMode::Exact
+            } else {
+                CaseMode::AsciiFold
+            },
+        },
+        3..=4 => {
+            let n = b.pick(4);
+            NodeKind::Set {
+                ranges: (0..n).map(|_| (scalar(b), scalar(b))).collect(),
+            }
+        }
+        5..=6 => {
+            let n = b.pick(4);
+            NodeKind::Seq((0..n).map(|_| child(b, free, index)).collect())
+        }
+        7..=8 => {
+            let n = b.pick(4);
+            NodeKind::Choice((0..n).map(|_| child(b, free, index)).collect())
+        }
+        9..=11 => {
+            let min = match b.byte() {
+                255 => u32::MAX,
+                n => u32::from(n % 5),
+            };
+            let max = match b.byte() {
+                0..=80 => None,
+                255 => Some(u32::MAX),
+                n => Some(min.saturating_add(u32::from(n % 6)).saturating_sub(1)),
+            };
+            NodeKind::Repeat {
+                child: child(b, free, index),
+                min,
+                max,
+                lazy: b.byte() == 255,
+            }
+        }
+        12..=13 => {
+            let name = match b.byte() {
+                0 => Vec::new(),
+                1 => vec![String::new()],
+                2 => vec![letters(b, 3)],
+                3 => vec!["x".into()],
+                n => vec![format!("c{index}"), format!("s{}", n % 3)],
+            };
+            NodeKind::Capture {
+                name,
+                child: child(b, free, index),
+                modifier: ValueModifier::Raw,
+            }
+        }
+        14 if b.byte() < 64 => NodeKind::Context {
+            behind: b.byte() < 128,
+            negated: b.byte() < 128,
+            child: child(b, free, index),
+        },
+        14 => NodeKind::Position(match b.pick(7) {
+            0 => PositionKind::StartOfText,
+            1 => PositionKind::EndOfText,
+            2 => PositionKind::StartOfLine(line(b)),
+            3 => PositionKind::EndOfLine(line(b)),
+            4 => PositionKind::WordBoundary,
+            5 => PositionKind::NotWordBoundary,
+            _ => PositionKind::EndBeforeFinalNewline(line(b)),
+        }),
+        _ => match b.byte() {
+            0..=119 => NodeKind::Seq(Vec::new()),
+            120..=249 => {
+                let n = b.pick(4);
+                NodeKind::ScanUpTo {
+                    stops: (0..n).map(|_| letters(b, 4)).collect(),
+                    include: b.byte() < 128,
+                }
+            }
+            250..=252 => NodeKind::SameText {
+                name: match b.byte() {
+                    0..=200 => vec![format!("c{}", b.pick(index as u64 + 1)), "s0".into()],
+                    _ => vec!["x".into()],
+                },
+            },
+            253..=254 => NodeKind::Nested {
+                open: letters(b, 2),
+                close: letters(b, 2),
+                depth: match b.byte() {
+                    255 => u32::MAX,
+                    n => u32::from(n % 6),
+                },
+                content: child(b, free, index),
+            },
+            _ => NodeKind::NotInM1(NotInM1::Empty),
+        },
+    }
+}
+
+fn ir_bytes(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
+    let mut b = Bytes(data);
+    let extent = match b.pick(4) {
+        0 => Extent::WholeText,
+        1 => Extent::AtStart,
+        2 => Extent::Search,
+        _ => Extent::EachLine(line(&mut b)),
+    };
+    let report = b.byte() < 64;
+    let text = letters(&mut b, 24);
+
+    let mut ir = Ir::new();
+    let mut free: Vec<usize> = Vec::new();
+    let count = 1 + b.pick(40) as usize;
+    for index in 0..count {
+        let kind = arbitrary_node(&mut b, &mut free, index);
+        free.push(ir.add(kind).0);
+    }
+    // Usually join what is left over, so the whole arena is one tree.
+    let root = if b.byte() < 240 {
+        if free.len() > 1 {
+            let rest: Vec<NodeId> = free.drain(..).map(NodeId).collect();
+            ir.seq(&rest)
+        } else {
+            NodeId(free[0])
+        }
+    } else {
+        NodeId(b.pick(64) as usize)
+    };
+    let mut pattern = ir.finish(root, extent);
+    if report {
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    }
+    if b.byte() < 64 {
+        pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    }
+    if b.byte() == 255 {
+        pattern.ir_version = u32::from(b.byte());
+    }
+    let result = CheckedPattern::compile(&pattern, limits());
+    edges.compiled(&pattern, &result);
+    match result {
+        Ok(checked) => {
+            edges.run(&checked, &text);
+            operations(&checked, &text)
+        }
+        // A compiler bug, never the input's fault.
+        Err(e) => ensure(e.id.as_str() != "SFX-INT-001", "compiler-invariant"),
+    }
+}
+
+// --- smith_ops ------------------------------------------------------------------
+
+fn smith_ops(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
+    let mut c = Bytes(data);
+    let mut config = Config {
+        depth: 2 + c.pick(5) as u32,
+        width: 2 + c.pick(3),
+        bound: 2 + c.pick(30),
+        ..Config::default()
+    };
+    if c.pick(2) == 0 {
+        config = config.swarm(&mut c);
+    }
+    // Comparisons and balanced delimiters, half the time.
+    if c.pick(2) == 0 {
+        config.features |= feature::EQUAL | feature::NESTED;
+    }
+    let extent = smith::extent(&mut c);
+    let report = c.pick(4) == 0;
+    let text = smith::text(
+        &mut c,
+        &Config {
+            features: config.features | Config::default().features,
+            ..Config::default()
+        },
+        64,
+    );
+    let mut tree = smith::tree(&mut c, &config);
+    for _ in 0..c.pick(4) {
+        if tree.count() < 200 {
+            let mutation = MUTATIONS[c.pick(4) as usize];
+            smith::mutate(&mut c, &mut tree, mutation);
+        }
+    }
+    if tree.count() > 400 {
+        return Ok(());
+    }
+    let mut pattern = tree.pattern(extent);
+    // Captures need `reject`.
+    if report && !format!("{tree:?}").contains("Capture") {
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    }
+    if c.pick(4) == 0 {
+        pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    }
+    let result = CheckedPattern::compile(&pattern, limits());
+    edges.compiled(&pattern, &result);
+    match result {
+        Ok(checked) => {
+            edges.run(&checked, &text);
+            operations(&checked, &text)
+        }
+        Err(e) => {
+            let id = e.id.as_str();
+            ensure(
+                id.starts_with("SFX-AMBIG-")
+                    || id.starts_with("SFX-LIM-")
+                    // What `the same text as` refuses: a search, an unbounded
+                    // or ambiguous capture, leftmost-first.
+                    || ["SFX-PRIM-003", "SFX-PRIM-005", "SFX-PRIM-006", "SFX-IR-007"].contains(&id),
+                "unexpected-refusal",
+            )
+        }
+    }
+}
+
+// --- differential -----------------------------------------------------------------
+
+/// A rough upper estimate of how many ways a tree can parse a short text. The
+/// oracle keeps every parse, so a repeated choice of repeats makes it (not the
+/// crate) exponential.
+fn parses(tree: &Tree) -> u64 {
+    let each = tree.children().into_iter().map(parses);
+    match tree {
+        Tree::Seq(_) => each.fold(1, u64::saturating_mul),
+        Tree::Choice(_) => each.fold(0, u64::saturating_add),
+        Tree::Repeat(child, min, max) => {
+            let times = max.unwrap_or(10).max(*min).min(10);
+            parses(child).saturating_add(1).saturating_pow(times)
+        }
+        Tree::Capture(_, child) => parses(child),
+        _ => 1,
+    }
+}
+
+fn differential(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
+    let mut c = Bytes(data);
+    // Small: the oracle lists every parse.
+    let mut config = Config::default();
+    if c.pick(2) == 0 {
+        config = config.swarm(&mut c);
+    }
+    if c.pick(2) == 0 {
+        config.features |= feature::EQUAL | feature::NESTED;
+    }
+    let extent = smith::extent(&mut c);
+    let text = smith::text(
+        &mut c,
+        &Config {
+            features: config.features | Config::default().features,
+            ..Config::default()
+        },
+        10,
+    );
+    let mut tree = smith::tree(&mut c, &config);
+    for _ in 0..c.pick(3) {
+        if tree.count() < 40 {
+            let mutation = MUTATIONS[c.pick(4) as usize];
+            smith::mutate(&mut c, &mut tree, mutation);
+        }
+    }
+    if tree.count() > 60 {
+        return Ok(());
+    }
+    let mut pattern = tree.pattern(extent);
+    // Under leftmost-first the oracle's first parse is the rule only where no
+    // round of a repetition is empty, so there the run is checked for crashes
+    // and budgets; `tests/leftmost_first.rs` compares results with `regex`.
+    if c.pick(4) == 0 {
+        pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+        let result = CheckedPattern::compile(&pattern, limits());
+        edges.compiled(&pattern, &result);
+        if let Ok(checked) = result {
+            edges.run(&checked, &text);
+            let _ = checked.find(&text);
+            if checked.allowed_operations().allows(Operation::FindAll) {
+                let _ = checked.find_all(&text);
+            }
+        }
+        return Ok(());
+    }
+    // The crate compiles and runs every case; only the oracle is skipped when
+    // it would be the thing that hangs.
+    let oracle_can = parses(&tree) <= 2_000;
+    let result = CheckedPattern::compile(&pattern, limits());
+    edges.compiled(&pattern, &result);
+    let checked = match result {
+        Ok(checked) => checked,
+        Err(e) => {
+            return match e.ambiguity.as_ref().filter(|_| oracle_can) {
+                Some(found) => ensure(conflict(&pattern, &found.witness), "false-ambiguity"),
+                None => {
+                    let id = e.id.as_str();
+                    ensure(
+                        id.starts_with("SFX-LIM-")
+                            || id.starts_with("SFX-AMBIG-")
+                            || ["SFX-PRIM-003", "SFX-PRIM-005", "SFX-PRIM-006"].contains(&id),
+                        "unexpected-refusal",
+                    )
+                }
+            };
+        }
+    };
+    edges.run(&checked, &text);
+    let all = checked.allowed_operations().allows(Operation::FindAll);
+    let got = if all {
+        checked.find_all(&text)
+    } else {
+        checked.find(&text).map(|m| m.into_iter().collect())
+    };
+    if !oracle_can {
+        return Ok(());
+    }
+    ensure(!conflict(&pattern, &text), "missed-ambiguity")?;
+    // A budget may run out; an answer must be right.
+    let Ok(got) = got else { return Ok(()) };
+    let mut expected = all_matches(&pattern, &text, Policy::LeftmostLongest);
+    // `find` answers with the first match only, and `each line` can hold more.
+    if !all {
+        expected.truncate(1);
+    }
+    ensure(got.len() == expected.len(), "match-count")?;
+    for (m, w) in got.iter().zip(&expected) {
+        let captures: Vec<_> = m
+            .captures
+            .iter()
+            .map(|c| c.as_ref().map(|r| (r.start, r.end)))
+            .collect();
+        ensure((m.span.start, m.span.end) == (w.start, w.end), "match-span")?;
+        ensure(w.captures.contains(&captures), "captures")?;
+    }
+    Ok(())
+}
+
+// --- generate -----------------------------------------------------------------------
+
+fn accepts(pattern: &Pattern, text: &str) -> bool {
+    !all_matches(pattern, text, Policy::LeftmostLongest).is_empty()
+}
+
+fn budget() -> GenerationLimits {
+    GenerationLimits {
+        max_candidates: 2_000,
+        max_results: 32,
+        max_text_bytes: 64,
+        max_work: 200_000,
+        max_vm_steps: 2_000_000,
+        max_states: 2_000,
+        max_state_bytes: 1 << 20,
+        max_length: 8,
+        random_examples: 2,
+    }
+}
+
+fn generate(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
+    let mut c = Bytes(data);
+    let mut config = Config::default();
+    if c.pick(2) == 0 {
+        config = config.swarm(&mut c);
+    }
+    if c.pick(2) == 0 {
+        config.features |= feature::EQUAL | feature::NESTED;
+    }
+    let extent = smith::extent(&mut c);
+    let tree = smith::tree(&mut c, &config);
+    if tree.count() > 40 {
+        return Ok(());
+    }
+    let mut other = tree.clone();
+    if c.pick(4) == 0 {
+        other = smith::tree(&mut c, &config);
+    } else {
+        let mutation = MUTATIONS[c.pick(4) as usize];
+        smith::mutate(&mut c, &mut other, mutation);
+    }
+    if other.count() > 40 {
+        return Ok(());
+    }
+    let (first, second) = (tree.pattern(extent), other.pattern(extent));
+    let Ok(one) = Generator::new(&first, limits(), budget()) else {
+        edges.tree(&first, false);
+        return Ok(());
+    };
+    edges.tree(&first, true);
+    let can = parses(&tree) <= 500;
+    match one.examples(&mut c) {
+        Ok(examples) => {
+            edges.add(&["examples"], examples.examples.len().min(8) as u64);
+            for e in &examples.examples {
+                edges.run(one.checked(), &e.text);
+                ensure(
+                    !can || e.text.len() > 24 || accepts(&first, &e.text),
+                    "false-example",
+                )?;
+            }
+            if let Ok(misses) = one.near_misses(&examples) {
+                edges.add(&["misses"], misses.misses.len().min(8) as u64);
+                for m in &misses.misses {
+                    ensure(
+                        !can || m.text.len() > 24 || !accepts(&first, &m.text),
+                        "false-miss",
+                    )?;
+                }
+            }
+        }
+        Err(e) => edges.add(&["examples-error", &format!("{e:?}")], 0),
+    }
+    let work = if c.pick(2) == 0 {
+        Work::Find
+    } else {
+        Work::FindAll
+    };
+    if let Ok(worst) = one.worst_case(c.pick(32) as usize, work) {
+        edges.add(&["worst"], u64::from(worst.steps.max(1).ilog2()));
+        ensure(Some(worst.steps) <= worst.bound, "worst-over-bound")?;
+    }
+    let Ok(two) = Generator::new(&second, limits(), budget()) else {
+        return Ok(());
+    };
+    let found = match compare(one.checked(), two.checked(), &budget()) {
+        Ok(found) => found,
+        Err(e) => return ensure(e != GenerateError::Invariant, "generate-invariant"),
+    };
+    edges.add(
+        &["compared"],
+        u64::from(found.only_first.is_some()) << 1 | u64::from(found.only_second.is_some()),
+    );
+    if !can || parses(&other) > 500 {
+        return Ok(());
+    }
+    for (witness, mine) in [(&found.only_first, true), (&found.only_second, false)] {
+        if let Some(w) = witness.as_ref().filter(|w| w.len() <= 24) {
+            ensure(accepts(&first, w) == mine, "witness-first")?;
+            ensure(accepts(&second, w) != mine, "witness-second")?;
+        }
+    }
+    // A text on which they differ must not be missed within what was decided.
+    let text = smith::text(&mut c, &Config::default(), 6);
+    let (a, b) = (accepts(&first, &text), accepts(&second, &text));
+    let length = text.chars().count();
+    let decided = match found.coverage {
+        Coverage::Complete => true,
+        Coverage::UpToLength(n) => length <= n,
+    };
+    if a != b && decided {
+        let witness = if a {
+            &found.only_first
+        } else {
+            &found.only_second
+        };
+        let shortest = witness.as_ref().map(|w| w.chars().count());
+        ensure(shortest.is_some_and(|n| n <= length), "difference-missed")?;
+    }
+    Ok(())
+}
+
+// --- The campaigns ------------------------------------------------------------------
+
+/// An execution slower than this is reported as a timeout.
+const SLOW: Duration = Duration::from_secs(20);
+
+/// One execution: the target's complaint or panic as the engine's outcome.
+fn execute(target: Target, data: &[u8], edges: &mut Edges) -> FuzzOutcome {
+    let started = Instant::now();
+    match catch_unwind(AssertUnwindSafe(|| target(data, edges))) {
+        Ok(Ok(())) if started.elapsed() > SLOW => FuzzOutcome::Timeout,
+        Ok(Ok(())) => FuzzOutcome::Pass,
+        Ok(Err(complaint)) => FuzzOutcome::Crash {
+            kind: FID_FUZZ_CRASH.into(),
+            frames: vec![complaint.into()],
+        },
+        Err(payload) => {
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            // Without the numbers and anything quoted from the input, so that
+            // one bug has one signature.
+            let stable: String = message
+                .split(['"', '{', '[', ':'])
+                .next()
+                .unwrap_or("")
+                .chars()
+                .filter(|c| !c.is_ascii_digit())
+                .collect();
+            FuzzOutcome::Crash {
+                kind: FID_FUZZ_PANIC.into(),
+                frames: vec![stable],
+            }
+        }
+    }
+}
+
+fn seeds(name: &str) -> Vec<Vec<u8>> {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fuzz_seeds")
+        .join(name);
+    let mut paths: Vec<_> = std::fs::read_dir(&directory)
+        .expect("the seed directory")
+        .map(|entry| entry.expect("a seed").path())
+        .collect();
+    // The same order everywhere: the campaign is deterministic.
+    paths.sort();
+    assert!(!paths.is_empty(), "no seeds for {name}");
+    paths
+        .iter()
+        .map(|p| std::fs::read(p).expect("a readable seed"))
+        .collect()
+}
+
+/// Run `iterations` of `target`. Every edge seen is counted; only a guided
+/// campaign tells the engine, so only it keeps the inputs that found them.
+fn campaign(
+    target: Target,
+    corpus: &[Vec<u8>],
+    iterations: usize,
+    guided: bool,
+) -> (FuzzReport, usize) {
+    let options = FuzzOptions {
+        max_iterations: iterations,
+        seed: 0x5AFE_2100_0006,
+        ..FuzzOptions::default()
+    };
+    let mut seen = CoverageBitmap::new();
+    let report = fuzz::fuzz_target(corpus, &options, |input, coverage: &mut CoverageBitmap| {
+        let mut edges = Edges::default();
+        let outcome = execute(target, input, &mut edges);
+        seen.admit_trace(&edges.0);
+        if guided {
+            coverage.admit_trace(&edges.0);
+        }
+        outcome
+    });
+    (report, seen.count())
+}
+
+/// Fuzz `name` from its seeds and report; panics unless the campaign is clean.
+fn clean(name: &str, target: Target, iterations: usize) {
+    let corpus = seeds(name);
+    let started = Instant::now();
+    let (report, edges) = campaign(target, &corpus, iterations, true);
+    println!(
+        "FUZZ | {name} | {} iterations | {} seeds, {} admitted | {edges} edges | \
+         {} crashes, {} timeouts, {} out of memory | {:.1} s",
+        report.iterations,
+        corpus.len(),
+        report.admitted_seeds,
+        report.crashes.len(),
+        report.timeouts,
+        report.ooms,
+        started.elapsed().as_secs_f64(),
+    );
+    for (at, crash) in report.crashes.iter().enumerate() {
+        let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("{name}-{}", crash.signature));
+        let _ = std::fs::write(&file, &crash.minimal_input);
+        println!(
+            "{}",
+            format_tap_failure(at + 1, name, &crash.kind, &crash.signature)
+        );
+    }
+    assert!(report.is_clean(), "{name}: the campaign found something");
+}
+
+/// A bounded campaign's iterations: a tenth in an unoptimised build, which is
+/// many times slower.
+fn bounded(iterations: usize) -> usize {
+    if cfg!(safex_unoptimised) {
+        iterations / 10
+    } else {
+        iterations
+    }
+}
+
+/// The length of a long campaign.
+fn long() -> usize {
+    std::env::var("SAFEX_FUZZ_ITERATIONS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(200_000)
+}
+
+#[test]
+fn bounded_ir_bytes() {
+    clean("ir_bytes", ir_bytes, bounded(100_000));
+}
+
+#[test]
+fn bounded_smith_ops() {
+    clean("smith_ops", smith_ops, bounded(30_000));
+}
+
+#[test]
+fn bounded_differential() {
+    clean("differential", differential, bounded(40_000));
+}
+
+#[test]
+fn bounded_generate() {
+    clean("generate", generate, bounded(4_000));
+}
+
+#[test]
+#[ignore = "a long campaign, for evidence runs"]
+fn long_ir_bytes() {
+    clean("ir_bytes", ir_bytes, long());
+}
+
+#[test]
+#[ignore = "a long campaign, for evidence runs"]
+fn long_smith_ops() {
+    clean("smith_ops", smith_ops, long());
+}
+
+#[test]
+#[ignore = "a long campaign, for evidence runs"]
+fn long_differential() {
+    clean("differential", differential, long());
+}
+
+#[test]
+#[ignore = "a long campaign, for evidence runs"]
+fn long_generate() {
+    clean("generate", generate, long());
+}
+
+/// The signal has to steer: with the same seed and the same number of
+/// iterations, keeping inputs that found something new reaches more.
+#[test]
+fn coverage_feedback_reaches_more_than_none() {
+    let corpus = vec![vec![0_u8; 64]];
+    let (guided, found) = campaign(smith_ops, &corpus, 3_000, true);
+    let (blind, stumbled) = campaign(smith_ops, &corpus, 3_000, false);
+    println!(
+        "FUZZ | feedback | guided {found} edges, {} admitted | blind {stumbled} edges, {} admitted",
+        guided.admitted_seeds, blind.admitted_seeds
+    );
+    assert!(guided.admitted_seeds > blind.admitted_seeds);
+    assert!(found > stumbled, "guided {found}, blind {stumbled}");
+}
+
+/// Broken on purpose: it panics once the bytes `S`, `X` stand side by side.
+/// The first of the two is an edge of its own, so the search can climb.
+fn sabotaged(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
+    edges.add(&["length"], data.len().min(16) as u64);
+    if let Some(at) = data.iter().position(|&b| b == b'S') {
+        edges.add(&["saw the first"], 0);
+        assert!(data.get(at + 1) != Some(&b'X'), "sabotage");
+    }
+    Ok(())
+}
+
+/// The negative control: the engine finds a planted fault from a seed that does
+/// not trigger it, keeps one record for it, shrinks the input and reports it
+/// without the bytes.
+#[test]
+fn a_planted_fault_is_found_deduplicated_and_minimized() {
+    let corpus = vec![b"SAFEX".to_vec()];
+    let (report, _) = campaign(sabotaged, &corpus, 20_000, true);
+    assert!(!report.is_clean());
+    assert_eq!(report.crashes.len(), 1, "one bug, one record");
+    let crash = &report.crashes[0];
+    assert!(crash.hits > 1, "found again, and deduplicated");
+    assert_eq!(crash.minimal_input, b"SX");
+    let line = format_tap_failure(1, "sabotaged", &crash.kind, &crash.signature);
+    assert!(!line.contains("SX"), "{line}");
+    assert_eq!(
+        line,
+        format!("not ok 1 - sabotaged [fuzz-panic:{}]", crash.signature)
+    );
+}

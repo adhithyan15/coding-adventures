@@ -286,14 +286,25 @@ cargo test -p safex-vm
 - `examples/hostile_heavy.rs`: sizes too large for every run (10^8 bytes,
   10^7-deep trees). Run by hand:
   `cargo run -p safex-vm --release --example hostile_heavy`.
-- `fuzz/`: cargo-fuzz targets, a separate project outside the workspace.
-  `ir_bytes` decodes arbitrary bytes into a (mostly broken) IR arena;
-  `smith_ops` drives SafeX-smith and every operation; `differential` compares
-  the VM and the ambiguity check with the oracle; `generate` drives input
-  generation and checks it against the oracle. Seeds are in `fuzz/seeds`.
-  From this directory:
+- `tests/fuzz_targets.rs`: four targets on the repository's own
+  coverage-guided engine (`coding_adventures_test_bootstrap::fuzz`, VER06), on
+  a stable toolchain. `ir_bytes` decodes arbitrary bytes into a (mostly
+  broken) IR arena; `smith_ops` drives SafeX-smith and every operation;
+  `differential` compares the VM and the ambiguity check with the oracle;
+  `generate` drives input generation and checks it against the oracle. The
+  coverage signal is the targets' own: IR node kinds, diagnostics, and what
+  each instruction of the program did (the `trace` feature, which only the
+  tests turn on). Bounded campaigns run with the other tests; negative
+  controls check that a planted fault is found and that the feedback steers.
+  Seeds are in `tests/fuzz_seeds`. Long campaigns:
 
   ```sh
-  mkdir -p fuzz/corpus/ir_bytes
-  cargo +nightly fuzz run ir_bytes fuzz/corpus/ir_bytes fuzz/seeds/ir_bytes -- -max_total_time=600
+  SAFEX_FUZZ_ITERATIONS=1000000 cargo test --release -p safex-vm \
+      --test fuzz_targets -- --ignored --nocapture long_
   ```
+
+  Not caught: a hang, running out of memory, and memory errors (the crate
+  forbids `unsafe`).
+- `tests/z3_crosscheck.rs` (ignored; needs `z3`): the ambiguity check against
+  an SMT formulation on small patterns.
+- `cargo kani -p safex-vm`: bounded proof harnesses (`src/*_proofs.rs`).

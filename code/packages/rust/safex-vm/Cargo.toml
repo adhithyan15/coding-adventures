@@ -5,8 +5,15 @@ edition = "2021"
 description = "SafeX pattern VM (SAFEX21): a checked pattern IR, its validators, an ambiguity check, lowering and a metered Pike VM with leftmost-longest and leftmost-first matching, text-up-to scans, bounded context windows and word boundaries. Zero dependencies."
 license = "MIT"
 
+[features]
+# What each instruction did in a run (`CheckedPattern::visited`), the coverage
+# signal of `tests/fuzz_targets.rs`. Only tests turn it on.
+trace = []
+
 [dependencies]
 
 [dev-dependencies]
 regex = "1"
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The crate's own tests are built with the trace.
+safex-vm = { path = ".", features = ["trace"] }

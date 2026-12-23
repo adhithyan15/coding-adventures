@@ -122,6 +122,27 @@ pub(crate) enum Inst {
 }
 
 impl Inst {
+    /// The opcode's name, for the trace.
+    #[cfg(feature = "trace")]
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Inst::Char(_) => "Char",
+            Inst::Class(_) => "Class",
+            Inst::Assert(_) => "Assert",
+            Inst::Save(_) => "Save",
+            Inst::Split(..) => "Split",
+            Inst::Jmp(_) => "Jmp",
+            Inst::Switch(_) => "Switch",
+            Inst::Scan(_) => "Scan",
+            Inst::Look(_) => "Look",
+            Inst::EqualText(..) => "EqualText",
+            Inst::Oblige(..) => "Oblige",
+            #[cfg(test)]
+            Inst::RecallStart => "RecallStart",
+            Inst::Match => "Match",
+        }
+    }
+
     /// Does what a thread can still do at this instruction depend **only** on
     /// the instruction and the position (and the fixed text)?
     ///

@@ -74,6 +74,18 @@ use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 use std::rc::Rc;
 
+/// What a traced instruction did, as bits (`trace` feature).
+pub(crate) mod did {
+    /// Ran without reading.
+    pub const RAN: u8 = 1;
+    /// Waited for a character.
+    pub const WAITED: u8 = 2;
+    /// A test held, or a character was accepted.
+    pub const PASSED: u8 = 4;
+    /// A test failed, or a character was refused.
+    pub const FAILED: u8 = 8;
+}
+
 /// An unset capture slot.
 pub(crate) const UNSET: usize = usize::MAX;
 
@@ -145,6 +157,9 @@ pub(crate) struct Meters {
     step_resource: MatchResource,
     step_limit: u64,
     decode_limit: u64,
+    /// One byte of [`did`] bits per instruction, when a trace was asked for.
+    #[cfg(feature = "trace")]
+    pub(crate) trace: Vec<u8>,
 }
 
 fn exceeded(resource: MatchResource, limit: u64) -> MatchError {
@@ -165,6 +180,18 @@ impl Meters {
             step_resource,
             step_limit,
             decode_limit: limits.max_decode_steps,
+            #[cfg(feature = "trace")]
+            trace: Vec::new(),
+        }
+    }
+
+    /// Note what the instruction at `pc` did. Nothing without the `trace`
+    /// feature.
+    #[inline]
+    fn note(&mut self, _pc: usize, _bits: u8) {
+        #[cfg(feature = "trace")]
+        if let Some(seen) = self.trace.get_mut(_pc) {
+            *seen |= _bits;
         }
     }
 
@@ -586,6 +613,7 @@ impl<'a> Vm<'a> {
                     .is_some_and(|(from, to)| from < to),
                 _ => false,
             };
+            meters.note(pc, if waits { did::WAITED } else { did::RAN });
             if waits {
                 // Charged when it is tested against a character.
                 let thread = Thread {
@@ -613,6 +641,7 @@ impl<'a> Vm<'a> {
                             .test(self.program, self.text, pc, window, at, |cost| {
                                 meters.charge(cost)
                             })?;
+                    meters.note(pc, if passes { did::PASSED } else { did::FAILED });
                     if passes {
                         self.stack.push((self.program.looks[window].exit, slots));
                     }
@@ -629,7 +658,9 @@ impl<'a> Vm<'a> {
                     self.stack.push((first, slots));
                 }
                 Inst::Assert(assertion) => {
-                    if holds(assertion, self.text, at) {
+                    let passes = holds(assertion, self.text, at);
+                    meters.note(pc, if passes { did::PASSED } else { did::FAILED });
+                    if passes {
                         self.stack.push((pc + 1, slots));
                     }
                 }
@@ -768,6 +799,14 @@ impl<'a> Vm<'a> {
                     }
                     _ => None,
                 };
+                meters.note(
+                    thread.pc,
+                    if on.is_some() {
+                        did::PASSED
+                    } else {
+                        did::FAILED
+                    },
+                );
                 if let Some(pc) = on {
                     if progress > 0 {
                         // Still comparing: it waits at the same instruction.
