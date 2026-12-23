@@ -1,0 +1,146 @@
+## [Unreleased]
+
+### Changed
+
+- Dependency hashing now uses hashing-v1 frames over sorted canonical package
+  identities and decoded raw SHA-256 digests, with bounded identity counts,
+  stable fail-closed digest validation, and raw package/dependency combination.
+  Native tests dynamically consume the closed neutral adversarial dependency
+  roster, and both CLI paths compute every package digest before dependency
+  hashing so discovery order cannot create a missing-digest cache identity.
+- A process-free Ruby graph and diff-selection core now consumes the exact
+  eight-graph and twelve-diff neutral fixture roster. It validates complete
+  topology before returning canonical levels, closes changed packages through
+  dependents and prerequisites, verifies repository-boundary SHA-256 evidence,
+  handles shared-input fanout and exact BUILD fronts, and enforces the
+  50,000,000 Unicode-scalar match-work ceiling before matching. Legacy CLI
+  discovery and Git execution remain separate from this pure contract.
+- Source collection now loads a byte-for-byte packaged snapshot of the
+  checked 23-language, seven-role registry instead of a ten-language global
+  suffix/name allowlist. Extension mode includes exact scoped companions and
+  package-bound Engram WASM or site inputs without widening ordinary packages;
+  declared mode retains only universal, root metadata, and fixed-path inputs
+  outside its explicit globs. The full snapshot and digest are pinned, and all
+  seven package-local neutral cases run through the native collector. A sync
+  command and BUILD check keep installed package data current.
+- Source hashing now follows the 27-component neutral generated-directory
+  registry, pruning exact lowercase `blib` while retaining `Blib` and
+  `blib-example` in both extension and declared-source modes.
+- Declared source globs now use a bounded Unicode-scalar matcher with the
+  portable build-tool v1 character-class grammar instead of `File.fnmatch`
+  and recursive suffix slicing. Hasher and Git-diff callers compile and
+  validate every pattern before enumerating candidates, reuse the compiled
+  form, raise one stable typed error for ambiguous or descending classes, and
+  preserve Python-compatible leading-dot behavior.
+- Source hashing now recognizes OCaml `.ml` and `.mli` inputs, root-only
+  `.opam`, `.ocamlformat`, and `dune-project` metadata, recursive extension-
+  mode `dune`, and exact supported BUILD fronts. Declared mode retains root
+  metadata independently of globs while nested manifests require an explicit
+  match. Package hashes use the
+  language-neutral hashing-v1 stream of sorted repository-relative UTF-8 paths
+  and exact raw bodies framed by unsigned 64-bit big-endian lengths, so
+  same-content renames invalidate the cache without leaking checkout paths or
+  host metadata.
+- Source hashing now prunes the complete exact, case-sensitive 26-component
+  generated-directory registry before extension or declared-source matching.
+  Both neutral source-collection fixtures cover the native Ruby projection,
+  including retained case variants and near names, `specs` eligibility, and
+  the existing directory-link boundary.
+- Extra CI toolchain declarations now use a pure bounded Ruby snapshot
+  evaluator that independently consumes all 11 language-neutral fixtures. It
+  applies exact platform BUILD precedence, UTF-8 byte and logical-line limits,
+  affected-only and forced scheduling, deeply frozen canonical metadata, fresh
+  result maps, and stable unsupported diagnostics without host authority.
+- Discovery now excludes Dune's exact, case-sensitive `_build` directory
+  component while preserving `_Build` and `_build-example`, restoring the
+  shared language-registry fixture after its OCaml generated-output decoy was
+  added.
+- Orphan-crate snapshots now use the shared build-tool v1 process-free
+  contract. The pure Hash-in/result-out validator consumes all four
+  language-neutral fixtures, derives direct and component-wise ancestor BUILD
+  coverage, rejects empty BUILDs and malformed or stale exemption entries,
+  reports active PENDING debt, redacts hostile paths, and uses the pinned
+  Unicode 17 substrate for portable identity and deterministic ordering.
+- Tracked-artifact snapshots now use the shared build-tool v1 portable-path
+  policy with deterministic, root-redacted diagnostics. The pure in-memory
+  validator consumes all five language-neutral fixtures and uses generated,
+  source-embedded Unicode 17 tables for NFC, NFKC, full default case folding,
+  and uppercase behavior; the Unicode License v3 notice ships with the source.
+- Discovery now excludes Cabal's exact, case-sensitive `dist-newstyle`
+  directory component while preserving case variants and near-name source
+  directories, matching the shared language-registry fixture.
+- Discovery now consumes the canonical language registry, excludes
+  specification fixture trees, preserves `programs` package identities, and
+  fails closed on duplicate qualified identities with root-redacted paths and
+  CLI exit code `2`.
+- Resolution now preserves package/program identities and consumes qualified
+  dependencies from selected legacy BUILD `# build-tool: deps=` comments. The
+  shared identity and dependency fixtures cover canonical and legacy paths.
+- Canonical multiline Starlark `BUILD` files now parse and evaluate without a
+  raw-command fallback. The evaluator injects the normalized v1 context,
+  supports nested loaded rule functions and keyword arguments, and extracts
+  validated structured commands deterministically.
+- Once a `BUILD` file is classified as Starlark, parse, load, evaluation,
+  target-selection, and structured-command errors fail closed instead of being
+  downgraded to warnings and reinterpreted as shell lines.
+- Starlark evaluation failures redact the checkout root from CLI diagnostics.
+- The build-tool Gemfile now imports the repository-owned Starlark
+  interpreter's authoritative dependency closure. Clean `bundle exec` source-
+  tree runs load the evaluator without manual `RUBYLIB`, and tests no longer
+  skip when that runtime is unavailable.
+- Lua rockspecs are decoded from raw bytes as strict UTF-8 before dependency
+  parsing. Malformed metadata raises a typed `METADATA_INVALID_UTF8` error with
+  stable package and repository-relative manifest identity.
+- The real CLI maps only that metadata error to exit code 2 and root-redacted
+  stderr. Shared valid and invalid fixtures, literal U+FFFD, and five malformed
+  UTF-8 classes are covered by the Ruby test suite.
+
+### Fixed
+
+- `DEPENDENCY_SELF_EDGE` diagnostics cut the manifest path at the **last**
+  `code/packages/` or `code/programs/` pair (security review, round 2). The
+  first match printed the checkout's own directory when the repository sits
+  under a directory that itself holds such a pair; the self-edge tests now
+  place the checkout under `code/packages/checkout/` to pin it.
+- Cargo link-table security fixes. Inline values continuing onto later lines
+  are joined in linear time: a `TomlBracketScanner` carries the bracket
+  depth, the open string's delimiter and a pending escape from line to line
+  (so a string left open at a line end still continues after the joining
+  space), and the pieces are joined once, instead of rescanning the growing
+  value for every appended line, which was quadratic. Quoted field and
+  sub-table keys (`a = { "path" = "../a" }`, `'package' = "..."`) are read as
+  the bare key, compared verbatim and case-sensitively, per the amended
+  contract. A Cargo path entry that resolves to the crate itself is now
+  `DependencySelfEdgeError` (`DEPENDENCY_SELF_EDGE`, repository-relative
+  manifest; `build.rb` exits 2) instead of a silently drawn self-loop.
+  `trim_spaces_and_tabs` is an index scan (its `/[ \t]+\z/` was quadratic in
+  a long interior run of spaces) and the `[package]` `name` reader uses
+  `[ \t]*` instead of `\s*` (quadratic in a run of blank lines). Tests: the
+  11 new one-shape cases (57, now with a row-count assert), a 20,000-line
+  continuation, a 100 KB run of spaces, 100,000 blank lines before the name,
+  self-edges by alias, by name and from a target table, and a CLI exit-2
+  test.
+- Rust resolution now reads path dependencies from `[build-dependencies]`,
+  `[build_dependencies]` and every `[target.<cfg>.…]` form of the three link
+  tables, not just the top-level `[dependencies]`, and reads the
+  `[dependencies.<name>]` sub-table form, so a change to a crate used only by
+  a build script or on one target now rebuilds its dependents. This implements
+  the Rust line procedure of `code/specs/build-tool-conformance.md`, ported
+  from the Go reference: headers are split into dotted-key segments outside
+  strings (quoted cfgs stay one segment, table names compare case-sensitively,
+  `[[...]]` and malformed headers end the table); comments are stripped
+  outside strings; inline values whose arrays continue onto later lines are
+  joined; `path` and `package` field keys must be exact and hold one non-empty
+  string; names are ASCII-lowercased and deduplicated. Dev-dependencies (every
+  form), `[patch]`, `[replace]`, `[workspace]` and registry entries add no
+  edge.
+- The old reader counted any `[dependencies]` line mentioning `path`, so a
+  registry entry with `features = ["path"]` drew an edge, and it looked up
+  the entry key instead of a `package` rename. Both are fixed. Manifests are
+  now scanned as raw bytes, independent of the default external encoding.
+- Tests: the 46 one-shape cases of the Go reference
+  `TestCargoLinkDependencyNames`, duplicate collapse, byte-level BOM/CRLF
+  reading, and the shared `resolution-rust-field-aware.json` fixture. The
+  reader returns the same dependency names as the Go reader for all 1,650
+  tracked `Cargo.toml` files.
+
