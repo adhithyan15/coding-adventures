@@ -114,6 +114,8 @@
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
 
+% NOTE (#15199): `silent-e-word.adj`, `syllable-type-alias.adj`, named in comments here,
+% have since been deleted; see git history.
 table digraph_sound {
     columns digraph, sound
 

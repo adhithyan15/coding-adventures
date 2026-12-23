@@ -1019,8 +1019,9 @@ identity below is of the lockfile after merging the #21647 and #22132 changes):
 The bounded import read in `adj-lang-cli` (PR #22584) adds one workspace
 dependency line, `adj-lang-cli` on `bounded-source-file`, and leaves every other
 profile input unchanged. Refresh only the lockfile entry (the identity below is
-of the lockfile after merging the #22131 change):
+of the lockfile after merging the #22131 change and the #22638 change, which
+adds the `particles2d-pool` workspace member):
 
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
-| `code/packages/rust/Cargo.lock` | `03255d8a554a81b11d90df5e92d6f377bb705786` | `91a2848243010e4f9827f52ff34c7ddb539dd000adb4e0a8a6bb028b90105de1` |
+| `code/packages/rust/Cargo.lock` | `5730a2723eb6d2afcee34739073c4656438ba2f5` | `a0589d8085e0bffae9bf1bf1fccd3afb6dfb0600981c5ba298f238c84220d0f1` |
