@@ -41,7 +41,6 @@
  * @module validate
  */
 
-import { readFileSync } from "fs";
 import { SpecLoader } from "./spec-loader.js";
 import { SpecError } from "./errors.js";
 

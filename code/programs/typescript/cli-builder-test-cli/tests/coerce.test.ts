@@ -25,6 +25,7 @@
  */
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { fileURLToPath } from "node:url";
 import { coerceValue } from "@coding-adventures/cli-builder/src/positional-resolver.js";
 
 // ---------------------------------------------------------------------------
@@ -32,7 +33,7 @@ import { coerceValue } from "@coding-adventures/cli-builder/src/positional-resol
 // ---------------------------------------------------------------------------
 
 /** A real file we can use for "file" type tests — this test file itself. */
-const REAL_FILE = new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
+const REAL_FILE = fileURLToPath(import.meta.url);
 /** The directory containing this test file — use it for "directory" type tests. */
 const REAL_DIR = REAL_FILE.replace(/[\\/][^\\/]+$/, "");
 
