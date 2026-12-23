@@ -38,7 +38,7 @@ package legacy
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"os"
 	"sort"
@@ -87,7 +87,7 @@ func ReadStepsFile(path string) (*Steps, error) {
 	if fi, err := os.Lstat(path); err != nil {
 		return nil, err
 	} else if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("steps %s: not a regular file", path)
+		return nil, errNotRegular(msgSteps, path)
 	}
 	f, err := openNoFollow(path)
 	if err != nil {
@@ -99,7 +99,7 @@ func ReadStepsFile(path string) (*Steps, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("steps %s: not a regular file", path)
+		return nil, errNotRegular(msgSteps, path)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxStepsBytes+1))
 	if err != nil {
@@ -130,7 +130,7 @@ func checkTokens(data []byte) error {
 			switch d {
 			case '[', '{':
 				if depth++; depth > MaxStepsDepth {
-					return fmt.Errorf("nested deeper than %d levels", MaxStepsDepth)
+					return errNestedDeeper(MaxStepsDepth)
 				}
 			default:
 				depth--
@@ -138,10 +138,10 @@ func checkTokens(data []byte) error {
 			continue
 		}
 		if tok == nil {
-			return fmt.Errorf("null is not allowed")
+			return errors.New(msgNullNotOK)
 		}
 		if scalars++; scalars > MaxStepsScalars {
-			return fmt.Errorf("more than %d values", MaxStepsScalars)
+			return errMoreValues(MaxStepsScalars)
 		}
 	}
 }
@@ -149,64 +149,64 @@ func checkTokens(data []byte) error {
 // DecodeSteps strictly decodes and validates an export.
 func DecodeSteps(data []byte) (*Steps, error) {
 	if len(data) > MaxStepsBytes {
-		return nil, fmt.Errorf("steps: exceeds the %d byte limit", MaxStepsBytes)
+		return nil, errExceedsLimit(msgStepsColon, MaxStepsBytes)
 	}
 	// The whole document must be valid UTF-8. The JSON decoder would turn an
 	// invalid byte (or a lone surrogate escape) into U+FFFD and two different
 	// lines could then decode to the same string.
 	if !utf8.Valid(data) {
-		return nil, fmt.Errorf("steps: not valid UTF-8")
+		return nil, errors.New(msgNotUTF8)
 	}
 	if err := checkTokens(data); err != nil {
-		return nil, fmt.Errorf("steps: %w", err)
+		return nil, wrap(msgSteps, err)
 	}
 	var s Steps
 	if err := policyDecode(data, &s); err != nil {
-		return nil, fmt.Errorf("steps: %w", err)
+		return nil, wrap(msgSteps, err)
 	}
 	if s.Schema != StepsSchema {
-		return nil, fmt.Errorf("steps: schema %q, want %q", short(s.Schema), StepsSchema)
+		return nil, errSchema(msgSteps, short(s.Schema), StepsSchema)
 	}
 	known := false
 	for _, o := range OSes {
 		known = known || o == s.OS
 	}
 	if !known {
-		return nil, fmt.Errorf("steps: os %q is not one of %v", short(s.OS), OSes)
+		return nil, errStepsOS(short(s.OS), OSes)
 	}
 	if s.Packages == nil {
-		return nil, fmt.Errorf("steps: packages is null")
+		return nil, errors.New(msgPackagesNull)
 	}
 	if len(s.Packages) > packageLimit {
-		return nil, fmt.Errorf("steps: %d packages, limit %d", len(s.Packages), packageLimit)
+		return nil, errStepsPackages(len(s.Packages), packageLimit)
 	}
 	for i, p := range s.Packages {
 		if err := key.ValidatePath(p.Package); err != nil {
-			return nil, fmt.Errorf("steps: package %q: %v", short(p.Package), err)
+			return nil, errStepsPackagePath(short(p.Package), err)
 		}
 		if i > 0 && s.Packages[i-1].Package >= p.Package {
-			return nil, fmt.Errorf("steps: packages are not sorted and unique at %q", short(p.Package))
+			return nil, errStepsNotSorted(short(p.Package))
 		}
 		if p.Steps == nil {
-			return nil, fmt.Errorf("steps: package %q: steps is null", short(p.Package))
+			return nil, errStepsNull(short(p.Package))
 		}
 		if len(p.Steps) > MaxStepsPerPkg {
-			return nil, fmt.Errorf("steps: package %q: %d steps, limit %d", short(p.Package), len(p.Steps), MaxStepsPerPkg)
+			return nil, errTooManySteps(short(p.Package), len(p.Steps), MaxStepsPerPkg)
 		}
 		for j, l := range p.Steps {
 			if l == "" {
-				return nil, fmt.Errorf("steps: package %q: step %d is empty", short(p.Package), j)
+				return nil, errStepSays(short(p.Package), j, msgIsEmpty)
 			}
 			if strings.ContainsRune(l, utf8.RuneError) {
 				// U+FFFD is what the decoder substitutes for a bad byte; the
 				// build tool never emits it.
-				return nil, fmt.Errorf("steps: package %q: step %d contains U+FFFD", short(p.Package), j)
+				return nil, errStepSays(short(p.Package), j, msgContainsFFFD)
 			}
 			if len(l) > MaxStepLineSize {
-				return nil, fmt.Errorf("steps: package %q: step %d is %d bytes, limit %d", short(p.Package), j, len(l), MaxStepLineSize)
+				return nil, errStepTooLong(short(p.Package), j, len(l), MaxStepLineSize)
 			}
 			if strings.ContainsRune(l, 0) {
-				return nil, fmt.Errorf("steps: package %q: step %d contains NUL", short(p.Package), j)
+				return nil, errStepSays(short(p.Package), j, msgContainsNUL)
 			}
 		}
 	}
