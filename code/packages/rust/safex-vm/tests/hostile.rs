@@ -353,35 +353,32 @@ fn a_hundred_thousand_branches() {
         checked.find("zzza")
     });
     assert_eq!(found.unwrap().unwrap().span, 3..4);
-    // The thread and workspace budgets bite when they are small.
-    for (name, tight, want) in [
-        (
-            "10^5 branches, 100 threads",
-            Limits {
-                max_live_threads: 100,
-                ..limits
-            },
-            "LiveThreads",
-        ),
-        (
-            "10^5 branches, 1 MiB workspace",
-            Limits {
-                max_vm_workspace_bytes: 1 << 20,
-                ..limits
-            },
-            "WorkspaceBytes",
-        ),
-    ] {
+    // The thread budget bites when a call runs; a workspace too small for any
+    // call is refused at compile time.
+    let branches = |limits: Limits, name: &str| {
         let mut ir = Ir::new();
         let branches: Vec<NodeId> = (0..n).map(|_| ir.literal("a")).collect();
         let root = ir.choice(&branches);
         let p = reporting(ir.finish(root, Extent::Search));
-        let checked = accepted(name, &p, tight);
-        assert_eq!(
-            resource(run(name, run_bound(&tight), || checked.find("a"))),
-            want
-        );
-    }
+        compiled(name, &p, limits)
+    };
+    let tight = Limits {
+        max_live_threads: 100,
+        ..limits
+    };
+    let checked = branches(tight, "10^5 branches, 100 threads").expect("compiles");
+    assert_eq!(
+        resource(run("10^5 branches, 100 threads", run_bound(&tight), || {
+            checked.find("a")
+        })),
+        "LiveThreads"
+    );
+    let tight = Limits {
+        max_vm_workspace_bytes: 1 << 20,
+        ..limits
+    };
+    let refused = branches(tight, "10^5 branches, 1 MiB workspace").expect_err("no call could run");
+    assert_eq!(refused.id.as_str(), "SFX-LIM-004");
 }
 
 /// `n` captured letters in a row.
@@ -415,15 +412,15 @@ fn ten_thousand_captures() {
         max_instructions: 100_000,
         ..wide
     };
-    let checked = accepted("10^4 captures, slots allowed", &p, limits);
-    let text = "a".repeat(10_000);
-    // The workspace formula prices a slot vector per thread: far too much.
-    assert_eq!(
-        resource(run("find, default workspace", run_bound(&base), || {
-            checked.find(&text)
-        })),
-        "WorkspaceBytes"
+    // The workspace formula prices a slot vector per thread: far too much,
+    // for every call, so compiling says so.
+    refused(
+        "10^4 captures, default workspace",
+        &p,
+        limits,
+        "SFX-LIM-004",
     );
+    let text = "a".repeat(10_000);
     let open = Limits {
         max_vm_workspace_bytes: 1 << 40,
         ..limits
@@ -495,6 +492,8 @@ fn thousands_of_capture_tags_stay_within_the_checker_budgets() {
         max_name_bytes: MIB,
         max_capture_slots: 20_000,
         max_instructions: 100_000,
+        // This is about the checker: let the VM's workspace check pass.
+        max_vm_workspace_bytes: 1 << 40,
         ..Limits::default()
     };
     let p = empty_captures(10_000);

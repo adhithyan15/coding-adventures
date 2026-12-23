@@ -11,6 +11,7 @@
 #[path = "../../tests/support/mod.rs"]
 mod support;
 
+use super::graph;
 use super::search::{holds, After, Before};
 use super::*;
 use crate::ir::{AmbiguityPolicy, LineFamily, PositionKind};
@@ -767,10 +768,12 @@ fn unpaired_leaves_are_charged() {
             .map(|_| (search::Leaf::Consume(0), Default::default()))
             .collect(),
         sites: Vec::new(),
+        index: None,
     };
     let none = search::Closure {
         leaves: Vec::new(),
         sites: Vec::new(),
+        index: None,
     };
     for (steps, enough) in [(999, false), (1_000, true)] {
         let mut budget = search::Budget::new(steps, u64::MAX);
@@ -884,6 +887,7 @@ fn unequal_slot_sets_are_charged_by_their_length() {
         search::Closure {
             leaves: vec![(search::Leaf::Exit, slots)],
             sites: Vec::new(),
+            index: None,
         }
     };
     let one = closure();
@@ -925,4 +929,146 @@ fn a_keyword_list_costs_its_trie() {
             "{count} words: {size:?}"
         );
     }
+}
+
+// --- Fixes from the M2b review -----------------------------------------------
+
+/// Naming the branches of an overlap walks the witness once, and pays for it.
+/// It used to walk it again for every branch of the choice, uncharged.
+#[test]
+fn naming_an_overlap_charges_the_walk_over_the_witness() {
+    let p = pattern(Extent::Search, |ir| {
+        let mut words: Vec<NodeId> = ["aa", "ab", "ac"].iter().map(|w| ir.literal(w)).collect();
+        // A branch that is not a literal keeps the choice a choice.
+        words.push(ir.set(&[('z', 'z')]));
+        ir.choice(&words)
+    });
+    let (program, layout) = parts(&p);
+    let rules = Rules::default();
+    let mut budget = search::Budget::new(u64::MAX, u64::MAX);
+    let Ok(graph) = graph::Graph::build(&program, &layout, &mut budget, rules) else {
+        panic!("within budget");
+    };
+    let witness = format!("{}ab", "x".repeat(10_000));
+    let overlap = search::Overlap {
+        site: 0,
+        branches: (0, 0),
+        from: 10_000,
+        to: 10_002,
+    };
+    let named = |steps| {
+        let mut budget = search::Budget::new(steps, u64::MAX);
+        graph.original(&program, &layout, overlap, &witness, &mut budget)
+    };
+    assert!(named(10_000).is_err(), "the witness walk is charged");
+    let Ok(Some(found)) = named(20_000) else {
+        panic!("within budget");
+    };
+    assert_eq!(found.branches, (1, 1), "the trie reading spelled `ab`");
+}
+
+/// Choosing the diagnostic's kind walks both paths, and pays for them.
+#[test]
+fn classifying_a_witness_charges_the_paths() {
+    let p = pattern(Extent::Search, |ir| ir.literal("a"));
+    let (program, layout) = parts(&p);
+    let path = vec![(0, 0); 100];
+    for (steps, enough) in [(199, false), (200, true)] {
+        let mut budget = search::Budget::new(steps, u64::MAX);
+        let done = confirm::classify(&p, &program, &layout, &path, &path, &mut budget);
+        assert_eq!(done.is_ok(), enough, "{steps}");
+    }
+}
+
+/// One extra copy of a duplicate keyword is enough. With all 500 beside the
+/// trie, pairing them ran out of budget instead of naming the ambiguity.
+#[test]
+fn hundreds_of_copies_of_one_keyword_are_ambiguous_not_unanalysed() {
+    for other in [Some("b"), None] {
+        let found = refused(Extent::Search, |ir| {
+            let mut words: Vec<NodeId> = (0..500).map(|_| ir.literal("a")).collect();
+            words.extend(other.map(|w| ir.literal(w)));
+            ir.choice(&words)
+        });
+        assert_eq!(
+            (found.id.as_str(), found.witness.as_str()),
+            ("SFX-AMBIG-002", "a")
+        );
+        assert_ne!(found.steps[0].path, found.steps[1].path);
+    }
+}
+
+/// A branch that reaches the same first character two ways is listed once.
+#[test]
+fn first_character_ranges_are_listed_once_per_branch() {
+    let p = pattern(Extent::Search, |ir| {
+        let x = ir.set(&[('a', 'a')]);
+        let y = ir.set(&[('a', 'a')]);
+        let either = ir.choice(&[x, y]);
+        let z = ir.set(&[('b', 'b')]);
+        ir.choice(&[either, z])
+    });
+    let (program, layout) = parts(&p);
+    let outer = (0..layout.sites.len())
+        .find(|&s| layout.sites[s].node == p.root.0)
+        .expect("the outer choice");
+    assert_eq!(
+        search::first_ranges(&program, &layout, outer),
+        [(97, 97, 0), (98, 98, 1)]
+    );
+}
+
+/// The copy of the program the search walks can grow, so the copy is charged
+/// with room to be reallocated.
+#[test]
+fn the_graph_charges_room_to_grow() {
+    let p = pattern(Extent::Search, |ir| ir.literal("abcdefgh"));
+    let (program, layout) = parts(&p);
+    let exact = (program.insts.len() * std::mem::size_of::<crate::program::Inst>()) as u64;
+    for (bytes, enough) in [
+        (exact, false),
+        (exact * search::GROWTH as u64 - 1, false),
+        (exact * search::GROWTH as u64, true),
+    ] {
+        let mut budget = search::Budget::new(u64::MAX, bytes);
+        let built = graph::Graph::build(&program, &layout, &mut budget, Rules::default());
+        assert_eq!(built.is_ok(), enough, "{bytes}");
+    }
+}
+
+/// Indexing a closure's leaves by character only skips pairs that cannot
+/// step, so the whole analysis (witness, readings and steps included) is the
+/// same with the index everywhere as with none. Its brute-force comparison
+/// runs with the index everywhere too: the generators' closures are small and
+/// would otherwise never reach it.
+#[test]
+fn indexing_the_leaves_changes_no_answer() {
+    let every = Rules {
+        indexed_above: 0,
+        ..Rules::default()
+    };
+    let never = Rules {
+        indexed_above: usize::MAX,
+        ..Rules::default()
+    };
+    let mut stats = Stats::default();
+    for case in (0..CASES / 4)
+        .map(case)
+        .chain((0..CASES / 4).map(keyword_case))
+    {
+        let analysis = |rules| {
+            analyse_with(
+                &case.pattern,
+                &case.program,
+                &case.layout,
+                &Limits::default(),
+                rules,
+            )
+            .expect("no internal error")
+            .0
+        };
+        assert_eq!(analysis(every), analysis(never), "{:?}", case.pattern.nodes);
+        judge(&case, every, &mut stats).unwrap_or_else(|why| panic!("{why}"));
+    }
+    println!("indexed: {stats:?}");
 }

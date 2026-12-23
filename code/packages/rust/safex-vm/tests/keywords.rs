@@ -138,3 +138,52 @@ fn a_prefix_of_another_keyword_follows_the_result_rule() {
         timed("prefixes, uncaptured", &ir.finish(root, Extent::Search)).expect("one result");
     }
 }
+
+/// 1,000 two-character words whose first characters are all different, as a
+/// CJK word list has. The trie root then has 1,000 children, and pairing
+/// every child with every child cost 4,000,000 steps.
+#[test]
+fn a_thousand_two_character_words_with_distinct_first_characters() {
+    let words: Vec<String> = (0..1_000_u32)
+        .map(|i| {
+            let first = char::from_u32(0x4E00 + i).expect("a CJK ideograph");
+            let second = char::from_u32(0x8000 + i % 37).expect("a CJK ideograph");
+            format!("{first}{second}")
+        })
+        .collect();
+    gate("1000 CJK words", &words);
+}
+
+/// 26 heads, each with its own list of 200 tails: 5,200 words, written as a
+/// two-level list and as one flat list.
+#[test]
+fn a_two_level_list_of_twenty_six_by_two_hundred() {
+    let tails = keywords(200, 3, 8);
+    let heads: Vec<String> = (b'a'..=b'z').map(|c| char::from(c).to_string()).collect();
+    let mut ir = Ir::new();
+    let branches: Vec<NodeId> = heads
+        .iter()
+        .map(|head| {
+            let head = ir.literal(head);
+            let tail = one_of(&mut ir, &tails);
+            ir.seq(&[head, tail])
+        })
+        .collect();
+    let root = ir.choice(&branches);
+    let started = Instant::now();
+    let checked = CheckedPattern::compile(&ir.finish(root, Extent::Search), Limits::default())
+        .unwrap_or_else(|e| panic!("26 x 200: {e}"));
+    println!(
+        "KEYWORDS | 26 x 200 two-level | compiled | {} ms",
+        started.elapsed().as_millis()
+    );
+    assert_eq!(
+        checked.ambiguity_analysis(),
+        &AmbiguityAnalysis::Unambiguous
+    );
+    let flat: Vec<String> = heads
+        .iter()
+        .flat_map(|h| tails.iter().map(move |t| format!("{h}{t}")))
+        .collect();
+    gate("26 x 200 flat", &flat);
+}

@@ -104,11 +104,18 @@ fn every_budget_fails_with_its_own_error() {
     );
     assert_eq!(resource(p.find(text)), MatchResource::LiveThreads);
 
-    let p = search(Limits {
-        max_vm_workspace_bytes: 10,
-        ..base
-    });
-    assert_eq!(resource(p.find(text)), MatchResource::WorkspaceBytes);
+    // Workspace depends only on the program, so it is refused at compile time.
+    let mut ir = Ir::new();
+    let a = ir.literal("a");
+    let refused = CheckedPattern::compile(
+        &ir.finish(a, Extent::Search),
+        Limits {
+            max_vm_workspace_bytes: 10,
+            ..base
+        },
+    )
+    .expect_err("no call could run");
+    assert_eq!(refused.id.as_str(), "SFX-LIM-004");
 
     let p = search(Limits {
         max_iteration_steps: 3,

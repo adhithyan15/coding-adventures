@@ -24,8 +24,11 @@
 //! readings (text and captures) is the same as before. Two branches of one
 //! choice can only be reported as overlapping if they match the same text,
 //! which for literals means they are **equal**. Equal keywords are therefore
-//! *not* merged: the first joins the trie, every later copy stays a branch of
-//! its own beside it, and the ordinary overlap search finds the pair.
+//! *not* merged: the first joins the trie, the second stays a branch of its
+//! own beside it, and the ordinary overlap search finds the pair. Third and
+//! later copies are dropped: they could only report the same overlap again,
+//! and pairing 500 copies of one word would run out of budget instead of
+//! saying `SFX-AMBIG-002`.
 //!
 //! Branches that are not literals (a set, a capture, a nested choice) stay
 //! beside the trie too.
@@ -64,6 +67,8 @@ pub(super) struct Graph {
 struct TrieNode {
     next: BTreeMap<char, usize>,
     end: bool,
+    /// A second copy of this keyword is already beside the trie.
+    repeated: bool,
 }
 
 /// The instructions of branch `index` of a lowered choice: every branch but
@@ -129,7 +134,7 @@ fn emit(
                 node = child;
             }
         }
-        let TrieNode { next, end } = &trie[node];
+        let TrieNode { next, end, .. } = &trie[node];
         let options = next.len() + usize::from(*end);
         let chain = insts.len();
         for _ in 0..options {
@@ -164,7 +169,9 @@ impl Graph {
     ) -> Result<Self, Exhausted> {
         let length = program.insts.len();
         budget.charge(length as u64)?;
-        budget.keep(length.saturating_mul(size_of::<Inst>()))?;
+        // With headroom: the first appended instruction doubles the vector,
+        // and then the old copy and the new one are both live.
+        budget.keep(length.saturating_mul(GROWTH * size_of::<Inst>()))?;
         let mut insts = Vec::new();
         insts.try_reserve_exact(length).map_err(|_| Exhausted)?;
         insts.extend_from_slice(&program.insts);
@@ -197,6 +204,7 @@ impl Graph {
         let mut beside: Vec<usize> = Vec::new();
         beside.try_reserve_exact(count).map_err(|_| Exhausted)?;
         let mut distinct = 0_usize;
+        let mut duplicates = false;
         for index in 0..count {
             let range = body(site, index);
             budget.charge(1 + range.len() as u64)?;
@@ -226,7 +234,11 @@ impl Graph {
             if !trie[node].end {
                 trie[node].end = true;
                 distinct += 1;
-            } else if rules.keep_duplicates {
+            } else if rules.keep_duplicates && !trie[node].repeated {
+                // One extra copy is enough to show the overlap. Keeping all
+                // of them would pair every copy with every other.
+                trie[node].repeated = true;
+                duplicates = true;
                 beside.push(index);
             }
         }
@@ -234,7 +246,7 @@ impl Graph {
         let mut branches = Vec::new();
         entries.try_reserve_exact(count).map_err(|_| Exhausted)?;
         branches.try_reserve_exact(count).map_err(|_| Exhausted)?;
-        if distinct < 2 {
+        if distinct < 2 && !duplicates {
             entries.extend_from_slice(&site.entries);
             branches.extend((0..count).map(Some));
         } else {
@@ -280,16 +292,21 @@ impl Graph {
     ) -> Result<Option<Overlap>, Exhausted> {
         let graph_site = &self.sites[overlap.site];
         let site = &layout.sites[graph_site.origin];
+        // The characters the trie reading consumed, cut out of the witness
+        // once: finding where they start walks the witness, and doing that
+        // for every branch would cost branches x witness, uncharged.
+        budget.charge(1 + witness.len() as u64)?;
+        let at = |n: usize| {
+            witness
+                .char_indices()
+                .nth(n)
+                .map_or(witness.len(), |(i, _)| i)
+        };
+        let text = witness.get(at(overlap.from)..at(overlap.to)).unwrap_or("");
         let mut resolve = |entry: usize| -> Result<Option<usize>, Exhausted> {
             if let Some(branch) = graph_site.branches[entry] {
                 return Ok(Some(branch));
             }
-            let text = || {
-                witness
-                    .chars()
-                    .skip(overlap.from)
-                    .take(overlap.to - overlap.from)
-            };
             for index in 0..site.entries.len() {
                 let range = body(site, index);
                 budget.charge(1 + range.len() as u64)?;
@@ -297,7 +314,7 @@ impl Graph {
                     Inst::Char(c) => Some(*c),
                     _ => None,
                 });
-                if is_literal(program, range) && spelled.eq(text().map(Some)) {
+                if is_literal(program, range) && spelled.eq(text.chars().map(Some)) {
                     return Ok(Some(index));
                 }
             }

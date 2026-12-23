@@ -4,7 +4,7 @@
 //! [`CheckedPattern::compile`], which runs
 //!
 //! ```text
-//! IR validator -> lowering -> program validator -> ambiguity check
+//! IR validator -> lowering -> program validator -> workspace -> ambiguity check
 //! ```
 //!
 //! So holding one is evidence that all of them accepted the pattern. It carries
@@ -41,7 +41,7 @@ use crate::limits::Limits;
 use crate::lower::lower;
 use crate::program::Program;
 use crate::validate::validate;
-use crate::vm::{Found, Meters, Usage, Vm, Window};
+use crate::vm::{workspace_bytes, Found, Meters, Usage, Vm, Window};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::{ControlFlow, Range};
@@ -129,6 +129,15 @@ impl CheckedPattern {
             CompileError::global(DiagnosticId::CompilerInvariant, "lowering failed")
         })?;
         program.validate(&limits)?;
+        // A pattern whose every call would fail on workspace is refused now,
+        // not at each call. The VM checks the same number again before it
+        // allocates.
+        if workspace_bytes(&program) > limits.max_vm_workspace_bytes {
+            return Err(CompileError::global(
+                DiagnosticId::CompileLimit,
+                "matching this program would exceed max_vm_workspace_bytes",
+            ));
+        }
         let ambiguity = ambiguity::analyse(pattern, &program, &layout, &limits)?;
         // Exhaustive on purpose: a new policy must say what it does with an
         // ambiguous pattern before this compiles. It cannot fail open.

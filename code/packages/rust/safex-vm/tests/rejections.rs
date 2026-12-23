@@ -385,3 +385,24 @@ fn deep_trees_need_no_stack() {
         .expect("spawn");
     worker.join().expect("no stack overflow");
 }
+
+/// 32 captures and 60,000 instructions lower fine, but every `find` would
+/// stop on `WorkspaceBytes`: each thread may own a slot vector. That is a
+/// compile error, not a pattern that can never match.
+#[test]
+fn a_pattern_no_call_could_run_is_refused_at_compile_time() {
+    let mut ir = safex_vm::Ir::new();
+    let mut steps = Vec::new();
+    for i in 0..32 {
+        let a = ir.literal("a");
+        steps.push(ir.capture(&format!("c{i}"), a));
+    }
+    let word = ir.literal(&"b".repeat(100));
+    steps.push(ir.repeat(word, 600, Some(600)));
+    let root = ir.seq(&steps);
+    let pattern = ir.finish(root, safex_vm::Extent::Search);
+    let refused = safex_vm::CheckedPattern::compile(&pattern, safex_vm::Limits::default())
+        .expect_err("no call could run it");
+    assert_eq!(refused.id.as_str(), "SFX-LIM-004", "{refused}");
+    assert!(refused.explanation.contains("max_vm_workspace_bytes"));
+}

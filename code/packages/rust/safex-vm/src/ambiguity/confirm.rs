@@ -251,13 +251,17 @@ fn saves(program: &Program, path: &[(usize, usize)]) -> Vec<(usize, usize)> {
 
 /// Where two readings part for a reason that matters: the diagnostic kind and
 /// the step each one took.
-fn classify(
+pub(super) fn classify(
     pattern: &Pattern,
     program: &Program,
     layout: &Layout,
     a: &[(usize, usize)],
     b: &[(usize, usize)],
-) -> Option<(DiagnosticId, [usize; 2])> {
+    budget: &mut Budget,
+) -> Result<Option<(DiagnosticId, [usize; 2])>, Exhausted> {
+    // The two paths are walked forward once: the loop below only ever moves
+    // on from where it stopped.
+    budget.charge((a.len() as u64).saturating_add(b.len() as u64))?;
     let (mut i, mut j) = (0, 0);
     loop {
         // Walk together until the next instruction differs.
@@ -266,11 +270,18 @@ fn classify(
             j += 1;
         }
         if i + 1 >= a.len() || j + 1 >= b.len() {
-            return None;
+            return Ok(None);
         }
         let (node, exit) = layout.origin[a[i].0];
-        let leave_a = i + a[i..].iter().position(|&(pc, _)| pc == exit)?;
-        let leave_b = j + b[j..].iter().position(|&(pc, _)| pc == exit)?;
+        let leave = |path: &[(usize, usize)], from: usize| {
+            path[from..]
+                .iter()
+                .position(|&(pc, _)| pc == exit)
+                .map(|n| from + n)
+        };
+        let (Some(leave_a), Some(leave_b)) = (leave(a, i), leave(b, j)) else {
+            return Ok(None);
+        };
         // What each reading did first after parting: the node of its next
         // consumed character, or else of the next instruction.
         let took = |path: &[(usize, usize)], from: usize| {
@@ -282,26 +293,32 @@ fn classify(
         };
         let steps = [took(a, i), took(b, j)];
         if a[leave_a].1 != b[leave_b].1 {
-            return Some((DiagnosticId::AmbiguousSteps, steps));
+            return Ok(Some((DiagnosticId::AmbiguousSteps, steps)));
         }
         if let NodeKind::Choice(c) = &pattern.nodes[node].kind {
+            budget.charge(layout.sites.len() as u64)?;
+            let Some(site) = layout
+                .sites
+                .iter()
+                .find(|s| s.node == node && s.end == exit)
+            else {
+                return Ok(None);
+            };
+            // A choice's entries ascend, so a binary search finds which one a
+            // path took without costing the number of branches per step.
             let branch = |path: &[(usize, usize)], from: usize| {
-                let site = layout
-                    .sites
-                    .iter()
-                    .find(|s| s.node == node && s.end == exit)?;
                 let k = path[from + 1..]
                     .iter()
-                    .find_map(|&(pc, _)| site.entries.iter().position(|&e| e == pc))?;
-                Some(c[k].0)
+                    .find_map(|&(pc, _)| site.entries.binary_search(&pc).ok())?;
+                c.get(k).map(|child| child.0)
             };
-            return Some((
-                DiagnosticId::AmbiguousChoice,
-                [branch(a, i)?, branch(b, j)?],
-            ));
+            return Ok(match (branch(a, i), branch(b, j)) {
+                (Some(x), Some(y)) => Some((DiagnosticId::AmbiguousChoice, [x, y])),
+                _ => None,
+            });
         }
         if saves(program, &a[i..=leave_a]) != saves(program, &b[j..=leave_b]) {
-            return Some((DiagnosticId::AmbiguousRepetition, [node, node]));
+            return Ok(Some((DiagnosticId::AmbiguousRepetition, [node, node])));
         }
         // A difference nothing can see. Carry on from where they rejoin.
         (i, j) = (leave_a, leave_b);
@@ -382,8 +399,8 @@ pub(super) fn confirm(
             if a.slots == b.slots {
                 return Err(Failure::Unconfirmed);
             }
-            let (id, steps) =
-                classify(pattern, program, layout, &a.path, &b.path).ok_or(Failure::Unconfirmed)?;
+            let (id, steps) = classify(pattern, program, layout, &a.path, &b.path, budget)?
+                .ok_or(Failure::Unconfirmed)?;
             (id, steps, a, b)
         }
         Some(Overlap {

@@ -39,6 +39,11 @@
 //! follows the number of overlapping pairs and not the square of the number
 //! of branches.
 //!
+//! The same holds inside one state. Two readers step together only on a
+//! character both accept, so a closure with many consuming leaves (a trie root
+//! with a thousand children) is indexed by character and each leaf is paired
+//! only with those it shares one with.
+//!
 //! ## Modes
 //!
 //! | Mode | Meaning |
@@ -153,6 +158,9 @@ pub(super) struct Rules {
     pub keep_duplicates: bool,
     /// Try branch pairs that can both match nothing.
     pub empty_pairs: bool,
+    /// Index closures with more consuming leaves than this. Not a rule that
+    /// may change an answer: tests move it to compare the two ways.
+    pub indexed_above: usize,
 }
 
 impl Default for Rules {
@@ -163,6 +171,7 @@ impl Default for Rules {
             branch_overlap: true,
             keep_duplicates: true,
             empty_pairs: true,
+            indexed_above: INDEXED,
         }
     }
 }
@@ -250,12 +259,31 @@ pub(super) enum Leaf {
 /// The slots saved on the way, sorted.
 type Saved = Rc<Vec<usize>>;
 
+/// A closure with more consuming leaves than this gets a [`LeafIndex`]; with
+/// fewer, trying every pair is cheaper than looking any of them up.
+const INDEXED: usize = 8;
+
+/// The leaves of one closure by what they can pair with, so that a consuming
+/// leaf is tried only against leaves that share a character with it. Without
+/// this, a trie root with 1,000 children costs 1,000 × 1,000 pairs at every
+/// position, although only the 1,000 on the diagonal can step.
+pub(super) struct LeafIndex {
+    /// Leaves at a `Char`: (the character, the leaf), sorted.
+    singles: Vec<(u32, u32)>,
+    /// Leaves at a `Class`, ascending. They are tried against every consumer.
+    classes: Vec<u32>,
+    /// Leaves that consume nothing (accept, or leave the choice), ascending.
+    others: Vec<u32>,
+}
+
 /// Everything one reader can do without consuming.
 pub(super) struct Closure {
     /// At most two different `Saved` per leaf.
     pub leaves: Vec<(Leaf, Saved)>,
     /// Choices reached.
     pub sites: Vec<usize>,
+    /// Present when there are many consuming leaves.
+    pub index: Option<LeafIndex>,
 }
 
 #[derive(Clone, Copy)]
@@ -386,6 +414,9 @@ struct Search<'a> {
     plain: HashMap<(usize, Option<usize>), Rc<Closure>, Fixed>,
     /// A shared character for two consuming instructions, by class.
     common: BTreeMap<(usize, usize, After), Option<char>>,
+    /// Scratch for `partners`: the lists in use, one per nesting of `pair`
+    /// inside `armed`.
+    spare: Vec<Vec<u32>>,
     /// Scratch for `closure`: per instruction, the generation it was last
     /// seen in and the sets it arrived with.
     seen: Vec<(u64, Vec<Saved>)>,
@@ -416,6 +447,7 @@ impl<'a> Search<'a> {
             closures: HashMap::default(),
             plain: HashMap::default(),
             common: BTreeMap::new(),
+            spare: Vec::new(),
             seen: vec![(0, Vec::new()); length],
             generation: 0,
         }
@@ -441,6 +473,7 @@ impl<'a> Search<'a> {
         let mut out = Closure {
             leaves: Vec::new(),
             sites: Vec::new(),
+            index: None,
         };
         let mut stack: Vec<(usize, Saved)> = vec![(from, Rc::new(Vec::new()))];
         while let Some((pc, saved)) = stack.pop() {
@@ -498,6 +531,7 @@ impl<'a> Search<'a> {
         // A cached closure keeps no spare capacity: most have one leaf.
         out.leaves.shrink_to_fit();
         out.sites.shrink_to_fit();
+        out.index = self.leaf_index(&out.leaves)?;
         // The table slot, the closure behind its `Rc`, and its two vectors.
         // Each `Saved` was charged where it was made.
         self.budget.keep(
@@ -517,6 +551,121 @@ impl<'a> Search<'a> {
             self.plain.insert((from, stop), out.clone());
         }
         Ok(out)
+    }
+
+    /// Index `leaves` if there are enough consuming ones to be worth it.
+    fn leaf_index(&mut self, leaves: &[(Leaf, Saved)]) -> Result<Option<LeafIndex>, Exhausted> {
+        let consuming = leaves
+            .iter()
+            .filter(|(leaf, _)| matches!(leaf, Leaf::Consume(_)))
+            .count();
+        if consuming <= self.rules.indexed_above {
+            return Ok(None);
+        }
+        self.budget.charge(leaves.len() as u64)?;
+        // The three lists, and the sort of the first one's scratch.
+        self.budget
+            .keep(leaves.len().saturating_mul(2 * size_of::<(u32, u32)>()))?;
+        let mut index = LeafIndex {
+            singles: Vec::new(),
+            classes: Vec::new(),
+            others: Vec::new(),
+        };
+        index
+            .singles
+            .try_reserve_exact(consuming)
+            .map_err(|_| Exhausted)?;
+        index
+            .classes
+            .try_reserve_exact(consuming)
+            .map_err(|_| Exhausted)?;
+        index
+            .others
+            .try_reserve_exact(leaves.len() - consuming)
+            .map_err(|_| Exhausted)?;
+        for (j, (leaf, _)) in leaves.iter().enumerate() {
+            let j = narrow(j)?;
+            match *leaf {
+                Leaf::Consume(pc) => match self.graph.insts[pc] {
+                    Inst::Char(c) => index.singles.push((c.into(), j)),
+                    _ => index.classes.push(j),
+                },
+                Leaf::Match | Leaf::Exit => index.others.push(j),
+            }
+        }
+        index.classes.shrink_to_fit();
+        index.singles.sort_unstable();
+        Ok(Some(index))
+    }
+
+    /// Put into `out`, ascending, the leaves of `y` that `x` could pair with
+    /// when the next character has class `after`. Ascending keeps the order
+    /// in which states are found the same as trying every leaf.
+    fn partners(
+        &mut self,
+        x: Leaf,
+        y: &Closure,
+        after: After,
+        out: &mut Vec<u32>,
+    ) -> Result<(), Exhausted> {
+        out.clear();
+        let Some(index) = &y.index else {
+            let all = narrow(y.leaves.len())?;
+            out.try_reserve(y.leaves.len()).map_err(|_| Exhausted)?;
+            out.extend(0..all);
+            return Ok(());
+        };
+        out.try_reserve(y.leaves.len()).map_err(|_| Exhausted)?;
+        let Leaf::Consume(pc) = x else {
+            self.budget.charge(1)?;
+            out.extend_from_slice(&index.others);
+            return Ok(());
+        };
+        if after == After::End {
+            return Ok(());
+        }
+        // Every `Char` leaf between `low` and `high`.
+        let between = |low: u32, high: u32| {
+            let from = index.singles.partition_point(|&(c, _)| c < low);
+            let to = index.singles.partition_point(|&(c, _)| c <= high);
+            index.singles.get(from..to).unwrap_or(&[])
+        };
+        match self.graph.insts[pc] {
+            Inst::Char(c) => {
+                let class = match c {
+                    '\r' => After::Cr,
+                    '\n' => After::Lf,
+                    _ => After::Other,
+                };
+                self.budget.charge(1)?;
+                if class != after {
+                    return Ok(());
+                }
+                out.extend(between(c.into(), c.into()).iter().map(|&(_, j)| j));
+            }
+            Inst::Class(i) => {
+                let program = self.program;
+                for &(low, high) in &program.classes[i] {
+                    // The part of this range that has the wanted class.
+                    let (low, high) = match after {
+                        After::Cr => (low.max(13), high.min(13)),
+                        After::Lf => (low.max(10), high.min(10)),
+                        _ => (low, high),
+                    };
+                    self.budget.charge(1)?;
+                    if low <= high {
+                        let found = between(low, high);
+                        self.budget.charge(found.len() as u64)?;
+                        out.extend(found.iter().map(|&(_, j)| j));
+                    }
+                }
+            }
+            _ => return Ok(()),
+        }
+        out.extend_from_slice(&index.classes);
+        self.budget.charge(out.len() as u64)?;
+        out.sort_unstable();
+        Ok(())
     }
 
     /// The scalar ranges a consuming instruction accepts. Borrowed from the
@@ -680,10 +829,13 @@ impl<'a> Search<'a> {
         after: After,
         conflict: Accept,
     ) -> Result<Accept, Exhausted> {
+        let mut partners = self.spare.pop().unwrap_or_default();
         for (x, saved_x) in &closures.0.leaves {
             // The outer step is work too, even if there is nothing to pair.
             self.budget.charge(1)?;
-            for (y, saved_y) in &closures.1.leaves {
+            self.partners(*x, closures.1, after, &mut partners)?;
+            for &j in &partners {
+                let (y, saved_y) = &closures.1.leaves[j as usize];
                 self.budget.charge(1)?;
                 let differ = self.saved_differ(saved_x, saved_y)?;
                 let conflict = conflict.or(differ.then_some(None));
@@ -701,6 +853,7 @@ impl<'a> Search<'a> {
                 }
             }
         }
+        self.spare.push(partners);
         Ok(None)
     }
 
@@ -716,9 +869,12 @@ impl<'a> Search<'a> {
         let exit = self.graph.sites[arm.site as usize].end;
         let x = self.closure(pcs.0, before, after, Some(exit))?;
         let y = self.closure(pcs.1, before, after, Some(exit))?;
+        let mut partners = self.spare.pop().unwrap_or_default();
         for (a, saved_a) in &x.leaves {
             self.budget.charge(1)?;
-            for (b, saved_b) in &y.leaves {
+            self.partners(*a, &y, after, &mut partners)?;
+            for &j in &partners {
+                let (b, saved_b) = &y.leaves[j as usize];
                 self.budget.charge(1)?;
                 match (*a, *b) {
                     (Leaf::Exit, Leaf::Exit) => {
@@ -748,6 +904,7 @@ impl<'a> Search<'a> {
                 }
             }
         }
+        self.spare.push(partners);
         Ok(None)
     }
 
@@ -897,6 +1054,9 @@ impl<'a> Search<'a> {
             }
         }
         out.ranges.sort_unstable();
+        // A branch that reaches one range by several instructions would
+        // otherwise be paired once for each.
+        out.ranges.dedup();
         self.budget.keep(RC_BYTES + size_of::<Firsts>())?;
         let out = Rc::new(out);
         self.first_sets[site] = Some(out.clone());
@@ -967,6 +1127,22 @@ pub(super) fn pair_alone(
     };
     let mut search = Search::new(program, &graph, budget, Rules::default());
     search.pair(0, closures, After::Other, None).is_ok()
+}
+
+/// The first-character ranges of the choice at `site`, as the sweep sees them.
+#[cfg(test)]
+pub(super) fn first_ranges(
+    program: &Program,
+    layout: &Layout,
+    site: usize,
+) -> Vec<(u32, u32, usize)> {
+    let mut budget = Budget::new(u64::MAX, u64::MAX);
+    let rules = Rules::default();
+    let Ok(graph) = Graph::build(program, layout, &mut budget, rules) else {
+        return Vec::new();
+    };
+    let mut search = Search::new(program, &graph, &mut budget, rules);
+    search.firsts(site).map_or(Vec::new(), |f| f.ranges.clone())
 }
 
 /// Search for a shortest text with two results.

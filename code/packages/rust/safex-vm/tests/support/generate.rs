@@ -173,16 +173,21 @@ impl Gen {
         ir.seq(&pieces)
     }
 
-    /// A short word over the alphabet, sometimes empty, so that duplicates
-    /// and prefixes are common.
-    fn word(&mut self) -> String {
-        let length = match self.below(10) {
-            0 => 0,
-            1..=4 => 1,
-            5..=7 => 2,
-            _ => 3,
+    /// A word of a list: part or all of the list's `stem`, then up to two
+    /// more letters. Sharing the stem makes deep common prefixes, duplicates
+    /// and words that are prefixes of other words.
+    fn word(&mut self, stem: &str) -> String {
+        if self.below(12) == 0 {
+            return String::new();
+        }
+        let kept = match self.below(4) {
+            0 => self.below(stem.len() as u64 + 1) as usize,
+            _ => stem.len(),
         };
-        (0..length).map(|_| self.letter()).collect()
+        let more = self.below(3);
+        let mut word = stem[..kept].to_owned();
+        word.extend((0..more).map(|_| self.letter()));
+        word
     }
 
     /// The word as a node. The IR has no empty literal: an empty word is an
@@ -195,34 +200,47 @@ impl Gen {
         }
     }
 
-    /// A `one of` list: mostly literals, sometimes a set or another step
-    /// among them. The flag says that it is **plain**: distinct non-empty
-    /// words only.
+    /// A `one of` list of two to nine branches: mostly literals, sometimes a
+    /// set or another step among them. The flag says that it is **plain**:
+    /// distinct non-empty words only.
     fn keywords(&mut self, ir: &mut Ir) -> (NodeId, bool) {
-        let count = 2 + self.below(5);
+        let count = 2 + self.below(8);
+        // At most three letters, so that brute force, which tries strings of
+        // six or seven, still sees whole words and what follows them.
+        // (`stem[..kept]` above is safe: every letter is ASCII.)
+        let stem: String = (0..self.below(4)).map(|_| self.letter()).collect();
+        // Long lists repeat words by chance; half of the lists refuse to, so
+        // that unambiguous ones stay common.
+        let distinct = self.below(2) == 0;
         let mut words = Vec::new();
         let mut plain = true;
-        let branches: Vec<NodeId> = (0..count)
-            .map(|_| match self.below(10) {
+        let mut branches = Vec::new();
+        for _ in 0..count {
+            let branch = match self.below(12) {
                 0 => {
                     plain = false;
                     self.leaf(ir)
                 }
                 1 => {
                     plain = false;
-                    let word = self.word();
+                    let word = self.word(&stem);
                     let head = Self::spelled(ir, &word);
                     let tail = self.leaf(ir);
                     ir.seq(&[head, tail])
                 }
                 _ => {
-                    let word = self.word();
-                    plain &= !word.is_empty() && !words.contains(&word);
+                    let word = self.word(&stem);
+                    let again = word.is_empty() || words.contains(&word);
+                    if again && distinct && !branches.is_empty() {
+                        continue;
+                    }
+                    plain &= !again;
                     words.push(word.clone());
                     Self::spelled(ir, &word)
                 }
-            })
-            .collect();
+            };
+            branches.push(branch);
+        }
         (ir.choice(&branches), plain)
     }
 

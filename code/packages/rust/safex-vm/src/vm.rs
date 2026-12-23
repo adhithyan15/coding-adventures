@@ -186,6 +186,31 @@ pub(crate) struct Vm<'a> {
     best: Option<Found>,
 }
 
+/// The bytes one call's workspace takes for `program`. It depends only on the
+/// program, so [`crate::CheckedPattern::compile`] refuses a pattern whose
+/// every call would fail, and each call reports it in [`Usage`].
+pub(crate) fn workspace_bytes(program: &Program) -> u64 {
+    let n = program.insts.len();
+    let word = std::mem::size_of::<usize>() as u64;
+    let slot_vector = if program.slot_count == 0 {
+        0
+    } else {
+        // The offsets, plus the Rc counters and the Vec header.
+        (program.slot_count as u64 + 5) * word
+    };
+    // Two lists, the seen marks, the closure stack (two successors per
+    // instruction), and at most one live slot vector per list entry, per
+    // `Save` executed at a position, and for the best match.
+    let per_inst = 2 * std::mem::size_of::<Thread>() as u64
+        + 8
+        + 2 * std::mem::size_of::<(usize, Slots)>() as u64
+        + 3 * slot_vector;
+    (n as u64)
+        .saturating_mul(per_inst)
+        .saturating_add(4 * slot_vector)
+        .saturating_add(std::mem::size_of::<(usize, Slots)>() as u64)
+}
+
 fn reserve<T>(capacity: usize) -> Result<Vec<T>, MatchError> {
     let mut v = Vec::new();
     v.try_reserve_exact(capacity)
@@ -202,24 +227,7 @@ impl<'a> Vm<'a> {
         meters: &mut Meters,
     ) -> Result<Self, MatchError> {
         let n = program.insts.len();
-        let word = std::mem::size_of::<usize>() as u64;
-        let slot_vector = if program.slot_count == 0 {
-            0
-        } else {
-            // The offsets, plus the Rc counters and the Vec header.
-            (program.slot_count as u64 + 5) * word
-        };
-        // Two lists, the seen marks, the closure stack (two successors per
-        // instruction), and at most one live slot vector per list entry, per
-        // `Save` executed at a position, and for the best match.
-        let per_inst = 2 * std::mem::size_of::<Thread>() as u64
-            + 8
-            + 2 * std::mem::size_of::<(usize, Slots)>() as u64
-            + 3 * slot_vector;
-        let needed = (n as u64)
-            .saturating_mul(per_inst)
-            .saturating_add(4 * slot_vector)
-            .saturating_add(std::mem::size_of::<(usize, Slots)>() as u64);
+        let needed = workspace_bytes(program);
         if needed > limits.max_vm_workspace_bytes {
             return Err(exceeded(
                 MatchResource::WorkspaceBytes,

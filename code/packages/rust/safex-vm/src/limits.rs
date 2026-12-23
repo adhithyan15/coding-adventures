@@ -10,6 +10,7 @@
 //! | `max_repeat`, `max_capture_slots` | wide counts | validation |
 //! | `max_compile_steps`, `max_instructions`, `max_program_bytes` | expansion blow-up | before lowering emits anything |
 //! | `max_ambiguity_check_steps`, `max_ambiguity_check_bytes` | an expensive ambiguity check | at compile time, after lowering |
+//! | `max_vm_workspace_bytes` | a program no call could run | at compile time, and again before each call allocates |
 //! | `max_input_bytes` | oversized input | before the input is read |
 //! | `max_decode_steps`, `max_match_steps`, `max_live_threads`, `max_vm_workspace_bytes` | runtime work and memory | while matching |
 //! | `max_iteration_steps`, `max_matches` | `find_all`, `split`, `replace` | across the whole call |
