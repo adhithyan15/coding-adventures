@@ -3,7 +3,7 @@
 
 use crate::EXTENSION;
 use rustix::fd::OwnedFd;
-use rustix::fs::{fstat, open, openat, FileType, Mode, OFlags};
+use rustix::fs::{fstat, open, openat, statat, AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
 use safex_lang::{LoadError, ModuleId};
 use std::fs::File;
@@ -52,9 +52,10 @@ impl Root {
         // Non-blocking, so that opening a FIFO returns and can be refused.
         let flags =
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
+        let name = format!("{last}{EXTENSION}");
         let file = openat(
             held.as_ref().unwrap_or(&self.0),
-            format!("{last}{EXTENSION}"),
+            name.as_str(),
             flags,
             Mode::empty(),
         )
@@ -64,10 +65,27 @@ impl Root {
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
             return Err(LoadError::Refused("it is not a regular file".to_owned()));
         }
-        // Also asked of the handle. Another name may be anywhere on the
-        // same file system.
-        if stat.st_nlink > 1 && !hard_links {
-            return Err(LoadError::HardLinked);
+        // Another name may be anywhere on the same file system. The handle's
+        // link count alone is not enough: a writer in the directory can link
+        // an outside file in as `name`, wait for it to be opened, and rename
+        // something over `name`, leaving the file with one name again. So
+        // `name` itself is asked too, after the handle, and must still be that
+        // same file with that one name.
+        if !hard_links {
+            let now = statat(
+                held.as_ref().unwrap_or(&self.0),
+                name.as_str(),
+                AtFlags::SYMLINK_NOFOLLOW,
+            )
+            .map_err(refused)?;
+            if stat.st_nlink > 1 {
+                return Err(LoadError::HardLinked);
+            }
+            if (now.st_dev, now.st_ino) != (stat.st_dev, stat.st_ino) || now.st_nlink != 1 {
+                return Err(LoadError::Refused(
+                    "it changed while it was being opened".to_owned(),
+                ));
+            }
         }
         if u64::try_from(stat.st_size).map_or(true, |size| size > max_bytes as u64) {
             return Err(LoadError::TooLarge);

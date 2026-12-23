@@ -18,11 +18,19 @@
 //!  openat(root,  "acme",        directory, no-follow)
 //!  openat(acme,  "dates.safex", read, no-follow, non-blocking)
 //!  fstat(that handle)  ── a regular file? ── otherwise refused
+//!  stat("dates.safex") ── still that file, with that one name? (hard links)
 //! ```
 //!
 //! Nothing is canonicalised, prefix-checked and then opened by path: that
-//! order can be raced. What is checked is the handle that is read, so there is
-//! no moment between check and use (CWE-367). Every symbolic link below the
+//! order can be raced. The type and size are asked of the handle that is read,
+//! so they cannot change underneath it in that way (CWE-367). The number of
+//! names can: a writer in the directory can link an outside file in, let it be
+//! opened, and rename something else over it, after which the handle has one
+//! name again. So the loader also asks the **name**, after the handle, and
+//! takes the file only if the name still means that file and it is its only
+//! name (CWE-62). Putting both back for that second question would need the
+//! outside name removed, which a writer of this directory alone cannot do. A
+//! module replaced while it is being opened is refused. Every symbolic link below the
 //! root is refused, wherever it points (CWE-59), and so is a file with more
 //! than one name: a **hard link** to a file elsewhere is otherwise an ordinary
 //! file, whose first line a diagnostic would show (CWE-209). Names cannot climb out

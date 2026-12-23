@@ -241,6 +241,47 @@ fn swapping_names_for_links_cannot_leak() {
     assert!(seen[0] > 0);
 }
 
+/// LOW-B: a writer inside the root links an outside file in under a
+/// module's name and at once renames an ordinary file over it, so that the
+/// opened handle has one name again by the time it is asked.
+#[test]
+fn swapping_in_a_hard_link_cannot_leak() {
+    let (root, outside, loader) = world();
+    root.write("race.safex", "ours");
+    let stop = AtomicBool::new(false);
+    let (mut read, mut refused, mut leaked) = (0_u32, 0_u32, 0_u32);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let at = |n: &str| root.0.join(n);
+            let secret = outside.0.join("secret.safex");
+            while !stop.load(SeqCst) {
+                fs::hard_link(&secret, at("tmp")).unwrap();
+                fs::rename(at("tmp"), at("race.safex")).unwrap();
+                fs::write(at("tmp"), "ours").unwrap();
+                fs::rename(at("tmp"), at("race.safex")).unwrap();
+            }
+        });
+        let started = std::time::Instant::now();
+        while read + refused + leaked < 60_000 && started.elapsed().as_secs() < 3 {
+            match loader.load(&id("race"), 100) {
+                Ok(bytes) if bytes == b"ours" => read += 1,
+                Ok(_) => leaked += 1,
+                Err(LoadError::HardLinked | LoadError::Refused(_) | LoadError::NotFound) => {
+                    refused += 1
+                }
+                Err(other) => {
+                    stop.store(true, SeqCst);
+                    panic!("{other:?}");
+                }
+            }
+        }
+        stop.store(true, SeqCst);
+    });
+    println!("hard link race: {read} read, {refused} refused, {leaked} leaked");
+    assert_eq!(leaked, 0);
+    assert!(read > 0 && refused > 0);
+}
+
 #[test]
 fn a_compilation_reads_from_the_directory() {
     let (root, outside, loader) = world();

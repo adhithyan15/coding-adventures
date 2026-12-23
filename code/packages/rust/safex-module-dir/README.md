@@ -35,7 +35,9 @@ Read access to regular `.safex` files beneath one directory, named by module
 ID. The directory is opened once; every symbolic link below it is refused; the
 opened handle is what is checked and read; reads stop at `max_bytes + 1`. A
 file with more than one name (a hard link) is refused unless you opt out with
-`allowing_hard_links`.
+`allowing_hard_links`; the name is asked again after the open, so a link swapped
+in and out around the open is refused too. A module replaced while it is being
+opened is refused.
 
 ## What it does not cover
 
