@@ -98,6 +98,7 @@
     "rust/sha256",
     "rust/zeroize"
   ],
+  "commit": "a0fa2f6eecb",
   "exemptions": [
     {
       "approved": false,
@@ -123,6 +124,7 @@
   "lanes": [],
   "package": "rust/save2d-slot-codec",
   "profile": "save2d-slot-codec",
+  "profile_sha256": "90f9d2a054f71c522f19f84dcd00d152f2236eb105dd881d3dd8ddcd260ae826",
   "public_symbols_without_claims": [],
   "rungs": {
     "E0": "pass",
