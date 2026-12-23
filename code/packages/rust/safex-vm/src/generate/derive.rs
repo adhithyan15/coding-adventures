@@ -681,7 +681,9 @@ impl Generator {
             let here = &rest.as_bytes()[at..];
             for (which, stop) in stops.iter().enumerate() {
                 // What the comparison reads: the bytes that agree, and the
-                // one that does not.
+                // one that does not. It is charged after it has run, because
+                // the price is what it read; so the budget can be overrun by
+                // at most one comparison, and so by one stop's length.
                 let same = stop.bytes().zip(here).take_while(|&(a, &b)| a == b).count();
                 meter.work(1 + same as u64)?;
                 if same == stop.len() {

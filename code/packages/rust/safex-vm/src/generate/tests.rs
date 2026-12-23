@@ -1056,11 +1056,10 @@ fn a_line_is_read_once_however_many_stops_are_pending() {
     let parses = generator.holds(&walk, &walk.text, 0, &mut Windows::new(), meter);
     assert_eq!(parses, Ok(true));
     let length = walk.text.len() as u64;
-    assert!(
-        meter.scanned <= length,
-        "{} bytes read of a line of {length}",
-        meter.scanned
-    );
+    // Exactly once: less would mean a line was searched somewhere that does
+    // not count what it reads. Every line search must go through
+    // `line_breaks`.
+    assert_eq!(meter.scanned, length, "bytes read of the line");
 }
 
 #[test]
