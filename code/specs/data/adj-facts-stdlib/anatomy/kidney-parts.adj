@@ -84,11 +84,13 @@
 %     "The urine flows from the kidneys to the bladder through two thin tubes of
 %      muscle called ureters, one on each side of your bladder."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the SEER statement that fixes the
-% renal_pelvis → collects_urine row. Every OTHER row's per-fact source and
-% verbatim span is listed above, so each role remains independently checkable.
-% Four of the five rows come from primary U.S. government teaching resources
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the SEER
+% statement that fixes the renal_pelvis → collects_urine row. Every OTHER row's
+% per-fact source and verbatim span is listed above, so each role remains
+% independently checkable. Four of the five rows come from primary U.S.
+% government teaching resources
 % (NCI SEER Training Modules, NIH NIDDK) → `authoritative`; the renal_medulla →
 % innermost_part row is grounded on Wikipedia → `consensus`, noted per-fact
 % above. The envelope holds a SEER span, so its `trust` is honestly

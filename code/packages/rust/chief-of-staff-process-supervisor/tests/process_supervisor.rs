@@ -35,6 +35,16 @@ const DEVELOPER_KEY_ID: &str = "dev-test";
 const DEVELOPER_SEED: [u8; 32] = [43; 32];
 const HASH_DOMAIN: &[u8] = b"chief-agent-package-v1\0";
 
+/// A per-process counter for temporary names. Tests run in parallel, and
+/// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+/// of them can read the same time: process id and clock alone can name one
+/// path twice. The counter makes every name in this process distinct; the
+/// time keeps names distinct across runs that reuse a pid.
+fn unique_suffix() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 struct TestPackage {
     path: PathBuf,
     digest: [u8; 32],
@@ -47,14 +57,16 @@ impl TestPackage {
 
     fn with_marker(label: &str, marker: Option<(&str, &[u8])>) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "chief-process-supervisor-{label}-{}-{}",
+            "chief-process-supervisor-{label}-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
-        fs::create_dir_all(path.join("code")).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::create_dir(path.join("code")).unwrap();
         fs::write(path.join("manifest.json"), manifest_json(0)).unwrap();
         DenoLaunchPlan::write_launch_script(&path).unwrap();
         fs::write(
@@ -74,14 +86,15 @@ impl TestPackage {
 
     fn skill(label: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "chief-process-supervisor-{label}-{}-{}",
+            "chief-process-supervisor-{label}-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
-        fs::create_dir_all(&path).unwrap();
+        fs::create_dir(&path).unwrap();
         fs::write(path.join("manifest.json"), manifest_json(0)).unwrap();
         fs::write(
             path.join("SKILL.md"),
@@ -1457,14 +1470,15 @@ fn the_production_spawn_isolates_the_agents_descriptors() {
     // agent's fd 2 is /dev/null rather than the daemon's own stderr.
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     let scratch = std::env::temp_dir().join(format!(
-        "chief-process-supervisor-descriptors-{}-{}",
+        "chief-process-supervisor-descriptors-{}-{}-{}",
         std::process::id(),
+        unique_suffix(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos()
     ));
-    fs::create_dir_all(&scratch).unwrap();
+    fs::create_dir(&scratch).unwrap();
     let held = fs::File::create(scratch.join("held")).unwrap();
     // SAFETY: `dup` returns a new descriptor, never FD_CLOEXEC, or -1.
     let leak = unsafe { libc::dup(held.as_raw_fd()) };

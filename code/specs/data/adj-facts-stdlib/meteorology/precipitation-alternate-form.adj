@@ -40,11 +40,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME NWS Glossary sentence
 % `precipitation-types.adj`'s own header and `precipitation-minimum-diameter.adj`'s
-% own header already quote in full for hail -- no new WebFetch, only a
-% different schema decoding the second listed term as its own row instead
-% of folding the whole clause into one compound `form` atom. `trust
-% authoritative` -- the same tier both parent tables already carry (NOAA
-% NWS Glossary, a primary U.S. government source).
+% own header already quote in full for hail -- copied and not re-checked
+% against the page at authoring; only the schema differs, decoding the second
+% listed term as its own row instead of folding the whole clause into one
+% compound `form` atom. `trust authoritative` -- the same tier both parent
+% tables already carry (NOAA NWS Glossary, a primary U.S. government source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
