@@ -124,8 +124,8 @@ fn compile_times(
     // ambiguity, and this measures what the check costs, not what it says.
     let mut without_captures = options;
     without_captures.captures = CaptureMode::Discard;
-    let translation = safex_regex::translate(pattern, &without_captures)
-        .map_err(|_| "refused".to_owned())?;
+    let translation =
+        safex_regex::translate(pattern, &without_captures).map_err(|_| "refused".to_owned())?;
     let mut tree = translation.pattern;
     tree.policies.match_policy = MatchPolicy::LeftmostLongest;
     tree.policies.ambiguity = AmbiguityPolicy::Report;

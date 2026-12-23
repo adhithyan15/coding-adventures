@@ -434,6 +434,19 @@ fn an_unsafe_separator_of_emails_or_urls_is_refused() {
     unsafe_separators_are_refused(true);
 }
 
+/// Lists that cannot be split are errors, not warnings.
+#[test]
+fn the_compiler_refuses_an_unsafe_separator() {
+    for separator in [", ", ",", ";", " "] {
+        refused("mime_type_text", separator);
+    }
+    refused("full_date_text", "-");
+    refused("full_time_text", ":");
+    refused("semantic_version_text", "+");
+    refused("http_url_text", ",");
+    refused("email_address_text", "|");
+}
+
 /// A library's "split into lines" or "split on white space" breaks at more
 /// than the separator that was checked. Items hold those characters.
 #[test]
