@@ -462,6 +462,10 @@ export interface PbtOptions {
   seed?: bigint | number;
   maxRetries?: number;
   maxShrinkSteps?: number;
+  /**
+   * True when the output is public (a CI log): a counterexample is then reported
+   * only as a digest.  Defaults to false.  Callers running in CI must pass it.
+   */
   isCi?: boolean;
 }
 
@@ -474,9 +478,8 @@ export function checkProperty<T>(
 ): Verdict {
   const rng = new SplitMix64(seed);
   const numTests = options.numTests ?? 100;
-  const envCi = (globalThis as unknown as { process?: { env?: Record<string, string> } })
-    .process?.env?.CI;
-  const isCi = options.isCi ?? Boolean(envCi);
+  // Injected by the caller; this library does not look at the host's environment.
+  const isCi = options.isCi ?? false;
 
   for (let iteration = 1; iteration <= numTests; iteration++) {
     let candidate: T;

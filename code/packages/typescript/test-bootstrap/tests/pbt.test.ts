@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import process from "node:process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -350,6 +351,17 @@ describe("PBT High-Level Generator and Assertions API", () => {
     if (panicVerdict.status === "fail") {
       expect(panicVerdict.failureId).toBe(FID_PANIC);
       expect(panicVerdict.message).toContain("unexpected explosion");
+    }
+
+    // Without `isCi` the host's CI variable is not consulted.
+    const before = process.env.CI;
+    process.env.CI = "true";
+    try {
+      const local = checkProperty(42n, { numTests: 1 }, () => 100, () => false);
+      expect(local.status === "fail" && local.message).toContain("initial=100");
+    } finally {
+      if (before === undefined) delete process.env.CI;
+      else process.env.CI = before;
     }
 
     // CI mode digest emission
