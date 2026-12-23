@@ -179,9 +179,13 @@ impl<'a> Lowerer<'a> {
     }
 
     /// The branch `what` of the step or helper `at` was taken.
-    fn note(&mut self, at: &str, what: &str) {
+    ///
+    /// `what` is a closure, so that nothing is formatted unless there is a
+    /// sink to tell. Without the `observe` feature no sink can be set, and
+    /// the closure is never called.
+    fn note(&mut self, at: &str, what: impl FnOnce() -> String) {
         if let Some(sink) = self.note.as_mut() {
-            sink(&format!("lower:{at}:{what}"));
+            sink(&format!("lower:{at}:{}", what()));
         }
     }
 
@@ -368,15 +372,14 @@ impl<'a> Lowerer<'a> {
         // With at most one round there is no separator and nothing to unroll,
         // and copying the item would copy its captures.
         let unroll = many && (separator.is_some() || (self.probe && self.closed == 0));
-        let how = match (unroll, many) {
-            (true, _) => "unrolled",
-            (false, true) => "repeated",
-            (false, false) => "at-most-one",
-        };
-        self.note(
-            "rounds",
-            &format!("{how}:{}:{}", min.min(2), separator.is_some()),
-        );
+        self.note("rounds", || {
+            let how = match (unroll, many) {
+                (true, _) => "unrolled",
+                (false, true) => "repeated",
+                (false, false) => "at-most-one",
+            };
+            format!("{how}:{}:{}", min.min(2), separator.is_some())
+        });
         let node = if !unroll {
             let child = if many {
                 self.closed(item)?
@@ -442,7 +445,9 @@ impl<'a> Lowerer<'a> {
         let either = self.choice(vec![crlf, lf, cr], span)?;
         let after = self.position(PositionKind::StartOfLine(LineFamily::Safex), span)?;
         let ascii = self.seq(vec![before, either, after], span)?;
-        self.note("line_break", if unicode { "unicode" } else { "ascii" });
+        self.note("line_break", || {
+            if unicode { "unicode" } else { "ascii" }.to_owned()
+        });
         if !unicode {
             return Ok(ascii);
         }
@@ -451,7 +456,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn text(&mut self, text: &str, case: Case, span: Span) -> Result<NodeId> {
-        self.note("text", &format!("{case:?}"));
+        self.note("text", || format!("{case:?}"));
         match case {
             Case::Exact => self.literal(text, span),
             Case::IgnoreUnicode => Err(unsupported_by_vm(Unsupported::UnicodeFold, span)),
@@ -489,10 +494,9 @@ impl<'a> Lowerer<'a> {
         #[cfg(feature = "observe")]
         if self.note.is_some() {
             let inside = self.closed.min(2);
-            self.note(
-                crate::observe::kind_name(&step.kind),
-                &format!("inside{inside}"),
-            );
+            self.note(crate::observe::kind_name(&step.kind), || {
+                format!("inside{inside}")
+            });
         }
         match &step.kind {
             StepKind::Text(t, case) => self.text(t, *case, span),

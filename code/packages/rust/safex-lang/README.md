@@ -155,6 +155,16 @@ Fuzzing uses the repository's own engine (VER06,
 `coding_adventures_test_bootstrap::fuzz`), on stable Rust. The two targets,
 `parse_source` and `parse_modules`, and the seeds in `tests/fuzz_seeds/` are
 in `tests/fuzz_targets.rs`. A short campaign of each runs with the tests.
+
+To re-run an input, or count what a directory of inputs reaches, use the
+`replay_corpus` example. It is not a test: without both settings it exits with
+status 2 and says why.
+
+```sh
+SAFEX_FUZZ_REPLAY=DIR SAFEX_FUZZ_TARGET=parse_source \
+    cargo run --release -p safex-lang --example replay_corpus
+```
+
 The `observe` feature, which only the crate's own tests turn on, reports what
 the front end did with an input; that is the engine's coverage signal.
 
