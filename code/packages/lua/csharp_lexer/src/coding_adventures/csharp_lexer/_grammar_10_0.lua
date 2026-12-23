@@ -152,14 +152,14 @@ local function token_grammar()
         },
         {
           name="INTERPOLATED_STRING",
-          pattern="\\$\"([^\"\\\\{]|\\\\.|\\{\\{|\\}\\})*\"",
+          pattern="\\$\"([^\"\\\\{]|\\\\.|\\{\\{)*\"",
           is_regex=true,
           line_number=156,
           alias="",
         },
         {
           name="INTERPOLATED_VERBATIM",
-          pattern="(\\$@|@\\$)\"([^\"{]|\"\"|\\{\\{|\\}\\})*\"",
+          pattern="(\\$@|@\\$)\"([^\"{]|\"\"|\\{\\{)*\"",
           is_regex=true,
           line_number=157,
           alias="",

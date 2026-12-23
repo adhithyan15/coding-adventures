@@ -17,7 +17,7 @@ var TokenGrammarData = &gt.TokenGrammar{
 	CaseSensitive:   true,
 	Definitions: []gt.TokenDefinition{
 		gt.TokenDefinition{Name: `STRING`, Pattern: `"([^"\\\n]|\\.)*"`, IsRegex: true, LineNumber: 23, Alias: ``},
-		gt.TokenDefinition{Name: `DIMENSION`, Pattern: `-?[0-9]*\.?[0-9]+[a-zA-Z%]+`, IsRegex: true, LineNumber: 31, Alias: ``},
+		gt.TokenDefinition{Name: `DIMENSION`, Pattern: `-?([0-9]*\.)?[0-9]+[a-zA-Z%]+`, IsRegex: true, LineNumber: 31, Alias: ``},
 		gt.TokenDefinition{Name: `NUMBER`, Pattern: `-?[0-9]*\.?[0-9]+`, IsRegex: true, LineNumber: 32, Alias: ``},
 		gt.TokenDefinition{Name: `COLOR_HEX`, Pattern: `#[0-9a-fA-F]{3,8}`, IsRegex: true, LineNumber: 39, Alias: ``},
 		gt.TokenDefinition{Name: `NAME`, Pattern: `[a-zA-Z_][a-zA-Z0-9_-]*`, IsRegex: true, LineNumber: 70, Alias: ``},

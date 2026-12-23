@@ -20,7 +20,7 @@ defmodule CodingAdventures.MosaicLexer.Grammar do
           },
           %{
             name: "DIMENSION",
-            pattern: "-?[0-9]*\\.?[0-9]+[a-zA-Z%]+",
+            pattern: "-?([0-9]*\\.)?[0-9]+[a-zA-Z%]+",
             is_regex: true,
             line_number: 31,
             alias: nil,

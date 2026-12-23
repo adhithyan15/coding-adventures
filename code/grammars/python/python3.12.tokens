@@ -104,21 +104,21 @@ skip:
 # Triple-quoted patterns must come before single-quoted (first-match-wins).
 
 # Raw + f-string triple-quoted: rf"""...""" or fr'''...'''
-STRING_RAW_FSTRING_TRIPLE_DQ = /[rR][fF]"""([^"\\]|\\.|\n)*"""|[fF][rR]"""([^"\\]|\\.|\n)*"""/   -> STRING
-STRING_RAW_FSTRING_TRIPLE_SQ = /[rR][fF]'''([^'\\]|\\.|\n)*'''|[fF][rR]'''([^'\\]|\\.|\n)*'''/   -> STRING
-STRING_RAW_BYTES_TRIPLE_DQ   = /[bB][rR]"""([^"\\]|\\.|\n)*"""|[rR][bB]"""([^"\\]|\\.|\n)*"""/   -> STRING
-STRING_RAW_BYTES_TRIPLE_SQ   = /[bB][rR]'''([^'\\]|\\.|\n)*'''|[rR][bB]'''([^'\\]|\\.|\n)*'''/   -> STRING
+STRING_RAW_FSTRING_TRIPLE_DQ = /[rR][fF]"""([^"\\\n]|\\.|\n)*"""|[fF][rR]"""([^"\\\n]|\\.|\n)*"""/   -> STRING
+STRING_RAW_FSTRING_TRIPLE_SQ = /[rR][fF]'''([^'\\\n]|\\.|\n)*'''|[fF][rR]'''([^'\\\n]|\\.|\n)*'''/   -> STRING
+STRING_RAW_BYTES_TRIPLE_DQ   = /[bB][rR]"""([^"\\\n]|\\.|\n)*"""|[rR][bB]"""([^"\\\n]|\\.|\n)*"""/   -> STRING
+STRING_RAW_BYTES_TRIPLE_SQ   = /[bB][rR]'''([^'\\\n]|\\.|\n)*'''|[rR][bB]'''([^'\\\n]|\\.|\n)*'''/   -> STRING
 # F-string triple-quoted: f"""...""" or f'''...'''
-STRING_FSTRING_TRIPLE_DQ     = /[fF]"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_FSTRING_TRIPLE_SQ     = /[fF]'''([^'\\]|\\.|\n)*'''/                                       -> STRING
-STRING_UNICODE_TRIPLE_DQ     = /[uU]"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_UNICODE_TRIPLE_SQ     = /[uU]'''([^'\\]|\\.|\n)*'''/                                       -> STRING
-STRING_RAW_TRIPLE_DQ         = /[rR]"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_RAW_TRIPLE_SQ         = /[rR]'''([^'\\]|\\.|\n)*'''/                                       -> STRING
-STRING_BYTES_TRIPLE_DQ       = /[bB]"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_BYTES_TRIPLE_SQ       = /[bB]'''([^'\\]|\\.|\n)*'''/                                       -> STRING
-STRING_TRIPLE_DQ             = /"""([^"\\]|\\.|\n)*"""/                                            -> STRING
-STRING_TRIPLE_SQ             = /'''([^'\\]|\\.|\n)*'''/                                            -> STRING
+STRING_FSTRING_TRIPLE_DQ     = /[fF]"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_FSTRING_TRIPLE_SQ     = /[fF]'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
+STRING_UNICODE_TRIPLE_DQ     = /[uU]"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_UNICODE_TRIPLE_SQ     = /[uU]'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
+STRING_RAW_TRIPLE_DQ         = /[rR]"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_RAW_TRIPLE_SQ         = /[rR]'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
+STRING_BYTES_TRIPLE_DQ       = /[bB]"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_BYTES_TRIPLE_SQ       = /[bB]'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
+STRING_TRIPLE_DQ             = /"""([^"\\\n]|\\.|\n)*"""/                                            -> STRING
+STRING_TRIPLE_SQ             = /'''([^'\\\n]|\\.|\n)*'''/                                            -> STRING
 
 # Raw + f-string: rf"..." or fr'...'
 STRING_RAW_FSTRING_DQ        = /[rR][fF]"([^"\\]|\\.)*"|[fF][rR]"([^"\\]|\\.)*"/                   -> STRING

@@ -11,10 +11,10 @@ tokenGrammarData =
         { tokenGrammarVersion = 1
         , tokenGrammarCaseInsensitive = False
         , tokenGrammarDefinitions = [
-        TokenDefinition "STRING_RAW_TRIPLE_DQ" "[rR][bB]?\"\"\"([^\"\\\\]|\\\\.|\\n)*\"\"\"|[bB][rR]\"\"\"([^\"\\\\]|\\\\.|\\n)*\"\"\"" True 84 (Just "STRING"),
-        TokenDefinition "STRING_RAW_TRIPLE_SQ" "[rR][bB]?'''([^'\\\\]|\\\\.|\\n)*'''|[bB][rR]'''([^'\\\\]|\\\\.|\\n)*'''" True 85 (Just "STRING"),
-        TokenDefinition "STRING_TRIPLE_DQ" "[bB]?\"\"\"([^\"\\\\]|\\\\.|\\n)*\"\"\"" True 86 (Just "STRING"),
-        TokenDefinition "STRING_TRIPLE_SQ" "[bB]?'''([^'\\\\]|\\\\.|\\n)*'''" True 87 (Just "STRING"),
+        TokenDefinition "STRING_RAW_TRIPLE_DQ" "[rR][bB]?\"\"\"([^\"\\\\\\n]|\\\\.|\\n)*\"\"\"|[bB][rR]\"\"\"([^\"\\\\\\n]|\\\\.|\\n)*\"\"\"" True 84 (Just "STRING"),
+        TokenDefinition "STRING_RAW_TRIPLE_SQ" "[rR][bB]?'''([^'\\\\\\n]|\\\\.|\\n)*'''|[bB][rR]'''([^'\\\\\\n]|\\\\.|\\n)*'''" True 85 (Just "STRING"),
+        TokenDefinition "STRING_TRIPLE_DQ" "[bB]?\"\"\"([^\"\\\\\\n]|\\\\.|\\n)*\"\"\"" True 86 (Just "STRING"),
+        TokenDefinition "STRING_TRIPLE_SQ" "[bB]?'''([^'\\\\\\n]|\\\\.|\\n)*'''" True 87 (Just "STRING"),
         TokenDefinition "STRING_RAW_DQ" "[rR][bB]?\"([^\"\\\\]|\\\\.)*\"|[bB][rR]\"([^\"\\\\]|\\\\.)*\"" True 90 (Just "STRING"),
         TokenDefinition "STRING_RAW_SQ" "[rR][bB]?'([^'\\\\]|\\\\.)*'|[bB][rR]'([^'\\\\]|\\\\.)*'" True 91 (Just "STRING"),
         TokenDefinition "STRING_DQ" "[bB]?\"([^\"\\\\]|\\\\.)*\"" True 92 (Just "STRING"),

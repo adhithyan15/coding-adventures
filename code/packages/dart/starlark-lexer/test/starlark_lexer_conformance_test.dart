@@ -70,7 +70,7 @@ void main() {
       expect(
         expectedHash,
         equals(
-            '7b0f726b893d4152bd5b57b492d8bfe2371633bbf52885f5a273fc2d600c89a9'),
+            '52dc7700a271ea4fe41055fbc7dd7d3ab4a6082db82312e80a67ceb32f36a2b3'),
       );
 
       final tokenFile = File('../../../grammars/starlark/starlark.tokens');

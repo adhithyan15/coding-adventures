@@ -133,25 +133,25 @@ skip:
 # --- Triple-quoted strings with raw + unicode prefixes ---
 # These are the most specific: two prefix characters + triple quotes.
 # ur"" and ru"" variants (raw unicode, Python 2 only)
-STRING_RAW_UNICODE_TRIPLE_DQ = /[uU][rR]"""([^"\\]|\\.|\n)*"""|[rR][uU]"""([^"\\]|\\.|\n)*"""/   -> STRING
-STRING_RAW_UNICODE_TRIPLE_SQ = /[uU][rR]'''([^'\\]|\\.|\n)*'''|[rR][uU]'''([^'\\]|\\.|\n)*'''/   -> STRING
+STRING_RAW_UNICODE_TRIPLE_DQ = /[uU][rR]"""([^"\\\n]|\\.|\n)*"""|[rR][uU]"""([^"\\\n]|\\.|\n)*"""/   -> STRING
+STRING_RAW_UNICODE_TRIPLE_SQ = /[uU][rR]'''([^'\\\n]|\\.|\n)*'''|[rR][uU]'''([^'\\\n]|\\.|\n)*'''/   -> STRING
 
 # br"" and rb"" variants (raw bytes)
-STRING_RAW_BYTES_TRIPLE_DQ   = /[bB][rR]"""([^"\\]|\\.|\n)*"""|[rR][bB]"""([^"\\]|\\.|\n)*"""/   -> STRING
-STRING_RAW_BYTES_TRIPLE_SQ   = /[bB][rR]'''([^'\\]|\\.|\n)*'''|[rR][bB]'''([^'\\]|\\.|\n)*'''/   -> STRING
+STRING_RAW_BYTES_TRIPLE_DQ   = /[bB][rR]"""([^"\\\n]|\\.|\n)*"""|[rR][bB]"""([^"\\\n]|\\.|\n)*"""/   -> STRING
+STRING_RAW_BYTES_TRIPLE_SQ   = /[bB][rR]'''([^'\\\n]|\\.|\n)*'''|[rR][bB]'''([^'\\\n]|\\.|\n)*'''/   -> STRING
 
 # --- Triple-quoted strings with single prefix ---
 # u"" (unicode), b"" (bytes), r"" (raw)
-STRING_UNICODE_TRIPLE_DQ     = /[uU]"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_UNICODE_TRIPLE_SQ     = /[uU]'''([^'\\]|\\.|\n)*'''/                                       -> STRING
-STRING_RAW_TRIPLE_DQ         = /[rR]"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_RAW_TRIPLE_SQ         = /[rR]'''([^'\\]|\\.|\n)*'''/                                       -> STRING
-STRING_BYTES_TRIPLE_DQ       = /[bB]"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_BYTES_TRIPLE_SQ       = /[bB]'''([^'\\]|\\.|\n)*'''/                                       -> STRING
+STRING_UNICODE_TRIPLE_DQ     = /[uU]"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_UNICODE_TRIPLE_SQ     = /[uU]'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
+STRING_RAW_TRIPLE_DQ         = /[rR]"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_RAW_TRIPLE_SQ         = /[rR]'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
+STRING_BYTES_TRIPLE_DQ       = /[bB]"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_BYTES_TRIPLE_SQ       = /[bB]'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
 
 # --- Triple-quoted strings with no prefix ---
-STRING_TRIPLE_DQ             = /"""([^"\\]|\\.|\n)*"""/                                            -> STRING
-STRING_TRIPLE_SQ             = /'''([^'\\]|\\.|\n)*'''/                                            -> STRING
+STRING_TRIPLE_DQ             = /"""([^"\\\n]|\\.|\n)*"""/                                            -> STRING
+STRING_TRIPLE_SQ             = /'''([^'\\\n]|\\.|\n)*'''/                                            -> STRING
 
 # --- Single-quoted strings with raw + unicode prefixes ---
 STRING_RAW_UNICODE_DQ        = /[uU][rR]"([^"\\]|\\.)*"|[rR][uU]"([^"\\]|\\.)*"/                  -> STRING

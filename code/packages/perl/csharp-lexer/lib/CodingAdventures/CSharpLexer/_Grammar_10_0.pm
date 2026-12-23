@@ -154,14 +154,14 @@ sub token_grammar {
             }, 'CodingAdventures::GrammarTools::TokenDefinition'),
             bless({
                 name => 'INTERPOLATED_STRING',
-                pattern => '\\$"([^"\\\\{]|\\\\.|\\{\\{|\\}\\})*"',
+                pattern => '\\$"([^"\\\\{]|\\\\.|\\{\\{)*"',
                 is_regex => 1,
                 line_number => 156,
                 alias => '',
             }, 'CodingAdventures::GrammarTools::TokenDefinition'),
             bless({
                 name => 'INTERPOLATED_VERBATIM',
-                pattern => '(\\$@|@\\$)"([^"{]|""|\\{\\{|\\}\\})*"',
+                pattern => '(\\$@|@\\$)"([^"{]|""|\\{\\{)*"',
                 is_regex => 1,
                 line_number => 157,
                 alias => '',

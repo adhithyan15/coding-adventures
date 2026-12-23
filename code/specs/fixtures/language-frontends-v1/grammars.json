@@ -28,7 +28,7 @@
       "version": "csharp10.0",
       "kind": "tokens",
       "path": "code/grammars/csharp/csharp10.0.tokens",
-      "sha256": "ae8ca2dcffb9578d7c695226e38ffe9c1cfc1c2c04b43605bd9bdb2f3584ba07"
+      "sha256": "7b6492067a1cd0180eebeeadb1517db2e91fc0bc8cfb7b36ed9138a68f3920d5"
     },
     {
       "family": "csharp",
@@ -42,7 +42,7 @@
       "version": "csharp11.0",
       "kind": "tokens",
       "path": "code/grammars/csharp/csharp11.0.tokens",
-      "sha256": "f4550a0c0d3a352037d6ba436b5123099a56c92fa33cbe515c65a849c35c2d9e"
+      "sha256": "c0f3251ec54d3edfde3671de2b22695b822cad14c75a5d63d18cd721abb5cb4a"
     },
     {
       "family": "csharp",
@@ -56,7 +56,7 @@
       "version": "csharp12.0",
       "kind": "tokens",
       "path": "code/grammars/csharp/csharp12.0.tokens",
-      "sha256": "ced136d3faaa59bed28c0f28f22166b1ff34aa63d8f88586c1e9e18fc3622199"
+      "sha256": "d7c39c84a80ed232c4df7bafeace8ef28bef1ae04175c03cb317d5a7537a3bb0"
     },
     {
       "family": "csharp",
@@ -126,7 +126,7 @@
       "version": "csharp6.0",
       "kind": "tokens",
       "path": "code/grammars/csharp/csharp6.0.tokens",
-      "sha256": "a3f2ad79f53d17e0b405176e4630fd11016a7a1943419a12526cffbea954979c"
+      "sha256": "97d46c19b9494217bd487a8cbc8ab4784009e00c43dcdf867c3012934711069f"
     },
     {
       "family": "csharp",
@@ -140,7 +140,7 @@
       "version": "csharp7.0",
       "kind": "tokens",
       "path": "code/grammars/csharp/csharp7.0.tokens",
-      "sha256": "ed6c1a6746b837b0cac762b3c791745758f5cacd2c462b0b6d58422f6a823199"
+      "sha256": "94639a945bc1a0944b8a86bff2dd82cfac65d3a909dfd3f6158309362d11f9d3"
     },
     {
       "family": "csharp",
@@ -154,7 +154,7 @@
       "version": "csharp8.0",
       "kind": "tokens",
       "path": "code/grammars/csharp/csharp8.0.tokens",
-      "sha256": "7592b319e9fc1f9fae607ba8a91193b00a4ec4e73c119f74300b737a4db1bacd"
+      "sha256": "bff9849252191263f0c533c978ed100048cce0143bec205deafe97f759071e7f"
     },
     {
       "family": "csharp",
@@ -168,7 +168,7 @@
       "version": "csharp9.0",
       "kind": "tokens",
       "path": "code/grammars/csharp/csharp9.0.tokens",
-      "sha256": "ea331a310b8cbe81f50d6231ca0f472795b5de0e698dd397255ae87d3cafd7fb"
+      "sha256": "e932c8544929f51d4d49f61e560485214ee5eb4c6639b6e5d9f1ebe8caca40cd"
     },
     {
       "family": "excel",
@@ -616,7 +616,7 @@
       "version": "python2.7",
       "kind": "tokens",
       "path": "code/grammars/python/python2.7.tokens",
-      "sha256": "e1bd1a75781c4ccf3fce05fdf4221dd9a5b75ccea4df372897d833f333c020a2"
+      "sha256": "aa2ead7b2f5ae39a7a2e63f4446016bbd6be746545a3c70823911099403b3644"
     },
     {
       "family": "python",
@@ -644,7 +644,7 @@
       "version": "python3.0",
       "kind": "tokens",
       "path": "code/grammars/python/python3.0.tokens",
-      "sha256": "239552d9476c267eca3c7d321168516f7ba9e7e424d2ef3a7ab0c98b35276714"
+      "sha256": "cd30c6de2ea95a7c101fba86458afa2568bdc0a046e20e4ebc950fc85acd9a79"
     },
     {
       "family": "python",
@@ -672,7 +672,7 @@
       "version": "python3.10",
       "kind": "tokens",
       "path": "code/grammars/python/python3.10.tokens",
-      "sha256": "149947f0d3a2a5d4c538fe1b4d41de87fac3d2a0b258468a9b6ea47e62ba9016"
+      "sha256": "9e501e933983e34d3105580f4978a8bbec81ff69091247daf0f5fd608ca59840"
     },
     {
       "family": "python",
@@ -700,7 +700,7 @@
       "version": "python3.12",
       "kind": "tokens",
       "path": "code/grammars/python/python3.12.tokens",
-      "sha256": "80b0f83691b1c34106577fa82cb17be69e21106796d304ba1a752f9867677cbf"
+      "sha256": "3c023e037796c5d8e1eb9c84d818f899bfd8c5d5f08c8ac5fdc09e5651a4443c"
     },
     {
       "family": "python",
@@ -770,7 +770,7 @@
       "version": "python3.6",
       "kind": "tokens",
       "path": "code/grammars/python/python3.6.tokens",
-      "sha256": "26a582aaa371308d6bb9b22da81295de3df6daa4cbeeb545c7f8bd9835ad0c50"
+      "sha256": "e6ca7c377d836f8126fc602fd3cb369190836f5b1cc5a69bbcd795cdefd62421"
     },
     {
       "family": "python",
@@ -798,7 +798,7 @@
       "version": "python3.8",
       "kind": "tokens",
       "path": "code/grammars/python/python3.8.tokens",
-      "sha256": "a460aa50a92765d8f76391650e2ff16920aef328149b622b974169e166c1c783"
+      "sha256": "6f2d26a65b63f4115841e0f23c57dc83385e909a2816f30bc6ba418ee1161520"
     },
     {
       "family": "ruby",
@@ -910,7 +910,7 @@
       "version": "starlark",
       "kind": "tokens",
       "path": "code/grammars/starlark/starlark.tokens",
-      "sha256": "7b0f726b893d4152bd5b57b492d8bfe2371633bbf52885f5a273fc2d600c89a9"
+      "sha256": "52dc7700a271ea4fe41055fbc7dd7d3ab4a6082db82312e80a67ceb32f36a2b3"
     },
     {
       "family": "typescript",

@@ -81,10 +81,10 @@ skip:
 # All string variants emit the same STRING token type via the -> alias.
 
 # Triple-quoted with optional prefixes
-STRING_RAW_TRIPLE_DQ = /[rR][bB]?"""([^"\\]|\\.|\n)*"""|[bB][rR]"""([^"\\]|\\.|\n)*"""/   -> STRING
-STRING_RAW_TRIPLE_SQ = /[rR][bB]?'''([^'\\]|\\.|\n)*'''|[bB][rR]'''([^'\\]|\\.|\n)*'''/   -> STRING
-STRING_TRIPLE_DQ     = /[bB]?"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_TRIPLE_SQ     = /[bB]?'''([^'\\]|\\.|\n)*'''/                                       -> STRING
+STRING_RAW_TRIPLE_DQ = /[rR][bB]?"""([^"\\\n]|\\.|\n)*"""|[bB][rR]"""([^"\\\n]|\\.|\n)*"""/   -> STRING
+STRING_RAW_TRIPLE_SQ = /[rR][bB]?'''([^'\\\n]|\\.|\n)*'''|[bB][rR]'''([^'\\\n]|\\.|\n)*'''/   -> STRING
+STRING_TRIPLE_DQ     = /[bB]?"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_TRIPLE_SQ     = /[bB]?'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
 
 # Single-quoted with optional prefixes
 STRING_RAW_DQ        = /[rR][bB]?"([^"\\]|\\.)*"|[bB][rR]"([^"\\]|\\.)*"/                  -> STRING

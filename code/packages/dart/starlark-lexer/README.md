@@ -4,7 +4,7 @@ Pure Dart grammar-driven lexical analyzer for Starlark with Python-compatible si
 
 ## Features
 
-- **Precompiled Token Grammar**: Driven by `starlark.tokens` (SHA-256 `7b0f726b893d4152bd5b57b492d8bfe2371633bbf52885f5a273fc2d600c89a9`).
+- **Precompiled Token Grammar**: Driven by `starlark.tokens` (SHA-256 `52dc7700a271ea4fe41055fbc7dd7d3ab4a6082db82312e80a67ceb32f36a2b3`).
 - **Python-Style Indentation Mode**: Automatically handles leading space counting, bracket depth suppression (`()`, `[]`, `{}`), blank/comment line skipping, and EOF `NEWLINE`/`DEDENT` flushing.
 - **Standing Rule #20 Compliance**: 100% centralized, localizable diagnostic error catalog with sealed exception hierarchy and payload-blind error reporting.
 - **Zero Platform Capabilities**: Inert in-memory tokenizer with zero external authority.

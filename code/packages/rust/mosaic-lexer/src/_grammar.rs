@@ -23,7 +23,7 @@ pub fn token_grammar() -> TokenGrammar {
             },
             TokenDefinition {
                 name: r#"DIMENSION"#.to_string(),
-                pattern: r#"-?[0-9]*\.?[0-9]+[a-zA-Z%]+"#.to_string(),
+                pattern: r#"-?([0-9]*\.)?[0-9]+[a-zA-Z%]+"#.to_string(),
                 is_regex: true,
                 line_number: 31,
                 alias: None,

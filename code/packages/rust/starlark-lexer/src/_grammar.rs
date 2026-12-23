@@ -15,7 +15,7 @@ pub fn token_grammar() -> TokenGrammar {
         definitions: vec![
             TokenDefinition {
                 name: r#"STRING_RAW_TRIPLE_DQ"#.to_string(),
-                pattern: r#"[rR][bB]?"""([^"\\]|\\.|\n)*"""|[bB][rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                pattern: r#"[rR][bB]?"""([^"\\\n]|\\.|\n)*"""|[bB][rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                 is_regex: true,
                 line_number: 84,
                 alias: Some(r#"STRING"#.to_string()),
@@ -23,7 +23,7 @@ pub fn token_grammar() -> TokenGrammar {
             },
             TokenDefinition {
                 name: r#"STRING_RAW_TRIPLE_SQ"#.to_string(),
-                pattern: r#"[rR][bB]?'''([^'\\]|\\.|\n)*'''|[bB][rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                pattern: r#"[rR][bB]?'''([^'\\\n]|\\.|\n)*'''|[bB][rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                 is_regex: true,
                 line_number: 85,
                 alias: Some(r#"STRING"#.to_string()),
@@ -31,7 +31,7 @@ pub fn token_grammar() -> TokenGrammar {
             },
             TokenDefinition {
                 name: r#"STRING_TRIPLE_DQ"#.to_string(),
-                pattern: r#"[bB]?"""([^"\\]|\\.|\n)*""""#.to_string(),
+                pattern: r#"[bB]?"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                 is_regex: true,
                 line_number: 86,
                 alias: Some(r#"STRING"#.to_string()),
@@ -39,7 +39,7 @@ pub fn token_grammar() -> TokenGrammar {
             },
             TokenDefinition {
                 name: r#"STRING_TRIPLE_SQ"#.to_string(),
-                pattern: r#"[bB]?'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                pattern: r#"[bB]?'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                 is_regex: true,
                 line_number: 87,
                 alias: Some(r#"STRING"#.to_string()),

@@ -105,7 +105,7 @@ pub fn token_grammar() -> TokenGrammar {
             },
             TokenDefinition {
                 name: r#"COMPLEX_LIT"#.to_string(),
-                pattern: r#"[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?i"#.to_string(),
+                pattern: r#"([0-9]*\.)?[0-9]+([eE][+-]?[0-9]+)?i"#.to_string(),
                 is_regex: true,
                 line_number: 64,
                 alias: None,
@@ -113,7 +113,7 @@ pub fn token_grammar() -> TokenGrammar {
             },
             TokenDefinition {
                 name: r#"INT_LIT"#.to_string(),
-                pattern: r#"[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?L"#.to_string(),
+                pattern: r#"([0-9]*\.)?[0-9]+([eE][+-]?[0-9]+)?L"#.to_string(),
                 is_regex: true,
                 line_number: 65,
                 alias: None,

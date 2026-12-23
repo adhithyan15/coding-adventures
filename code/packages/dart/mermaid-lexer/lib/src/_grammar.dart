@@ -2524,7 +2524,7 @@ final tokenGrammarWardley = TokenGrammar(
         alias: null),
     TokenDefinition(
         name: "PIPELINE_LINE",
-        pattern: "[ \\t]*pipeline[ \\t]+[^\\r\\n{]+\\{[ \\t]*",
+        pattern: "[ \\t]*pipeline[ \\t][^\\r\\n{]+\\{[ \\t]*",
         isRegex: true,
         lineNumber: 10,
         alias: null),
@@ -2561,7 +2561,7 @@ final tokenGrammarWardley = TokenGrammar(
     TokenDefinition(
         name: "LINK_LINE",
         pattern:
-            "[ \\t]*[^\\r\\n]+(?:-.->|-->|->|\\+<>|\\+>|\\+<|\\+'[^']*'(?:<>|<|>))[^\\r\\n]*",
+            "[^\\r\\n]+(?:-.->|-->|->|\\+<>|\\+>|\\+<|\\+'[^']*'(?:<>|<|>))[^\\r\\n]*",
         isRegex: true,
         lineNumber: 16,
         alias: null),
@@ -2822,7 +2822,7 @@ final tokenGrammarSwimlane = TokenGrammar(
         alias: null),
     TokenDefinition(
         name: "DOTTED_LABEL_CONTINUATION_LINE",
-        pattern: "[ \\t]*[xo<]?-\\.[^\\r\\n]+\\.+-[xo>]?[^\\r\\n]+",
+        pattern: "[ \\t]*[xo<]?-\\.[^\\r\\n]+\\.-[xo>]?[^\\r\\n]+",
         isRegex: true,
         lineNumber: 19,
         alias: null),
@@ -2850,7 +2850,7 @@ final tokenGrammarSwimlane = TokenGrammar(
     TokenDefinition(
         name: "DECORATED_NODE_LINE",
         pattern:
-            "[ \\t]*[A-Za-z_][A-Za-z0-9_]*[^\\r\\n]*:::[A-Za-z_][A-Za-z0-9_-]*(?:::[A-Za-z_][A-Za-z0-9_-]*)*[ \\t]*",
+            "[ \\t]*[A-Za-z_][^\\r\\n]*:::[A-Za-z_][A-Za-z0-9_-]*(?:::[A-Za-z_][A-Za-z0-9_-]*)*[ \\t]*",
         isRegex: true,
         lineNumber: 23,
         alias: null),
@@ -3025,7 +3025,7 @@ final tokenGrammarRailroadEbnf = TokenGrammar(
         alias: null),
     TokenDefinition(
         name: "SPECIAL",
-        pattern: "\\?[^?;\\r\\n]*[^?;\\s\\r\\n][^?;\\r\\n]*\\?",
+        pattern: "\\?[^\\S\\r\\n;?]*[^?;\\s][^?;\\r\\n]*\\?",
         isRegex: true,
         lineNumber: 12,
         alias: null),

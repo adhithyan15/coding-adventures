@@ -195,15 +195,15 @@ skip:
 
 # Triple-quoted with prefixes
 # Raw + f-string triple-quoted: rf"""...""" or fr'''...'''
-STRING_RAW_FSTR_TRIPLE_DQ = /[rR][fF]"""([^"\\]|\\.|\n)*"""|[fF][rR]"""([^"\\]|\\.|\n)*"""/  -> STRING
-STRING_RAW_FSTR_TRIPLE_SQ = /[rR][fF]'''([^'\\]|\\.|\n)*'''|[fF][rR]'''([^'\\]|\\.|\n)*'''/  -> STRING
-STRING_RAW_TRIPLE_DQ = /[rR][bB]?"""([^"\\]|\\.|\n)*"""|[bB][rR]"""([^"\\]|\\.|\n)*"""/  -> STRING
-STRING_RAW_TRIPLE_SQ = /[rR][bB]?'''([^'\\]|\\.|\n)*'''|[bB][rR]'''([^'\\]|\\.|\n)*'''/  -> STRING
+STRING_RAW_FSTR_TRIPLE_DQ = /[rR][fF]"""([^"\\\n]|\\.|\n)*"""|[fF][rR]"""([^"\\\n]|\\.|\n)*"""/  -> STRING
+STRING_RAW_FSTR_TRIPLE_SQ = /[rR][fF]'''([^'\\\n]|\\.|\n)*'''|[fF][rR]'''([^'\\\n]|\\.|\n)*'''/  -> STRING
+STRING_RAW_TRIPLE_DQ = /[rR][bB]?"""([^"\\\n]|\\.|\n)*"""|[bB][rR]"""([^"\\\n]|\\.|\n)*"""/  -> STRING
+STRING_RAW_TRIPLE_SQ = /[rR][bB]?'''([^'\\\n]|\\.|\n)*'''|[bB][rR]'''([^'\\\n]|\\.|\n)*'''/  -> STRING
 # F-string triple-quoted: f"""...""" or f'''...'''
-STRING_FSTR_TRIPLE_DQ = /[fF]"""([^"\\]|\\.|\n)*"""/                                      -> STRING
-STRING_FSTR_TRIPLE_SQ = /[fF]'''([^'\\]|\\.|\n)*'''/                                      -> STRING
-STRING_TRIPLE_DQ     = /[bB]?"""([^"\\]|\\.|\n)*"""/                                      -> STRING
-STRING_TRIPLE_SQ     = /[bB]?'''([^'\\]|\\.|\n)*'''/                                      -> STRING
+STRING_FSTR_TRIPLE_DQ = /[fF]"""([^"\\\n]|\\.|\n)*"""/                                      -> STRING
+STRING_FSTR_TRIPLE_SQ = /[fF]'''([^'\\\n]|\\.|\n)*'''/                                      -> STRING
+STRING_TRIPLE_DQ     = /[bB]?"""([^"\\\n]|\\.|\n)*"""/                                      -> STRING
+STRING_TRIPLE_SQ     = /[bB]?'''([^'\\\n]|\\.|\n)*'''/                                      -> STRING
 
 # Single-quoted with prefixes
 # Raw + f-string: rf"..." or fr'...'

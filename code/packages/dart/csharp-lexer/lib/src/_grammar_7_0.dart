@@ -117,13 +117,13 @@ final tokenGrammar = TokenGrammar(
         alias: "NUMBER"),
     TokenDefinition(
         name: "INTERPOLATED_STRING",
-        pattern: "\\\$\"([^\"\\\\{]|\\\\.|\\{\\{|\\}\\})*\"",
+        pattern: "\\\$\"([^\"\\\\{]|\\\\.|\\{\\{)*\"",
         isRegex: true,
         lineNumber: 177,
         alias: null),
     TokenDefinition(
         name: "INTERPOLATED_VERBATIM",
-        pattern: "(\\\$@|@\\\$)\"([^\"{]|\"\"|\\{\\{|\\}\\})*\"",
+        pattern: "(\\\$@|@\\\$)\"([^\"{]|\"\"|\\{\\{)*\"",
         isRegex: true,
         lineNumber: 178,
         alias: null),

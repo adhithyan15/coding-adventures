@@ -18,28 +18,28 @@ TOKEN_GRAMMAR = GT::TokenGrammar.new(
   definitions: [
       GT::TokenDefinition.new(
         name: "STRING_RAW_TRIPLE_DQ",
-        pattern: "[rR][bB]?\"\"\"([^\"\\\\]|\\\\.|\\n)*\"\"\"|[bB][rR]\"\"\"([^\"\\\\]|\\\\.|\\n)*\"\"\"",
+        pattern: "[rR][bB]?\"\"\"([^\"\\\\\\n]|\\\\.|\\n)*\"\"\"|[bB][rR]\"\"\"([^\"\\\\\\n]|\\\\.|\\n)*\"\"\"",
         is_regex: true,
         line_number: 84,
         alias_name: "STRING",
       ),
       GT::TokenDefinition.new(
         name: "STRING_RAW_TRIPLE_SQ",
-        pattern: "[rR][bB]?'''([^'\\\\]|\\\\.|\\n)*'''|[bB][rR]'''([^'\\\\]|\\\\.|\\n)*'''",
+        pattern: "[rR][bB]?'''([^'\\\\\\n]|\\\\.|\\n)*'''|[bB][rR]'''([^'\\\\\\n]|\\\\.|\\n)*'''",
         is_regex: true,
         line_number: 85,
         alias_name: "STRING",
       ),
       GT::TokenDefinition.new(
         name: "STRING_TRIPLE_DQ",
-        pattern: "[bB]?\"\"\"([^\"\\\\]|\\\\.|\\n)*\"\"\"",
+        pattern: "[bB]?\"\"\"([^\"\\\\\\n]|\\\\.|\\n)*\"\"\"",
         is_regex: true,
         line_number: 86,
         alias_name: "STRING",
       ),
       GT::TokenDefinition.new(
         name: "STRING_TRIPLE_SQ",
-        pattern: "[bB]?'''([^'\\\\]|\\\\.|\\n)*'''",
+        pattern: "[bB]?'''([^'\\\\\\n]|\\\\.|\\n)*'''",
         is_regex: true,
         line_number: 87,
         alias_name: "STRING",

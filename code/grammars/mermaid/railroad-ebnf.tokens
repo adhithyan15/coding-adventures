@@ -9,7 +9,7 @@ ACC_TITLE = /accTitle[ \t]*:[^\r\n]*/
 ACC_DESCR_BLOCK = /accDescr[ \t]*\{[^}]*\}/
 ACC_DESCR = /accDescr[ \t]*:[^\r\n]*/
 TITLE = /title(?:[ \t]+[^\r\n]*)?/
-SPECIAL = /\?[^?;\r\n]*[^?;\s\r\n][^?;\r\n]*\?/
+SPECIAL = /\?[^\S\r\n;?]*[^?;\s][^?;\r\n]*\?/
 STRING = /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/
 DEFINE = "::="
 EQUAL = "="

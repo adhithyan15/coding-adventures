@@ -21,7 +21,7 @@ export const TOKEN_GRAMMAR: TokenGrammar = {
     // DIMENSION must come before NUMBER — same digit prefix, longer match wins.
     {
       name: "DIMENSION",
-      pattern: "-?[0-9]*\\.?[0-9]+[a-zA-Z%]+",
+      pattern: "-?([0-9]*\\.)?[0-9]+[a-zA-Z%]+",
       isRegex: true,
       lineNumber: 31,
     },

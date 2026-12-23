@@ -140,13 +140,13 @@ export const TOKEN_GRAMMAR: TokenGrammar = {
     },
     {
       name: "INTERPOLATED_STRING",
-      pattern: "\\$\"([^\"\\\\{]|\\\\.|\\{\\{|\\}\\})*\"",
+      pattern: "\\$\"([^\"\\\\{]|\\\\.|\\{\\{)*\"",
       isRegex: true,
       lineNumber: 177,
     },
     {
       name: "INTERPOLATED_VERBATIM",
-      pattern: "(\\$@|@\\$)\"([^\"{]|\"\"|\\{\\{|\\}\\})*\"",
+      pattern: "(\\$@|@\\$)\"([^\"{]|\"\"|\\{\\{)*\"",
       isRegex: true,
       lineNumber: 178,
     },

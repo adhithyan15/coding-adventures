@@ -137,20 +137,20 @@ skip:
 # --- Triple-quoted strings with prefixes ---
 
 # Raw bytes triple-quoted (rb"..." or br"...")
-STRING_RAW_BYTES_TRIPLE_DQ = /[rR][bB]"""([^"\\]|\\.|\n)*"""|[bB][rR]"""([^"\\]|\\.|\n)*"""/   -> STRING
-STRING_RAW_BYTES_TRIPLE_SQ = /[rR][bB]?'''([^'\\]|\\.|\n)*'''|[bB][rR]'''([^'\\]|\\.|\n)*'''/   -> STRING
+STRING_RAW_BYTES_TRIPLE_DQ = /[rR][bB]"""([^"\\\n]|\\.|\n)*"""|[bB][rR]"""([^"\\\n]|\\.|\n)*"""/   -> STRING
+STRING_RAW_BYTES_TRIPLE_SQ = /[rR][bB]?'''([^'\\\n]|\\.|\n)*'''|[bB][rR]'''([^'\\\n]|\\.|\n)*'''/   -> STRING
 
 # Bytes triple-quoted (b"...")
-STRING_BYTES_TRIPLE_DQ     = /[bB]"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_BYTES_TRIPLE_SQ     = /[bB]'''([^'\\]|\\.|\n)*'''/                                       -> STRING
+STRING_BYTES_TRIPLE_DQ     = /[bB]"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_BYTES_TRIPLE_SQ     = /[bB]'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
 
 # Raw triple-quoted (r"...")
-STRING_RAW_TRIPLE_DQ       = /[rR]"""([^"\\]|\\.|\n)*"""/                                       -> STRING
-STRING_RAW_TRIPLE_SQ       = /[rR]'''([^'\\]|\\.|\n)*'''/                                       -> STRING
+STRING_RAW_TRIPLE_DQ       = /[rR]"""([^"\\\n]|\\.|\n)*"""/                                       -> STRING
+STRING_RAW_TRIPLE_SQ       = /[rR]'''([^'\\\n]|\\.|\n)*'''/                                       -> STRING
 
 # Plain triple-quoted (unicode by default in 3.0)
-STRING_TRIPLE_DQ           = /"""([^"\\]|\\.|\n)*"""/                                            -> STRING
-STRING_TRIPLE_SQ           = /'''([^'\\]|\\.|\n)*'''/                                            -> STRING
+STRING_TRIPLE_DQ           = /"""([^"\\\n]|\\.|\n)*"""/                                            -> STRING
+STRING_TRIPLE_SQ           = /'''([^'\\\n]|\\.|\n)*'''/                                            -> STRING
 
 # --- Single-quoted strings with prefixes ---
 

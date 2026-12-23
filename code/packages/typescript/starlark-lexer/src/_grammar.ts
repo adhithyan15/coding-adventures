@@ -15,28 +15,28 @@ export const TOKEN_GRAMMAR: TokenGrammar = {
   definitions: [
     {
       name: "STRING_RAW_TRIPLE_DQ",
-      pattern: "[rR][bB]?\"\"\"([^\"\\\\]|\\\\.|\\n)*\"\"\"|[bB][rR]\"\"\"([^\"\\\\]|\\\\.|\\n)*\"\"\"",
+      pattern: "[rR][bB]?\"\"\"([^\"\\\\\\n]|\\\\.|\\n)*\"\"\"|[bB][rR]\"\"\"([^\"\\\\\\n]|\\\\.|\\n)*\"\"\"",
       isRegex: true,
       lineNumber: 84,
       alias: "STRING",
     },
     {
       name: "STRING_RAW_TRIPLE_SQ",
-      pattern: "[rR][bB]?'''([^'\\\\]|\\\\.|\\n)*'''|[bB][rR]'''([^'\\\\]|\\\\.|\\n)*'''",
+      pattern: "[rR][bB]?'''([^'\\\\\\n]|\\\\.|\\n)*'''|[bB][rR]'''([^'\\\\\\n]|\\\\.|\\n)*'''",
       isRegex: true,
       lineNumber: 85,
       alias: "STRING",
     },
     {
       name: "STRING_TRIPLE_DQ",
-      pattern: "[bB]?\"\"\"([^\"\\\\]|\\\\.|\\n)*\"\"\"",
+      pattern: "[bB]?\"\"\"([^\"\\\\\\n]|\\\\.|\\n)*\"\"\"",
       isRegex: true,
       lineNumber: 86,
       alias: "STRING",
     },
     {
       name: "STRING_TRIPLE_SQ",
-      pattern: "[bB]?'''([^'\\\\]|\\\\.|\\n)*'''",
+      pattern: "[bB]?'''([^'\\\\\\n]|\\\\.|\\n)*'''",
       isRegex: true,
       lineNumber: 87,
       alias: "STRING",

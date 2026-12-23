@@ -102,7 +102,7 @@ mod v_2_7 {
             definitions: vec![
                 TokenDefinition {
                     name: r#"STRING_RAW_UNICODE_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[uU][rR]"""([^"\\]|\\.|\n)*"""|[rR][uU]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[uU][rR]"""([^"\\\n]|\\.|\n)*"""|[rR][uU]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 136,
                     alias: Some(r#"STRING"#.to_string()),
@@ -110,7 +110,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_UNICODE_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[uU][rR]'''([^'\\]|\\.|\n)*'''|[rR][uU]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[uU][rR]'''([^'\\\n]|\\.|\n)*'''|[rR][uU]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 137,
                     alias: Some(r#"STRING"#.to_string()),
@@ -118,7 +118,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[bB][rR]"""([^"\\]|\\.|\n)*"""|[rR][bB]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[bB][rR]"""([^"\\\n]|\\.|\n)*"""|[rR][bB]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 140,
                     alias: Some(r#"STRING"#.to_string()),
@@ -126,7 +126,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[bB][rR]'''([^'\\]|\\.|\n)*'''|[rR][bB]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[bB][rR]'''([^'\\\n]|\\.|\n)*'''|[rR][bB]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 141,
                     alias: Some(r#"STRING"#.to_string()),
@@ -134,7 +134,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_UNICODE_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[uU]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[uU]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 145,
                     alias: Some(r#"STRING"#.to_string()),
@@ -142,7 +142,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_UNICODE_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[uU]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[uU]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 146,
                     alias: Some(r#"STRING"#.to_string()),
@@ -150,7 +150,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 147,
                     alias: Some(r#"STRING"#.to_string()),
@@ -158,7 +158,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 148,
                     alias: Some(r#"STRING"#.to_string()),
@@ -166,7 +166,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[bB]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[bB]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 149,
                     alias: Some(r#"STRING"#.to_string()),
@@ -174,7 +174,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[bB]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[bB]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 150,
                     alias: Some(r#"STRING"#.to_string()),
@@ -182,7 +182,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#""""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#""""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 153,
                     alias: Some(r#"STRING"#.to_string()),
@@ -190,7 +190,7 @@ mod v_2_7 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 154,
                     alias: Some(r#"STRING"#.to_string()),
@@ -851,7 +851,7 @@ mod v_3_0 {
             definitions: vec![
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR][bB]"""([^"\\]|\\.|\n)*"""|[bB][rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR][bB]"""([^"\\\n]|\\.|\n)*"""|[bB][rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 140,
                     alias: Some(r#"STRING"#.to_string()),
@@ -859,7 +859,7 @@ mod v_3_0 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR][bB]?'''([^'\\]|\\.|\n)*'''|[bB][rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR][bB]?'''([^'\\\n]|\\.|\n)*'''|[bB][rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 141,
                     alias: Some(r#"STRING"#.to_string()),
@@ -867,7 +867,7 @@ mod v_3_0 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[bB]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[bB]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 144,
                     alias: Some(r#"STRING"#.to_string()),
@@ -875,7 +875,7 @@ mod v_3_0 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[bB]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[bB]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 145,
                     alias: Some(r#"STRING"#.to_string()),
@@ -883,7 +883,7 @@ mod v_3_0 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 148,
                     alias: Some(r#"STRING"#.to_string()),
@@ -891,7 +891,7 @@ mod v_3_0 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 149,
                     alias: Some(r#"STRING"#.to_string()),
@@ -899,7 +899,7 @@ mod v_3_0 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#""""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#""""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 152,
                     alias: Some(r#"STRING"#.to_string()),
@@ -907,7 +907,7 @@ mod v_3_0 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 153,
                     alias: Some(r#"STRING"#.to_string()),
@@ -1496,7 +1496,7 @@ mod v_3_6 {
             definitions: vec![
                 TokenDefinition {
                     name: r#"STRING_RAW_FSTR_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR][fF]"""([^"\\]|\\.|\n)*"""|[fF][rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR][fF]"""([^"\\\n]|\\.|\n)*"""|[fF][rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 198,
                     alias: Some(r#"STRING"#.to_string()),
@@ -1504,7 +1504,7 @@ mod v_3_6 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_FSTR_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR][fF]'''([^'\\]|\\.|\n)*'''|[fF][rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR][fF]'''([^'\\\n]|\\.|\n)*'''|[fF][rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 199,
                     alias: Some(r#"STRING"#.to_string()),
@@ -1512,7 +1512,7 @@ mod v_3_6 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR][bB]?"""([^"\\]|\\.|\n)*"""|[bB][rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR][bB]?"""([^"\\\n]|\\.|\n)*"""|[bB][rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 200,
                     alias: Some(r#"STRING"#.to_string()),
@@ -1520,7 +1520,7 @@ mod v_3_6 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR][bB]?'''([^'\\]|\\.|\n)*'''|[bB][rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR][bB]?'''([^'\\\n]|\\.|\n)*'''|[bB][rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 201,
                     alias: Some(r#"STRING"#.to_string()),
@@ -1528,7 +1528,7 @@ mod v_3_6 {
                 },
                 TokenDefinition {
                     name: r#"STRING_FSTR_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[fF]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[fF]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 203,
                     alias: Some(r#"STRING"#.to_string()),
@@ -1536,7 +1536,7 @@ mod v_3_6 {
                 },
                 TokenDefinition {
                     name: r#"STRING_FSTR_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[fF]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[fF]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 204,
                     alias: Some(r#"STRING"#.to_string()),
@@ -1544,7 +1544,7 @@ mod v_3_6 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[bB]?"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[bB]?"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 205,
                     alias: Some(r#"STRING"#.to_string()),
@@ -1552,7 +1552,7 @@ mod v_3_6 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[bB]?'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[bB]?'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 206,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2149,7 +2149,7 @@ mod v_3_8 {
             definitions: vec![
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR][bB]"""([^"\\]|\\.|\n)*"""|[bB][rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR][bB]"""([^"\\\n]|\\.|\n)*"""|[bB][rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 129,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2157,7 +2157,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR][bB]?'''([^'\\]|\\.|\n)*'''|[bB][rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR][bB]?'''([^'\\\n]|\\.|\n)*'''|[bB][rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 130,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2165,7 +2165,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_FSTR_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR][fF]"""([^"\\]|\\.|\n)*"""|[fF][rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR][fF]"""([^"\\\n]|\\.|\n)*"""|[fF][rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 133,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2173,7 +2173,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_FSTR_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR][fF]'''([^'\\]|\\.|\n)*'''|[fF][rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR][fF]'''([^'\\\n]|\\.|\n)*'''|[fF][rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 134,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2181,7 +2181,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_FSTR_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[fF]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[fF]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 137,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2189,7 +2189,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_FSTR_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[fF]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[fF]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 138,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2197,7 +2197,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[bB]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[bB]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 141,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2205,7 +2205,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[bB]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[bB]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 142,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2213,7 +2213,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 145,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2221,7 +2221,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 146,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2229,7 +2229,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#""""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#""""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 149,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2237,7 +2237,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 150,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2357,7 +2357,7 @@ mod v_3_8 {
                 },
                 TokenDefinition {
                     name: r#"IMAG_FLOAT"#.to_string(),
-                    pattern: r#"[0-9](_?[0-9])*\.[0-9]*(_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?[jJ]"#.to_string(),
+                    pattern: r#"[0-9](_?[0-9])*\.(_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?[jJ]"#.to_string(),
                     is_regex: true,
                     line_number: 196,
                     alias: Some(r#"IMAG"#.to_string()),
@@ -2866,7 +2866,7 @@ mod v_3_10 {
             definitions: vec![
                 TokenDefinition {
                     name: r#"STRING_RAW_FSTRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR][fF]"""([^"\\]|\\.|\n)*"""|[fF][rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR][fF]"""([^"\\\n]|\\.|\n)*"""|[fF][rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 151,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2874,7 +2874,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_FSTRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR][fF]'''([^'\\]|\\.|\n)*'''|[fF][rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR][fF]'''([^'\\\n]|\\.|\n)*'''|[fF][rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 152,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2882,7 +2882,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR][bB]"""([^"\\]|\\.|\n)*"""|[bB][rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR][bB]"""([^"\\\n]|\\.|\n)*"""|[bB][rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 155,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2890,7 +2890,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR][bB]'''([^'\\]|\\.|\n)*'''|[bB][rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR][bB]'''([^'\\\n]|\\.|\n)*'''|[bB][rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 156,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2898,7 +2898,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_FSTRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[fF]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[fF]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 159,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2906,7 +2906,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_FSTRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[fF]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[fF]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 160,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2914,7 +2914,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_UNICODE_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[uU]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[uU]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 161,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2922,7 +2922,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_UNICODE_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[uU]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[uU]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 162,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2930,7 +2930,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 163,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2938,7 +2938,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 164,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2946,7 +2946,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[bB]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[bB]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 165,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2954,7 +2954,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[bB]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[bB]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 166,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2962,7 +2962,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#""""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#""""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 169,
                     alias: Some(r#"STRING"#.to_string()),
@@ -2970,7 +2970,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 170,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3106,7 +3106,7 @@ mod v_3_10 {
                 },
                 TokenDefinition {
                     name: r#"IMAG_FLOAT"#.to_string(),
-                    pattern: r#"[0-9](_?[0-9])*\.[0-9]*(_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?[jJ]"#.to_string(),
+                    pattern: r#"[0-9](_?[0-9])*\.(_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?[jJ]"#.to_string(),
                     is_regex: true,
                     line_number: 213,
                     alias: Some(r#"IMAG"#.to_string()),
@@ -3623,7 +3623,7 @@ mod v_3_12 {
             definitions: vec![
                 TokenDefinition {
                     name: r#"STRING_RAW_FSTRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR][fF]"""([^"\\]|\\.|\n)*"""|[fF][rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR][fF]"""([^"\\\n]|\\.|\n)*"""|[fF][rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 107,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3631,7 +3631,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_FSTRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR][fF]'''([^'\\]|\\.|\n)*'''|[fF][rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR][fF]'''([^'\\\n]|\\.|\n)*'''|[fF][rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 108,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3639,7 +3639,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[bB][rR]"""([^"\\]|\\.|\n)*"""|[rR][bB]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[bB][rR]"""([^"\\\n]|\\.|\n)*"""|[rR][bB]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 109,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3647,7 +3647,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[bB][rR]'''([^'\\]|\\.|\n)*'''|[rR][bB]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[bB][rR]'''([^'\\\n]|\\.|\n)*'''|[rR][bB]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 110,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3655,7 +3655,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_FSTRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[fF]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[fF]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 112,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3663,7 +3663,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_FSTRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[fF]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[fF]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 113,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3671,7 +3671,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_UNICODE_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[uU]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[uU]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 114,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3679,7 +3679,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_UNICODE_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[uU]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[uU]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 115,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3687,7 +3687,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[rR]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[rR]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 116,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3695,7 +3695,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_RAW_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[rR]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[rR]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 117,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3703,7 +3703,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_DQ"#.to_string(),
-                    pattern: r#"[bB]"""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#"[bB]"""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 118,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3711,7 +3711,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_BYTES_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"[bB]'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"[bB]'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 119,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3719,7 +3719,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_DQ"#.to_string(),
-                    pattern: r#""""([^"\\]|\\.|\n)*""""#.to_string(),
+                    pattern: r#""""([^"\\\n]|\\.|\n)*""""#.to_string(),
                     is_regex: true,
                     line_number: 120,
                     alias: Some(r#"STRING"#.to_string()),
@@ -3727,7 +3727,7 @@ mod v_3_12 {
                 },
                 TokenDefinition {
                     name: r#"STRING_TRIPLE_SQ"#.to_string(),
-                    pattern: r#"'''([^'\\]|\\.|\n)*'''"#.to_string(),
+                    pattern: r#"'''([^'\\\n]|\\.|\n)*'''"#.to_string(),
                     is_regex: true,
                     line_number: 121,
                     alias: Some(r#"STRING"#.to_string()),

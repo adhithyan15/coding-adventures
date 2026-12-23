@@ -16,7 +16,7 @@ final tokenGrammar = TokenGrammar(
     ),
     TokenDefinition(
       name: "DIMENSION",
-      pattern: "-?[0-9]*\\.?[0-9]+[a-zA-Z%]+",
+      pattern: "-?([0-9]*\\.)?[0-9]+[a-zA-Z%]+",
       isRegex: true,
       lineNumber: 31,
       alias: null,

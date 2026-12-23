@@ -1,0 +1,7 @@
+{
+  "description": "No regex in any .tokens grammar backtracks exponentially on hostile input (ReDoS).",
+  "commands": [
+    ["code/scripts/token_regex_redos.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_token_regex_redos.py"]
+  ]
+}

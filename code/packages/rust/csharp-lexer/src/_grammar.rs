@@ -3648,7 +3648,7 @@ mod v_6_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_STRING"#.to_string(),
-                    pattern: r#"\$"([^"\\{]|\\.|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"\$"([^"\\{]|\\.|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 178,
                     alias: None,
@@ -3656,7 +3656,7 @@ mod v_6_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_VERBATIM"#.to_string(),
-                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 179,
                     alias: None,
@@ -4422,7 +4422,7 @@ mod v_7_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_STRING"#.to_string(),
-                    pattern: r#"\$"([^"\\{]|\\.|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"\$"([^"\\{]|\\.|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 177,
                     alias: None,
@@ -4430,7 +4430,7 @@ mod v_7_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_VERBATIM"#.to_string(),
-                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 178,
                     alias: None,
@@ -5212,7 +5212,7 @@ mod v_8_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_STRING"#.to_string(),
-                    pattern: r#"\$"([^"\\{]|\\.|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"\$"([^"\\{]|\\.|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 139,
                     alias: None,
@@ -5220,7 +5220,7 @@ mod v_8_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_VERBATIM"#.to_string(),
-                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 140,
                     alias: None,
@@ -6010,7 +6010,7 @@ mod v_9_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_STRING"#.to_string(),
-                    pattern: r#"\$"([^"\\{]|\\.|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"\$"([^"\\{]|\\.|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 157,
                     alias: None,
@@ -6018,7 +6018,7 @@ mod v_9_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_VERBATIM"#.to_string(),
-                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 158,
                     alias: None,
@@ -6808,7 +6808,7 @@ mod v_10_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_STRING"#.to_string(),
-                    pattern: r#"\$"([^"\\{]|\\.|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"\$"([^"\\{]|\\.|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 156,
                     alias: None,
@@ -6816,7 +6816,7 @@ mod v_10_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_VERBATIM"#.to_string(),
-                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 157,
                     alias: None,
@@ -7622,7 +7622,7 @@ mod v_11_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_STRING"#.to_string(),
-                    pattern: r#"\$"([^"\\{]|\\.|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"\$"([^"\\{]|\\.|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 178,
                     alias: None,
@@ -7630,7 +7630,7 @@ mod v_11_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_VERBATIM"#.to_string(),
-                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 179,
                     alias: None,
@@ -8460,7 +8460,7 @@ mod v_12_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_STRING"#.to_string(),
-                    pattern: r#"\$"([^"\\{]|\\.|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"\$"([^"\\{]|\\.|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 137,
                     alias: None,
@@ -8468,7 +8468,7 @@ mod v_12_0 {
                 },
                 TokenDefinition {
                     name: r#"INTERPOLATED_VERBATIM"#.to_string(),
-                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{|\}\})*""#.to_string(),
+                    pattern: r#"(\$@|@\$)"([^"{]|""|\{\{)*""#.to_string(),
                     is_regex: true,
                     line_number: 138,
                     alias: None,

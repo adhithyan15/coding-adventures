@@ -63,13 +63,13 @@ final tokenGrammar = TokenGrammar(
         alias: null),
     TokenDefinition(
         name: "COMPLEX_LIT",
-        pattern: "[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?i",
+        pattern: "([0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?i",
         isRegex: true,
         lineNumber: 64,
         alias: null),
     TokenDefinition(
         name: "INT_LIT",
-        pattern: "[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?L",
+        pattern: "([0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?L",
         isRegex: true,
         lineNumber: 65,
         alias: null),

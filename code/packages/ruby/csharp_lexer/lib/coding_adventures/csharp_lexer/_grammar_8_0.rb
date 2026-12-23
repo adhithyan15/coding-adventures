@@ -158,14 +158,14 @@ TOKEN_GRAMMAR = GT::TokenGrammar.new(
       ),
       GT::TokenDefinition.new(
         name: "INTERPOLATED_STRING",
-        pattern: "\\$\"([^\"\\\\{]|\\\\.|\\{\\{|\\}\\})*\"",
+        pattern: "\\$\"([^\"\\\\{]|\\\\.|\\{\\{)*\"",
         is_regex: true,
         line_number: 139,
         alias_name: nil,
       ),
       GT::TokenDefinition.new(
         name: "INTERPOLATED_VERBATIM",
-        pattern: "(\\$@|@\\$)\"([^\"{]|\"\"|\\{\\{|\\}\\})*\"",
+        pattern: "(\\$@|@\\$)\"([^\"{]|\"\"|\\{\\{)*\"",
         is_regex: true,
         line_number: 140,
         alias_name: nil,

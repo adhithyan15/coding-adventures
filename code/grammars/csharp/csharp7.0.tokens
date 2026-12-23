@@ -174,8 +174,8 @@ INT_NUMBER       = /[0-9][0-9_]*/ -> NUMBER
 # ORDER: Interpolated patterns before plain STRING/VERBATIM_STRING so that
 # $"..." is recognized as INTERPOLATED_STRING, not stray $ + STRING.
 
-INTERPOLATED_STRING   = /\$"([^"\\{]|\\.|\{\{|\}\})*"/
-INTERPOLATED_VERBATIM = /(\$@|@\$)"([^"{]|""|\{\{|\}\})*"/
+INTERPOLATED_STRING   = /\$"([^"\\{]|\\.|\{\{)*"/
+INTERPOLATED_VERBATIM = /(\$@|@\$)"([^"{]|""|\{\{)*"/
 STRING                = /"([^"\\]|\\.)*"/
 VERBATIM_STRING       = /@"([^"]|"")*"/
 CHAR                  = /'([^'\\]|\\.)*'/

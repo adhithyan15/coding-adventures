@@ -18,28 +18,28 @@ TOKEN_GRAMMAR = TokenGrammar(
     definitions=[
         TokenDefinition(
             name='STRING_RAW_TRIPLE_DQ',
-            pattern='[rR][bB]?"""([^"\\\\]|\\\\.|\\n)*"""|[bB][rR]"""([^"\\\\]|\\\\.|\\n)*"""',
+            pattern='[rR][bB]?"""([^"\\\\\\n]|\\\\.|\\n)*"""|[bB][rR]"""([^"\\\\\\n]|\\\\.|\\n)*"""',
             is_regex=True,
             line_number=84,
             alias='STRING',
         ),
         TokenDefinition(
             name='STRING_RAW_TRIPLE_SQ',
-            pattern="[rR][bB]?'''([^'\\\\]|\\\\.|\\n)*'''|[bB][rR]'''([^'\\\\]|\\\\.|\\n)*'''",
+            pattern="[rR][bB]?'''([^'\\\\\\n]|\\\\.|\\n)*'''|[bB][rR]'''([^'\\\\\\n]|\\\\.|\\n)*'''",
             is_regex=True,
             line_number=85,
             alias='STRING',
         ),
         TokenDefinition(
             name='STRING_TRIPLE_DQ',
-            pattern='[bB]?"""([^"\\\\]|\\\\.|\\n)*"""',
+            pattern='[bB]?"""([^"\\\\\\n]|\\\\.|\\n)*"""',
             is_regex=True,
             line_number=86,
             alias='STRING',
         ),
         TokenDefinition(
             name='STRING_TRIPLE_SQ',
-            pattern="[bB]?'''([^'\\\\]|\\\\.|\\n)*'''",
+            pattern="[bB]?'''([^'\\\\\\n]|\\\\.|\\n)*'''",
             is_regex=True,
             line_number=87,
             alias='STRING',

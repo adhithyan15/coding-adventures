@@ -12,7 +12,7 @@ tokenGrammarData =
         , tokenGrammarCaseInsensitive = False
         , tokenGrammarDefinitions = [
         TokenDefinition "STRING" "\"([^\"\\\\\\n]|\\\\.)*\"" True 23 (Nothing),
-        TokenDefinition "DIMENSION" "-?[0-9]*\\.?[0-9]+[a-zA-Z%]+" True 31 (Nothing),
+        TokenDefinition "DIMENSION" "-?([0-9]*\\.)?[0-9]+[a-zA-Z%]+" True 31 (Nothing),
         TokenDefinition "NUMBER" "-?[0-9]*\\.?[0-9]+" True 32 (Nothing),
         TokenDefinition "COLOR_HEX" "#[0-9a-fA-F]{3,8}" True 39 (Nothing),
         TokenDefinition "NAME" "[a-zA-Z_][a-zA-Z0-9_-]*" True 70 (Nothing),
