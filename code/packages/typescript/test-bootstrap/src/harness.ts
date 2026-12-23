@@ -3,6 +3,7 @@ import { Value } from "./types.js";
 import { deepEqual as coreDeepEqual, errorIs as coreErrorIs } from "./verdict.js";
 import { subSeed, shuffleOrder } from "./prng.js";
 import { neverPass, NEVER_PASS_MESSAGE } from "./sabotage.js";
+import type { HostReport } from "./host-ports.js";
 
 export const LANE = "typescript";
 export const USAGE_EXIT = 2;
@@ -11,6 +12,8 @@ export interface Options {
   seed: bigint;
   sabotage: boolean;
   silent?: boolean;
+  /** Without one, the report is only returned in `Summary.tapOutput`. */
+  report?: HostReport;
 }
 
 export interface Summary {
@@ -109,7 +112,7 @@ export class Suite {
   async run(options: Partial<Options> = {}): Promise<Summary> {
     const seed = options.seed ?? 0n;
     const sabotage = options.sabotage ?? false;
-    const silent = options.silent ?? false;
+    const report = options.silent ? undefined : options.report;
 
     const tapLines: string[] = [
       "TAP version 14",
@@ -122,9 +125,7 @@ export class Suite {
     for (const test of this.registrations) {
       if (!isValidTestId(test.id)) {
         tapLines.push(`Bail out! invalid test id ${test.id}`);
-        if (!silent) {
-          for (const line of tapLines) console.log(line);
-        }
+        for (const line of tapLines) report?.info(line);
         return {
           total: this.registrations.length,
           passed: 0,
@@ -136,9 +137,7 @@ export class Suite {
       }
       if (seen.has(test.id)) {
         tapLines.push(`Bail out! duplicate test id ${test.id}`);
-        if (!silent) {
-          for (const line of tapLines) console.log(line);
-        }
+        for (const line of tapLines) report?.info(line);
         return {
           total: this.registrations.length,
           passed: 0,
@@ -177,9 +176,7 @@ export class Suite {
       try {
         verdict = await fn(ctx);
       } catch (err) {
-        if (!silent) {
-          console.error(err);
-        }
+        report?.problem(err instanceof Error ? (err.stack ?? err.message) : String(err));
         // Never leak escaping exception message into TAP output (VER00 §7.3 & TF01 §5.2)
         verdict = fail("panic", "the test panicked");
       }
@@ -191,9 +188,7 @@ export class Suite {
         // Closed vocabulary check at TAP serialization boundary (TF01 §5.3)
         if (!isRegisteredFailureId(verdict.failureId)) {
           tapLines.push("Bail out! invalid failure id");
-          if (!silent) {
-            for (const line of tapLines) console.log(line);
-          }
+          for (const line of tapLines) report?.info(line);
           return {
             total: sorted.length,
             passed,
@@ -212,11 +207,7 @@ export class Suite {
       }
     }
 
-    if (!silent) {
-      for (const line of tapLines) {
-        console.log(line);
-      }
-    }
+    for (const line of tapLines) report?.info(line);
 
     return {
       total: sorted.length,

@@ -1,4 +1,5 @@
 export * from "./types.js";
+export type { HostReport } from "./host-ports.js";
 export * from "./verdict.js";
 export * from "./deep_equal.js";
 export * from "./prng.js";

@@ -129,6 +129,11 @@ async function main() {
   const summary = await suite.run({
     seed: BigInt(seed),
     sabotage: sabotage !== "none",
+    // The harness owns no output stream; this is where one is wired in.
+    report: {
+      info: (line) => process.stdout.write(line + "\n"),
+      problem: (line) => process.stderr.write(line + "\n"),
+    },
   });
 
   process.exit(summary.exitCode);

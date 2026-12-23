@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Behaviour change:** `Suite.run` no longer writes to the console. Pass a `report` (`HostReport`: `info`, `problem`) or read `Summary.tapOutput`; the CLI passes one, and its TAP is byte-identical. New `src/host-ports.ts` and `tests/host-free.test.ts`, which keeps `src/` free of `console`, `process`, `fs` and `child_process`.
 - The `never-pass` mode is now injected by the preload `--import @coding-adventures/test-bootstrap/never-pass` (new `src/never-pass.ts`), once per process. `TF_SABOTAGE` is no longer read or set, and the capability declaration for it is gone.
 - `never-pass` review fixes. Each test now states positively that its own body asserted (`tf-never-pass: asserted "<name>"`), never for `todo`/`skip`, and not for subtest or subtest-hook assertions. Callback-style tests that throw before `done` are reported; U+2028/U+2029 are escaped in names. `NEVER_PASS` and `NEVER_PASS_MESSAGE` are no longer exported and the `./sabotage` subpath is closed.
 - KILN22 slice 1a (P19): `never-pass` sabotage mode. Under `never-pass` every `expect` matcher, `expect.fail`, `expectCallOrder`, `assertProperty` and `Ctx.deepEqual`/`errorIs` fails; a test that reaches no assertion stays `ok` and is named in a `tf-never-pass: no-assertion` TAP diagnostic. Assertions in hooks and `describe` bodies keep their real verdict. Normal mode is unchanged. New `src/sabotage.ts`, `tests/never-pass.test.ts` (with mutation negative controls) and specimen suites under `tests/fixtures/never-pass/`, added to `package.json`, `BUILD` and `BUILD_windows`.

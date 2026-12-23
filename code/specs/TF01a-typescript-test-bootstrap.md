@@ -132,7 +132,8 @@ library reads no environment variable: the preload injects the mode, which can
 be set only once and not after the first test definition or assertion. This
 replaces the `TF_SABOTAGE` variable KILN22 §4.2 names. The CLI adds the preload
 for `--sabotage never-pass` with test files and rejects every other mode there
-(exit 2). Assertions in this package's hooks and in `describe` bodies keep their real
+(exit 2). `Suite.run` writes only to an injected `HostReport`
+(`src/host-ports.ts`); with none, the report is in `Summary.tapOutput`. Assertions in this package's hooks and in `describe` bodies keep their real
 verdict.
 
 Each test defined with this package's `it`/`test` reports whether its own body

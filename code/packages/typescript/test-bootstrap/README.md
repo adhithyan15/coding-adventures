@@ -64,6 +64,16 @@ Rules:
 `--filter`, `--reporter` and `--bail` are still ignored when the CLI is given
 test files.
 
+## Host services
+
+`src/` reads no environment and owns no output stream. The sabotage mode arrives
+through the preload, and `Suite.run` writes only to a `HostReport` you pass as
+`report` (`{ info(line), problem(line) }`, `src/host-ports.ts`); without one the
+report is in `Summary.tapOutput`. A self-test scans `src/` to keep it so.
+`bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
+declares none of that authority; rebuilding it as a composition package is
+separate work.
+
 ## Frozen public objects (CI-S16 R5)
 
 `Expectation` (constructor and prototype), `expect`, the asymmetric matcher
