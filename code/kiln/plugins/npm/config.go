@@ -39,6 +39,13 @@ type compilerConfig struct {
 
 func parseConfig(read kp.Reader, name string) (compilerConfig, error) {
 	var c compilerConfig
+	data, err := read.ReadFile(name)
+	if err != nil {
+		return c, err
+	}
+	if err := sourceText(name, data); err != nil {
+		return c, err
+	}
 	o, err := readObject(read, name)
 	if err != nil {
 		return c, err

@@ -387,3 +387,113 @@ func TestLockedAddressIsTheEntrysOwn(t *testing.T) {
 		}
 	}
 }
+
+// Every tool in the run has to see the same lines in the same file.  The
+// compiler reads UTF-16, and ends a line at U+2028, U+2029 and a lone carriage
+// return; the coverage reader and these checks do neither.
+func TestSourceTextIsOneThingToEveryTool(t *testing.T) {
+	wide := "\xff\xfe" + strings.Join(strings.Split("// @ts-nocheck\n", ""), "\x00") + "\x00"
+	bad := map[string]string{
+		"a line separator":      "// \u2028\n",
+		"a paragraph separator": "// \u2029\n",
+		"a lone return":         "// a\rb\n",
+		"a return at the end":   "// a\r",
+		"a byte-order mark":     "\ufeff",
+		"UTF-16":                wide,
+		"invalid UTF-8":         "// \xc0\n",
+		"a NUL":                 "// \x00\n",
+	}
+	files := []string{"src/lz77.ts", "tests/lz77.test.ts", "tsconfig.json", "tsconfig.unit.json"}
+	for name, text := range bad {
+		for _, file := range files {
+			// Ahead of the file, where a byte-order mark would be.
+			plant := func(h fakeHost) { h.files[file] = text + h.files[file] }
+			err := expand(func(h fakeHost, _ []kp.Declared, _ map[string]string) { plant(h) })
+			if err == nil || !strings.Contains(err.Error(), "source-text-encoding") {
+				t.Errorf("%s in %s: planned: %v", name, file, err)
+			}
+			h := newHost()
+			plant(h)
+			v := judge(t, h, tapOf(good()), goodRecords, nil)
+			found := false
+			for _, f := range v.Failures {
+				found = found || f.Code == "source-text-encoding"
+			}
+			if !found {
+				t.Errorf("%s in %s: judged: %v", name, file, v.Failures)
+			}
+		}
+	}
+	// Windows line ends are one line end to everything.
+	err := expand(func(h fakeHost, _ []kp.Declared, _ map[string]string) {
+		for _, file := range files {
+			h.files[file] = strings.ReplaceAll(h.files[file], "\n", "\r\n") + "\r\n"
+		}
+	})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// The package imports itself by its exact name and nothing under it, so no
+// "exports" or "imports" map is needed, and none is taken.
+func TestTheManifestCannotWidenImports(t *testing.T) {
+	passes := func(manifest, line string) bool {
+		h := newHost()
+		if manifest != "" {
+			h.files["package.json"] = manifest
+		}
+		h.files["src/lz77.ts"] += line
+		return judge(t, h, tapOf(good()), goodRecords, nil).Passed
+	}
+	const self = "@coding-adventures/lz77"
+	with := func(more string) string { return `{"name":"` + self + `",` + more + `}` }
+	if !passes("", "import a from \""+self+"\";\n") {
+		t.Error("the package's own name was refused")
+	}
+	for name, c := range map[string][2]string{
+		"a path under itself":    {"", "import a from \"" + self + "/hidden\";\n"},
+		"itself as a dependency": {with(`"dependencies":{"` + self + `":"1"}`), "import a from \"" + self + "/hidden\";\n"},
+		"exports":                {with(`"exports":{".":"./dist/index.js"}`), ""},
+		"imports":                {with(`"imports":{"#x":"./x.js"}`), ""},
+		"a data: dependency":     {with(`"dependencies":{"data:text":"1"}`), "import a from \"data:text/javascript,1\";\n"},
+		"a # dependency":         {with(`"dependencies":{"#x":"1"}`), "import a from \"#x\";\n"},
+		"a path dependency":      {with(`"dependencies":{"":"1","/abs":"1"}`), "import a from \"/abs\";\n"},
+		"a builtin's name":       {with(`"dependencies":{"module":"1"}`), "import a from \"module\";\n"},
+		"an unusable name":       {with(`"dependencies":{"UPPER case":"1"}`), "import a from \"UPPER case\";\n"},
+	} {
+		if passes(c[0], c[1]) {
+			t.Error("passed with " + name)
+		}
+	}
+	for _, key := range []string{`"exports":"./x.js"`, `"imports":{}`, `"Exports":{}`} {
+		err := expand(func(h fakeHost, _ []kp.Declared, _ map[string]string) {
+			h.files["package.json"] = strings.Replace(h.files["package.json"], `"devDependencies"`, key+`,"devDependencies"`, 1)
+		})
+		if err == nil {
+			t.Error("expanded with " + key)
+		}
+	}
+}
+
+// A name's letters may be written as escapes, which a search for the name does
+// not see.
+func TestEscapedNamesAreRefused(t *testing.T) {
+	for name, line := range map[string]string{
+		"a made require":  "const r = create\\u0052equire(here);\n",
+		"the long escape": "const r = create\\u{52}equire(here);\n",
+		"a require":       "r\\u0065quire(\"left-pad\");\n",
+		"a builtin":       "process.getBuiltin\\u{0004D}odule(\"node:fs\");\n",
+	} {
+		h := newHost()
+		h.files["src/lz77.ts"] += line
+		if judge(t, h, tapOf(good()), goodRecords, nil).Passed {
+			t.Error("passed with " + name)
+		}
+	}
+	h := newHost()
+	h.files["src/lz77.ts"] += "const s = \"\\u00e9\\u{1F600}\\u002e\";\n"
+	if v := judge(t, h, tapOf(good()), goodRecords, nil); !v.Passed {
+		t.Error(v.Failures)
+	}
+}

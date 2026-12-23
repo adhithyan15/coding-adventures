@@ -82,16 +82,13 @@ func walk(v *kp.Verdict, list kp.Lister, top string) []string {
 func judgeSources(v *kp.Verdict, read kp.Reader, list kp.Lister) {
 	// What a source may import by name.  A manifest that cannot be read allows
 	// nothing.
-	packages := map[string]bool{}
+	var allowed importable
 	if m, err := readManifest(read, "package.json"); err == nil {
-		packages[m.Name] = true // its own name, as documentation writes it
-		for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
-			for name := range group {
-				packages[name] = true
-			}
+		if m.Redirects {
+			v.Fail("manifest-redirects", `package.json may not have "exports" or "imports"`)
 		}
+		allowed = importableFrom(m)
 	}
-	delete(packages, "")
 	for _, f := range walk(v, list, "src") {
 		if !strings.HasSuffix(f, ".ts") {
 			v.Fail("not-a-source-file", f+" is not a .ts file")
@@ -103,6 +100,7 @@ func judgeSources(v *kp.Verdict, read kp.Reader, list kp.Lister) {
 			continue
 		}
 		text := string(data)
+		judgeText(v, f, data)
 		if found := mapComment(data); found != "" {
 			v.Fail("source-map-comment", f+" contains "+found)
 		}
@@ -116,7 +114,7 @@ func judgeSources(v *kp.Verdict, read kp.Reader, list kp.Lister) {
 				v.Fail("type-check-comment", f+" contains "+directive)
 			}
 		}
-		if err := staysInSrc(f, text, packages); err != nil {
+		if err := staysInSrc(f, text, allowed); err != nil {
 			v.Fail("import-leaves-src", f+": "+err.Error())
 		}
 		if f == barrel {
@@ -218,6 +216,35 @@ var (
 // loaders make ways of loading that the scan would not see.
 var loaders = []string{"createRequire", "getBuiltinModule"}
 
+// npmName is a package name as the registry takes a new one.
+var npmName = regexp.MustCompile(`^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$`)
+
+// importable is what a source may name: the package itself, by exactly its own
+// name, and anything inside a dependency.
+type importable struct {
+	self         string
+	dependencies map[string]bool
+}
+
+// importableFrom takes from a manifest the names that are package names.
+// "module" is left out: the runtime gives that name to its own module builtin,
+// whatever is installed.
+func importableFrom(m manifest) importable {
+	out := importable{dependencies: map[string]bool{}}
+	usable := func(name string) bool { return len(name) <= 214 && npmName.MatchString(name) && name != "module" }
+	if usable(m.Name) {
+		out.self = m.Name
+	}
+	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
+		for name := range group {
+			if usable(name) {
+				out.dependencies[name] = true
+			}
+		}
+	}
+	return out
+}
+
 // packageName is the package a bare specifier names: its first segment, or two
 // for a scoped one.
 func packageName(specifier string) string {
@@ -228,16 +255,37 @@ func packageName(specifier string) string {
 	return parts[0]
 }
 
-// mayImport accepts a builtin by its "node:" name, or a path inside one of the
-// packages.  "node:module" makes loaders, so it is not among the builtins.
-func mayImport(specifier string, packages map[string]bool) bool {
+// mayImport accepts a builtin by its "node:" name, the package's own name with
+// nothing after it, or a path inside a dependency.  "node:module" makes
+// loaders, so it is not among the builtins.
+func mayImport(specifier string, allowed importable) bool {
 	if strings.ContainsAny(specifier, "%\\\n\r") || contains(strings.Split(specifier, "/"), "..") {
 		return false
 	}
 	if builtin, ok := strings.CutPrefix(specifier, "node:"); ok {
 		return builtin != "" && builtin != "module" && !strings.Contains(builtin, ":")
 	}
-	return packages[packageName(specifier)]
+	name := packageName(specifier)
+	if allowed.self != "" && name == allowed.self {
+		return specifier == allowed.self
+	}
+	return allowed.dependencies[name]
+}
+
+// escape is a character written as \uXXXX or \u{X}.
+var escape = regexp.MustCompile(`\\u(?:\{0*([0-9A-Fa-f]{1,6})\}|([0-9A-Fa-f]{4}))`)
+
+// escapedName returns an escape that writes an ASCII letter, digit, "_" or "$".
+// In a name that hides it from the searches here, and telling a name from a
+// string needs a parser, so it is refused anywhere.
+func escapedName(text string) string {
+	for _, m := range escape.FindAllStringSubmatch(text, -1) {
+		n, err := strconv.ParseUint(m[1]+m[2], 16, 32)
+		if err == nil && n < 0x80 && len(word.FindString("a"+string(rune(n)))) == 2 {
+			return m[0]
+		}
+	}
+	return ""
 }
 
 // literals calls visit with what follows each quote up to its partner on the
@@ -287,7 +335,10 @@ func literals(text string, visit func(at int, value string) error) error {
 // staysInSrc holds every specifier in a source, whether it follows "from", a
 // bare "import", "import(" or "require(", to a file of src/, a builtin or a
 // declared package.  A relative string anywhere must stay in src/ too.
-func staysInSrc(file, text string, packages map[string]bool) error {
+func staysInSrc(file, text string, allowed importable) error {
+	if found := escapedName(text); found != "" {
+		return errors.New("a source may not write a letter, digit, _ or $ as " + found)
+	}
 	for _, loader := range loaders {
 		if strings.Contains(text, loader) {
 			return errors.New("a source may not use " + loader)
@@ -318,7 +369,7 @@ func staysInSrc(file, text string, packages map[string]bool) error {
 			}
 			return nil
 		}
-		if specifiers[at] && !mayImport(value, packages) {
+		if specifiers[at] && !mayImport(value, allowed) {
 			return errors.New(clip(value) + " is not a node: builtin or a declared dependency")
 		}
 		return nil
@@ -344,6 +395,22 @@ var runtimeImport = regexp.MustCompile(`["'` + "`" + `]node:(test|assert)\b`)
 
 const testLibrary = "@coding-adventures/test-bootstrap"
 
+// judgeConfigText holds the configurations the action compiles with to the
+// text rule.
+func judgeConfigText(v *kp.Verdict, a kp.Action, read kp.Reader) {
+	for _, in := range a.Inputs {
+		if !isConfig(in) {
+			continue
+		}
+		data, err := read.ReadFile(in)
+		if err != nil {
+			v.Fail("source-unreadable", err.Error())
+			continue
+		}
+		judgeText(v, in, data)
+	}
+}
+
 // judgeTestFiles requires the test files on disk to be the declared ones, with
 // nothing in them that lets a run prove less than it shows.
 func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader, list kp.Lister) {
@@ -365,6 +432,7 @@ func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader, list kp.Lister) 
 			v.Fail("source-unreadable", err.Error())
 			continue
 		}
+		judgeText(v, f, data)
 		if found := mapComment(data); found != "" {
 			v.Fail("source-map-comment", f+" contains "+found)
 		}

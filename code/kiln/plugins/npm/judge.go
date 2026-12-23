@@ -24,6 +24,7 @@ func (Pack) Judge(a kp.Action, r kp.TestRunResult, read kp.Reader, list kp.Liste
 	case ruleTest:
 		// Every reason is collected: a reader of the report should see them all
 		// at once.
+		judgeConfigText(&v, a, read)
 		judgeSources(&v, read, list)
 		judgeTestFiles(&v, a, read, list)
 		judgeReport(&v, a, string(r.TAP))

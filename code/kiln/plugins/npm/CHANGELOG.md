@@ -15,3 +15,8 @@
   covered. Test compiles now need `sourceMap: true`, and no source or test may
   contain `sourceMappingURL` or `sourceURL`. Every import form is held to
   builtins and declared packages; lockfile addresses must be the entry's own.
+- Third review: sources, tests and compiler configurations follow one text rule
+  (`source-text-encoding`), since line separators, lone carriage returns and
+  UTF-16 made the tools read different files. A package imports itself only by
+  its exact name, its manifest has no `exports` or `imports`, and escaped
+  letters in sources are refused.

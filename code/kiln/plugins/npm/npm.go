@@ -113,10 +113,12 @@ type manifest struct {
 	Name            string
 	Dependencies    map[string]string
 	DevDependencies map[string]string
+	Redirects       bool // it has "exports" or "imports"
 }
 
 var manifestKeys = []string{"name", "dependencies", "devDependencies", "optionalDependencies",
-	"peerDependencies", "bundleDependencies", "overrides", "workspaces", "scripts", "type"}
+	"peerDependencies", "bundleDependencies", "overrides", "workspaces", "scripts", "type",
+	"exports", "imports"}
 
 func readManifest(read kp.Reader, name string) (manifest, error) {
 	var m manifest
@@ -128,6 +130,9 @@ func readManifest(read kp.Reader, name string) (manifest, error) {
 		return m, errors.New(name + ": " + err.Error())
 	}
 	m.Name, _ = o["name"].(string)
+	_, exports := o["exports"]
+	_, imports := o["imports"]
+	m.Redirects = exports || imports
 	if m.Dependencies, err = stringMap(o, "dependencies"); err != nil {
 		return m, errors.New(name + ": " + err.Error())
 	}
@@ -205,6 +210,10 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 	if err != nil {
 		return kp.Fragment{}, err
 	}
+	// Either could give a name in a source another file than it says.
+	if m.Redirects {
+		return kp.Fragment{}, errors.New(`package.json may not have "exports" or "imports"`)
+	}
 	deps, err := localDependencies(m)
 	if err != nil {
 		return kp.Fragment{}, err
@@ -269,6 +278,9 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 	for _, f := range sortedKeys(decl.Files) {
 		if strings.HasPrefix(f, "src/") || strings.HasPrefix(f, "tests/") {
 			if data, err := read.ReadFile(f); err == nil {
+				if err := sourceText(f, data); err != nil {
+					return kp.Fragment{}, err
+				}
 				if found := mapComment(data); found != "" {
 					return kp.Fragment{}, errors.New("source-map-comment: " + f + " contains " + found)
 				}

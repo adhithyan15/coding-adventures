@@ -59,11 +59,24 @@ re-exports only `./` paths, and no relative specifier in `src/` leads out of it
 `import(` and `require(` take one literal). The coverage records are of the
 declared sources and nothing else.
 
+## One text rule
+
+Every file under `src/` and `tests/` and every compiler configuration is UTF-8
+with no NUL, no byte-order mark, no U+2028 or U+2029, and no carriage return
+except in CR LF (`source-text-encoding`). The compiler reads UTF-16, and ends a
+line at U+2028, U+2029 and a lone CR; the coverage reader splits only at LF. A
+file they read differently can hide code from the gate. Those three are the
+only difference: the compiler's line breaks are LF, CR, U+2028 and U+2029, and
+U+000B, U+000C and U+0085 are not among them.
+
 A specifier in `src/`, after `from`, `import`, `import(` or `require(`, is a
 relative path, a `node:` builtin (not `node:module`), or a path inside a
-package the manifest lists in `dependencies` or `devDependencies`, or the
-package's own name. `data:`, `#`, absolute and other names are refused, as are
-`createRequire`, `getBuiltinModule` and `/// <reference path=`.
+package the manifest lists in `dependencies` or `devDependencies` (under a
+valid package name other than `module`), or exactly the package's own name.
+The manifest has no `exports` or `imports`. `data:`, `#`, absolute and other
+names are refused, as are `createRequire`, `getBuiltinModule`,
+`/// <reference path=`, and a `\u` escape that writes an ASCII letter, digit,
+`_` or `$`, in a string or out of one.
 
 ## Source maps
 
