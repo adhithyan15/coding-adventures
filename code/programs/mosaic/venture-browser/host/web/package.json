@@ -6,14 +6,9 @@
     "test": "node --test test/VentureChromeInteraction.test.js"
   },
   "devDependencies": {
-    "jsdom": "25.0.1"
+    "jsdom": "31.1.0"
   },
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
-  },
-  "overrides": {
-    "jsdom": {
-      "parse5": "8.1.1"
-    }
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   }
 }

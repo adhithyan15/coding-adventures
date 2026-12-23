@@ -22,7 +22,8 @@ use chief_of_staff_host_control_protocol::{
 };
 use chief_of_staff_host_data_plane::HostDataPlaneDispatcher;
 use chief_of_staff_host_runtime::{
-    verify_agent_package, AgentPackageRuntime, PackageKeyType, PackageKeyring, TrustedPackageKey,
+    check_package_manifest, verify_agent_package, AgentPackageRuntime, HostRuntimeError,
+    PackageKeyType, PackageKeyring, TrustedPackageKey,
 };
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineBindingStore, PipelineId};
 use chief_of_staff_secure_host_channel::{
@@ -64,6 +65,12 @@ pub enum ProcessSupervisorError {
     PackageVerification,
     /// The verified package identity differs from the registered hash.
     PackageMismatch,
+    /// The signed manifest does not parse, or no host profile can be derived
+    /// from it (D18V V-D2a).
+    PackageManifest,
+    /// The signed manifest claims a privilege tier above the ceiling of the
+    /// key that signed the package (D18V V-D2a).
+    PackageTierExceeded,
     /// A fresh valid UUID-v7 session could not be produced.
     SessionGeneration,
     /// Secure-channel bootstrap construction or authentication failed.
@@ -108,6 +115,10 @@ impl Display for ProcessSupervisorError {
             Self::InvalidConfiguration => "process-supervisor: invalid configuration",
             Self::PackageVerification => "process-supervisor: package verification failed",
             Self::PackageMismatch => "process-supervisor: package identity mismatch",
+            Self::PackageManifest => "process-supervisor: signed package manifest refused",
+            Self::PackageTierExceeded => {
+                "process-supervisor: package privilege tier exceeds its signing key's ceiling"
+            }
             Self::SessionGeneration => "process-supervisor: session generation failed",
             Self::Bootstrap => "process-supervisor: secure bootstrap failed",
             Self::Spawn => "process-supervisor: child spawn failed",
@@ -1285,6 +1296,16 @@ impl ProcessHostSupervisor {
         if package.digest() != *registration.package_hash() {
             return Err(ProcessSupervisorError::PackageMismatch);
         }
+        // D18V V-D2a. The signature proves who sealed these bytes, not that
+        // the signer may claim what they claim. Refuse here, before bindings
+        // are resolved, a broker launched or a host spawned: the host gets
+        // model and channel access from those, whatever tools it is offered.
+        check_package_manifest(&package).map_err(|error| match error {
+            HostRuntimeError::PackageTierExceeded { .. } => {
+                ProcessSupervisorError::PackageTierExceeded
+            }
+            _ => ProcessSupervisorError::PackageManifest,
+        })?;
         let package_trust = self
             .keyring
             .trusted_key(package.key_id())
