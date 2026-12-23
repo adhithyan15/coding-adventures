@@ -72,16 +72,26 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% SOURCES REPLACED (#15199). This note supersedes what the header above says
+% about sources, spans and rows. The old pages refused automated access, so the
+% table's sentences were re-taken from pages that allow it. `trust` is unchanged.
 
 table tooth_function {
     columns tooth, function
 
     row (incisors, cutting)
-    row (canines, tearing)
-    row (premolars, grinding)
-    row (molars, grinding)
+    row (canines, tearing) {
+        source "Generally, incisors are used to bite into the carrots, apples or celery; canines are used to tear the dried fruit, jerky, or bread, and molars are used to grind the nuts."
+        locator "https://docent.calacademy.org/educators/lesson-plans/chew-bite-chomp"
+    }
+    row (premolars, grinding) {
+        source "We use our premolars and molars like mills to crush, grind, and chew most of the food we eat."
+    }
+    row (molars, grinding) {
+        source "We use our premolars and molars like mills to crush, grind, and chew most of the food we eat."
+    }
 
-    source "The anterior teeth are called incisors, directly reflecting their role in cutting food into smaller pieces without performing any grinding function."
-    locator "https://www.ncbi.nlm.nih.gov/books/NBK538475/"
+    source "The function of the incisors is to incise, or cut, into foods that are too large to fit into our mouths."
+    locator "https://askanexpert.asu.edu/anthropology/stories/tales-teeth"
     trust authoritative
 }

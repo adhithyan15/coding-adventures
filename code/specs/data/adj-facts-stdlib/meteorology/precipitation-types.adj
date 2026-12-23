@@ -94,21 +94,31 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% SOURCES REPLACED (#15199). This note supersedes what the header above says
+% about sources, spans and rows. The old pages refused automated access, so the
+% table's sentences were re-taken from pages that allow it. `trust` is unchanged.
 
 table precip_form {
     columns precip, form
 
     row (rain, drops)
-    row (snow, ice_crystals)
-    row (sleet, frozen_raindrops)
-    row (freezing_rain, glaze_of_ice)
-    row (hail, balls_of_ice)
+    row (snow, ice_crystals) {
+        source "Snowflakes are just collections of ice crystals that cling to each other as they fall toward the ground."
+        locator "https://www.nssl.noaa.gov/education/svrwx101/winter/types/"
+    }
+    row (sleet, frozen_raindrops) {
+        source "Sleet occurs when snowflakes only partially melt when they fall through a shallow layer of warm air. These slushy drops refreeze as they next fall through a deep layer of freezing air above the surface, and eventually reach the ground as frozen rain drops that bounce on impact."
+        locator "https://www.nssl.noaa.gov/education/svrwx101/winter/types/"
+    }
+    row (freezing_rain, glaze_of_ice) {
+        source "Because they are “supercooled,” they instantly refreeze upon contact with anything that is at or below 0 degrees C, creating a glaze of ice on the ground, trees, power lines, or other objects."
+        locator "https://www.nssl.noaa.gov/education/svrwx101/winter/types/"
+    }
+    row (hail, balls_of_ice) {
+        source "The balls of ice that fall from clouds and can even put dents in cars are known as hail."
+    }
 
-    source "Precipitation that falls to earth in drops more than 0.5 mm in diameter."
-    locator "https://forecast.weather.gov/glossary.php?word=RAIN"
+    source "Rain: Rain made of liquid water droplets falls when temperatures in the air and at the surface are above freezing (32°F, 0°C)."
+    locator "https://www.nesdis.noaa.gov/about/k-12-education/atmosphere/what-precipitation"
     trust authoritative
-    cites "Precipitation in the form of ice crystals, mainly of intricately branched, hexagonal form and often agglomerated into snowflakes, formed directly from the freezing [deposition] of the water vapor in the air." locator "https://forecast.weather.gov/glossary.php?word=SNOW"
-    cites "Sleet is defined as pellets of ice composed of frozen or mostly frozen raindrops or refrozen partially melted snowflakes." locator "https://forecast.weather.gov/glossary.php?word=SLEET"
-    cites "Showery precipitation in the form of irregular pellets or balls of ice more than 5 mm in diameter, falling from a cumulonimbus cloud." locator "https://forecast.weather.gov/glossary.php?word=HAIL"
-    cites "Rain that falls as a liquid but freezes into glaze upon contact with the ground." locator "https://forecast.weather.gov/glossary.php?word=RAIN"
 }

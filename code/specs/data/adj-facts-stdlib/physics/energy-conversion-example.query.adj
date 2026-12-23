@@ -17,6 +17,6 @@
 import "energy-conversion-example.adj"
 
 ? energy_conversion_example(solar_photovoltaic_cell, $In, $Out)   % expect radiant, electrical (direct)
-? energy_conversion_example(bicycle_going_downhill, $In, $Out)    % expect gravitational, motion (direct)
-? energy_conversion_example($P, chemical, $Out)                   % expect wood_burning_in_fireplace/thermal ; car_engine_burning_gasoline/mechanical (reverse, one-to-many)
-? energy_conversion_example(toaster, $In, $Out)                   % expect abstain -- a real device, but outside this table's four citably-stated processes
+? energy_conversion_example(bicycle_going_downhill, $In, $Out)    % expect abstain -- row removed (#15199)
+? energy_conversion_example($P, chemical, $Out)                   % expect car_engine_burning_gasoline/mechanical (reverse)
+? energy_conversion_example(toaster, $In, $Out)                   % expect abstain -- a real device, but outside this table's citably-stated processes

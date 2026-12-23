@@ -1,63 +1,94 @@
-//! End-to-end test for the anatomy FACTS library
-//! (`adj-facts-stdlib/anatomy/tooth-types.adj`) driven through the built CLI:
-//! a native `table` of tooth type → its job resolves a binding-query recall
-//! with the source's citation, runs the relation backward (job → tooth types),
-//! and abstains on something that is not a tooth — 0 model calls.
+//! `adj-facts-stdlib/anatomy/tooth-types.adj` through the built CLI.
+//!
+//! Every row is asked on its own and its whole citation object is pinned:
+//! source, locator, trust and an empty corroboration list, closed by `]`, so
+//! neither a changed span nor an added `cites` can pass unnoticed. Rows that
+//! lost their source (issue #15199) must abstain.
 
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
-fn facts_stdlib() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../specs/data/adj-facts-stdlib")
-        .canonicalize()
-        .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn run(program: &Path) -> (bool, String) {
+/// Import the shipped library and run `queries`, one per line.
+fn ask(queries: &[&str]) -> String {
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../specs/data/adj-facts-stdlib/anatomy/tooth-types.adj");
+    let dir = scratch("tooth-types");
+    std::fs::copy(&src, dir.join("tooth-types.adj")).expect("copy shipped library");
+    let mut case = String::from("import \"tooth-types.adj\"\n");
+    for q in queries {
+        case.push_str(&format!("? {q}\n"));
+    }
+    std::fs::write(dir.join("case.adj"), case).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
-        .arg(program)
+        .arg(dir.join("case.adj"))
         .output()
         .expect("run adj-lang-cli");
-    (out.status.success(), String::from_utf8(out.stdout).unwrap())
+    assert!(out.status.success(), "cli should succeed for {queries:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// The citation object exactly as serialised. JSON escapes `\` and `"`.
+fn only_citation(source: &str, locator: &str) -> String {
+    let source = source.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(
+        "\"citations\":[{{\"source\":\"{source}\",\"locator\":\"{locator}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+    )
 }
 
 #[test]
-fn anatomy_tooth_types_recall_binds_function_with_citation() {
-    let dir = scratch("toothtypes");
-    // Copy the shipped anatomy table beside the entry program and import it.
-    let src = facts_stdlib().join("anatomy/tooth-types.adj");
-    std::fs::copy(&src, dir.join("tooth-types.adj")).expect("copy shipped tooth-types.adj");
-    std::fs::write(
-        dir.join("case.adj"),
-        "import \"tooth-types.adj\"\n\
-         ? tooth_function(incisors, $Job)\n\
-         ? tooth_function(canines, $Job)\n\
-         ? tooth_function($T, grinding)\n\
-         ? tooth_function(gums, $Job)\n",
-    )
-    .unwrap();
+fn every_row_answers_with_its_own_citation_and_no_other() {
+    let cases: &[(&str, &[&str], &str, &str)] = &[
+        (
+            "tooth_function(incisors, $V0)",
+            &["cutting"],
+            r#"The function of the incisors is to incise, or cut, into foods that are too large to fit into our mouths."#,
+            "https://askanexpert.asu.edu/anthropology/stories/tales-teeth",
+        ),
+        (
+            "tooth_function(canines, $V0)",
+            &["tearing"],
+            r#"Generally, incisors are used to bite into the carrots, apples or celery; canines are used to tear the dried fruit, jerky, or bread, and molars are used to grind the nuts."#,
+            "https://docent.calacademy.org/educators/lesson-plans/chew-bite-chomp",
+        ),
+        (
+            "tooth_function(premolars, $V0)",
+            &["grinding"],
+            r#"We use our premolars and molars like mills to crush, grind, and chew most of the food we eat."#,
+            "https://askanexpert.asu.edu/anthropology/stories/tales-teeth",
+        ),
+        (
+            "tooth_function(molars, $V0)",
+            &["grinding"],
+            r#"We use our premolars and molars like mills to crush, grind, and chew most of the food we eat."#,
+            "https://askanexpert.asu.edu/anthropology/stories/tales-teeth",
+        ),
+    ];
+    for (query, values, source, locator) in cases {
+        let out = ask(&[query]);
+        for (i, value) in values.iter().enumerate() {
+            assert!(
+                out.contains(&format!("\"V{i}\":\"{value}\"")),
+                "{query} binds {value}: {out}"
+            );
+        }
+        assert_eq!(
+            out.matches("\"citations\":[").count(),
+            1,
+            "one answer for {query}: {out}"
+        );
+        assert!(
+            out.contains(&only_citation(source, locator)),
+            "{query} cites {source:?}: {out}"
+        );
+    }
+}
 
-    let (ok, out) = run(&dir.join("case.adj"));
-    assert!(ok, "cli should succeed: {out}");
-    assert!(out.contains("\"recall\""), "has a recall section: {out}");
-    // Incisors cut food into pieces; canines tear — the recalled jobs, each a
-    // plain lowercase atom copied from the source's own wording.
-    assert!(out.contains("\"Job\":\"cutting\""), "incisors → cutting: {out}");
-    assert!(out.contains("\"Job\":\"tearing\""), "canines → tearing: {out}");
-    // The relation runs backward: the job `grinding` recalls the wide back
-    // teeth — both premolars and molars do the grinding.
-    assert!(out.contains("\"T\":\"premolars\""), "grinding → premolars (reverse recall): {out}");
-    assert!(out.contains("\"T\":\"molars\""), "grinding → molars (reverse recall): {out}");
-    // The answer carries the NIH/NLM (ncbi.nlm.nih.gov) citation as its proof.
-    assert!(
-        out.contains("ncbi.nlm.nih.gov") && out.contains("\"trust\":\"authoritative\""),
-        "carries the source citation: {out}"
-    );
-    // "gums" are not a tooth type — honest abstention, never a fabricated job.
-    assert!(out.contains("\"abstained\":true"), "unknown tooth abstains: {out}");
+#[test]
+fn an_unknown_subject_abstains() {
+    let out = ask(&["tooth_function(no_such_subject, $V0)"]);
+    assert!(out.contains("\"abstained\":true"), "abstains: {out}");
 }

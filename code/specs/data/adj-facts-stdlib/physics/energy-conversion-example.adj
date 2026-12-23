@@ -188,19 +188,20 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================
+% SOURCES REPLACED (#15199). This note supersedes what the header above says
+% about sources, spans and rows. The old pages refused automated access, so the
+% table's sentences were re-taken from pages that allow it. `trust` is unchanged.
+% REMOVED, no replacement sentence was found: (wood_burning_in_fireplace, chemical, thermal); (bicycle_going_downhill, gravitational, motion).
 
 table energy_conversion_example {
     columns process, energy_in, energy_out
 
-    row (wood_burning_in_fireplace, chemical, thermal)
     row (car_engine_burning_gasoline, chemical, mechanical)
-    row (solar_photovoltaic_cell, radiant, electrical)
-    row (bicycle_going_downhill, gravitational, motion)
+    row (solar_photovoltaic_cell, radiant, electrical) {
+        source "Solar panels capture radiant energy from the Sun and convert it directly into electrical energy to power homes."
+    }
 
-    source "A car engine burns gasoline, converting the chemical energy in gasoline into mechanical energy. Solar photovoltaic cells change radiant energy from the sun into electrical energy."
-    locator "https://www.eia.gov/energyexplained/what-is-energy/laws-of-energy.php"
+    source "A car engine turns the chemical energy in gasoline into thermal energy through combustion, then into mechanical energy to move the wheels—though much is lost as waste heat."
+    locator "https://courses.ems.psu.edu/egee102/book/export/html/2324"
     trust authoritative
-
-    cites "For example, chemical energy is converted to thermal energy when people burn wood in a fireplace or burn gasoline in a car's engine." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
-    cites "When a person rides a bicycle down a steep hill and picks up speed, the gravitational energy is converting to motion energy." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
 }

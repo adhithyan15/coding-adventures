@@ -19,6 +19,6 @@ import "energy-sources.adj"
 ? energy_source_class(solar, $Class)          % expect renewable
 ? energy_source_class(wind, $Class)           % expect renewable
 ? energy_source_class(coal, $Class)           % expect nonrenewable
-? energy_source_class(nuclear, $Class)        % expect nonrenewable
-? energy_source_class($Source, nonrenewable)  % expect coal / natural_gas / petroleum / nuclear — reverse recall
+? energy_source_class(nuclear, $Class)        % expect abstain -- row removed (#15199)
+? energy_source_class($Source, nonrenewable)  % expect coal / natural_gas / petroleum — reverse recall
 ? energy_source_class(magnetic, $Class)       % expect abstain — not one of the enumerated sources
