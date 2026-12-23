@@ -87,17 +87,30 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% CITATIONS (#15354). This note supersedes what the header above says about the
+% spans. The degree signs up there are for reading. The page writes each value
+% in TeX, and the `source` strings below quote the page's own characters, for
+% example `\(0^{\circ}\)`. The envelope holds the acute sentence; every other
+% row carries its own.
 
 table angle_condition {
     columns angle_type, condition
 
     row (acute, between_0_and_90)
-    row (right, equals_90)
-    row (obtuse, between_90_and_180)
-    row (straight, equals_180)
-    row (reflex, greater_than_180)
+    row (right, equals_90) {
+        source "A right angle is an angle whose measure is \(90^{\circ}\)."
+    }
+    row (obtuse, between_90_and_180) {
+        source "An obtuse angle is an angle whose measure is between \(90^{\circ}\) and \(180^{\circ}\)."
+    }
+    row (straight, equals_180) {
+        source "A straight angle is an angle whose measure is \(180^{\circ}\)."
+    }
+    row (reflex, greater_than_180) {
+        source "A reflex angle is an angle whose measure is greater than \(180^{\circ}\)."
+    }
 
-    source "An acute angle is an angle whose measure is between 0° and 90°."
+    source "An acute angle is an angle whose measure is between \(0^{\circ}\) and \(90^{\circ}\)."
     locator "https://math.libretexts.org/Bookshelves/Geometry/Elementary_College_Geometry_(Africk)/01:_Lines_Angles_and_Triangles/1.03:_Angle_Classifications"
     trust consensus
 }
