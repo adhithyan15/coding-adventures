@@ -170,6 +170,9 @@ pub(crate) struct Meter {
     work: u64,
     candidates: usize,
     vm_steps: u64,
+    /// Bytes read looking for line breaks, so that a test can count them.
+    #[cfg(test)]
+    pub(crate) scanned: u64,
 }
 
 impl Meter {
@@ -179,6 +182,8 @@ impl Meter {
             work: 0,
             candidates: 0,
             vm_steps: 0,
+            #[cfg(test)]
+            scanned: 0,
         }
     }
 

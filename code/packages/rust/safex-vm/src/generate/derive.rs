@@ -565,11 +565,11 @@ fn payload(kind: &NodeKind) -> u64 {
 }
 
 /// The windows compiled so far in one call.
-type Windows = BTreeMap<usize, Option<CheckedPattern>>;
+pub(super) type Windows = BTreeMap<usize, Option<CheckedPattern>>;
 
 impl Generator {
     /// Is the walk a parse of `text`, where it wrote from byte `offset`?
-    fn holds(
+    pub(super) fn holds(
         &self,
         walk: &Walk,
         text: &str,
@@ -594,6 +594,8 @@ impl Generator {
         if !placed {
             return Ok(false);
         }
+        // Read when the first stop asks.
+        let mut breaks: Option<Vec<usize>> = None;
         for owed in &walk.owed {
             meter.work(1)?;
             let holds = match *owed {
@@ -611,7 +613,15 @@ impl Generator {
                     at,
                     which,
                 } => {
-                    self.first_stop(node, text, offset + from, meter)? == Some((offset + at, which))
+                    if breaks.is_none() {
+                        breaks = Some(match self.pattern.extent {
+                            Extent::EachLine(_) => line_breaks(text, meter)?,
+                            _ => Vec::new(),
+                        });
+                    }
+                    let breaks = breaks.as_deref().unwrap_or_default();
+                    let first = self.first_stop(node, text, offset + from, breaks, meter)?;
+                    first == Some((offset + at, which))
                 }
             };
             if !holds {
@@ -649,38 +659,54 @@ impl Generator {
     }
 
     /// Where the first stop of `node` begins at or after `from`, and which.
+    ///
+    /// `breaks` are the positions of the line breaks in `text` under `each
+    /// line`, where a stop must lie on the line it was looked for on; empty
+    /// otherwise.
     pub(super) fn first_stop(
         &self,
         node: usize,
         text: &str,
         from: usize,
+        breaks: &[usize],
         meter: &mut Meter,
     ) -> Result<Option<(usize, usize)>, GenerateError> {
         let NodeKind::ScanUpTo { stops, .. } = &self.pattern.nodes[node].kind else {
             return Ok(None);
         };
-        let rest = &text[from..];
-        let limit = match self.pattern.extent {
-            Extent::EachLine(_) => rest.find(['\n', '\r']).unwrap_or(rest.len()),
-            _ => rest.len(),
-        };
-        let rest = &rest[..limit];
+        let next = breaks.partition_point(|&at| at < from);
+        let limit = breaks.get(next).copied().unwrap_or(text.len());
+        let rest = &text[from..limit];
         for (at, _) in rest.char_indices() {
-            // Each stop may be compared as far as it, or the text, reaches.
-            let left = rest.len() - at;
-            let compared = stops
-                .iter()
-                .fold(stops.len(), |sum, s| sum.saturating_add(s.len().min(left)));
-            meter.work(compared as u64)?;
-            let found = stops
-                .iter()
-                .position(|s| rest[at..].starts_with(s.as_str()));
-            if let Some(which) = found {
-                return Ok(Some((from + at, which)));
+            let here = &rest.as_bytes()[at..];
+            for (which, stop) in stops.iter().enumerate() {
+                // What the comparison reads: the bytes that agree, and the
+                // one that does not.
+                let same = stop.bytes().zip(here).take_while(|&(a, &b)| a == b).count();
+                meter.work(1 + same as u64)?;
+                if same == stop.len() {
+                    return Ok(Some((from + at, which)));
+                }
             }
         }
         Ok(None)
     }
+}
+
+/// Where the line breaks of `text` are. One reading of it, charged, serves
+/// every stop that waits on a line.
+fn line_breaks(text: &str, meter: &mut Meter) -> Result<Vec<usize>, GenerateError> {
+    meter.work(1 + text.len() as u64)?;
+    #[cfg(test)]
+    {
+        meter.scanned += text.len() as u64;
+    }
+    Ok(text
+        .bytes()
+        .enumerate()
+        .filter(|&(_, b)| matches!(b, b'\n' | b'\r'))
+        .map(|(at, _)| at)
+        .collect())
 }
 
 /// A character of a set: an edge half of the time, anything else otherwise.

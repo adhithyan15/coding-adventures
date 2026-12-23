@@ -10,11 +10,11 @@
 
 use super::alphabet::representatives;
 use super::compare::{compare_under, Rules as CompareRules};
-use super::derive::{window, Rules as ExampleRules};
+use super::derive::{window, write, Rules as ExampleRules, Shape, Windows};
 use super::near::Rules as NearRules;
 use super::*;
 use crate::cost::modelled_step_bound;
-use crate::ir::{AmbiguityPolicy, MatchPolicy, NodeKind, Pattern};
+use crate::ir::{AmbiguityPolicy, LineFamily, MatchPolicy, NodeKind, Pattern};
 use crate::support::generate::Gen;
 use crate::support::oracle::{all_matches, uses, Aim, Policy};
 use crate::support::smith::{self, feature, Choices, Config, Tree};
@@ -1012,7 +1012,7 @@ fn a_stop_search_is_charged_for_the_bytes_it_compares() {
     pattern.policies.ambiguity = AmbiguityPolicy::Report;
     let generator = generator(&pattern);
     let meter = &mut working(100_000);
-    let found = generator.first_stop(root.0, &"a".repeat(2_000), 0, meter);
+    let found = generator.first_stop(root.0, &"a".repeat(2_000), 0, &[], meter);
     assert_eq!(found, Err(Meter::exceeded(GenerateResource::Work, 100_000)));
 }
 
@@ -1034,4 +1034,45 @@ fn character_classes_are_charged_for_the_scan_and_the_renaming() {
         representatives(&sets, 1, meter),
         Err(Meter::exceeded(GenerateResource::StateBytes, 30_000))
     );
+}
+
+#[test]
+fn a_line_is_read_once_however_many_stops_are_pending() {
+    // Stops that all wait at the same place, at the head of one long line.
+    let mut ir = Ir::new();
+    let mut steps: Vec<_> = (0..500).map(|_| ir.scan_up_to(&["x"], false)).collect();
+    steps.push(ir.literal(&format!("x{}", "a".repeat(4_000))));
+    let root = ir.seq(&steps);
+    let mut pattern = ir.finish(root, Extent::EachLine(LineFamily::Safex));
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    let generator = generator(&pattern);
+    let shape = Shape::new(&pattern);
+    let meter = &mut Meter::new(GenerationLimits::default());
+    let plan = std::collections::BTreeMap::new();
+    let walk = write(&pattern, &shape, root.0, (&plan, None), None, 8_192, meter)
+        .unwrap()
+        .expect("fits");
+    let parses = generator.holds(&walk, &walk.text, 0, &mut Windows::new(), meter);
+    assert_eq!(parses, Ok(true));
+    let length = walk.text.len() as u64;
+    assert!(
+        meter.scanned <= length,
+        "{} bytes read of a line of {length}",
+        meter.scanned
+    );
+}
+
+#[test]
+fn a_long_stop_that_differs_at_once_is_charged_a_byte() {
+    let stop = "a".repeat(10_000);
+    let mut ir = Ir::new();
+    let root = ir.scan_up_to(&[&stop], true);
+    let mut pattern = ir.finish(root, Extent::Search);
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    let generator = generator(&pattern);
+    let text = format!("{}{stop}", "b".repeat(5_000));
+    let found = generator.first_stop(root.0, &text, 0, &[], &mut working(100_000));
+    assert_eq!(found, Ok(Some((5_000, 0))));
 }
