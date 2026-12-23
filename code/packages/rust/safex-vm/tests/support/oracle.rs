@@ -58,6 +58,15 @@ fn merge(a: &Caps, b: &Caps) -> Caps {
     a.iter().zip(b).map(|(x, y)| y.or(*x)).collect()
 }
 
+/// Where a repetition stands: the position, the rounds run, and whether the
+/// spare empty round of an unbounded repeat has been taken here.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Round {
+    at: usize,
+    done: u32,
+    spare_used: bool,
+}
+
 struct Oracle<'a> {
     pattern: &'a Pattern,
     chars: Vec<char>,
@@ -162,8 +171,13 @@ impl<'a> Oracle<'a> {
                 child, min, max, ..
             } => {
                 let mut seen = HashMap::new();
+                let start = Round {
+                    at,
+                    done: 0,
+                    spare_used: false,
+                };
                 out = self
-                    .repeat(*child, *min, *max, at, 0, &mut seen)
+                    .repeat((*child, *min, *max), start, &mut seen)
                     .as_ref()
                     .clone();
             }
@@ -194,33 +208,49 @@ impl<'a> Oracle<'a> {
         out
     }
 
-    /// Ways to finish a repetition from `at`, `done` iterations having run.
-    /// Past `min`, an iteration that consumes nothing never leads to another.
+    /// Ways to finish a repetition from a given round.
+    ///
+    /// Every round is a step of the derivation and may match empty
+    /// (SAFEX20 §6.1), so empty rounds are listed like any other: two
+    /// readings that take different branches inside an empty round are two
+    /// readings.
+    ///
+    /// - With a maximum, rounds are listed up to that maximum.
+    /// - Without one there is no last round. Past `min`, at most **one extra
+    ///   empty round at each position** is listed: that is enough to expose a
+    ///   difference between branches, and further ones add no new result.
     fn repeat(
         &mut self,
-        child: NodeId,
-        min: u32,
-        max: Option<u32>,
-        at: usize,
-        done: u32,
-        seen: &mut HashMap<(usize, u32), Parses>,
+        (child, min, max): (NodeId, u32, Option<u32>),
+        round: Round,
+        seen: &mut HashMap<Round, Parses>,
     ) -> Parses {
         // Without a maximum, all counts from `min` up behave alike.
-        let done = if max.is_none() { done.min(min) } else { done };
-        if let Some(known) = seen.get(&(at, done)) {
+        let mut round = round;
+        if max.is_none() {
+            round.done = round.done.min(min);
+        }
+        if let Some(known) = seen.get(&round) {
             return known.clone();
         }
+        let Round {
+            at,
+            done,
+            spare_used,
+        } = round;
         let mut out = Vec::new();
         if max.is_none_or(|max| done < max) {
             for (middle, caps, taken) in self.parses(child, at).iter() {
-                if *middle == at && done >= min {
-                    // One more empty iteration moves nothing, but it can set
-                    // a capture (`optional (capture x: nothing)`). That is a
-                    // derivation in its own right; further ones add nothing.
-                    push_new(&mut out, (at, caps.clone(), taken.clone()));
+                let spare = max.is_none() && *middle == at && done >= min;
+                if spare && spare_used {
                     continue;
                 }
-                let rest = self.repeat(child, min, max, *middle, done + 1, seen);
+                let next = Round {
+                    at: *middle,
+                    done: done + 1,
+                    spare_used: spare || (*middle == at && spare_used),
+                };
+                let rest = self.repeat((child, min, max), next, seen);
                 for (end, more, also) in rest.iter() {
                     push_new(&mut out, (*end, merge(caps, more), taken | also));
                 }
@@ -230,7 +260,7 @@ impl<'a> Oracle<'a> {
             push_new(&mut out, (at, self.none(), Branches::new()));
         }
         let out = Rc::new(out);
-        seen.insert((at, done), out.clone());
+        seen.insert(round, out.clone());
         out
     }
 

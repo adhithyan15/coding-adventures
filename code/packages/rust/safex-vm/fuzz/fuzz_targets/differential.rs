@@ -43,29 +43,6 @@ impl Choices for Bytes<'_> {
     }
 }
 
-/// Can it match nothing (somewhere)?
-fn nullable(tree: &Tree) -> bool {
-    match tree {
-        Tree::Literal(_) | Tree::Set(_) => false,
-        Tree::Position(_) => true,
-        Tree::Seq(c) => c.iter().all(nullable),
-        Tree::Choice(c) => c.iter().any(nullable),
-        Tree::Repeat(child, min, _) => *min == 0 || nullable(child),
-        Tree::Capture(_, child) => nullable(child),
-    }
-}
-
-/// A **known difference**, found by this target. The oracle never follows an
-/// iteration that consumed nothing with another one. The program for `x{0,2}`
-/// does, so the checker also sees two branches that overlap only inside such
-/// an iteration, and refuses the pattern. That errs on the refusing side; for
-/// these shapes the oracle cannot confirm a refusal.
-fn has_emptyable_loop(tree: &Tree) -> bool {
-    let here = matches!(tree, Tree::Repeat(child, _, max)
-        if max.is_none_or(|m| m > 1) && nullable(child));
-    here || tree.children().into_iter().any(has_emptyable_loop)
-}
-
 fuzz_target!(|data: &[u8]| {
     let mut c = Bytes(data);
     // Small: the oracle lists every parse.
@@ -92,8 +69,7 @@ fuzz_target!(|data: &[u8]| {
     let checked = match CheckedPattern::compile(&pattern, limits()) {
         Ok(checked) => checked,
         Err(e) => {
-            let confirmable = oracle_can && !has_emptyable_loop(&tree);
-            if let Some(found) = e.ambiguity.as_ref().filter(|_| confirmable) {
+            if let Some(found) = e.ambiguity.as_ref().filter(|_| oracle_can) {
                 assert!(
                     conflict(&pattern, &found.witness),
                     "false ambiguity {:?}: {pattern:?}",

@@ -781,12 +781,12 @@ fn the_memory_budget_stops_the_check() {
 
 /// Found by the differential fuzz target. `($ | $ | "\r"){0,2}` then "aa": on
 /// "\raa" the first round can match nothing through either `$` and the second
-/// consume the break. The oracle does not follow an empty round with another,
-/// so it sees one result; the check follows the program, sees two branches
-/// matching the same (empty) text, and refuses. This pins that choice.
+/// consume the break. Every round is a step of the derivation, so the two
+/// readings differ and the pattern is refused (SAFEX20 §6.1). The oracle
+/// lists empty rounds too, and confirms the witness.
 #[test]
 fn overlapping_branches_in_an_empty_round_are_refused() {
-    let found = refused(Extent::WholeText, |ir| {
+    let build = |ir: &mut Ir| {
         let x = ir.position(PositionKind::EndOfLine(LineFamily::Safex));
         let y = ir.position(PositionKind::EndOfLine(LineFamily::Safex));
         let z = ir.literal("\r");
@@ -794,11 +794,25 @@ fn overlapping_branches_in_an_empty_round_are_refused() {
         let r = ir.repeat(c, 0, Some(2));
         let tail = ir.literal("aa");
         ir.seq(&[r, tail])
-    });
+    };
+    let found = refused(Extent::WholeText, build);
     assert_eq!(
         (found.id.as_str(), found.witness.as_str()),
         ("SFX-AMBIG-002", "\raa")
     );
+    assert!(conflict(&pattern(Extent::WholeText, build), &found.witness));
+    // The same with no maximum: one spare empty round is enough.
+    let star = |ir: &mut Ir| {
+        let x = ir.position(PositionKind::EndOfLine(LineFamily::Safex));
+        let y = ir.position(PositionKind::EndOfLine(LineFamily::Safex));
+        let z = ir.literal("\r");
+        let c = ir.choice(&[x, y, z]);
+        let r = ir.repeat(c, 0, None);
+        let tail = ir.literal("aa");
+        ir.seq(&[r, tail])
+    };
+    let found = refused(Extent::WholeText, star);
+    assert!(conflict(&pattern(Extent::WholeText, star), &found.witness));
 }
 
 /// The run of the VM that confirms a witness gets the bytes that are left,

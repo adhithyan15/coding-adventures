@@ -457,6 +457,10 @@ regularity under its bound (§9). The formal definitions go in the companion
 oracle spec. An independent reference interpreter written from that spec is
 the conformance authority, as SAFEX05 and SAFEX10 are for v0.
 
+**Repetition rounds.** Every round of a repetition is a step of the
+derivation. A round may match empty. Results that differ only by the branch
+taken in an empty round are different results (§7).
+
 ### 6.2 Unambiguity
 
 A pattern is **unambiguous** when, for every input, every start position and
