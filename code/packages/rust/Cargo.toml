@@ -1637,6 +1637,7 @@ members = [
   "physics2d-kinematic",
   "game-anim-tick",
   "audio-edit-core",
+  "audio-time-pitch",
   "game-render-list",
   "game-asset-pack",
   "lighting2d-visibility",

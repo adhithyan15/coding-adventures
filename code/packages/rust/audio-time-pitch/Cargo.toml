@@ -1,0 +1,15 @@
+[package]
+name = "audio-time-pitch"
+version = "0.1.0"
+edition = "2021"
+description = "AUD02: WSOLA Time-Stretching and Phase-Locked Phase Vocoder Time/Pitch Shifting"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+dsp-fft = { path = "../dsp-fft" }
+dsp-stft = { path = "../dsp-stft" }
+pcm-audio = { path = "../pcm-audio" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

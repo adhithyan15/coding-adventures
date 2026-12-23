@@ -730,6 +730,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-time-pitch"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "dsp-fft",
+ "dsp-stft",
+ "pcm-audio",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
