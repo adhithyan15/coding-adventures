@@ -599,7 +599,7 @@ points of §7 exact, or falls short of them:
   reported as `001`).
 - **Rewrites** are one fixed sentence per kind.
 - **Budgets.** `max_ambiguity_check_steps`, default 2,000,000, and
-  `max_ambiguity_check_bytes`, default 64 MiB. Literal branches of a choice
+  `max_ambiguity_check_bytes`, default 32 MiB. Literal branches of a choice
   share their prefixes in the search, and other branches are paired only when
   they can start with the same character (or both match nothing), so lists of
   5,000 keywords are checked within the defaults. Large lists of branches that
@@ -876,7 +876,7 @@ Modules (SAFEX23) are not part of this milestone.
 | CWE | Where it could occur | How it is addressed | Evidence | Status |
 |---|---|---|---|---|
 | CWE-674 (recursion) | The shared parser is recursive descent; the tree walks recurse | Nesting measured with a loop and refused above 32 before parsing; a configuration cannot raise it. Needs 256 KiB of stack in release, 2 MiB in debug | Each nesting construct at the limit and one past it, and far past it, on those stacks; fuzzing | `not-live` |
-| CWE-400/770 (resources) | Source size, token count, expansion by `separated by` and `wrapped` | 64 KiB source (1 MiB ceiling), 16,384 tokens (65,536 ceiling, lexing stops early); every IR node, set range and literal byte charged as it is made, and set arithmetic too; a per-file budget for `explain` | Expansion shapes under a counting allocator, peak below 64 MiB each; large sources in the hostile suite | `not-live` |
+| CWE-400/770 (resources) | Source size, token count, expansion by `separated by` and `wrapped` | 64 KiB source (1 MiB ceiling), 16,384 tokens (65,536 ceiling, lexing stops early); every IR node, set range and literal byte charged as it is made, and set arithmetic too; a per-file budget for `explain` | Expansion shapes under a counting allocator, peak below 32 MiB each; large sources in the hostile suite | `not-live` |
 | CWE-20 (input validation) | Source bytes and parameter values | UTF-8 and lexical checks, a grammar, typed conversion; parameters enter as literal text only | Truncation at every offset, single-byte changes, random words, two seeded generators, a fuzz target | Modelled |
 | CWE-1007/176 (bidi, confusables, encoding) | Source that reads differently from what it does | Invisible, format and control characters refused everywhere in source; names are ASCII; mixed-script and look-alike literals warn | Every code point of five Unicode classes, taken from a second source. The confusable test is a heuristic over a few scripts, not UTS #39 | Modelled |
 | CWE-1333 (token patterns) | The lexer's regular expressions | Simple token patterns | A structural check in `tests/grammar.rs`, with a negative control | Modelled |

@@ -7,7 +7,10 @@
 
 use crate::ast::*;
 use crate::check::max_chars;
-use crate::compiler::{analyse, compared, file_rules, Options, Parameters, MAX_COMPARED};
+use crate::compiler::{
+    analyse, compared, file_rules, rounds_to_probe, Options, Parameters, Unchecked, MAX_COMPARED,
+    MAX_ROUND_PROBES,
+};
 use crate::diag::{Code, Diagnostic, Diagnostics};
 use crate::front;
 use crate::print::{self, literal};
@@ -297,7 +300,11 @@ pub fn explain(
         .patterns
         .iter()
         .take(limits.max_patterns)
-        .map(|p| 2 + compared(&p.steps).len().min(MAX_COMPARED) as u64)
+        .map(|p| {
+            let compared = compared(&p.steps).len().min(MAX_COMPARED);
+            let rounds = rounds_to_probe(&p.steps).len().min(MAX_ROUND_PROBES);
+            2 + (compared + rounds) as u64
+        })
         .sum();
     let share =
         (limits.max_ambiguity_check_steps / runs.max(1)).min(options.vm.max_ambiguity_check_steps);
@@ -356,7 +363,7 @@ pub fn explain(
         } else {
             let (result, unchecked_prefix) =
                 analyse(pattern, &file.parameters, parameters, &shared);
-            if unchecked_prefix {
+            if unchecked_prefix.is_some() {
                 skipped.push("how the text before a compared capture can be split");
             }
             match result {
@@ -377,14 +384,15 @@ pub fn explain(
                 }
                 Err(e) => {
                     report.out.push_str("  refused\n");
-                    if e.0.iter().any(|d| d.code == Code::AmbiguityCheckLimit) {
+                    let check_ran_out = e.0.iter().any(|d| d.code == Code::AmbiguityCheckLimit);
+                    if check_ran_out {
                         skipped.push("the ambiguity check, which ran out of budget");
-                        if reduced {
-                            skipped.push(
-                                "explain's share of the budget was small: compile this pattern \
-                                 on its own",
-                            );
-                        }
+                    }
+                    if reduced && (check_ran_out || unchecked_prefix == Some(Unchecked::Budget)) {
+                        skipped.push(
+                            "explain's share of the budget was small: compile this pattern on \
+                             its own",
+                        );
                     }
                     issues = e.0;
                 }

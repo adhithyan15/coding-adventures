@@ -339,6 +339,124 @@ fn budget(options: &Options) -> Budget {
     }
 }
 
+/// The most repetitions whose single round is probed by itself.
+pub(crate) const MAX_ROUND_PROBES: usize = 8;
+
+/// Has this exactly one way to match any text it matches?
+fn fixed(step: &Step) -> bool {
+    match &step.kind {
+        StepKind::Text(..) | StepKind::Param(_) | StepKind::Set(_) | StepKind::LineBreak { .. } => {
+            true
+        }
+        StepKind::Group(steps) => steps.iter().all(fixed),
+        StepKind::Repeat {
+            count,
+            item,
+            separator: None,
+        } => count.bounds().1 == Some(count.bounds().0) && fixed(item),
+        _ => false,
+    }
+}
+
+/// One round of each repetition that runs more than once and can split its
+/// text: the separator, if any, then the item. The probe of the whole pattern
+/// puts no capture inside a round, so a split there is invisible to it.
+pub(crate) fn rounds_to_probe(steps: &[Step]) -> Vec<(Vec<Step>, Span)> {
+    every_step(steps)
+        .into_iter()
+        .filter_map(|step| {
+            let parts: [Option<&Step>; 2] = match &step.kind {
+                StepKind::Repeat {
+                    count,
+                    item,
+                    separator,
+                } if count.bounds().1.is_none_or(|max| max > 1) => {
+                    [separator.as_deref(), Some(item)]
+                }
+                StepKind::Separated { item, separator } => [Some(separator), Some(item)],
+                _ => return None,
+            };
+            let mut round = Vec::new();
+            for part in parts.into_iter().flatten() {
+                match &part.kind {
+                    StepKind::Group(inner) => round.extend(inner.iter().cloned()),
+                    _ => round.push(part.clone()),
+                }
+            }
+            (!round.iter().all(fixed)).then_some((round, step.span))
+        })
+        .collect()
+}
+
+/// Would a round match differently on its own than inside the pattern?
+fn looks_around(round: &[Step]) -> bool {
+    every_step(round).iter().any(|s| {
+        matches!(
+            s.kind,
+            StepKind::Context { .. }
+                | StepKind::Position(_)
+                | StepKind::WholeWord { .. }
+                | StepKind::RestOfLine
+                | StepKind::RestOfText
+        )
+    })
+}
+
+fn not_analysed(span: Span) -> Diagnostic {
+    Diagnostic::new(
+        Code::WarningsNotAnalysed,
+        span,
+        "the check for harmless splits could not be completed; warnings may be missing",
+    )
+}
+
+/// Probe one round of each repetition alone. A split found there is a split of
+/// the whole pattern, and a harmless one, since the pattern compiled.
+fn round_warnings(
+    pattern: &PatternDecl,
+    parameters: &Parameters,
+    options: &Options,
+) -> Option<Diagnostic> {
+    let mut unfinished = None;
+    for (index, (round, span)) in rounds_to_probe(&pattern.steps).into_iter().enumerate() {
+        if index >= MAX_ROUND_PROBES || looks_around(&round) {
+            unfinished = Some(not_analysed(pattern.name.span));
+            continue;
+        }
+        match probe(Scope::WholeText, &round, span, parameters, options) {
+            Probe::Clean => {}
+            Probe::Refused(refused) if refused.0.ambiguity.is_some() => {
+                let mut d = from_vm(&refused.0, span, &refused.1);
+                d.code = Code::AmbiguousRepetitionW;
+                d.span = span;
+                d.related.clear();
+                d.message = "one round of this repetition can be split in more than one way; \
+                             every split gives the same result"
+                    .to_owned();
+                d.help = refused
+                    .0
+                    .ambiguity
+                    .as_ref()
+                    .map(|a| format!("for example a round matching {}", quoted(&a.witness)));
+                return Some(d);
+            }
+            Probe::Refused(_) | Probe::Unbuilt(_) => {
+                unfinished = Some(not_analysed(pattern.name.span));
+            }
+        }
+    }
+    unfinished
+}
+
+/// Why `SFX-PRIM-006` could not be checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unchecked {
+    /// A budget ran out, so a larger one may settle it.
+    Budget,
+    /// The prefix has a shape the check does not cover.
+    Shape,
+}
+
 /// Why a probe says nothing, or what it found.
 enum Probe {
     /// The pattern has one derivation only.
@@ -377,20 +495,13 @@ fn warnings_of(
     options: &Options,
 ) -> Option<Diagnostic> {
     let span = pattern.name.span;
-    let not_analysed = || {
-        Diagnostic::new(
-            Code::WarningsNotAnalysed,
-            span,
-            "the check for harmless splits ran out of budget; warnings may be missing",
-        )
-    };
     let (error, lowered) = match probe(scope, &pattern.steps, span, parameters, options) {
-        Probe::Clean => return None,
-        Probe::Unbuilt(_) => return Some(not_analysed()),
+        Probe::Clean => return round_warnings(pattern, parameters, options),
+        Probe::Unbuilt(_) => return Some(not_analysed(span)),
         Probe::Refused(refused) => *refused,
     };
     if error.ambiguity.is_none() {
-        return Some(not_analysed());
+        return Some(not_analysed(span));
     }
     let mut d = from_vm(&error, span, &lowered);
     let nodes = error
@@ -524,10 +635,10 @@ fn prefix_splits(
     pattern: &PatternDecl,
     parameters: &Parameters,
     options: &Options,
-) -> Option<(Diagnostic, bool)> {
+) -> Option<(Diagnostic, Option<Unchecked>)> {
     for (index, (name, span)) in compared(&pattern.steps).into_iter().enumerate() {
         // The flag says the check did not finish.
-        let refuse = |why: &str, unchecked: bool| {
+        let refuse = |why: &str, unchecked: Option<Unchecked>| {
             let d = Diagnostic::new(
                 Code::SameTextPrefixSplit,
                 span,
@@ -539,26 +650,32 @@ fn prefix_splits(
             Some((d, unchecked))
         };
         if index >= MAX_COMPARED {
-            return refuse("are one comparison too many to check", true);
+            return refuse(
+                "are one comparison too many to check",
+                Some(Unchecked::Shape),
+            );
         }
         let Some(prefix) = up_to_capture(&pattern.steps, &name.text) else {
-            return refuse("could not be found", true);
+            return refuse("could not be found", Some(Unchecked::Shape));
         };
         if !prefix.iter().all(probe_sees) {
             return refuse(
                 "repeat something that can itself be split, which is not checked",
-                true,
+                Some(Unchecked::Shape),
             );
         }
         // Whole text, so that every split must account for the same span.
         match probe(Scope::WholeText, &prefix, span, parameters, options) {
             Probe::Clean => {}
-            Probe::Unbuilt(d) => return Some((d, true)),
+            Probe::Unbuilt(d) => return Some((d, Some(Unchecked::Shape))),
             Probe::Refused(refused) => {
                 return if refused.0.ambiguity.is_some() {
-                    refuse("can match the same text in two ways", false)
+                    refuse("can match the same text in two ways", None)
                 } else {
-                    refuse("could not be checked within the budget", true)
+                    refuse(
+                        "could not be checked within the budget",
+                        Some(Unchecked::Budget),
+                    )
                 };
             }
         }
@@ -587,7 +704,7 @@ pub(crate) fn analyse(
     declared: &[Name],
     parameters: &Parameters,
     options: &Options,
-) -> (Result<CompiledPattern, Diagnostics>, bool) {
+) -> (Result<CompiledPattern, Diagnostics>, Option<Unchecked>) {
     let found = check::check(pattern, declared, options.max_same_text_length);
     let (mut warnings, errors): (Vec<_>, Vec<_>) = found
         .into_iter()
@@ -597,10 +714,10 @@ pub(crate) fn analyse(
         Err(Diagnostics(errors))
     };
     let Some(scope) = pattern.scope else {
-        return (fail(errors, warnings), false);
+        return (fail(errors, warnings), None);
     };
     if !errors.is_empty() {
-        return (fail(errors, warnings), false);
+        return (fail(errors, warnings), None);
     }
     if let Some((d, unchecked)) = prefix_splits(pattern, parameters, options) {
         return (fail(vec![d], warnings), unchecked);
@@ -610,11 +727,11 @@ pub(crate) fn analyse(
         match Lowerer::new(budget(options), parameters, false).pattern(scope, &pattern.steps, span)
         {
             Ok(l) => l,
-            Err(d) => return (fail(vec![d], warnings), false),
+            Err(d) => return (fail(vec![d], warnings), None),
         };
     let checked = match CheckedPattern::compile(&lowered.pattern, options.vm) {
         Ok(c) => c,
-        Err(e) => return (fail(vec![from_vm(&e, span, &lowered)], warnings), false),
+        Err(e) => return (fail(vec![from_vm(&e, span, &lowered)], warnings), None),
     };
     if options.warnings {
         warnings.extend(warnings_of(scope, pattern, parameters, options));
@@ -625,7 +742,7 @@ pub(crate) fn analyse(
         warnings,
         syntax: pattern.clone(),
     };
-    (Ok(compiled), false)
+    (Ok(compiled), None)
 }
 
 /// Rules about the file as a whole: unique names, and parameter values.
