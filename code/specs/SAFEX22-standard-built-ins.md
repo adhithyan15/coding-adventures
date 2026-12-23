@@ -354,8 +354,8 @@ an alphabet an accepted item that holds it.
 | `http_url_text` | letters, digits, ``!$&'()*+,-./:;=?@_~%#``, and U+00A0 to U+10FFFD but for noncharacters | **no** | **no** | safe | safe | safe | safe |
 | `mime_type_text` | tab, U+0020 to U+007E (space, `,`, `;` and `\|` among them), U+0080 to U+00FF | **no** | **no** | **no** | **no** | safe | **no** |
 
-Letters and digits are ASCII. Of these six, **only a line break is safe for
-MIME types**, and only a space, tab, line break or `|` for URLs. `-` does not
+Letters and digits are ASCII. Of these six, **only LF or CR is safe for MIME
+types**, and only a space, tab, LF, CR or `|` for URLs. `-` does not
 separate dates, times or versions: `1.0.0-2.0.0` is one version that splits
 into two.
 
@@ -372,23 +372,31 @@ Work is linear in the input for every built-in, with very different factors.
 Budgets are the VM's defaults: 200,000,000 iteration steps and 100,000 matches
 per call, and 1 MiB of input.
 
-**Metered steps a byte** (SAFEX21) on the worst text found for each built-in.
-They are measurements, **not bounds**, and are not proved. A text is a prefix,
-a unit repeated to 64 KiB, and a suffix; `tests/costs.rs` holds each shape and
-pins each figure to within one step. "Bounded" means the format has a longest
-text, so validating costs no more for a longer input.
+**Metered steps a byte** (SAFEX21) on the worst text found for each built-in,
+to the nearest step. They are measurements, **not bounds**, and are not
+proved: a text nobody tried may cost more.
+
+A text is a prefix, a unit repeated to 64 KiB, and a suffix. The worst were
+looked for by trying every unit of one or two tokens of each format's alphabet,
+then hill-climbing with restarts over prefix, unit and suffix on inputs of
+4 KiB (units to 700 characters), then sweeping the lengths of labels and runs;
+the winners were measured at 64 KiB. `tests/costs.rs` holds each shape, and
+also a shape for each significant path of each built-in (build metadata,
+parameters, escapes, ports, leap days and so on), and pins every one to a tenth
+of a step. "Bounded" means the format has a longest text, so validating costs
+no more for a longer input.
 
 | Built-in | Validating a whole text | Searching |
 |---|---:|---:|
-| `ipv4_address` | bounded | 25 |
+| `ipv4_address` | bounded | 29 |
 | `uuid`, `versioned_uuid` | bounded | 36 |
 | `hex_colour` | bounded | 23 |
-| `email_address` | 26 | 42 |
-| `email_address_text` | 16 | 24 |
-| `dot_atom_email_address` | 26 | 59 |
-| `dot_atom_email_address_text` | 16 | 41 |
-| `full_date` | bounded | 36 |
-| `full_date_text` | bounded | 12 |
+| `email_address` | 28 | 52 |
+| `email_address_text` | 17 | 34 |
+| `dot_atom_email_address` | 28 | 59 |
+| `dot_atom_email_address_text` | 17 | 41 |
+| `full_date` | bounded | 38 |
+| `full_date_text` | bounded | 17 |
 | `full_time` | 22 | 63 |
 | `full_time_text` | 11 | 22 |
 | `date_time` | 32 | 125 |
@@ -400,10 +408,10 @@ text, so validating costs no more for a longer input.
 | `decimal_number` | 8 | 15 |
 | `json_number` | 14 | 20 |
 | `host_name` | bounded | **1,274** |
-| `http_url` | 84 | 84 |
+| `http_url` | 84 | 93 |
 | `http_url_text` | 45 | 45 |
 | `mime_type` | 58 | 75 |
-| `mime_type_text` | 33 | 42 |
+| `mime_type_text` | 33 | 51 |
 
 - **`host_name` in a search is the expensive one:** its 254-character
   look-ahead at every start costs that over a long run of name characters.
