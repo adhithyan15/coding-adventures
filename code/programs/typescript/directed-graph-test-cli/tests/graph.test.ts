@@ -35,7 +35,7 @@ import {
   CycleError,
   NodeNotFoundError,
   EdgeNotFoundError,
-} from "../src/graph.js";
+} from "@coding-adventures/directed-graph/src/graph.js";
 
 function expectThrowsInstanceOf(
   fn: () => unknown,

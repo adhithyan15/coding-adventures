@@ -115,8 +115,8 @@ Property bags use JSON-like scalar values (`string | number | boolean | null`). 
 
 ## Running Tests
 
-```bash
-npm test
-```
+The tests live in
+[`code/programs/typescript/directed-graph-test-cli`](../../../programs/typescript/directed-graph-test-cli);
+this package's `BUILD` only builds and type-checks. See that program's `README.md`.
 
-Tests require 80%+ line coverage (enforced by `node --test --experimental-test-coverage`).
+Warrant contract: pending (`code/specs/contracts/directed-graph/`).

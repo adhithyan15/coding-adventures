@@ -20,8 +20,8 @@ import {
   toDot,
   toMermaid,
   toAsciiTable,
-} from "../src/index.js";
-import type { DotOptions, MermaidOptions } from "../src/index.js";
+} from "@coding-adventures/directed-graph/src/index.js";
+import type { DotOptions, MermaidOptions } from "@coding-adventures/directed-graph/src/index.js";
 
 // ---------------------------------------------------------------------------
 // Helper: create a turnstile FSM (used in many tests)
