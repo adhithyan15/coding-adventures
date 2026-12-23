@@ -10,6 +10,13 @@
 //! | `generate` | two patterns | generation panics or reports a text the oracle contradicts |
 //! | `budgets` | a pattern, a text and one budget set below what the run used | the breach is not that budget's typed error, or a budget equal to the need changes the answer |
 //!
+//! `budgets` measures a run's need where the VM reports it. A compile budget
+//! reports none, so the target searches for the smallest limit that compiles:
+//! one less must be that budget's diagnostic. A search cannot see a check
+//! that is not made at all, so two facts are also known in advance: an
+//! ambiguous pattern is never accepted, however small the ambiguity budget,
+//! and a subtree under `{0,0}` is priced although nothing of it is written.
+//!
 //! ## The coverage signal
 //!
 //! `coding_adventures_test_bootstrap::fuzz` has no compiler instrumentation: a
@@ -845,10 +852,148 @@ type Delivery = fn(Result<Answer, MatchError>) -> Result<Answer, MatchError>;
 /// The compile-time budgets have no measured need (nodes aside): there a
 /// tightened compile must either give the same answer or refuse with that
 /// budget's diagnostic.
+/// How a pattern is compiled. The product's is [`CheckedPattern::compile`]; a
+/// negative control hands in a broken one.
+type Compiler = fn(&Pattern, Limits) -> Compiled;
+
+/// A budget on compiling: the field of [`Limits`] it names, the most the
+/// target gives it, and the diagnostics a refusal for it may carry.
+struct CompileBudget {
+    set: fn(&mut Limits, u64),
+    most: u64,
+    expected: &'static [&'static str],
+}
+
+/// The compile budget called `which`, if it is one that reports no need.
+fn compile_budget(which: &str) -> Option<CompileBudget> {
+    let of = |set, most, expected| {
+        Some(CompileBudget {
+            set,
+            most,
+            expected,
+        })
+    };
+    let generous = limits();
+    match which {
+        "compile-steps" => of(
+            |l, n| l.max_compile_steps = n,
+            generous.max_compile_steps,
+            &["SFX-LIM-004", "SFX-LIM-007"],
+        ),
+        // The check's own form of a program is held to the same number.
+        "instructions" => of(
+            |l, n| l.max_instructions = n,
+            generous.max_instructions,
+            &["SFX-LIM-004", "SFX-LIM-007"],
+        ),
+        "ambiguity-steps" => of(
+            |l, n| l.max_ambiguity_check_steps = n,
+            generous.max_ambiguity_check_steps,
+            &["SFX-LIM-007"],
+        ),
+        _ => None,
+    }
+}
+
+impl CompileBudget {
+    /// [`limits`] with this budget at `n`.
+    fn at(&self, n: u64) -> Limits {
+        let mut held = limits();
+        (self.set)(&mut held, n);
+        held
+    }
+
+    /// Bisect between a limit that does not compile and one that does:
+    /// `Some((below, held))` where `below` is one less than the limit `held`
+    /// compiled under. `None` if nothing at all is needed.
+    fn edge(
+        &self,
+        pattern: &Pattern,
+        compile: Compiler,
+    ) -> Result<Option<(u64, CheckedPattern)>, &'static str> {
+        if compile(pattern, self.at(0)).is_ok() {
+            return Ok(None);
+        }
+        let mut held = compile(pattern, self.at(self.most)).map_err(|_| "budget-refused-enough")?;
+        let (mut fails, mut passes) = (0, self.most);
+        while passes - fails > 1 {
+            let middle = fails + (passes - fails) / 2;
+            match compile(pattern, self.at(middle)) {
+                Ok(checked) => (passes, held) = (middle, checked),
+                Err(_) => fails = middle,
+            }
+        }
+        Ok(Some((fails, held)))
+    }
+}
+
+/// An ambiguous pattern under `reject` is refused whatever the check's budget:
+/// for the ambiguity if it got that far, and otherwise for the budget.
+fn stays_refused(
+    pattern: &Pattern,
+    budget: &CompileBudget,
+    roll: u64,
+    edges: &mut Edges,
+    compile: Compiler,
+) -> Result<(), &'static str> {
+    for tight in [0, roll % 400, roll] {
+        let Err(e) = compile(pattern, budget.at(tight)) else {
+            return Err("budget-ambiguous-accepted");
+        };
+        let id = e.id.as_str();
+        if id == "SFX-LIM-007" {
+            edges.add(&["breach", "ambiguous"], 0);
+        } else {
+            ensure(id.starts_with("SFX-AMBIG-"), "budget-wrong-diagnostic")?;
+        }
+    }
+    Ok(())
+}
+
+/// A need known in advance. `k` sets, `n` times over, the whole under `{0,0}`:
+///
+/// ```text
+/// Repeat{0,0}(Repeat{n,n}(Seq[set; k]))
+/// ```
+///
+/// Nothing is written but the two anchors and `Match`, yet every node is
+/// priced (SAFEX21): each set is one step, the sequence `k + 1`, and `n`
+/// copies `(k + 2) × n + 1`; the copies are `k × n` instructions beside the
+/// three.
+fn dropped_subtree(
+    which: &str,
+    roll: u64,
+    edges: &mut Edges,
+    compile: Compiler,
+) -> Result<(), &'static str> {
+    let (k, n) = (1 + roll % 4, 2 + (roll / 4) % 399);
+    let need = match which {
+        "compile-steps" => (k + 2) * n + 1,
+        "instructions" => k * n + 3,
+        _ => return Ok(()),
+    };
+    let Some(budget) = compile_budget(which) else {
+        return Ok(());
+    };
+    let mut ir = Ir::new();
+    let sets: Vec<NodeId> = (0..k).map(|_| ir.set(&[('a', 'z')])).collect();
+    let body = ir.seq(&sets);
+    let copies = ir.repeat(body, n as u32, Some(n as u32));
+    let none = ir.repeat(copies, 0, Some(0));
+    let pattern = ir.finish(none, Extent::Search);
+    compile(&pattern, budget.at(need)).map_err(|_| "budget-refused-enough")?;
+    let Err(e) = compile(&pattern, budget.at(need - 1)) else {
+        return Err("budget-not-enforced");
+    };
+    edges.add(&["breach", "dropped", which], 0);
+    ensure(e.id.as_str() == "SFX-LIM-004", "budget-wrong-diagnostic")
+}
+
 fn budgets_delivering(
     data: &[u8],
     edges: &mut Edges,
     deliver: Delivery,
+    compile: Compiler,
 ) -> Result<(), &'static str> {
     let mut c = Bytes(data);
     let which = BUDGETS[c.pick(BUDGETS.len() as u64) as usize];
@@ -881,8 +1026,19 @@ fn budgets_delivering(
         pattern.policies.ambiguity = AmbiguityPolicy::Report;
     }
     let generous = limits();
-    let Ok(checked) = CheckedPattern::compile(&pattern, generous) else {
-        return Ok(());
+    dropped_subtree(which, roll, edges, compile)?;
+    let checked = match compile(&pattern, generous) {
+        Ok(checked) => checked,
+        Err(e) => {
+            return match compile_budget(which) {
+                Some(budget)
+                    if which == "ambiguity-steps" && e.id.as_str().starts_with("SFX-AMBIG-") =>
+                {
+                    stays_refused(&pattern, &budget, roll, edges, compile)
+                }
+                _ => Ok(()),
+            };
+        }
     };
 
     // An operation the pattern allows, and that draws on this budget.
@@ -930,38 +1086,45 @@ fn budgets_delivering(
         .allows(Operation::FindAll)
         .then(|| checked.find_all(&text).map(|all| all.len()));
 
-    let compile_budget = match which {
-        "compile-steps" => Some((roll % 400, ["SFX-LIM-004", "SFX-LIM-007"])),
-        "instructions" => Some((roll % 60, ["SFX-LIM-004", "SFX-LIM-007"])),
-        "nodes" => {
-            let Some(tight) = below(pattern.nodes.len() as u64) else {
-                return Ok(());
-            };
-            Some((tight, ["SFX-LIM-002", "SFX-LIM-002"]))
-        }
-        "ambiguity-steps" => Some((roll % 400, ["SFX-LIM-007", "SFX-LIM-007"])),
-        _ => None,
-    };
-    if let Some((tight, expected)) = compile_budget {
-        let mut held = generous;
-        match which {
-            "compile-steps" => held.max_compile_steps = tight,
-            "instructions" => held.max_instructions = tight,
-            "nodes" => held.max_ast_nodes = tight as usize,
-            _ => held.max_ambiguity_check_steps = tight,
-        }
-        return match CheckedPattern::compile(&pattern, held) {
-            Err(e) => {
-                edges.add(&["breach", which], 0);
-                ensure(expected.contains(&e.id.as_str()), "budget-wrong-diagnostic")
-            }
-            Ok(held) => {
-                // The node count is exact, so compiling must have failed.
-                ensure(which != "nodes", "budget-not-enforced")?;
-                let got = deliver(answer(&held, operation, &text, &template));
-                ensure(got.as_ref() == Ok(&baseline), "budget-changed-answer")
-            }
+    if which == "nodes" {
+        // The need is exact: one node fewer must not compile.
+        let Some(tight) = below(pattern.nodes.len() as u64) else {
+            return Ok(());
         };
+        let mut held = generous;
+        held.max_ast_nodes = tight as usize;
+        let Err(e) = compile(&pattern, held) else {
+            return Err("budget-not-enforced");
+        };
+        edges.add(&["breach", which], 0);
+        return ensure(e.id.as_str() == "SFX-LIM-002", "budget-wrong-diagnostic");
+    }
+    if let Some(budget) = compile_budget(which) {
+        let refused = |e: safex_vm::CompileError| {
+            ensure(
+                budget.expected.contains(&e.id.as_str()),
+                "budget-wrong-diagnostic",
+            )
+        };
+        let same = |held: &CheckedPattern| {
+            let got = deliver(answer(held, operation, &text, &template));
+            ensure(got.as_ref() == Ok(&baseline), "budget-changed-answer")
+        };
+        // Some tight limit, wherever it falls.
+        match compile(&pattern, budget.at(roll % 400)) {
+            Err(e) => refused(e)?,
+            Ok(held) => same(&held)?,
+        }
+        // And the edge: the smallest limit that compiles, and one less.
+        let Some((under, held)) = budget.edge(&pattern, compile)? else {
+            return Ok(());
+        };
+        same(&held)?;
+        let Err(e) = compile(&pattern, budget.at(under)) else {
+            return Err("budget-not-enforced");
+        };
+        edges.add(&["breach", which], 0);
+        return refused(e);
     }
 
     // The run budgets: what was needed, whether that figure is exact for
@@ -1083,15 +1246,73 @@ fn budgets_delivering(
 }
 
 fn budgets(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
-    budgets_delivering(data, edges, |outcome| outcome)
+    budgets_delivering(data, edges, |outcome| outcome, CheckedPattern::compile)
 }
 
 /// Broken on purpose: a budget error is handed on as "no match".
 fn budgets_swallowed(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
-    budgets_delivering(data, edges, |outcome| match outcome {
+    let swallow: Delivery = |outcome| match outcome {
         Err(MatchError::LimitExceeded { .. }) => Ok(Answer::Yes(false)),
         other => other,
+    };
+    budgets_delivering(data, edges, swallow, CheckedPattern::compile)
+}
+
+/// Broken on purpose: a check that ran out of budget passes the pattern.
+fn exhaustion_accepted(pattern: &Pattern, limits: Limits) -> Compiled {
+    match CheckedPattern::compile(pattern, limits) {
+        Err(e) if e.id.as_str() == "SFX-LIM-007" => {
+            let mut unchecked = pattern.clone();
+            unchecked.policies.ambiguity = AmbiguityPolicy::Report;
+            CheckedPattern::compile(&unchecked, limits)
+        }
+        other => other,
+    }
+}
+
+/// Broken on purpose: one node's steps are never refused; the total still is.
+fn node_steps_unchecked(pattern: &Pattern, mut limits: Limits) -> Compiled {
+    let result = CheckedPattern::compile(pattern, limits);
+    match result {
+        Err(e) if e.id.as_str() == "SFX-LIM-004" && !e.path.is_empty() => {
+            limits.max_compile_steps = limits.max_compile_steps.max(1 << 20);
+            CheckedPattern::compile(pattern, limits)
+        }
+        other => other,
+    }
+}
+
+/// The fuzzer bytes of the two tests below: seeded, so the same every run.
+fn random_inputs() -> impl Iterator<Item = Vec<u8>> {
+    let mut random = 0x5AFE_2100_0B0D_u64;
+    (0..20_000).map(move |_| {
+        (0..96)
+            .map(|_| {
+                random ^= random << 13;
+                random ^= random >> 7;
+                random ^= random << 17;
+                (random >> 24) as u8
+            })
+            .collect()
     })
+}
+
+/// Does `budgets` ever make this complaint about a broken compiler?
+fn complains(compile: Compiler, complaint: &str) -> bool {
+    random_inputs().any(|data| {
+        let result = budgets_delivering(&data, &mut Edges::default(), |outcome| outcome, compile);
+        result == Err(complaint)
+    })
+}
+
+#[test]
+fn an_accepted_ambiguity_exhaustion_is_caught() {
+    assert!(complains(exhaustion_accepted, "budget-ambiguous-accepted"));
+}
+
+#[test]
+fn an_unchecked_node_budget_is_caught() {
+    assert!(complains(node_steps_unchecked, "budget-not-enforced"));
 }
 
 /// The negative control of `budgets`: swallowing a breach is caught.
@@ -1108,25 +1329,23 @@ fn a_swallowed_budget_error_is_caught() {
 /// assertions is idle.
 #[test]
 fn every_budget_is_breached() {
-    let mut random = 0x5AFE_2100_0B0D_u64;
     let mut seen = std::collections::BTreeSet::new();
-    for _ in 0..20_000 {
-        let data: Vec<u8> = (0..96)
-            .map(|_| {
-                random ^= random << 13;
-                random ^= random >> 7;
-                random ^= random << 17;
-                (random >> 24) as u8
-            })
-            .collect();
+    for data in random_inputs() {
         let mut edges = Edges::default();
         assert_eq!(budgets(&data, &mut edges), Ok(()), "{data:?}");
         seen.extend(edges.0);
     }
-    for which in BUDGETS {
+    // Each budget, and the cases whose need is known in advance.
+    let known: [&[&str]; 3] = [
+        &["breach", "ambiguous"],
+        &["breach", "dropped", "compile-steps"],
+        &["breach", "dropped", "instructions"],
+    ];
+    let each = BUDGETS.map(|which| vec!["breach", which]);
+    for parts in each.iter().map(Vec::as_slice).chain(known) {
         let mut breach = Edges::default();
-        breach.add(&["breach", which], 0);
-        assert!(seen.contains(&breach.0[0]), "no breach of {which}");
+        breach.add(parts, 0);
+        assert!(seen.contains(&breach.0[0]), "nothing reaches {parts:?}");
     }
 }
 
