@@ -276,7 +276,7 @@ a later proof-format design.
 ### 9.1 Added by security review after approval
 
 The owner approved the decisions above. The security review of this spec then added rules
-that only narrow what may count as agreement. They are listed here so they can be
+that narrow what may count as agreement, with the syntax and flag those need. They are listed here so they can be
 confirmed or reversed:
 
 - a likelihood consensus needs at least two named hypotheses, written with the new
