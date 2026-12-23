@@ -109,6 +109,8 @@
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
 
+% NOTE (#15199): `suffix-meaning.adj`, named in comments here
+% has since been deleted; see git history.
 table comparative_adjective_rule {
     columns rule, description
 
