@@ -8,6 +8,11 @@ The browser shows its unfiltered first page when a search fails. Its result
 summary now carries the error (invalid or too expensive pattern) instead of
 counting those rows as matches (#22639).
 
+The browser rebuilds its properties after every action, which ran a failing
+search again each time, at the price of its whole match budget. The session now
+keeps the last failed query's error and answers with it until the query, the
+current deck or the collection changes. Any write to the collection forgets it.
+
 ### Fixed — the focused note field always has a name (E4)
 
 `note-editor-selected-field-label` was `""` when no field was selected (a

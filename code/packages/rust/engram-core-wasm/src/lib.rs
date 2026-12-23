@@ -6,7 +6,9 @@
 
 #![forbid(unsafe_code)]
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::{Deref, DerefMut};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use engram_anki_package::{
@@ -27,7 +29,7 @@ use engram_core::{
     BasicCardCsvImportOptions, Card, CardFlag, CardLineage, CardProgress, CardSearchResult,
     CardState, ClozeRenderSide, DeckOptions, EngramSnapshot, ExternalSourceRecord,
     ExternalSourceTarget, LeechAction, MediaAssetRecord, Note, NoteFieldValue, Rating,
-    SearchContext, TypeAnswerSpec,
+    SearchContext, SearchError, TypeAnswerSpec,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -280,9 +282,102 @@ const DEMO_SNAPSHOT_JSON: &str = r#"{
   "activeSession": null
 }"#;
 
+/// The session's collection, with what searching it has already found out.
+///
+/// ## Why a failed search is kept
+///
+/// The browser's properties are rebuilt after every action, and each rebuild
+/// runs the saved query. A query that is refused, or too expensive, spends the
+/// whole of its match budget before it says so, and would spend it again on
+/// every click until the query was edited. So the error is kept, and the same
+/// query is answered with it without searching.
+///
+/// ## Why it cannot go stale
+///
+/// Reading the collection goes through [`Deref`]. The only way to change it is
+/// through [`DerefMut`], which forgets the error first, so no write can leave an
+/// old answer behind. The key holds the other two inputs: the query and the
+/// current deck. The clock is deliberately not part of it, or nothing would ever
+/// be reused.
+#[derive(Debug, Default)]
+struct TrackedState {
+    state: AppState,
+    failed_search: RefCell<Option<FailedSearch>>,
+    /// How many searches have really run.
+    #[cfg(test)]
+    searches: std::cell::Cell<usize>,
+}
+
+#[derive(Debug)]
+struct FailedSearch {
+    query: String,
+    current_deck_id: Option<String>,
+    error: SearchError,
+}
+
+impl TrackedState {
+    /// [`search_cards_with_context`], except that a query that has just failed
+    /// on this collection fails again without being run.
+    fn search(
+        &self,
+        query: &str,
+        now: u64,
+        current_deck_id: Option<&str>,
+    ) -> Result<Vec<CardSearchResult>, SearchError> {
+        if let Some(failed) = self.failed_search.borrow().as_ref() {
+            if failed.query == query && failed.current_deck_id.as_deref() == current_deck_id {
+                return Err(failed.error.clone());
+            }
+        }
+        #[cfg(test)]
+        self.searches.set(self.searches.get() + 1);
+        let context = SearchContext {
+            current_deck_id,
+            ..SearchContext::default()
+        };
+        search_cards_with_context(&self.state, query, now, context).inspect_err(|error| {
+            *self.failed_search.borrow_mut() = Some(FailedSearch {
+                query: query.to_string(),
+                current_deck_id: current_deck_id.map(str::to_string),
+                error: error.clone(),
+            });
+        })
+    }
+}
+
+impl From<AppState> for TrackedState {
+    fn from(state: AppState) -> Self {
+        TrackedState {
+            state,
+            ..TrackedState::default()
+        }
+    }
+}
+
+impl Deref for TrackedState {
+    type Target = AppState;
+
+    fn deref(&self) -> &AppState {
+        &self.state
+    }
+}
+
+impl DerefMut for TrackedState {
+    fn deref_mut(&mut self) -> &mut AppState {
+        *self.failed_search.get_mut() = None;
+        &mut self.state
+    }
+}
+
+impl Serialize for TrackedState {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.state.serialize(serializer)
+    }
+}
+
 #[derive(Default)]
 pub struct EngramSession {
-    state: AppState,
+    state: TrackedState,
     selected_deck_id: Option<String>,
     active_screen: EngramAppScreen,
     browser: BrowserSessionState,
@@ -768,8 +863,9 @@ impl EngramSession {
 
     pub fn new_demo() -> Self {
         Self {
-            state: serde_json::from_str(DEMO_SNAPSHOT_JSON)
-                .expect("built-in Engram demo snapshot must be valid AppState JSON"),
+            state: serde_json::from_str::<AppState>(DEMO_SNAPSHOT_JSON)
+                .expect("built-in Engram demo snapshot must be valid AppState JSON")
+                .into(),
             ..Self::default()
         }
     }
@@ -925,7 +1021,7 @@ impl EngramSession {
 
             let session: SessionSnapshot = serde_json::from_str(session_json)
                 .map_err(|err| format!("invalid session snapshot: {err}"))?;
-            self.state = session.state;
+            *self.state = session.state;
             self.restore_presentation_cursor(
                 serde_json::from_value(session.cursor).unwrap_or_default(),
             );
@@ -937,7 +1033,7 @@ impl EngramSession {
         catch_json(|| {
             let state: AppState = serde_json::from_str(snapshot_json)
                 .map_err(|err| format!("invalid snapshot: {err}"))?;
-            self.state = state;
+            *self.state = state;
             self.selected_deck_id = None;
             self.browser = BrowserSessionState::default();
             self.review = ReviewSessionState::default();
@@ -958,7 +1054,7 @@ impl EngramSession {
         catch_json(|| {
             let snapshot: EngramSnapshot = serde_json::from_str(snapshot_json)
                 .map_err(|err| format!("invalid backup: {err}"))?;
-            self.state =
+            *self.state =
                 restore_engram_snapshot(snapshot).map_err(|err| err.message.to_string())?;
             self.selected_deck_id = None;
             self.browser = BrowserSessionState::default();
@@ -1002,7 +1098,7 @@ impl EngramSession {
                 )?;
             }
             let command = command.into_core_command();
-            self.state = reduce(&self.state, command);
+            *self.state = reduce(&self.state, command);
             if resets_browser {
                 self.selected_deck_id = None;
                 self.browser = BrowserSessionState::default();
@@ -1081,7 +1177,7 @@ impl EngramSession {
 
     pub fn empty_filtered_deck(&mut self, deck_id: &str) -> String {
         catch_json(|| {
-            self.state = empty_core_filtered_deck(&self.state, deck_id);
+            *self.state = empty_core_filtered_deck(&self.state, deck_id);
             Ok(ok_with("state", &self.state))
         })
     }
@@ -1096,7 +1192,7 @@ impl EngramSession {
     ) -> String {
         catch_json(|| {
             validate_filtered_deck_target(&self.state, deck_id)?;
-            self.state = rebuild_core_filtered_deck(
+            *self.state = rebuild_core_filtered_deck(
                 &self.state,
                 deck_id,
                 search,
@@ -1179,18 +1275,19 @@ impl EngramSession {
                     }
                 }
                 EngramAppEvent::Reveal => {
-                    self.state = reduce(&self.state, engram_core::EngramCommand::RevealCurrentCard);
+                    *self.state =
+                        reduce(&self.state, engram_core::EngramCommand::RevealCurrentCard);
                 }
                 EngramAppEvent::Undo => {
                     let session_id = active_session_id(&self.state, "undo")?;
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::UndoLastReview { session_id },
                     );
                 }
                 EngramAppEvent::BuryCard => {
                     let card_id = current_active_card_id(&self.state, "bury")?;
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::BuryCard {
                             card_id,
@@ -1201,7 +1298,7 @@ impl EngramSession {
                 }
                 EngramAppEvent::BurySiblings => {
                     let card_id = current_active_card_id(&self.state, "bury siblings")?;
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::BuryCardSiblings {
                             card_id,
@@ -1212,11 +1309,11 @@ impl EngramSession {
                 }
                 EngramAppEvent::SuspendCard => {
                     let card_id = current_active_card_id(&self.state, "suspend")?;
-                    self.state = suspend_or_unsuspend_card(&self.state, card_id, now);
+                    *self.state = suspend_or_unsuspend_card(&self.state, card_id, now);
                 }
                 EngramAppEvent::ToggleMark => {
                     let card_id = current_active_card_id(&self.state, "mark")?;
-                    self.state = mark_or_unmark_card(&self.state, card_id, now);
+                    *self.state = mark_or_unmark_card(&self.state, card_id, now);
                 }
                 EngramAppEvent::TypeAnswerChange => {
                     let card_id = current_active_card_id(&self.state, "type an answer")?;
@@ -1259,7 +1356,7 @@ impl EngramSession {
                             apply_deck_option_number_change(&mut options, field, value)?;
                         }
                     }
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::SetDeckOptions {
                             deck_id: selected_deck_id,
@@ -1286,7 +1383,7 @@ impl EngramSession {
                         rating_label(rating)
                     );
                     let deck_options = deck_options_for_state(&self.state, &active_session.deck_id);
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::RateCardWithOptions {
                             review_id,
@@ -1297,7 +1394,7 @@ impl EngramSession {
                             deck_options,
                         },
                     );
-                    self.state = reduce(&self.state, engram_core::EngramCommand::AdvanceSession);
+                    *self.state = reduce(&self.state, engram_core::EngramCommand::AdvanceSession);
                     self.review.clear_card(&card_id);
                 }
                 EngramAppEvent::BrowserToggleSuspendSelected => {
@@ -1309,7 +1406,7 @@ impl EngramSession {
                         now,
                         Some(selected_deck_context.as_str()),
                     )?;
-                    self.state = suspend_or_unsuspend_card(&self.state, card_id, now);
+                    *self.state = suspend_or_unsuspend_card(&self.state, card_id, now);
                 }
                 EngramAppEvent::BrowserToggleMarkSelected => {
                     let card_id = required_browser_event_card_id(
@@ -1320,7 +1417,7 @@ impl EngramSession {
                         now,
                         Some(selected_deck_context.as_str()),
                     )?;
-                    self.state = mark_or_unmark_card(&self.state, card_id, now);
+                    *self.state = mark_or_unmark_card(&self.state, card_id, now);
                 }
                 EngramAppEvent::BrowserToggleFlagPicker => {
                     self.browser.toggle_flag_picker();
@@ -1338,7 +1435,7 @@ impl EngramSession {
                         parsed.text_value.as_deref(),
                         parsed.number_value,
                     )?;
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::SetCardFlag {
                             card_id,
@@ -1367,7 +1464,7 @@ impl EngramSession {
                         parsed.text_value.as_deref(),
                         "add",
                     )?;
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::AddCardTags {
                             card_ids: vec![card_id],
@@ -1390,7 +1487,7 @@ impl EngramSession {
                         parsed.text_value.as_deref(),
                         "remove",
                     )?;
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::RemoveCardTags {
                             card_ids: vec![card_id],
@@ -1417,7 +1514,7 @@ impl EngramSession {
                         return Err("cannot rebuild filtered deck without a deck".to_string());
                     }
                     validate_filtered_deck_target(&self.state, &selected_deck_context)?;
-                    self.state = rebuild_core_filtered_deck(
+                    *self.state = rebuild_core_filtered_deck(
                         &self.state,
                         &selected_deck_context,
                         &self.browser.effective_query(),
@@ -1433,14 +1530,14 @@ impl EngramSession {
                     if selected_deck_context.is_empty() {
                         return Err("cannot empty filtered deck without a deck".to_string());
                     }
-                    self.state = empty_core_filtered_deck(&self.state, &selected_deck_context);
+                    *self.state = empty_core_filtered_deck(&self.state, &selected_deck_context);
                     self.browser.selected_index = 0;
                     self.editor.reset();
                 }
                 EngramAppEvent::PruneUnusedMedia => {
                     let asset_ids = analyze_media_references(&self.state).unreferenced_asset_ids;
                     if !asset_ids.is_empty() {
-                        self.state = reduce(
+                        *self.state = reduce(
                             &self.state,
                             engram_core::EngramCommand::DeleteMediaAssets { asset_ids },
                         );
@@ -1578,7 +1675,7 @@ impl EngramSession {
                     );
                     let note =
                         note_from_editor_selection(&self.state, &selection, &self.editor, now)?;
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::UpsertNote {
                             note,
@@ -1604,7 +1701,7 @@ impl EngramSession {
                         if selection.note_id.is_empty() {
                             return Err("cannot delete note without a selected note".to_string());
                         }
-                        self.state = reduce(
+                        *self.state = reduce(
                             &self.state,
                             engram_core::EngramCommand::DeleteNote {
                                 note_id: selection.note_id,
@@ -1752,7 +1849,7 @@ impl EngramSession {
                 EngramAppEvent::NoteTypeEditorSaveNoteType => {
                     let note_type =
                         note_type_from_editor_selection(&self.state, &self.note_type_editor, now)?;
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::UpsertNoteType {
                             note_type,
@@ -1777,7 +1874,7 @@ impl EngramSession {
                         .iter()
                         .any(|note_type| note_type.id == note_type_id)
                     {
-                        self.state = reduce(
+                        *self.state = reduce(
                             &self.state,
                             engram_core::EngramCommand::DeleteNoteType { note_type_id },
                         );
@@ -1799,7 +1896,7 @@ impl EngramSession {
                     // the inherit case rather than around it.
                     let note =
                         note_from_app_event(&parsed, &self.state, &selected_deck_context, now)?;
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::UpsertNote {
                             note,
@@ -1841,7 +1938,7 @@ impl EngramSession {
                             .is_some_and(|id| id == note_type.id)
                             || self.note_type_editor.draft_note_type_id.as_deref()
                                 == Some(note_type.id.as_str());
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::UpsertNoteType {
                             note_type,
@@ -1906,7 +2003,7 @@ impl EngramSession {
                     let Some(note_id) = note_id else {
                         return Err("cannot delete note without a selected note".to_string());
                     };
-                    self.state = reduce(
+                    *self.state = reduce(
                         &self.state,
                         engram_core::EngramCommand::DeleteNote { note_id },
                     );
@@ -1978,7 +2075,7 @@ impl EngramSession {
                                 "cannot delete note type {note_type_id}: no such note type"
                             ));
                         }
-                        self.state = reduce(
+                        *self.state = reduce(
                             &self.state,
                             engram_core::EngramCommand::DeleteNoteType { note_type_id },
                         );
@@ -2286,7 +2383,7 @@ impl EngramSession {
             match import_anki_notes_tsv(tsv, &options) {
                 Ok(imported) => {
                     let imported_state = app_state_from_anki_note_tsv_import(imported);
-                    self.state = merge_app_states(&self.state, imported_state);
+                    *self.state = merge_app_states(&self.state, imported_state);
                     self.browser = BrowserSessionState::default();
                     self.review = ReviewSessionState::default();
                     self.editor = NoteEditorSessionState::default();
@@ -2322,7 +2419,7 @@ impl EngramSession {
     pub fn merge_anki_apkg(&mut self, bytes: &[u8]) -> String {
         catch_json(|| match read_v11_collection_as_engram_state(bytes) {
             Ok(imported_state) => {
-                self.state = merge_app_states(&self.state, imported_state);
+                *self.state = merge_app_states(&self.state, imported_state);
                 self.browser = BrowserSessionState::default();
                 self.review = ReviewSessionState::default();
                 self.editor = NoteEditorSessionState::default();
@@ -2349,7 +2446,7 @@ fn app_state_from_anki_note_tsv_import(imported: AnkiNoteTsvImport) -> AppState 
 // selection, clock, screen, …) rather than being worth bundling into a struct.
 #[allow(clippy::too_many_arguments)]
 fn engram_app_props_for_state(
-    state: &AppState,
+    state: &TrackedState,
     deck_id: &str,
     selected_deck_override: Option<&str>,
     now: u64,
@@ -3138,7 +3235,7 @@ fn index_of_id<T>(items: &[T], selected_id: &str, id_for: impl Fn(&T) -> &str) -
 
 fn insert_note_editor_props(
     props: &mut serde_json::Map<String, Value>,
-    state: &AppState,
+    state: &TrackedState,
     browser: &BrowserSessionState,
     editor: &NoteEditorSessionState,
     now: u64,
@@ -3574,7 +3671,7 @@ fn insert_note_type_editor_props(
 // state directly.
 #[allow(clippy::too_many_arguments)]
 fn engram_browser_props_for_state(
-    state: &AppState,
+    state: &TrackedState,
     display_query: &str,
     effective_query: &str,
     filter: &str,
@@ -3586,19 +3683,7 @@ fn engram_browser_props_for_state(
 ) -> Result<Value, engram_core::SearchError> {
     let query = normalize_browser_query(display_query);
     let effective_query = normalize_browser_query(effective_query);
-    let results = if current_deck_id.is_some() {
-        search_cards_with_context(
-            state,
-            &effective_query,
-            now,
-            SearchContext {
-                current_deck_id,
-                ..SearchContext::default()
-            },
-        )?
-    } else {
-        search_core_cards(state, &effective_query, now)?
-    };
+    let results = state.search(&effective_query, now, current_deck_id)?;
     let card_sources_by_id = browser_card_sources_by_id(state);
     let collection_created_at_days = browser_collection_created_at_days(state);
     let rows = results
@@ -4184,7 +4269,7 @@ fn format_type_answer_comparison(value: &str, spec: &TypeAnswerSpec, correct: bo
 
 fn host_intent_for_event(
     parsed: &ParsedEngramAppEvent,
-    state: &AppState,
+    state: &TrackedState,
     deck_id: &str,
     selected_deck_override: Option<&str>,
     now: u64,
@@ -4364,7 +4449,7 @@ fn browser_card_host_intent(
 }
 
 fn browser_selected_card_details(
-    state: &AppState,
+    state: &TrackedState,
     browser: &BrowserSessionState,
     explicit_card_id: Option<&str>,
     now: u64,
@@ -4450,7 +4535,7 @@ fn browser_selected_card_details(
 }
 
 fn note_editor_selection(
-    state: &AppState,
+    state: &TrackedState,
     browser: &BrowserSessionState,
     editor: &NoteEditorSessionState,
     explicit_card_id: Option<&str>,
@@ -4639,7 +4724,7 @@ fn enrich_browser_selection(state: &AppState, mut selection: BrowserSelection) -
 }
 
 fn selected_browser_row(
-    state: &AppState,
+    state: &TrackedState,
     browser: &BrowserSessionState,
     now: u64,
     current_deck_id: Option<&str>,
@@ -4654,7 +4739,7 @@ fn selected_browser_row(
 }
 
 fn select_browser_card_id(
-    state: &AppState,
+    state: &TrackedState,
     browser: &mut BrowserSessionState,
     card_id: &str,
     now: u64,
@@ -4676,25 +4761,13 @@ fn select_browser_card_id(
 }
 
 fn browser_rows_for_state(
-    state: &AppState,
+    state: &TrackedState,
     browser: &BrowserSessionState,
     now: u64,
     current_deck_id: Option<&str>,
 ) -> Option<Vec<BrowserRow>> {
     let query = browser.effective_query();
-    let results = if current_deck_id.is_some() {
-        search_cards_with_context(
-            state,
-            &query,
-            now,
-            SearchContext {
-                current_deck_id,
-                ..SearchContext::default()
-            },
-        )
-    } else {
-        search_core_cards(state, &query, now)
-    };
+    let results = state.search(&query, now, current_deck_id);
     results.ok().map(|results| {
         let card_sources_by_id = browser_card_sources_by_id(state);
         let collection_created_at_days = browser_collection_created_at_days(state);
@@ -6486,7 +6559,7 @@ fn deck_option_retention(value: f64, label: &str) -> Result<f64, String> {
 }
 
 fn required_browser_event_card_id(
-    state: &AppState,
+    state: &TrackedState,
     browser: &BrowserSessionState,
     card_id: Option<String>,
     action: &str,
@@ -15003,5 +15076,61 @@ mod tests {
             summary.starts_with("invalid regular expression"),
             "{summary}"
         );
+    }
+
+    #[test]
+    fn a_failed_browser_search_is_not_run_again_until_something_changes() {
+        let mut session = EngramSession::new_demo();
+        session.handle_engram_app_event("onShowBrowse", "", NOW);
+        let type_query = |session: &mut EngramSession, query: &str| {
+            let event = json!({"event": "onBrowserQueryChange", "value": query}).to_string();
+            let reply = session.handle_engram_app_event(&event, "", NOW);
+            serde_json::from_str::<Value>(&reply).unwrap()
+        };
+        let summary = |reply: &Value| {
+            let summary = reply["props"]["browser-results-summary"].as_str();
+            summary.unwrap().to_string()
+        };
+
+        let before = session.state.searches.get();
+        let error = summary(&type_query(&mut session, "re:["));
+        assert!(error.starts_with("invalid regular expression"), "{error}");
+        assert_eq!(session.state.searches.get(), before + 1);
+
+        // Rebuilding the properties and moving about the screen do not retry it.
+        for _ in 0..3 {
+            let reply: Value = serde_json::from_str(&session.engram_app_props("", NOW)).unwrap();
+            assert_eq!(summary(&reply), error);
+            let toggled = session.handle_engram_app_event("onBrowserToggleFilter", "", NOW);
+            assert_eq!(summary(&serde_json::from_str(&toggled).unwrap()), error);
+        }
+        assert_eq!(session.state.searches.get(), before + 1);
+
+        // A change to the collection does, once.
+        session.state.cards.pop();
+        session.engram_app_props("", NOW);
+        session.engram_app_props("", NOW);
+        assert_eq!(session.state.searches.get(), before + 2);
+
+        // So does editing the query; a search that works is run every time.
+        let working = summary(&type_query(&mut session, "deck:*"));
+        assert!(!working.starts_with("invalid"), "{working}");
+        let after = session.state.searches.get();
+        session.engram_app_props("", NOW);
+        assert!(session.state.searches.get() > after);
+    }
+
+    #[test]
+    fn a_failed_search_is_kept_for_one_query_and_current_deck() {
+        let tracked = TrackedState::from(AppState::default());
+        for (query, deck, searches) in [
+            ("re:[", None, 1),
+            ("re:[", None, 1),
+            ("re:[", Some("d"), 2),
+            ("re:(", Some("d"), 3),
+        ] {
+            tracked.search(query, NOW, deck).unwrap_err();
+            assert_eq!(tracked.searches.get(), searches, "{query} {deck:?}");
+        }
     }
 }
