@@ -368,6 +368,7 @@ impl Step {
     /// by one of the questions and not another. The match names every variant.
     #[must_use]
     pub fn children(&self) -> Vec<&Step> {
+        crate::work::tick(1);
         match &self.kind {
             StepKind::Text(..)
             | StepKind::Param(_)
@@ -413,6 +414,7 @@ impl Step {
 impl Step {
     /// [`Step::children`], to change.
     pub(crate) fn children_mut(&mut self) -> Vec<&mut Step> {
+        crate::work::tick(1);
         match &mut self.kind {
             StepKind::Text(..)
             | StepKind::Param(_)

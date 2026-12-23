@@ -4,7 +4,7 @@
 //!
 //! ```text
 //!   tests/fuzz_seeds/TARGET/*  ──▶  engine mutates  ──▶  oracle
-//!                                        ▲                 │ panic? slow? huge?
+//!                                        ▲                 │ panic? too much work? huge?
 //!                                        └── new feature ──┘
 //! ```
 //!
@@ -12,6 +12,12 @@
 //! something no earlier input did. What it did is told by
 //! `safex_lang::observe`: token and grammar-rule pairs, tree shapes, stages
 //! reached, lowering branches and diagnostic codes.
+//!
+//! "Too much work" is never a time: it is too many bytes asked of the
+//! allocator, or more steps counted than the source's size allows
+//! (`tests/support/work.rs`). A loop that does neither is not measured; the
+//! campaigns that run with the tests have a watchdog that fails if they never
+//! end.
 //!
 //! ## Running
 //!
@@ -45,7 +51,7 @@ use coding_adventures_test_bootstrap::fuzz::{
 use safex_lang::{observe, parse_bytes, Modules, Options};
 use std::path::Path;
 use std::time::{Duration, Instant};
-use targets::{execute, files, parse_modules, parse_source, Target};
+use targets::{execute, files, parse_modules, parse_source, work, Target};
 
 // ----------------------------------------------------------- the control
 
@@ -232,82 +238,108 @@ fn short(name: &str, target: Target, iterations: usize) {
 
 #[test]
 fn short_campaign_parse_source() {
-    short("parse_source", parse_source, 3_000);
+    work::watched(|| {
+        short("parse_source", parse_source, 3_000);
+    });
 }
 
 #[test]
 fn short_campaign_parse_modules() {
-    short("parse_modules", parse_modules, 1_500);
+    work::watched(|| {
+        short("parse_modules", parse_modules, 1_500);
+    });
 }
 
 /// The negative control: the planted defect is found, its many hits are one
 /// failure, its input is cut down, and the report holds nothing of the input.
 #[test]
 fn a_planted_defect_is_found_deduplicated_and_minimised() {
-    const CANARY: &str = "canarysecret";
-    let mut seeds = seeds("parse_source");
-    for seed in &mut seeds {
-        seed.extend_from_slice(format!("# {CANARY}\n").as_bytes());
-    }
-    let longest = seeds.iter().map(Vec::len).max().unwrap_or(0);
-    let mut campaign = Campaign::new();
-    campaign.run("sabotaged", sabotaged, &seeds, &options(1_500, 7), true);
-    assert_eq!(campaign.failures.len(), 1, "one defect, one failure");
-    let (input, hits) = &campaign.minimal[0];
-    assert!(*hits > 1, "{hits} hit: nothing was deduplicated");
-    assert!(
-        input.len() <= 4 && input.len() < longest,
-        "{} bytes left",
-        input.len()
-    );
-    let line = &campaign.failures[0];
-    assert!(
-        line.starts_with("not ok 1 - fuzz/safex-lang/sabotaged [fuzz-panic:")
-            && line.ends_with(']')
-            && line.lines().count() == 1,
-        "{line}"
-    );
-    assert!(!line.contains(CANARY));
-    println!("planted defect: {hits} hits, {} byte(s) left", input.len());
+    work::watched(|| {
+        const CANARY: &str = "canarysecret";
+        let mut seeds = seeds("parse_source");
+        for seed in &mut seeds {
+            seed.extend_from_slice(format!("# {CANARY}\n").as_bytes());
+        }
+        let longest = seeds.iter().map(Vec::len).max().unwrap_or(0);
+        let mut campaign = Campaign::new();
+        campaign.run("sabotaged", sabotaged, &seeds, &options(1_500, 7), true);
+        assert_eq!(campaign.failures.len(), 1, "one defect, one failure");
+        let (input, hits) = &campaign.minimal[0];
+        assert!(*hits > 1, "{hits} hit: nothing was deduplicated");
+        assert!(
+            input.len() <= 4 && input.len() < longest,
+            "{} bytes left",
+            input.len()
+        );
+        let line = &campaign.failures[0];
+        assert!(
+            line.starts_with("not ok 1 - fuzz/safex-lang/sabotaged [fuzz-panic:")
+                && line.ends_with(']')
+                && line.lines().count() == 1,
+            "{line}"
+        );
+        assert!(!line.contains(CANARY));
+        println!("planted defect: {hits} hits, {} byte(s) left", input.len());
+    });
 }
 
 /// The negative control for the work limit: a target that holds little and
 /// asks for much, over and over, is a timeout. One that does not is a pass.
 #[test]
 fn a_target_that_does_too_much_work_is_a_timeout() {
-    fn busy(data: &[u8], _: &mut dyn FnMut(&str)) {
-        const CHUNK: usize = 64 << 20;
-        for _ in 0..data.len() {
-            // Never written to, so it costs address space and no time.
-            std::hint::black_box(Vec::<u8>::with_capacity(CHUNK));
+    work::watched(|| {
+        fn busy(data: &[u8], _: &mut dyn FnMut(&str)) {
+            const CHUNK: usize = 64 << 20;
+            for _ in 0..data.len() {
+                // Never written to, so it costs address space and no time.
+                std::hint::black_box(Vec::<u8>::with_capacity(CHUNK));
+            }
         }
-    }
-    let over = (targets::WORK_LIMIT >> 26) as usize + 1;
-    assert_eq!(execute(busy, &vec![0; over]).0, FuzzOutcome::Timeout);
-    assert_eq!(execute(busy, &[0]).0, FuzzOutcome::Pass);
+        let over = (targets::WORK_LIMIT >> 26) as usize + 1;
+        assert_eq!(execute(busy, &vec![0; over]).0, FuzzOutcome::Timeout);
+        assert_eq!(execute(busy, &[0]).0, FuzzOutcome::Pass);
+    });
+}
+
+/// The negative control for the step bound: a target that allocates next to
+/// nothing by the meter's measure but counts too many steps is a timeout.
+#[test]
+fn a_target_that_takes_too_many_steps_is_a_timeout() {
+    work::watched(|| {
+        fn scans(data: &[u8], _: &mut dyn FnMut(&str)) {
+            let source = format!("#{}", "c".repeat(60_000));
+            for _ in 0..data.len() {
+                let _ = parse_bytes(source.as_bytes(), &Options::default().source);
+            }
+        }
+        assert_eq!(execute(scans, &[0; 64]).0, FuzzOutcome::Timeout);
+        assert_eq!(execute(scans, &[0]).0, FuzzOutcome::Pass);
+    });
 }
 
 /// The same seed, seed number and length: with the features the engine climbs
 /// to the planted defect, and without them it does not.
 #[test]
 fn feedback_reaches_what_blind_mutation_does_not() {
-    let seeds = vec![b"-----".to_vec()];
-    let [guided, blind] = [true, false].map(|is_guided| {
-        let mut campaign = Campaign::new();
-        let mut options = options(400_000, 11);
-        options.max_input_len = 16;
-        campaign.run("staircase", staircase, &seeds, &options, is_guided);
-        campaign
+    work::watched(|| {
+        let seeds = vec![b"-----".to_vec()];
+        let [guided, blind] = [true, false].map(|is_guided| {
+            let mut campaign = Campaign::new();
+            let mut options = options(400_000, 11);
+            options.max_input_len = 16;
+            campaign.run("staircase", staircase, &seeds, &options, is_guided);
+            campaign
+        });
+        println!(
+            "staircase: guided reached {} steps and found {}, blind {} and {}",
+            guided.features.count(),
+            guided.failures.len(),
+            blind.features.count(),
+            blind.failures.len()
+        );
+        assert_eq!(guided.failures.len(), 1, "guided climbs");
+        assert!(blind.failures.is_empty(), "blind does not");
     });
-    println!(
-        "staircase: guided reached {} steps and found {}, blind {} and {}",
-        guided.features.count(),
-        guided.failures.len(),
-        blind.features.count(),
-        blind.failures.len()
-    );
-    assert_eq!(guided.failures.len(), 1, "guided climbs");
-    assert!(blind.failures.is_empty(), "blind does not");
 }
 
 // ---------------------------------------------------------- long campaigns

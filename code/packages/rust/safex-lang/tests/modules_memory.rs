@@ -4,6 +4,9 @@
 //! A counting allocator measures the peak of each case. The file holds **one**
 //! `#[test]`: a second would run beside it and be counted here.
 
+#[path = "support/work.rs"]
+mod work;
+
 use safex_lang::{compile_with, explain_with, MemoryLoader, Modules, Options, Parameters};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -210,22 +213,27 @@ fn cases() -> Vec<Case> {
 
 #[test]
 fn linking_stays_bounded() {
-    let mut worst = Vec::new();
-    for c in cases() {
-        let modules = Modules::from_loader(&c.modules);
-        let options = Options::default();
-        let name = c.source.contains("pattern p0:").then_some("p0");
-        let before = ASKED.load(SeqCst);
-        let mut accepted = false;
-        let compiled = peak(|| {
-            accepted =
-                compile_with(&c.source, name, &Parameters::new(), &options, &modules).is_ok();
-        });
-        let explained = peak(|| {
-            let _ = explain_with(&c.source, &Parameters::new(), &options, &modules);
-        });
-        let asked = ASKED.load(SeqCst) - before;
-        println!(
+    work::watched(|| {
+        let mut worst = Vec::new();
+        for c in cases() {
+            let modules = Modules::from_loader(&c.modules);
+            let options = Options::default();
+            let name = c.source.contains("pattern p0:").then_some("p0");
+            let before = ASKED.load(SeqCst);
+            let mut accepted = false;
+            let compiled = work::counted_modules(c.what, &c.source, &modules, |modules| {
+                peak(|| {
+                    accepted = compile_with(&c.source, name, &Parameters::new(), &options, modules)
+                        .is_ok();
+                })
+            });
+            let explained = work::counted_modules(c.what, &c.source, &modules, |modules| {
+                peak(|| {
+                    let _ = explain_with(&c.source, &Parameters::new(), &options, modules);
+                })
+            });
+            let asked = ASKED.load(SeqCst) - before;
+            println!(
             "{}: {} B, compile peak {:.1} MB ({}), explain peak {:.1} MB, {asked} bytes allocated",
             c.what,
             c.source.len(),
@@ -233,14 +241,15 @@ fn linking_stays_bounded() {
             if accepted { "accepted" } else { "refused" },
             explained as f64 / 1e6
         );
-        let bound = if c.oversize { REFUSAL } else { BOUND };
-        if compiled.max(explained) > bound {
-            worst.push(format!("{}: {} bytes", c.what, compiled.max(explained)));
+            let bound = if c.oversize { REFUSAL } else { BOUND };
+            if compiled.max(explained) > bound {
+                worst.push(format!("{}: {} bytes", c.what, compiled.max(explained)));
+            }
+            if asked > WORK {
+                worst.push(format!("{}: {asked} bytes allocated in all", c.what));
+            }
+            assert!(!(c.oversize && accepted), "{}", c.what);
         }
-        if asked > WORK {
-            worst.push(format!("{}: {asked} bytes allocated in all", c.what));
-        }
-        assert!(!(c.oversize && accepted), "{}", c.what);
-    }
-    assert!(worst.is_empty(), "over the bound: {worst:?}");
+        assert!(worst.is_empty(), "over the bound: {worst:?}");
+    });
 }

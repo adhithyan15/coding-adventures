@@ -86,6 +86,7 @@ pub(crate) type Done<T> = Result<T, Exhausted>;
 
 impl Budget {
     pub(crate) fn step(&mut self, n: usize) -> Done<()> {
+        crate::work::tick(n);
         self.steps = self.steps.checked_sub(n as u64).ok_or(Exhausted)?;
         Ok(())
     }

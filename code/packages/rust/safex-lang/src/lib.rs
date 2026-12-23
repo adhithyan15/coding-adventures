@@ -70,6 +70,7 @@ pub mod print;
 pub mod sets;
 mod shape;
 mod split;
+mod work;
 
 pub use check::DEFAULT_MAX_SAME_TEXT_LENGTH;
 pub use compiler::{

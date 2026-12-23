@@ -95,6 +95,7 @@ pub fn is_line_separator(c: char) -> bool {
 
 /// The first pass over the source: refuse characters that must not appear raw.
 pub(crate) fn scan(source: &str) -> Vec<Diagnostic> {
+    crate::work::tick(source.len());
     let mut found = Vec::new();
     let mut chars = source.char_indices().peekable();
     while let Some((at, c)) = chars.next() {

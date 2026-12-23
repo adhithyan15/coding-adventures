@@ -122,6 +122,7 @@ pub(crate) fn check_counted(
 /// The most characters a step can match, or `None` if there is no bound.
 /// Captures named by it are not followed.
 pub(crate) fn max_chars(step: &Step) -> Option<u64> {
+    crate::work::tick(1);
     let times = |step: &Step, n: Option<u32>| Some(max_chars(step)?.saturating_mul(n?.into()));
     match &step.kind {
         StepKind::Text(t, _) => Some(t.chars().count() as u64),
@@ -186,6 +187,7 @@ impl<'a> Checker<'a> {
     }
 
     fn sequence(&mut self, steps: &'a [Step], at: At<'a>) {
+        crate::work::tick(steps.len());
         for (i, step) in steps.iter().enumerate() {
             let follow = steps.get(i + 1).or(at.follow);
             self.step(step, At { follow, ..at });
@@ -398,6 +400,7 @@ impl<'a> Checker<'a> {
     }
 
     fn step(&mut self, step: &'a Step, at: At<'a>) {
+        crate::work::tick(1);
         let span = step.span;
         let excepted = at.excepted;
         let at = At {

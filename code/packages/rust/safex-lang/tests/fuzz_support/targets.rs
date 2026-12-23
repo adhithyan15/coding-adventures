@@ -3,6 +3,9 @@
 //! (`examples/replay_corpus.rs`). Each includes this file with `#[path]`, so
 //! that both judge an input the same way.
 
+#[path = "../support/work.rs"]
+pub mod work;
+
 use coding_adventures_test_bootstrap::fuzz::{FuzzOutcome, COVERAGE_MAP_SIZE};
 use safex_lang::{
     compile_pattern, compile_with, explain, explain_with, observe, parse_bytes, print, Diagnostics,
@@ -57,7 +60,9 @@ const MEMORY_LIMIT: isize = 256 << 20;
 /// way. It stands for a time limit, which a loaded build machine would fail
 /// for no defect: work that allocates shows here however fast the machine is.
 /// An input of the short campaigns takes about 35 MB. The engine counts it as
-/// a timeout.
+/// a timeout, and so it counts an input over the step bound
+/// (`tests/support/work.rs`), which also sees work that allocates nothing but
+/// only where the front end counts it.
 pub const WORK_LIMIT: u64 = 4 << 30;
 
 /// A target: run the oracle on `data`, and tell `seen` what was reached.
@@ -223,9 +228,11 @@ pub fn execute(target: Target, data: &[u8]) -> (FuzzOutcome, Vec<usize>, Duratio
     let asked_before = ASKED.with(Cell::get);
     PEAK.with(|peak| peak.set(before));
     let started = Instant::now();
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        target(data, &mut |feature| reached.push(edge(feature)));
-    }));
+    let (result, steps) = observe::steps(|| {
+        catch_unwind(AssertUnwindSafe(|| {
+            target(data, &mut |feature| reached.push(edge(feature)));
+        }))
+    });
     let took = started.elapsed();
     let outcome = match result {
         Err(payload) => FuzzOutcome::Crash {
@@ -234,6 +241,7 @@ pub fn execute(target: Target, data: &[u8]) -> (FuzzOutcome, Vec<usize>, Duratio
         },
         Ok(()) if PEAK.with(Cell::get) - before > MEMORY_LIMIT => FuzzOutcome::Oom,
         Ok(()) if ASKED.with(Cell::get) - asked_before > WORK_LIMIT => FuzzOutcome::Timeout,
+        Ok(()) if steps > work::bound(data.len()) => FuzzOutcome::Timeout,
         Ok(()) => FuzzOutcome::Pass,
     };
     (outcome, reached, took)
@@ -248,8 +256,10 @@ pub const MAX_INPUT: usize = 2 << 20;
 /// could name a device that never ends or a file outside the directory, and a
 /// corpus may come from somewhere else (CWE-59, CWE-400). Anything else in the
 /// directory is an error, not skipped, so that a replay never silently runs
-/// less than it was given. The directory itself may be reached through links;
-/// see [`open_regular`] for what holds if an entry is swapped while this runs.
+/// less than it was given. Only the last part of each name is checked: the
+/// directory itself, and every directory on the way to it, is followed
+/// through links, also if one is swapped for a link while this runs. See
+/// [`open_regular`] for what holds if an entry is swapped.
 pub fn files(directory: &Path) -> Result<Vec<Vec<u8>>, String> {
     let failed = |e: std::io::Error| format!("the directory cannot be read: {e}");
     let mut paths: Vec<PathBuf> = std::fs::read_dir(directory)
@@ -295,9 +305,12 @@ pub fn open_regular(path: &Path) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
-/// `O_NOFOLLOW | O_NONBLOCK`: the open fails on a link, and returns at once
-/// on a pipe with no writer. The numbers are each system's own; `std` has no
-/// name for them, and `libc` is not a dependency of this crate.
+/// `O_NOFOLLOW | O_NONBLOCK`: the open fails if the last part of the name is
+/// a link, and returns at once on a pipe with no writer. Directory parts of
+/// the name are still followed. This is done on macOS, iOS, FreeBSD, and on
+/// Linux and Android for x86, x86-64, RISC-V 64, ARM and AArch64. The numbers
+/// are each system's own; `std` has no name for them, and `libc` is not a
+/// dependency of this crate.
 #[cfg(any(
     target_os = "macos",
     target_os = "ios",
@@ -332,7 +345,9 @@ fn guard(options: &mut std::fs::OpenOptions) {
 
 /// Elsewhere, Windows included, the open is a plain one. [`input`] has still
 /// refused a link by name, so only a swap made between that look and this
-/// open gets through: a link is then followed, and the read cap is what holds.
+/// open gets through. A name swapped for a link is then followed, and the
+/// read cap is what holds; a name swapped for a pipe with no writer **blocks
+/// the open**, and nothing here ends it.
 #[cfg(not(any(
     target_os = "macos",
     target_os = "ios",

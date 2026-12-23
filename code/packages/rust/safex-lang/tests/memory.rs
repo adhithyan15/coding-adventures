@@ -5,6 +5,9 @@
 //! holds **one** `#[test]`: a second would run beside it and its allocations
 //! and frees would be counted, or subtracted, here.
 
+#[path = "support/work.rs"]
+mod work;
+
 use safex_lang::{compile, explain, Options, Parameters};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -52,154 +55,162 @@ fn peak(work: impl FnOnce()) -> usize {
 
 #[test]
 fn h3_expansion_stays_bounded() {
-    let head = "pattern p:\n    whole text\n    ";
-    let join = |n: usize, p: &str, s: &str| vec![p; n].join(s);
-    let wrap = |d: usize| "optionally wrapped in \"a\" and \"b\": ".repeat(d);
-    let separate = |d: usize, x: String| {
-        format!(
-            "{}{x}{}",
-            "(".repeat(d),
-            ", repeated, separated by \",\")".repeat(d)
-        )
-    };
-    let letters = |n: usize| join(n, "letter", " or ");
-    let distinct = (0..3000)
-        .map(|i| format!("\"\\u{{{:x}}}\"", 0x4e00 + 2 * i))
-        .collect::<Vec<_>>()
-        .join(" or ");
-    let shapes = [
-        (
-            "wrapped sets",
-            format!("{head}{}({})\n", wrap(6), letters(1000)),
-        ),
-        // Separated repetition copies its item without counting a choice, so
-        // only the charge on set ranges stops these three thousand of them.
-        (
-            "copied wide set",
-            format!("{head}{}\n", separate(12, distinct.clone())),
-        ),
-        // Each copy costs much arithmetic and stores almost nothing, so only
-        // the charge on set work stops it.
-        (
-            "costly set copied",
+    work::watched(|| {
+        let head = "pattern p:\n    whole text\n    ";
+        let join = |n: usize, p: &str, s: &str| vec![p; n].join(s);
+        let wrap = |d: usize| "optionally wrapped in \"a\" and \"b\": ".repeat(d);
+        let separate = |d: usize, x: String| {
             format!(
-                "{head}{}\n",
-                separate(
-                    12,
-                    format!(
-                        "\"a\"{} except letter or \"a\"",
-                        " except letter or letter".repeat(1_000)
+                "{}{x}{}",
+                "(".repeat(d),
+                ", repeated, separated by \",\")".repeat(d)
+            )
+        };
+        let letters = |n: usize| join(n, "letter", " or ");
+        let distinct = (0..3000)
+            .map(|i| format!("\"\\u{{{:x}}}\"", 0x4e00 + 2 * i))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        let shapes = [
+            (
+                "wrapped sets",
+                format!("{head}{}({})\n", wrap(6), letters(1000)),
+            ),
+            // Separated repetition copies its item without counting a choice, so
+            // only the charge on set ranges stops these three thousand of them.
+            (
+                "copied wide set",
+                format!("{head}{}\n", separate(12, distinct.clone())),
+            ),
+            // Each copy costs much arithmetic and stores almost nothing, so only
+            // the charge on set work stops it.
+            (
+                "costly set copied",
+                format!(
+                    "{head}{}\n",
+                    separate(
+                        12,
+                        format!(
+                            "\"a\"{} except letter or \"a\"",
+                            " except letter or letter".repeat(1_000)
+                        )
                     )
-                )
+                ),
             ),
-        ),
-        (
-            "separated sets",
-            format!("{head}{}\n", separate(6, letters(1000))),
-        ),
-        ("one huge set", format!("{head}{}\n", letters(6000))),
-        (
-            "except chain",
-            format!("{head}letter{}\n", " except digit or letter".repeat(1500)),
-        ),
-        (
-            "distinct chars copied",
-            format!("{head}{}({distinct})\n", wrap(8)),
-        ),
-        (
-            "separated literal",
-            format!(
-                "{head}{}\n",
-                separate(10, format!("\"{}\"", "a".repeat(60_000)))
+            (
+                "separated sets",
+                format!("{head}{}\n", separate(6, letters(1000))),
             ),
-        ),
-        (
-            "separated stops",
-            format!(
-                "{head}{}\n",
-                separate(
-                    10,
-                    format!("text up to and including \"{}\"", "a".repeat(60_000))
-                )
+            ("one huge set", format!("{head}{}\n", letters(6000))),
+            (
+                "except chain",
+                format!("{head}letter{}\n", " except digit or letter".repeat(1500)),
             ),
-        ),
-        (
-            "wrapped marks",
-            format!(
-                "{head}{}digit\n",
-                "optionally wrapped in \"".to_owned()
-                    + &"a".repeat(30_000)
-                    + "\" and \"b\": "
-                    + &wrap(7)
+            (
+                "distinct chars copied",
+                format!("{head}{}({distinct})\n", wrap(8)),
             ),
-        ),
-        (
-            "separated steps",
-            format!("{head}{}\n", separate(6, join(3000, "letter", ", "))),
-        ),
-        (
-            "many errors",
-            format!("{head}one of {}\n", join(6000, "\"ab\"", ", ")),
-        ),
-        (
-            "many comparisons",
-            format!(
-                "{head}{}\n",
-                (0..200)
-                    .map(|i| format!("capture q{i}: \"a\", the same text as q{i}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+            (
+                "separated literal",
+                format!(
+                    "{head}{}\n",
+                    separate(10, format!("\"{}\"", "a".repeat(60_000)))
+                ),
             ),
-        ),
-        (
-            "many letter steps",
-            format!("{head}{}\n", join(5000, "letter", ", ")),
-        ),
-        (
-            "nested counts",
-            format!(
-                "{head}{}(letter){}\n",
-                "exactly 100 of (".repeat(10),
-                ")".repeat(10)
+            (
+                "separated stops",
+                format!(
+                    "{head}{}\n",
+                    separate(
+                        10,
+                        format!("text up to and including \"{}\"", "a".repeat(60_000))
+                    )
+                ),
             ),
-        ),
-        (
-            "comparison over sets",
-            format!(
-                "{head}{}capture q: \"a\", the same text as q\n",
-                format!("{}({})", wrap(6), letters(1000)) + ", "
+            (
+                "wrapped marks",
+                format!(
+                    "{head}{}digit\n",
+                    "optionally wrapped in \"".to_owned()
+                        + &"a".repeat(30_000)
+                        + "\" and \"b\": "
+                        + &wrap(7)
+                ),
             ),
-        ),
-    ];
-    let mut worst = Vec::new();
-    for (what, source) in &shapes {
-        let before = ASKED.load(SeqCst);
-        let used = peak(|| {
-            let _ = compile(source, None, &Parameters::new(), &Options::default());
-        });
-        let explained = peak(|| {
-            let _ = explain(source, &Parameters::new(), &Options::default());
-        });
-        let asked = ASKED.load(SeqCst) - before;
-        println!(
+            (
+                "separated steps",
+                format!("{head}{}\n", separate(6, join(3000, "letter", ", "))),
+            ),
+            (
+                "many errors",
+                format!("{head}one of {}\n", join(6000, "\"ab\"", ", ")),
+            ),
+            (
+                "many comparisons",
+                format!(
+                    "{head}{}\n",
+                    (0..200)
+                        .map(|i| format!("capture q{i}: \"a\", the same text as q{i}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+            (
+                "many letter steps",
+                format!("{head}{}\n", join(5000, "letter", ", ")),
+            ),
+            (
+                "nested counts",
+                format!(
+                    "{head}{}(letter){}\n",
+                    "exactly 100 of (".repeat(10),
+                    ")".repeat(10)
+                ),
+            ),
+            (
+                "comparison over sets",
+                format!(
+                    "{head}{}capture q: \"a\", the same text as q\n",
+                    format!("{}({})", wrap(6), letters(1000)) + ", "
+                ),
+            ),
+        ];
+        let mut worst = Vec::new();
+        for (what, source) in &shapes {
+            let before = ASKED.load(SeqCst);
+            let (used, steps) = safex_lang::observe::steps(|| {
+                peak(|| {
+                    let _ = compile(source, None, &Parameters::new(), &Options::default());
+                })
+            });
+            work::held(what, source.len(), steps);
+            let (explained, steps) = safex_lang::observe::steps(|| {
+                peak(|| {
+                    let _ = explain(source, &Parameters::new(), &Options::default());
+                })
+            });
+            work::held(what, source.len(), steps);
+            let asked = ASKED.load(SeqCst) - before;
+            println!(
             "{what}: {} B, compile peak {:.1} MB, explain peak {:.1} MB, {asked} bytes allocated",
             source.len(),
             used as f64 / 1e6,
             explained as f64 / 1e6
         );
-        if used.max(explained) > BOUND {
-            worst.push(format!("{what}: {} bytes", used.max(explained)));
+            if used.max(explained) > BOUND {
+                worst.push(format!("{what}: {} bytes", used.max(explained)));
+            }
+            if asked > WORK {
+                worst.push(format!("{what}: {asked} bytes allocated in all"));
+            }
         }
-        if asked > WORK {
-            worst.push(format!("{what}: {asked} bytes allocated in all"));
-        }
-    }
-    assert!(
-        worst.is_empty(),
-        "over {BOUND} bytes at once or {WORK} in all: {worst:?}"
-    );
-    explain_has_a_file_budget();
-    a_long_first_line_is_counted_before_it_is_lexed();
+        assert!(
+            worst.is_empty(),
+            "over {BOUND} bytes at once or {WORK} in all: {worst:?}"
+        );
+        explain_has_a_file_budget();
+        a_long_first_line_is_counted_before_it_is_lexed();
+    });
 }
 
 /// LOW-5: the look for a version line must not lex a whole line first.

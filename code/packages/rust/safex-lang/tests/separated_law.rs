@@ -290,7 +290,11 @@ impl Case {
             return None;
         }
         // The copies besides those written out.
-        let written = if matches!(form, Form::TwoWritten) { 2 } else { 1 };
+        let written = if matches!(form, Form::TwoWritten) {
+            2
+        } else {
+            1
+        };
         if written == 2 && min < 2 {
             return None;
         }

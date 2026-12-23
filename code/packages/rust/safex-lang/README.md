@@ -69,7 +69,15 @@ assert_eq!(refused.codes(), [Code::AmbiguousSeparator]);
 There is no switch that turns this into a warning.
 
 The list written out, `X, any number of (S, X)` or `any number of (X, S), X`,
-is judged the same way. That recognition has limits. These are **not** read as
+is judged the same way, also with a terminator, a leading separator or further
+copies written beside it. Because `S, X` does not say where `S` ends, every
+possible split of the repeated body may be judged, so a written-out list can be
+refused although the list you meant splits one way. Measured on small random
+lists: about 1 in 1,000 or less for the list alone, 24% to 30% with a
+terminator or a leading separator, 4% to 5% with other literal text before it,
+and about 40% where that text looks like the end of the separator (SAFEX20
+§7.5). `separated by` avoids it. That
+recognition also has limits. These are **not** read as
 that list, and can split two ways with no error:
 
 - copies of the item that match the same text but are written with different
@@ -81,7 +89,10 @@ that list, and can split two ways with no error:
   separator that is only copies of the item (`X, any number of (X, X)`);
 - a repetition of the rounds repeated again with a minimum above one;
 - a fixed number of copies with no repetition (`X, S, X`);
-- a terminated list with no item beside it (`any number of (X, ";")`);
+- a terminated list with no item beside it (`any number of (X, ";")`), and
+  the path form with a leading separator (`any number of ("/", segment)`),
+  which compiles with at most `SFX-AMBIG-003-W` when a segment may hold `/`;
+  also `optional (X, any number of (S, X), S)`, which is the same thing;
 - a `separated by` list joined to hand-written copies, other than by a
   repetition of `(S, X)` just after it or of `(X, S)` just before it;
 - the empty text, where the list is `optional` as a whole and its item may be
@@ -194,9 +205,20 @@ Fuzzing uses the repository's own engine (VER06,
 in `tests/fuzz_support/targets.rs`; the campaigns that drive them are in
 `tests/fuzz_targets.rs`. A short campaign of each runs with the tests.
 
+No test passes or fails on how fast the machine is. Work is bounded by the
+bytes asked of the allocator and by a count of front-end steps against the
+size of the source (`tests/support/work.rs`). The count sees only the scans
+and walks that say so: a new loop that does not, and time spent inside the
+shared lexer and parser or the VM, is not measured. A watchdog of 600 seconds
+per test is only there so that a loop with no end fails instead of hanging.
+
 To re-run an input, or count what a directory of inputs reaches, use the
 `replay_corpus` example. It is not a test: without both settings it exits with
-status 2 and says why.
+status 2 and says why. It reads only regular files of at most 2 MiB. On
+macOS, iOS, FreeBSD, Linux and Android (on the processors named in
+`tests/fuzz_support/targets.rs`) the open itself refuses a link and does not
+wait on a pipe; elsewhere, Windows included, a name swapped mid-run for a pipe
+can block it. Links in the directory part of the path are always followed.
 
 ```sh
 SAFEX_FUZZ_REPLAY=DIR SAFEX_FUZZ_TARGET=parse_source \

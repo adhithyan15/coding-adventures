@@ -50,6 +50,15 @@ pub fn stop_comparisons(
     Ok(total)
 }
 
+/// What `work` returned, and the steps the front end counted on this thread
+/// while it ran. The count is the same however loaded the machine is; see the
+/// `work` module for what it does and does not see.
+pub fn steps<R>(work: impl FnOnce() -> R) -> (R, u64) {
+    let before = crate::work::done();
+    let result = work();
+    (result, crate::work::done() - before)
+}
+
 /// The most patterns of one file taken through linking and lowering.
 const MAX_PATTERNS: usize = 4;
 
