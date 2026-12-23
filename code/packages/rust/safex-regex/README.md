@@ -112,7 +112,7 @@ SAFEX21 §12: there are tests and fuzz targets, not proofs.
 | 185, 186 (incorrect or over-strict regex) | Allowlist with exact meaning; refusals are typed | `tests/properties.rs`, `negative_controls.rs`, `unicode_tables.rs`, local Node and PCRE2 differentials |
 | 400, 770 (resource use) | Budgets on source, depth, nodes, class ranges, counts | `tests/hostile.rs` under a counting allocator, 32 MiB |
 | 674 (recursion) | Explicit stacks; no recursion over the pattern | `tests/hostile.rs` on a 64 KiB stack |
-| 20 (input validation) | UTF-8, flags and syntax checked; nothing echoed | `tests/constructs.rs`, `fuzz/` |
+| 20 (input validation) | UTF-8, flags and syntax checked; nothing echoed | `tests/constructs.rs`, `tests/fuzz_targets.rs` |
 
 ## Testing
 
@@ -123,7 +123,6 @@ cargo test -p safex-regex --test node_differential -- --ignored --nocapture
 cargo test -p safex-regex --test pcre2_differential -- --ignored --nocapture
 # What Node is slow on must not be called clean (a few minutes):
 cargo test --release -p safex-regex --test redos_node -- --ignored --nocapture
-# Fuzzing (nightly):
-cargo +nightly fuzz run parser -- -max_total_time=120
-cargo +nightly fuzz run differential -- -max_total_time=120
+# Ten-minute fuzz campaigns (the bounded ones run with `cargo test`):
+cargo test --release -p safex-regex --test fuzz_targets -- --ignored --nocapture
 ```

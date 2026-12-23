@@ -230,6 +230,12 @@ impl Parser<'_> {
     }
 
     fn refuse(&mut self, code: Code, span: Range<usize>) {
+        self.probe(
+            2,
+            code.as_str()
+                .bytes()
+                .fold(0_u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b))),
+        );
         self.diagnostics.push(Diagnostic::new(code, span));
     }
 
@@ -269,6 +275,19 @@ impl Parser<'_> {
         if es && !sets && !seen.contains(&'u') {
             self.refuse(Code::UnicodeFlagRequired, 0..0);
         }
+    }
+
+    /// Tell a test's probe that a branch ran: `area` says where, `detail`
+    /// which one.
+    fn probe(&self, area: u32, detail: u32) {
+        if let Some(probe) = self.options.probe {
+            probe.reached(area << 16 | (detail & 0xFFFF));
+        }
+    }
+
+    /// How deeply nested the cursor is, for the probe: 0 to 4.
+    fn nesting(&self) -> u32 {
+        self.frames.len().min(5).saturating_sub(1) as u32
     }
 
     fn peek(&self) -> Option<char> {
@@ -468,6 +487,13 @@ impl Parser<'_> {
         if self.frames.len() > self.options.front.max_group_depth {
             return self.stop(Code::ParseLimit, start..self.at);
         }
+        let kind = match group {
+            Group::Root => 0,
+            Group::Plain => 1,
+            Group::Capture(_) => 2,
+            Group::Refused => 3,
+        };
+        self.probe(3, kind << 4 | self.nesting());
         self.frames.push(Frame {
             start,
             saved: self.flags,
@@ -486,6 +512,9 @@ impl Parser<'_> {
             let Some(c) = self.next() else {
                 break;
             };
+            // What kind of thing starts here, how deep, and after what.
+            let after = self.frames.last().map_or(0, |f| f.last as u32);
+            self.probe(1, u32::from(c).min(0x7F) << 6 | self.nesting() << 2 | after);
             match c {
                 '(' => self.group(start),
                 ')' => self.end_group(start),
@@ -785,6 +814,20 @@ impl Parser<'_> {
         }
         let node = &self.ast.nodes[child];
         let (from, nullable, has_capture) = (node.span.start, node.nullable, node.has_capture);
+        let quantified = match &node.kind {
+            Kind::Char(_) => 0,
+            Kind::Class(_) => 1,
+            Kind::Concat(_) => 2,
+            Kind::Alt(_) => 3,
+            Kind::Capture { .. } => 4,
+            Kind::Repeat { .. } => 5,
+            Kind::Assert(_) => 6,
+        };
+        let shape = min.min(4) << 8 | max.map_or(7, |m| m.min(6)) << 4;
+        self.probe(
+            4,
+            shape | quantified << 1 | u32::from(lazy) | u32::from(nullable) << 12,
+        );
         if self.es() && nullable && optional {
             self.refuse(Code::EmptyIteration, operator.clone());
         }
@@ -962,6 +1005,8 @@ impl Parser<'_> {
             property: false,
         };
         let unicode = self.flags.unicode;
+        let flags = u32::from(in_class) << 9 | u32::from(es) << 8 | u32::from(unicode) << 7;
+        self.probe(5, flags | u32::from(c).min(0x7F));
         match c {
             'd' | 'D' => {
                 let set = if !es && unicode {
@@ -1233,6 +1278,16 @@ impl Parser<'_> {
                 },
                 None => self.class_item(),
             };
+            let item_kind = match &item {
+                Escape::Char(c) => u32::from(!c.is_ascii()),
+                Escape::Shorthand { negated, .. } => 2 + u32::from(*negated),
+                Escape::Refused(_) => 4,
+                _ => 5,
+            };
+            self.probe(
+                6,
+                item_kind << 2 | u32::from(negated) << 1 | u32::from(posix.is_some()),
+            );
             // Is a range starting here?
             let dash = self.looking_at("-")
                 && !self.source[self.at + 1..].starts_with(']')

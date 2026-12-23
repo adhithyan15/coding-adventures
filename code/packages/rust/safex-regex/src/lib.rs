@@ -62,7 +62,7 @@ pub use lower::Translation;
 /// The Unicode version of the built-in classes and of case folding. A host
 /// engine may use another one, and then differs on the characters it added.
 pub const UNICODE_VERSION: (u8, u8, u8) = (16, 0, 0);
-pub use options::{ApiMode, CaptureMode, Dialect, FrontLimits, Options};
+pub use options::{ApiMode, CaptureMode, Dialect, FrontLimits, Options, Probe};
 
 use safex_vm::{CheckedPattern, MatchError};
 use std::fmt;

@@ -80,6 +80,13 @@ impl Default for FrontLimits {
     }
 }
 
+/// Told which branches of the parser ran, for a test's coverage signal. It
+/// cannot change anything, and production leaves it unset.
+pub trait Probe: std::fmt::Debug {
+    /// A branch was taken. Numbers are stable only within one build.
+    fn reached(&self, point: u32);
+}
+
 /// Everything the host says about a pattern.
 #[derive(Clone, Copy, Debug)]
 pub struct Options<'a> {
@@ -95,6 +102,9 @@ pub struct Options<'a> {
     pub front: FrontLimits,
     /// Engine budgets.
     pub limits: Limits,
+    /// For tests; `None` in production.
+    #[doc(hidden)]
+    pub probe: Option<&'a dyn Probe>,
 }
 
 impl<'a> Options<'a> {
@@ -107,6 +117,7 @@ impl<'a> Options<'a> {
             captures: CaptureMode::Keep,
             front: FrontLimits::default(),
             limits: Limits::default(),
+            probe: None,
         }
     }
 
