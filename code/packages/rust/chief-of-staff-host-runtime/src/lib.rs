@@ -34,6 +34,63 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+/// Decide whether a signature-verified package may run at all (D18V V-D2a).
+///
+/// A good signature says who sealed the bytes. It does not say that the signer
+/// may ask for whatever those bytes ask for: each key in the keyring carries a
+/// `maximum_tier`, and a developer key stops at Tier 1. So a correctly signed
+/// package can still be one that must not start:
+///
+/// | signed manifest                        | result                      |
+/// |----------------------------------------|-----------------------------|
+/// | not UTF-8, or does not parse           | `PackageVerification`       |
+/// | no host profile can be derived from it | the derivation's error      |
+/// | tier above the key's `maximum_tier`    | `PackageTierExceeded`       |
+/// | anything else                          | admitted                    |
+///
+/// The supervisor calls this before launching anything, and the Level 1 host
+/// calls it again for itself, so that a host started some other way still
+/// refuses. It reads only the bytes the verified digest covers, and touches no
+/// host service.
+///
+/// One derivation error is not a refusal. [`HostProfile`] requires at least one
+/// tool, because a tool runtime without tools is meaningless. An *agent*
+/// without tools is ordinary (every v1 and v2 manifest, for a start), so an
+/// empty catalogue is let through to the ceiling check like any other.
+pub fn check_package_manifest(package: &VerifiedAgentPackage) -> Result<(), HostRuntimeError> {
+    let manifest = signed_manifest(package)?;
+    match HostProfile::from_manifest("package-admission", &manifest) {
+        Ok(_) | Err(HostRuntimeError::EmptyToolCatalog) => {}
+        Err(error) => return Err(error),
+    }
+    check_tier_ceiling(package, tier_from_declared(manifest.privilege_tier)?)
+}
+
+/// Parse the manifest from inside the package's integrity boundary.
+fn signed_manifest(package: &VerifiedAgentPackage) -> Result<AgentManifest, HostRuntimeError> {
+    let source = std::str::from_utf8(package.manifest_bytes()).map_err(|_| {
+        HostRuntimeError::PackageVerification("manifest bytes are not UTF-8".to_string())
+    })?;
+    chief_of_staff_agent_manifest::parse_manifest(source).map_err(|error| {
+        HostRuntimeError::PackageVerification(format!("signed manifest is invalid: {error}"))
+    })
+}
+
+/// The one comparison between a required tier and a signing key's ceiling.
+fn check_tier_ceiling(
+    package: &VerifiedAgentPackage,
+    required: PrivilegeTier,
+) -> Result<(), HostRuntimeError> {
+    if required > package.maximum_tier() {
+        return Err(HostRuntimeError::PackageTierExceeded {
+            key_id: package.key_id().to_string(),
+            required,
+            maximum: package.maximum_tier(),
+        });
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostProfile {
     pub profile_id: String,
@@ -686,12 +743,7 @@ impl SupervisedOrchestratorRuntime {
     ) -> Result<Self, HostRuntimeError> {
         let package = verify_agent_package(package_path, keyring)
             .map_err(|error| HostRuntimeError::PackageVerification(error.to_string()))?;
-        let source = std::str::from_utf8(package.manifest_bytes()).map_err(|_| {
-            HostRuntimeError::PackageVerification("manifest bytes are not UTF-8".to_string())
-        })?;
-        let manifest = chief_of_staff_agent_manifest::parse_manifest(source).map_err(|error| {
-            HostRuntimeError::PackageVerification(format!("signed manifest is invalid: {error}"))
-        })?;
+        let manifest = signed_manifest(&package)?;
         let profile = OrchestratorProfile::from_manifests(profile_id, [&manifest])?;
         let deno_program = deno_program.into();
         let specs = profile
@@ -745,13 +797,7 @@ impl SupervisedOrchestratorRuntime {
             .map(|host| host.max_tier)
             .max()
             .ok_or(HostRuntimeError::EmptyHostCatalog)?;
-        if required_tier > package.maximum_tier() {
-            return Err(HostRuntimeError::PackageTierExceeded {
-                key_id: package.key_id().to_string(),
-                required: required_tier,
-                maximum: package.maximum_tier(),
-            });
-        }
+        check_tier_ceiling(package, required_tier)?;
         Self::spawn_unverified(profile, specs)
     }
 
@@ -986,13 +1032,7 @@ impl ActiveHostToolRuntime {
     ) -> Result<DenoAgentRunReport, HostRuntimeError> {
         let package = verify_agent_package(package_path, keyring)
             .map_err(|error| HostRuntimeError::PackageVerification(error.to_string()))?;
-        if self.profile.max_tier > package.maximum_tier() {
-            return Err(HostRuntimeError::PackageTierExceeded {
-                key_id: package.key_id().to_string(),
-                required: self.profile.max_tier,
-                maximum: package.maximum_tier(),
-            });
-        }
+        check_tier_ceiling(&package, self.profile.max_tier)?;
         let spec = HostProcessSpec::deny_all_deno(
             self.profile.host_id.clone(),
             deno_program,
@@ -2139,6 +2179,53 @@ while (true) {
             )
             .unwrap();
         (path, keyring)
+    }
+
+    /// Developer-sign (ceiling Tier 1) a skill-layout package holding exactly
+    /// `manifest`, and report what admission says about it.
+    fn admission_of(manifest: &str) -> Result<(), HostRuntimeError> {
+        let (path, _) = signed_skill_package();
+        std::fs::remove_file(path.join("SIGNATURE")).unwrap();
+        std::fs::remove_file(path.join("PUBKEY_ID")).unwrap();
+        std::fs::write(path.join("manifest.json"), manifest).unwrap();
+        let (public_key, secret_key) = generate_keypair(&[29; 32]);
+        crate::sign_agent_package(&path, "dev-admit", &secret_key).unwrap();
+        let mut keyring = PackageKeyring::new();
+        let key = TrustedPackageKey::new(
+            "dev-admit",
+            PackageKeyType::Developer,
+            public_key,
+            PrivilegeTier::Tier1,
+        )
+        .unwrap();
+        keyring.trust(key).unwrap();
+        let verdict = check_package_manifest(&verify_agent_package(&path, &keyring).unwrap());
+        std::fs::remove_dir_all(path).unwrap();
+        verdict
+    }
+
+    /// D18V V-D2a: an agent with no tools is still an agent, and is still
+    /// held to its signing key's ceiling.
+    #[test]
+    fn admission_allows_a_tool_less_agent_only_up_to_the_keys_ceiling() {
+        let manifest = |tier: u8| {
+            format!(
+                r#"{{"version":1,"agent":"quiet-agent","description":"Declares no tools at all.","privilege_tier":{tier},"channels":{{"reads":["agent-input"],"writes":["agent-output"]}},"capabilities":[],"justification":"Uses only declared encrypted channels."}}"#
+            )
+        };
+        assert_eq!(admission_of(&manifest(1)), Ok(()));
+        assert!(matches!(
+            admission_of(&manifest(2)),
+            Err(HostRuntimeError::PackageTierExceeded {
+                required: PrivilegeTier::Tier2,
+                maximum: PrivilegeTier::Tier1,
+                ..
+            })
+        ));
+        assert!(matches!(
+            admission_of("{}"),
+            Err(HostRuntimeError::PackageVerification(_))
+        ));
     }
 
     fn signed_skill_package() -> (std::path::PathBuf, PackageKeyring) {

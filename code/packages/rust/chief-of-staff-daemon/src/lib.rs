@@ -32,6 +32,8 @@ use chief_of_staff_daemon_policy::{
     production_wiring_authorizer, LocalAuthError, LocalBearerAuthorizer, ProductionPolicyError,
 };
 use chief_of_staff_daemon_runtime::{ChiefDaemonRuntime, DaemonRuntimeError, ReconcileSchedule};
+#[cfg(unix)]
+use chief_of_staff_daemon_secret_file::open_public_material;
 use chief_of_staff_daemon_secret_file::{read_owner_only_secret, SecretFileError};
 use chief_of_staff_host_control_protocol::{
     DataPlaneFailure, ModelToolCall, ModelToolDefinition, ModelToolResult,
@@ -125,7 +127,9 @@ use std::convert::Infallible;
 use std::env;
 use std::ffi::OsString;
 use std::fmt::{self, Display, Formatter};
-use std::fs::{self, File, Metadata};
+#[cfg(not(unix))]
+use std::fs::Metadata;
+use std::fs::{self, File};
 use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
@@ -192,6 +196,9 @@ pub enum ChiefDaemonError {
     ConfigFileNotRegular,
     /// The config path stopped naming the opened file during validation.
     ConfigFileChanged,
+    /// The config file, or a directory on the way to it, could be changed by
+    /// another user: a foreign owner, or group or other write access.
+    ConfigFileInsecure,
     /// The config file exceeded the parser's documented bound.
     ConfigFileTooLarge,
     /// The config file was not valid UTF-8.
@@ -391,6 +398,9 @@ impl Display for ChiefDaemonError {
             Self::ConfigFileUnavailable => "chief daemon: config file unavailable",
             Self::ConfigFileNotRegular => "chief daemon: config path is not a regular file",
             Self::ConfigFileChanged => "chief daemon: config path changed during validation",
+            Self::ConfigFileInsecure => {
+                "chief daemon: config file or its directory is not protected from other users"
+            }
             Self::ConfigFileTooLarge => "chief daemon: config file exceeds size limit",
             Self::ConfigFileEncoding => "chief daemon: config file is not UTF-8",
             Self::Config(_) => "chief daemon: config validation failed",
@@ -816,10 +826,45 @@ where
 }
 
 /// Load one bounded, stable, regular config file and apply the strict schema.
+///
+/// The config names the trusted package keys and the executables the daemon
+/// runs, so on Unix only this user or root may be able to change it, or any
+/// directory above it. It may be world-readable. This is the
+/// `open_public_material` policy of `chief-of-staff-daemon-secret-file`. On
+/// Windows the ACL is not yet inspected.
 pub fn load_config_file(path: &Path) -> Result<ChiefConfig, ChiefDaemonError> {
     if !is_safe_absolute(path) {
         return Err(ChiefDaemonError::InvalidInvocation);
     }
+    let file = open_config_file(path)?;
+    let mut bytes = Vec::with_capacity(MAX_CONFIG_BYTES + 1);
+    file.take((MAX_CONFIG_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| ChiefDaemonError::ConfigFileUnavailable)?;
+    if bytes.len() > MAX_CONFIG_BYTES {
+        return Err(ChiefDaemonError::ConfigFileTooLarge);
+    }
+    let source = std::str::from_utf8(&bytes).map_err(|_| ChiefDaemonError::ConfigFileEncoding)?;
+    parse_config(source).map_err(ChiefDaemonError::Config)
+}
+
+/// Owner, mode and every ancestor are checked on the descriptor returned, so
+/// what was judged is what gets read.
+#[cfg(unix)]
+fn open_config_file(path: &Path) -> Result<File, ChiefDaemonError> {
+    open_public_material(path).map_err(|error| match error {
+        SecretFileError::InsecureOwner | SecretFileError::InsecurePermissions => {
+            ChiefDaemonError::ConfigFileInsecure
+        }
+        SecretFileError::UnsafeFileType => ChiefDaemonError::ConfigFileNotRegular,
+        _ => ChiefDaemonError::ConfigFileUnavailable,
+    })
+}
+
+/// Without the Unix policy: refuse links and non-files, and check that the
+/// path still names the file that was opened.
+#[cfg(not(unix))]
+fn open_config_file(path: &Path) -> Result<File, ChiefDaemonError> {
     let before = fs::symlink_metadata(path).map_err(|_| ChiefDaemonError::ConfigFileUnavailable)?;
     if !before.file_type().is_file() {
         return Err(ChiefDaemonError::ConfigFileNotRegular);
@@ -835,18 +880,10 @@ pub fn load_config_file(path: &Path) -> Result<ChiefConfig, ChiefDaemonError> {
     if !same_file(&before, &opened) || !same_file(&after, &opened) {
         return Err(ChiefDaemonError::ConfigFileChanged);
     }
-    let mut bytes = Vec::with_capacity(MAX_CONFIG_BYTES + 1);
-    file.take((MAX_CONFIG_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| ChiefDaemonError::ConfigFileUnavailable)?;
-    if bytes.len() > MAX_CONFIG_BYTES {
-        return Err(ChiefDaemonError::ConfigFileTooLarge);
-    }
-    let source = std::str::from_utf8(&bytes).map_err(|_| ChiefDaemonError::ConfigFileEncoding)?;
-    parse_config(source).map_err(ChiefDaemonError::Config)
+    Ok(file)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(unix, windows)))]
 fn open_readonly(path: &Path) -> Result<File, ChiefDaemonError> {
     File::open(path).map_err(|_| ChiefDaemonError::ConfigFileUnavailable)
 }
@@ -3806,12 +3843,6 @@ fn is_safe_absolute(path: &Path) -> bool {
         && !path
             .components()
             .any(|component| matches!(component, Component::CurDir | Component::ParentDir))
-}
-
-#[cfg(unix)]
-fn same_file(left: &Metadata, right: &Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    left.dev() == right.dev() && left.ino() == right.ino()
 }
 
 #[cfg(windows)]
