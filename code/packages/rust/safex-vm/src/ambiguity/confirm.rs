@@ -103,8 +103,12 @@ fn walk(
     }];
     let mut accepted: Vec<Reader> = Vec::new();
     let mut at = 0;
+    // The most readers any position has had: what the per-position lists and
+    // `seen` entries take is reused from position to position.
+    let mut widest = 0;
     loop {
         let next = text[at..].chars().next();
+        let mut here = 0;
         let mut seen: BTreeMap<(usize, u8), Vec<Rc<Vec<usize>>>> = BTreeMap::new();
         let mut blocked: Vec<Reader> = Vec::new();
         let mut stack: Vec<Reader> = Vec::new();
@@ -127,11 +131,15 @@ fn walk(
                 continue;
             }
             known.push(reader.slots.clone());
-            // The visit (a growing vector), its `seen` entry, and the reader
-            // in `blocked`, `waiting` or twice on the stack.
-            budget.keep(
-                GROWTH * size_of::<Visit>() + 4 * size_of::<usize>() + 4 * size_of::<Reader>(),
-            )?;
+            // The visit is kept to the end. The `seen` entry, and the reader
+            // in `blocked`, `waiting` or twice on the stack, are only kept
+            // until the next position.
+            budget.keep(GROWTH * size_of::<Visit>())?;
+            here += 1;
+            if here > widest {
+                widest = here;
+                budget.keep(4 * size_of::<usize>() + 4 * size_of::<Reader>())?;
+            }
             visits.try_reserve(1).map_err(|_| Exhausted)?;
             visits.push(Visit {
                 parent: reader.visit,

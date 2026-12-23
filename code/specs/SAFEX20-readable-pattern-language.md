@@ -576,8 +576,12 @@ points of §7 exact, or falls short of them:
   separated-repetition node, so a separator problem that changes a result is
   reported as `001`).
 - **Rewrites** are one fixed sentence per kind.
-- **Budget.** `max_ambiguity_check_steps`, default 2,000,000. Lists of a few
-  hundred branches can exceed it.
+- **Budgets.** `max_ambiguity_check_steps`, default 2,000,000, and
+  `max_ambiguity_check_bytes`, default 64 MiB. Literal branches of a choice
+  share their prefixes in the search, and other branches are paired only when
+  they can start with the same character (or both match nothing), so lists of
+  5,000 keywords are checked within the defaults. Large lists of branches that
+  are not literals can exceed them.
 
 ## 8. What the compiler reports: `explain`
 
@@ -637,6 +641,7 @@ All SAFEX00 budgets apply unchanged. v1 adds:
 | Budget | Counts | Error |
 |---|---|---|
 | `max_ambiguity_check_steps` | Work in the §7 product construction | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
+| `max_ambiguity_check_bytes` | Bytes the §7 check may keep | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
 | `max_determinization_states` | States built for `except` and `all of` | `CompileLimit` |
 | `max_choice_expansion` | **Cumulative** branches created by `the same NAME`, `optionally wrapped in` and counter expansion, across the whole pattern, including nested uses that multiply. It is charged in advance, before anything is materialized | `CompileLimit` |
 | `max_parameter_bytes` | The bytes of each parameter value, checked before instantiation | `InputLimit` |

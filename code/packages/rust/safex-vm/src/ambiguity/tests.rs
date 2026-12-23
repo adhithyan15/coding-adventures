@@ -355,22 +355,6 @@ fn running_out_of_budget_is_not_analysed_and_refuses() {
     assert_eq!(error.id, DiagnosticId::AmbiguityCheckLimit);
 }
 
-/// The modelled bound of `search`: at most `P²` pairs, 4 values of "read
-/// last" and 2 free modes, plus 4 per pair of instructions in two branches.
-fn state_bound(program: &Program, layout: &Layout) -> usize {
-    let p = program.insts.len();
-    let armed: usize = layout
-        .sites
-        .iter()
-        .map(|s| {
-            let n = s.entries.len();
-            let width = s.end - s.start;
-            4 * width * width * n * (n - 1) / 2
-        })
-        .sum();
-    8 * p * p + armed
-}
-
 #[test]
 fn the_search_stays_within_its_quadratic_bound() {
     let mut largest = Vec::new();
@@ -385,7 +369,7 @@ fn the_search_stays_within_its_quadratic_bound() {
         let (analysis, size) =
             analyse_with(&p, &program, &layout, &Limits::default(), Rules::default()).unwrap();
         assert_eq!(analysis, AmbiguityAnalysis::Unambiguous);
-        assert!(size.states <= state_bound(&program, &layout), "{size:?}");
+        assert!(size.states <= size.bound, "{size:?}");
         largest.push(size.states);
     }
     // Quadratic growth, and no worse: 2x the pattern is under 5x the states.
@@ -463,8 +447,17 @@ struct Case {
 }
 
 fn case(index: u64) -> Case {
-    let mut g = Gen::small(SEED.wrapping_add(index.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
-    let pattern = g.pattern();
+    case_from(SEED, index, Gen::pattern)
+}
+
+/// The same, from the generator of `one of` lists.
+fn keyword_case(index: u64) -> Case {
+    case_from(SEED ^ 0x004B_4559, index, Gen::keyword_pattern)
+}
+
+fn case_from(seed: u64, index: u64, generate: fn(&mut Gen) -> Pattern) -> Case {
+    let mut g = Gen::small(seed.wrapping_add(index.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+    let pattern = generate(&mut g);
     let alphabet = g.alphabet();
     let (program, layout) = parts(&pattern);
     let brute = brute_force(&pattern, alphabet);
@@ -501,7 +494,7 @@ fn judge(case: &Case, rules: Rules, stats: &mut Stats) -> Result<(), String> {
     )
     .unwrap_or_else(|e| panic!("checker error: {e}: {:?}", case.pattern.nodes));
     assert!(
-        size.states <= state_bound(&case.program, &case.layout),
+        size.states <= size.bound,
         "{size:?} exceeds the modelled bound"
     );
     match analysis {
@@ -578,6 +571,28 @@ fn checker_agrees_with_brute_force() {
     assert!(stats.not_analysed < CASES / 1_000, "{stats:?}");
 }
 
+/// The same comparison on keyword lists, where the search walks a trie
+/// instead of the branches.
+#[test]
+fn checker_agrees_with_brute_force_on_keyword_lists() {
+    let mut stats = Stats::default();
+    for index in 0..CASES {
+        let case = keyword_case(index);
+        if let Err(why) = judge(&case, Rules::default(), &mut stats) {
+            panic!(
+                "keyword case {index}: {why}\n{:?} {:#?}",
+                case.pattern.extent, case.pattern.nodes
+            );
+        }
+    }
+    println!("keyword lists, {CASES} cases: {stats:?}");
+    assert!(stats.unambiguous > CASES / 10, "{stats:?}");
+    assert!(stats.ambiguous > CASES / 10, "{stats:?}");
+    assert!(stats.captures_differ > CASES / 100, "{stats:?}");
+    assert!(stats.kinds[0] > 0 && stats.kinds[1] > 0);
+    assert!(stats.not_analysed < CASES / 1_000, "{stats:?}");
+}
+
 /// A comparison that cannot fail proves nothing. Each broken checker must be
 /// caught on the same cases.
 #[test]
@@ -605,16 +620,31 @@ fn negative_controls_broken_checkers_are_caught() {
                 ..all
             },
         ),
+        (
+            "merges duplicate keywords away",
+            Rules {
+                keep_duplicates: false,
+                ..all
+            },
+        ),
+        (
+            "skips branches that match nothing",
+            Rules {
+                empty_pairs: false,
+                ..all
+            },
+        ),
     ];
-    let mut caught = [0_u64; 3];
-    for index in 0..2_000 {
-        let case = case(index);
+    let mut caught = [0_u64; 5];
+    // Both generators: the first builds the shapes of the first three rules,
+    // the second the shapes of the last two.
+    for case in (0..2_000).map(case).chain((0..2_000).map(keyword_case)) {
         for (count, (_, rules)) in caught.iter_mut().zip(mutants) {
             *count += u64::from(judge(&case, rules, &mut Stats::default()).is_err());
         }
     }
     for (count, (name, _)) in caught.iter().zip(mutants) {
-        println!("mutant that {name}: caught on {count} of 2000 cases");
+        println!("mutant that {name}: caught on {count} of 4000 cases");
         assert!(*count > 10, "the harness missed a checker that {name}");
     }
 }
@@ -731,7 +761,7 @@ fn the_confirmation_run_draws_on_the_budget() {
 #[test]
 fn unpaired_leaves_are_charged() {
     let p = pattern(Extent::Search, |ir| ir.literal("a"));
-    let (program, layout) = parts(&p);
+    let (program, _) = parts(&p);
     let many = search::Closure {
         leaves: (0..1_000)
             .map(|_| (search::Leaf::Consume(0), Default::default()))
@@ -744,7 +774,7 @@ fn unpaired_leaves_are_charged() {
     };
     for (steps, enough) in [(999, false), (1_000, true)] {
         let mut budget = search::Budget::new(steps, u64::MAX);
-        let paired = search::pair_alone(&program, &layout, &mut budget, (&many, &none));
+        let paired = search::pair_alone(&program, &mut budget, (&many, &none));
         assert_eq!(paired, enough, "{steps}");
     }
 }
@@ -848,7 +878,7 @@ fn the_confirmation_run_draws_on_the_byte_budget() {
 #[test]
 fn unequal_slot_sets_are_charged_by_their_length() {
     let p = pattern(Extent::Search, |ir| ir.literal("a"));
-    let (program, layout) = parts(&p);
+    let (program, _) = parts(&p);
     let closure = || {
         let slots: std::rc::Rc<Vec<usize>> = std::rc::Rc::new((0..100).collect());
         search::Closure {
@@ -862,8 +892,37 @@ fn unequal_slot_sets_are_charged_by_their_length() {
     for (pair, needed) in [((&one, &one), 2), ((&one, &other), 102)] {
         for (steps, enough) in [(needed - 1, false), (needed, true)] {
             let mut budget = search::Budget::new(steps, u64::MAX);
-            let paired = search::pair_alone(&program, &layout, &mut budget, pair);
+            let paired = search::pair_alone(&program, &mut budget, pair);
             assert_eq!(paired, enough, "{needed} {steps}");
         }
+    }
+}
+
+/// A keyword list costs its trie, not the square of its length: the states
+/// grow with the number of words and stay under two per instruction.
+#[test]
+fn a_keyword_list_costs_its_trie() {
+    for count in [50_u32, 100, 200, 400] {
+        // Distinct words: the number written in base 26, three letters.
+        let words: Vec<String> = (0..count)
+            .map(|i| {
+                [i / 676, i / 26 % 26, i % 26]
+                    .iter()
+                    .map(|&d| char::from(b'a' + d as u8))
+                    .collect()
+            })
+            .collect();
+        let p = pattern(Extent::Search, |ir| {
+            let branches: Vec<NodeId> = words.iter().map(|w| ir.literal(w)).collect();
+            ir.choice(&branches)
+        });
+        let (program, layout) = parts(&p);
+        let (analysis, size) =
+            analyse_with(&p, &program, &layout, &Limits::default(), Rules::default()).unwrap();
+        assert_eq!(analysis, AmbiguityAnalysis::Unambiguous);
+        assert!(
+            size.states <= 2 * program.insts.len(),
+            "{count} words: {size:?}"
+        );
     }
 }

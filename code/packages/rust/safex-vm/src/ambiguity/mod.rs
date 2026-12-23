@@ -23,10 +23,11 @@
 //! the match `find` returns on `w`, in every extent. (`each line` adds one
 //! restriction: `w` is a single line, so it has no break characters.)
 //!
-//! ## The three parts
+//! ## The parts
 //!
 //! | Module | Job |
 //! |---|---|
+//! | `graph` | merges the literal branches of each choice into a trie |
 //! | `search` | runs two readings side by side, breadth first, and finds the shortest `w` |
 //! | `confirm` | replays `w` by a different method and produces the two readings |
 //! | this one | turns the result into an [`AmbiguityAnalysis`] |
@@ -37,6 +38,7 @@
 //! [`AmbiguityAnalysis::NotAnalysed`], which is **not** "no ambiguity".
 
 mod confirm;
+mod graph;
 mod search;
 #[cfg(test)]
 mod tests;

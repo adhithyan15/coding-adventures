@@ -173,6 +173,98 @@ impl Gen {
         ir.seq(&pieces)
     }
 
+    /// A short word over the alphabet, sometimes empty, so that duplicates
+    /// and prefixes are common.
+    fn word(&mut self) -> String {
+        let length = match self.below(10) {
+            0 => 0,
+            1..=4 => 1,
+            5..=7 => 2,
+            _ => 3,
+        };
+        (0..length).map(|_| self.letter()).collect()
+    }
+
+    /// The word as a node. The IR has no empty literal: an empty word is an
+    /// empty sequence.
+    fn spelled(ir: &mut Ir, word: &str) -> NodeId {
+        if word.is_empty() {
+            ir.seq(&[])
+        } else {
+            ir.literal(word)
+        }
+    }
+
+    /// A `one of` list: mostly literals, sometimes a set or another step
+    /// among them. The flag says that it is **plain**: distinct non-empty
+    /// words only.
+    fn keywords(&mut self, ir: &mut Ir) -> (NodeId, bool) {
+        let count = 2 + self.below(5);
+        let mut words = Vec::new();
+        let mut plain = true;
+        let branches: Vec<NodeId> = (0..count)
+            .map(|_| match self.below(10) {
+                0 => {
+                    plain = false;
+                    self.leaf(ir)
+                }
+                1 => {
+                    plain = false;
+                    let word = self.word();
+                    let head = Self::spelled(ir, &word);
+                    let tail = self.leaf(ir);
+                    ir.seq(&[head, tail])
+                }
+                _ => {
+                    let word = self.word();
+                    plain &= !word.is_empty() && !words.contains(&word);
+                    words.push(word.clone());
+                    Self::spelled(ir, &word)
+                }
+            })
+            .collect();
+        (ir.choice(&branches), plain)
+    }
+
+    /// Patterns about keyword lists, for the ambiguity check: one to three
+    /// lists or steps in a row, lists sometimes captured or repeated.
+    ///
+    /// Only a plain list is repeated without bound: the brute-force matcher
+    /// keeps every history of branch choices, and a list with two ways to
+    /// match the same text has exponentially many under `*`.
+    pub fn keyword_pattern(&mut self) -> Pattern {
+        self.captures = 0;
+        let mut ir = Ir::new();
+        let count = 1 + self.below(3);
+        let steps: Vec<NodeId> = (0..count)
+            .map(|i| {
+                if i > 0 && self.below(3) == 0 {
+                    return self.leaf(&mut ir);
+                }
+                let (list, plain) = self.keywords(&mut ir);
+                match self.below(8) {
+                    0 | 1 => {
+                        self.captures += 1;
+                        let name = format!("c{}", self.captures);
+                        ir.capture(&name, list)
+                    }
+                    2 => ir.repeat(list, 0, Some(1)),
+                    3 if plain => ir.repeat(list, 0, None),
+                    4 => ir.repeat(list, 1, Some(2)),
+                    _ => list,
+                }
+            })
+            .collect();
+        let root = ir.seq(&steps);
+        let extent = match self.below(6) {
+            0 => Extent::WholeText,
+            1 => Extent::AtStart,
+            2 => Extent::EachLine(LineFamily::Safex),
+            _ => Extent::Search,
+        };
+        ir.finish(root, extent)
+    }
+
     pub fn pattern(&mut self) -> Pattern {
         self.captures = 0;
         let mut ir = Ir::new();

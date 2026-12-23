@@ -172,6 +172,9 @@ core through a native extension. The core treats it as **untrusted input**:
 ### 4.1 Checks every front end gets, and cannot turn off
 
 - the SAFEX00 budgets, and the v1 budgets of SAFEX20 §9 and SAFEX23 §9;
+- the ambiguity check's two budgets, `max_ambiguity_check_steps` (work) and
+  `max_ambiguity_check_bytes` (memory the check keeps, charged before it is
+  allocated). Running out of either is "not analysed", never "unambiguous";
 - the placement rules of §3.4;
 - the preconditions of every non-regular or windowed node:
   - `SameText`: SAFEX20 §7.3 in full. That means a derived length bound,

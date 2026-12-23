@@ -29,6 +29,16 @@
 //! whatever the other reader does, at least one of the two differs from it,
 //! and they stay different whatever follows.
 //!
+//! ## Which pairs of branches are tried
+//!
+//! The search walks a [`Graph`] in which the literal branches of a choice
+//! share one trie, so a keyword list costs what its trie costs. For the
+//! branches that are left, two can only match the same text if the characters
+//! they can start with overlap, or both can match nothing. Only those pairs
+//! are started: a sweep over the sorted first-character ranges, so the work
+//! follows the number of overlapping pairs and not the square of the number
+//! of branches.
+//!
 //! ## Modes
 //!
 //! | Mode | Meaning |
@@ -56,8 +66,9 @@
 //! because it skips straight to its end. The enforced bound is the budget:
 //! every state, closure step and pairing is charged before use.
 
+use super::graph::Graph;
 use crate::ir::Extent;
-use crate::lower::{Layout, Site};
+use crate::lower::Layout;
 use crate::program::{Assertion, Inst, Program};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -138,6 +149,10 @@ pub(super) struct Rules {
     pub every_split: bool,
     /// Look for two branches matching the same text.
     pub branch_overlap: bool,
+    /// Keep a second copy of a keyword beside the trie.
+    pub keep_duplicates: bool,
+    /// Try branch pairs that can both match nothing.
+    pub empty_pairs: bool,
 }
 
 impl Default for Rules {
@@ -146,6 +161,8 @@ impl Default for Rules {
             capture_tags: true,
             every_split: true,
             branch_overlap: true,
+            keep_duplicates: true,
+            empty_pairs: true,
         }
     }
 }
@@ -180,6 +197,9 @@ pub(super) enum Verdict {
 pub(super) struct Size {
     #[cfg_attr(not(test), allow(dead_code))]
     pub states: usize,
+    /// The modelled bound on `states` for the graph that was walked.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub bound: usize,
 }
 
 /// The class of the character before a position.
@@ -242,30 +262,59 @@ pub(super) struct Closure {
 enum Mode {
     Same,
     Armed(Arm),
-    Conflict(Option<Overlap>),
+    Conflict(Option<Matched>),
 }
+
+// A state is stored for every pair the search reaches, so its fields are
+// 32 bits wide. [`search`] refuses a graph whose indices would not fit, and
+// every index below is one of: an instruction, a choice, a branch (at most one
+// per instruction) or a depth (at most one per state, which the step budget
+// and [`Search::push`] keep in range).
 
 /// Which choice two armed readers are inside.
 #[derive(Clone, Copy)]
 struct Arm {
-    site: usize,
-    branches: (usize, usize),
-    from: usize,
+    site: u32,
+    branches: (u32, u32),
+    from: u32,
+}
+
+/// An [`Overlap`] in the width states are stored in.
+#[derive(Clone, Copy)]
+struct Matched {
+    arm: Arm,
+    to: u32,
+}
+
+impl Matched {
+    fn overlap(self) -> Overlap {
+        Overlap {
+            site: self.arm.site as usize,
+            branches: (self.arm.branches.0 as usize, self.arm.branches.1 as usize),
+            from: self.arm.from as usize,
+            to: self.to as usize,
+        }
+    }
+}
+
+/// `n` in 32 bits. A value that does not fit ends the search as not analysed.
+fn narrow(n: usize) -> Result<u32, Exhausted> {
+    u32::try_from(n).map_err(|_| Exhausted)
 }
 
 /// One state of the pair, with the way back to the start.
 struct State {
-    pcs: (usize, usize),
+    pcs: (u32, u32),
     before: Before,
     mode: Mode,
-    parent: usize,
+    parent: u32,
     read: Option<char>,
-    depth: usize,
+    depth: u32,
 }
 
-type Key = (usize, usize, Before, (u8, usize, usize, usize));
+type Key = (u32, u32, Before, (u8, u32, u32, u32));
 
-fn key(pcs: (usize, usize), before: Before, mode: &Mode) -> Key {
+fn key(pcs: (u32, u32), before: Before, mode: &Mode) -> Key {
     let tag = match *mode {
         Mode::Same => (0, 0, 0, 0),
         Mode::Conflict(_) => (1, 0, 0, 0),
@@ -306,9 +355,24 @@ fn grown<T>(length: usize) -> usize {
 
 type ClosureKey = (usize, Before, After, Option<usize>);
 
+/// What can tell the branches of one choice apart before any is walked.
+struct Firsts {
+    /// Every range a branch can consume first, sorted by its low end.
+    ranges: Vec<(u32, u32, usize)>,
+    /// The branches that can match nothing.
+    nullable: Vec<usize>,
+}
+
+/// Bytes for one instruction's entry in the scratch of [`Search::firsts`].
+const VISIT_BYTES: usize = size_of::<u64>() + GROWTH * size_of::<usize>();
+
 struct Search<'a> {
     program: &'a Program,
-    sites: &'a [Site],
+    graph: &'a Graph,
+    /// Per choice, computed when first needed.
+    first_sets: Vec<Option<Rc<Firsts>>>,
+    /// Scratch for `firsts`, like `seen`.
+    visited_first: Vec<u64>,
     /// The choice starting at each instruction.
     site_at: Vec<Option<usize>>,
     budget: &'a mut Budget,
@@ -317,6 +381,9 @@ struct Search<'a> {
     visited: HashSet<Key, Fixed>,
     /// Closures by (pc, before, after, stop).
     closures: HashMap<ClosureKey, Rc<Closure>, Fixed>,
+    /// Closures that met no position test, and so are the same whatever
+    /// surrounds the position: by (pc, stop).
+    plain: HashMap<(usize, Option<usize>), Rc<Closure>, Fixed>,
     /// A shared character for two consuming instructions, by class.
     common: BTreeMap<(usize, usize, After), Option<char>>,
     /// Scratch for `closure`: per instruction, the generation it was last
@@ -327,24 +394,27 @@ struct Search<'a> {
 
 /// An accepting conflict, if one was reached: its overlap, or `None` inside
 /// for differing captures.
-type Accept = Option<Option<Overlap>>;
+type Accept = Option<Option<Matched>>;
 
 impl<'a> Search<'a> {
-    fn new(program: &'a Program, layout: &'a Layout, budget: &'a mut Budget, rules: Rules) -> Self {
-        let length = program.insts.len();
+    fn new(program: &'a Program, graph: &'a Graph, budget: &'a mut Budget, rules: Rules) -> Self {
+        let length = graph.insts.len();
         let mut site_at = vec![None; length];
-        for (index, site) in layout.sites.iter().enumerate() {
+        for (index, site) in graph.sites.iter().enumerate() {
             site_at[site.start] = Some(index);
         }
         Self {
             program,
-            sites: &layout.sites,
+            graph,
+            first_sets: vec![None; graph.sites.len()],
+            visited_first: vec![0; length],
             site_at,
             budget,
             rules,
             states: Vec::new(),
             visited: HashSet::default(),
             closures: HashMap::default(),
+            plain: HashMap::default(),
             common: BTreeMap::new(),
             seen: vec![(0, Vec::new()); length],
             generation: 0,
@@ -358,9 +428,14 @@ impl<'a> Search<'a> {
         after: After,
         stop: Option<usize>,
     ) -> Result<Rc<Closure>, Exhausted> {
-        if let Some(known) = self.closures.get(&(from, before, after, stop)) {
+        let known = self
+            .plain
+            .get(&(from, stop))
+            .or_else(|| self.closures.get(&(from, before, after, stop)));
+        if let Some(known) = known {
             return Ok(known.clone());
         }
+        let mut tested = false;
         self.generation += 1;
         self.budget.keep(SAVED_BYTES)?;
         let mut out = Closure {
@@ -392,7 +467,7 @@ impl<'a> Search<'a> {
                 out.leaves.push((Leaf::Exit, saved));
                 continue;
             }
-            match self.program.insts[pc] {
+            match self.graph.insts[pc] {
                 Inst::Char(_) | Inst::Class(_) => out.leaves.push((Leaf::Consume(pc), saved)),
                 Inst::Match => out.leaves.push((Leaf::Match, saved)),
                 Inst::Jmp(target) => stack.push((target, saved)),
@@ -403,6 +478,7 @@ impl<'a> Search<'a> {
                     stack.push((first, saved));
                 }
                 Inst::Assert(assertion) => {
+                    tested = true;
                     if holds(assertion, before, after) {
                         stack.push((pc + 1, saved));
                     }
@@ -419,19 +495,27 @@ impl<'a> Search<'a> {
                 }
             }
         }
+        // A cached closure keeps no spare capacity: most have one leaf.
+        out.leaves.shrink_to_fit();
+        out.sites.shrink_to_fit();
         // The table slot, the closure behind its `Rc`, and its two vectors.
         // Each `Saved` was charged where it was made.
         self.budget.keep(
             GROWTH * size_of::<(ClosureKey, Rc<Closure>)>()
                 + RC_BYTES
                 + size_of::<Closure>()
-                + grown::<(Leaf, Saved)>(out.leaves.len())
-                + grown::<usize>(out.sites.len()),
+                + size_of::<(Leaf, Saved)>() * out.leaves.len().max(1)
+                + size_of::<usize>() * out.sites.len(),
         )?;
-        self.closures.try_reserve(1).map_err(|_| Exhausted)?;
         let out = Rc::new(out);
-        self.closures
-            .insert((from, before, after, stop), out.clone());
+        if tested {
+            self.closures.try_reserve(1).map_err(|_| Exhausted)?;
+            self.closures
+                .insert((from, before, after, stop), out.clone());
+        } else {
+            self.plain.try_reserve(1).map_err(|_| Exhausted)?;
+            self.plain.insert((from, stop), out.clone());
+        }
         Ok(out)
     }
 
@@ -439,10 +523,10 @@ impl<'a> Search<'a> {
     /// program, or written into `one`: nothing is allocated.
     fn accepts<'b>(
         program: &'b Program,
-        pc: usize,
+        inst: Inst,
         one: &'b mut [(u32, u32); 1],
     ) -> &'b [(u32, u32)] {
-        match program.insts[pc] {
+        match inst {
             Inst::Char(c) => {
                 one[0] = (c.into(), c.into());
                 one
@@ -455,14 +539,25 @@ impl<'a> Search<'a> {
     /// A character of class `after` that both instructions accept, choosing a
     /// readable one.
     fn shared_char(&mut self, a: usize, b: usize, after: After) -> Result<Option<char>, Exhausted> {
+        // Two single characters, the common case in keyword lists: the answer
+        // costs less than remembering it.
+        if let (Inst::Char(x), Inst::Char(y)) = (self.graph.insts[a], self.graph.insts[b]) {
+            self.budget.charge(1)?;
+            let class = match x {
+                '\r' => After::Cr,
+                '\n' => After::Lf,
+                _ => After::Other,
+            };
+            return Ok((x == y && class == after).then_some(x));
+        }
         if let Some(&known) = self.common.get(&(a, b, after)) {
             self.budget.charge(1)?;
             return Ok(known);
         }
         let program = self.program;
         let (mut one_a, mut one_b) = ([(0, 0)], [(0, 0)]);
-        let x = Self::accepts(program, a, &mut one_a);
-        let y = Self::accepts(program, b, &mut one_b);
+        let x = Self::accepts(program, self.graph.insts[a], &mut one_a);
+        let y = Self::accepts(program, self.graph.insts[b], &mut one_b);
         self.budget
             .charge((x.len() as u64).saturating_add(y.len() as u64))?;
         // Both lists are sorted and disjoint: walk them together, and stop at
@@ -555,12 +650,12 @@ impl<'a> Search<'a> {
         if !matches!(mode, Mode::Armed(_)) && pcs.0 > pcs.1 {
             pcs = (pcs.1, pcs.0);
         }
-        let depth = self.states[id].depth + 1;
+        let depth = self.states[id].depth.checked_add(1).ok_or(Exhausted)?;
         self.push(State {
-            pcs,
+            pcs: (narrow(pcs.0)?, narrow(pcs.1)?),
             before,
             mode,
-            parent: id,
+            parent: narrow(id)?,
             read: Some(c),
             depth,
         })
@@ -618,7 +713,7 @@ impl<'a> Search<'a> {
         arm: Arm,
     ) -> Result<Accept, Exhausted> {
         let before = self.states[id].before;
-        let exit = self.sites[arm.site].end;
+        let exit = self.graph.sites[arm.site as usize].end;
         let x = self.closure(pcs.0, before, after, Some(exit))?;
         let y = self.closure(pcs.1, before, after, Some(exit))?;
         for (a, saved_a) in &x.leaves {
@@ -629,10 +724,8 @@ impl<'a> Search<'a> {
                     (Leaf::Exit, Leaf::Exit) => {
                         // Two branches matched the same text. From here one
                         // continuation serves both.
-                        let overlap = Overlap {
-                            site: arm.site,
-                            branches: arm.branches,
-                            from: arm.from,
+                        let overlap = Matched {
+                            arm,
                             to: self.states[id].depth,
                         };
                         let rest = self.closure(exit, before, after, None)?;
@@ -663,6 +756,7 @@ impl<'a> Search<'a> {
         let State {
             pcs, before, mode, ..
         } = self.states[id];
+        let pcs = (pcs.0 as usize, pcs.1 as usize);
         let conflict = match mode {
             Mode::Armed(arm) => return self.armed(id, pcs, after, arm),
             Mode::Same => None,
@@ -678,18 +772,66 @@ impl<'a> Search<'a> {
         // down another branch.
         let from = self.states[id].depth;
         for &site in &x.sites {
-            let count = self.sites[site].entries.len();
-            for i in 0..count {
-                for j in i + 1..count {
-                    self.budget.charge(1)?;
-                    let entries = &self.sites[site].entries;
-                    let pcs = (entries[i], entries[j]);
-                    let arm = Arm {
-                        site,
-                        branches: (i, j),
-                        from,
-                    };
-                    let found = self.armed(id, pcs, after, arm)?;
+            let found = self.arm_site(id, after, site, from)?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
+    }
+
+    /// Start two readers in two branches of one choice.
+    fn arm(
+        &mut self,
+        id: usize,
+        after: After,
+        site: usize,
+        branches: (usize, usize),
+        from: u32,
+    ) -> Result<Accept, Exhausted> {
+        self.budget.charge(1)?;
+        let entries = &self.graph.sites[site].entries;
+        let pcs = (entries[branches.0], entries[branches.1]);
+        let arm = Arm {
+            site: narrow(site)?,
+            branches: (narrow(branches.0)?, narrow(branches.1)?),
+            from,
+        };
+        self.armed(id, pcs, after, arm)
+    }
+
+    /// Arm every pair of branches of `site` that could match the same text.
+    fn arm_site(
+        &mut self,
+        id: usize,
+        after: After,
+        site: usize,
+        from: u32,
+    ) -> Result<Accept, Exhausted> {
+        let firsts = self.firsts(site)?;
+        // The ranges reaching past the current low end, as (high, branch).
+        let mut active: Vec<(u32, usize)> = Vec::new();
+        active
+            .try_reserve_exact(firsts.ranges.len())
+            .map_err(|_| Exhausted)?;
+        for &(low, high, branch) in &firsts.ranges {
+            self.budget.charge(1 + active.len() as u64)?;
+            active.retain(|&(end, _)| end >= low);
+            for &(_, other) in &active {
+                if other != branch {
+                    let pair = (other.min(branch), other.max(branch));
+                    let found = self.arm(id, after, site, pair, from)?;
+                    if found.is_some() {
+                        return Ok(found);
+                    }
+                }
+            }
+            active.push((high, branch));
+        }
+        if self.rules.empty_pairs {
+            for (i, &first) in firsts.nullable.iter().enumerate() {
+                for &second in &firsts.nullable[i + 1..] {
+                    let found = self.arm(id, after, site, (first, second), from)?;
                     if found.is_some() {
                         return Ok(found);
                     }
@@ -697,6 +839,68 @@ impl<'a> Search<'a> {
             }
         }
         Ok(None)
+    }
+
+    /// The characters each branch of `site` can consume first, and which
+    /// branches can consume none. Position tests are taken to pass, so the
+    /// answer can only be too large.
+    fn firsts(&mut self, site: usize) -> Result<Rc<Firsts>, Exhausted> {
+        if let Some(known) = &self.first_sets[site] {
+            return Ok(known.clone());
+        }
+        let graph = self.graph;
+        let program = self.program;
+        let choice = &graph.sites[site];
+        let mut out = Firsts {
+            ranges: Vec::new(),
+            nullable: Vec::new(),
+        };
+        for (branch, &entry) in choice.entries.iter().enumerate() {
+            self.generation += 1;
+            let mut nullable = false;
+            let mut stack = vec![entry];
+            while let Some(pc) = stack.pop() {
+                if pc == choice.end {
+                    nullable = true;
+                    continue;
+                }
+                if self.visited_first[pc] == self.generation {
+                    continue;
+                }
+                self.visited_first[pc] = self.generation;
+                self.budget.charge(1)?;
+                stack.try_reserve(2).map_err(|_| Exhausted)?;
+                let mut one = [(0, 0)];
+                match graph.insts[pc] {
+                    inst @ (Inst::Char(_) | Inst::Class(_)) => {
+                        let ranges = Self::accepts(program, inst, &mut one);
+                        self.budget.charge(ranges.len() as u64)?;
+                        // Twice: here and in the sweep's list of open ranges.
+                        self.budget
+                            .keep(2 * GROWTH * ranges.len() * size_of::<(u32, u32, usize)>())?;
+                        out.ranges
+                            .try_reserve(ranges.len())
+                            .map_err(|_| Exhausted)?;
+                        out.ranges
+                            .extend(ranges.iter().map(|&(low, high)| (low, high, branch)));
+                    }
+                    Inst::Jmp(target) => stack.push(target),
+                    Inst::Split(first, second) => stack.extend([second, first]),
+                    Inst::Assert(_) | Inst::Save(_) => stack.push(pc + 1),
+                    Inst::Match => {}
+                }
+            }
+            if nullable {
+                self.budget.keep(GROWTH * size_of::<usize>())?;
+                out.nullable.try_reserve(1).map_err(|_| Exhausted)?;
+                out.nullable.push(branch);
+            }
+        }
+        out.ranges.sort_unstable();
+        self.budget.keep(RC_BYTES + size_of::<Firsts>())?;
+        let out = Rc::new(out);
+        self.first_sets[site] = Some(out.clone());
+        Ok(out)
     }
 
     fn run(&mut self) -> Result<Option<Found>, Exhausted> {
@@ -721,7 +925,7 @@ impl<'a> Search<'a> {
                 if let Some(overlap) = self.expand(id, after)? {
                     return Ok(Some(Found {
                         witness: self.witness(id)?,
-                        overlap,
+                        overlap: overlap.map(Matched::overlap),
                     }));
                 }
             }
@@ -732,14 +936,14 @@ impl<'a> Search<'a> {
 
     fn witness(&mut self, mut id: usize) -> Result<String, Exhausted> {
         // `depth` scalars, held once reversed and once as the string.
-        let depth = self.states[id].depth;
+        let depth = self.states[id].depth as usize;
         self.budget
             .keep(depth.saturating_mul(size_of::<char>() + 4))?;
         let mut reversed = Vec::new();
         reversed.try_reserve_exact(depth).map_err(|_| Exhausted)?;
         while let Some(c) = self.states[id].read {
             reversed.push(c);
-            id = self.states[id].parent;
+            id = self.states[id].parent as usize;
         }
         let mut out = String::new();
         out.try_reserve_exact(reversed.len() * 4)
@@ -754,11 +958,14 @@ impl<'a> Search<'a> {
 #[cfg(test)]
 pub(super) fn pair_alone(
     program: &Program,
-    layout: &Layout,
     budget: &mut Budget,
     closures: (&Closure, &Closure),
 ) -> bool {
-    let mut search = Search::new(program, layout, budget, Rules::default());
+    let graph = Graph {
+        insts: program.insts.clone(),
+        sites: Vec::new(),
+    };
+    let mut search = Search::new(program, &graph, budget, Rules::default());
     search.pair(0, closures, After::Other, None).is_ok()
 }
 
@@ -769,21 +976,53 @@ pub(super) fn search(
     budget: &mut Budget,
     rules: Rules,
 ) -> (Verdict, Size) {
-    let length = program.insts.len();
-    // The tables below are linear in the program; charge them first.
+    let Ok(graph) = Graph::build(program, layout, budget, rules) else {
+        return (Verdict::OutOfBudget, Size::default());
+    };
+    let length = graph.insts.len();
+    // States hold indices into the graph in 32 bits.
+    if u32::try_from(length).is_err() {
+        return (Verdict::OutOfBudget, Size::default());
+    }
+    // The tables below are linear in the graph; charge them first.
     if budget.charge(length as u64).is_err()
-        || budget.keep(length.saturating_mul(SCRATCH_BYTES)).is_err()
+        || budget
+            .keep(length.saturating_mul(SCRATCH_BYTES + VISIT_BYTES))
+            .is_err()
     {
         return (Verdict::OutOfBudget, Size::default());
     }
-    let mut search = Search::new(program, layout, budget, rules);
-    let verdict = match search.run() {
-        Ok(Some(found)) => Verdict::Found(found),
-        Ok(None) => Verdict::None,
-        Err(Exhausted) => Verdict::OutOfBudget,
-    };
+    // `P²` pairs, 4 values of "read last" and 2 free modes, plus 4 per pair
+    // of instructions for every pair of branches.
+    let square = length.saturating_mul(length);
+    let bound = graph.sites.iter().fold(square.saturating_mul(8), |sum, s| {
+        let n = s.entries.len();
+        let pairs = n.saturating_mul(n.saturating_sub(1)) / 2;
+        sum.saturating_add(square.saturating_mul(4).saturating_mul(pairs))
+    });
+    let mut search = Search::new(program, &graph, budget, rules);
+    let found = search.run();
     let size = Size {
         states: search.states.len(),
+        bound,
+    };
+    let verdict = match found {
+        Ok(Some(mut found)) => match found.overlap {
+            None => Verdict::Found(found),
+            Some(overlap) => {
+                match graph.original(program, layout, overlap, &found.witness, budget) {
+                    Ok(Some(overlap)) => {
+                        found.overlap = Some(overlap);
+                        Verdict::Found(found)
+                    }
+                    // A trie reading that spells no keyword cannot happen; if
+                    // it did, refusing as not analysed is the safe answer.
+                    Ok(None) | Err(Exhausted) => Verdict::OutOfBudget,
+                }
+            }
+        },
+        Ok(None) => Verdict::None,
+        Err(Exhausted) => Verdict::OutOfBudget,
     };
     (verdict, size)
 }

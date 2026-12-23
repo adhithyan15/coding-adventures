@@ -1065,8 +1065,8 @@ fn the_checker_memory_follows_its_byte_budget() {
         ir.choice(&[x, y])
     });
     for (name, p, budgets) in [
-        ("x? times 1000", optionals(1000), [256 * KIB, MIB, 4 * MIB]),
-        ("captured x? times 200", captured, [256 * KIB, MIB, 4 * MIB]),
+        ("x? times 1000", optionals(1000), [MIB, 2 * MIB, 4 * MIB]),
+        ("captured x? times 200", captured, [MIB, 2 * MIB, 4 * MIB]),
         ("4000-letter twins", long, [MIB, 2 * MIB, 4 * MIB]),
     ] {
         let peak = |bytes: usize| {

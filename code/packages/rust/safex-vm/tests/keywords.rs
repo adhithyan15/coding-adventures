@@ -1,0 +1,140 @@
+//! # M2b: keyword lists compile under the default budgets
+//!
+//! A `one of` list is a choice of literals. Comparing every pair of its
+//! branches costs the square of its length, which refused a list of 400
+//! four-letter keywords as not analysed. The check now shares the keywords'
+//! prefixes, so these gates hold with **default budgets**:
+//!
+//! | List | Result |
+//! |---|---|
+//! | 400 four-letter keywords | compiles |
+//! | 5,000 keywords of 3 to 12 letters | compiles |
+//! | either list with one keyword twice | `SFX-AMBIG-002` |
+//! | a keyword that is a prefix of another | accepted (different text) |
+//! | the same, between two captures that can trade a letter | `SFX-AMBIG-001` |
+
+use coding_adventures_test_bootstrap::prng::SplitMix64;
+use safex_vm::{
+    AmbiguityAnalysis, CheckedPattern, CompileError, Extent, Ir, Limits, NodeId, Pattern,
+};
+use std::collections::BTreeSet;
+use std::time::Instant;
+
+const SEED: u64 = 0x5AFE_2100_0005;
+
+/// `count` distinct keywords of `shortest..=longest` lower-case letters.
+fn keywords(count: usize, shortest: u64, longest: u64) -> Vec<String> {
+    let mut rng = SplitMix64::new(SEED);
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    while out.len() < count {
+        let length = shortest + rng.bounded(longest - shortest + 1);
+        let word: String = (0..length)
+            .map(|_| char::from(b'a' + rng.bounded(26) as u8))
+            .collect();
+        if seen.insert(word.clone()) {
+            out.push(word);
+        }
+    }
+    out
+}
+
+fn one_of(ir: &mut Ir, words: &[String]) -> NodeId {
+    let branches: Vec<NodeId> = words.iter().map(|w| ir.literal(w)).collect();
+    ir.choice(&branches)
+}
+
+fn list(words: &[String], extent: Extent) -> Pattern {
+    let mut ir = Ir::new();
+    let root = one_of(&mut ir, words);
+    ir.finish(root, extent)
+}
+
+fn timed(name: &str, pattern: &Pattern) -> Result<CheckedPattern, CompileError> {
+    let started = Instant::now();
+    let result = CheckedPattern::compile(pattern, Limits::default());
+    println!(
+        "KEYWORDS | {name} | {} | {} ms",
+        result
+            .as_ref()
+            .map_or_else(|e| e.id.as_str(), |_| "compiled"),
+        started.elapsed().as_millis()
+    );
+    result
+}
+
+/// A list compiles as unambiguous and finds its own keywords; with one
+/// keyword twice it is refused, and the witness is that keyword.
+fn gate(name: &str, words: &[String]) {
+    for extent in [Extent::WholeText, Extent::Search] {
+        let checked = timed(&format!("{name} {extent:?}"), &list(words, extent))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            checked.ambiguity_analysis(),
+            &AmbiguityAnalysis::Unambiguous
+        );
+        for word in [&words[0], &words[words.len() / 2], &words[words.len() - 1]] {
+            let found = checked.find(word).expect("within budget");
+            assert_eq!(found.map(|m| m.span), Some(0..word.len()), "{word}");
+        }
+        assert_eq!(checked.find("0").expect("within budget"), None);
+    }
+    // The duplicate first, in the middle and last.
+    for (place, at) in [(0, 1), (words.len() / 2, 0), (words.len() - 1, words.len())] {
+        let mut twice = words.to_vec();
+        twice.insert(at, words[place].clone());
+        let e = timed(
+            &format!("{name}, one twice"),
+            &list(&twice, Extent::WholeText),
+        )
+        .expect_err("a duplicate is ambiguous");
+        assert_eq!(e.id.as_str(), "SFX-AMBIG-002", "{name}: {e}");
+        let found = e.ambiguity.expect("a witness");
+        assert_eq!(found.witness, words[place]);
+        // The two steps are the two copies.
+        for step in &found.steps {
+            assert_eq!(twice[step.path[0]], words[place]);
+        }
+        assert_ne!(found.steps[0].path, found.steps[1].path);
+    }
+}
+
+#[test]
+fn four_hundred_four_letter_keywords() {
+    gate("400 keywords", &keywords(400, 4, 4));
+}
+
+#[test]
+fn five_thousand_keywords_of_mixed_length() {
+    gate("5000 keywords", &keywords(5_000, 3, 12));
+}
+
+/// SAFEX20 §7: branches that match different text are no error, however one
+/// is a prefix of another; captures that would differ are.
+#[test]
+fn a_prefix_of_another_keyword_follows_the_result_rule() {
+    for count in [2, 400] {
+        let mut words = keywords(count, 6, 6);
+        words.extend(["a".to_string(), "ab".to_string()]);
+        timed("prefixes, alone", &list(&words, Extent::Search)).expect("different text");
+
+        // (x: a | ab | ...) (y: c | bc): "abc" sets the captures two ways.
+        let mut ir = Ir::new();
+        let x = one_of(&mut ir, &words);
+        let x = ir.capture("x", x);
+        let y = one_of(&mut ir, &["c".to_string(), "bc".to_string()]);
+        let y = ir.capture("y", y);
+        let root = ir.seq(&[x, y]);
+        let e =
+            timed("prefixes, captured", &ir.finish(root, Extent::Search)).expect_err("two results");
+        assert_eq!(e.id.as_str(), "SFX-AMBIG-001", "{e}");
+        assert_eq!(e.ambiguity.expect("a witness").witness, "abc");
+
+        // The same letters without captures give one result.
+        let mut ir = Ir::new();
+        let x = one_of(&mut ir, &words);
+        let y = one_of(&mut ir, &["c".to_string(), "bc".to_string()]);
+        let root = ir.seq(&[x, y]);
+        timed("prefixes, uncaptured", &ir.finish(root, Extent::Search)).expect("one result");
+    }
+}

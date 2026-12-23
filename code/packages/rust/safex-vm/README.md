@@ -46,9 +46,15 @@ Known limits:
 
 - **No warnings.** SAFEX20's `-W` warnings and `SFX-AMBIG-004` are not
   produced.
-- **Large keyword lists are refused.** The check compares every pair of
-  branches. With the default budget, 200 distinct four-letter keywords
-  compiled and 400 did not.
+- **Large lists of non-literal branches can be refused.** A `one of` list of
+  literals shares its prefixes in the check, so 5,000 keywords compile under
+  the default budgets; other branches are tried only against branches that can
+  start with the same character. A list of a few hundred branches that are not
+  plain literals (a keyword followed by a set, say) can still run out.
+- **Large keyword lists are slow to match.** The VM does not share prefixes:
+  a 5,000-keyword pattern costs about 10,000 steps per input character, so
+  the default `max_match_steps` stops an unanchored search after about 10,000
+  characters.
 - **Work** is `O(P²)` states but up to `O(P⁴)` steps in the worst case (long
   runs of optional steps). The budget is what is enforced.
 
@@ -102,7 +108,7 @@ assert_eq!(flipped, "1=a 2=b");
 |---|---|---|
 | `max_ast_nodes`, `max_nesting_depth`, `max_class_ranges`, `max_name_bytes` | IR size | 16,384; 256; 65,536; 8,192 |
 | `max_repeat`, `max_capture_slots` | wide counts | 100,000; 512 |
-| `max_compile_steps`, `max_instructions`, `max_program_bytes` | expansion | 262,144; 8,192; 4 MiB |
+| `max_compile_steps`, `max_instructions`, `max_program_bytes` | expansion | 262,144; 65,536; 4 MiB |
 | `max_ambiguity_check_steps`, `max_ambiguity_check_bytes` | the ambiguity check | 2,000,000; 64 MiB |
 | `max_input_bytes`, `max_decode_steps` | input | 1 MiB; 8,388,608 |
 | `max_match_steps`, `max_live_threads`, `max_vm_workspace_bytes` | one search | 100,000,000; 100,000; 64 MiB |
@@ -136,7 +142,10 @@ cargo test -p safex-vm
   VM.
 - `src/ambiguity/tests.rs`: 20,000 seeded patterns judged by the ambiguity
   check and by brute force over every string up to six or seven characters,
-  and three deliberately broken checkers that the comparison must catch.
+  20,000 more about `one of` lists, and five deliberately broken checkers that
+  the comparison must catch.
+- `tests/keywords.rs`: 400 and 5,000 keywords compile under the default
+  budgets, and are refused when one keyword appears twice.
 - `tests/properties.rs`: 30,000 seeded random cases, and a negative control
   showing the comparison catches a wrong match rule.
 - `tests/regex_crosscheck.rs`: yes/no agreement with the `regex` crate.

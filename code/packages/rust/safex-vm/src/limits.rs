@@ -104,7 +104,7 @@ impl Default for Limits {
             max_repeat: 100_000,
             max_capture_slots: 512,
             max_compile_steps: 262_144,
-            max_instructions: 8_192,
+            max_instructions: 65_536,
             max_ambiguity_check_steps: 2_000_000,
             max_ambiguity_check_bytes: 67_108_864,
             max_program_bytes: 4_194_304,
