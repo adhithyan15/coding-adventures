@@ -1015,3 +1015,12 @@ identity below is of the lockfile after merging the #21647 and #22132 changes):
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
 | `code/packages/rust/Cargo.lock` | `cd98b9cf15d821b9b31fdda2aa1d6a6850570f0f` | `5a049bd740dd7396ba71ff65e7c5bdf56cb615ed8d55edaefaee45eb929b0b90` |
+
+The bounded import read in `adj-lang-cli` (PR #22584) adds one workspace
+dependency line, `adj-lang-cli` on `bounded-source-file`, and leaves every other
+profile input unchanged. Refresh only the lockfile entry (the identity below is
+of the lockfile after merging the #22131 change):
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.lock` | `03255d8a554a81b11d90df5e92d6f377bb705786` | `91a2848243010e4f9827f52ff34c7ddb539dd000adb4e0a8a6bb028b90105de1` |
