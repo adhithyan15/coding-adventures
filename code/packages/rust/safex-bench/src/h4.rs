@@ -8,7 +8,8 @@
 //!
 //! The built-in is the control: if it does not pass every vector, the vectors
 //! or the built-in are wrong, and no comparison is made for that format. A
-//! corpus pattern is matched against the whole text, which only helps it.
+//! corpus pattern is matched against the whole text and without regard to
+//! case (the corpus does not record flags), both of which only help it.
 
 use crate::stats::wilson;
 use safex_lang::Options;
@@ -31,11 +32,8 @@ pub const FORMATS: &[Format] = &[
         set: "uuid",
         built_in: "uuid",
         standard: "RFC 9562 section 4",
-        accept: &[
-            "f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
-            "919108f7-52d1-4320-9bac-f847db4148a8",
-            "C232AB00-9414-11EC-B3C8-9F6BDECED846",
-        ],
+        // A version 4 UUID: a validator for version 4 alone accepts it too.
+        accept: &["919108f7-52d1-4320-9bac-f847db4148a8"],
         reject: &[
             "",
             "f81d4fae-7dec-11d0-a765-00a0c91e6bf",
@@ -46,7 +44,11 @@ pub const FORMATS: &[Format] = &[
             "f81d4fa-e7dec-11d0-a765-00a0c91e6bf6",
             "f81d4fae_7dec_11d0_a765_00a0c91e6bf6",
         ],
-        strict_accept: &["00000000-0000-0000-0000-000000000000"],
+        strict_accept: &[
+            "00000000-0000-0000-0000-000000000000",
+            "f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
+            "C232AB00-9414-11EC-B3C8-9F6BDECED846",
+        ],
         strict_reject: &["f81d4fae7dec11d0a76500a0c91e6bf6"],
     },
     Format {
@@ -79,11 +81,11 @@ pub const FORMATS: &[Format] = &[
         set: "hex_colour",
         built_in: "hex_colour",
         standard: "CSS Color 4 section 5.2",
-        accept: &["#000000", "#FFFFFF", "#1a2B3c", "#fff"],
+        accept: &["#000000", "#ffffff", "#1a2b3c"],
         reject: &[
             "", "#", "#ff", "#fffff", "#fffffff", "#ggg", "#12345g", "ffffff",
         ],
-        strict_accept: &["#ffff", "#ffffffff"],
+        strict_accept: &["#fff", "#ffff", "#ffffffff"],
         strict_reject: &[],
     },
     Format {
@@ -210,7 +212,7 @@ fn one(format: &Format, candidates: &[(String, String)]) -> Value {
     for (_, pattern) in candidates.iter().filter(|c| c.0 == format.set) {
         found += 1;
         // Corpus text goes to a linear-time engine only.
-        let Ok(regex) = regex::Regex::new(&format!(r"\A(?:{pattern})\z")) else {
+        let Ok(regex) = regex::Regex::new(&format!(r"(?i)\A(?:{pattern})\z")) else {
             not_runnable += 1;
             continue;
         };

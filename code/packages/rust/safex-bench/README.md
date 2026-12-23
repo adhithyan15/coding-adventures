@@ -52,5 +52,8 @@ otherwise.
   is asked.
 - H1 raises SafeX's step and size budgets so that long texts can be measured.
 - H4's corpus validators are found by shape detectors on the pattern text and
-  are not hand-labelled; they run in Rust `regex` as whole-text matches.
+  are not hand-labelled; they run in Rust `regex` as whole-text,
+  case-insensitive matches. A core failure can still be a deliberate narrower
+  choice (a validator for one UUID version, say): label a sample by hand
+  before publishing.
 - Node and Ruby baselines are not built.

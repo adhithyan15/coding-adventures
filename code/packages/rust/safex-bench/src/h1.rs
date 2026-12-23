@@ -8,6 +8,7 @@ use crate::clock::{measure, Clock, Sampling};
 use crate::engines::{agree, bench_options, engines, Engine};
 use crate::inputs::{hit_text, miss_text, Rng};
 use crate::stats::{bootstrap_median, growth_exponent, Summary};
+use safex_regex::CaptureMode;
 use safex_vm::ir::{AmbiguityPolicy, MatchPolicy};
 use safex_vm::{AmbiguityAnalysis, CheckedPattern};
 use serde_json::{json, Value};
@@ -119,8 +120,12 @@ fn compile_times(
 
     // Under leftmost-first the question of ambiguity does not arise, so the
     // check is measured on the same tree under SafeX's own policy.
-    let translation =
-        safex_regex::translate(pattern, &options).map_err(|_| "refused".to_owned())?;
+    // Captures are left out: leftmost-longest with captures must reject an
+    // ambiguity, and this measures what the check costs, not what it says.
+    let mut without_captures = options;
+    without_captures.captures = CaptureMode::Discard;
+    let translation = safex_regex::translate(pattern, &without_captures)
+        .map_err(|_| "refused".to_owned())?;
     let mut tree = translation.pattern;
     tree.policies.match_policy = MatchPolicy::LeftmostLongest;
     tree.policies.ambiguity = AmbiguityPolicy::Report;
@@ -137,7 +142,9 @@ fn compile_times(
     let with_verdict = match analysed(checked_limits)? {
         AmbiguityAnalysis::Unambiguous => "unambiguous",
         AmbiguityAnalysis::Ambiguous(_) => "ambiguous",
-        other => return Err(format!("the check did not finish: {other:?}")),
+        // A real outcome: the time is then that of giving up.
+        AmbiguityAnalysis::NotAnalysed => "not analysed (budget)",
+        other => return Err(format!("unexpected verdict: {other:?}")),
     };
     if analysed(unchecked_limits)? != AmbiguityAnalysis::NotAnalysed {
         return Err("the check ran although its budget was zero".to_owned());
