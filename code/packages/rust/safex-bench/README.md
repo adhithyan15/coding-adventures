@@ -1,0 +1,56 @@
+# safex-bench
+
+The SafeX evaluation harness (milestone M8): speed, safety, and fewer bugs. A
+local program, not a published library (`publish = false`). It is in no CI
+workflow and adds no check; `BUILD` runs only the fast smoke test.
+
+## One command
+
+```sh
+sh bench.sh full  /path/outside/the/repo     # final numbers, quiet machine only
+sh bench.sh smoke /path/outside/the/repo     # checks the harness only
+```
+
+It needs the corpora (default `~/src/safex-corpora`, or `CORPORA=`), and for
+`FEATURES=pcre2,re2` (the default) Homebrew's PCRE2 and RE2 with a C++
+compiler. It writes `candidates.jsonl` (corpus patterns: never commit it),
+`results.json` and `report.md`. `cargo run -p safex-bench -- report
+results.json` renders the report again.
+
+A full run screens every FSE'18 pattern under PCRE2 and can take hours.
+
+## What is measured
+
+| | Question | Method |
+|---|---|---|
+| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over PikeVM time at most 1.5 |
+| H2 | Is it safer? | Corpus patterns on which PCRE2 grows faster than linear: does SafeX reject them, or run them linearly? Every SafeX run is checked against `P x (N + 1)` steps |
+| H4 | Fewer bugs? | Standard vectors against SafeX's built-ins and against hand-written corpus validators, with Wilson intervals |
+
+Medians carry 95% intervals from order statistics.
+
+## Controls
+
+A number counts only if its control passed; the program exits with status 1
+otherwise.
+
+- H1: every engine gives the same matches on the exact text before it is
+  timed; the miss text has no match and the hit text has some; the build
+  "without the ambiguity check" reports that it was not analysed.
+- H2: the screen finds `^(a+)+$` and not `^a+$`; no step count exceeds its
+  bound.
+- H4: a format is compared only if the built-in passes all its vectors.
+
+## Limits of what it shows
+
+- The FSE'18 artifact ships patterns and **no attack strings**. H2 generates
+  them from common characters and the pattern's literals, so a slow pattern can
+  be missed.
+- H2 translates npm patterns as ECMAScript `u` and PyPI patterns as Rust
+  `regex` syntax, and runs the text as written on PCRE2. The three dialects
+  differ in places. Captures are discarded, since only whether a text matches
+  is asked.
+- H1 raises SafeX's step and size budgets so that long texts can be measured.
+- H4's corpus validators are found by shape detectors on the pattern text and
+  are not hand-labelled; they run in Rust `regex` as whole-text matches.
+- Node and Ruby baselines are not built.

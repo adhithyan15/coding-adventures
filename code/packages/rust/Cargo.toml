@@ -803,6 +803,7 @@ members = [
     "safex-module-dir",
     "safex-regex",
     "safex-std",
+    "safex-bench",
     "python-bridge",
     "python-lexer",
     "python-parser",

@@ -1,0 +1,202 @@
+//! A fast check that the harness measures what it says. Nothing here reads a
+//! corpus or a clock: the patterns are written here and time is a counter.
+
+use safex_bench::clock::{measure, Clock, Sampling};
+use safex_bench::engines::{agree, engines, Engine, Span, WORKLOAD_CHECK_BYTES};
+use safex_bench::h1::WORKLOADS;
+use safex_bench::h2::{self, Backtracker, Bounds, Ecosystem, Outcome};
+use safex_bench::h4;
+use safex_bench::inputs::{hit_text, miss_text};
+use safex_bench::report;
+use safex_bench::stats::{growth_exponent, interval_rank, summarise, wilson};
+use serde_json::json;
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// Time that moves `step` at each reading, and further when told to.
+struct Fake {
+    now: Rc<Cell<u64>>,
+    step: u64,
+}
+
+impl Fake {
+    fn new(step: u64) -> Self {
+        Self {
+            now: Rc::new(Cell::new(0)),
+            step,
+        }
+    }
+}
+
+impl Clock for Fake {
+    fn now_ns(&mut self) -> u64 {
+        self.now.set(self.now.get() + self.step);
+        self.now.get()
+    }
+}
+
+#[test]
+fn statistics() {
+    // The textbook order-statistic ranks for the median.
+    assert_eq!(interval_rank(5), None);
+    assert_eq!(interval_rank(6), Some(1));
+    assert_eq!(interval_rank(30), Some(10));
+    let s = summarise(&[5.0, 1.0, 3.0, 2.0, 4.0, 6.0, 7.0]).unwrap();
+    assert_eq!((s.median, s.ci), (4.0, Some((1.0, 7.0))));
+    let (low, high) = wilson(0, 10).unwrap();
+    assert!(low == 0.0 && (high - 0.2775).abs() < 0.001, "{low} {high}");
+    assert_eq!(wilson(1, 0), None);
+    let k = growth_exponent(&[(1.0, 3.0), (2.0, 12.0), (4.0, 48.0)]).unwrap();
+    assert!((k - 2.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_failed_operation_is_not_timed() {
+    let sampling = Sampling {
+        samples: 6,
+        min_sample_ns: 10,
+    };
+    let mut clock = Fake::new(10);
+    assert!(measure(&mut clock, sampling, &mut || Err("budget".into())).is_err());
+    let timed = measure(&mut clock, sampling, &mut || Ok(())).unwrap();
+    assert_eq!((timed.n, timed.median), (6, 10.0));
+}
+
+#[test]
+fn every_workload_agrees_and_is_what_it_claims() {
+    let (miss, hit) = (
+        miss_text(WORKLOAD_CHECK_BYTES),
+        hit_text(WORKLOAD_CHECK_BYTES),
+    );
+    for &(name, pattern) in WORKLOADS {
+        let mut all = engines(pattern).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(all.len() >= 3, "{name}");
+        assert_eq!(
+            agree(&mut all, &miss).unwrap(),
+            0,
+            "{name} on the miss text"
+        );
+        assert!(agree(&mut all, &hit).unwrap() > 0, "{name} on the hit text");
+    }
+}
+
+/// An engine that loses the last match: the agreement check must see it.
+struct Forgetful(Box<dyn Engine>);
+
+impl Engine for Forgetful {
+    fn name(&self) -> &'static str {
+        "forgetful"
+    }
+    fn is_match(&mut self, text: &str) -> Result<bool, String> {
+        self.0.is_match(text)
+    }
+    fn find(&mut self, text: &str) -> Result<Option<Span>, String> {
+        self.0.find(text)
+    }
+    fn find_all(&mut self, text: &str) -> Result<Vec<Span>, String> {
+        let mut all = self.0.find_all(text)?;
+        all.pop();
+        Ok(all)
+    }
+}
+
+#[test]
+fn a_wrong_engine_is_caught() {
+    let mut all = engines("[0-9]+").unwrap();
+    let broken = engines("[0-9]+").unwrap().swap_remove(1);
+    all.push(Box::new(Forgetful(broken)));
+    assert_eq!(
+        agree(&mut all, "a1 b22"),
+        Err("forgetful differs on find_all".to_owned())
+    );
+    let mut lone = engines("a").unwrap();
+    lone.truncate(1);
+    assert!(agree(&mut lone, "a").is_err());
+}
+
+/// A backtracker whose time on a text is a chosen function of its length.
+struct Scripted {
+    now: Rc<Cell<u64>>,
+    cost: fn(u64) -> u64,
+}
+
+impl Backtracker for Scripted {
+    fn search(&mut self, text: &str) -> Outcome {
+        self.now
+            .set(self.now.get() + (self.cost)(text.len() as u64));
+        Outcome::NoMatch
+    }
+}
+
+#[test]
+fn the_screen_tells_quadratic_from_linear() {
+    let config = h2::Config {
+        families: 4,
+        short: 1_000,
+        floor_ns: 1_000,
+    };
+    for (cost, slow) in [((|n| n * n) as fn(u64) -> u64, true), (|n| n * 10, false)] {
+        let mut clock = Fake::new(1);
+        let mut engine = Scripted {
+            now: clock.now.clone(),
+            cost,
+        };
+        let found = h2::screen(&mut clock, config, "a*b", &mut engine);
+        assert_eq!(found.is_some(), slow);
+    }
+}
+
+#[test]
+fn the_bound_check_counts_a_violation_and_real_runs_stay_within_it() {
+    let mut bounds = Bounds::default();
+    bounds.record(11, Some(10));
+    bounds.record(10, Some(10));
+    bounds.record(1, None);
+    assert_eq!((bounds.runs, bounds.violations, bounds.errors), (3, 1, 1));
+
+    let corpus = vec![
+        (Ecosystem::Pypi, "^(a+)+$".to_owned()),
+        (Ecosystem::Npm, r"(\d+)*x".to_owned()),
+    ];
+    let config = h2::Config {
+        families: 8,
+        short: 500,
+        floor_ns: 1,
+    };
+    let result = h2::run(&mut Fake::new(1), config, &corpus, None);
+    assert_eq!(result["safex_translated"], 2);
+    assert_eq!(result["bound"]["violations"], 0);
+    assert_eq!(result["bound"]["typed_budget_errors"], 0);
+    // The runs did real work: a ratio of nothing would pass trivially.
+    assert!(result["bound"]["worst_steps_over_bound"].as_f64().unwrap() > 0.0);
+    assert!(result["backtracker"].is_null());
+}
+
+#[test]
+fn hand_written_validators_are_judged() {
+    let loose = ("ipv4".to_owned(), r"^(\d{1,3}\.){3}\d{1,3}$".to_owned());
+    let other = ("ipv4".to_owned(), "^nothing$".to_owned());
+    let result = h4::run(&[loose, other]);
+    let formats = result["formats"].as_array().unwrap();
+    let ipv4 = formats.iter().find(|f| f["format"] == "ipv4").unwrap();
+    assert_eq!(ipv4["built_in_passes"], true, "{ipv4}");
+    assert_eq!(ipv4["screened_out_accepts_no_valid_vector"], 1);
+    assert_eq!(ipv4["hand_written"]["core_false_accept"]["failing"], 1);
+    assert_eq!(ipv4["hand_written"]["core_false_reject"]["failing"], 0);
+    // A format whose built-in does not pass gets no comparison.
+    for f in formats {
+        assert_eq!(
+            f["built_in_passes"] == false,
+            f["hand_written"].is_null(),
+            "{f}"
+        );
+    }
+}
+
+#[test]
+fn the_report_marks_a_smoke_run() {
+    let results = json!({ "mode": "smoke", "machine": { "cpu": "x" } });
+    assert!(report::markdown(&results).contains("None of these numbers"));
+    let full = json!({ "mode": "full", "machine": {} });
+    assert!(!report::markdown(&full).contains("Smoke run"));
+}

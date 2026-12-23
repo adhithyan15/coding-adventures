@@ -1,0 +1,213 @@
+//! The engines under comparison behind one narrow interface, and the check
+//! that they agree before any of them is timed.
+
+use regex_automata::hybrid::regex as hybrid;
+use regex_automata::nfa::thompson::pikevm::PikeVM;
+use safex_regex::{compile, Options, RegexPattern};
+
+/// The haystack size the smoke test checks the workloads at.
+pub const WORKLOAD_CHECK_BYTES: usize = 4 << 10;
+
+/// A match as byte offsets.
+pub type Span = (usize, usize);
+
+/// What the benchmark asks of an engine. A failed call is an error, never a
+/// non-match.
+pub trait Engine {
+    fn name(&self) -> &'static str;
+    fn is_match(&mut self, text: &str) -> Result<bool, String>;
+    fn find(&mut self, text: &str) -> Result<Option<Span>, String>;
+    fn find_all(&mut self, text: &str) -> Result<Vec<Span>, String>;
+}
+
+/// SafeX's limits for the benchmark. The default budgets are sized for
+/// untrusted calls and would stop a long haystack with a typed error; the
+/// report records that they are raised.
+pub fn bench_options() -> Options<'static> {
+    let mut options = Options::rust();
+    options.limits.max_input_bytes = 64 << 20;
+    options.limits.max_decode_steps = 1 << 40;
+    options.limits.max_match_steps = 1 << 40;
+    options.limits.max_iteration_steps = 1 << 40;
+    options.limits.max_matches = 1 << 24;
+    options.limits.max_result_bytes = 1 << 31;
+    options.limits.max_vm_workspace_bytes = 1 << 30;
+    options
+}
+
+pub struct SafeX(pub RegexPattern);
+
+impl Engine for SafeX {
+    fn name(&self) -> &'static str {
+        "safex"
+    }
+    fn is_match(&mut self, text: &str) -> Result<bool, String> {
+        self.0.is_match(text).map_err(|e| e.to_string())
+    }
+    fn find(&mut self, text: &str) -> Result<Option<Span>, String> {
+        let found = self.0.find(text).map_err(|e| e.to_string())?;
+        Ok(found.map(|m| (m.span.start, m.span.end)))
+    }
+    fn find_all(&mut self, text: &str) -> Result<Vec<Span>, String> {
+        let found = self.0.find_all(text).map_err(|e| e.to_string())?;
+        Ok(found.iter().map(|m| (m.span.start, m.span.end)).collect())
+    }
+}
+
+/// The `regex` crate: the meta engine, which picks DFAs and literal scans.
+pub struct Meta(pub regex::Regex);
+
+impl Engine for Meta {
+    fn name(&self) -> &'static str {
+        "regex-meta"
+    }
+    fn is_match(&mut self, text: &str) -> Result<bool, String> {
+        Ok(self.0.is_match(text))
+    }
+    fn find(&mut self, text: &str) -> Result<Option<Span>, String> {
+        Ok(self.0.find(text).map(|m| (m.start(), m.end())))
+    }
+    fn find_all(&mut self, text: &str) -> Result<Vec<Span>, String> {
+        Ok(self
+            .0
+            .find_iter(text)
+            .map(|m| (m.start(), m.end()))
+            .collect())
+    }
+}
+
+/// `regex`'s NFA simulation: the like-for-like comparison of H1.
+pub struct Pike {
+    vm: PikeVM,
+    cache: regex_automata::nfa::thompson::pikevm::Cache,
+}
+
+impl Pike {
+    pub fn new(pattern: &str) -> Result<Self, String> {
+        let vm = PikeVM::new(pattern).map_err(|e| e.to_string())?;
+        let cache = vm.create_cache();
+        Ok(Self { vm, cache })
+    }
+}
+
+impl Engine for Pike {
+    fn name(&self) -> &'static str {
+        "regex-pikevm"
+    }
+    fn is_match(&mut self, text: &str) -> Result<bool, String> {
+        Ok(self.vm.is_match(&mut self.cache, text))
+    }
+    fn find(&mut self, text: &str) -> Result<Option<Span>, String> {
+        let mut captures = self.vm.create_captures();
+        self.vm.search(&mut self.cache, &text.into(), &mut captures);
+        Ok(captures.get_match().map(|m| (m.start(), m.end())))
+    }
+    fn find_all(&mut self, text: &str) -> Result<Vec<Span>, String> {
+        Ok(self
+            .vm
+            .find_iter(&mut self.cache, text)
+            .map(|m| (m.start(), m.end()))
+            .collect())
+    }
+}
+
+/// `regex-automata`'s lazy DFA.
+pub struct Hybrid {
+    re: hybrid::Regex,
+    cache: hybrid::Cache,
+}
+
+impl Hybrid {
+    pub fn new(pattern: &str) -> Result<Self, String> {
+        let re = hybrid::Regex::new(pattern).map_err(|e| e.to_string())?;
+        let cache = re.create_cache();
+        Ok(Self { re, cache })
+    }
+}
+
+impl Engine for Hybrid {
+    fn name(&self) -> &'static str {
+        "regex-automata-hybrid"
+    }
+    fn is_match(&mut self, text: &str) -> Result<bool, String> {
+        Ok(self.re.is_match(&mut self.cache, text))
+    }
+    fn find(&mut self, text: &str) -> Result<Option<Span>, String> {
+        Ok(self
+            .re
+            .find(&mut self.cache, text)
+            .map(|m| (m.start(), m.end())))
+    }
+    fn find_all(&mut self, text: &str) -> Result<Vec<Span>, String> {
+        Ok(self
+            .re
+            .find_iter(&mut self.cache, text)
+            .map(|m| (m.start(), m.end()))
+            .collect())
+    }
+}
+
+/// Every engine that accepts `pattern`, SafeX first.
+///
+/// # Errors
+///
+/// If SafeX or either `regex` baseline refuses it: such a pattern is not one
+/// both can express.
+pub fn engines(pattern: &str) -> Result<Vec<Box<dyn Engine>>, String> {
+    let safex = compile(pattern, &bench_options()).map_err(|r| {
+        let codes: Vec<String> = r
+            .diagnostics
+            .iter()
+            .map(|d| format!("{:?}", d.code))
+            .collect();
+        format!("safex refuses: {}", codes.join(", "))
+    })?;
+    let mut out: Vec<Box<dyn Engine>> = vec![
+        Box::new(SafeX(safex)),
+        Box::new(Meta(regex::Regex::new(pattern).map_err(|e| e.to_string())?)),
+        Box::new(Pike::new(pattern)?),
+    ];
+    if let Ok(hybrid) = Hybrid::new(pattern) {
+        out.push(Box::new(hybrid));
+    }
+    #[cfg(feature = "re2")]
+    if let Ok(re2) = crate::re2::Re2::new(pattern) {
+        out.push(Box::new(re2));
+    }
+    Ok(out)
+}
+
+/// Do all engines give the same answers as the first on `text`? Returns the
+/// number of matches they agree on.
+///
+/// # Errors
+///
+/// Which engine differs, and in which operation. A call that fails counts as
+/// a difference.
+pub fn agree(engines: &mut [Box<dyn Engine>], text: &str) -> Result<usize, String> {
+    let Some((first, rest)) = engines.split_first_mut() else {
+        return Err("no engines".to_owned());
+    };
+    if rest.is_empty() {
+        return Err("one engine agrees with nothing".to_owned());
+    }
+    let all = first.find_all(text)?;
+    let one = first.find(text)?;
+    let any = first.is_match(text)?;
+    if one != all.first().copied() || any != one.is_some() {
+        return Err(format!("{} disagrees with itself", first.name()));
+    }
+    for engine in rest {
+        let name = engine.name();
+        if engine.find_all(text)? != all {
+            return Err(format!("{name} differs on find_all"));
+        }
+        if engine.find(text)? != one {
+            return Err(format!("{name} differs on find"));
+        }
+        if engine.is_match(text)? != any {
+            return Err(format!("{name} differs on is_match"));
+        }
+    }
+    Ok(all.len())
+}
