@@ -1,7 +1,10 @@
 # KILN22 — Leaf-package pilot: `typescript/lz77` builds on Kiln with plugins, without BUILD files
 
-Status: **draft r2 for owner review.** Specification only; no code lands with it.
+Status: **draft r5 for owner review.** Specification only; no code lands with it.
 The trust rule (§7.2) and the judge rule (§5) are confirmed by the owner.
+Revision r5: owner decisions P28-P30. Kiln's inputs and outputs are listed
+explicitly, with tombstones for removed files (§3.4, §3.6); the compiler gets
+exactly that list; slice 1d's host-side differences are written in (§3.2, §4).
 Revision r4: owner decisions P20-P26 and the derived P27 (the "CI gate" as the
 required check, Warrant host ports, one Go `Judge`, the test runner's own
 dependencies), the KILN04 tracer spike (§4.4), and `never-pass` as a preload.
@@ -78,7 +81,15 @@ described as "observed" was run on Node 22.23.5, Linux, on 2026-12-23.
 | P24 | `test-bootstrap` is a library with no dependencies; `test-bootstrap-cli` is a separate composition package; the CLI's runtime closure is tested from outside it |
 | P25 | Those test programs are `code/programs/typescript/<pkg>-test-cli`; `state-machine`, `directed-graph` and `cli-builder` get Warrant contracts and climb the VER ladder |
 | P26 | No factory for host ports; `required_capabilities.json` stays until a base-built check refuses wider grants; test files get an empty environment everywhere |
-| P27 | Derived from P24 by the coordinator: the test runner's dependency closure never depends on a `*-contracts` package; it keeps in-package mirrors, checked for drift |
+| P27 | **P27 (derived from P24, coordinator, 2026-12-23):** packages in the test runner's dependency closure (test-bootstrap, pbt, fuzz, and test-bootstrap-cli's closure) never depend on a `*-contracts` package, not even type-only, because contract test kits run on test-bootstrap. They keep in-package mirrors of host interfaces, drift-checked against the `.warrant` files. |
+| P28 | **P28, VER38 answers (2026-12-23).**<br>- Q7, "Inject a pathKind function": cli-builder takes an injected `pathKind(path) -> file\|dir\|missing` from its composer. Without one, it refuses `file` and `directory` arguments.<br>- Q2, "*.host.* files for now": real adapters live in `*.host.ts` files, the only files the source scan lets touch Node. They move to an implementation package used by `*-composition` once two programs share one.<br>- Q3, "Keep them in host files": `node:test` and `async_hooks` get no Warrant ports, and stay confined to host files. |
+| P29 | **P29 (owner, 2026-12-23), "Declare fs:read \"*\" now":** cli-builder declares `fs:read` with target `*` as an honest interim declaration, until P28 (spec text and an injected pathKind) removes both reads. |
+| P30 | **P30 (owner, 2026-12-23, verbatim):** "Inputs and outputs have to be explicitly tracked for Warrant. I would say use the changelogs as we talked about to keep track of what files are needed and what files are not. You can add a tombstone to a file that is no longer needed and delete. I wouldn't simply rely on TSC or others to figure out what to build. You have to make that list explictly". This came in answer to the orphan-file question, and it rejects both the `fs:list` directory scan and building from the entry point. **Owner correction, same day: "I meant Kiln not Warrant"**, so the rule is that inputs and outputs must be explicitly tracked for Kiln.<br>- Under Kiln, the change-log declarations list every source file; a removed file gets a tombstone record, then is deleted.<br>- The Judge (through Kiln's own `Lister`) refuses any tracked file that is neither declared nor tombstoned, and any declared file that is missing.<br>- The compiler gets exactly the declared list, never a glob or reachability.<br>- Interim, for packages not yet on Kiln: an explicit hand-written list, one source of truth, checked against `git ls-files` by the BUILD. It moves into change-log declarations when the package joins Kiln. |
+
+The P27-P30 rows are copied from the coordinator's decision record. P30's
+owner sentence names Warrant; the owner corrected it the same day to Kiln, and
+both are quoted. So the file list of §3.4 is **Kiln's input record**. It is not
+a requirement on Warrant contracts.
 
 ### 1.3 The constraint that outranks the rest
 
@@ -180,11 +191,16 @@ gets no other host access:
 
 | Contract | Gives | Bound by the core to |
 |---|---|---|
-| `host-text-read` | the text of files fixed in advance | the action's staged sources and declared test files, by key |
-| `host-entry-list` | names and kinds, links not followed | the staged `src/` and `tests/` |
+| `host-text-read` | the text of files fixed in advance | the package's tracked files and the declared inputs outside it, by key |
+| `host-entry-list` | names and kinds, links not followed | the package's tracked files |
 | `host-test-run` | `TestRunResult {status, tap, lcov}` | the runner and test files the plugin's fragment names, with an empty environment |
 
-`Reader` is `host-text-read` and `Lister` is `host-entry-list`. The plugin stays
+`Reader` is `host-text-read` and `Lister` is `host-entry-list`. They serve the
+**tracked** files, not the staged tree. The staged tree holds only declared
+inputs, so a listing of it could never show an undeclared file (§3.6): the
+tracked listing is stricter. The bytes judged must still be the bytes that ran:
+if a file the Judge reads was staged, its hash must equal the staged hash, or
+the action fails. The plugin stays
 pure: the core runs the tests through its `host-test-run` adapter, under the
 tracer, and hands the result to `Judge`. Every Node flag, the `never-pass`
 preload included, comes from the plugin's fragment, so §3.1 still holds. There
@@ -209,21 +225,65 @@ are not built.
 
 ### 3.4 Declarations come from the change log
 
-A package's actions are declared in `CHANGELOG.d/kiln-<sha256>.json` shards of
+A package's files and actions are declared in `CHANGELOG.d/kiln-<sha256>.json` shards of
 the KILN07 `kiln-change/1` format, under `@actions:action:<name>` keys as
 proposed by VER37 §8.2 (draft, PR #22565; not on `main`).
 
 ```json
 {"key":"@actions:action:unit","previous":[],"value":{"rule":"ts-node-test",
- "inputs":["src/**/*.ts","tests/lz77.test.ts","tests/hostile_headers.test.ts",
+ "inputs":["src/index.ts","src/lz77.ts",
+           "tests/lz77.test.ts","tests/hostile_headers.test.ts",
            "tsconfig.json","tsconfig.unit.json","package.json","package-lock.json",
            "../../../specs/contracts/lz77/lz77.warrant"],
- "uses":["install","dep:test-bootstrap"],"outputs":["dist-unit/**"],
+ "uses":["install","dep:test-bootstrap"],
+ "outputs":["dist-unit/src/index.js","dist-unit/src/lz77.js"],
  "tests":["SpecVectors > empty input produces no tokens"],"removed_tests":[],
  "why":"Unit tests with the 95% line and branch gate."}}
 ```
 
-(`tests` is shortened here; it lists every test name.)
+(`tests` and `outputs` are shortened here; they list every test name and every
+file the compiler writes.)
+
+**Every file is listed by path (P30).** This is how Kiln knows its inputs and
+outputs: a person writes them down. No glob, directory scan or import
+reachability adds one.
+
+- Every tracked source, test, config and document file of the package has its
+  own key, `@file:<package-relative path>`, with the value `{"role": r}`, where
+  `r` is `source`, `test`, `config` or `doc`. The only files without a key are
+  the log itself, in these exact shapes under `CHANGELOG.d/`:
+  `kiln-<sha256>.json`, `pilot/run-<sha256>.json`,
+  `pilot/revoke-<sha256>.json`, `_meta.md` and `<digits>-<name>.md`.
+- An action's `inputs` are exact paths. Each one inside the package must be a
+  live `@file:` key. One outside it (the Warrant file, `tsconfig.base.json`) is
+  an exact path too.
+- An action's `outputs` are exact paths. A file written and not listed fails the
+  action; so does a listed file that was not written.
+- A fetch's `node_modules/**` is the one pattern allowed, in the `outputs` of
+  an `npm-ci` action only. Its contents are fixed by the lockfile, a listed
+  input with an integrity hash per package (§14, Q12).
+- A `dep:` action does not copy its dependency's file list into lz77's log. It
+  lists the dependency's `tsconfig.json`; the pack adds exactly the paths in its
+  `files`, read from base (§5.1), and the core accepts no other addition. That
+  list is the interim one below, so there is one source of truth.
+
+**Removing a file is a tombstone, then a delete.** A tombstone is a change on
+the file's key whose `value` is `null`, naming the current change in
+`previous`. The same pull request deletes the file. Re-adding the path needs a
+new change whose `previous` names the tombstone.
+
+```json
+{"key":"@file:src/old.ts","previous":["<id of the declaration>"],"value":null}
+{"key":"@file:src/old.ts","previous":["<id of the tombstone>"],"value":{"role":"source"}}
+```
+
+**The interim rule, for a package not yet on Kiln** (today the three
+`<pkg>-test-cli` packages of §10.7): a hand-written list in `tsconfig.json`
+`files`, with no `include` patterns. Its `BUILD` compares that list with
+`git ls-files` in both directions for every `.ts` file under `src/` and
+`tests/`, and fails on any difference. The check receives the two lists through
+narrow ports, with a planted control for each direction. When the package joins
+Kiln, the list moves into `@file:` declarations.
 
 **The reducer needs an extension.** Both reducers, today's Python one and the
 pilot's Go one, must:
@@ -231,37 +291,69 @@ pilot's Go one, must:
 1. accept a key `@actions:action:<name>`, where `<name>` matches the existing
    `NAME` pattern (one `:` allowed, for `dep:pbt`), with a value that is
    `null` or an action object with exactly the fields above;
-2. return those values from `replay` alongside file facts;
-3. ignore keys starting with `@` in `verify_files` and `changes_for`, so a
-   file comparison never tombstones an action.
+2. accept a key `@file:<path>`. The path is at most 200 characters; each
+   `/`-separated segment matches `[A-Za-z0-9_.-]+` and is not `.` or `..`. The
+   value is `{"role": r}` with a role above, or `null`. A `null` with an empty
+   `previous` is refused: a tombstone must name what it removes;
+3. refuse `*`, `?` or `[` in an action's `inputs` or `outputs`, except the
+   fetch output above;
+4. return all of these values from `replay` alongside KILN07 file facts;
+5. ignore keys starting with `@` in `verify_files` and `changes_for`, so a
+   file comparison never tombstones an action or a file key.
+
+**Folding tombstones.** Each `@file:` key is folded like any other: the value of
+its one tip. An object tip means **declared**, a `null` tip means
+**tombstoned**, and an absent key means never declared. `replay` keeps the
+`null` entry, and KILN12 compaction must keep it too. A change's identity is the
+SHA-256 of its canonical JSON, so copying the original declaration back gives
+the old identity, already replaced by the tombstone: the path stays tombstoned.
 
 Per-key predecessor chains, `null` tombstones and
 [KILN12](KILN12-change-checkpoint-descriptor.md) compaction are unchanged, and
 `go/bitset`'s golden output must not change. No existing spec text is edited.
-The Go replay is checked against the extended Python one with golden vectors:
-forked tips, missing predecessors, tombstones, malformed action values.
+The Go replay is checked against the extended Python one with golden vectors,
+one file read by both (A is a declaration, T a tombstone):
+
+| Vector | Changes | Both reducers give |
+|---|---|---|
+| declare | A(`previous:[]`) | declared |
+| tombstone | A, T(A) | tombstoned |
+| re-add | A, T(A), B(T) | declared |
+| copied-back declaration | A, T(A), A again in another shard | tombstoned |
+| re-add not naming the tombstone, new role | A, T(A), B(`[]`) | error: two tips |
+| tombstone of nothing | T(`[]`) | error |
+| concurrent delete and change | A, T(A), B(A) | error: two tips |
+| the fork resolved | A, T(A), B(A), C(B and T) | C's value |
+| missing predecessor | T(unknown id) | error |
+| bad path | `..`, a leading `/`, a backslash or `*` in a key | error |
+| glob input | an action with `src/**` in `inputs` | error |
+
+Forked action tips and malformed action values have vectors too.
 
 Run records and revocations are **not** shards and do not use the `kiln-`
 prefix. They live in `CHANGELOG.d/pilot/` (§7.1), which both reducers ignore.
 
 ### 3.5 The actions
 
+In this table `src` means the declared `source` files, and a dependency's
+`files` means its listed paths (§3.4). No cell is a glob.
+
 | Action | Kind | Runs | Inputs (beyond `package.json`, `package-lock.json`) | `uses` | Slice |
 |---|---|---|---|---|---|
 | `install` | fetch | `npm ci --ignore-scripts` | each `file:` dependency's `package.json` | | 1 |
-| `dep:test-bootstrap` | exec | `tsc`, from base's sources (§5.1) | its `tsconfig.json`, `../tsconfig.base.json`, `src/**` | its fetch | 1 |
-| `build` | exec | `tsc` | `src/**`, `tsconfig.json` | `install` | 1 |
-| `unit` | exec | `node …/tsc`, then `node --test` with coverage | `src/**`, the two unit test files, `tsconfig*.json` for unit, the Warrant file | `install`, `dep:test-bootstrap` | 1 |
+| `dep:test-bootstrap` | exec | `tsc`, from base's sources (§5.1) | its `tsconfig.json`, `../tsconfig.base.json`, its `files` | its fetch | 1 |
+| `build` | exec | `tsc` | `src`, `tsconfig.json` | `install` | 1 |
+| `unit` | exec | `node …/tsc`, then `node --test` with coverage | `src`, the two unit test files, `tsconfig*.json` for unit, the Warrant file | `install`, `dep:test-bootstrap` | 1 |
 | `sabotage` | exec | the `unit` tests under the `never-pass` preload (§4.2) | as `unit` | as `unit` | 1 |
-| `dep:pbt`, `dep:fuzz` | exec | `tsc`, from base's sources (§5.1) | each one's `tsconfig.json`, `../tsconfig.base.json`, `src/**` | its fetch | 4 |
-| `dep:analyzer` | exec | `tsc` of `ca-capability-analyzer` | its `tsconfig.json`, `src/**` | its fetch | 4 |
-| `dep:rank-statistics`, `dep:microbenchmark` | exec | `tsc` | each one's `tsconfig.json`, base config, `src/**` | its fetch; microbenchmark uses rank-statistics | 4 |
+| `dep:pbt`, `dep:fuzz` | exec | `tsc`, from base's sources (§5.1) | each one's `tsconfig.json`, `../tsconfig.base.json`, its `files` | its fetch | 4 |
+| `dep:analyzer` | exec | `tsc` of `ca-capability-analyzer` | its `tsconfig.json`, its `files` | its fetch | 4 |
+| `dep:rank-statistics`, `dep:microbenchmark` | exec | `tsc` | each one's `tsconfig.json`, base config, its `files` | its fetch; microbenchmark uses rank-statistics | 4 |
 | `integration` | exec | public-export tests against `dist/` | `tests/integration.test.ts`, its tsconfig | `build`, `install`, `dep:test-bootstrap` | 4 |
-| `property` | exec | property suite | `src/**`, its test and tsconfig, the Warrant file | `install`, `dep:pbt`, `dep:test-bootstrap` | 4 |
-| `fuzz` | exec | fuzz campaign | `src/**`, its test and tsconfig, its corpus | `install`, `dep:fuzz`, `dep:test-bootstrap` | 4 |
-| `bounds` | exec | counted-work assertions | `src/**`, its test and tsconfig | `install`, `dep:test-bootstrap` | 4 |
-| `bench` | exec | counts and reported timings | `src/**`, its program and tsconfig | `install`, `dep:microbenchmark` | 4 |
-| `audit` | exec | capability and CWE analyzer | `src/**`, `required_capabilities.json` | `dep:analyzer` | 4 |
+| `property` | exec | property suite | `src`, its test and tsconfig, the Warrant file | `install`, `dep:pbt`, `dep:test-bootstrap` | 4 |
+| `fuzz` | exec | fuzz campaign | `src`, its test and tsconfig, its corpus | `install`, `dep:fuzz`, `dep:test-bootstrap` | 4 |
+| `bounds` | exec | counted-work assertions | `src`, its test and tsconfig | `install`, `dep:test-bootstrap` | 4 |
+| `bench` | exec | counts and reported timings | `src`, its program and tsconfig | `install`, `dep:microbenchmark` | 4 |
+| `audit` | exec | capability and CWE analyzer | `src`, `required_capabilities.json` | `dep:analyzer` | 4 |
 
 - Every dependency's `package.json` and lockfile are inputs of its fetch and
   its build.
@@ -269,9 +361,42 @@ prefix. They live in `CHANGELOG.d/pilot/` (§7.1), which both reducers ignore.
   the only kind with network access. It is never skipped or recorded; it runs
   when an action that uses it runs. `--ignore-scripts` is used everywhere, so
   no package's install hook runs.
-- Each test action has its own tsconfig with an explicit `files` list. Today
-  `tsconfig.test.json` includes `tests/**/*.ts`, so compiling the unit tests
-  would read every other suite and join their keys.
+- Each test action has its own tsconfig (below).
+
+### 3.6 The file list is checked, and it is the compiler's input
+
+**Three judge rules compare the list with Kiln's own `Lister` of the package's
+tracked files** (§3.2), from the head's tree and declarations:
+
+| Code | Fails when |
+|---|---|
+| `undeclared-file` | a tracked file has no `@file:` key and is not one of §3.4's log shapes |
+| `declared-file-missing` | a declared path is not tracked as a regular file |
+| `tombstoned-file-present` | a tombstoned path is tracked |
+
+They concern paths only, so the core applies them. They are part of the
+base-built judge and run **on every gate run and every host, before any skip
+decision**: a new file that no action reads changes no digest, so a check tied
+to an action would be skipped with it.
+
+**The compiler gets exactly the declared list (P30).** `tsc` is never given
+`include` globs, and reachability from `index.ts` never decides what is built.
+Kiln must know every input: a file the compiler found by itself would be in the
+build and in no record, and a file nothing imports would sit in the package
+with nobody saying whether it is needed.
+
+- Every compile `tsconfig` states `files`, and neither it nor anything it
+  `extends` has a non-empty `include` or `exclude`.
+- The list is committed, and the pack **checks it against** the declaration
+  rather than generating it, since an action may not change a staged input. The
+  `.ts` paths in `files` must equal the `.ts` inputs, inside the package, of the
+  actions that compile with that config. Every `source` file is an input of
+  `build`, every `test` `.ts` file of some test action, and every file under
+  `src/` has the role `source`. Otherwise planning fails
+  `compile-list-mismatch`.
+- `tsc` also follows imports out of `files`. The staged tree stops that: an
+  imported file that is not a declared input is not there, and the compile
+  fails. Type declarations from `node_modules` come from the locked fetch.
 
 ## 4. Running an action
 
@@ -283,8 +408,14 @@ prefix. They live in `CHANGELOG.d/pilot/` (§7.1), which both reducers ignore.
    Any change, addition outside outputs and tmp, or deletion fails the action.
    The record's hashes are these **staged bytes**, so what is recorded is what
    ran, whatever `.gitattributes` does to a checkout.
-3. **Environment.** Empty except what KILN00 §9.3 allows, plus the rule's pairs.
-   Nothing is inherited from the caller, in interactive runs as in CI (P26).
+3. **Environment.** Built from nothing, in interactive runs as in CI (P26).
+   Every command gets a `PATH` of only the probed tools' directories, `HOME` and
+   temporary-directory variables pointing at the run's scratch directory, the
+   `C.UTF-8` locale and the rule's pairs. On Windows, `SystemRoot`,
+   `SystemDrive`, `windir`, `ComSpec` and `PATHEXT` are copied from the host,
+   because programs do not start without them; these five are the only values
+   inherited by an `exec`. Only a fetch also gets the proxy variables and the
+   names its pack declares (`NODE_EXTRA_CA_CERTS`).
 4. **Tools.** The plugin's probes must equal the pins, or the run fails. The
    repository pins Node `22.23.5` in `mise.toml:25` and `ci.yml`.
 5. **Trace (Linux amd64).** Every `exec` action runs under the KILN04 tracer.
@@ -381,6 +512,7 @@ rejects that. TODO and SKIP are rejected in the `unit` run too, because a
 | `process.exit(0)` in the first test | the file passes; later tests never appear | the reported names must **equal** the declared `tests` |
 | no measured file loaded | 100% line and branch | the report must meet §4.3; an empty one fails |
 | a plan that does not match | | the TAP plan must be present and match the result count |
+| a test prints a look-alike summary | | each summary count (`tests`, `pass`, `fail`, `skipped`, `todo`, `cancelled`) appears **exactly once** after the final plan |
 
 **The rules of the retired `coverage_gate.mjs` belong to `Judge` (P23).** Its
 ports (§3.2) let it check, with a fast negative control each on fake ports:
@@ -406,9 +538,15 @@ node --enable-source-maps --experimental-test-coverage
      --test-coverage-exclude=../** --test-coverage-exclude=tests/**
      --test-coverage-exclude=dist-unit/tests/**
      --test-reporter=tap --test-reporter-destination=stdout
-     --test-reporter=lcov --test-reporter-destination=<tmp>/lcov.info
+     --test-reporter=lcov --test-reporter-destination={tmp}/lcov.info
      --test ...
 ```
+
+`{tmp}` is a placeholder the core replaces with the run's scratch directory, so
+the coverage file is outside the staged tree. It is read only if it is a regular
+file there; absent or a link gives an empty report, which fails. The include
+and exclude patterns are Node's report filters, not Kiln inputs: the files that
+**must** appear come from the declared list.
 
 - The two 95s are constants in the plugin. A declaration may raise them, not
   lower them.
@@ -416,7 +554,7 @@ node --enable-source-maps --experimental-test-coverage
   `--test-coverage-include` to the compiled path **and** to the source-mapped
   path. Either pattern alone gives an empty report that passes at 100%.
 - **`Judge` rejects an empty report.** It reads `lcov`, not the printed table:
-  every `.ts` file under `src/` except the re-export-only `index.ts` has exactly
+  every declared source except the re-export-only `src/index.ts` has exactly
   one record, each at least 95% line and 95% branch. No record, a missing file
   or a duplicate record fails.
 - Observed: without `--test-coverage-exclude=../**`, test-bootstrap's own
@@ -597,12 +735,12 @@ package. It gains a `_meta.md` and these files. `CHANGELOG.md` stays.
 
 | File | Schema | Meaning |
 |---|---|---|
-| `kiln-<sha256>.json` | `kiln-change/1` | declarations (§3.4) |
+| `kiln-<sha256>.json` | `kiln-change/1` | file and action declarations, and file tombstones (§3.4) |
 | `pilot/run-<digest>.json` | `kiln-run/1` | the complete state of one action |
 | `pilot/revoke-<sha256>.json` | `kiln-revoke/1` | a digest that must no longer cause a skip, and why |
 
 A run record holds `package`, `action`, the action definition (`rule`,
-`rule_version`, argv, env, input patterns, outputs, expected test names),
+`rule_version`, argv, env, input paths, outputs, expected test names),
 `engine` (§5.2), the tool pins, `files` (path to SHA-256 of the staged bytes,
 or `null` for a declared-absent path) and `uses` (action name to **that
 action's digest**). The file is canonical JSON with no timestamp, host or
@@ -693,7 +831,8 @@ the action ran there. A missing record only costs time.
 
 ### 7.6 Tombstones and compaction
 
-- Declarations use KILN07 `null` tombstones and KILN12 compaction as written.
+- Declarations use KILN07 `null` tombstones and KILN12 compaction as written. A
+  compaction keeps every `@file:` tombstone (§3.4).
 - A run record is never tombstoned. A revocation withdraws a digest.
 - **The pilot deletes nothing from base.** KILN07 (line 69) leaves history
   deletion to a later spec. That spec may drop records whose digests are not
@@ -762,8 +901,9 @@ request:
 
 And it reads **base's declarations** as well as head's:
 
-7. Every tracked `tests/**/*.test.ts` is an input of a test action. A new test
-   file that is not wired in fails.
+7. Every declared `tests/**/*.test.ts` is an input of a test action. A new test
+   file that is not declared fails `undeclared-file` (§3.6), and one declared but
+   not wired in fails here.
 8. Each required action keeps its base `rule` kind and every base test name,
    unless the head declaration lists the name in `removed_tests` with a reason,
    or the marker lists the action in `removed_actions`. Both lists are in the
@@ -783,6 +923,16 @@ silences the check; a marker moves it to another gate.
 | build tool change detection | maps changed paths to packages | slice 5 must show that a change under lz77 neither rebuilds everything nor goes unnoticed |
 | `code/specs/data/ci-package-durations.json` | has a `typescript/lz77` entry | removed |
 
+**A gap: the build tool sees no edges for the plugin.** `code/kiln/plugins/npm`
+is outside `code/packages` and `code/programs`, so the Go build tool discovers
+its `BUILD` but gives it the language `unknown` and no dependency edges. A
+change to Kiln or to `kiln-plugin` therefore does not rebuild it, and a change
+to it does not rebuild Kiln through the graph. Slice 1's plugin `BUILD` runs
+Kiln's pilot tests itself to cover the second direction. The first is not
+covered: an engine change that breaks only the plugin's own tests is caught by
+`kiln-pilot` only as far as lz77 exercises it. Slice 2's engine-test run (§5.1)
+must name the plugin's tests explicitly.
+
 ## 9. The CI job
 
 `kiln-pilot` in `ci.yml`:
@@ -794,7 +944,7 @@ silences the check; a marker moves it to another gate.
   (`ci.yml:7761`). It has its own case accepting only `success`.
 
 It writes a `kiln-pilot-report/1` and fails unless: at least one package was
-planned; every required action is listed as `passed` or `skipped` (with the
+planned; the file rules of §3.6 passed; every required action is listed as `passed` or `skipped` (with the
 matching record digest); and every `passed` test action met §4.2. A missing,
 unknown or `not-run` status fails. **`skipped` is rejected** unless the host
 is Linux, the event is `pull_request` and the tracer's self-test passed.
@@ -959,6 +1109,11 @@ Outside this pilot's slices, and tracked separately:
   `state-machine`, is tested from outside by
   `code/programs/typescript/<pkg>-test-cli`. Those programs depend on neither
   `cli-builder` nor `test-bootstrap-cli`, so the runner never tests itself.
+  Until they are on Kiln, their file lists follow §3.4's interim rule.
+- `cli-builder` takes an injected `pathKind(path)` for `file` and `directory`
+  arguments and refuses them without one (P28). Until that and spec-text input
+  remove both of its reads, it declares `fs:read` with target `*`, which the
+  owner approved as an interim declaration (P29).
 - Each of the three gets a committed Warrant contract under
   `code/specs/contracts/<pkg>/` and climbs the VER00 §3 ladder, with a CWE
   matrix, bounds, benchmarks and at least 95% line and branch.
@@ -978,7 +1133,8 @@ A slice that changes a gate path skips nothing and adds no records (§5.1).
 **Files:** `code/packages/go/kiln-plugin/`, `code/kiln/plugins/npm/`,
 `code/programs/go/kiln/pilotcmd.go` and `internal/pilot/` (replay, stage, hash,
 run, trace, judge, report); **the reducer extension of §3.4** in
-`ci/change_shards.py` and Go; lz77 `CHANGELOG.d/` and `tsconfig.unit.json`;
+`ci/change_shards.py` and Go; lz77 `CHANGELOG.d/` with a `@file:` record for
+every file, explicit `files` lists in `tsconfig.json` and `tsconfig.unit.json`;
 lz77's tests moved to `test-bootstrap` (**new dev dependency**
 `file:../test-bootstrap`, lockfile, `BUILD` install lines);
 `test-bootstrap`'s `never-pass` preload; `BUILD` and `package.json` at 95% line
@@ -987,12 +1143,19 @@ gate (§4.2, interim gap); the VER38 host contracts of §3.2, their Go mirrors a
 adapters, and the drift check. Each new Go package gets `BUILD`, `README.md` and a changelog.
 
 **Accept:** `kiln pilot run typescript/lz77 --no-skip` passes on all three
-systems; replay vectors match Python, and `go/bitset` output is unchanged; the
+systems; no action input or output is a pattern except the fetch's; replay
+vectors match Python, and `go/bitset` output is unchanged; the
 core string check of §3.1 passes; on Linux a traced run has no undeclared read.
 
 **Negative controls**, each a nonzero exit:
 
 - a failing test; a type error;
+- `undeclared-file`: plant `src/orphan.ts`, tracked and not declared;
+- `declared-file-missing`: delete a declared file with no tombstone;
+- `tombstoned-file-present`: add its tombstone and keep the file;
+- a non-empty `include` in a compile tsconfig; a `files` list with one path more or less
+  than declared; an import of a file that is not an input; an output written
+  but not listed; a listed output not written;
 - line coverage planted below 95%; branch coverage planted below 95%;
   `src/lz77.ts` missing from the report; an empty report; either include
   removed;
@@ -1044,7 +1207,7 @@ in the pull request, each replaced by a stricter assertion.
 ### Slice 4: the evidence actions
 
 **Files:** the property, fuzz, bounds, integration and benchmark files with
-tsconfigs and corpus; `package.json` gains **new dev dependencies**
+tsconfigs and corpus, each with its `@file:` record; `package.json` gains **new dev dependencies**
 `file:../pbt`, `file:../fuzz`, `file:../microbenchmark` and
 `file:../ca-capability-analyzer`; `BUILD` gains matching install and build
 lines; the `dep:` actions; declarations; marker `required_actions`; a weakness
@@ -1099,6 +1262,7 @@ records, counted from the report:
 | Change | Actions that run |
 |---|---|
 | nothing under lz77 or its inputs | **0**, not even `install` |
+| a new file declared that no action lists (a document) | **0**; the file rules of §3.6 still run |
 | `README.md` | **0** |
 | `src/lz77.ts` | every action that reads `src`, with what they use |
 | `tests/lz77.test.ts` | `unit`, `sabotage`, and what they use |
@@ -1117,6 +1281,7 @@ macOS and Windows every row runs all actions.
 |---|---|
 | empty log, or a corrupt record on base | everything runs |
 | a corrupt or hand-edited record added by the pull request | fail |
+| an undeclared file added, on a run that would skip every action | `undeclared-file` |
 | `src` changed, no new record, on `pull_request` | `KILN_RECORD_STALE` |
 | the same missing record on `push` | runs, listed, not failed |
 | a record for a state that did not run traced (including on macOS) | `KILN_RECORD_UNPROVEN` |
@@ -1159,6 +1324,8 @@ this one package.
 | C14 | VER37 §8.4 (draft): narrow keys only when actions are traced **and** isolated under KILN05 | Traced and staged, not KILN05-isolated |
 | C15 | VER00 §3: E5 is required everywhere; no lane, no shipping | E5 is `not-live` for TypeScript, so lz77 does not meet the ship gate |
 | C16 | VER00 §7.3: fuzzing uses `node:inspector` coverage | The existing engine takes hand-placed edges |
+| C17 | KILN00 and KILN07 recipes select inputs by glob | This package's declarations list every path (P30); only a fetch's output is a pattern |
+| C18 | KILN00 §9.3: `PATH` is the tool directory, and only declared `pass` variables come from the host | `PATH` lists the probed tools' directories; Windows gets five host variables (§4) |
 
 ## 13. Not claimed
 
@@ -1184,4 +1351,5 @@ numbers are kept.
 | Q7 | Can the TypeScript Warrant compiler express lz77's claims? | Try in slice 4. If not, hand-write and report as not Warrant-derived |
 | Q9 | A change to the analyzer makes lz77's records stale, so that author must re-record lz77. A change to `test-bootstrap`, `pbt` or `fuzz` leaves lz77 unrecorded until a later pull request records it (§5.1) | Accept for one package; before scaling, key on published artifact digests (VER37 §8.3) |
 | Q10 | Which rungs can be declared live, and where is that policy? | None until VER01's policy data exists |
+| Q12 | P30 asks for explicit inputs and outputs. Two things are still not listed file by file: the fetched `node_modules` tree, and the engine sources of §5.2, which come from `go.mod` and directory patterns until those packages are on Kiln | Accept both for the pilot: the lockfile lists every fetched package with its hash; the engine digest only ever causes more runs. The owner has not confirmed this |
 | Q11 | Open PR #22552 moves per-change macOS jobs to the daily build. Does `kiln-pilot` follow? | Keep all three per change until the flip is done |
