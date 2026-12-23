@@ -94,3 +94,25 @@ fn rows_without_a_replacement_source_are_gone() {
         );
     }
 }
+
+#[test]
+fn reverse_recall_binds_exactly_the_tabled_rows() {
+    let out = ask(&["energy_conversion_example($P, chemical, $Out)"]);
+    for value in ["car_engine_burning_gasoline"] {
+        assert!(
+            out.contains(&format!("\"P\":\"{value}\"")),
+            "binds {value}: {out}"
+        );
+    }
+    assert_eq!(
+        out.matches("\"citations\":[").count(),
+        1,
+        "exact answer count: {out}"
+    );
+}
+
+#[test]
+fn a_real_but_untabled_subject_abstains() {
+    let out = ask(&["energy_conversion_example(toaster, $In, $Out)"]);
+    assert!(out.contains("\"abstained\":true"), "abstains: {out}");
+}

@@ -125,34 +125,46 @@
 % SOURCES REPLACED (#15199). This note supersedes what the header above says
 % about sources, spans and rows. The old pages refused automated access, so the
 % table's sentences were re-taken from pages that allow it. `trust` is unchanged.
+% HOW THE FAMILY IS GROUNDED. No definition of a form (except the chemical
+% one) names its family. Each row therefore CITES two things, neither as its
+% `source`: the sentence that opens the page's potential or kinetic list, and
+% the definition of the form that appears in that list. The link between them
+% is the page's list structure, not either span by itself.
 
 table energy_form_family {
     columns form, family
 
     row (chemical, potential) {
-        source "Chemical energy is a form of potential energy stored in the bonds that hold atoms together inside molecules."
-        locator "https://courses.ems.psu.edu/egee102/book/export/html/2324"
+        cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Chemical energy is a form of potential energy stored in the bonds that hold atoms together inside molecules." locator "https://courses.ems.psu.edu/egee102/book/export/html/2324"
     }
     row (mechanical, potential) {
-        source "Elastic energy, or stored mechanical energy, is energy stored in objects because of a force being applied."
+        cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Elastic energy, or stored mechanical energy, is energy stored in objects because of a force being applied." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (nuclear, potential) {
-        source "Nuclear energy is the stored energy of the nucleus, or center, of an atom."
+        cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Nuclear energy is the stored energy of the nucleus, or center, of an atom." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (gravitational, potential) {
-        source "Gravitational energy is stored energy associated with gravity because of position or place."
+        cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Gravitational energy is stored energy associated with gravity because of position or place." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (radiant, kinetic) {
-        source "It consists of the following forms: Radiant energy is the energy of electromagnetic radiation traveling in waves."
+        cites "Kinetic energy is the energy of motion. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Radiant energy is the energy of electromagnetic radiation traveling in waves." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (thermal, kinetic) {
-        source "Thermal energy, or heat, is the internal energy in substances caused by atoms and molecules moving and colliding with each other."
+        cites "Kinetic energy is the energy of motion. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Thermal energy, or heat, is the internal energy in substances caused by atoms and molecules moving and colliding with each other." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (motion, kinetic) {
-        source "Motion energy is the movement of substances and objects from one place to another when a force is applied."
+        cites "Kinetic energy is the energy of motion. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Motion energy is the movement of substances and objects from one place to another when a force is applied." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (electrical, kinetic) {
-        source "Electrical energy is the movement of electrons."
+        cites "Kinetic energy is the energy of motion. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Electrical energy is the movement of electrons." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
 
     source "Energy is found in different forms, but all energy falls into the following two categories – potential energy and kinetic energy."

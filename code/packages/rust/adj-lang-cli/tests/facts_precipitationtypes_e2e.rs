@@ -98,3 +98,25 @@ fn an_unknown_subject_abstains() {
     let out = ask(&["precip_form(no_such_subject, $V0)"]);
     assert!(out.contains("\"abstained\":true"), "abstains: {out}");
 }
+
+#[test]
+fn reverse_recall_binds_exactly_the_tabled_rows() {
+    let out = ask(&["precip_form($P, balls_of_ice)"]);
+    for value in ["hail"] {
+        assert!(
+            out.contains(&format!("\"P\":\"{value}\"")),
+            "binds {value}: {out}"
+        );
+    }
+    assert_eq!(
+        out.matches("\"citations\":[").count(),
+        1,
+        "exact answer count: {out}"
+    );
+}
+
+#[test]
+fn a_real_but_untabled_subject_abstains() {
+    let out = ask(&["precip_form(fog, $Form)"]);
+    assert!(out.contains("\"abstained\":true"), "abstains: {out}");
+}

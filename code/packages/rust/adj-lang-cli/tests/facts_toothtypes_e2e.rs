@@ -92,3 +92,25 @@ fn an_unknown_subject_abstains() {
     let out = ask(&["tooth_function(no_such_subject, $V0)"]);
     assert!(out.contains("\"abstained\":true"), "abstains: {out}");
 }
+
+#[test]
+fn reverse_recall_binds_exactly_the_tabled_rows() {
+    let out = ask(&["tooth_function($T, grinding)"]);
+    for value in ["premolars", "molars"] {
+        assert!(
+            out.contains(&format!("\"T\":\"{value}\"")),
+            "binds {value}: {out}"
+        );
+    }
+    assert_eq!(
+        out.matches("\"citations\":[").count(),
+        2,
+        "exact answer count: {out}"
+    );
+}
+
+#[test]
+fn a_real_but_untabled_subject_abstains() {
+    let out = ask(&["tooth_function(gums, $Job)"]);
+    assert!(out.contains("\"abstained\":true"), "abstains: {out}");
+}

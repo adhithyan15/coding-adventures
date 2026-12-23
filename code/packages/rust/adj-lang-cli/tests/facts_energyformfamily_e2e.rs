@@ -31,88 +31,165 @@ fn ask(queries: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-/// The citation object exactly as serialised. JSON escapes `\` and `"`.
-fn only_citation(source: &str, locator: &str) -> String {
-    let source = source.replace('\\', "\\\\").replace('"', "\\\"");
+/// The whole citation object: the two-family envelope as `source`, then the
+/// row's two corroborations and nothing else.
+fn citation(cites: &[(&str, &str); 2]) -> String {
+    let [(a, al), (b, bl)] = cites;
     format!(
-        "\"citations\":[{{\"source\":\"{source}\",\"locator\":\"{locator}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"Energy is found in different forms, but all energy falls into the following two categories – potential energy and kinetic energy.\",\"locator\":\"https://www.ndstudies.gov/energy/level2/node/32\",\"trust\":\"authoritative\",\"corroborations\":[{{\"source\":\"{a}\",\"locator\":\"{al}\"}},{{\"source\":\"{b}\",\"locator\":\"{bl}\"}}]}}]"
     )
 }
 
 #[test]
-fn every_row_answers_with_its_own_citation_and_no_other() {
-    let cases: &[(&str, &[&str], &str, &str)] = &[
+fn every_row_cites_its_family_list_and_its_definition() {
+    let cases: &[(&str, &str, [(&str, &str); 2])] = &[
         (
-            "energy_form_family(chemical, $V0)",
-            &["potential"],
-            r#"Chemical energy is a form of potential energy stored in the bonds that hold atoms together inside molecules."#,
-            "https://courses.ems.psu.edu/egee102/book/export/html/2324",
+            "chemical",
+            "potential",
+            [
+                (
+                    r#"Potential energy is stored energy, or the energy of position. It consists of the following forms:"#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+                (
+                    r#"Chemical energy is a form of potential energy stored in the bonds that hold atoms together inside molecules."#,
+                    "https://courses.ems.psu.edu/egee102/book/export/html/2324",
+                ),
+            ],
         ),
         (
-            "energy_form_family(mechanical, $V0)",
-            &["potential"],
-            r#"Elastic energy, or stored mechanical energy, is energy stored in objects because of a force being applied."#,
-            "https://www.ndstudies.gov/energy/level2/node/32",
+            "mechanical",
+            "potential",
+            [
+                (
+                    r#"Potential energy is stored energy, or the energy of position. It consists of the following forms:"#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+                (
+                    r#"Elastic energy, or stored mechanical energy, is energy stored in objects because of a force being applied."#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+            ],
         ),
         (
-            "energy_form_family(nuclear, $V0)",
-            &["potential"],
-            r#"Nuclear energy is the stored energy of the nucleus, or center, of an atom."#,
-            "https://www.ndstudies.gov/energy/level2/node/32",
+            "nuclear",
+            "potential",
+            [
+                (
+                    r#"Potential energy is stored energy, or the energy of position. It consists of the following forms:"#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+                (
+                    r#"Nuclear energy is the stored energy of the nucleus, or center, of an atom."#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+            ],
         ),
         (
-            "energy_form_family(gravitational, $V0)",
-            &["potential"],
-            r#"Gravitational energy is stored energy associated with gravity because of position or place."#,
-            "https://www.ndstudies.gov/energy/level2/node/32",
+            "gravitational",
+            "potential",
+            [
+                (
+                    r#"Potential energy is stored energy, or the energy of position. It consists of the following forms:"#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+                (
+                    r#"Gravitational energy is stored energy associated with gravity because of position or place."#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+            ],
         ),
         (
-            "energy_form_family(radiant, $V0)",
-            &["kinetic"],
-            r#"It consists of the following forms: Radiant energy is the energy of electromagnetic radiation traveling in waves."#,
-            "https://www.ndstudies.gov/energy/level2/node/32",
+            "radiant",
+            "kinetic",
+            [
+                (
+                    r#"Kinetic energy is the energy of motion. It consists of the following forms:"#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+                (
+                    r#"Radiant energy is the energy of electromagnetic radiation traveling in waves."#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+            ],
         ),
         (
-            "energy_form_family(thermal, $V0)",
-            &["kinetic"],
-            r#"Thermal energy, or heat, is the internal energy in substances caused by atoms and molecules moving and colliding with each other."#,
-            "https://www.ndstudies.gov/energy/level2/node/32",
+            "thermal",
+            "kinetic",
+            [
+                (
+                    r#"Kinetic energy is the energy of motion. It consists of the following forms:"#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+                (
+                    r#"Thermal energy, or heat, is the internal energy in substances caused by atoms and molecules moving and colliding with each other."#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+            ],
         ),
         (
-            "energy_form_family(motion, $V0)",
-            &["kinetic"],
-            r#"Motion energy is the movement of substances and objects from one place to another when a force is applied."#,
-            "https://www.ndstudies.gov/energy/level2/node/32",
+            "motion",
+            "kinetic",
+            [
+                (
+                    r#"Kinetic energy is the energy of motion. It consists of the following forms:"#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+                (
+                    r#"Motion energy is the movement of substances and objects from one place to another when a force is applied."#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+            ],
         ),
         (
-            "energy_form_family(electrical, $V0)",
-            &["kinetic"],
-            r#"Electrical energy is the movement of electrons."#,
-            "https://www.ndstudies.gov/energy/level2/node/32",
+            "electrical",
+            "kinetic",
+            [
+                (
+                    r#"Kinetic energy is the energy of motion. It consists of the following forms:"#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+                (
+                    r#"Electrical energy is the movement of electrons."#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
+            ],
         ),
     ];
-    for (query, values, source, locator) in cases {
-        let out = ask(&[query]);
-        for (i, value) in values.iter().enumerate() {
-            assert!(
-                out.contains(&format!("\"V{i}\":\"{value}\"")),
-                "{query} binds {value}: {out}"
-            );
-        }
+    for (form, family, cites) in cases {
+        let query = format!("energy_form_family({form}, $F)");
+        let out = ask(&[&query]);
+        assert!(
+            out.contains(&format!("\"F\":\"{family}\"")),
+            "{form} -> {family}: {out}"
+        );
         assert_eq!(
             out.matches("\"citations\":[").count(),
             1,
-            "one answer for {query}: {out}"
+            "one answer: {out}"
         );
-        assert!(
-            out.contains(&only_citation(source, locator)),
-            "{query} cites {source:?}: {out}"
-        );
+        assert!(out.contains(&citation(cites)), "{form} citation: {out}");
     }
 }
 
 #[test]
-fn an_unknown_subject_abstains() {
-    let out = ask(&["energy_form_family(no_such_subject, $V0)"]);
+fn reverse_recall_binds_exactly_the_tabled_rows() {
+    let out = ask(&["energy_form_family($F, kinetic)"]);
+    for value in ["radiant", "thermal", "motion", "electrical"] {
+        assert!(
+            out.contains(&format!("\"F\":\"{value}\"")),
+            "binds {value}: {out}"
+        );
+    }
+    assert_eq!(
+        out.matches("\"citations\":[").count(),
+        4,
+        "exact answer count: {out}"
+    );
+}
+
+#[test]
+fn a_real_but_untabled_subject_abstains() {
+    let out = ask(&["energy_form_family(sound, $F)"]);
     assert!(out.contains("\"abstained\":true"), "abstains: {out}");
 }

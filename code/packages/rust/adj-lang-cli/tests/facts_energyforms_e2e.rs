@@ -121,3 +121,25 @@ fn rows_without_a_replacement_source_are_gone() {
         );
     }
 }
+
+#[test]
+fn reverse_recall_binds_exactly_the_tabled_rows() {
+    let out = ask(&["energy_form_token($F, heat)"]);
+    for value in ["thermal"] {
+        assert!(
+            out.contains(&format!("\"F\":\"{value}\"")),
+            "binds {value}: {out}"
+        );
+    }
+    assert_eq!(
+        out.matches("\"citations\":[").count(),
+        1,
+        "exact answer count: {out}"
+    );
+}
+
+#[test]
+fn a_real_but_untabled_subject_abstains() {
+    let out = ask(&["energy_form_token(magnetic, $T)"]);
+    assert!(out.contains("\"abstained\":true"), "abstains: {out}");
+}

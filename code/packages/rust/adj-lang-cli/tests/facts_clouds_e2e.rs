@@ -110,3 +110,25 @@ fn an_unknown_subject_abstains() {
     let out = ask(&["cloud_altitude(no_such_subject, $V0)"]);
     assert!(out.contains("\"abstained\":true"), "abstains: {out}");
 }
+
+#[test]
+fn reverse_recall_binds_exactly_the_tabled_rows() {
+    let out = ask(&["cloud_altitude($C, high)"]);
+    for value in ["cirrus", "cirrostratus", "cirrocumulus"] {
+        assert!(
+            out.contains(&format!("\"C\":\"{value}\"")),
+            "binds {value}: {out}"
+        );
+    }
+    assert_eq!(
+        out.matches("\"citations\":[").count(),
+        3,
+        "exact answer count: {out}"
+    );
+}
+
+#[test]
+fn a_real_but_untabled_subject_abstains() {
+    let out = ask(&["cloud_altitude(fog, $Level)"]);
+    assert!(out.contains("\"abstained\":true"), "abstains: {out}");
+}
