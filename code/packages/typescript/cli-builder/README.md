@@ -390,6 +390,17 @@ optional `suggestion` (fuzzy match for typos), and `context` (command_path).
 
 ---
 
+## Source files
+
+`tsconfig.json` lists every source file by name under `"files"`. There is no
+`include` glob: a new file is added to the list by hand, and a removed one is
+taken out. `BUILD` runs `code/scripts/check_source_list.py`, which fails on a
+file in `src/` that is not listed and on a listed file that is not there.
+
+This hand-written list is interim. When the package joins Kiln (KILN22 slice 2
+onward), its Kiln change-log declarations take the list over, as Kiln's input
+record, with a tombstone for each removed file.
+
 ## Development
 
 ```bash
