@@ -821,7 +821,9 @@ fn campaign(
     corpus: &[Vec<u8>],
     iterations: usize,
     guided: bool,
-) -> (FuzzReport, usize) {
+) -> (FuzzReport, usize, Duration) {
+    let (mut executions, mut slowest) = (0_u64, Duration::ZERO);
+    let started = Instant::now();
     let options = FuzzOptions {
         max_iterations: iterations,
         seed: 0x5AFE_2100_0006,
@@ -830,30 +832,43 @@ fn campaign(
     let mut seen = CoverageBitmap::new();
     let report = fuzz::fuzz_target(corpus, &options, |input, coverage: &mut CoverageBitmap| {
         let mut edges = Edges::default();
+        let begun = Instant::now();
         let outcome = execute(target, input, &mut edges);
+        slowest = slowest.max(begun.elapsed());
         seen.admit_trace(&edges.0);
+        executions += 1;
+        // A long campaign says where it is: the engine itself cannot.
+        if executions.is_multiple_of(250_000) {
+            println!(
+                "FUZZ-AT | {executions} executions | {} edges | slowest {} ms | {:.0} s",
+                seen.count(),
+                slowest.as_millis(),
+                started.elapsed().as_secs_f64()
+            );
+        }
         if guided {
             coverage.admit_trace(&edges.0);
         }
         outcome
     });
-    (report, seen.count())
+    (report, seen.count(), slowest)
 }
 
 /// Fuzz `name` from its seeds and report; panics unless the campaign is clean.
 fn clean(name: &str, target: Target, iterations: usize) {
     let corpus = seeds(name);
     let started = Instant::now();
-    let (report, edges) = campaign(target, &corpus, iterations, true);
+    let (report, edges, slowest) = campaign(target, &corpus, iterations, true);
     println!(
         "FUZZ | {name} | {} iterations | {} seeds, {} admitted | {edges} edges | \
-         {} crashes, {} timeouts, {} out of memory | {:.1} s",
+         {} crashes, {} timeouts, {} out of memory | slowest {} ms | {:.1} s",
         report.iterations,
         corpus.len(),
         report.admitted_seeds,
         report.crashes.len(),
         report.timeouts,
         report.ooms,
+        slowest.as_millis(),
         started.elapsed().as_secs_f64(),
     );
     for (at, crash) in report.crashes.iter().enumerate() {
@@ -935,8 +950,8 @@ fn long_generate() {
 #[test]
 fn coverage_feedback_reaches_more_than_none() {
     let corpus = vec![vec![0_u8; 64]];
-    let (guided, found) = campaign(smith_ops, &corpus, 3_000, true);
-    let (blind, stumbled) = campaign(smith_ops, &corpus, 3_000, false);
+    let (guided, found, _) = campaign(smith_ops, &corpus, 3_000, true);
+    let (blind, stumbled, _) = campaign(smith_ops, &corpus, 3_000, false);
     println!(
         "FUZZ | feedback | guided {found} edges, {} admitted | blind {stumbled} edges, {} admitted",
         guided.admitted_seeds, blind.admitted_seeds
@@ -962,7 +977,7 @@ fn sabotaged(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
 #[test]
 fn a_planted_fault_is_found_deduplicated_and_minimized() {
     let corpus = vec![b"SAFEX".to_vec()];
-    let (report, _) = campaign(sabotaged, &corpus, 20_000, true);
+    let (report, _, _) = campaign(sabotaged, &corpus, 20_000, true);
     assert!(!report.is_clean());
     assert_eq!(report.crashes.len(), 1, "one bug, one record");
     let crash = &report.crashes[0];
