@@ -1083,3 +1083,14 @@ fn spent_work_of_every_u64_refuses_another_unit() {
     meter.work(u64::MAX).unwrap();
     assert!(meter.work(1).is_err());
 }
+
+/// A refused charge spends the budget for good, a charge of nothing included.
+/// An overflowing charge used to leave the count at `u64::MAX`, which a limit
+/// of `u64::MAX` still admits with nothing added.
+#[test]
+fn spent_work_of_every_u64_refuses_a_charge_of_nothing() {
+    let meter = &mut working(u64::MAX);
+    meter.work(u64::MAX).unwrap();
+    assert!(meter.work(1).is_err());
+    assert!(meter.work(0).is_err());
+}

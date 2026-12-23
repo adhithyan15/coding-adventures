@@ -170,6 +170,9 @@ impl From<MatchError> for GenerateError {
 pub(crate) struct Meter {
     limits: GenerationLimits,
     work: u64,
+    /// A work charge has been refused: every later one is, a charge of
+    /// nothing included.
+    spent: bool,
     candidates: usize,
     vm_steps: u64,
     /// Bytes read looking for line breaks, so that a test can count them.
@@ -182,6 +185,7 @@ impl Meter {
         Self {
             limits,
             work: 0,
+            spent: false,
             candidates: 0,
             vm_steps: 0,
             #[cfg(test)]
@@ -203,7 +207,8 @@ impl Meter {
         // top and the charge is refused.
         let (work, over) = self.work.overflowing_add(units);
         self.work = if over { u64::MAX } else { work };
-        if over || work > self.limits.max_work {
+        self.spent |= over || work > self.limits.max_work;
+        if self.spent {
             return Err(Self::exceeded(GenerateResource::Work, self.limits.max_work));
         }
         Ok(())

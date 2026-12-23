@@ -5,7 +5,8 @@ use super::*;
 
 /// **Bound: 2 charges, any `u64` limit and amounts.** The work count never
 /// wraps; a charge succeeds only within the limit; once the budget is spent,
-/// every further charge is refused.
+/// every further charge is refused, and after one refusal so is a charge of
+/// nothing. The count starts anywhere within the limit.
 #[kani::proof]
 fn generation_work_stops_at_its_limit() {
     let limits = GenerationLimits {
@@ -13,6 +14,10 @@ fn generation_work_stops_at_its_limit() {
         ..GenerationLimits::default()
     };
     let mut meter = Meter::new(limits);
+    // Any count a run of accepted charges can reach.
+    meter.work = kani::any();
+    kani::assume(meter.work <= meter.limits.max_work);
+    let mut refused = false;
     for _ in 0..2 {
         let before = meter.work;
         let amount: u64 = kani::any();
@@ -21,7 +26,9 @@ fn generation_work_stops_at_its_limit() {
             assert!(before.checked_add(amount) == Some(meter.work));
             assert!(meter.work <= meter.limits.max_work);
             assert!(!spent || amount == 0);
+            assert!(!refused);
         } else {
+            refused = true;
             assert!(meter.work >= before);
         }
     }
