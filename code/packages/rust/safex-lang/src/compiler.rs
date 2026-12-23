@@ -871,6 +871,9 @@ struct Candidate {
     span: Span,
     item_span: Span,
     separator_span: Span,
+    /// Set if this is another reading than the list's: its item and
+    /// separator.
+    named: Option<(Span, Span)>,
 }
 
 /// SAFEX20 §7.5: every separated list splits one way only, written with
@@ -922,6 +925,7 @@ fn split_lists(
                 span,
                 item_span: item.span,
                 separator_span: separator.span,
+                named: None,
             })
         });
     let found = hand.into_iter().map(|found| {
@@ -932,6 +936,9 @@ fn split_lists(
             span: span_of(found.span),
             item_span: span_of(found.item_span),
             separator_span: span_of(found.separator_span),
+            named: found
+                .named
+                .map(|(item, separator)| (span_of(item), span_of(separator))),
         })
     });
     for candidate in written.chain(found) {
@@ -950,27 +957,46 @@ fn split_lists(
             split::Outcome::NotAnalysed => {
                 return Some(unfinished(candidate.span));
             }
-            split::Outcome::TwoWays(witness) => {
-                let mut d = Diagnostic::new(
-                    Code::AmbiguousSeparator,
-                    candidate.span,
-                    if witness.cut {
-                        "this separated list can be split in more than one way: a text that \
-                         matches the separator can reach into an item; keep it out of the item"
-                    } else {
-                        "this separated list can be split in more than one way: one text has \
-                         two readings; make the item and the separator match something"
-                    },
-                )
-                .with_help(split_help(&witness));
-                d.related.push((candidate.item_span, "the item".into()));
-                d.related
-                    .push((candidate.separator_span, "the separator".into()));
-                return Some(d);
-            }
+            split::Outcome::TwoWays(witness) => return Some(two_ways(&candidate, &witness)),
         }
     }
     None
+}
+
+/// The refusal of a list that splits two ways, or whose repetition can be
+/// read as a list that does.
+fn two_ways(candidate: &Candidate, witness: &split::Witness) -> Diagnostic {
+    let message = match (candidate.named, witness.cut) {
+        (None, true) => {
+            "this separated list can be split in more than one way: a text that \
+             matches the separator can reach into an item; keep it out of the item"
+        }
+        (None, false) => {
+            "this separated list can be split in more than one way: one text has \
+             two readings; make the item and the separator match something"
+        }
+        (Some(_), _) => {
+            "this separated list is refused: written out like this it can also be \
+             read as a list of other parts, and read that way it can be split in \
+             more than one way; write it with `separated by`"
+        }
+    };
+    let mut d = Diagnostic::new(Code::AmbiguousSeparator, candidate.span, message)
+        .with_help(split_help(witness));
+    let (item, separator) = candidate
+        .named
+        .unwrap_or((candidate.item_span, candidate.separator_span));
+    d.related.push((item, "the item".into()));
+    d.related.push((separator, "the separator".into()));
+    if candidate.named.is_some() {
+        d.related
+            .push((candidate.item_span, "read the other way, an item".into()));
+        d.related.push((
+            candidate.separator_span,
+            "read the other way, a separator".into(),
+        ));
+    }
+    d
 }
 
 /// The text and its two splits, one to a line.

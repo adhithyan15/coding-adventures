@@ -672,10 +672,47 @@ hide it. Recognized, inside any step:
 - a `separated by` list extended by a repetition just after it,
   `(X, repeated, separated by S), any number of (S, X)`, or just before it.
 
-X is the longest run that the repeated body shares with the text beside it,
-leaving at least one step for S, and S must be more than copies of X:
-`digit, optional (digit, digit)` is one digit or three, not a list. So a leading or trailing literal can make the
-shape a list whose "items" are that literal; it is judged all the same.
+**Which part is X.** A repeated body written `S, X` does not say where S
+ends and X starts, and grouping is gone by the time it is looked at. X can be
+any run that the body shares with the text beside it, forward or mirrored,
+leaving at least one step for S, where S is more than copies of X
+(`digit, optional (digit, digit)` is one digit or three, not a list). Whole
+copies of the body are first taken off the side looked at. If what is left is
+exactly the run, the run is X. Otherwise something else stands beyond it, and
+the run may have taken the end of S with it (`S, X, any number of (S, X)`), so
+**every** shorter run is judged too. All these readings must split one way.
+A leading or trailing literal can therefore make the shape a list whose
+"items" are that literal; it is judged all the same.
+
+**Refused though the list meant splits one way.** One text can be two lists:
+`X, any number of (S, X), S` is also `any number of (X, S)` read as S between
+X. If either reading splits two ways the pattern is refused, and the
+diagnostic says it is the other reading that does, naming the item and
+separator of the likelier one (the separator being the part that looks most
+like punctuation). Writing the list with `separated by` avoids this. Measured
+by brute force on small random lists over `a`, `b` and `,`, as the share of
+the lists that split one way (and are judged) which are refused:
+
+| Written out as | Refused though it splits one way |
+|---|---|
+| `X, R of (S, X)` | 0.1% (1 of 1,245) |
+| `R of (X, S), X` | 0% (0 of 1,245) |
+| `X, S, X, R of (S, X)` | 0% (0 of 568) |
+| `X, R of (S, X), S` | 29% (293 of 1,016) |
+| `R of (X, S), X, S` | 26% (262 of 1,024) |
+| `S, R of (X, S), X` | 30% (307 of 1,030) |
+| `S, X, R of (S, X)` | 24% (245 of 1,014) |
+
+Text written beside the list adds readings. In a second brute force, of the
+2,581 lists that split one way: `"<", X, any number of (S, X), ">"` had 104
+refused (4%), the mirrored form 119 (5%), and a literal before the list that is
+also the last step of S, such as `" ", X, …` for a separator ending in a
+space, 1,043 (40%), mirrored 1,088 (42%).
+
+These rates are for these random lists, not for real patterns. No list that the
+brute force found to split two ways was accepted in any of these forms. A
+refusal whose shortest witness is longer than the brute force writes out (up to
+about one case in fourteen) is not counted either way.
 
 **Not recognized** as that list. Each of these is left to §7.1, or judged as
 some other list, so it can split two ways with no error (at most a `-W`
@@ -698,9 +735,13 @@ warning):
   or a separator that is only copies of the item (`X, any number of (X, X)`);
 - the repetition of the rounds is itself repeated with a minimum above one;
 - a list of a fixed length with no repetition (`X, S, X`);
-- a list with no item beside the repetition, such as a terminated list
-  (`any number of (X, ";")`), including one made of a repetition inside
-  another step.
+- a list with no item beside the repetition: a terminated list
+  (`any number of (X, ";")`), and a **path** with a leading separator
+  (`any number of ("/", segment)`), which at most gets
+  `SFX-AMBIG-003-W` when a segment may hold `/`. This includes one made of a
+  repetition inside another step, and one that only becomes this when its
+  `optional` is read together with its rounds:
+  `optional (X, any number of (S, X), S)` is `any number of (X, S)`.
 
 **Method.** X and S are lowered to the IR. The list is written out, with its
 bounds, as a nondeterministic automaton that marks where each item begins and
