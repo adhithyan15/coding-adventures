@@ -13012,6 +13012,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "safex-lang"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "regex-syntax",
+ "safex-lang",
+ "safex-vm",
+ "serde_json",
+]
+
+[[package]]
+name = "safex-module-dir"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "safex-lang",
+]
+
+[[package]]
 name = "safex-vm"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,211 @@
+# safex-lang
+
+The source front end of **SafeX**, a readable pattern language
+(`code/specs/SAFEX20-safex-pattern-language.md`).
+
+SafeX patterns are written in words, say where they apply, and are refused at
+compile time when the same text can be read two ways. Matching is done by
+`safex-vm`, which does not backtrack.
+
+## Where it sits
+
+```text
+safex-lang          this crate: source -> checked pattern, explain
+  |-- parser        shared grammar-driven parser
+  |-- lexer         shared grammar-driven lexer
+  |-- grammar-tools the grammar file format
+  `-- safex-vm      pattern IR, validators, ambiguity check, matching
+```
+
+Nothing below depends on this crate (`tests/layering.rs`). It does no host
+I/O and needs no capabilities: modules come from a loader the caller injects.
+`safex-module-dir` sits above it and reads one directory.
+
+## Use
+
+```rust
+use safex_lang::{compile, explain, Options, Parameters};
+
+let source = "\
+pattern pair:
+    anywhere in the text
+    capture key: letters
+    \"=\"
+    capture value: between 1 and 5 of digit
+";
+let options = Options::default();
+let pattern = compile(source, None, &Parameters::new(), &options).unwrap();
+assert_eq!(pattern.find_all("a=1, bb=22").unwrap().len(), 2);
+assert_eq!(
+    pattern.replace("a=1", "{value}:{key}").unwrap(),
+    "1:a"
+);
+let words = explain(source, &Parameters::new(), &options).unwrap();
+assert!(words.contains("captures: key"));
+```
+
+`cargo run -p safex-lang --example safex -- "$(cat p.safex)" 'some input'`
+explains a pattern and runs it once.
+
+Outside text enters a pattern only through a `parameter`, and is always
+matched literally.
+
+## Separated lists split one way
+
+`X, repeated, separated by S` is refused (`SFX-AMBIG-004`) when a text that
+matches `S` can reach into an item, or when one text has two readings, even if
+no captured value changes (SAFEX20 §7.5). A consumer that cuts at `S` would
+otherwise be handed an item the pattern never saw:
+
+```rust
+use safex_lang::{compile, Code, Options, Parameters};
+
+let dates = "pattern p:\n    whole text\n    \
+    (exactly 4 of digit, \"-\", exactly 2 of digit), repeated, separated by \"-\"\n";
+let refused = compile(dates, None, &Parameters::new(), &Options::default()).unwrap_err();
+assert_eq!(refused.codes(), [Code::AmbiguousSeparator]);
+```
+
+There is no switch that turns this into a warning.
+
+The list written out, `X, any number of (S, X)` or `any number of (X, S), X`,
+is judged the same way. That recognition has limits. These are **not** read as
+that list, and can split two ways with no error:
+
+- copies of the item that match the same text but are written with different
+  steps (`digit, any number of digit` written for `digits` on one side,
+  or `"ab"` beside `"a", "b"`),
+  or anything, even a look-around, between the item and the repetition;
+- a choice as the repeated body, or between the item and the repetition;
+- two or more rounds in one body (`X, any number of (S, X, S, X)`), or a
+  separator that is only copies of the item (`X, any number of (X, X)`);
+- a repetition of the rounds repeated again with a minimum above one;
+- a fixed number of copies with no repetition (`X, S, X`);
+- a terminated list with no item beside it (`any number of (X, ";")`);
+- a `separated by` list joined to hand-written copies, other than by a
+  repetition of `(S, X)` just after it or of `(X, S)` just before it;
+- the empty text, where the list is `optional` as a whole and its item may be
+  empty.
+
+## Snippets and modules (SAFEX23)
+
+```rust
+use safex_lang::{compile_with, MemoryLoader, Modules, Options, Parameters};
+
+let mut library = MemoryLoader::new();
+library
+    .insert(
+        "acme/dates",
+        "snippet date:\n    capture year: exactly 4 of digit\n    \"-\"\n    capture month: exactly 2 of digit\n",
+    )
+    .unwrap();
+let source = "\
+use date from \"acme/dates\"
+
+pattern due:
+    anywhere in the text
+    capture day: date
+";
+let pattern = compile_with(
+    source,
+    None,
+    &Parameters::new(),
+    &Options::default(),
+    &Modules::from_loader(&library),
+)
+.unwrap();
+assert_eq!(pattern.replace("2026-12", "{day.month}/{day.year}").unwrap(), "12/2026");
+```
+
+A use means exactly its steps written there: the linker writes them out and
+then every check runs on the result. Its captures are returned, qualified
+(`day.year`), only when the use is the whole body of a capture.
+
+Pass a `Lock` (`Modules::pinned`) to require the SHA-256 of every module; it is
+compared before the module is parsed. `check_snippet` lints one snippet alone.
+`explain_with` lists the modules read and whether they were pinned.
+
+A loader must read at most `max_bytes + 1` bytes and must not block
+indefinitely; the core cannot time it out. See SAFEX23 §12 for what has and has
+not been shown.
+
+## What it cannot do yet
+
+These parse and are explained, but compiling them returns `SFX-NYI-001`:
+`the same text as`, `nested`, `the same NAME`, count comparisons, `a run of
+the same character`, `all of`, `except` between things that are not both sets,
+`trimmed`, `ignoring case (Unicode)`, `each line (Unicode line breaks)`,
+`a line starting with`, and a capture inside `optionally wrapped in`. Front-end
+composition (SAFEX23 §8) is not implemented.
+
+## Grouping and binding
+
+- Parentheses group steps: `(digit, "x")`.
+- A suffix (`as a whole word`, `, except`, `, repeated, separated by`) applies
+  to everything before it in its step: `between 1 and 2 of "a" as a whole
+  word` checks the word around the repetition. Parenthesize to bind tighter.
+- `one of` takes every following comma-separated literal. Put it in
+  parentheses if a literal step follows on the same line.
+- The branches of an inline `either X or Y` cannot use the set operator `or`.
+
+## Limits and stack
+
+Source is at most 64 KiB and 16,384 tokens by default (hard ceilings 1 MiB and
+65,536), nesting at most 32, and lowering is charged against the VM's node,
+character-range and program-size budgets as it goes. One `explain` call
+compiles at most 64 patterns, shares 32,000,000 ambiguity-check steps between
+them, writes at most 256 diagnostics and at most 256 KiB of report
+(`ExplainLimits::max_report_bytes`); it names at most 32 captures of a pattern
+and says how many more there are. What it skips is marked `NOT ANALYSED` or
+`NOT SHOWN`. It says `issues: none found` about a pattern only when all of it
+was analysed and the file as a whole is accepted.
+
+The parser and the tree walks recurse, to a depth the nesting limit bounds.
+Call this crate with at least **256 KiB** of stack in a release build, or
+**2 MiB** in a debug build.
+
+## What lexical safety does not catch
+
+Invisible, bidi, format, control and blank-drawing characters are refused.
+The look-alike warning is a heuristic, not Unicode's confusable tables
+(UTS #39): it sees mixed Latin, Greek, Cyrillic, Armenian and Cherokee
+letters, a short list of letters that read as ASCII, and unusual spaces. It
+does not see look-alikes within one script (`rn` and `m`, `l` and `I`,
+`0` and `O`, dotless `ı`, Latin `ɑ`, Roman numeral characters), words written
+wholly in another script that are not on its short list, other scripts such as
+Lisu, combining marks, or what a particular font does.
+It also looks only at one literal or character at a time.
+
+## Evidence
+
+Tested, not proved. SAFEX21 §12 lists each claim's status; all are `not-live`
+or modelled.
+
+```sh
+cargo test -p safex-lang
+# A long fuzz run, about ten minutes per campaign:
+SAFEX_FUZZ_SECONDS=600 cargo test --release -p safex-lang --test fuzz_targets \
+    long_ -- --ignored --nocapture
+```
+
+Fuzzing uses the repository's own engine (VER06,
+`coding_adventures_test_bootstrap::fuzz`), on stable Rust. The two targets,
+`parse_source` and `parse_modules`, and the seeds in `tests/fuzz_seeds/` are
+in `tests/fuzz_support/targets.rs`; the campaigns that drive them are in
+`tests/fuzz_targets.rs`. A short campaign of each runs with the tests.
+
+To re-run an input, or count what a directory of inputs reaches, use the
+`replay_corpus` example. It is not a test: without both settings it exits with
+status 2 and says why.
+
+```sh
+SAFEX_FUZZ_REPLAY=DIR SAFEX_FUZZ_TARGET=parse_source \
+    cargo run --release -p safex-lang --example replay_corpus
+```
+
+The `observe` feature, which only the crate's own tests and examples turn on
+(through its dev-dependency on itself), reports what
+the front end did with an input; that is the engine's coverage signal.
+
+The generated tables in `src/_tokens.rs` and `src/_grammar.rs` follow the
+grammar files: `SAFEX_REGENERATE=1 cargo test -p safex-lang --test grammar`.

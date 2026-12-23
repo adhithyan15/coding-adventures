@@ -799,6 +799,8 @@ members = [
     "unicode-normalize",
     "regex-engine",
     "safex-vm",
+    "safex-lang",
+    "safex-module-dir",
     "python-bridge",
     "python-lexer",
     "python-parser",

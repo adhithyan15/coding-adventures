@@ -1,0 +1,353 @@
+//! SAFEX23 §11.6 against the directory loader, on real files.
+
+#![cfg(unix)]
+
+use safex_lang::{compile_with, Code, Lock, Modules, Options, Parameters};
+use safex_module_dir::{DirectoryLoader, LoadError, ModuleId, ModuleLoader};
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
+
+/// A directory of this test's own, removed when dropped.
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new() -> Temp {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "smd-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, SeqCst)
+        ));
+        fs::create_dir(&path).expect("a fresh directory");
+        Temp(path)
+    }
+
+    fn write(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.0.join(name);
+        fs::create_dir_all(path.parent().expect("parent")).expect("directories");
+        fs::write(&path, text).expect("write");
+        path
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn id(name: &str) -> ModuleId {
+    ModuleId::parse(name).expect("a module name")
+}
+
+/// A root, and beside it a file the loader must never read.
+fn world() -> (Temp, Temp, DirectoryLoader) {
+    let root = Temp::new();
+    let outside = Temp::new();
+    outside.write("secret.safex", "SECRET");
+    root.write("good.safex", "snippet g:\n    \"good\"\n");
+    let loader = DirectoryLoader::open(&root.0).expect("opens");
+    (root, outside, loader)
+}
+
+fn refused(loader: &DirectoryLoader, name: &str) -> String {
+    match loader.load(&id(name), 1000) {
+        Err(LoadError::Refused(why)) => why,
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_module_is_the_file_of_its_name() {
+    let (root, _outside, loader) = world();
+    root.write("acme/time/clock.safex", "c");
+    assert_eq!(loader.load(&id("acme/time/clock"), 10), Ok(b"c".to_vec()));
+    assert_eq!(loader.load(&id("missing"), 10), Err(LoadError::NotFound));
+    assert_eq!(loader.load(&id("acme/none"), 10), Err(LoadError::NotFound));
+    assert_eq!(loader.load(&id("none/none"), 10), Err(LoadError::NotFound));
+    // Only `.safex` files are modules.
+    root.write("plain", "p");
+    assert_eq!(loader.load(&id("plain"), 10), Err(LoadError::NotFound));
+    // A file is not a directory.
+    refused(&loader, "plain/x");
+}
+
+#[test]
+fn names_cannot_climb_out() {
+    for name in ["..", "../secret", "a/../secret", "/etc/passwd", "a\0b", "."] {
+        assert!(ModuleId::parse(name).is_err(), "{name:?}");
+    }
+}
+
+#[test]
+fn every_symbolic_link_is_refused() {
+    let (root, outside, loader) = world();
+    // Inside the root, to a file inside the root.
+    symlink(root.0.join("good.safex"), root.0.join("inside.safex")).unwrap();
+    // To a file outside, absolutely and relatively.
+    symlink(outside.0.join("secret.safex"), root.0.join("out.safex")).unwrap();
+    let relative = Path::new("..")
+        .join(outside.0.file_name().unwrap())
+        .join("secret.safex");
+    symlink(relative, root.0.join("rel.safex")).unwrap();
+    // A directory that is a link, inside and outside.
+    root.write("real/m.safex", "m");
+    symlink(root.0.join("real"), root.0.join("alias")).unwrap();
+    symlink(&outside.0, root.0.join("away")).unwrap();
+    // A device, reachable only through a link without privileges.
+    symlink("/dev/zero", root.0.join("zero.safex")).unwrap();
+    // A link to nothing is refused, not reported missing.
+    symlink("/nonexistent", root.0.join("dangling.safex")).unwrap();
+    for name in [
+        "inside",
+        "out",
+        "rel",
+        "alias/m",
+        "away/secret",
+        "zero",
+        "dangling",
+    ] {
+        let why = refused(&loader, name);
+        assert!(why.contains("link"), "{name}: {why}");
+    }
+    assert_eq!(loader.load(&id("real/m"), 10), Ok(b"m".to_vec()));
+}
+
+/// A second name for a file outside the root reads as that file.
+#[test]
+fn a_hard_link_is_refused() {
+    let (root, outside, loader) = world();
+    fs::hard_link(outside.0.join("secret.safex"), root.0.join("hard.safex")).unwrap();
+    assert_eq!(loader.load(&id("hard"), 1000), Err(LoadError::HardLinked));
+
+    // The diagnostic holds nothing of the file.
+    let source = "use x from \"hard\"\npattern p:\n    whole text\n    x\n";
+    let e = compile_with(
+        source,
+        None,
+        &Parameters::new(),
+        &Options::default(),
+        &Modules::from_loader(&loader),
+    )
+    .map(|_| ())
+    .expect_err("refused");
+    assert_eq!(e.codes(), [Code::Loader]);
+    assert!(!e.render(source).contains("SECRET"), "{e}");
+
+    let trusting = DirectoryLoader::open(&root.0)
+        .expect("opens")
+        .allowing_hard_links();
+    assert_eq!(trusting.load(&id("hard"), 1000), Ok(b"SECRET".to_vec()));
+    // Links are still refused by the loader that trusts hard links.
+    symlink(outside.0.join("secret.safex"), root.0.join("soft.safex")).unwrap();
+    assert!(trusting.load(&id("soft"), 1000).is_err());
+}
+
+#[test]
+fn only_regular_files_and_no_open_blocks() {
+    let (root, _outside, loader) = world();
+    let fifo = root.0.join("pipe.safex");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success());
+    let _socket = UnixListener::bind(root.0.join("sock.safex")).expect("binds");
+    fs::create_dir(root.0.join("dir.safex")).unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(refused(&loader, "pipe"), "it is not a regular file");
+    refused(&loader, "sock");
+    assert_eq!(refused(&loader, "dir"), "it is not a regular file");
+    assert!(started.elapsed().as_secs() < 5);
+}
+
+#[test]
+fn reads_are_capped() {
+    let (root, _outside, loader) = world();
+    root.write("ten.safex", "0123456789");
+    assert_eq!(loader.load(&id("ten"), 10).map(|b| b.len()), Ok(10));
+    assert_eq!(loader.load(&id("ten"), 9), Err(LoadError::TooLarge));
+    assert_eq!(loader.load(&id("ten"), 0), Err(LoadError::TooLarge));
+    // A sparse 8 GiB file is refused by its size, without being read.
+    let huge = fs::File::create(root.0.join("huge.safex")).unwrap();
+    huge.set_len(8 << 30).unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(loader.load(&id("huge"), 1000), Err(LoadError::TooLarge));
+    assert!(started.elapsed().as_secs() < 5);
+}
+
+#[test]
+fn the_root_is_a_handle_and_not_a_path() {
+    let (root, _outside, loader) = world();
+    let elsewhere = Temp::new();
+    let moved = elsewhere.0.join("moved");
+    fs::rename(&root.0, &moved).unwrap();
+    // The path now names a different directory with different content.
+    fs::create_dir(&root.0).unwrap();
+    fs::write(root.0.join("good.safex"), "other").unwrap();
+    assert_eq!(
+        loader.load(&id("good"), 100),
+        Ok(b"snippet g:\n    \"good\"\n".to_vec())
+    );
+    assert!(DirectoryLoader::open(root.0.join("good.safex")).is_err());
+    assert!(DirectoryLoader::open(root.0.join("none")).is_err());
+}
+
+/// Swap a file, and a directory, with links to outside while loading.
+/// Whatever the timing, nothing outside is returned.
+#[test]
+fn swapping_names_for_links_cannot_leak() {
+    let (root, outside, loader) = world();
+    outside.write("sub/m.safex", "SECRET");
+    root.write("race.safex", "ours");
+    root.write("d/m.safex", "ours");
+    let stop = AtomicBool::new(false);
+    let mut seen = [0_u32; 2];
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let at = |n: &str| root.0.join(n);
+            while !stop.load(SeqCst) {
+                symlink(outside.0.join("secret.safex"), at("tmp")).unwrap();
+                fs::rename(at("tmp"), at("race.safex")).unwrap();
+                fs::write(at("tmp"), "ours").unwrap();
+                fs::rename(at("tmp"), at("race.safex")).unwrap();
+                fs::rename(at("d"), at("d_real")).unwrap();
+                symlink(outside.0.join("sub"), at("d")).unwrap();
+                fs::remove_file(at("d")).unwrap();
+                fs::rename(at("d_real"), at("d")).unwrap();
+            }
+        });
+        let started = std::time::Instant::now();
+        let mut tries = 0;
+        while tries < 4000 && started.elapsed().as_secs() < 20 {
+            tries += 1;
+            for name in ["race", "d/m"] {
+                match loader.load(&id(name), 100) {
+                    Ok(bytes) => {
+                        assert_eq!(bytes, b"ours", "{name}");
+                        seen[0] += 1;
+                    }
+                    Err(LoadError::Refused(_) | LoadError::NotFound) => seen[1] += 1,
+                    Err(other) => panic!("{other:?}"),
+                }
+            }
+        }
+        stop.store(true, SeqCst);
+    });
+    println!("race: {} read, {} refused", seen[0], seen[1]);
+    assert!(seen[0] > 0);
+}
+
+/// A **known limitation**, pinned so that it stays visible (CWE-62, CWE-200).
+///
+/// The loader can only ask how many names a file has *now*. A link into the
+/// root is refused while the outside name exists. When the owner of the
+/// outside file removes or replaces that name (an atomic save, a deletion,
+/// log rotation), the link in the root is the only name left. Nothing tells it
+/// apart from an ordinary module, so it loads, with the old contents. No race
+/// is involved. If this test ever fails because the load is refused, the
+/// limitation has been closed: update the README, the crate documentation and
+/// SAFEX23 §7.3.
+#[test]
+fn a_link_outlives_the_outside_name_and_then_loads() {
+    type Retire = fn(&Path, &Temp);
+    let atomic_save: Retire = |secret, outside| {
+        let new = outside.write("new.tmp", "NEW");
+        fs::rename(new, secret).unwrap();
+    };
+    let deletion: Retire = |secret, _| fs::remove_file(secret).unwrap();
+    for retire in [atomic_save, deletion] {
+        let (root, outside, loader) = world();
+        let secret = outside.0.join("secret.safex");
+        fs::hard_link(&secret, root.0.join("x.safex")).unwrap();
+        assert_eq!(loader.load(&id("x"), 1000), Err(LoadError::HardLinked));
+        retire(&secret, &outside);
+        assert_eq!(loader.load(&id("x"), 1000), Ok(b"SECRET".to_vec()));
+    }
+}
+
+/// LOW-B: a writer inside the root links an outside file in under a
+/// module's name and at once renames an ordinary file over it, so that the
+/// opened handle has one name again by the time it is asked.
+#[test]
+fn swapping_in_a_hard_link_cannot_leak() {
+    let (root, outside, loader) = world();
+    root.write("race.safex", "ours");
+    let stop = AtomicBool::new(false);
+    let (mut read, mut refused, mut leaked) = (0_u32, 0_u32, 0_u32);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let at = |n: &str| root.0.join(n);
+            let secret = outside.0.join("secret.safex");
+            while !stop.load(SeqCst) {
+                fs::hard_link(&secret, at("tmp")).unwrap();
+                fs::rename(at("tmp"), at("race.safex")).unwrap();
+                fs::write(at("tmp"), "ours").unwrap();
+                fs::rename(at("tmp"), at("race.safex")).unwrap();
+            }
+        });
+        let started = std::time::Instant::now();
+        while read + refused + leaked < 60_000 && started.elapsed().as_secs() < 3 {
+            match loader.load(&id("race"), 100) {
+                Ok(bytes) if bytes == b"ours" => read += 1,
+                Ok(_) => leaked += 1,
+                Err(LoadError::HardLinked | LoadError::Refused(_) | LoadError::NotFound) => {
+                    refused += 1
+                }
+                Err(other) => {
+                    stop.store(true, SeqCst);
+                    panic!("{other:?}");
+                }
+            }
+        }
+        stop.store(true, SeqCst);
+    });
+    println!("hard link race: {read} read, {refused} refused, {leaked} leaked");
+    assert_eq!(leaked, 0);
+    assert!(read > 0 && refused > 0);
+}
+
+#[test]
+fn a_compilation_reads_from_the_directory() {
+    let (root, outside, loader) = world();
+    let source = "use g from \"good\"\npattern p:\n    whole text\n    g\n";
+    let compile = |source: &str, modules: &Modules<'_>| {
+        compile_with(
+            source,
+            None,
+            &Parameters::new(),
+            &Options::default(),
+            modules,
+        )
+        .map_err(|e| e.codes())
+    };
+    let modules = Modules::from_loader(&loader);
+    let p = compile(source, &modules).expect("compiles");
+    assert_eq!(p.is_match("good"), Ok(true));
+
+    let mut lock = Lock::current();
+    lock.pin("good", b"snippet g:\n    \"good\"\n").unwrap();
+    assert!(compile(source, &modules.pinned(&lock)).is_ok());
+    root.write("good.safex", "snippet g:\n    \"evil\"\n");
+    assert_eq!(
+        compile(source, &modules.pinned(&lock)).err(),
+        Some(vec![Code::LockMismatch])
+    );
+
+    symlink(outside.0.join("secret.safex"), root.0.join("link.safex")).unwrap();
+    for (import, code) in [
+        ("link", Code::Loader),
+        ("missing", Code::Loader),
+        ("../secret", Code::ModuleName),
+    ] {
+        let source = source.replace("\"good\"", &format!("\"{import}\""));
+        assert_eq!(
+            compile(&source, &modules).err(),
+            Some(vec![code]),
+            "{import}"
+        );
+    }
+}

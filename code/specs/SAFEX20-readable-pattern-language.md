@@ -3,8 +3,9 @@
 ## 0. Status and scope
 
 **Status: proposed.** This is a language specification, written before any
-implementation, as the repository requires. Nothing in it is implemented yet.
-Each construct in this spec is a requirement on a future implementation, not
+implementation, as the repository requires. A first front end exists (§15);
+a construct listed there as implemented still carries no live claim.
+Each construct in this spec is a requirement on an implementation, not
 a claim about the current `regex-engine` crate.
 
 This spec defines the SafeX v1 **source language**: what a pattern looks like,
@@ -30,14 +31,13 @@ constructs exist) belongs to this language. SafeX's declared policies are in
 SAFEX21 §4.2: leftmost-longest matching, rejecting ambiguity, a required scope,
 no captures in repetition and no lazy repetition.
 
-**Standard library (planned, SAFEX22).** The named sets in §4.4 are a
-minimum. A data-driven standard library of primitives (numbers, identifiers,
-dates, versions, addresses and other patterns people rewrite by hand) will
-be specified in SAFEX22 from published corpora of real-world regexes, not
-from guesses.
+**Standard library: SAFEX22 (standard built-ins).** The named sets in §4.4
+are a minimum. Primitives that people rewrite by hand (numbers, identifiers,
+dates, versions, addresses and others) are specified in
+[SAFEX22](SAFEX22-standard-built-ins.md).
 
-**Evidence status.** Nothing in this spec is implemented yet. Every
-guarantee in it is a design requirement, and its evidence status is tracked
+**Evidence status.** Parts of this spec are implemented (§15). Every
+guarantee in it is still a design requirement, and its evidence status is tracked
 in [SAFEX21 §12](SAFEX21-pattern-vm.md#12-evidence-status). No claim here may
 be published as safe or verified until its VER evidence has passed.
 
@@ -237,6 +237,9 @@ A set used as a step matches exactly one character.
 | `any number of X` | X zero or more times |
 | `X, repeated, separated by S` | One or more X with S between consecutive items, never before the first or after the last. May be bounded: `between 1 and 10 of X, separated by S` |
 
+**A separated list must split one way only** (§7.5). An item that can hold a
+text matching S is a compile error.
+
 Plural conveniences are defined exactly:
 - `digits` means `at least 1 of digit`.
 - `letters` means `at least 1 of letter`.
@@ -329,7 +332,8 @@ capture = "capture" , name , ":" , step , [ "," , "trimmed" ] ;
   `optional` capture is allowed: it is either present or absent. Regexes
   silently return only the last occurrence, which is a classic surprise. The diagnostic suggests the fix: describe one item as its own
   pattern and use the `find all` operation (§11), which returns every
-  occurrence within the iteration budget.
+  occurrence within the iteration budget. It is reported once for each
+  capture, and names the capture.
 
 ### 4.9 Job primitives: what the hard regex features are used for
 
@@ -533,6 +537,9 @@ unclear.
 | `SFX-AMBIG-003` | A repeated step can split its own text in more than one way | `any number of (optional "a")`; `at least 1 of (digits)` |
 | `SFX-AMBIG-004` | A separator can also occur inside an item | `letters, repeated, separated by optional "-"` |
 
+**Separated lists are stricter** than this table: §7.5 makes a list that can
+be split two ways an error even when both readings return the same result.
+
 ### 7.3 `the same text as`: restrictions and open proof obligation
 
 Equality is the one primitive that is not a regular construction, so v1
@@ -628,11 +635,119 @@ points of §7 exact, or falls short of them:
   `max_nesting_depth_match` defaults to 64. Longer delimiters (`/*`, `*/`)
   and a general X are not implemented (`SFX-M1-001`).
 - **Budgets.** `max_ambiguity_check_steps`, default 2,000,000, and
-  `max_ambiguity_check_bytes`, default 64 MiB. Literal branches of a choice
+  `max_ambiguity_check_bytes`, default 32 MiB. Literal branches of a choice
   share their prefixes in the search, and other branches are paired only when
   they can start with the same character (or both match nothing), so lists of
   5,000 keywords are checked within the defaults. Large lists of branches that
   are not literals can exceed them.
+
+### 7.5 A separated list splits one way only
+
+`X, repeated, separated by S`, with or without bounds, is read by the engine
+as `X (S X)*`. The text is often read again by someone who **cuts it at S**:
+a second parser, a `split` call, a log consumer. If the two cuts can differ,
+an item can smuggle another item past the first reader (CWE-436, CWE-20).
+Comparing captures (§7.1) cannot see this, since a capture cannot sit inside
+a repetition.
+
+**The rule.** A list is *split-ambiguous* when some list text T has a reading R
+(its items and separators) such that either:
+- **cut:** a non-empty piece of T that matches S holds at least one character
+  of an item of R; or
+- **readings:** T has a second reading whose items are elsewhere in T.
+
+**A sufficient condition.** A separator that is one literal holding, exactly
+once, a character no item can hold is safe: every match of it is a separator
+of the list. One case lies outside this: where the list may hold no item
+(`any number of`, `at most`) and an item may be empty, the empty text is no
+item or one empty item, and that is two readings.
+
+A match of S that lies wholly inside a separator does not count: in
+`letters, repeated, separated by (either "," or ", ")`, the `,` inside `, `
+reaches into no item.
+
+A match of S is a match where it stands: it includes S's look-arounds, so for
+`separated by ("-", before digit)` a consumer doing a plain split at the
+literal `-` can still cut where this check does not.
+
+A split-ambiguous list is error `SFX-AMBIG-004`, whether or not any captured
+result differs. **There is no setting that turns it into a warning.** The
+diagnostic points at the item and the separator and shows a short such text
+with its two splits, and any characters that must surround it:
+
+```text
+error[SFX-AMBIG-004]: this separated list can be split in more than one way: …
+   help: the text "0000-00-00" splits two ways:
+      as the list reads it: "0000-00-00"
+      cut at the separator: "0000" | "00" | "00"
+```
+
+**Judged by itself.** The list is judged alone, inside any surrounding text:
+characters may stand before it (for `after`) and after it (for `before`). The
+steps around the list might rule such text out, so this can refuse a list that
+is harmless where it stands; it cannot accept a list it judges that is not. Lists inside an
+item, and lists written by snippet expansion, are each judged.
+
+**Lists written out by hand.** `X, any number of (S, X)` is the same list as
+`X, repeated, separated by S`, so it is judged the same way. The shape is
+looked for in the lowered IR, after snippet expansion, with captures removed
+and sequences flattened, so grouping or naming the steps differently does not
+hide it. Recognized, inside any step:
+
+- `X, R of (S, X)` and the mirrored `R of (X, S), X`, where `R` is any
+  repetition or `optional`, with its bounds;
+- further copies of `(S, X)` written out, or repeated again, beside it;
+- `optional (X, …)` around the whole list, and `optional` rounds nested in
+  one another (`optional (S, X, optional (S, X))`);
+- a `separated by` list extended by a repetition just after it,
+  `(X, repeated, separated by S), any number of (S, X)`, or just before it.
+
+X is the longest run that the repeated body shares with the text beside it,
+leaving at least one step for S, and S must be more than copies of X:
+`digit, optional (digit, digit)` is one digit or three, not a list. So a leading or trailing literal can make the
+shape a list whose "items" are that literal; it is judged all the same.
+
+**Not recognized** as that list. Each of these is left to §7.1, or judged as
+some other list, so it can split two ways with no error (at most a `-W`
+warning):
+
+- a `separated by` list joined to hand-written parts in any other way, such
+  as `X, optional (S, (X, repeated, separated by S))`;
+- the `optional` around a hand-written list is not counted in its bounds, so
+  an item that may be empty can read the empty text as no item or one with no
+  error;
+- the two copies of the item match the same text but are not the same steps:
+  `digit, any number of digit` written for `digits` on one side, a literal
+  cut differently (`"ab"` beside `"a", "b"`), or an item that differs at all in
+  its first or last copy;
+- something stands between the item and the repetition, even a step that
+  reads nothing (`X, before ";", any number of (S, X)`, or an optional step);
+- the repeated body is a choice (`any number of (either (",", X) or
+  (";", X))`), or the item is beside the choice that holds the repetition;
+- the repeated body holds two or more rounds (`X, any number of (S, X, S, X)`),
+  or a separator that is only copies of the item (`X, any number of (X, X)`);
+- the repetition of the rounds is itself repeated with a minimum above one;
+- a list of a fixed length with no repetition (`X, S, X`);
+- a list with no item beside the repetition, such as a terminated list
+  (`any number of (X, ";")`), including one made of a repetition inside
+  another step.
+
+**Method.** X and S are lowered to the IR. The list is written out, with its
+bounds, as a nondeterministic automaton that marks where each item begins and
+ends. Two readers run over the same characters, breadth first: for *cut*, the
+list and S alone, started anywhere; for *readings*, the list twice, with
+different marks. Look-arounds are exact: a look-behind is a set of states
+carried forward, a look-ahead an obligation carried until the text settles it.
+When neither X nor S can match the empty text, *readings* implies *cut*, so
+the second search runs only when one of them can. With n states in the written
+list and m in S, *cut* visits O(n·m) states and *readings* O(n²), each times
+the distinct look-around sets met.
+
+**Budgets.** All the lists of one pattern share `max_ambiguity_check_steps`
+and `max_ambiguity_check_bytes` (a budget of their own, not what §7.1 left),
+which also pay for finding the hand-written ones,
+and the written list may have at most 131,072 states. A check that does not
+finish is error `SFX-LIM-007`, never silence and never a warning.
 
 ## 8. What the compiler reports: `explain`
 
@@ -691,8 +806,8 @@ All SAFEX00 budgets apply unchanged. v1 adds:
 
 | Budget | Counts | Error |
 |---|---|---|
-| `max_ambiguity_check_steps` | Work in the §7 product construction | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
-| `max_ambiguity_check_bytes` | Bytes the §7 check may keep | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
+| `max_ambiguity_check_steps` | Work in the §7 product construction, and again for the §7.5 list check | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
+| `max_ambiguity_check_bytes` | Bytes the §7 check may keep, and again for the §7.5 list check | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
 | `max_determinization_states` | States built for `except` and `all of` | `CompileLimit` |
 | `max_choice_expansion` | **Cumulative** branches created by `the same NAME`, `optionally wrapped in` and counter expansion, across the whole pattern, including nested uses that multiply. It is charged in advance, before anything is materialized | `CompileLimit` |
 | `max_parameter_bytes` | The bytes of each parameter value, checked before instantiation | `InputLimit` |
@@ -829,3 +944,97 @@ These are for the owner to decide before the grammar files are written:
 - **The v0 compact notation.** Should it stay a supported front end for
   existing consumers (the Mosaic manifest), or be accepted only as
   `explain` input once its consumer migrates?
+
+## 15. Implementation status: the source front end (`safex-lang`, M4)
+
+`code/grammars/safex/` and `code/packages/rust/safex-lang` implement the source
+side of this spec on top of `safex-vm`. Everything below is **tested, not
+proved**. No claim is live.
+
+### 15.1 Implemented
+
+- The grammar files (§3), lexed and parsed by the shared grammar toolchain,
+  and a typed tree with byte spans.
+- The scopes of §4.2 except `each line (Unicode line breaks)`; the positions
+  and line breaks; text, with `ignoring case` for ASCII; the named sets, `or`,
+  `except` between sets, ranges and `one of`; all of §4.5; `either` in both
+  forms; `rest of line`, `rest of text`, `text up to` (both forms, except the
+  anchored stop); captures; `after` and `before`; `as a whole word`;
+  `optionally wrapped in` without captures; parameters.
+- The language's own rules: `SFX-SCOPE-001`, `CAP-001`, `CAP-002`, `SET-001`,
+  `BOUND-001`, `PRIM-003` to `PRIM-009`, `PARAM-001` to `PARAM-003`, `OP-001`.
+- The split check of separated lists (§7.5), in `safex-lang`.
+- The `-W` forms of `AMBIG-001`, `003` and `004`, found by running the VM's
+  check a second time with a capture added around every step.
+- `explain` for SafeX source. The foreign-regex side of §8 is not here.
+
+### 15.2 Parsed and explained, but refused (`SFX-NYI-001`)
+
+`the same text as`, `nested … at most D deep`, `the same NAME`, `count of`,
+`the same count of`, `at least as many`, `a run of the same character`,
+`all of:`, `, except` when either side is not a set, `, trimmed`,
+`ignoring case (Unicode)`, `each line (Unicode line breaks)`,
+`a line starting with`, and a capture inside `optionally wrapped in`.
+The `magic_comment` example of §5 uses `trimmed`, so it does not yet compile.
+Modules (SAFEX23) are not part of this milestone.
+
+### 15.3 Where the implementation settles or departs from the text above
+
+- **Block `either`** is written as in §5: `either:` and `or:` at the same
+  level, each with its own block. The §4.6 production, with `or` inside the
+  indented block, is not accepted.
+- **Inline branches** cannot use the set operator `or`, which would swallow the
+  choice's `or`.
+- **Parentheses** group steps: `(digit, "x")`.
+- **A suffix** (`as a whole word`, `, except`, `, repeated, separated by`)
+  applies to the whole step before it, including its count.
+- **`one of`** takes every following comma-separated literal.
+- **`text up to X`** without `and including` requires `X` as the next step
+  (§4.7). The example `"<", text up to ">"` with nothing after it is refused.
+- **Nesting** of blocks, parentheses and prefix words together is at most 32,
+  counted on the tokens before the recursive parser runs.
+- **Codes not named above** are used: `SFX-LEX-001` to `006` and `007-W`,
+  `SFX-SYN-001`, `SFX-NAME-001` to `003`, `SFX-SET-001`, `SFX-BOUND-001`,
+  `SFX-PARAM-001` to `003`, `SFX-NYI-001`, `SFX-CAP-003-W` (a captured
+  `rest of line` can hold U+2028) and `SFX-LIM-007-W` (the warning check ran
+  out of budget). `SFX-AMBIG-002-W` does not exist: overlapping branches are
+  always an error.
+- **`text up to`** takes at most 256 stops.
+- **The `-W` check and look-arounds.** The VM cannot confirm a split that
+  needs a window to pass, so where the check cannot finish on a pattern with
+  `after`, `before` or `as a whole word`, it is run again with them taken out.
+  That only adds readings: a clean answer stands, and a split found is
+  reported as one that **may** be there. A split found in one round probed
+  alone, where the round holds a position test (an anchor, `rest of` or a
+  look-around), is also reported as one that may be there. `SFX-LIM-007-W` is left for budgets
+  and the limit of 16 round probes. It concerns harmless splits only; the
+  §7.5 check never degrades to a warning.
+- **Changed by §7.5.** Lists that used to compile with `SFX-AMBIG-004-W`, or
+  with nothing, because no capture could show the difference, are now errors:
+  for example `letters, repeated, separated by optional "-"`.
+- **`separated by` needs a count that can reach 2** (`SFX-BOUND-001`). With at
+  most one item the separator could never be used, and would not be judged.
+- **A `one of` list holding a word** is allowed only as the whole of
+  `, except one of …` (refused today with `SFX-NYI-001`). Inside a set, with
+  `or` or `except`, every member is one character or the source is refused.
+- **The Unicode version** of `letter` and its cases is that of the
+  `regex-syntax` release the tables were generated from. §14 is still open.
+- **`SFX-PRIM-006`** is checked for every `the same text as`, at any depth, on
+  the steps up to the compared capture. What cannot be checked is refused:
+  a budget running out, or a repetition of something that can itself be split.
+- **`explain`** has one budget per file (patterns compiled, shared
+  ambiguity-check steps, diagnostics written). What it skips is marked
+  `NOT ANALYSED`, never "none found". The same holds for a pattern that waits
+  for a parameter it uses, one whose comparisons or warnings could not be
+  checked, and every pattern of a file that is refused.
+
+### 15.4 Weakness matrix for the front end
+
+| CWE | Where it could occur | How it is addressed | Evidence | Status |
+|---|---|---|---|---|
+| CWE-674 (recursion) | The shared parser is recursive descent; the tree walks recurse | Nesting measured with a loop and refused above 32 before parsing; a configuration cannot raise it. Needs 256 KiB of stack in release, 2 MiB in debug | Each nesting construct at the limit and one past it, and far past it, on those stacks; fuzzing | `not-live` |
+| CWE-400/770 (resources) | Source size, token count, expansion by `separated by` and `wrapped` | 64 KiB source (1 MiB ceiling), 16,384 tokens (65,536 ceiling, lexing stops early); every IR node, set range and literal byte charged as it is made, and set arithmetic too; a per-file budget for `explain` | Expansion shapes under a counting allocator, peak below 32 MiB each; large sources in the hostile suite | `not-live` |
+| CWE-20 (input validation) | Source bytes and parameter values | UTF-8 and lexical checks, a grammar, typed conversion; parameters enter as literal text only | Truncation at every offset, single-byte changes, random words, two seeded generators, a fuzz target | Modelled |
+| CWE-1007/176 (bidi, confusables, encoding) | Source that reads differently from what it does | Invisible, format and control characters refused everywhere in source; names are ASCII; mixed-script and look-alike literals warn | Every code point of five Unicode classes, taken from a second source. The confusable test is a heuristic over a few scripts, not UTS #39 | Modelled |
+| CWE-1333 (token patterns) | The lexer's regular expressions | Simple token patterns | A structural check in `tests/grammar.rs`, with a negative control | Modelled |
+

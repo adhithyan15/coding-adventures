@@ -1,0 +1,7 @@
+parameter sep
+pattern p:
+    whole text
+    either:
+        digits, the text of sep
+    or:
+        letters as a whole word, where word characters are letter

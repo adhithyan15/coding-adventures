@@ -1,0 +1,16 @@
+[package]
+name = "safex-module-dir"
+version = "0.1.0"
+edition = "2021"
+description = "The directory module loader for SafeX (SAFEX23 §7.3): read-only, bound to one directory handle, no symbolic links, regular files only, size-capped. The one SafeX module package that touches the file system."
+license = "MIT"
+repository = "https://github.com/adhithyan15/coding-adventures"
+readme = "README.md"
+keywords = ["safex", "modules", "capability", "sandbox"]
+categories = ["filesystem", "parsing"]
+
+[dependencies]
+safex-lang = { path = "../safex-lang" }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
