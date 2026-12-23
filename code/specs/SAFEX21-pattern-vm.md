@@ -765,7 +765,7 @@ same structure and, where it can, shows a text on which `leftmost-longest`
 |---|---|---|
 | pattern bytes | 65,536 | `SFX-LIM-001` |
 | group depth | 64 | `SFX-LIM-002` |
-| syntax nodes | 16,384 | `SFX-LIM-002` |
+| syntax nodes (each literal character is one) | 65,536 | `SFX-LIM-002` |
 | capture groups | 255 | `SFX-LIM-002` |
 | items in one class | 4,096 | `SFX-LIM-002` |
 | class ranges, summed over the pattern | 65,536 | `SFX-LIM-002` |
@@ -773,6 +773,21 @@ same structure and, where it can, shows a text on which `leftmost-longest`
 
 Errors are never capped in number; the pattern's size bounds them. A limit
 stops the parse. `explain` caps its findings (not errors) at 64.
+
+**`explain` (SAFEX20 §8) in `safex-regex`.** It runs no host engine and reports
+the refusals, a structural backtracking analysis, the SAFEX20 §7 check over the
+same tree, a generated text on which `leftmost-longest` finds a different
+match, and these findings: `SFX-RX-EXPONENTIAL`, `-POLYNOMIAL`, `-RESCAN`,
+`-OVERLAP`, `-UNANCHORED`, `-PARTIAL-ANCHOR`, `-SHORTHAND`, `-END-ANCHOR` and
+`-POLICY`.
+- The backtracking analysis looks for two loops over one text (exponential),
+  chained loops over shared text (polynomial) and an unanchored retried loop
+  (quadratic) on the position automaton. It has its own budget. Finding
+  nothing is **not** a safety verdict.
+- **Differs from SAFEX20 §8:** the SafeX source rendering is offered only when
+  the ambiguity check passes and every construct has a spelling, and it is
+  **not** compiled by this crate, which does not depend on the SafeX front
+  end. A word boundary has no spelling as a position, so it gets none.
 
 ## 8. Other front ends
 

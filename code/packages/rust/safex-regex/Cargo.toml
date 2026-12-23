@@ -1,0 +1,13 @@
+[package]
+name = "safex-regex"
+version = "0.1.0"
+edition = "2021"
+description = "SafeX regex front end (SAFEX21 §7.5): an allowlisted subset of Rust regex syntax and ECMAScript u-mode syntax, mapped to the SafeX pattern IR or rejected with typed, spanned diagnostics, with explain for foreign regexes. No third-party runtime dependencies."
+license = "MIT"
+
+[dependencies]
+safex-vm = { path = "../safex-vm" }
+
+[dev-dependencies]
+regex = "1"
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
