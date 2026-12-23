@@ -1,4 +1,4 @@
-## LZ77 contract and CMP00 r2: one strict decoder
+### LZ77 contract and CMP00 r2: one strict decoder
 
 - Adds `code/specs/contracts/lz77/`: `lz77.warrant`, the machine-readable contract for CMP00,
   and a README on how an implementation binds to it.

@@ -1,4 +1,4 @@
-## Warrant scans read `code/specs/contracts/<c>/<c>.warrant`
+### Warrant scans read `code/specs/contracts/<c>/<c>.warrant`
 
 - `code/scripts/release_gate.py` accepts a package's `spec` directive at that path as well as at
   `code/specs/<name>.warrant`, and now refuses a Warrant path reached through any symlink.
