@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Tests
+
+- `TestRealGitGraftsCannotHideACommit` decides whether the graft trap took
+  with the command the attack is about, the adapter's own command minus
+  `GIT_GRAFT_FILE`, instead of `rev-list --parents` (#22505). The macOS
+  runner's git 2.56.1 applied the graft to `rev-list` but not to the diff,
+  so the negative control was "not fooled" and the test failed on every PR
+  that built this package there. Fooled (only `y.txt`) shows the attack, and
+  the adapter must still answer both files. Both files means this git did
+  not apply the graft to the diff: the test checks the adapter's answer and
+  then SKIPs visibly. Any other answer fails. On Linux the control is still
+  fooled. With `GIT_GRAFT_FILE` removed from the adapter, the test still
+  fails (checked by hand).
+
 ### Security
 
 - "No merge base" is no longer trusted on its own (security review of
