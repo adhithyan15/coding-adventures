@@ -339,3 +339,14 @@ fn a_witness_does_not_use_a_line_break_it_does_not_need() {
         split_refusal("(exactly 2 of (any character except \";\")), repeated, separated by \",\"");
     assert!(!text.contains("\\u{d}") && !text.contains("\\n"), "{text}");
 }
+
+/// Two items of this list cannot be mistaken; three can, because `,a,` then
+/// reaches into the middle one. The copy written beside it makes the third.
+#[test]
+fn a_copy_beside_a_declared_list_is_counted_with_it() {
+    let pair = "(between 1 and 2 of \"a\", separated by (either \",\" or \",a,\"))";
+    let round = "(either \",\" or \",a,\")";
+    assert!(built(pair).is_ok(), "{:?}", built(pair));
+    split_refusal(&format!("{pair}, optional ({round}, \"a\")"));
+    split_refusal(&format!("optional (\"a\", {round}), {pair}"));
+}

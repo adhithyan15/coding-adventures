@@ -1293,3 +1293,41 @@ pub fn lower_ir(
         .map(|l| l.pattern)
         .map_err(|d| Diagnostics(linked.localize(&library, vec![d])))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The list check has a budget of its own, spent first on looking for
+    /// hand-written lists. Asked directly, so that no other check runs out
+    /// before it: however small the budget, a list that splits two ways is
+    /// never passed.
+    #[test]
+    fn a_hand_written_list_is_never_passed_for_want_of_budget() {
+        let source = "pattern p:\n    whole text\n    \
+            (\"k\", optional \",k\"), any number of (\",\", (\"k\", optional \",k\"))\n";
+        let pattern = crate::front::parse(source, &SourceLimits::default())
+            .expect("parses")
+            .patterns
+            .remove(0);
+        let parameters = Parameters::new();
+        let mut options = Options::default();
+        let lowered = Lowerer::new(budget(&options), &parameters, false)
+            .pattern(Scope::WholeText, &pattern.steps, pattern.name.span)
+            .expect("lowers");
+        let judged = (1..100_000).any(|steps| {
+            options.vm.max_ambiguity_check_steps = steps;
+            let found = split_lists(Scope::WholeText, &pattern, &lowered, &parameters, &options)
+                .expect("passed a list that splits two ways");
+            assert!(
+                matches!(
+                    found.code,
+                    Code::AmbiguityCheckLimit | Code::AmbiguousSeparator
+                ),
+                "{found:?}"
+            );
+            found.code == Code::AmbiguousSeparator
+        });
+        assert!(judged);
+    }
+}
