@@ -10,16 +10,52 @@
 //! more), matching the behaviour of the `regex` crate for the patterns this
 //! engine targets.
 //!
-//! Three run modes share one compiled program: `is_match` (bare-pc threads),
-//! `find` (threads carry the match start), and `captures` (threads carry a
-//! copy-on-write slot vector). The `Save` instructions the capture groups compile
-//! to are epsilon no-ops in the first two modes.
+//! Four run modes share one compiled program: `is_match` (bare-pc threads),
+//! `find` (threads carry the match start), [`Scan`] (every non-overlapping match
+//! in one pass) and `captures` (threads carry a copy-on-write slot vector). The
+//! `Save` instructions the capture groups compile to are epsilon no-ops in all
+//! but the last.
+//!
+//! ## What matching costs
+//!
+//! At each position of the text, at most one thread can sit on each instruction,
+//! so a run does at most (program size x text length) *thread steps*. That is
+//! linear in the text, but the product can still be huge: `(?:a?){60000}b` has
+//! 180,000 instructions, nearly all of them alive on a run of `a`s, so 2,000
+//! characters cost 360 million steps. Each run is therefore generic over a
+//! [`Meter`], which counts the work and may stop it. The infallible methods use
+//! [`Unmetered`], whose charges compile to nothing.
 
 use crate::ast::{Assertion, Ast, ClassRange, Flags, ParseError};
 use crate::scalar::scalar_range_relation;
+use std::collections::VecDeque;
+use std::convert::Infallible;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+
+/// Where a run reports its work. `charge` returning an error stops the run, which
+/// then answers with that error: a run that was stopped never reports "no match".
+pub(crate) trait Meter {
+    /// Why a run was stopped. [`Infallible`] for a meter that never stops one.
+    type Stop;
+    fn charge(&mut self, units: usize) -> Result<(), Self::Stop>;
+}
+
+/// The meter of the infallible `Regex` methods: it counts nothing.
+pub(crate) struct Unmetered;
+
+impl Meter for Unmetered {
+    type Stop = Infallible;
+    #[inline]
+    fn charge(&mut self, _units: usize) -> Result<(), Infallible> {
+        Ok(())
+    }
+}
+
+/// Work units charged for copying one capture slot. A slot is 16 bytes, so this
+/// also keeps the slot vectors alive at once under four bytes per unit of limit.
+const UNITS_PER_COPIED_SLOT: usize = 4;
 
 /// A character class as an instruction holds it: the range table is shared.
 ///
@@ -898,6 +934,8 @@ impl PcList {
 struct StartThread {
     pc: usize,
     start: usize,
+    /// Which of [`Scan`]'s searches this thread belongs to; `find` has only one.
+    search: usize,
 }
 
 struct StartList {
@@ -924,6 +962,197 @@ impl StartList {
     fn mark(&mut self, pc: usize) {
         self.seen[pc] = self.generation;
     }
+    /// Drop the threads from index `keep` on, and forget which instructions are
+    /// taken, so that a new search can be seeded at the same position.
+    fn cut(&mut self, keep: usize) {
+        self.dense.truncate(keep);
+        self.generation += 1;
+    }
+}
+
+/// Every non-overlapping match of a text, found in **one pass**.
+///
+/// ## The problem with restarting
+///
+/// The obvious iterator runs one search, then starts another at the end of the
+/// match. But a search cannot report a match while a higher-priority thread is
+/// still alive, because that thread may yet produce a preferred match. With
+/// `a*b|a` on `aaaa...`, the `a*b` thread stays alive to the end of the text,
+/// looking for its `b`, so every match reads the whole rest of the text: 20,000
+/// `a`s cost 200 million character steps.
+///
+/// ## Searching ahead
+///
+/// When a search finds a *candidate* match but still has live threads, `Scan`
+/// starts the next search right away, at the candidate's end, in the same thread
+/// list and at lower priority:
+///
+/// ```text
+///   text      a    a    a    a
+///   search 0  [a]..............  candidate 0..1, its a*b thread lives on
+///   search 1       [a].........  candidate 1..2
+///   search 2            [a]....  candidate 2..3
+/// ```
+///
+/// If a search's candidate is replaced by a preferred one, the searches after it
+/// started in the wrong place, so their threads and candidates are discarded. A
+/// candidate becomes a match once no thread of its search is left.
+///
+/// One instruction still holds only one thread. That is safe across searches: two
+/// threads at the same instruction and position have the same future, and the
+/// earlier search's thread wins the instruction. If it goes on to match, the
+/// later search is discarded anyway; if it does not, neither would the other.
+/// So a whole pass costs at most (program size x text length) thread steps.
+///
+/// The empty-match rules are those of the `regex` crate: after an empty match the
+/// next search starts one character on, and an empty match at the end of the
+/// previous match is not a match.
+pub(crate) struct Scan {
+    clist: StartList,
+    nlist: StartList,
+    /// The next character index to process.
+    pos: usize,
+    /// Candidate matches, oldest search first. Entry `i` belongs to search
+    /// `emitted + i`; the search after the last entry is the one seeding threads.
+    pending: VecDeque<(usize, usize)>,
+    /// How many matches have been handed out.
+    emitted: usize,
+    /// Where the last handed-out match ended.
+    last_end: Option<usize>,
+    done: bool,
+}
+
+impl Scan {
+    pub(crate) fn new(program: &Program) -> Self {
+        let n = program.insts.len();
+        let mut clist = StartList::new(n);
+        clist.clear();
+        Scan {
+            clist,
+            nlist: StartList::new(n),
+            pos: 0,
+            pending: VecDeque::new(),
+            emitted: 0,
+            last_end: None,
+            done: false,
+        }
+    }
+
+    /// End the iteration. Used after a meter stops a run half-way through a
+    /// position, when the thread lists no longer mean anything.
+    pub(crate) fn stop(&mut self) {
+        self.pending.clear();
+        self.done = true;
+    }
+
+    /// The next match as a `(start, end)` pair of **char** indices.
+    pub(crate) fn next<M: Meter>(
+        &mut self,
+        program: &Program,
+        input: &Input,
+        meter: &mut M,
+    ) -> Result<Option<(usize, usize)>, M::Stop> {
+        loop {
+            if let Some(&(start, end)) = self.pending.front() {
+                // Threads are ordered by search, so the first one tells whether
+                // the oldest candidate can still change.
+                let settled = self
+                    .clist
+                    .dense
+                    .first()
+                    .is_none_or(|thread| thread.search > self.emitted);
+                if self.done || settled {
+                    self.pending.pop_front();
+                    self.emitted += 1;
+                    self.last_end = Some(end);
+                    return Ok(Some((start, end)));
+                }
+            } else if self.done {
+                return Ok(None);
+            }
+            self.step(program, &input.chars, meter)?;
+        }
+    }
+
+    /// Start a match attempt at `pos` for the newest search.
+    fn seed<M: Meter>(
+        &mut self,
+        program: &Program,
+        chars: &[char],
+        meter: &mut M,
+    ) -> Result<(), M::Stop> {
+        if program.anchored_start && self.pos > 0 {
+            return Ok(());
+        }
+        let search = self.emitted + self.pending.len();
+        program.add_start_thread(&mut self.clist, 0, self.pos, search, chars, self.pos, meter)
+    }
+
+    /// Run every live thread over the character at `pos`.
+    fn step<M: Meter>(
+        &mut self,
+        program: &Program,
+        chars: &[char],
+        meter: &mut M,
+    ) -> Result<(), M::Stop> {
+        let pos = self.pos;
+        self.seed(program, chars, meter)?;
+        let cur_char = chars.get(pos).copied();
+        self.nlist.clear();
+        let mut i = 0;
+        while i < self.clist.dense.len() {
+            let StartThread { pc, start, search } = self.clist.dense[i];
+            match &program.insts[pc] {
+                Inst::Match => {
+                    // This search's candidate changes, so every later search
+                    // started in the wrong place.
+                    self.pending.truncate(search - self.emitted);
+                    let previous_end = match self.pending.back() {
+                        Some(&(_, end)) => Some(end),
+                        None => self.last_end,
+                    };
+                    // An empty match where the previous one ended is not a match.
+                    // It still outranks the rest of this step.
+                    if start == pos && previous_end == Some(pos) {
+                        break;
+                    }
+                    self.pending.push_back((start, pos));
+                    if start == pos {
+                        // The next search starts one character on.
+                        break;
+                    }
+                    // The next search starts here: replace the lower-priority
+                    // threads with its first ones and carry on with those.
+                    self.clist.cut(i);
+                    self.seed(program, chars, meter)?;
+                    continue;
+                }
+                inst => {
+                    if cur_char.is_some_and(|ch| program.consumes(inst, ch)) {
+                        program.add_start_thread(
+                            &mut self.nlist,
+                            pc + 1,
+                            start,
+                            search,
+                            chars,
+                            pos + 1,
+                            meter,
+                        )?;
+                    }
+                }
+            }
+            i += 1;
+        }
+
+        std::mem::swap(&mut self.clist, &mut self.nlist);
+        // Nothing can start later in a start-anchored pattern.
+        if pos >= chars.len() || (program.anchored_start && self.clist.dense.is_empty()) {
+            self.done = true;
+        } else {
+            self.pos += 1;
+        }
+        Ok(())
+    }
 }
 
 /// A priority-ordered thread list for `captures`, where each thread carries the
@@ -940,7 +1169,7 @@ struct CaptureThread {
     slots: Slots,
 }
 
-struct CaptureList {
+pub(crate) struct CaptureList {
     dense: Vec<CaptureThread>,
     seen: Vec<u32>,
     generation: u32,
@@ -967,68 +1196,57 @@ impl CaptureList {
 }
 
 impl Program {
-    /// Whether the pattern matches at or after char index `from`. `chars`/
-    /// `offsets` describe the input (`offsets[i]` is the byte offset of
-    /// `chars[i]`, `offsets[chars.len()]` the byte length — kept for the future
-    /// extent-returning path; unused here but cheap).
-    fn matches(&self, chars: &[char], from: usize) -> bool {
+    /// Whether `inst` consumes the character `ch`.
+    fn consumes(&self, inst: &Inst, ch: char) -> bool {
+        match inst {
+            Inst::Char(c, fold) => self.char_eq(ch, *c, *fold),
+            Inst::Any { dot_all } => *dot_all || ch != '\n',
+            Inst::Class(class, fold) => self.class_matches(class, ch, *fold),
+            _ => false,
+        }
+    }
+
+    /// Whether the pattern matches at or after char index `from`. The first
+    /// thread to reach `Match` answers the question, so the scan stops there.
+    fn matches<M: Meter>(
+        &self,
+        chars: &[char],
+        from: usize,
+        meter: &mut M,
+    ) -> Result<bool, M::Stop> {
         let n = self.insts.len();
         let mut clist = PcList::new(n);
         let mut nlist = PcList::new(n);
-        let mut matched = false;
 
         clist.clear();
         let mut pos = from;
         loop {
-            // Seed a start thread at this position (unless already matched, or the
-            // pattern is start-anchored and we're past the very start).
-            if !(matched || (self.anchored_start && pos > 0)) {
-                self.add_thread(&mut clist, 0, chars, pos);
-            }
-            if clist.dense.is_empty() && matched {
-                break;
+            // Seed a start thread at this position, unless the pattern is
+            // start-anchored and we're past the very start.
+            if !(self.anchored_start && pos > 0) {
+                self.add_thread(&mut clist, 0, chars, pos, meter)?;
             }
 
             let cur_char = chars.get(pos).copied();
             nlist.clear();
-            let mut i = 0;
-            while i < clist.dense.len() {
-                let pc = clist.dense[i];
+            for &pc in &clist.dense {
                 match &self.insts[pc] {
-                    Inst::Char(c, fold) => {
-                        if cur_char.is_some_and(|ch| self.char_eq(ch, *c, *fold)) {
-                            self.add_thread(&mut nlist, pc + 1, chars, pos + 1);
-                        }
-                    }
-                    Inst::Any { dot_all } => {
-                        if cur_char.is_some_and(|ch| *dot_all || ch != '\n') {
-                            self.add_thread(&mut nlist, pc + 1, chars, pos + 1);
-                        }
-                    }
-                    Inst::Class(class, fold) => {
-                        if cur_char.is_some_and(|ch| self.class_matches(class, ch, *fold)) {
-                            self.add_thread(&mut nlist, pc + 1, chars, pos + 1);
-                        }
-                    }
-                    Inst::Match => {
-                        // Highest-priority thread to reach Match wins; lower-priority
-                        // threads in this list can't beat it, so stop scanning it.
-                        matched = true;
-                        break;
-                    }
+                    Inst::Match => return Ok(true),
                     // Epsilon instructions were already expanded by add_thread.
-                    Inst::Assert(_) | Inst::Split(_, _) | Inst::Jmp(_) | Inst::Save(_) => {}
+                    inst => {
+                        if cur_char.is_some_and(|ch| self.consumes(inst, ch)) {
+                            self.add_thread(&mut nlist, pc + 1, chars, pos + 1, meter)?;
+                        }
+                    }
                 }
-                i += 1;
             }
 
             std::mem::swap(&mut clist, &mut nlist);
             if pos >= chars.len() {
-                break;
+                return Ok(false);
             }
             pos += 1;
         }
-        matched
     }
 
     /// Find the leftmost match at or after char index `from`, returning its
@@ -1046,7 +1264,12 @@ impl Program {
     /// `(a?)*` on `"aaa"` ⇒ `0..3`): the per-position `seen` dedup stops an
     /// empty-body iteration from re-entering the loop, so the scan terminates while
     /// the longest greedy path still wins.
-    fn find(&self, chars: &[char], from: usize) -> Option<(usize, usize)> {
+    fn find<M: Meter>(
+        &self,
+        chars: &[char],
+        from: usize,
+        meter: &mut M,
+    ) -> Result<Option<(usize, usize)>, M::Stop> {
         let n = self.insts.len();
         let mut clist = StartList::new(n);
         let mut nlist = StartList::new(n);
@@ -1059,7 +1282,7 @@ impl Program {
             // (a later start is lower priority — leftmost wins) or the pattern is
             // start-anchored and we are past position 0.
             if best.is_none() && !(self.anchored_start && pos > 0) {
-                self.add_start_thread(&mut clist, 0, pos, chars, pos);
+                self.add_start_thread(&mut clist, 0, pos, 0, chars, pos, meter)?;
             }
             if clist.dense.is_empty() && best.is_some() {
                 break;
@@ -1069,23 +1292,8 @@ impl Program {
             nlist.clear();
             let mut i = 0;
             while i < clist.dense.len() {
-                let StartThread { pc, start } = clist.dense[i];
+                let StartThread { pc, start, .. } = clist.dense[i];
                 match &self.insts[pc] {
-                    Inst::Char(c, fold) => {
-                        if cur_char.is_some_and(|ch| self.char_eq(ch, *c, *fold)) {
-                            self.add_start_thread(&mut nlist, pc + 1, start, chars, pos + 1);
-                        }
-                    }
-                    Inst::Any { dot_all } => {
-                        if cur_char.is_some_and(|ch| *dot_all || ch != '\n') {
-                            self.add_start_thread(&mut nlist, pc + 1, start, chars, pos + 1);
-                        }
-                    }
-                    Inst::Class(class, fold) => {
-                        if cur_char.is_some_and(|ch| self.class_matches(class, ch, *fold)) {
-                            self.add_start_thread(&mut nlist, pc + 1, start, chars, pos + 1);
-                        }
-                    }
                     Inst::Match => {
                         // This thread is higher-priority than everything after it in
                         // `clist`, so its match is preferred over theirs: record it
@@ -1094,7 +1302,19 @@ impl Program {
                         best = Some((start, pos));
                         break;
                     }
-                    Inst::Assert(_) | Inst::Split(_, _) | Inst::Jmp(_) | Inst::Save(_) => {}
+                    inst => {
+                        if cur_char.is_some_and(|ch| self.consumes(inst, ch)) {
+                            self.add_start_thread(
+                                &mut nlist,
+                                pc + 1,
+                                start,
+                                0,
+                                chars,
+                                pos + 1,
+                                meter,
+                            )?;
+                        }
+                    }
                 }
                 i += 1;
             }
@@ -1105,22 +1325,27 @@ impl Program {
             }
             pos += 1;
         }
-        best
+        Ok(best)
     }
 
     /// Epsilon-closure for [`find`](Self::find): identical walk to
     /// [`add_thread`](Self::add_thread) but propagating each thread's `start`
     /// position and parking `StartThread`s.
-    fn add_start_thread(
+    #[allow(clippy::too_many_arguments)]
+    fn add_start_thread<M: Meter>(
         &self,
         list: &mut StartList,
         pc_start: usize,
         start: usize,
+        search: usize,
         chars: &[char],
         pos: usize,
-    ) {
+        meter: &mut M,
+    ) -> Result<(), M::Stop> {
         let mut stack = vec![pc_start];
+        let mut visits = 0;
         while let Some(pc) = stack.pop() {
+            visits += 1;
             if list.contains(pc) {
                 continue;
             }
@@ -1140,10 +1365,11 @@ impl Program {
                     }
                 }
                 Inst::Char(..) | Inst::Any { .. } | Inst::Class(..) | Inst::Match => {
-                    list.dense.push(StartThread { pc, start });
+                    list.dense.push(StartThread { pc, start, search });
                 }
             }
         }
+        meter.charge(visits)
     }
 
     /// Find the leftmost match at or after char index `from`, returning the full
@@ -1151,18 +1377,50 @@ impl Program {
     /// start/end; `None` for a group that did not participate). Same lockstep,
     /// same leftmost-first priority as [`find`](Self::find) — but each thread
     /// carries a copy-on-write slot vector that the `Save` instructions populate.
-    fn captures(&self, chars: &[char], from: usize) -> Option<Vec<Option<usize>>> {
+    fn captures<M: Meter>(
+        &self,
+        chars: &[char],
+        from: usize,
+        meter: &mut M,
+    ) -> Result<Option<Vec<Option<usize>>>, M::Stop> {
+        let mut lists = self.capture_lists();
+        self.run_captures(&mut lists, chars, from, None, meter)
+    }
+
+    fn capture_lists(&self) -> (CaptureList, CaptureList) {
         let n = self.insts.len();
-        let mut clist = CaptureList::new(n);
-        let mut nlist = CaptureList::new(n);
+        (CaptureList::new(n), CaptureList::new(n))
+    }
+
+    /// The loop behind [`captures`](Self::captures). With `only = Some(end)` it
+    /// reads the groups of a match already known to run `from..end`: threads
+    /// start at `from` alone and the run stops at `end`, so reading the groups of
+    /// every match costs no more than the matches are long.
+    ///
+    /// The restricted run finds the same winning thread as a full search would.
+    /// Threads from earlier starts outrank it there and can take an instruction
+    /// from it, but only on paths that never reach `Match`, since otherwise the
+    /// match would have started earlier.
+    fn run_captures<M: Meter>(
+        &self,
+        lists: &mut (CaptureList, CaptureList),
+        chars: &[char],
+        from: usize,
+        only: Option<usize>,
+        meter: &mut M,
+    ) -> Result<Option<Vec<Option<usize>>>, M::Stop> {
+        let (clist, nlist) = lists;
         let mut best: Option<Slots> = None;
         let empty: Slots = Rc::new(vec![None; self.slot_count]);
 
         clist.clear();
         let mut pos = from;
         loop {
-            if best.is_none() && !(self.anchored_start && pos > 0) {
-                self.add_capture_thread(&mut clist, 0, empty.clone(), chars, pos);
+            if best.is_none()
+                && (only.is_none() || pos == from)
+                && !(self.anchored_start && pos > 0)
+            {
+                self.add_capture_thread(clist, 0, empty.clone(), chars, pos, meter)?;
             }
             if clist.dense.is_empty() && best.is_some() {
                 break;
@@ -1174,24 +1432,6 @@ impl Program {
             while i < clist.dense.len() {
                 let pc = clist.dense[i].pc;
                 match &self.insts[pc] {
-                    Inst::Char(c, fold) => {
-                        if cur_char.is_some_and(|ch| self.char_eq(ch, *c, *fold)) {
-                            let slots = clist.dense[i].slots.clone();
-                            self.add_capture_thread(&mut nlist, pc + 1, slots, chars, pos + 1);
-                        }
-                    }
-                    Inst::Any { dot_all } => {
-                        if cur_char.is_some_and(|ch| *dot_all || ch != '\n') {
-                            let slots = clist.dense[i].slots.clone();
-                            self.add_capture_thread(&mut nlist, pc + 1, slots, chars, pos + 1);
-                        }
-                    }
-                    Inst::Class(class, fold) => {
-                        if cur_char.is_some_and(|ch| self.class_matches(class, ch, *fold)) {
-                            let slots = clist.dense[i].slots.clone();
-                            self.add_capture_thread(&mut nlist, pc + 1, slots, chars, pos + 1);
-                        }
-                    }
                     Inst::Match => {
                         // Highest-priority thread to reach Match wins; record its
                         // slots and cut the lower-priority rest of this step. Higher-
@@ -1200,33 +1440,41 @@ impl Program {
                         best = Some(clist.dense[i].slots.clone());
                         break;
                     }
-                    Inst::Assert(_) | Inst::Split(_, _) | Inst::Jmp(_) | Inst::Save(_) => {}
+                    inst => {
+                        if cur_char.is_some_and(|ch| self.consumes(inst, ch)) {
+                            let slots = clist.dense[i].slots.clone();
+                            self.add_capture_thread(nlist, pc + 1, slots, chars, pos + 1, meter)?;
+                        }
+                    }
                 }
                 i += 1;
             }
 
-            std::mem::swap(&mut clist, &mut nlist);
-            if pos >= chars.len() {
+            std::mem::swap(clist, nlist);
+            if pos >= chars.len() || only == Some(pos) {
                 break;
             }
             pos += 1;
         }
-        best.map(|rc| (*rc).clone())
+        Ok(best.map(|rc| (*rc).clone()))
     }
 
     /// Epsilon-closure for [`captures`](Self::captures): like the others, but each
     /// stack entry carries the thread's slots, and a `Save(n)` writes `pos` into
     /// slot `n` (copy-on-write via `Rc::make_mut`) before continuing.
-    fn add_capture_thread(
+    fn add_capture_thread<M: Meter>(
         &self,
         list: &mut CaptureList,
         pc_start: usize,
         slots: Slots,
         chars: &[char],
         pos: usize,
-    ) {
+        meter: &mut M,
+    ) -> Result<(), M::Stop> {
         let mut stack: Vec<(usize, Slots)> = vec![(pc_start, slots)];
+        let mut visits = 0;
         while let Some((pc, slots)) = stack.pop() {
+            visits += 1;
             if list.contains(pc) {
                 continue;
             }
@@ -1242,6 +1490,11 @@ impl Program {
                 Inst::Save(slot) => {
                     let mut slots = slots;
                     if *slot < slots.len() {
+                        // A shared vector is about to be copied. Charge before
+                        // copying: with many groups this is the bulk of the work.
+                        if Rc::strong_count(&slots) > 1 {
+                            meter.charge(UNITS_PER_COPIED_SLOT * slots.len())?;
+                        }
                         Rc::make_mut(&mut slots)[*slot] = Some(pos);
                     }
                     stack.push((pc + 1, slots));
@@ -1256,6 +1509,7 @@ impl Program {
                 }
             }
         }
+        meter.charge(visits)
     }
 
     /// Follow epsilon transitions (Save/Split/Jmp/Assert) from `pc`, adding the
@@ -1266,9 +1520,18 @@ impl Program {
     /// stack (a DoS on arbitrary `re:` input). To preserve depth-first priority
     /// order (try a Split's first target before its second), the second target is
     /// pushed before the first, so the first is popped and processed earlier.
-    fn add_thread(&self, list: &mut PcList, start: usize, chars: &[char], pos: usize) {
+    fn add_thread<M: Meter>(
+        &self,
+        list: &mut PcList,
+        start: usize,
+        chars: &[char],
+        pos: usize,
+        meter: &mut M,
+    ) -> Result<(), M::Stop> {
         let mut stack = vec![start];
+        let mut visits = 0;
         while let Some(pc) = stack.pop() {
+            visits += 1;
             if list.contains(pc) {
                 continue;
             }
@@ -1292,6 +1555,7 @@ impl Program {
                 }
             }
         }
+        meter.charge(visits)
     }
 
     fn assertion_holds(&self, a: Assertion, chars: &[char], pos: usize) -> bool {
@@ -1426,61 +1690,78 @@ impl Input {
 }
 
 impl Program {
+    /// The number of instructions.
+    pub(crate) fn len(&self) -> usize {
+        self.insts.len()
+    }
+
     /// Whether the pattern matches `input` at or after char index `from`.
-    pub(crate) fn is_match_from(&self, input: &Input, from: usize) -> bool {
-        self.matches(&input.chars, from)
+    pub(crate) fn is_match_from<M: Meter>(
+        &self,
+        input: &Input,
+        from: usize,
+        meter: &mut M,
+    ) -> Result<bool, M::Stop> {
+        self.matches(&input.chars, from, meter)
     }
 
     /// The leftmost match at or after char index `from`, as a **byte** range
     /// `start..end` into the original text (via `input.offsets`), or `None`.
-    pub(crate) fn find_from(&self, input: &Input, from: usize) -> Option<(usize, usize)> {
-        self.find(&input.chars, from)
-            .map(|(s, e)| (input.offsets[s], input.offsets[e]))
+    pub(crate) fn find_from<M: Meter>(
+        &self,
+        input: &Input,
+        from: usize,
+        meter: &mut M,
+    ) -> Result<Option<(usize, usize)>, M::Stop> {
+        Ok(self
+            .find(&input.chars, from, meter)?
+            .map(|(s, e)| (input.offsets[s], input.offsets[e])))
     }
 
     /// The leftmost match's capture slots as **byte** offsets into the original
     /// text (each `Some(char_index)` mapped through `input.offsets`), or `None` if
     /// the pattern does not match. Slot `2i`/`2i+1` are group `i`'s start/end.
-    pub(crate) fn captures_from(&self, input: &Input, from: usize) -> Option<Vec<Option<usize>>> {
-        self.captures(&input.chars, from).map(|slots| {
-            slots
-                .into_iter()
-                .map(|slot| slot.map(|char_index| input.offsets[char_index]))
-                .collect()
-        })
+    pub(crate) fn captures_from<M: Meter>(
+        &self,
+        input: &Input,
+        from: usize,
+        meter: &mut M,
+    ) -> Result<Option<Vec<Option<usize>>>, M::Stop> {
+        Ok(self
+            .captures(&input.chars, from, meter)?
+            .map(|slots| input.byte_slots(slots)))
     }
 
-    /// The leftmost match at or after **char** index `from`, as both its char
-    /// extent (for driving non-overlapping iteration) and its **byte** capture
-    /// slots (for reporting). Returns `None` past the end or when no match remains.
-    /// The overall-match slots `0`/`1` are always populated on a match, so the char
-    /// start/end are taken from the (unmapped) run before byte conversion.
-    pub(crate) fn captures_at(&self, input: &Input, from: usize) -> Option<RawCaptures> {
-        if from > input.chars.len() {
-            return None;
+    /// The byte capture slots of the match spanning char indices `start..end`,
+    /// as reported by [`Scan`]. `lists` is scratch space kept between calls, so
+    /// that a match does not cost an allocation the size of the program.
+    pub(crate) fn captures_of<M: Meter>(
+        &self,
+        input: &Input,
+        (start, end): (usize, usize),
+        lists: &mut Option<(CaptureList, CaptureList)>,
+        meter: &mut M,
+    ) -> Result<Vec<Option<usize>>, M::Stop> {
+        // Without groups, the two slots are the match itself.
+        if self.slot_count == 2 {
+            return Ok(input.byte_slots(vec![Some(start), Some(end)]));
         }
-        let char_slots = self.captures(&input.chars, from)?;
-        // Slot 0/1 are set by the bracketing `Save(0)`/`Save(1)` on every match.
-        let start_char = char_slots[0].expect("overall-match start slot set on a match");
-        let end_char = char_slots[1].expect("overall-match end slot set on a match");
-        let byte_slots = char_slots
-            .into_iter()
-            .map(|slot| slot.map(|char_index| input.offsets[char_index]))
-            .collect();
-        Some(RawCaptures {
-            start_char,
-            end_char,
-            byte_slots,
-        })
+        let lists = lists.get_or_insert_with(|| self.capture_lists());
+        let slots = self
+            .run_captures(lists, &input.chars, start, Some(end), meter)?
+            .expect("a match the scan found is found again from its own start");
+        debug_assert_eq!((slots[0], slots[1]), (Some(start), Some(end)));
+        Ok(input.byte_slots(slots))
     }
 }
 
-/// One match from [`Program::captures_at`]: its char extent (used to advance the
-/// non-overlapping search) and its byte-offset capture slots (used to report).
-pub(crate) struct RawCaptures {
-    pub start_char: usize,
-    pub end_char: usize,
-    pub byte_slots: Vec<Option<usize>>,
+impl Input {
+    fn byte_slots(&self, char_slots: Vec<Option<usize>>) -> Vec<Option<usize>> {
+        char_slots
+            .into_iter()
+            .map(|slot| slot.map(|char_index| self.offsets[char_index]))
+            .collect()
+    }
 }
 
 // --- Bounded boolean execution for checked patterns ------------------------

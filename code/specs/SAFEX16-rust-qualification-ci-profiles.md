@@ -1052,7 +1052,9 @@ Within the same unreleased version, #22626 bounded legacy compile memory:
 instructions share class range tables (checked-program validation and the
 checked VM read the same ranges, and checked limits are unchanged), and the
 legacy profile gained pattern-length and class-range limits. It also stopped recompiling
-repeated bodies, which leaves the compiled program identical. The identities
+repeated bodies, which leaves the compiled program identical. #22639 then
+added match budgets and single-pass iteration to the legacy profile (the checked
+VM is untouched). The identities
 below are the ones after that change. The byte offsets that SAFEX09 pins in `lib.rs`
 and `program.rs` moved with them. The profile's targets, inventory and other
 fixed identities are unchanged. The replaced identities are:
@@ -1060,7 +1062,7 @@ fixed identities are unchanged. The replaced identities are:
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
 | `code/packages/rust/regex-engine/src/ast.rs` | `2e5319e0ef1b2a2ac05f3e349d56e63a3df2e271` | `93119a75a6c3459eb190dad7a06473a8a53b257d15c995fdf415750e578449fc` |
-| `code/packages/rust/regex-engine/src/lib.rs` | `6f2638a0a0878157f22c001b622e30ca37baad73` | `80ff150fb5f00b2fbda1634fe7f5c736a5d6a8d52f0bd15f309f330e66b6ae4a` |
-| `code/packages/rust/regex-engine/src/program.rs` | `cf8bbc179219dd913b5fe242777d461645ee903a` | `b5f8a72533b23fe622202aa24f01c6096597c22a4be78b22ceaa9b77690f012b` |
+| `code/packages/rust/regex-engine/src/lib.rs` | `717fe991901efa138f51e19fbad07ac8323c1e9e` | `ac6342a35615b4e9fc2e082c09369967b856fc44f8dc523479632d801fbb8db1` |
+| `code/packages/rust/regex-engine/src/program.rs` | `df97236c7e06f258f494dc337f728df5f38c905c` | `8ce4c56338881b37c2f92486354d558475f0a67311457347213d401d86cdc8d3` |
 | `code/packages/rust/regex-engine/Cargo.toml` | `698c73f64c2e16956bcfa8af1ab01f7152421124` | `6444ea8364d5baa12411d3192efaae4fe3531a335fdd260c3bf23bba0a09c899` |
 | `code/packages/rust/Cargo.lock` | `528640f137ba35ffd6e7df3aba6f3d40dc0320b1` | `747f6e017ab721b62988b57469abbc7f8915242013ac0d4345847d60b421e27d` |

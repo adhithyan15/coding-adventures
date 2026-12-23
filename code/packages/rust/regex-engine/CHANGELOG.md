@@ -49,6 +49,21 @@
   seconds too. A repeated body is now compiled once and its instructions
   duplicated. The compiled program, and so matching, is unchanged.
 
+### Matching is bounded (#22639, legacy profile)
+
+- New: `try_is_match`, `try_find`, `try_find_iter` and `try_captures` stop with
+  `MatchBudgetExceeded` after `RegexBuilder::match_limit` work units (default
+  `DEFAULT_MATCH_LIMIT`, 100,000,000; 0 refuses everything). `MatchBudget` and
+  `try_is_match_with` share one budget across calls. A unit is one thread step;
+  see the README.
+- `find_iter`, `captures_iter` and `replace_all` now make one pass over the
+  text, so `a*b|a` is linear: 20,000 characters took about 20 s and now take
+  4 ms. Capture groups are read by a second run limited to each match. Matches
+  and groups are unchanged.
+- `is_match` returns at the first match found instead of following
+  higher-priority threads on.
+- The other methods remain unbounded.
+
 ### Qualification pins
 
 - Refreshed the SafeX profile and scalar-receipt source identities for the

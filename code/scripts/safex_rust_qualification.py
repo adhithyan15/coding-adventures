@@ -169,10 +169,10 @@ EXPECTED_INPUT_IDENTITIES = {
         "git_blob": "b37f8d4ed592248f7c9cae8d577d7f40134b0d97",
     },
     "code/packages/rust/regex-engine/src/lib.rs": {
-        "git_blob": "6f2638a0a0878157f22c001b622e30ca37baad73",
+        "git_blob": "717fe991901efa138f51e19fbad07ac8323c1e9e",
     },
     "code/packages/rust/regex-engine/src/program.rs": {
-        "git_blob": "cf8bbc179219dd913b5fe242777d461645ee903a",
+        "git_blob": "df97236c7e06f258f494dc337f728df5f38c905c",
     },
     "code/packages/rust/regex-engine/src/scalar.rs": {
         "git_blob": "448cbc1408977511b1077ed573b1dd9eee160d32",

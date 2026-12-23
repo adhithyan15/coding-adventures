@@ -142,6 +142,60 @@ instruction limit (`tests/compile_time.rs`).
 
 The `checked` profile has its own caller-supplied limits.
 
+## Match limits
+
+The compile limits bound the program, not the matching. A search does up to
+(program size x text length) work: linear in the text, never exponential, and
+still enormous for a pattern such as `(?:a?){60000}b`, whose 180,000
+instructions are nearly all busy on a run of `a`s. When the pattern or the text
+is untrusted, use the `try_` methods.
+
+| Method | Stops with `MatchBudgetExceeded` |
+| --- | --- |
+| `try_is_match`, `try_find`, `try_captures` | after the regex's match limit |
+| `try_find_iter` | one limit for the whole iteration; yields one `Err`, then ends |
+| `try_is_match_with` | when the caller's shared `MatchBudget` is spent |
+| `is_match`, `find`, `captures`, `find_iter`, `captures_iter`, `replace_all` | never |
+
+The limit is set with `RegexBuilder::match_limit` and is 100,000,000
+(`DEFAULT_MATCH_LIMIT`) if unset: on the order of a second. A limit of 0 refuses
+everything; there is no "unlimited" value. An error says nothing about whether
+the text matches.
+
+A **work unit** is:
+
+| Work | Units |
+| --- | --- |
+| one thread visiting one instruction at one position | 1 |
+| starting a search, per compiled instruction | 1 |
+| starting a search, per byte of text | 1 |
+| copying one capture slot when threads' groups diverge | 4 |
+
+`cat` costs a few units per character. The slot charge is what bounds
+`try_captures` on patterns with many groups, in memory too (under four bytes of
+slot vectors per unit of limit). A charge is taken after each thread is
+followed, so a run can overshoot by at most two visits per instruction.
+
+```rust
+use regex_engine::{MatchBudget, Regex, RegexBuilder};
+
+let re = RegexBuilder::new("(?:a?){1000}b").match_limit(100_000).build().unwrap();
+assert!(re.try_is_match(&"a".repeat(1000)).is_err());
+
+// One budget for a search over many documents.
+let re = Regex::new("fox").unwrap();
+let mut budget = MatchBudget::new(1_000_000);
+for document in ["the fox", "the dog"] {
+    let _found: bool = re.try_is_match_with(document, &mut budget).unwrap();
+}
+```
+
+`find_iter`, `captures_iter` and `replace_all` are **one pass** over the text,
+whatever the pattern: the next match is searched for while the current one can
+still grow, and discarded if it does. `a*b|a` on 20,000 `a`s used to rescan the
+rest of the text after every match and took over ten seconds; it now takes
+milliseconds.
+
 ## Match extents
 
 `is_match` (boolean), `find` (the overall match extent), `captures` (per-group

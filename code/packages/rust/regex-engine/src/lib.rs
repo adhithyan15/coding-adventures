@@ -17,6 +17,15 @@
 //! resolved *leftmost-first* with greedy quantifiers preferring to match more —
 //! the same semantics the `regex` crate uses for these patterns.
 //!
+//! ## Match budgets
+//!
+//! Linear time is not the same as fast: the work is (program size x text
+//! length), and a short pattern can compile to a large program. When patterns or
+//! texts come from somewhere untrusted, use the `try_` methods
+//! ([`Regex::try_is_match`], [`Regex::try_find`], [`Regex::try_find_iter`],
+//! [`Regex::try_captures`]), which give up with [`MatchBudgetExceeded`] once a
+//! [`MatchBudget`] is spent.
+//!
 //! ## Supported syntax
 //!
 //! Literals; `.`; the escapes `\d \D \w \W \s \S` and escaped metacharacters;
@@ -44,7 +53,7 @@ mod scalar;
 mod unicode_tables;
 
 use ast::Flags;
-use program::{Input, Program, RawCaptures};
+use program::{CaptureList, Input, Meter, Program, Scan, Unmetered};
 use std::borrow::Cow;
 
 /// An error building or running a regular expression.
@@ -73,10 +82,109 @@ const MAX_PROGRAM_INSTS: usize = 200_000;
 /// instructions, `ast::MAX_CLASS_RANGES` and 1,000 capture groups.
 const MAX_PATTERN_BYTES: usize = 64 * 1024;
 
+/// The work units each `try_` call may spend unless
+/// [`RegexBuilder::match_limit`] says otherwise. That is on the order of a second
+/// of matching, and far more than an ordinary pattern needs on a large document.
+pub const DEFAULT_MATCH_LIMIT: u64 = 100_000_000;
+
+/// A `try_` method spent its [`MatchBudget`] before it could answer. This says
+/// nothing about whether the pattern matches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MatchBudgetExceeded {
+    /// All the work units the budget had been given.
+    pub limit: u64,
+}
+
+impl std::fmt::Display for MatchBudgetExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "match budget of {} work units exceeded", self.limit)
+    }
+}
+
+impl std::error::Error for MatchBudgetExceeded {}
+
+/// An allowance of matching work, in **work units**.
+///
+/// ## What one unit is
+///
+/// | Work | Units |
+/// | --- | --- |
+/// | one thread visiting one instruction at one position (a *thread step*) | 1 |
+/// | starting a search: per compiled instruction, for its thread lists | 1 |
+/// | starting a search: per byte of text | 1 |
+/// | copying one capture slot when two threads' groups diverge | 4 |
+///
+/// Thread steps dominate. There are at most about (program size x text length)
+/// of them: `cat` costs a few units per character, `(?:a?){60000}b` 180,000.
+/// Counting steps, not time, makes the outcome depend only on the pattern and
+/// the text, so a search that succeeds on one machine succeeds on every machine.
+///
+/// A budget can be shared by many calls, which is how a search over many
+/// documents is bounded as a whole. Once a call has failed, the budget is empty.
+/// A budget of 0 allows nothing; there is no "unlimited" value.
+///
+/// ```
+/// use regex_engine::{MatchBudget, Regex};
+///
+/// let re = Regex::new("(?:a?){1000}b").unwrap();
+/// let document = "a".repeat(1000);
+/// let mut budget = MatchBudget::new(100_000);
+/// assert!(re.try_is_match_with(&document, &mut budget).is_err());
+/// ```
+#[derive(Debug, Clone)]
+pub struct MatchBudget {
+    limit: u64,
+    remaining: u64,
+}
+
+impl MatchBudget {
+    /// A budget of `limit` work units.
+    pub fn new(limit: u64) -> Self {
+        MatchBudget {
+            limit,
+            remaining: limit,
+        }
+    }
+
+    /// Add `units` to the budget, for a caller whose allowance grows with the
+    /// amount of text it searches.
+    pub fn grant(&mut self, units: u64) {
+        self.limit = self.limit.saturating_add(units);
+        self.remaining = self.remaining.saturating_add(units);
+    }
+
+    /// The units not yet spent.
+    pub fn remaining(&self) -> u64 {
+        self.remaining
+    }
+}
+
+impl Meter for MatchBudget {
+    type Stop = MatchBudgetExceeded;
+
+    fn charge(&mut self, units: usize) -> Result<(), MatchBudgetExceeded> {
+        match self.remaining.checked_sub(units as u64) {
+            Some(left) => {
+                self.remaining = left;
+                Ok(())
+            }
+            None => {
+                self.remaining = 0;
+                Err(MatchBudgetExceeded { limit: self.limit })
+            }
+        }
+    }
+}
+
 /// A compiled regular expression.
+///
+/// The plain methods ([`is_match`](Self::is_match), [`find`](Self::find), …)
+/// always finish their work, however long it takes. Their `try_` forms stop at
+/// the match limit.
 #[derive(Debug, Clone)]
 pub struct Regex {
     program: Program,
+    match_limit: u64,
 }
 
 impl Regex {
@@ -95,7 +203,35 @@ impl Regex {
     /// For the boundaries of a match, use [`find`](Self::find).
     pub fn is_match(&self, text: &str) -> bool {
         let input = Input::new(text);
-        self.program.is_match_from(&input, 0)
+        let Ok(matched) = self.program.is_match_from(&input, 0, &mut Unmetered);
+        matched
+    }
+
+    /// [`is_match`](Self::is_match) within this regex's match limit.
+    pub fn try_is_match(&self, text: &str) -> Result<bool, MatchBudgetExceeded> {
+        self.try_is_match_with(text, &mut MatchBudget::new(self.match_limit))
+    }
+
+    /// [`is_match`](Self::is_match), paid for out of a caller's `budget`. The
+    /// regex's own match limit does not apply.
+    pub fn try_is_match_with(
+        &self,
+        text: &str,
+        budget: &mut MatchBudget,
+    ) -> Result<bool, MatchBudgetExceeded> {
+        let input = self.try_input(text, budget)?;
+        self.program.is_match_from(&input, 0, budget)
+    }
+
+    /// Charge what starting a search costs, then prepare the text. The charge
+    /// comes first, so a spent budget allocates nothing.
+    fn try_input(
+        &self,
+        text: &str,
+        budget: &mut MatchBudget,
+    ) -> Result<Input, MatchBudgetExceeded> {
+        budget.charge(self.program.len().saturating_add(text.len()))?;
+        Ok(Input::new(text))
     }
 
     /// The leftmost match in `text`, or `None` if the pattern does not match.
@@ -121,9 +257,16 @@ impl Regex {
     /// `replace_all` build on this.
     pub fn find<'t>(&self, text: &'t str) -> Option<Match<'t>> {
         let input = Input::new(text);
-        self.program
-            .find_from(&input, 0)
-            .map(|(start, end)| Match { text, start, end })
+        let Ok(found) = self.program.find_from(&input, 0, &mut Unmetered);
+        found.map(|(start, end)| Match { text, start, end })
+    }
+
+    /// [`find`](Self::find) within this regex's match limit.
+    pub fn try_find<'t>(&self, text: &'t str) -> Result<Option<Match<'t>>, MatchBudgetExceeded> {
+        let mut budget = MatchBudget::new(self.match_limit);
+        let input = self.try_input(text, &mut budget)?;
+        let found = self.program.find_from(&input, 0, &mut budget)?;
+        Ok(found.map(|(start, end)| Match { text, start, end }))
     }
 
     /// The leftmost match in `text` with its capture groups, or `None`.
@@ -139,9 +282,19 @@ impl Regex {
     /// [`RegexBuilder::build`] time (a DoS guard on per-thread slot state).
     pub fn captures<'t>(&self, text: &'t str) -> Option<Captures<'t>> {
         let input = Input::new(text);
-        self.program
-            .captures_from(&input, 0)
-            .map(|slots| Captures { text, slots })
+        let Ok(found) = self.program.captures_from(&input, 0, &mut Unmetered);
+        found.map(|slots| Captures { text, slots })
+    }
+
+    /// [`captures`](Self::captures) within this regex's match limit.
+    pub fn try_captures<'t>(
+        &self,
+        text: &'t str,
+    ) -> Result<Option<Captures<'t>>, MatchBudgetExceeded> {
+        let mut budget = MatchBudget::new(self.match_limit);
+        let input = self.try_input(text, &mut budget)?;
+        let found = self.program.captures_from(&input, 0, &mut budget)?;
+        Ok(found.map(|slots| Captures { text, slots }))
     }
 
     /// Iterate the leftmost, **non-overlapping** matches in `text`, yielding each
@@ -149,10 +302,34 @@ impl Regex {
     /// a match the search resumes at its end, and an *empty* match immediately
     /// adjacent to the previous match's end is skipped (so `a*` on `"aba"` yields
     /// the two `a`s and the empty gaps, not a doubled empty match).
+    ///
+    /// The whole iteration is one pass over `text`, so it costs no more than
+    /// (program size x text length) even for a pattern such as `a*b|a`.
     pub fn find_iter<'r, 't>(&'r self, text: &'t str) -> FindIter<'r, 't> {
         FindIter {
-            it: Searcher::new(&self.program, text),
+            it: Searcher::new(&self.program, Input::new(text)),
             text,
+        }
+    }
+
+    /// [`find_iter`](Self::find_iter) within this regex's match limit, which
+    /// covers the whole iteration. If it runs out, the iterator yields one
+    /// error and then ends: the matches before it are correct but not all.
+    pub fn try_find_iter<'r, 't>(&'r self, text: &'t str) -> TryFindIter<'r, 't> {
+        let mut budget = MatchBudget::new(self.match_limit);
+        let (input, failed) = match self.try_input(text, &mut budget) {
+            Ok(input) => (input, None),
+            Err(error) => (Input::new(""), Some(error)),
+        };
+        let mut it = Searcher::new(&self.program, input);
+        if failed.is_some() {
+            it.scan.stop();
+        }
+        TryFindIter {
+            it,
+            text,
+            budget,
+            failed,
         }
     }
 
@@ -160,7 +337,7 @@ impl Regex {
     /// groups. Same non-overlapping semantics as [`find_iter`](Self::find_iter).
     pub fn captures_iter<'r, 't>(&'r self, text: &'t str) -> CapturesIter<'r, 't> {
         CapturesIter {
-            it: Searcher::new(&self.program, text),
+            it: Searcher::new(&self.program, Input::new(text)),
             text,
         }
     }
@@ -171,19 +348,16 @@ impl Regex {
     /// replacement) or a replacement **string** with `$N`/`${N}` numbered-group
     /// references and `$$` for a literal `$` — see [`Replacer`].
     pub fn replace_all<'t, R: Replacer>(&self, text: &'t str, mut rep: R) -> Cow<'t, str> {
-        let mut searcher = Searcher::new(&self.program, text);
+        let mut searcher = Searcher::new(&self.program, Input::new(text));
         let mut out: Option<String> = None;
         let mut last_byte = 0usize;
-        while let Some(raw) = searcher.next_raw() {
+        while let Some(slots) = searcher.next_slots() {
             // Slots 0/1 are always set on a match.
-            let start = raw.byte_slots[0].expect("overall start");
-            let end = raw.byte_slots[1].expect("overall end");
+            let start = slots[0].expect("overall start");
+            let end = slots[1].expect("overall end");
             let dst = out.get_or_insert_with(|| String::with_capacity(text.len()));
             dst.push_str(&text[last_byte..start]);
-            let caps = Captures {
-                text,
-                slots: raw.byte_slots,
-            };
+            let caps = Captures { text, slots };
             rep.replace_append(&caps, dst);
             last_byte = end;
         }
@@ -199,41 +373,39 @@ impl Regex {
 
 /// Drives leftmost non-overlapping iteration over a compiled program, mirroring
 /// the `regex` crate's match-iterator semantics (resume at the previous match's
-/// end; skip an empty match sitting exactly at that end). Works in char positions
-/// for control and reports byte offsets.
+/// end; skip an empty match sitting exactly at that end). [`Scan`] finds the
+/// match extents in one pass; capture groups are read per match, on demand.
 struct Searcher<'r> {
     program: &'r Program,
     input: Input,
-    from: usize,             // next char index to search from
-    last_end: Option<usize>, // char index of the previous match's end
+    scan: Scan,
+    /// Scratch space for reading groups, allocated by the first match to need it.
+    lists: Option<(CaptureList, CaptureList)>,
 }
 
 impl<'r> Searcher<'r> {
-    fn new(program: &'r Program, text: &str) -> Self {
+    fn new(program: &'r Program, input: Input) -> Self {
         Searcher {
             program,
-            input: Input::new(text),
-            from: 0,
-            last_end: None,
+            input,
+            scan: Scan::new(program),
+            lists: None,
         }
     }
 
-    fn next_raw(&mut self) -> Option<RawCaptures> {
-        loop {
-            let raw = self.program.captures_at(&self.input, self.from)?;
-            if raw.start_char == raw.end_char {
-                // Empty match: always step forward one char so we make progress…
-                self.from = raw.end_char + 1;
-                // …and skip it if it sits exactly where the previous match ended.
-                if Some(raw.end_char) == self.last_end {
-                    continue;
-                }
-            } else {
-                self.from = raw.end_char;
-            }
-            self.last_end = Some(raw.end_char);
-            return Some(raw);
-        }
+    /// The next match as byte offsets.
+    fn next_span<M: Meter>(&mut self, meter: &mut M) -> Result<Option<(usize, usize)>, M::Stop> {
+        let found = self.scan.next(self.program, &self.input, meter)?;
+        Ok(found.map(|(start, end)| (self.input.offsets[start], self.input.offsets[end])))
+    }
+
+    /// The next match as byte capture slots.
+    fn next_slots(&mut self) -> Option<Vec<Option<usize>>> {
+        let Ok(found) = self.scan.next(self.program, &self.input, &mut Unmetered);
+        let Ok(slots) =
+            self.program
+                .captures_of(&self.input, found?, &mut self.lists, &mut Unmetered);
+        Some(slots)
     }
 }
 
@@ -246,12 +418,44 @@ pub struct FindIter<'r, 't> {
 impl<'t> Iterator for FindIter<'_, 't> {
     type Item = Match<'t>;
     fn next(&mut self) -> Option<Match<'t>> {
-        let raw = self.it.next_raw()?;
+        let Ok(found) = self.it.next_span(&mut Unmetered);
+        let (start, end) = found?;
         Some(Match {
             text: self.text,
-            start: raw.byte_slots[0].expect("overall start"),
-            end: raw.byte_slots[1].expect("overall end"),
+            start,
+            end,
         })
+    }
+}
+
+/// Iterator over match extents under a budget; see [`Regex::try_find_iter`].
+pub struct TryFindIter<'r, 't> {
+    it: Searcher<'r>,
+    text: &'t str,
+    budget: MatchBudget,
+    /// The budget was too small even to start.
+    failed: Option<MatchBudgetExceeded>,
+}
+
+impl<'t> Iterator for TryFindIter<'_, 't> {
+    type Item = Result<Match<'t>, MatchBudgetExceeded>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(error) = self.failed.take() {
+            return Some(Err(error));
+        }
+        match self.it.next_span(&mut self.budget) {
+            Ok(found) => found.map(|(start, end)| {
+                Ok(Match {
+                    text: self.text,
+                    start,
+                    end,
+                })
+            }),
+            Err(error) => {
+                self.it.scan.stop();
+                Some(Err(error))
+            }
+        }
     }
 }
 
@@ -264,10 +468,10 @@ pub struct CapturesIter<'r, 't> {
 impl<'t> Iterator for CapturesIter<'_, 't> {
     type Item = Captures<'t>;
     fn next(&mut self) -> Option<Captures<'t>> {
-        let raw = self.it.next_raw()?;
+        let slots = self.it.next_slots()?;
         Some(Captures {
             text: self.text,
-            slots: raw.byte_slots,
+            slots,
         })
     }
 }
@@ -482,6 +686,7 @@ pub struct RegexBuilder<'a> {
     pattern: &'a str,
     case_insensitive: bool,
     dot_matches_new_line: bool,
+    match_limit: u64,
 }
 
 impl<'a> RegexBuilder<'a> {
@@ -491,7 +696,17 @@ impl<'a> RegexBuilder<'a> {
             pattern,
             case_insensitive: false,
             dot_matches_new_line: false,
+            match_limit: DEFAULT_MATCH_LIMIT,
         }
+    }
+
+    /// The work units each `try_` call on the built regex may spend (see
+    /// [`MatchBudget`] for the unit; default [`DEFAULT_MATCH_LIMIT`]). 0 makes
+    /// every `try_` call fail; it does not mean "unlimited". The plain methods
+    /// ignore the limit.
+    pub fn match_limit(&mut self, units: u64) -> &mut Self {
+        self.match_limit = units;
+        self
     }
 
     /// Enable case-insensitive matching (Unicode simple case folding in Unicode
@@ -526,7 +741,10 @@ impl<'a> RegexBuilder<'a> {
             ast::parse(self.pattern, initial).map_err(|e| Error(e.to_string()))?;
         let program = program::compile(&tree, group_count, flags, MAX_PROGRAM_INSTS)
             .map_err(|e| Error(e.to_string()))?;
-        Ok(Regex { program })
+        Ok(Regex {
+            program,
+            match_limit: self.match_limit,
+        })
     }
 }
 
@@ -867,5 +1085,128 @@ mod tests {
         let re = Regex::new("(a*)*b").unwrap();
         let input = "a".repeat(50);
         assert!(!re.is_match(&input)); // no trailing b
+    }
+}
+
+#[cfg(test)]
+mod scan_tests {
+    //! [`Scan`] finds every match in one pass. These tests hold it to the
+    //! definition it replaces: search, then search again from the match's end.
+
+    use crate::ast::{self, Flags};
+    use crate::program::{compile, Input, Program, Scan, Unmetered};
+
+    fn program(pattern: &str) -> Option<Program> {
+        let (tree, groups, flags) = ast::parse(pattern, Flags::default()).ok()?;
+        compile(&tree, groups, flags, 10_000).ok()
+    }
+
+    /// The restart-at-every-match iterator, one full capture search per match.
+    fn by_restarting(program: &Program, input: &Input) -> Vec<Vec<Option<usize>>> {
+        let char_at = |byte: usize| input.offsets.binary_search(&byte).unwrap();
+        let (mut from, mut last_end, mut out) = (0, None, Vec::new());
+        while from <= input.chars.len() {
+            let Ok(found) = program.captures_from(input, from, &mut Unmetered);
+            let Some(slots) = found else { break };
+            let (start, end) = (char_at(slots[0].unwrap()), char_at(slots[1].unwrap()));
+            from = if start == end { end + 1 } else { end };
+            if start == end && last_end == Some(end) {
+                continue;
+            }
+            last_end = Some(end);
+            out.push(slots);
+        }
+        out
+    }
+
+    fn by_scanning(program: &Program, input: &Input) -> Vec<Vec<Option<usize>>> {
+        let mut scan = Scan::new(program);
+        let (mut lists, mut out) = (None, Vec::new());
+        while let Ok(Some(span)) = scan.next(program, input, &mut Unmetered) {
+            let Ok(slots) = program.captures_of(input, span, &mut lists, &mut Unmetered);
+            out.push(slots);
+        }
+        out
+    }
+
+    /// A small deterministic generator, so a failure can be replayed.
+    struct Rng(u64);
+
+    impl Rng {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % n as u64) as usize
+        }
+    }
+
+    /// A random pattern over a tiny alphabet, so that matches, overlaps, empty
+    /// matches and abandoned higher-priority threads are all common.
+    fn pattern(rng: &mut Rng, depth: usize) -> String {
+        const ATOMS: [&str; 14] = [
+            "a", "b", "é", ".", "[ab]", "[^a]", "", "^", "$", r"\b", r"\B", "(?m:^)", "(?m:$)",
+            "(?s:.)",
+        ];
+        if depth == 0 || rng.below(3) == 0 {
+            return ATOMS[rng.below(ATOMS.len())].to_string();
+        }
+        match rng.below(6) {
+            0 => pattern(rng, depth - 1) + &pattern(rng, depth - 1),
+            1 => format!("{}|{}", pattern(rng, depth - 1), pattern(rng, depth - 1)),
+            2 => format!("({})", pattern(rng, depth - 1)),
+            3 => format!(
+                "(?:{}|{})",
+                pattern(rng, depth - 1),
+                pattern(rng, depth - 1)
+            ),
+            _ => {
+                const QUANTIFIERS: [&str; 8] = ["*", "+", "?", "*?", "+?", "??", "{2}", "{1,3}"];
+                let quantifier = QUANTIFIERS[rng.below(QUANTIFIERS.len())];
+                format!("(?:{}){quantifier}", pattern(rng, depth - 1))
+            }
+        }
+    }
+
+    fn text(rng: &mut Rng) -> String {
+        const CHARS: [char; 6] = ['a', 'a', 'b', 'é', ' ', '\n'];
+        (0..rng.below(12))
+            .map(|_| CHARS[rng.below(CHARS.len())])
+            .collect()
+    }
+
+    #[test]
+    fn one_pass_matches_restarting_on_a_random_corpus() {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        let mut compared = 0;
+        for _ in 0..6_000 {
+            let source = pattern(&mut rng, 4);
+            let Some(program) = program(&source) else {
+                continue;
+            };
+            for _ in 0..8 {
+                let text = text(&mut rng);
+                let input = Input::new(&text);
+                assert_eq!(
+                    by_scanning(&program, &input),
+                    by_restarting(&program, &input),
+                    "pattern {source:?} text {text:?}"
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 30_000, "only {compared} cases compiled");
+    }
+
+    #[test]
+    fn a_stopped_scan_yields_nothing_more() {
+        let program = program("a").unwrap();
+        let input = Input::new("aaa");
+        let mut scan = Scan::new(&program);
+        let Ok(first) = scan.next(&program, &input, &mut Unmetered);
+        assert_eq!(first, Some((0, 1)));
+        scan.stop();
+        let Ok(after) = scan.next(&program, &input, &mut Unmetered);
+        assert_eq!(after, None);
     }
 }
