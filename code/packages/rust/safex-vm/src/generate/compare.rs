@@ -358,6 +358,13 @@ struct Node {
     read: char,
 }
 
+/// The bytes charged for one state whose two kernels hold `kernels`
+/// instructions: the node and its key, three times over for growing
+/// containers, and the shared kernels.
+pub(super) fn state_charge(kernels: usize) -> usize {
+    3 * (size_of::<Node>() + size_of::<State>()) + kernels * size_of::<u32>() + 64
+}
+
 fn spell(nodes: &[Node], mut at: usize) -> String {
     let mut chars = Vec::new();
     while at != 0 {
@@ -405,11 +412,8 @@ fn product(
             ));
         }
         let kernels = state.sides[0].kernel.len() + state.sides[1].kernel.len();
-        // The node and its key, three times over for growing containers, and
-        // the shared kernels.
-        let more = 3 * (size_of::<Node>() + size_of::<State>()) + kernels * size_of::<u32>() + 64;
         bytes = bytes
-            .checked_add(more as u64)
+            .checked_add(state_charge(kernels) as u64)
             .filter(|&total| total <= limits.max_state_bytes)
             .ok_or_else(|| Meter::exceeded(GenerateResource::StateBytes, limits.max_state_bytes))?;
         seen.try_reserve(1)

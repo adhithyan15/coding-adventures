@@ -9,7 +9,7 @@
 //! fail proves nothing.
 
 use super::alphabet::representatives;
-use super::compare::{compare_under, Rules as CompareRules};
+use super::compare::{compare_under, state_charge, Rules as CompareRules};
 use super::derive::{window, write, Rules as ExampleRules, Shape, Windows};
 use super::near::Rules as NearRules;
 use super::*;
@@ -1093,4 +1093,70 @@ fn spent_work_of_every_u64_refuses_a_charge_of_nothing() {
     meter.work(u64::MAX).unwrap();
     assert!(meter.work(1).is_err());
     assert!(meter.work(0).is_err());
+}
+
+/// A call may spend exactly `max_work`; the next unit is refused.
+#[test]
+fn the_work_budget_is_exact() {
+    let meter = &mut working(10);
+    meter.work(10).unwrap();
+    assert_eq!(
+        meter.work(1),
+        Err(Meter::exceeded(GenerateResource::Work, 10))
+    );
+    assert_eq!(
+        working(10).work(11),
+        Err(Meter::exceeded(GenerateResource::Work, 10))
+    );
+}
+
+/// `compare` keeps exactly `max_states` states. Comparing `ab` with `ab` as
+/// whole texts meets six: three where both sides are still alive (the start,
+/// after `a`, after `ab`, each side waiting at one instruction) and three
+/// where both have failed (after a word character, a line break or another
+/// character, waiting at none).
+#[test]
+fn the_state_budget_of_compare_is_exact() {
+    let ab = whole(|ir| ir.literal("ab"), Extent::WholeText);
+    let held = |max_states| {
+        let limits = GenerationLimits {
+            max_states,
+            ..GenerationLimits::default()
+        };
+        compare(&ab, &ab, &limits)
+    };
+    assert!(held(6).unwrap().is_equivalent());
+    // The sixth is met while texts of one length are still being read.
+    assert_eq!(
+        held(5),
+        Err(GenerateError::Budget {
+            resource: GenerateResource::States,
+            limit: 5,
+            decided_length: Some(1),
+        })
+    );
+}
+
+/// `compare` charges each state before it keeps it, so the six states above
+/// cost exactly their sum: not a byte less will do.
+#[test]
+fn the_state_byte_budget_of_compare_is_exact() {
+    let ab = whole(|ir| ir.literal("ab"), Extent::WholeText);
+    let need = 3 * state_charge(2) as u64 + 3 * state_charge(0) as u64;
+    let held = |max_state_bytes| {
+        let limits = GenerationLimits {
+            max_state_bytes,
+            ..GenerationLimits::default()
+        };
+        compare(&ab, &ab, &limits)
+    };
+    assert!(held(need).unwrap().is_equivalent());
+    assert!(matches!(
+        held(need - 1),
+        Err(GenerateError::Budget {
+            resource: GenerateResource::StateBytes,
+            limit,
+            ..
+        }) if limit == need - 1
+    ));
 }

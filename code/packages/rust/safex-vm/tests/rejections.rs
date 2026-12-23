@@ -270,6 +270,46 @@ fn size_budgets_are_sfx_lim_002() {
     assert!(CheckedPattern::compile(&two, base).is_ok());
 }
 
+/// A size limit of exactly what the pattern needs passes, and one less is
+/// `SFX-LIM-002`.
+fn size_limit_is_exactly(need: usize, p: &Pattern, held: impl Fn(usize) -> Limits) {
+    let at = CheckedPattern::compile(p, held(need));
+    assert!(at.is_ok(), "{need}: {:?}", at.err());
+    assert_eq!(id_with(p, held(need - 1)), "SFX-LIM-002", "{need}");
+}
+
+/// The depth of a capture over a set is 2, and its name `name` is 4 bytes.
+#[test]
+fn the_depth_and_name_budgets_are_exact() {
+    let base = Limits::default();
+    let two = pattern(|ir| {
+        let a = ir.set(&[('a', 'a')]);
+        ir.capture("name", a)
+    });
+    size_limit_is_exactly(2, &two, |max_nesting_depth| Limits {
+        max_nesting_depth,
+        ..base
+    });
+    size_limit_is_exactly(4, &two, |max_name_bytes| Limits {
+        max_name_bytes,
+        ..base
+    });
+}
+
+/// The content of a `nested` is a table of its own, without the delimiters:
+/// the two ranges of the set, and the same two again under the `nested`.
+#[test]
+fn the_ranges_of_nested_content_are_budgeted_exactly() {
+    let p = pattern(|ir| {
+        let content = ir.set(&[('a', 'a'), ('c', 'c')]);
+        ir.nested('(', ')', 2, content)
+    });
+    size_limit_is_exactly(4, &p, |max_class_ranges| Limits {
+        max_class_ranges,
+        ..Limits::default()
+    });
+}
+
 #[test]
 fn wide_repetition_is_sfx_lim_003() {
     for (min, max) in [(11, None), (0, Some(11))] {
