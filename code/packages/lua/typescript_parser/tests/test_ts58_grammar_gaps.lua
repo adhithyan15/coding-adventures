@@ -22,6 +22,19 @@
 -- `{ type }` and `{ type as t }` still import a binding NAMED `type`, a
 -- rest parameter still follows a comma, and generic array types and
 -- unions still parse.
+--
+-- Slice B1 added five more forms:
+--
+--   rule                      source that did not parse
+--   ------------------------  ---------------------------------------
+--   call / member_expression  f<T>(x), new Set<string>()
+--   type_member               { a: string; b: number }, { a, b }
+--   union / intersection      type X = | A | B
+--   property_name, member     { default: 1 }, x.new, { new: number }
+--   array_type                (typeof X)[number], T["k"], T[K][]
+--
+-- `a < b > (c)` is read as tsc reads it, a call with type argument `b`;
+-- `a < b > c` and `a < b && c > (d)` stay comparisons.
 
 package.path = (
     "../src/?.lua;"                                              ..
@@ -76,6 +89,31 @@ local function all_tokens(ast, rule_name)
         parts[#parts + 1] = tokens_of(node)
     end
     return table.concat(parts, " | ")
+end
+
+--- The rule names of a node's direct child nodes, in order.
+local function child_rules(node)
+    local rules = {}
+    for _, child in ipairs(node.children) do
+        if child.rule_name then rules[#rules + 1] = child.rule_name end
+    end
+    return rules
+end
+
+--- True if `list` contains `value`.
+local function contains(list, value)
+    for _, item in ipairs(list) do
+        if item == value then return true end
+    end
+    return false
+end
+
+--- True if some `rule_name` node's direct tokens are exactly `want`.
+local function some_tokens_equal(ast, rule_name, want)
+    for _, node in ipairs(find_nodes(ast, rule_name)) do
+        if tokens_of(node) == want then return true end
+    end
+    return false
 end
 
 --- True if some `rule_name` node's direct tokens start with `first`.
@@ -149,6 +187,78 @@ describe("ts5.8 grammar gaps (#21879): new forms", function()
     end)
 end)
 
+describe("ts5.8 grammar gaps (#21879 slice B1): new forms", function()
+    it("parses type arguments on new", function()
+        local found = false
+        for _, node in ipairs(find_nodes(parse("new Set<string>();"), "member_expression")) do
+            local first = node.children[1]
+            if not first.rule_name and first.value == "new"
+                and contains(child_rules(node), "type_arguments") then
+                found = true
+            end
+        end
+        assert.is_true(found, "no `new` member_expression with type_arguments")
+        local ast = parse("new Map<number, number>();")
+        assert.are.equal(1, #find_nodes(ast, "type_arguments"))
+        assert.are.equal(",", all_tokens(ast, "type_argument_list"))
+    end)
+
+    it("parses type arguments on a call", function()
+        local calls = find_nodes(parse("f<T>(x);"), "call_expression")
+        assert.are.equal(1, #calls)
+        local rules = child_rules(calls[1])
+        assert.are.same({ "type_arguments", "arguments" }, { rules[#rules - 1], rules[#rules] })
+    end)
+
+    it("reads a < b > (c) as tsc does: a call with type argument b", function()
+        local ast = parse("a < b > (c);")
+        local calls = find_nodes(ast, "call_expression")
+        assert.are.equal(1, #calls)
+        assert.is_true(contains(child_rules(calls[1]), "type_arguments"))
+        assert.is_false(some_tokens_equal(ast, "relational_expression", "< >"))
+    end)
+
+    it("separates type members with ; or , and lets the last one omit it", function()
+        assert.are.equal("; | ", all_tokens(parse("let t: { a: string; b: number };"), "type_member"))
+        assert.are.equal(", | ", all_tokens(parse("let u: { a: string, b: number };"), "type_member"))
+    end)
+
+    it("accepts a leading | or & in unions and intersections", function()
+        assert.is_true(some_tokens_equal(parse("type X = | A | B;"), "union_type", "| |"))
+        assert.is_true(some_tokens_equal(parse("type Y = & A & B;"), "intersection_type", "& &"))
+    end)
+
+    it("accepts reserved words as property names", function()
+        assert.are.equal("default | new",
+            all_tokens(parse("let o = { default: false, new: 1 };"), "reserved_word"))
+        assert.are.equal("default | new", all_tokens(parse("x.default; y.new;"), "reserved_word"))
+        assert.are.equal("default | delete",
+            all_tokens(parse("interface I { default: string; delete(): void }"), "reserved_word"))
+        local ast = parse("let t: { new: number };")
+        assert.are.equal("new", all_tokens(ast, "reserved_word"))
+        assert.are.equal(0, #find_nodes(ast, "construct_signature"))
+    end)
+
+    it("parses indexed access types", function()
+        local indexed = {}
+        for _, node in ipairs(find_nodes(parse("type A = (typeof X)[number];"), "array_type")) do
+            if contains(child_rules(node), "type_expression") then indexed[#indexed + 1] = node end
+        end
+        assert.are.equal(1, #indexed)
+        assert.are.equal("[ ]", tokens_of(indexed[1]))
+        assert.are.equal(1, #find_nodes(parse('type B = T["k"];'), "literal_type"))
+        assert.is_true(some_tokens_equal(parse("type C = T[K][];"), "array_type", "[ ] [ ]"))
+    end)
+
+    it("lets the member of a mapped type end with ;", function()
+        local ast = parse("type M = { [K in T]: X; };")
+        local mapped = find_nodes(ast, "mapped_type")
+        assert.are.equal(1, #mapped)
+        assert.are.equal("; }", tokens_of(mapped[1]):sub(-3))
+        assert.are.equal(0, #find_nodes(ast, "object_type"))
+    end)
+end)
+
 describe("ts5.8 grammar gaps (#21879): kept forms", function()
     it("still imports a binding named type", function()
         assert.are.equal("type", all_tokens(parse('import { type } from "z";'), "import_specifier"))
@@ -178,5 +288,84 @@ describe("ts5.8 grammar gaps (#21879): kept forms", function()
             if tokens_of(node) == "| |" then found = true end
         end
         assert.is_true(found)
+    end)
+
+    it("still reads comparisons that are not calls", function()
+        local ast = parse("a < b > c;")
+        assert.are.equal(0, #find_nodes(ast, "type_arguments"))
+        assert.are.equal(0, #find_nodes(ast, "call_expression"))
+        assert.is_true(some_tokens_equal(ast, "relational_expression", "< >"))
+        assert.are.equal(0, #find_nodes(parse("a < b && c > (d);"), "type_arguments"))
+    end)
+
+    it("still parses nested generic calls", function()
+        assert.are.equal(2, #find_nodes(parse("f<Array<number> >(x);"), "type_arguments"))
+        local ast = parse("f<Map<string, Set<Array<T> > > >(x);")
+        assert.are.equal(4, #find_nodes(ast, "type_arguments"))
+        assert.are.equal(1, #find_nodes(ast, "call_expression"))
+    end)
+
+    -- Flat lists of comparisons parse at any practical length. Each `a < b`
+    -- could start a type argument list, and without the grammar's fast-fail
+    -- check each later one nested inside the one before, so the rule depth
+    -- grew with the length of the list. n items must give n comparisons and
+    -- no type arguments; a chain of n names joined by `<` must give one
+    -- comparison with n - 1 operators.
+    for _, n in ipairs({ 50, 200 }) do
+        it("still reads flat lists of " .. n .. " comparisons as comparisons", function()
+            local pairs_, items, names, ops = {}, {}, {}, {}
+            for k = 1, n do
+                pairs_[k] = "a < b"
+                items[k] = "i < " .. (k - 1)
+                names[k] = "a"
+            end
+            for k = 1, n - 1 do ops[k] = "<" end
+            local sources = {
+                "f(" .. table.concat(pairs_, ", ") .. ");",
+                "x = [" .. table.concat(items, ", ") .. "];",
+            }
+            for _, source in ipairs(sources) do
+                local ast = parse(source)
+                assert.are.equal(0, #find_nodes(ast, "type_arguments"))
+                local count = 0
+                for _, node in ipairs(find_nodes(ast, "relational_expression")) do
+                    if tokens_of(node) == "<" then count = count + 1 end
+                end
+                assert.are.equal(n, count)
+            end
+            local ast = parse("x = " .. table.concat(names, " < ") .. ";")
+            assert.are.equal(0, #find_nodes(ast, "type_arguments"))
+            assert.is_true(some_tokens_equal(ast, "relational_expression", table.concat(ops, " ")))
+        end)
+    end
+
+    -- Lua's own stack is deep: before the fix the nesting overflowed it
+    -- between 4,000 and 5,000 items, so a 5,000-item list is checked too.
+    it("still reads a flat list of 5,000 comparisons as comparisons", function()
+        local pairs_ = {}
+        for k = 1, 5000 do pairs_[k] = "a < b" end
+        local ast = parse("f(" .. table.concat(pairs_, ", ") .. ");")
+        assert.are.equal(0, #find_nodes(ast, "type_arguments"))
+    end)
+
+    it("still parses a mapped type without a separator", function()
+        local ast = parse("type M = { [K in T]: X };")
+        assert.are.equal(1, #find_nodes(ast, "mapped_type"))
+        assert.are.equal(0, #find_nodes(ast, "object_type"))
+    end)
+
+    it("keeps a quoted property name a STRING", function()
+        local ast = parse('x = { "default": 1 };')
+        assert.are.equal(0, #find_nodes(ast, "reserved_word"))
+        local names = find_nodes(ast, "property_name")
+        assert.are.equal(1, #names)
+        assert.are.equal("STRING", names[1].children[1].type)
+    end)
+
+    it("still rejects members with no separator and a string after a dot", function()
+        for _, source in ipairs({ "let t: { a: string b: number };", 'x."new";' }) do
+            local ok = pcall(typescript_parser.parse, source, "ts5.8")
+            assert.is_false(ok, source .. " should not parse")
+        end
     end)
 end)

@@ -23,11 +23,6 @@ Compose. Each host supplies its native node/component/widget (for example a
 Metal `AnyView`, Qt `Component`, or Direct2D-backed `UIElement`) without
 recreating the surrounding chrome in backend-specific UI code.
 
-The generated HTML and Web Component interaction acceptance projects use
-jsdom 28.1.0 with a jsdom-scoped parse5 8.1.1 override. Their supported Node
-range is `^20.19.0 || ^22.12.0 || >=24.0.0`; `build-all` audits both generated
-web projects after their interaction tests.
-
 ## Contract
 
 - Slots carry the current address, page title, status text, bookmark label,

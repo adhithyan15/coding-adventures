@@ -694,20 +694,6 @@
         "code/specs/FM02-forme-plugin-host.md"
       ]
     },
-    "build-macos-os-suites": {
-      "scope": "step",
-      "description": "Suites that run only on macOS plus the Go capability analyzer tests whose temp-path and architecture checks are platform-sensitive.",
-      "packages": [
-        "typescript/forme-sandbox-core",
-        "typescript/forme-sandbox-macos",
-        "go/ca-capability-analyzer"
-      ],
-      "paths": [
-        "code/scripts/adj_stdlib_provenance.py",
-        "code/scripts/tests/test_adj_stdlib_provenance.py",
-        "code/specs/FM02-forme-plugin-host.md"
-      ]
-    },
     "build-windows-recipes": {
       "scope": "step",
       "description": "Runs the Windows affected-package build when a pull request changes any BUILD_windows recipe, so a Windows fix is proven on that PR instead of by the next daily cross-OS build.",

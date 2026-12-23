@@ -242,32 +242,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - backend: qt
-            toolkit: Qt
-            platform: Linux
-            os: ubuntu-latest
-            runtime: libtask_mosaic_app.so
-          - backend: flutter
-            toolkit: Flutter
-            platform: Linux
-            os: ubuntu-latest
-            runtime: libtask_mosaic_app.so
-          - backend: compose
-            toolkit: Compose Desktop
-            platform: Linux
-            os: ubuntu-latest
-            runtime: libtask_mosaic_app.so
-          - backend: swiftui
-            toolkit: SwiftUI
-            platform: macOS
-            os: macos-latest
-            runtime: libtask_mosaic_app.dylib
-          - backend: xaml
-            toolkit: WinUI/XAML
-            platform: Windows
-            os: windows-2025
-            runtime: task_mosaic_app.dll
+        # The SwiftUI (macOS) row is built only for a real release (workflow_dispatch):
+        # hosted macOS runners are too scarce to hold a pull request on, so a
+        # pull request validates the other platforms and a macOS-only
+        # regression surfaces when a release is dispatched. The first list is
+        # the release matrix, the second every pull request's.
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '[{"backend": "qt", "toolkit": "Qt", "platform": "Linux", "os": "ubuntu-latest", "runtime": "libtask_mosaic_app.so"}, {"backend": "flutter", "toolkit": "Flutter", "platform": "Linux", "os": "ubuntu-latest", "runtime": "libtask_mosaic_app.so"}, {"backend": "compose", "toolkit": "Compose Desktop", "platform": "Linux", "os": "ubuntu-latest", "runtime": "libtask_mosaic_app.so"}, {"backend": "swiftui", "toolkit": "SwiftUI", "platform": "macOS", "os": "macos-latest", "runtime": "libtask_mosaic_app.dylib"}, {"backend": "xaml", "toolkit": "WinUI/XAML", "platform": "Windows", "os": "windows-2025", "runtime": "task_mosaic_app.dll"}]'
+          || '[{"backend": "qt", "toolkit": "Qt", "platform": "Linux", "os": "ubuntu-latest", "runtime": "libtask_mosaic_app.so"}, {"backend": "flutter", "toolkit": "Flutter", "platform": "Linux", "os": "ubuntu-latest", "runtime": "libtask_mosaic_app.so"}, {"backend": "compose", "toolkit": "Compose Desktop", "platform": "Linux", "os": "ubuntu-latest", "runtime": "libtask_mosaic_app.so"}, {"backend": "xaml", "toolkit": "WinUI/XAML", "platform": "Windows", "os": "windows-2025", "runtime": "task_mosaic_app.dll"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout the validated release commit

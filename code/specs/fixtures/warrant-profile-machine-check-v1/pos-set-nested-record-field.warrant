@@ -1,0 +1,7 @@
+-- expect: ok
+-- row: VER04y 3.5 set of a record-typed field
+warrant t v1 profile hardware
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Pair(lo: Acc, hi: Acc)
+  record Other(zz: Bits<4>)
+  model f(s: Pair, a: Acc) -> Pair = set<hi>(s, a)

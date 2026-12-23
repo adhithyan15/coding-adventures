@@ -13,7 +13,7 @@ use chief_of_staff_channel_endpoints::{
 use chief_of_staff_host_control_protocol::{
     ChannelBindingAccess, LaunchBindings, LevelOneModelBinding,
 };
-use chief_of_staff_host_runtime::VerifiedAgentPackage;
+use chief_of_staff_host_runtime::{check_package_manifest, HostRuntimeError, VerifiedAgentPackage};
 use chief_of_staff_skill_package::{load_verified_skill, SkillPackageError};
 use chief_of_staff_skill_parser::ParsedSkill;
 use llm_gateway::{
@@ -142,6 +142,8 @@ pub enum LevelOneRuntimeError {
     Channel(ChannelEndpointError),
     /// A verified package did not contain matching Level 1 instructions and policy.
     Package(Box<SkillPackageError>),
+    /// The signed manifest may not run under the key that signed it (D18V V-D2a).
+    Admission(Box<HostRuntimeError>),
 }
 
 impl Display for LevelOneRuntimeError {
@@ -156,6 +158,7 @@ impl Display for LevelOneRuntimeError {
             Self::Llm(error) => write!(formatter, "Level 1 model call failed: {error}"),
             Self::Channel(error) => write!(formatter, "Level 1 channel operation failed: {error}"),
             Self::Package(error) => write!(formatter, "Level 1 package rejected: {error}"),
+            Self::Admission(error) => write!(formatter, "Level 1 package refused: {error}"),
         }
     }
 }
@@ -191,10 +194,16 @@ pub struct LevelOneLaunchPlan {
 
 impl LevelOneLaunchPlan {
     /// Require exact channel names, directions, and model settings for a signed package.
+    ///
+    /// The package is first put through the same admission check as the
+    /// supervisor's (D18V V-D2a). This is the host's own copy of that refusal:
+    /// it does not assume that whoever started it looked.
     pub fn from_verified_package(
         package: &VerifiedAgentPackage,
         bindings: &LaunchBindings,
     ) -> Result<Self, LevelOneRuntimeError> {
+        check_package_manifest(package)
+            .map_err(|error| LevelOneRuntimeError::Admission(Box::new(error)))?;
         let skill = load_verified_skill(package)?;
         let model = bindings
             .level_one_model()
@@ -443,6 +452,7 @@ mod tests {
     use llm_gateway::{MockLlmClient, MockResponse, RequestFingerprint};
     use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const SKILL: &str = "# Weather Reporter\n\nYou are a friendly weather reporting agent.\n\n## Capabilities needed\n- none\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n\n## Output format\nKeep the forecast brief.\n";
@@ -502,10 +512,21 @@ mod tests {
             .unwrap()
     }
 
+    /// A per-process counter for temporary names. Tests run in parallel, and
+    /// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+    /// of them can read the same time: process id and clock alone can name one
+    /// path twice. The counter makes every name in this process distinct; the
+    /// time keeps names distinct across runs that reuse a pid.
+    fn unique_suffix() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+
     fn package_dir(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "chief-skill-runtime-{label}-{}-{}",
+            "chief-skill-runtime-{label}-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
@@ -772,6 +793,36 @@ mod tests {
         assert!(matches!(
             LevelOneLaunchPlan::from_verified_package(&package, &no_model),
             Err(LevelOneRuntimeError::InvalidLaunchBindings)
+        ));
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    /// D18V V-D2a (#22147): the launch plan is the host's own refusal, for a
+    /// host that no supervisor admitted.
+    #[test]
+    fn launch_plan_refuses_a_tier_above_the_signing_keys_ceiling() {
+        let path = package_dir("over-ceiling");
+        let (public_key, secret_key) = generate_keypair(&[64; 32]);
+        let over = WIRED_SKILL.replace("privilege_tier: 0", "privilege_tier: 3");
+        assert_ne!(over, WIRED_SKILL);
+        build_signed_skill_package(&path, &over, "dev-over", &secret_key).unwrap();
+        let mut keyring = PackageKeyring::new();
+        keyring
+            .trust(
+                TrustedPackageKey::new(
+                    "dev-over",
+                    PackageKeyType::Developer,
+                    public_key,
+                    PrivilegeTier::Tier1,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let package = verify_agent_package(&path, &keyring).unwrap();
+        assert!(matches!(
+            LevelOneLaunchPlan::from_verified_package(&package, &wired_bindings()),
+            Err(LevelOneRuntimeError::Admission(error))
+                if matches!(*error, HostRuntimeError::PackageTierExceeded { .. })
         ));
         std::fs::remove_dir_all(path).unwrap();
     }

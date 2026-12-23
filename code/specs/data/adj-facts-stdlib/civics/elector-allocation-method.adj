@@ -11,10 +11,12 @@
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
 % relation `elector_allocation_method(jurisdiction, method)` carrying the
-% source citation, so the lookup above is the ordinary SLD binding query —
-% the engine returns the method WITH its source, on the CPU, with zero
-% model calls, and abstains on any jurisdiction the source does not place.
-% The query also runs BACKWARD, which is how a learner is usually quizzed
+% provenance that row states in its own `{ … }` block, and the envelope's for
+% whatever the row does not state, so the lookup above is the ordinary SLD
+% binding query — the engine returns the method WITH its source, on the CPU,
+% with zero model calls, and abstains on any jurisdiction the source does not
+% place. The query also runs BACKWARD, which is how a learner is usually
+% quizzed
 % ("which states are the exception?") and returns BOTH named states:
 %
 %     ? elector_allocation_method($J, proportional)
