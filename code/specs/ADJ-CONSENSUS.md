@@ -174,8 +174,9 @@ A vote is only worth something if it is a different opinion.
 | Check | Action |
 |---|---|
 | Two members have the same content hash (any names or aliases) | error `DuplicateMember` |
-| Two members' deciding clauses (rules, priors, contributions, formulas, tables reached by the query), in canonical form, are the same set: either their own clauses (when both have some) or their whole set including dependencies | error `DuplicateMember`: a renamed copy or a thin wrapper is one vote |
+| Two members' deciding clauses (facts from a package's `relate` and `observe` clauses, rules, priors, contributions, formulas and tables reached by the query; never the case's own clauses), in canonical form, are the same set: either their own clauses (when both have some) or their whole set including dependencies | error `DuplicateMember`: a renamed copy or a thin wrapper is one vote |
 | A member has no deciding clause of its own, and its deciding set is a subset of another member's | error `DuplicateMember`: it adds no opinion |
+| A member has a usable answer but an empty deciding set | error: the answer has no basis to compare, so it must not be skipped |
 | One member depends on another, directly, transitively or through a re-export | error `DependentMember` |
 | Members share a dependency but decide with clauses of their own | allowed, listed in `shared`, with a flag when a shared clause appears in the agreeing proofs |
 
@@ -248,7 +249,8 @@ a later proof-format design.
 - numbers: exact, within, outside, the 1.0/1.4/1.8 chain, unit mismatch;
 - answer sets: equal in another order; subset;
 - duplicates: same hash, copy under a new package name, thin forwarding wrappers, a pure
-  wrapper beside a member that extends the same common package,
+  wrapper beside a member that extends the same common package, two different fact-only
+  packages (both vote) and a renamed copy of one (refused),
   transitively dependent member; shared dependency reported;
 - root rule with `consensus` rejected;
 - `adj-verify` mutation: alter a package byte or a locked hash, or seed a fault in a
