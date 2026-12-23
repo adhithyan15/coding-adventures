@@ -114,7 +114,7 @@ impl Meters {
         }
     }
 
-    fn charge(&mut self, steps: u64) -> Result<(), MatchError> {
+    pub(crate) fn charge(&mut self, steps: u64) -> Result<(), MatchError> {
         // Saturation can only make the total too large, so it fails closed.
         let next = self.usage.steps.saturating_add(steps);
         if next > self.step_limit {
@@ -287,9 +287,12 @@ impl<'a> Vm<'a> {
                     }
                 }
                 Inst::Save(slot) => {
-                    if let Some(shared) = slots.as_mut() {
-                        Rc::make_mut(shared)[slot] = at;
-                    }
+                    // The vector is made by the first `Save`, whose weight
+                    // (1 + slot count) pays for it. A start that saves
+                    // nothing allocates nothing.
+                    let count = self.program.slot_count;
+                    let shared = slots.get_or_insert_with(|| Rc::new(vec![UNSET; count]));
+                    Rc::make_mut(shared)[slot] = at;
                     self.stack.push((pc + 1, slots));
                 }
                 Inst::Match => {
@@ -311,10 +314,6 @@ impl<'a> Vm<'a> {
         Ok(())
     }
 
-    fn fresh_slots(&self) -> Slots {
-        (self.program.slot_count > 0).then(|| Rc::new(vec![UNSET; self.program.slot_count]))
-    }
-
     /// Run one search over `window`, drawing on the call's meters.
     pub(crate) fn search(
         &mut self,
@@ -329,8 +328,7 @@ impl<'a> Vm<'a> {
         let mut positions = 1_u64;
         let mut at = window.from;
         self.generation += 1;
-        let slots = self.fresh_slots();
-        self.add(meters, 0, at, slots, at)?;
+        self.add(meters, 0, at, None, at)?;
 
         loop {
             std::mem::swap(&mut self.current, &mut self.next);
@@ -372,8 +370,7 @@ impl<'a> Vm<'a> {
             self.current = threads;
             at = after;
             if window.unanchored && self.best.is_none() {
-                let slots = self.fresh_slots();
-                self.add(meters, 0, at, slots, at)?;
+                self.add(meters, 0, at, None, at)?;
             }
         }
 
@@ -383,5 +380,39 @@ impl<'a> Vm<'a> {
             "metered steps exceeded the modelled P x (N + 1) bound"
         );
         Ok(self.best.take())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{Extent, Ir};
+    use crate::lower::lower;
+    use crate::validate::validate;
+
+    /// A thread that has not reached a `Save` must own no slot vector:
+    /// seeding one per start position would be work nothing charges for.
+    #[test]
+    fn capture_slots_are_allocated_by_the_first_save_only() {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let b = ir.literal("b");
+        let b = ir.capture("x", b);
+        let root = ir.seq(&[a, b]);
+        let pattern = ir.finish(root, Extent::Search);
+        let limits = Limits::default();
+        let facts = validate(&pattern, &limits).unwrap();
+        let (program, _) = lower(&pattern, &facts).unwrap();
+        let mut meters = Meters::new(&limits, false);
+        let mut vm = Vm::new(&program, "ab", &limits, &mut meters).unwrap();
+
+        vm.generation += 1;
+        vm.add(&mut meters, 0, 0, None, 0).unwrap();
+        assert!(vm.next.iter().all(|t| t.slots.is_none()), "waiting for `a`");
+        // Past `a`, the `Save` has run.
+        vm.generation += 1;
+        vm.next.clear();
+        vm.add(&mut meters, 1, 0, None, 1).unwrap();
+        assert!(vm.next.iter().all(|t| t.slots.is_some()), "waiting for `b`");
     }
 }
