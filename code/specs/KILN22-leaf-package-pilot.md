@@ -2,6 +2,8 @@
 
 Status: **draft r2 for owner review.** Specification only; no code lands with it.
 The trust rule (§7.2) and the judge rule (§5) are confirmed by the owner.
+Revision r3: owner decisions P17-P19 (a check outside the pull request before
+any skip; our test tooling is part of the judge; `never-pass`).
 Revision r2: owner decisions P6-P16; review findings on change shards, vacuous
 test runs, parallel merges, record trust, engine identity, action dependencies
 and who judges a pull request.
@@ -63,6 +65,9 @@ described as "observed" was run on Node 22.23.5, Linux, on 2026-12-23.
 | P14 | Warrant files live under `code/specs/contracts/<contract>/`; lz77's is `code/specs/contracts/lz77/lz77.warrant` |
 | P15 | A back-reference before the start of the output is the typed error `OFFSET_OUT_OF_RANGE`, never partial output |
 | P16 | Strict decoding only: trailing bytes and offsets beyond the 4096-byte window are typed errors. There is no lenient mode |
+| P17 | "Check defined outside PR": before anything is skipped, a required check the pull request cannot edit must be in place (§5.5) |
+| P18 | `test-bootstrap`, `pbt` and `fuzz` are part of the judge (§5.1) |
+| P19 | `test-bootstrap` gets a `never-pass` mode in which every `expect` fails; the gate runs lz77's suite under it and requires failure (§4.2) |
 
 ### 1.3 The constraint that outranks the rest
 
@@ -216,11 +221,11 @@ prefix. They live in `CHANGELOG.d/pilot/` (§7.1), which both reducers ignore.
 | Action | Kind | Runs | Inputs (beyond `package.json`, `package-lock.json`) | `uses` | Slice |
 |---|---|---|---|---|---|
 | `install` | fetch | `npm ci --ignore-scripts` | each `file:` dependency's `package.json` | | 1 |
-| `dep:test-bootstrap` | exec | `tsc` | its `tsconfig.json`, `../tsconfig.base.json`, `src/**` | its fetch | 1 |
+| `dep:test-bootstrap` | exec | `tsc`, from base's sources (§5.1) | its `tsconfig.json`, `../tsconfig.base.json`, `src/**` | its fetch | 1 |
 | `build` | exec | `tsc` | `src/**`, `tsconfig.json` | `install` | 1 |
 | `unit` | exec | `tsc`, then `node --test` with coverage | `src/**`, the two unit test files, `tsconfig*.json` for unit, the Warrant file | `install`, `dep:test-bootstrap` | 1 |
 | `sabotage` | exec | the `unit` tests with every assertion failing | as `unit` | as `unit` | 1 |
-| `dep:pbt`, `dep:fuzz` | exec | `tsc` | each one's `tsconfig.json`, `../tsconfig.base.json`, `src/**` | its fetch | 4 |
+| `dep:pbt`, `dep:fuzz` | exec | `tsc`, from base's sources (§5.1) | each one's `tsconfig.json`, `../tsconfig.base.json`, `src/**` | its fetch | 4 |
 | `dep:analyzer` | exec | `tsc` of `ca-capability-analyzer` | its `tsconfig.json`, `src/**` | its fetch | 4 |
 | `dep:rank-statistics`, `dep:microbenchmark` | exec | `tsc` | each one's `tsconfig.json`, base config, `src/**` | its fetch; microbenchmark uses rank-statistics | 4 |
 | `integration` | exec | public-export tests against `dist/` | `tests/integration.test.ts`, its tsconfig | `build`, `install`, `dep:test-bootstrap` | 4 |
@@ -297,8 +302,8 @@ pass coverage flags. So:
 - `unit` runs `node --enable-source-maps --test --test-reporter=tap` with the
   coverage flags directly, not through the CLI.
 - Slice 1 adds one thing to test-bootstrap: under `TF_SABOTAGE=never-pass`
-  (already a CLI value), **every `expect` matcher fails**, negated or not. The
-  `sabotage` action runs the unit tests that way and passes only if every
+  (already a CLI value), **every `expect` matcher fails**, negated or not
+  (P19). The `sabotage` action runs the unit tests that way and passes only if every
   expected test name reports `not ok`. A test that still passes made no
   assertion, or swallowed one.
 
@@ -343,6 +348,11 @@ For every skip and record decision, these are built from the **base commit**
 head: the Kiln engine, the npm plugin, the validator of §8, `Judge`, the
 tracer and the gate script.
 
+**Our test tooling is part of the judge (P18).** `test-bootstrap`, `pbt` and
+`fuzz` are built from base too, and lz77's tests run against those builds. A
+change to lz77 that needs a new matcher or generator is therefore two pull
+requests: the tool first.
+
 **Gate paths** are:
 
 - `code/programs/go/kiln/**`, `code/packages/go/kiln-plugin/**`,
@@ -351,6 +361,8 @@ tracer and the gate script.
   at run time, not from a hand list. Today that is `code/packages/go/`
   `action-key`, `diagnostics`, `grammar-tools`, `lexer`, `parser`,
   `directed-graph`, `state-machine`, `strace-lexer`, `strace-parser`;
+- `code/packages/typescript/{test-bootstrap,pbt,fuzz}/**` and the
+  `tsconfig.base.json` they extend;
 - `.github/**`.
 
 **A pull request that changes a gate path** skips nothing and may not add
@@ -367,7 +379,8 @@ records it.
 
 Every action digest includes `engine`: the SHA-256 over the sorted
 `(path, content hash)` list of the engine sources (Kiln, the plugin SDK and
-plugin, the Go modules above, the gate script and the pilot's workflow file),
+plugin, the Go modules above, `test-bootstrap`, `pbt`, `fuzz`, the gate script
+and the pilot's workflow file),
 plus the pinned Go version. Markdown and changelogs are left out. An engine
 change therefore invalidates every earlier record.
 
@@ -391,18 +404,43 @@ judge from matching at all.
 
 Say this plainly, because every pull request self-merges:
 
-- **The workflow file is the head's.** GitHub runs a `pull_request` workflow
-  from the merge commit. A pull request that edits `ci.yml` can remove the
-  base-build step, the job or the gate. P13 does not stop this (§14, Q1).
+- **The workflow on `main` is trusted.** §5.5 stops a pull request from
+  rewriting the workflow that judges it. It does not stop an earlier,
+  self-merged pull request from having weakened the workflow or the guard on
+  `main`. No required check can protect the branch that defines it when
+  nothing but checks approves a change.
+- **Until §5.5 is in place** (slices 1-5), a pull request can edit `ci.yml`
+  and remove the base-build step, the job or the gate. Nothing is skipped in
+  that period, but a check can be silently lost.
 - **Head code runs on the judge's machine.** On Linux the tracer rejects writes
   outside an action's outputs. On macOS and Windows nothing stops a test from
   altering the judge binary or the report in the same job.
 - **Tests can be weakened in place.** A pull request can keep every name and
   assert less. The sabotage run finds tests that assert nothing, not tests that
   assert too little.
-- **The test harness is head content.** `test-bootstrap`, `pbt` and `fuzz` are
-  inputs, not part of the judge. A change to one forces reruns, but a pull
-  request that blinds a matcher judges its own tests with it (§14, Q2).
+
+### 5.5 A check the pull request cannot edit (P17)
+
+GitHub runs a `pull_request` workflow from the merge commit, so the workflow
+that calls the base-built judge is head content. **Before slice 6 enables any
+skip or record, a required check defined outside the pull request is in
+place.** It takes one of two forms:
+
+1. **A ruleset "required workflow" pinned to `main`.** The skip and record
+   gate is then run from `main`'s definition. GitHub offers this through
+   organisation and enterprise rulesets; whether this repository can use it
+   has not been verified.
+2. **A `pull_request_target` job** (`kiln-pilot-guard`), otherwise. It is
+   defined and run from the base branch, **never checks out or runs pull
+   request code**, reads head files only as data, holds `contents: read` and no
+   secrets. It fails if:
+   - the pull request changes anything under `.github/**` **and** also changes
+     a pilot package's inputs or adds a record or revocation (split it in two);
+   - the head's calling job breaks rule 6 of §8.2;
+   - any head workflow declares another job named `kiln-pilot-guard`.
+
+Either form needs **one repository-settings change by the owner**: making the
+check required. Until that is done, slice 6 does not enable skipping.
 
 ## 6. When an action may be skipped (P3, P6)
 
@@ -411,6 +449,7 @@ skip(a)  =  event is pull_request
         and no ci-full-build label
         and host is Linux amd64 and the tracer's self-test passed in this job
         and the diff touches no gate path
+        and the required check of §5.5 is in place
         and digest_head(a) == digest_base(a)
         and pilot/run-<digest_head(a)>.json exists on base
         and digest_head(a) is not revoked at the current base tip
@@ -822,6 +861,9 @@ core string check of §3.1 passes; on Linux a traced run has no undeclared read.
 The first task is to show the KILN04 tracer completes on Node. If it does not,
 slices 1-5 still land and slice 6 does not (Q8).
 
+`never-pass` (P19) lands here, before slice 2 starts building the judge from
+base.
+
 ### Slice 2: the shadow job
 
 **Files:** `ci.yml` and the pilot's workflow and gate script (building the
@@ -890,6 +932,10 @@ fails `kiln-pilot-history`; a release of a retired package is refused.
 
 ### Slice 6: records, then skips
 
+**Precondition (P17):** the check of §5.5 is merged, the owner has made it
+required in the repository settings, and its negative controls below have been
+run against the real repository.
+
 Two pull requests change the engine (record checking, then skipping), so
 neither carries records. The first lz77 records arrive with a later pull
 request that touches no gate path.
@@ -906,7 +952,7 @@ records, counted from the report:
 | the integration test file | `integration` **and `build`**, and what they use |
 | `tsconfig.json` | `build`, `unit`, `sabotage`, **`integration`** |
 | the property test file | `property` and what it uses |
-| `pbt/src/**` | `dep:pbt`, `property`, and what it uses |
+| `test-bootstrap/`, `pbt/` or `fuzz/` | all; nothing is skipped and no record is added |
 | `package-lock.json` or the Node pin | all |
 
 "What they use" runs without a new record, since its digest is unchanged. On
@@ -928,6 +974,11 @@ macOS and Windows every row runs all actions.
 | a revert of `src` to an older recorded state | runs |
 | a gate path changed, including a Go module in Kiln's graph | nothing skipped; a record added there fails |
 | `ci-full-build` label | nothing skipped |
+| the pull request edits the calling workflow to force a skip, and changes lz77 | the §5.5 check fails; it cannot merge |
+| the pull request edits the calling workflow and adds a record | the §5.5 check fails; it cannot merge |
+| the pull request adds its own always-green job named like the guard | it cannot merge |
+| `test-bootstrap`, `pbt` or `fuzz` changed, for example a matcher that always passes | lz77 is judged by base's copy; nothing skipped, no record added |
+| the required check is not configured | nothing is skipped |
 | a report that says `skipped` on macOS or on `push` | fail |
 | a test that reads `README.md` or an absolute repository path | `KILN_UNDECLARED_READ` or a failed read, never a pass |
 
@@ -959,7 +1010,7 @@ this one package.
 
 - No hermeticity: the runner image is trusted and unkeyed.
 - No proof about lz77 for all inputs.
-- No protection against a pull request that rewrites the workflow (§5.4).
+- No protection against a weakened workflow already merged to `main` (§5.4).
 - No assurance that tests assert enough.
 - No time saving worth the machinery on lz77 alone. The point is to show the
   mechanism with its failure cases.
@@ -967,16 +1018,15 @@ this one package.
 
 ## 14. Open questions
 
+Q1-Q3 of r2 are answered (P17-P19); the other numbers are kept.
+
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | A pull request can edit the workflow that calls the base-built judge, and self-merge. Close that? | Yes, before slice 6 turns skipping on: a required check defined outside the pull request (an organisation or repository ruleset "required workflow", or a `pull_request_target` job that checks out nothing from head and only compares the pilot job's definition with base's). Until then, state it as open |
-| Q2 | Are `test-bootstrap`, `pbt` and `fuzz` part of the judge? P13 does not list them | Treat them as gate paths for records: a pull request changing one adds no lz77 records and skips nothing. They change rarely |
-| Q3 | P12 asks for test-bootstrap's sabotage mode, which does not reach test files today. Is the `never-pass` addition (§4.2) what is wanted? | Yes; it is small and benefits every package on the harness |
 | Q4 | Records accumulate in the repository | Accept for lz77. Specify pruning before a second package |
 | Q5 | A runner image update does not invalidate records | Accept; `main` and the daily full build cover it |
 | Q6 | Does a public-export test satisfy E2 for a package with no capabilities? | Say so in a VER00 amendment; until then do not report E2 passed |
 | Q7 | Can the TypeScript Warrant compiler express lz77's claims? | Try in slice 4. If not, hand-write and report as not Warrant-derived |
 | Q8 | Does the KILN04 tracer complete on Node 22 (threads, JIT, libuv)? | Spike first. If not, ship without skipping or records rather than weaken the trace rule |
-| Q9 | A change to `pbt`, `fuzz` or the analyzer makes lz77's records stale, so that author must re-record lz77 | Accept for one package; before scaling, key on published artifact digests (VER37 §8.3) |
+| Q9 | A change to the analyzer makes lz77's records stale, so that author must re-record lz77. A change to `test-bootstrap`, `pbt` or `fuzz` leaves lz77 unrecorded until a later pull request records it (§5.1) | Accept for one package; before scaling, key on published artifact digests (VER37 §8.3) |
 | Q10 | Which rungs can be declared live, and where is that policy? | None until VER01's policy data exists |
 | Q11 | Open PR #22552 moves per-change macOS jobs to the daily build. Does `kiln-pilot` follow? | Keep all three per change until the flip is done |
