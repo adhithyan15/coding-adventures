@@ -192,15 +192,15 @@ class BoardVmCSharpSdkSelectorTests(unittest.TestCase):
 
         self.assertEqual(
             run_matrix("csharp/board-vm-protocol", "csharp", "true"),
-            ["ubuntu-latest", "macos-latest", "windows-2025"],
+            ["ubuntu-latest", "windows-2025"],
         )
         self.assertEqual(
             run_matrix("fsharp/other", "fsharp", "true"),
-            ["ubuntu-latest", "macos-latest", "windows-2025"],
+            ["ubuntu-latest", "windows-2025"],
         )
         self.assertEqual(
             run_matrix("csharp/board-vm-protocol", "csharp", None),
-            ["ubuntu-latest", "macos-latest"],
+            ["ubuntu-latest"],
         )
         self.assertEqual(
             run_matrix("python/other", "python", "false"),
