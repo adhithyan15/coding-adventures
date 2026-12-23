@@ -158,8 +158,11 @@ full statement is SAFEX21 §7.5.
 
 ## Status
 
-Milestone M7. Every safety and fidelity claim is `not-live` in the sense of
-SAFEX21 §12: there are tests and fuzz targets, not proofs.
+Milestone M7. In the words of SAFEX21 §12, the safety and fidelity claims are
+`tested` and `fuzzed`, and agreement with a host dialect is `cross-checked`
+against `regex` (and against PCRE2 and Node in `#[ignore]` tests run by hand),
+on the inputs those tests name. None is proved, and a claim with no test named
+below is `not-live`.
 
 ## Weaknesses and evidence
 

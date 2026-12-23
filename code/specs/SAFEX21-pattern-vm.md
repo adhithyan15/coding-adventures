@@ -1125,7 +1125,7 @@ not bounds.
 | The IR decoder rejects every malformed input, allocating nothing first (CWE-502, CWE-789) | Fuzzing, property tests, proof | Not applicable | `not-live` (no decoder; the in-memory IR validator is `tested` and `fuzzed`) |
 | Program validator accepts only well-formed programs | Negative tests for every rule, fuzzing | SAFEX18 negative tests | `tested`. Not fuzzed: the program validator sees only compiler output (`ir_bytes` fuzzes the IR validator, not this one) |
 | The core does no I/O and uses no ambient host service (CWE-22 and related) | Capability audit (E0), analyzer, locked-box observation | Not established | `not-live` |
-| Dialect front ends agree with their engines on the accepted subset | Differential tests only. This claim can never be proved, because the dialects have no formal semantics here | Not applicable | `not-live` (no front end here) |
+| Dialect front ends agree with their engines on the accepted subset | Differential tests only. This claim can never be proved, because the dialects have no formal semantics here | Not applicable | `not-live` in `safex-vm`, which holds no front end. `safex-regex` (§7.5): `tested`, `fuzzed` and `cross-checked` (`regex`; PCRE2 and Node in `#[ignore]` tests run by hand), on the inputs those tests name |
 
 No README, product page or paper may describe a `not-live` or modelled claim
 as safe or verified, and `tested`, `fuzzed`, `cross-checked` and
