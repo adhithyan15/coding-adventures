@@ -17,6 +17,12 @@ pub use crate::diag::Span;
 /// A whole file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct File {
+    /// The `safex N` line, if there is one (SAFEX23 §7.1).
+    pub version: Option<u32>,
+    /// `use …` lines, in order.
+    pub imports: Vec<Import>,
+    /// Snippets, in order.
+    pub snippets: Vec<SnippetDecl>,
     /// Declared parameters, in order.
     pub parameters: Vec<Name>,
     /// The patterns, in order.
@@ -48,6 +54,39 @@ impl PartialEq for Name {
     }
 }
 impl Eq for Name {}
+
+/// One `use` line. Equality ignores the span.
+#[derive(Clone, Debug)]
+pub struct Import {
+    /// Where it was written.
+    pub span: Span,
+    /// The module name as written; validated by the linker.
+    pub module: String,
+    /// `use a, b as c from …`: each name and its alias.
+    pub names: Vec<(Name, Option<Name>)>,
+    /// `use … as p`.
+    pub prefix: Option<Name>,
+}
+
+impl PartialEq for Import {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.module, &self.names, &self.prefix) == (&other.module, &other.names, &other.prefix)
+    }
+}
+impl Eq for Import {}
+
+/// `snippet NAME(formals):` and its body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnippetDecl {
+    /// The snippet's name.
+    pub name: Name,
+    /// Usable only in its own file.
+    pub private: bool,
+    /// Its parameters.
+    pub formals: Vec<Name>,
+    /// One after another.
+    pub steps: Vec<Step>,
+}
 
 /// `pattern NAME:` and its body.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -342,6 +381,7 @@ impl Step {
             | StepKind::SameName(_)
             | StepKind::SameText(_)
             | StepKind::RunSame(_) => Vec::new(),
+            StepKind::Use { args, .. } => args.iter().collect(),
             StepKind::Optional(x)
             | StepKind::Context { child: x, .. }
             | StepKind::Capture { body: x, .. }
@@ -366,6 +406,51 @@ impl Step {
                 b.iter().collect()
             }
             StepKind::BlockEither(b) => b.iter().flatten().collect(),
+        }
+    }
+}
+
+impl Step {
+    /// [`Step::children`], to change.
+    pub(crate) fn children_mut(&mut self) -> Vec<&mut Step> {
+        match &mut self.kind {
+            StepKind::Text(..)
+            | StepKind::Param(_)
+            | StepKind::Set(_)
+            | StepKind::Plural(_)
+            | StepKind::RestOfLine
+            | StepKind::RestOfText
+            | StepKind::LineBreak { .. }
+            | StepKind::Position(_)
+            | StepKind::UpTo { .. }
+            | StepKind::SameName(_)
+            | StepKind::SameText(_)
+            | StepKind::RunSame(_) => Vec::new(),
+            StepKind::Use { args, .. } => args.iter_mut().collect(),
+            StepKind::Optional(x)
+            | StepKind::Context { child: x, .. }
+            | StepKind::Capture { body: x, .. }
+            | StepKind::Nested { inner: x, .. }
+            | StepKind::SameCount { counted: x, .. }
+            | StepKind::Wrapped { item: x, .. }
+            | StepKind::WholeWord { item: x, .. } => vec![x],
+            StepKind::Repeat {
+                item, separator, ..
+            } => std::iter::once(&mut **item)
+                .chain(separator.as_deref_mut())
+                .collect(),
+            StepKind::Separated {
+                item,
+                separator: other,
+            }
+            | StepKind::Except {
+                item,
+                except: other,
+            } => vec![item, other],
+            StepKind::InlineEither(b) | StepKind::Group(b) | StepKind::AllOf(b) => {
+                b.iter_mut().collect()
+            }
+            StepKind::BlockEither(b) => b.iter_mut().flatten().collect(),
         }
     }
 }
@@ -487,6 +572,14 @@ pub enum StepKind {
     },
     /// `a run of the same character, at least N long`
     RunSame(u32),
+    /// A snippet used as a step, with its arguments (SAFEX23 §3). The linker
+    /// replaces it before any check.
+    Use {
+        /// `name` or `prefix.name`.
+        target: Name,
+        /// Compile-time arguments.
+        args: Vec<Step>,
+    },
     /// `nested OPEN and CLOSE, at most D deep, containing X`
     Nested {
         /// OPEN

@@ -14,6 +14,7 @@ grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
 parser = { path = "../parser" }
 safex-vm = { path = "../safex-vm" }
+coding_adventures_sha256 = { path = "../sha256" }
 
 [dev-dependencies]
 regex-syntax = "0.8"

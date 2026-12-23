@@ -298,7 +298,8 @@ impl<'a> Lowerer<'a> {
     fn capture(&mut self, name: String, child: NodeId, span: Span) -> Result<NodeId> {
         self.add(
             NodeKind::Capture {
-                name: vec![name],
+                // A qualified capture is a path; no segment can hold a dot.
+                name: name.split('.').map(str::to_owned).collect(),
                 child,
                 modifier: ValueModifier::Raw,
             },
@@ -500,6 +501,11 @@ impl<'a> Lowerer<'a> {
                 }
                 self.choice(children, span)
             }
+            StepKind::Use { .. } => Err(Diagnostic::new(
+                Code::Internal,
+                span,
+                "a snippet use reached lowering",
+            )),
             StepKind::AllOf(_) => Err(unsupported_by_vm(Unsupported::Intersect, span)),
             StepKind::Group(steps) => self.sequence(steps, span),
             StepKind::Capture {

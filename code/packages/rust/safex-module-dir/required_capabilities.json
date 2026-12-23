@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/safex-module-dir",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "regular files named <module-id>.safex beneath the one directory the application passes to DirectoryLoader::open",
+      "justification": "SAFEX23 §7.3, the reference directory loader. The directory is opened once; each module name is walked from that handle one segment at a time, refusing every symbolic link, and the opened handle must be a regular file. Reads are capped at the caller's max_bytes plus one. No write, create, delete or listing."
+    }
+  ],
+  "justification": "An adapter used at the application boundary: the application chooses the directory and injects the loader into safex-lang, which holds no authority of its own. No network, process, clock, randomness or environment access. Tests create their own files, FIFOs, sockets and links under the system temporary directory, and run mkfifo."
+}

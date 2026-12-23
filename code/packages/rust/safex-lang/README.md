@@ -18,7 +18,8 @@ safex-lang          this crate: source -> checked pattern, explain
 ```
 
 Nothing below depends on this crate (`tests/layering.rs`). It does no host
-I/O and needs no capabilities.
+I/O and needs no capabilities: modules come from a loader the caller injects.
+`safex-module-dir` sits above it and reads one directory.
 
 ## Use
 
@@ -49,14 +50,56 @@ explains a pattern and runs it once.
 Outside text enters a pattern only through a `parameter`, and is always
 matched literally.
 
+## Snippets and modules (SAFEX23)
+
+```rust
+use safex_lang::{compile_with, MemoryLoader, Modules, Options, Parameters};
+
+let mut library = MemoryLoader::new();
+library
+    .insert(
+        "acme/dates",
+        "snippet date:\n    capture year: exactly 4 of digit\n    \"-\"\n    capture month: exactly 2 of digit\n",
+    )
+    .unwrap();
+let source = "\
+use date from \"acme/dates\"
+
+pattern due:
+    anywhere in the text
+    capture day: date
+";
+let pattern = compile_with(
+    source,
+    None,
+    &Parameters::new(),
+    &Options::default(),
+    &Modules::from_loader(&library),
+)
+.unwrap();
+assert_eq!(pattern.replace("2026-12", "{day.month}/{day.year}").unwrap(), "12/2026");
+```
+
+A use means exactly its steps written there: the linker writes them out and
+then every check runs on the result. Its captures are returned, qualified
+(`day.year`), only when the use is the whole body of a capture.
+
+Pass a `Lock` (`Modules::pinned`) to require the SHA-256 of every module; it is
+compared before the module is parsed. `check_snippet` lints one snippet alone.
+`explain_with` lists the modules read and whether they were pinned.
+
+A loader must read at most `max_bytes + 1` bytes and must not block
+indefinitely; the core cannot time it out. See SAFEX23 §12 for what has and has
+not been shown.
+
 ## What it cannot do yet
 
 These parse and are explained, but compiling them returns `SFX-NYI-001`:
 `the same text as`, `nested`, `the same NAME`, count comparisons, `a run of
 the same character`, `all of`, `except` between things that are not both sets,
 `trimmed`, `ignoring case (Unicode)`, `each line (Unicode line breaks)`,
-`a line starting with`, and a capture inside `optionally wrapped in`. Modules
-are a later milestone.
+`a line starting with`, and a capture inside `optionally wrapped in`. Front-end
+composition (SAFEX23 §8) is not implemented.
 
 ## Grouping and binding
 

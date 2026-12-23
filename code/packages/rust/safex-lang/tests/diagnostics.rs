@@ -161,7 +161,20 @@ fn cases() -> Vec<Case> {
 }
 
 /// Codes a `compile` call never returns, with where they are tested.
-const ELSEWHERE: [Code; 3] = [
+const ELSEWHERE: [Code; 15] = [
+    // Snippets and modules: `tests/modules.rs` triggers each.
+    Code::SnippetCycle,
+    Code::SnippetArguments,
+    Code::ExpansionLimit,
+    Code::ReservedSnippetName,
+    Code::FormalApplied,
+    Code::ModuleName,
+    Code::ImportCycle,
+    Code::NameCollision,
+    Code::LockMismatch,
+    Code::ModuleLimit,
+    Code::Loader,
+    Code::LanguageVersion,
     // `explain` only: `line_separator_warning`.
     Code::LineSeparatorInRest,
     // A call, not a compilation: `operation_not_allowed`.

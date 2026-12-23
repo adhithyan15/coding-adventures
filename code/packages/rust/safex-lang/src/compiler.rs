@@ -14,7 +14,9 @@
 use crate::ast::*;
 use crate::check::{self, DEFAULT_MAX_SAME_TEXT_LENGTH};
 use crate::diag::{escape, quoted, Code, Diagnostic, Diagnostics, Severity};
-use crate::front::{self, SourceLimits};
+use crate::front::SourceLimits;
+use crate::link::{strip_hidden, Library};
+use crate::loader::{ModuleLimits, Modules};
 use crate::lower::{Budget, Lowered, Lowerer};
 use safex_vm::{
     CheckedPattern, CompileError, DiagnosticId, Limits, Match, MatchError, TemplatePart,
@@ -38,6 +40,8 @@ pub struct Options {
     pub warnings: bool,
     /// The whole-file budgets of [`crate::explain()`].
     pub explain: ExplainLimits,
+    /// SAFEX23 §9.
+    pub modules: ModuleLimits,
 }
 
 /// What one [`crate::explain()`] call may spend on a whole file.
@@ -71,6 +75,7 @@ impl Default for Options {
             max_choice_expansion: 1024,
             warnings: true,
             explain: ExplainLimits::default(),
+            modules: ModuleLimits::default(),
         }
     }
 }
@@ -212,7 +217,7 @@ impl CompiledPattern {
                 .checked
                 .capture_names()
                 .iter()
-                .any(|n| n.len() == 1 && n[0] == name)
+                .any(|n| n.join(".") == name)
             {
                 return Err(at(
                     Code::UnknownName,
@@ -223,7 +228,9 @@ impl CompiledPattern {
             if !literal.is_empty() {
                 parts.push(TemplatePart::Literal(std::mem::take(&mut literal)));
             }
-            parts.push(TemplatePart::Capture(vec![name.to_owned()]));
+            parts.push(TemplatePart::Capture(
+                name.split('.').map(str::to_owned).collect(),
+            ));
             rest = &rest[close + 1..];
             if parts.len() > max {
                 return Err(at(
@@ -719,6 +726,10 @@ pub(crate) fn analyse(
     if !errors.is_empty() {
         return (fail(errors, warnings), None);
     }
+    // Captures of uncaptured snippet uses have done their work in the check.
+    let mut stripped = pattern.clone();
+    strip_hidden(&mut stripped.steps);
+    let pattern = &stripped;
     if let Some((d, unchecked)) = prefix_splits(pattern, parameters, options) {
         return (fail(vec![d], warnings), unchecked);
     }
@@ -798,36 +809,157 @@ pub(crate) fn file_rules(
     found
 }
 
-/// Parse, check and compile the pattern called `name` (or the only one).
+/// Parse, check and compile the pattern called `name` (or the only one). An
+/// import is an error; see [`compile_with`].
 ///
 /// # Errors
 ///
-/// Every diagnostic of SAFEX20 that applies.
+/// Every diagnostic of SAFEX20 and SAFEX23 that applies.
 pub fn compile(
     source: &str,
     name: Option<&str>,
     parameters: &Parameters,
     options: &Options,
 ) -> Result<CompiledPattern, Diagnostics> {
-    let file = front::parse(source, &options.source)?;
-    let found = file_rules(&file, parameters, options);
-    if !found.is_empty() {
-        return Err(Diagnostics(found));
-    }
+    compile_with(source, name, parameters, options, &Modules::none())
+}
+
+/// Choose a pattern of the root file.
+fn choose<'a>(file: &'a File, name: Option<&str>) -> Result<&'a PatternDecl, Diagnostics> {
     let pattern = match name {
         Some(n) => file.patterns.iter().find(|p| p.name.text == n),
         None if file.patterns.len() == 1 => file.patterns.first(),
         None => None,
     };
-    let Some(pattern) = pattern else {
+    pattern.ok_or_else(|| {
         let what = match name {
             Some(n) => format!("no pattern is named {}", quoted(n)),
             None => format!(
-                "the source has {} patterns; say which one",
+                "the file declares {} patterns; say which one",
                 file.patterns.len()
             ),
         };
-        return Err(Diagnostic::new(Code::UnknownName, Span::default(), what).into());
+        Diagnostic::new(Code::UnknownName, Span::default(), what).into()
+    })
+}
+
+fn finish(
+    library: &Library,
+    pattern: &PatternDecl,
+    parameters: &Parameters,
+    options: &Options,
+) -> Result<CompiledPattern, Diagnostics> {
+    let linked = library.link(pattern)?;
+    match compile_pattern(
+        &linked.pattern,
+        &library.root().parameters,
+        parameters,
+        options,
+    ) {
+        Ok(mut compiled) => {
+            compiled.warnings = linked.localize(library, compiled.warnings);
+            Ok(compiled)
+        }
+        Err(e) => Err(Diagnostics(linked.localize(library, e.0))),
+    }
+}
+
+/// [`compile`], with modules to import from (SAFEX23).
+///
+/// # Errors
+///
+/// Every diagnostic of SAFEX20 and SAFEX23 that applies.
+pub fn compile_with(
+    source: &str,
+    name: Option<&str>,
+    parameters: &Parameters,
+    options: &Options,
+    modules: &Modules<'_>,
+) -> Result<CompiledPattern, Diagnostics> {
+    let library = Library::load(source, modules, options)?;
+    let found = file_rules(library.root(), parameters, options);
+    if !found.is_empty() {
+        return Err(Diagnostics(found));
+    }
+    finish(&library, choose(library.root(), name)?, parameters, options)
+}
+
+/// Run every check on one snippet as if it were a `whole text` pattern
+/// (SAFEX23 §5). A lint for library authors: it never replaces checking the
+/// pattern that uses the snippet.
+///
+/// # Errors
+///
+/// As [`compile_with`].
+pub fn check_snippet(
+    source: &str,
+    snippet: &str,
+    parameters: &Parameters,
+    options: &Options,
+    modules: &Modules<'_>,
+) -> Result<CompiledPattern, Diagnostics> {
+    let library = Library::load(source, modules, options)?;
+    let Some(decl) = library
+        .root()
+        .snippets
+        .iter()
+        .find(|s| s.name.text == snippet)
+    else {
+        return Err(Diagnostic::new(
+            Code::UnknownName,
+            Span::default(),
+            format!("no snippet is named {}", quoted(snippet)),
+        )
+        .into());
     };
-    compile_pattern(pattern, &file.parameters, parameters, options)
+    let alone = PatternDecl {
+        name: decl.name.clone(),
+        scope: Some(Scope::WholeText),
+        // The body itself, so its captures are the lint's captures and a
+        // split that changes them is an error here as it would be in use.
+        steps: decl.steps.clone(),
+    };
+    if !decl.formals.is_empty() {
+        return Err(Diagnostic::new(
+            Code::SnippetArguments,
+            decl.name.span,
+            "a snippet with arguments is checked where it is used",
+        )
+        .into());
+    }
+    finish(&library, &alone, parameters, options)
+}
+
+/// The IR one pattern lowers to, after every language rule. It is **not**
+/// checked by the VM: use it to compare or interchange, never to run.
+///
+/// # Errors
+///
+/// As [`compile_with`], without the VM's diagnostics.
+pub fn lower_ir(
+    source: &str,
+    name: Option<&str>,
+    parameters: &Parameters,
+    options: &Options,
+    modules: &Modules<'_>,
+) -> Result<safex_vm::ir::Pattern, Diagnostics> {
+    let library = Library::load(source, modules, options)?;
+    let linked = library.link(choose(library.root(), name)?)?;
+    let found = check::check(
+        &linked.pattern,
+        &library.root().parameters,
+        options.max_same_text_length,
+    );
+    if found.iter().any(|d| d.code.severity() == Severity::Error) {
+        return Err(Diagnostics(linked.localize(&library, found)));
+    }
+    let mut pattern = linked.pattern.clone();
+    strip_hidden(&mut pattern.steps);
+    let Some(scope) = pattern.scope else {
+        return Err(Diagnostics(found));
+    };
+    Lowerer::new(budget(options), parameters, false)
+        .pattern(scope, &pattern.steps, pattern.name.span)
+        .map(|l| l.pattern)
+        .map_err(|d| Diagnostics(linked.localize(&library, vec![d])))
 }

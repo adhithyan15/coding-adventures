@@ -11,6 +11,7 @@
 use crate::ast::*;
 use crate::diag::{quoted, Code, Diagnostic, Severity};
 use crate::lexsafe;
+use crate::link::{hidden, shown};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The longest text a compared capture may hold (SAFEX20 §7.3).
@@ -24,6 +25,8 @@ struct At<'a> {
     /// This step is the whole of a `, except Y`, where a lone `one of` list
     /// may hold words. Cleared on the way into anything.
     excepted: bool,
+    /// Inside `before`, `after`, `all of` or `except`.
+    windowed: bool,
     /// The step that comes after this one, if it is the only thing that can.
     follow: Option<&'a Step>,
 }
@@ -92,6 +95,7 @@ pub(crate) fn check(
     let at = At {
         repeated: false,
         excepted: false,
+        windowed: false,
         follow: None,
     };
     checker.sequence(&pattern.steps, at);
@@ -317,7 +321,10 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new(
                 Code::SameTextAbsent,
                 name.span,
-                format!("no capture named {} comes before this", quoted(&name.text)),
+                format!(
+                    "no capture named {} comes before this",
+                    quoted(shown(&name.text))
+                ),
             ));
             return None;
         };
@@ -328,7 +335,7 @@ impl<'a> Checker<'a> {
                 name.span,
                 format!(
                     "the capture {} is not present on every path",
-                    quoted(&name.text)
+                    quoted(shown(&name.text))
                 ),
             ));
         }
@@ -338,7 +345,7 @@ impl<'a> Checker<'a> {
                 name.span,
                 format!(
                     "{} is `trimmed`; an equality needs the raw text",
-                    quoted(&name.text)
+                    quoted(shown(&name.text))
                 ),
             ));
         }
@@ -443,9 +450,23 @@ impl<'a> Checker<'a> {
             }
             StepKind::AllOf(branches) => {
                 for b in branches {
-                    self.step(b, inside);
+                    self.step(
+                        b,
+                        At {
+                            windowed: true,
+                            ..inside
+                        },
+                    );
                 }
             }
+            StepKind::Use { target, .. } => self.report(Diagnostic::new(
+                Code::UnknownName,
+                target.span,
+                format!(
+                    "the snippet {} is not linked: compile the file, not one pattern",
+                    quoted(&target.text)
+                ),
+            )),
             StepKind::Group(steps) => self.sequence(steps, at),
             StepKind::Capture {
                 name,
@@ -457,7 +478,16 @@ impl<'a> Checker<'a> {
                     self.report(Diagnostic::new(
                         Code::CaptureDuplicate,
                         name.span,
-                        format!("the capture {} is named twice", quoted(&name.text)),
+                        format!("the capture {} is named twice", quoted(shown(&name.text))),
+                    ));
+                }
+                // The VM refuses a capture there; a hidden one is removed
+                // before the VM sees it, so it is refused here.
+                if at.windowed && hidden(&name.text) {
+                    self.report(Diagnostic::new(
+                        Code::Placement,
+                        name.span,
+                        "a snippet with a capture cannot be used inside this",
                     ));
                 }
                 if at.repeated {
@@ -481,7 +511,13 @@ impl<'a> Checker<'a> {
                 );
                 self.now_present(name.text.clone());
             }
-            StepKind::Context { child, .. } => self.step(child, inside),
+            StepKind::Context { child, .. } => self.step(
+                child,
+                At {
+                    windowed: true,
+                    ..inside
+                },
+            ),
             StepKind::UpTo { include, stops } => {
                 self.stops(stops, span);
                 if !include {
@@ -500,6 +536,7 @@ impl<'a> Checker<'a> {
                     except,
                     At {
                         excepted: true,
+                        windowed: true,
                         ..inside
                     },
                 );
@@ -523,7 +560,7 @@ impl<'a> Checker<'a> {
                                 name.span,
                                 format!(
                                     "the capture {} may be longer than {} characters",
-                                    quoted(&name.text),
+                                    quoted(shown(&name.text)),
                                     self.max_same_text_length
                                 ),
                             )

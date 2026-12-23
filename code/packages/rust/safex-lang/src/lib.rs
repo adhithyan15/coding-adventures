@@ -21,13 +21,14 @@
 //!
 //! ## Layering
 //!
-//! This crate is the top: it depends on the grammar toolchain and the VM, and
+//! This crate depends on the grammar toolchain and the VM, and
 //! **nothing below depends on it**. `tests/layering.rs` checks that.
 //!
 //! ## No host I/O
 //!
-//! Source, parameters and input are strings the caller passes in. Loading
-//! modules (SAFEX23) is a later milestone and will take an injected loader.
+//! Source, parameters and input are strings the caller passes in. Modules
+//! (SAFEX23) come from a [`ModuleLoader`] the caller injects; there is no
+//! default one.
 //!
 //! Every safety property described here is `not-live` or modelled
 //! (SAFEX21 §12): tested, not proved.
@@ -59,16 +60,20 @@ pub mod diag;
 mod explain;
 pub mod front;
 pub mod lexsafe;
+mod link;
+pub mod loader;
 mod lower;
 pub mod print;
 pub mod sets;
 
 pub use check::DEFAULT_MAX_SAME_TEXT_LENGTH;
 pub use compiler::{
-    compile, compile_pattern, CompiledPattern, ExplainLimits, OperationError, Options, Parameters,
+    check_snippet, compile, compile_pattern, compile_with, lower_ir, CompiledPattern,
+    ExplainLimits, OperationError, Options, Parameters,
 };
-pub use diag::{Code, Diagnostic, Diagnostics, Severity, Span};
-pub use explain::explain;
+pub use diag::{Code, Diagnostic, Diagnostics, Origin, Severity, Span};
+pub use explain::{explain, explain_with};
 pub use front::{parse, parse_bytes, SourceLimits, MAX_NESTING, MAX_TOKENS_CEILING};
+pub use loader::{LoadError, Lock, MemoryLoader, ModuleId, ModuleLimits, ModuleLoader, Modules};
 pub use lower::Unsupported;
 pub use safex_vm;

@@ -124,12 +124,22 @@ fn check_size(bytes: usize, limits: &SourceLimits) -> Result<(), Diagnostics> {
 ///
 /// `SFX-LIM-001/002`, `SFX-LEX-*`, `SFX-SYN-001`, `SFX-NAME-001`.
 pub fn parse(source: &str, limits: &SourceLimits) -> Result<File, Diagnostics> {
+    parse_counted(source, limits).map(|(file, _)| file)
+}
+
+/// [`parse`], and how many tokens the source has: the linker shares one token
+/// budget between a file and its modules.
+pub(crate) fn parse_counted(
+    source: &str,
+    limits: &SourceLimits,
+) -> Result<(File, usize), Diagnostics> {
     check_size(source.len(), limits)?;
     let unsafe_characters = lexsafe::scan(source);
     if !unsafe_characters.is_empty() {
         return Err(Diagnostics(unsafe_characters));
     }
     let positions = Positions::new(source);
+    version_line(source, &positions)?;
     let max_tokens = limits.max_tokens.min(MAX_TOKENS_CEILING);
     count_tokens(source, max_tokens, &positions)?;
     let tokens = tokenize(source, &positions)?;
@@ -141,6 +151,7 @@ pub fn parse(source: &str, limits: &SourceLimits) -> Result<File, Diagnostics> {
     }
     check_nesting(&tokens, limits.max_nesting.min(MAX_NESTING), &positions)?;
     reserved_names(&tokens, &positions)?;
+    let count = tokens.len();
     let tree = GrammarParser::new(tokens, _grammar::parser_grammar())
         .with_max_depth(MAX_RULE_DEPTH)
         .parse()
@@ -161,10 +172,48 @@ pub fn parse(source: &str, limits: &SourceLimits) -> Result<File, Diagnostics> {
                 Diagnostic::new(Code::Syntax, span, format!("{what} was not expected here"))
             }
         })?;
-    Converter {
+    let file = Converter {
         positions: &positions,
     }
-    .file(&tree)
+    .file(&tree)?;
+    Ok((file, count))
+}
+
+/// A module of a later language version is refused before the rest of it is
+/// read, since its syntax may be unknown here (SAFEX23 §7.1). Only the first
+/// line that says something is lexed, by the shared lexer.
+fn version_line(source: &str, positions: &Positions<'_>) -> Result<(), Diagnostics> {
+    let mut start = 0;
+    for line in source.split_inclusive('\n') {
+        let text = line.trim();
+        if text.is_empty() || text.starts_with('#') {
+            start += line.len();
+            continue;
+        }
+        let grammar = _tokens::token_grammar();
+        let Ok(tokens) = GrammarLexer::new(line, &grammar).tokenize() else {
+            return Ok(());
+        };
+        let mut words = tokens.iter().filter(|t| t.type_ != TokenType::Indent);
+        let safex = words.next().is_some_and(|t| t.value == "safex");
+        let number = words.next().filter(|t| t.type_ == TokenType::Number);
+        match number {
+            Some(n) if safex && n.value != "1" => {
+                let span = Span {
+                    start,
+                    end: (start + line.trim_end().len()).min(positions.source.len()),
+                };
+                return Err(Diagnostic::new(
+                    Code::LanguageVersion,
+                    span,
+                    "this core reads only `safex 1`",
+                )
+                .into());
+            }
+            _ => return Ok(()),
+        }
+    }
+    Ok(())
 }
 
 /// Byte offsets for the lexer's (line, column) pairs, in constant time each.
@@ -395,6 +444,58 @@ fn reserved_names(tokens: &[Token], positions: &Positions<'_>) -> Result<(), Dia
             .into());
         }
     }
+    reserved_snippet_names(tokens, positions)
+}
+
+/// The names SAFEX23 introduces may not be keywords either (`SFX-COMP-005`).
+fn reserved_snippet_names(tokens: &[Token], positions: &Positions<'_>) -> Result<(), Diagnostics> {
+    let refuse = |t: &Token| {
+        Err(Diagnostic::new(
+            Code::ReservedSnippetName,
+            positions.span(t),
+            format!("{} is a keyword and cannot be a name", quoted(&t.value)),
+        )
+        .into())
+    };
+    let mut importing = false;
+    let mut formals = false;
+    for (i, token) in tokens.iter().enumerate() {
+        let next = tokens.get(i + 1);
+        match token.value.as_str() {
+            "use" if token.type_ == TokenType::Keyword => {
+                importing = true;
+                if let Some(t) = next.filter(|t| t.type_ == TokenType::Keyword) {
+                    return refuse(t);
+                }
+            }
+            "snippet" if token.type_ == TokenType::Keyword => {
+                if let Some(t) = next.filter(|t| t.type_ == TokenType::Keyword) {
+                    return refuse(t);
+                }
+                formals = tokens.get(i + 2).is_some_and(|t| t.value == "(");
+            }
+            "," if importing => {
+                if let Some(t) = next.filter(|t| t.type_ == TokenType::Keyword) {
+                    return refuse(t);
+                }
+            }
+            "as" if importing => {
+                if let Some(t) = next.filter(|t| t.type_ == TokenType::Keyword) {
+                    return refuse(t);
+                }
+            }
+            "(" | "," if formals => {
+                if let Some(t) = next.filter(|t| t.type_ == TokenType::Keyword) {
+                    return refuse(t);
+                }
+            }
+            ")" | ":" => formals = false,
+            _ => {}
+        }
+        if token.type_ == TokenType::Newline {
+            importing = false;
+        }
+    }
     Ok(())
 }
 
@@ -498,7 +599,19 @@ impl Converter<'_, '_> {
     fn file(&self, root: &GrammarASTNode) -> Result<File, Diagnostics> {
         let mut file = File::default();
         for declaration in nodes(root) {
+            if declaration.rule_name == "version_line" {
+                file.version = Some(self.number(declaration, 0)?);
+                continue;
+            }
             let d = self.only(declaration)?;
+            if d.rule_name == "import" {
+                file.imports.push(self.import(d)?);
+                continue;
+            }
+            if d.rule_name == "snippet_decl" {
+                file.snippets.push(self.snippet(d)?);
+                continue;
+            }
             if d.rule_name == "parameter_decl" {
                 file.parameters.push(self.name(self.only(d)?)?);
                 continue;
@@ -533,6 +646,73 @@ impl Converter<'_, '_> {
             file.patterns.push(PatternDecl { name, scope, steps });
         }
         Ok(file)
+    }
+
+    fn import(&self, node: &GrammarASTNode) -> Result<Import, Diagnostics> {
+        let mut names = Vec::new();
+        let mut prefix = None;
+        for child in nodes(node) {
+            if child.rule_name == "name" {
+                prefix = Some(self.name(child)?);
+                continue;
+            }
+            for item in nodes(child) {
+                let mut parts = nodes(item);
+                let Some(name) = parts.next() else {
+                    return self.broken(item);
+                };
+                let alias = parts.next().map(|a| self.name(a)).transpose()?;
+                names.push((self.name(name)?, alias));
+            }
+        }
+        Ok(Import {
+            span: self.span(node),
+            module: self.text(self.token(node, "TEXT")?)?,
+            names,
+            prefix,
+        })
+    }
+
+    fn snippet(&self, node: &GrammarASTNode) -> Result<SnippetDecl, Diagnostics> {
+        let mut formals = Vec::new();
+        let mut steps = Vec::new();
+        for child in nodes(node) {
+            match child.rule_name.as_str() {
+                "name" => {}
+                "formals" => {
+                    formals = nodes(child)
+                        .map(|n| self.name(n))
+                        .collect::<Result<_, _>>()?;
+                }
+                _ => steps = self.steps(child)?,
+            }
+        }
+        Ok(SnippetDecl {
+            name: self.name_of(node)?,
+            private: has_word(node, "private"),
+            formals,
+            steps,
+        })
+    }
+
+    /// `name{.name}`, as one dotted name.
+    fn reference(&self, node: &GrammarASTNode) -> Result<Name, Diagnostics> {
+        let Some(found) = nodes(node).find(|n| n.rule_name == "ref") else {
+            return self.broken(node);
+        };
+        let mut parts = nodes(found)
+            .map(|n| self.name(n))
+            .collect::<Result<Vec<_>, _>>()?;
+        if parts.is_empty() {
+            return self.broken(found);
+        }
+        let mut whole = parts.remove(0);
+        for part in parts {
+            whole.text.push('.');
+            whole.text.push_str(&part.text);
+            whole.span = whole.span.to(part.span);
+        }
+        Ok(whole)
     }
 
     fn name(&self, node: &GrammarASTNode) -> Result<Name, Diagnostics> {
@@ -866,11 +1046,18 @@ impl Converter<'_, '_> {
             "optional" => StepKind::Optional(Box::new(self.core(child(0)?)?)),
             "same_count" | "at_least_as_many" => StepKind::SameCount {
                 counted: Box::new(self.core(child(0)?)?),
-                name: self.name_of(node)?,
+                name: self.reference(node)?,
                 at_least: node.rule_name == "at_least_as_many",
             },
-            "same_text" => StepKind::SameText(self.name_of(node)?),
-            "same_name" => StepKind::SameName(self.name_of(node)?),
+            "same_text" => StepKind::SameText(self.reference(node)?),
+            "same_name" => StepKind::SameName(self.reference(node)?),
+            "use_step" => StepKind::Use {
+                target: self.reference(node)?,
+                args: nodes(node)
+                    .filter(|n| n.rule_name == "step")
+                    .map(|s| self.step(s))
+                    .collect::<Result<_, _>>()?,
+            },
             "param_text" => StepKind::Param(self.name_of(node)?),
             "repeat" => StepKind::Repeat {
                 count: self.count(child(0)?)?,

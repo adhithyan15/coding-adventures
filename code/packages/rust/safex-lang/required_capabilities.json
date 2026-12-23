@@ -3,5 +3,5 @@
   "version": 1,
   "package": "rust/safex-lang",
   "capabilities": [],
-  "justification": "Pure computation over a caller's in-memory source, parameters and input. No files, network, clock, randomness, environment or FFI. The grammar is compiled in as generated Rust data."
+  "justification": "Pure computation over a caller's in-memory source, parameters and input. Modules come from a ModuleLoader the caller injects (SAFEX23 §7.3); the crate constructs none that reaches the host. No files, network, clock, randomness, environment or FFI. The grammar is compiled in as generated Rust data."
 }

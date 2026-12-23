@@ -383,6 +383,9 @@ impl Writer {
             })
             .collect();
         File {
+            version: None,
+            imports: Vec::new(),
+            snippets: Vec::new(),
             parameters,
             patterns,
         }

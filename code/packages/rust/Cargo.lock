@@ -13015,12 +13015,21 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 name = "safex-lang"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_sha256",
  "grammar-tools",
  "lexer",
  "parser",
  "regex-syntax",
  "safex-vm",
  "serde_json",
+]
+
+[[package]]
+name = "safex-module-dir"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "safex-lang",
 ]
 
 [[package]]

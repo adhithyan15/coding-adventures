@@ -188,6 +188,12 @@ pub fn step(s: &Step) -> String {
             name.text
         ),
         StepKind::RunSame(n) => format!("a run of the same character, at least {n} long"),
+        StepKind::Use { target, args } if args.is_empty() => target.text.clone(),
+        StepKind::Use { target, args } => format!(
+            "{} ({})",
+            target.text,
+            args.iter().map(step).collect::<Vec<_>>().join(", ")
+        ),
         StepKind::Nested {
             open,
             close,
@@ -246,8 +252,40 @@ pub fn scope(s: Scope) -> &'static str {
 /// The whole file.
 pub fn file(f: &File) -> String {
     let mut out = String::new();
+    if let Some(v) = f.version {
+        out.push_str(&format!("safex {v}\n"));
+    }
+    for i in &f.imports {
+        let module = literal(&i.module);
+        match &i.prefix {
+            Some(p) => out.push_str(&format!("use {module} as {}\n", p.text)),
+            None => {
+                let names: Vec<String> = i
+                    .names
+                    .iter()
+                    .map(|(n, alias)| match alias {
+                        Some(a) => format!("{} as {}", n.text, a.text),
+                        None => n.text.clone(),
+                    })
+                    .collect();
+                out.push_str(&format!("use {} from {module}\n", names.join(", ")));
+            }
+        }
+    }
     for p in &f.parameters {
         out.push_str(&format!("parameter {}\n", p.text));
+    }
+    for s in &f.snippets {
+        if s.private {
+            out.push_str("private ");
+        }
+        out.push_str(&format!("snippet {}", s.name.text));
+        if !s.formals.is_empty() {
+            let formals: Vec<&str> = s.formals.iter().map(|f| f.text.as_str()).collect();
+            out.push_str(&format!(" ({})", formals.join(", ")));
+        }
+        out.push_str(":\n");
+        block(&s.steps, 1, &mut out);
     }
     for p in &f.patterns {
         out.push_str(&format!("pattern {}:\n", p.name.text));

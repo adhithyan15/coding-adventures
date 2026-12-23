@@ -20,5 +20,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "parse_modules"
+path = "fuzz_targets/parse_modules.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]
 members = ["."]

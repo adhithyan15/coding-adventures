@@ -119,6 +119,30 @@ codes! {
     AmbiguousSeparatorW => "SFX-AMBIG-004-W",
     /// The warning probes ran out of budget: warnings may be missing.
     WarningsNotAnalysed => "SFX-LIM-007-W",
+    /// A cycle in the snippet-name graph.
+    SnippetCycle => "SFX-COMP-001",
+    /// The wrong number of snippet arguments, or one never used.
+    SnippetArguments => "SFX-COMP-003",
+    /// Written out, the pattern is over its size budget.
+    ExpansionLimit => "SFX-COMP-004",
+    /// A keyword used as a snippet, argument or alias name.
+    ReservedSnippetName => "SFX-COMP-005",
+    /// An argument applied to arguments.
+    FormalApplied => "SFX-COMP-006",
+    /// An invalid or reserved module name.
+    ModuleName => "SFX-MOD-001",
+    /// An import cycle.
+    ImportCycle => "SFX-MOD-002",
+    /// Two things named alike.
+    NameCollision => "SFX-MOD-003",
+    /// A lock mismatch, an unlisted module or a version mismatch.
+    LockMismatch => "SFX-MOD-004",
+    /// Too many modules, or imports too deep.
+    ModuleLimit => "SFX-MOD-005",
+    /// The loader gave no module.
+    Loader => "SFX-MOD-006",
+    /// A language version this core does not support.
+    LanguageVersion => "SFX-MOD-007",
     /// `the same text as` in a search scope.
     SameTextInSearch => "SFX-PRIM-003",
     /// One stop of `text up to` is a prefix of, or occurs inside, another.
@@ -187,6 +211,22 @@ pub struct Diagnostic {
     pub help: Option<String>,
     /// Other places involved, such as the second of two ambiguous steps.
     pub related: Vec<(Span, String)>,
+    /// Set for a finding reached through snippets or in a module. When it has
+    /// a module, `span` is into that module's source.
+    pub origin: Option<Box<Origin>>,
+}
+
+/// Where a finding in linked source is (SAFEX23 §5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// The module, or `None` for the file being compiled.
+    pub module: Option<String>,
+    /// The pattern, then the captures and snippets that lead here.
+    pub path: Vec<String>,
+    /// Line, column and escaped excerpt, for a module.
+    pub place: Option<(usize, usize, String)>,
+    /// The related places, already written out.
+    pub notes: Vec<String>,
 }
 
 /// The list returned when source is refused.
@@ -197,6 +237,13 @@ impl Diagnostics {
     /// The codes, in order.
     pub fn codes(&self) -> Vec<Code> {
         self.0.iter().map(|d| d.code).collect()
+    }
+
+    /// Every finding with its place; see [`Diagnostic::render`].
+    #[must_use]
+    pub fn render(&self, source: &str) -> String {
+        let shown: Vec<String> = self.0.iter().map(|d| d.render(source)).collect();
+        shown.join("\n")
     }
 }
 
@@ -226,7 +273,16 @@ impl fmt::Display for Diagnostic {
             Severity::Error => "error",
             Severity::Warning => "warning",
         };
-        write!(f, "{kind}[{}]: {}", self.code.as_str(), self.message)
+        write!(f, "{kind}[{}]: {}", self.code.as_str(), self.message)?;
+        if let Some(o) = &self.origin {
+            if let Some(module) = &o.module {
+                write!(f, " (in module {module})")?;
+            }
+            if o.path.len() > 1 {
+                write!(f, " (via {})", o.path.join(" › "))?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -239,6 +295,7 @@ impl Diagnostic {
             span,
             help: None,
             related: Vec::new(),
+            origin: None,
         }
     }
 
@@ -265,6 +322,11 @@ impl Diagnostic {
     /// The excerpt is at most 120 characters, so a 100 MB line cannot turn
     /// into a 100 MB report.
     pub fn render(&self, source: &str) -> String {
+        if let Some((line, column, excerpt)) = self.origin.as_ref().and_then(|o| o.place.as_ref()) {
+            let mut out = format!("{self}\n  --> {line}:{column}\n   | {excerpt}");
+            self.finish(&mut out);
+            return out;
+        }
         let (line, column) = self.line_column(source);
         let text = source.split('\n').nth(line - 1).unwrap_or("");
         let skip = column.saturating_sub(40);
@@ -277,10 +339,17 @@ impl Diagnostic {
             let at = Diagnostic::new(self.code, *span, "").line_column(source);
             out.push_str(&format!("\n   = see {}:{}: {label}", at.0, at.1));
         }
+        self.finish(&mut out);
+        out
+    }
+
+    fn finish(&self, out: &mut String) {
+        for note in self.origin.iter().flat_map(|o| &o.notes) {
+            out.push_str(&format!("\n   = {note}"));
+        }
         if let Some(help) = &self.help {
             out.push_str(&format!("\n   help: {help}"));
         }
-        out
     }
 }
 

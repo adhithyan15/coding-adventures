@@ -12,7 +12,8 @@ use crate::compiler::{
     MAX_ROUND_PROBES,
 };
 use crate::diag::{Code, Diagnostic, Diagnostics};
-use crate::front;
+use crate::link::{hidden, Library};
+use crate::loader::Modules;
 use crate::print::{self, literal};
 
 fn case(c: Case) -> &'static str {
@@ -190,6 +191,14 @@ pub fn step(s: &Step) -> String {
             name.text
         ),
         StepKind::RunSame(n) => format!("one character repeated {n} or more times"),
+        StepKind::Use { target, args } if args.is_empty() => {
+            format!("the snippet {}", target.text)
+        }
+        StepKind::Use { target, args } => format!(
+            "the snippet {} given ({})",
+            target.text,
+            args.iter().map(step).collect::<Vec<_>>().join("; ")
+        ),
         StepKind::Nested {
             open,
             close,
@@ -215,7 +224,7 @@ fn captures(steps: &[Step]) -> Vec<String> {
     every_step(steps)
         .into_iter()
         .filter_map(|s| match &s.kind {
-            StepKind::Capture { name, body, .. } => {
+            StepKind::Capture { name, body, .. } if !hidden(&name.text) => {
                 let bound = max_chars(body).map_or_else(
                     || "no length bound".to_owned(),
                     |n| format!("at most {n} characters"),
@@ -290,8 +299,23 @@ pub fn explain(
     parameters: &Parameters,
     options: &Options,
 ) -> Result<String, Diagnostics> {
-    let file = front::parse(source, &options.source)?;
-    let file_issues = file_rules(&file, parameters, options);
+    explain_with(source, parameters, options, &Modules::none())
+}
+
+/// [`explain`], with modules to import from. It also lists the resolved set.
+///
+/// # Errors
+///
+/// When the source or its modules do not load and resolve.
+pub fn explain_with(
+    source: &str,
+    parameters: &Parameters,
+    options: &Options,
+    modules: &Modules<'_>,
+) -> Result<String, Diagnostics> {
+    let library = Library::load(source, modules, options)?;
+    let file = library.root();
+    let file_issues = file_rules(file, parameters, options);
     let limits = options.explain;
     // An analysed pattern runs the check twice, and once more for each
     // compared capture. Every run gets an equal share of the file's steps,
@@ -301,8 +325,14 @@ pub fn explain(
         .iter()
         .take(limits.max_patterns)
         .map(|p| {
-            let compared = compared(&p.steps).len().min(MAX_COMPARED);
-            let rounds = rounds_to_probe(&p.steps).len().min(MAX_ROUND_PROBES);
+            // Linked one at a time and dropped: snippets add comparisons and
+            // repetitions.
+            let Ok(linked) = library.link(p) else {
+                return 0;
+            };
+            let steps = &linked.pattern.steps;
+            let compared = compared(steps).len().min(MAX_COMPARED);
+            let rounds = rounds_to_probe(steps).len().min(MAX_ROUND_PROBES);
             2 + (compared + rounds) as u64
         })
         .sum();
@@ -318,6 +348,20 @@ pub fn explain(
         out: String::new(),
     };
     report.diagnostics(&file_issues);
+    let resolved = library.resolved();
+    if !resolved.is_empty() {
+        report.out.push_str(if library.pinned() {
+            "modules, checked against the lock:\n"
+        } else {
+            "modules (the set is unpinned: no lock was given):\n"
+        });
+        for (id, hash, taken) in resolved {
+            let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+            report
+                .out
+                .push_str(&format!("  {id} sha256:{hex}: {}\n", taken.join(", ")));
+        }
+    }
     for (index, pattern) in file.patterns.iter().enumerate() {
         let scope = pattern.scope.map_or("no scope", print::scope);
         report
@@ -334,12 +378,6 @@ pub fn explain(
             "  reads: {subject} {}\n",
             sequence(&pattern.steps)
         ));
-        let names = captures(&pattern.steps);
-        if !names.is_empty() {
-            report
-                .out
-                .push_str(&format!("  captures: {}\n", names.join("; ")));
-        }
         if index >= limits.max_patterns {
             report.out.push_str(
                 "  NOT ANALYSED: explain's budget for one file is spent; compile this pattern \
@@ -348,6 +386,21 @@ pub fn explain(
             continue;
         }
 
+        let linked = match library.link(pattern) {
+            Ok(linked) => linked,
+            Err(e) => {
+                report.out.push_str("  refused\n  issues:\n");
+                report.diagnostics(&e.0);
+                continue;
+            }
+        };
+        let pattern = &linked.pattern;
+        let names = captures(&pattern.steps);
+        if !names.is_empty() {
+            report
+                .out
+                .push_str(&format!("  captures: {}\n", names.join("; ")));
+        }
         let mut issues: Vec<Diagnostic>;
         // What was not looked at. A pattern is called clean only if this is
         // empty.
@@ -408,6 +461,7 @@ pub fn explain(
                 ));
             }
         }
+        let issues = linked.localize(&library, issues);
         let skipped = skipped.join("; ");
         if !issues.is_empty() {
             report.out.push_str("  issues:\n");

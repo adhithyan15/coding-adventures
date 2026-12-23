@@ -2,8 +2,11 @@
 
 ## 0. Status and scope
 
-**Status: proposed.** This is a specification, written before
-implementation. Nothing in it is implemented yet. It extends:
+**Status: partly implemented.** This was written before implementation.
+`rust/safex-lang` now implements §2–§7, §9 and §10, and
+`rust/safex-module-dir` the directory loader of §7.3. §8 is not implemented.
+§12 gives the evidence for each claim, and §12.2 the choices made where this
+text was silent. It extends:
 - [SAFEX20](SAFEX20-readable-pattern-language.md), the readable SafeX
   language;
 - [SAFEX21](SAFEX21-pattern-vm.md), the pattern IR and VM.
@@ -485,21 +488,63 @@ Linking work is charged to the existing `max_compile_steps`.
 ## 12. Evidence status
 
 Every claim here is held to the VER ladder exactly as SAFEX21 §12 describes.
-On 22 December 2026, nothing is implemented, so every row is `not-live`.
+`modelled` means tests exercise the claim and nothing has proved it.
+
+### 12.1 Claims
 
 | Claim | Required evidence (VER rung) | Status |
 |---|---|---|
-| Linking equals hand-inlining | Property tests against an independent inliner; proof | `not-live` |
-| Expansion is rejected before allocation (CWE-400, CWE-770) | Metering tests; fuzzing of snippet graphs; `heap` bound proof | `not-live` |
-| Every snippet and import cycle is rejected, and the check terminates | Unit and property tests; proof | `not-live` |
-| Hidden equality captures are checked | Oracle with a mutation control; proof | `not-live` |
-| Module IDs never become unsafe paths, and the loader stays beneath its root (CWE-22, CWE-59, CWE-367) | Capability audit (E0); attack tests (§11.6); locked-box observation | `not-live` |
-| The loader never over-reads or blocks (CWE-400) | Attack tests; fuzzing | `not-live` |
-| The lock is checked before parsing | Unit tests; fuzzing | `not-live` |
+| Linking equals hand-inlining | Property tests against an independent inliner; proof | `modelled`: `tests/modules_law.rs`, with broken inliners it must catch; no proof |
+| Expansion is rejected before allocation (CWE-400, CWE-770) | Metering tests; fuzzing of snippet graphs; `heap` bound proof | `modelled`: `tests/modules_memory.rs`, fuzz target `parse_modules`; no bound proof |
+| Every snippet and import cycle is rejected, and the check terminates | Unit and property tests; proof | `modelled`: `tests/modules_hostile.rs`; no proof |
+| Hidden equality captures are checked | Oracle with a mutation control; proof | `not-live`: the VM runs no equality step yet. The §4.3 example is refused by `SFX-PRIM-006` |
+| Module IDs never become unsafe paths, and the loader stays beneath its root (CWE-22, CWE-59, CWE-367) | Capability audit (E0); attack tests (§11.6); locked-box observation | `modelled`: attack tests, run on macOS only; no capability audit and no locked box |
+| The loader never over-reads or blocks (CWE-400) | Attack tests; fuzzing | `modelled` for over-reading; a hung file system is not covered (there is no timeout) |
+| The lock is checked before parsing | Unit tests; fuzzing | `modelled` |
 | Mixed provenance is rejected unless declared | Unit and property tests | `not-live` |
 
-No README, product page or paper may describe these claims as safe or
-verified until their evidence has passed.
+| CWE | How it is met | Tests | Left open |
+|---|---|---|---|
+| 22 path traversal | A module ID is a validated name with no `.`; the loader walks it segment by segment from a handle | `module_names_are_names`, `bad_names_never_reach_a_loader`, `names_cannot_climb_out` | A custom loader is the host's to get right |
+| 59 link following | Every open below the root is no-follow | `every_symbolic_link_is_refused` | Hard links and mounts under the root; the root path itself is followed |
+| 367 check/use race | The type and size are asked of the opened handle; each ID is loaded once and the hashed buffer is the parsed one | `swapping_names_for_links_cannot_leak`, `a_module_is_read_once_and_what_is_hashed_is_what_is_parsed` | Content can change between two compilations; a lock detects it |
+| 400, 770 resource use | Module, depth, byte, token, size and argument budgets; sizes computed before building; each ID loaded once | `tests/modules_memory.rs`, `tests/modules_hostile.rs` | No time limit on a loader |
+| 674 recursion | Import and snippet cycles are found with explicit stacks; substitution is bounded while it runs | `import_cycles_of_every_length`, `the_documented_stack_is_enough_for_the_deepest_linking` | The stack figures are measured, not proved |
+| 1007 confusable names | Module IDs and names are lowercase ASCII; duplicate and colliding names are errors | `similar_module_names_are_different_modules`, `module_names_are_names` | `a-b` and `a_b` are different, legal modules; a lock and `explain` show which was read |
+
+### 12.2 Decisions
+
+Where this document is silent, the implementation refuses:
+
+1. **An argument a snippet never uses is an error** (`SFX-COMP-003`): it would
+   never be checked.
+2. **Only the file being compiled has parameters.** A module that declares a
+   `parameter` or uses `the text of` is refused (`SFX-NAME-001`); it takes an
+   argument.
+3. **A use is captured only when it is the whole body of the capture**, itself
+   or through a formal. In `capture d: date as a whole word` or
+   `capture d: optional date`, the snippet's captures are hidden.
+4. **Exceeding `max_total_source_bytes` is `SFX-MOD-006`**, the loader's
+   `TooLarge`, not a separate input limit.
+5. **Linking is bounded by its own budgets**, not charged to
+   `max_compile_steps`. `max_inline_expansion` counts linked steps rather than
+   IR nodes. Added: `max_inline_bytes` (1 MiB of literals and names), at most 8
+   arguments to a snippet, and a linked tree at most 64 deep.
+6. **A loader has no timeout.** The core has no clock or threads, so "do not
+   block" is part of the loader's contract.
+7. **A lock is consulted only for imports.** The core version is the crate's
+   version; the standard-library version is `"0"` until there is one.
+8. **The core's `required_capabilities.json` stays empty.** The manifest has no
+   category for an injected interface; the `ModuleLoader` trait is the
+   declaration. The repository generates no file-system interface for Rust, so
+   the directory loader is a narrow hand-written bridge with its own manifest.
+9. **One finding per module step.** A diagnostic that repeats across instances
+   of one snippet is reported once, with one of the paths.
+10. **Patterns in an imported module are resolved but not compiled.**
+
+Not implemented: §8 (snippet values, provenance, `mixed provenance`,
+`SFX-COMP-007`); there is no second front end to mix. There is no `std/`
+module, so every `std/` import is `SFX-MOD-001`.
 
 ## 13. Open questions
 
