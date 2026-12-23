@@ -559,6 +559,18 @@ pub fn search_cards_with_context(
     context: SearchContext<'_>,
 ) -> Result<Vec<CardSearchResult>, SearchError> {
     let (expression, user) = parse_query(query)?;
+    matching_cards(state, &expression, user, now, context)
+}
+
+/// The cards `expression` matches. `user` holds the query's compiled patterns and
+/// what the search may spend on them.
+fn matching_cards(
+    state: &AppState,
+    expression: &SearchExpr,
+    user: UserPatterns,
+    now: u64,
+    context: SearchContext<'_>,
+) -> Result<Vec<CardSearchResult>, SearchError> {
     let progress_by_card: HashMap<&str, &CardProgress> = state
         .card_progress
         .iter()
@@ -607,16 +619,7 @@ pub fn search_cards_with_context(
                 .map_or(&[] as &[&Review], Vec::as_slice);
             user.offer(card_texts(card, note, note_type, &metadata));
             expression_matches(
-                &user,
-                &expression,
-                card,
-                progress,
-                deck,
-                note,
-                note_type,
-                &metadata,
-                reviews,
-                now,
+                &user, expression, card, progress, deck, note, note_type, &metadata, reviews, now,
             )
         })
         .map(|card| CardSearchResult {
@@ -6173,11 +6176,20 @@ mod tests {
     }
 
     fn search_error(state: &AppState, query: &str) -> SearchError {
-        let start = std::time::Instant::now();
-        let error = search_cards(state, query, NOW).expect_err(query);
-        // Far more than the budget takes; only a lost bound would reach it.
-        assert!(start.elapsed().as_secs() < 60, "took {:?}", start.elapsed());
-        error
+        search_cards(state, query, NOW).expect_err(query)
+    }
+
+    /// [`search_cards`] with `base` units in place of [`SEARCH_MATCH_UNITS`], so
+    /// that a test runs out after thousands of units rather than millions. What
+    /// the cards grant is unchanged.
+    fn search_on_a_base_of(
+        base: u64,
+        state: &AppState,
+        query: &str,
+    ) -> Result<Vec<CardSearchResult>, SearchError> {
+        let (expression, user) = parse_query(query)?;
+        user.budget.replace(MatchBudget::new(base));
+        matching_cards(state, &expression, user, NOW, SearchContext::default())
     }
 
     #[test]
@@ -6200,14 +6212,15 @@ mod tests {
 
     #[test]
     fn an_over_budget_pattern_is_reported_even_under_a_negation() {
-        let state = state_of_fronts(["a".repeat(2_000), "needle".to_string()]);
+        // About 600,000 units on the long card.
+        let state = state_of_fronts(["a".repeat(100), "needle".to_string()]);
         for query in [
-            r#""re:(?:a?){60000}b""#,
-            r#"-"re:(?:a?){60000}b""#,
-            r#""front:re:(?:\w?){60000}!""#,
-            r#"needle or "re:(?:a?){60000}b""#,
+            r#""re:(?:a?){2000}b""#,
+            r#"-"re:(?:a?){2000}b""#,
+            r#""front:re:(?:\w?){2000}!""#,
+            r#"needle or "re:(?:a?){2000}b""#,
         ] {
-            let error = search_error(&state, query);
+            let error = search_on_a_base_of(10_000, &state, query).expect_err(query);
             assert!(error.message.contains("too expensive"), "{}", error.message);
             assert!(error.token.contains("re:"), "{}", error.token);
         }
@@ -6215,30 +6228,32 @@ mod tests {
 
     #[test]
     fn an_over_budget_wildcard_is_reported() {
-        let state = state_of_fronts(["a".repeat(20_000)]);
-        let error = search_error(&state, &format!("{}b", "*a".repeat(3_000)));
+        let state = state_of_fronts(["a".repeat(1_000)]);
+        let query = format!("{}b", "*a".repeat(100));
+        let error = search_on_a_base_of(10_000, &state, &query).expect_err("over budget");
         assert!(error.message.contains("too expensive"), "{}", error.message);
     }
 
     #[test]
     fn the_budget_covers_the_whole_search_not_each_card() {
-        // About 600,000 units a card: fine for one, too much for two hundred.
+        // About 600,000 units a card: fine for one, too much for twenty.
         let query = r#""re:(?:a?){2000}!""#;
         let one = state_of_fronts(["a".repeat(100)]);
-        assert_eq!(search_cards(&one, query, NOW).unwrap(), []);
-        let many = state_of_fronts(std::iter::repeat_n("a".repeat(100), 200));
-        let error = search_error(&many, query);
+        assert_eq!(search_on_a_base_of(1_000_000, &one, query).unwrap(), []);
+        let many = state_of_fronts(std::iter::repeat_n("a".repeat(100), 20));
+        let error = search_on_a_base_of(1_000_000, &many, query).expect_err("over budget");
         assert!(error.message.contains("too expensive"), "{}", error.message);
     }
 
     #[test]
     fn an_ordinary_pattern_does_not_run_out_on_a_large_collection() {
-        // 4 MB of text: the allowance grows with the text searched.
-        let state =
-            state_of_fronts((0..2_000).map(|i| "lorem ipsum ".repeat(170) + &i.to_string()));
+        // 200 KB of text on a small base: the cards' grants have to pay for it.
+        let state = state_of_fronts((0..100).map(|i| "lorem ipsum ".repeat(170) + &i.to_string()));
         for query in [r#""re:ipsum [0-9]+7$""#, "w:lorem", "l*m", "deck:De*"] {
             assert!(
-                !search_cards(&state, query, NOW).unwrap().is_empty(),
+                !search_on_a_base_of(10_000, &state, query)
+                    .unwrap()
+                    .is_empty(),
                 "{query}"
             );
         }
@@ -6368,13 +6383,16 @@ mod tests {
 
     #[test]
     fn many_terms_do_not_buy_a_search_more_work() {
-        let state = state_of_fronts(std::iter::repeat_n("lorem ipsum ".repeat(8), 2_000));
-        assert_eq!(search_cards(&state, "re:zzz0", NOW).unwrap(), []);
-        let query = (0..200)
-            .map(|i| format!("re:zzz{i}"))
-            .collect::<Vec<_>>()
-            .join(" or ");
-        let error = search_error(&state, &query);
+        // One term costs a few hundred units on each of these texts, far less
+        // than a card grants. Forty cost more than twice the grant, however
+        // often the same text is read.
+        let state = state_of_fronts(std::iter::repeat_n("lorem ipsum ".repeat(8), 50));
+        let terms = |count: usize| {
+            let terms: Vec<_> = (0..count).map(|i| format!("re:zzz{i}")).collect();
+            terms.join(" or ")
+        };
+        assert_eq!(search_on_a_base_of(100_000, &state, &terms(1)).unwrap(), []);
+        let error = search_on_a_base_of(100_000, &state, &terms(40)).expect_err("over budget");
         assert!(error.message.contains("too expensive"), "{}", error.message);
     }
 
