@@ -11,9 +11,10 @@
 %     ? ocean_current_driver(wind_driven_currents, $D)   % wind
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `ocean_current_driver(current_type, driver)` carrying the source
-% citation, so the lookup above is the ordinary SLD binding query — the
-% engine returns the driver WITH its source, on the CPU, with zero model
+% relation `ocean_current_driver(current_type, driver)` carrying the provenance
+% that row states in its own `{ … }` block, and the envelope's for whatever the
+% row does not state, so the lookup above is the ordinary SLD binding query —
+% the engine returns the driver WITH its source, on the CPU, with zero model
 % calls, and abstains on a current type that is not one of these three. The
 % query also runs BACKWARD — bind a driver and recall the current type it
 % causes:

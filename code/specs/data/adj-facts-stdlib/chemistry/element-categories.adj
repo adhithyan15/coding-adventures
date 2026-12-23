@@ -72,13 +72,14 @@
 %      conductors under the right conditions, thus they are called
 %      semiconductors."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the LibreTexts statement that
-% fixes the first row (metal → good_conductor). Every OTHER row's per-fact
-% source and verbatim span is listed above, so each property remains
-% independently checkable. The source is Chemistry LibreTexts, a widely used
-% open teaching resource (a course-textbook summary, not a primary standards
-% body), so `trust consensus`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the
+% LibreTexts statement that fixes the first row (metal → good_conductor). Every
+% OTHER row's per-fact source and verbatim span is listed above, so each
+% property remains independently checkable. The source is Chemistry LibreTexts,
+% a widely used open teaching resource (a course-textbook summary, not a
+% primary standards body), so `trust consensus`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

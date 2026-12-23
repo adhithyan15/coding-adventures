@@ -3,7 +3,8 @@
   "compilerOptions": {
     "types": ["node"],
     "rootDir": ".",
-    "outDir": "dist-test"
+    "outDir": "dist-test",
+    "sourceMap": true
   },
   "files": [
     "src/index.ts",
