@@ -211,12 +211,19 @@ def _attacks(items: object, prefix: str) -> Iterator[tuple[str, list[str]]]:
         prefix += _sample([(op, value)])
 
 
+# The parser is private, but it is the only way to see a pattern's tree. It is
+# ``re._parser`` from Python 3.11 and ``sre_parse`` before that.
+try:
+    _parse = re._parser.parse
+except AttributeError:
+    from sre_parse import parse as _parse
+
+
 def derived_inputs(pattern: str) -> list[str]:
     """Hostile inputs built from the structure of ``pattern`` itself."""
 
     inputs: dict[str, None] = {}
-    # ``re._parser`` is private; it is the only way to see the pattern's tree.
-    for opener, pumps in _attacks(re._parser.parse(pattern), ""):
+    for opener, pumps in _attacks(_parse(pattern), ""):
         mixed = pumps + [a + b for a in pumps[:6] for b in pumps[:6] if a != b]
         for pump in mixed:
             for tail in TAILS:
