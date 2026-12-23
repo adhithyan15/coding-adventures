@@ -1670,6 +1670,46 @@ through S-I3 before two weeks are spent on Windows.
        re-encryption.
      - A commit that fails is followed by an `abandon` for the same
        sequence.
+     - **The abandon can fail too**, often for the same reason as the
+       commit (a full disk, a locked file). Nobody would then give the
+       reservation back until the broker was replaced, and every later
+       publish on the channel would be refused as `PendingAppend`. So:
+       - The broker reads the abandon's answer. If it was refused, the
+         request answers `Unavailable` ("try again"), whatever failed
+         first. A reply to some other callback is fatal.
+       - The broker is not trusted to recover, and is not ended for this.
+         When the daemon receives a request's `Response`, it gives back
+         any reservation that request left open. It does this before the
+         host sees the response. If storage still refuses, it remembers
+         the reservation and tries again before and after each later
+         request. The channel is refused until storage heals, and then
+         works again.
+       - The same happens when a request ends with no `Response`: the
+         broker exits, stalls past its deadline, sends a bad frame or makes
+         a violating callback. When the relay ends, for any reason, it
+         notes the request in flight and makes one more pass. No callback
+         is served by then, so a broker not yet killed cannot commit. The
+         relay reports its end first, so a slow store does not delay the
+         kill, and is joined only after the pass.
+       - The memory is bounded: 64 message ids per channel, grouped by
+         channel, with one state read per channel per pass. Past the cap
+         the oldest is forgotten, and the abandon at the next launch
+         covers it.
+       - The daemon remembers the message id it minted, not the sequence.
+         So it also finds a reservation whose write landed but reported an
+         error. It abandons the pending header only if that header carries
+         this id: never another broker's reservation.
+       - Once a request has asked to abandon, it can never commit, even if
+         the abandon was refused. Only the abandon may be repeated. No
+         later request can commit the old header either: a commit needs a
+         reservation made in its own request.
+       - The abandon at the next launch, below, covers whatever the last
+         pass could not. The daemon does not rely on it alone, because a
+         restart policy may never launch another broker.
+
+       Rejected: ending the broker on a refused abandon. The abandon at
+       launch would hit the same storage fault, and a passing hiccup would
+       cost the agent its broker and host.
      - Killing a broker between `reserve` and `commit` would leave the
        channel stuck behind the pending header. So, before a new broker
        serves an agent, the daemon abandons any pending reservation on
@@ -1717,8 +1757,9 @@ through S-I3 before two weeks are spent on Windows.
      - the binding, re-resolved on every callback, still names the
        channel, so unwiring a pipeline revokes a running broker;
      - the request has callbacks left in its budget (16). A Publish gets at
-       most one `ReserveAppend`, followed by one `CommitAppend` or one
-       `AbandonAppend`, so a budget cannot be spent looping reservations.
+       most one `ReserveAppend`, followed by at most one `CommitAppend`,
+       and `AbandonAppend` if that fails or is never made, so a budget
+       cannot be spent looping reservations.
 
      `ReadReceiverPage` returns the receiver's grants for every epoch in the
      page along with the messages. So Receive needs no separate grant
@@ -1830,7 +1871,9 @@ through S-I3 before two weeks are spent on Windows.
           fit one frame.
         - A refused commit may be abandoned within the same request, so a
           failed publish does not leave the channel stuck until the broker
-          is replaced.
+          is replaced. A refused abandon is covered by the daemon (above;
+          issue #22151). The first build ignored it, and also let a commit
+          follow a refused abandon.
      2. **P2.6d-2:** the supervisor launches a broker per agent, by digest,
         and routes the channel operations to it. Pending reservations are
         abandoned at launch. `ExactChannelKeyAuthority` leaves the daemon
