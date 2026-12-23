@@ -16,4 +16,4 @@ export * from "./sat.js";
 export * from "./equality.js";
 export * from "./mock.js";
 export * from "./each.js";
-export { NEVER_PASS, NO_ASSERTION_MARKER, NEVER_PASS_MESSAGE } from "./sabotage.js";
+export { ASSERTED_MARKER, NO_ASSERTION_MARKER } from "./sabotage.js";

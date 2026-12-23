@@ -34,6 +34,10 @@ declare module "node:async_hooks" {
     getStore(): T | undefined;
     run<R>(store: T, callback: () => R): R;
   }
+  export function executionAsyncId(): number;
+  export function createHook(callbacks: {
+    init(asyncId: number, type: string): void;
+  }): { enable(): unknown };
 }
 
 declare module "node:fs" {

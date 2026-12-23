@@ -126,13 +126,35 @@ Every harness must prove it detects failures. Running with `--sabotage` intentio
 
 The corpus sabotage above says nothing about a package's own test files. For
 those, `TF_SABOTAGE=never-pass`, read once at import, makes every assertion
-helper of this package fail (KILN22 §4.2, decision P19). A judge requires every
-test name to report `not ok`. A test that reaches no assertion stays `ok` and is
-also named in a `# tf-never-pass: no-assertion "<full name>"` diagnostic.
-Assertions in hooks and `describe` bodies keep their real verdict, so that a
-setup check cannot make an empty test look checked. The CLI passes
+helper of this package fail (KILN22 §4.2, decision P19). The CLI passes
 `--sabotage never-pass` to test files and rejects every other mode there (exit
-2). The package README lists the limits.
+2). Assertions in this package's hooks and in `describe` bodies keep their real
+verdict.
+
+Each test defined with this package's `it`/`test` reports whether its own body
+reached an assertion. Assertions made by subtests or subtest hooks do not count.
+A test declared or marked `todo` or `skip` is never reported as asserted. A
+judge requires for every test name: `not ok`, no `TODO`/`SKIP`/cancellation, and
+an `asserted` line. A missing line is a failure. A `t.todo()` or `t.skip()`
+written after an assertion never runs under sabotage (the assertion throws
+first), so the judge must also reject `TODO` and `SKIP` in the normal run.
+
+**Marker grammar.** The marker is a node:test diagnostic:
+
+```text
+marker  = "tf-never-pass: " kind " " name
+kind    = "asserted" | "no-assertion"
+name    = JSON string of the full test name ("suite > test"), with U+2028 and
+          U+2029 also written as \u2028 and \u2029
+wire    = indent "# " tap-escape(marker)
+```
+
+`tap-escape` is node's TAP reporter escaping: every `\` is written `\\` and every
+`#` is written `\#` (this includes the backslashes of the JSON escapes). A reader
+strips the indent and `# `, replaces `\\` with `\` and `\#` with `#` in one
+left-to-right pass, then parses the name as JSON. Test output on stdout also
+appears as `#` lines, so the marker is evidence against mistakes, not against a
+test that forges it. The package README lists the other limits.
 
 ---
 

@@ -10,5 +10,5 @@
       "justification": "The never-pass sabotage switch (src/sabotage.ts) is read once at import; node --test offers no other way to reach test files."
     }
   ],
-  "justification": "Unsigned proposal. The harness library and matcher core perform in-memory evaluation; the single ambient read is the TF_SABOTAGE switch."
+  "justification": "Unsigned proposal, covering the library (src/) only: it evaluates in memory and its single ambient read is the TF_SABOTAGE switch. The CLI (bin/cli.mjs) also reads the environment (including TF_CORPUS), reads files and spawns processes; those are out of scope here and not declared."
 }

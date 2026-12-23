@@ -43,16 +43,26 @@ function normalise(a?: Body | TestOptions, b?: Body | Third): [TestOptions, Body
 type Kind = "suite" | "test";
 
 /** In normal mode the body is untouched; under `never-pass` see sabotage.ts. */
-function guard(kind: Kind, body: Body | undefined): Body | undefined {
+function guard(kind: Kind, body: Body | undefined, optedOut: boolean): Body | undefined {
   if (!NEVER_PASS) return body;
-  if (kind === "suite") return body && (guardDescribeBody(body) as Body);
+  if (kind === "suite") return body && (guardDescribeBody(body, optedOut) as Body);
   // A test without a body passes in node:test; give it one so it gets reported.
-  return guardTestBody(body ?? (() => {})) as Body;
+  return guardTestBody(body ?? (() => {}), optedOut) as Body;
 }
 
-function invoke(kind: Kind, base: Base, name: string, a?: Body | TestOptions, b?: Body | Third): void {
+/** node:test treats any `todo`/`skip` value but these two as set. */
+const isSet = (flag: unknown): boolean => flag !== undefined && flag !== false;
+
+function invoke(
+  kind: Kind,
+  base: Base,
+  name: string,
+  a?: Body | TestOptions,
+  b?: Body | Third,
+  declaredOut = false, // defined through `.skip` or `.todo`
+): void {
   const [opts, given] = normalise(a, b);
-  const body = guard(kind, given);
+  const body = guard(kind, given, declaredOut || isSet(opts.todo) || isSet(opts.skip));
   if (body === undefined) base(name, opts);
   else base(name, opts, body);
 }
@@ -78,9 +88,9 @@ export interface Definer {
 
 function wrap(kind: Kind, node: Base & { skip: Base; only: Base; todo: Base }): Definer {
   const define = ((name, a, b) => invoke(kind, node, name, a, b)) as Definer;
-  define.skip = (name, a, b) => invoke(kind, node.skip, name, a, b);
+  define.skip = (name, a, b) => invoke(kind, node.skip, name, a, b, true);
   define.only = (name, a, b) => invoke(kind, node.only, name, a, b);
-  define.todo = (name, a, b) => invoke(kind, node.todo, name, a, b);
+  define.todo = (name, a, b) => invoke(kind, node.todo, name, a, b, true);
   define.skipIf = (cond) => (cond ? define.skip : define);
   define.runIf = (cond) => (cond ? define : define.skip);
   define.each = ((tableOrStrings: readonly unknown[] | TemplateStringsArray, ...values: unknown[]): EachFn => {

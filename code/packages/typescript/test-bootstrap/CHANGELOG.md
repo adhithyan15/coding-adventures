@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `never-pass` review fixes. Each test now states positively that its own body asserted (`tf-never-pass: asserted "<name>"`), never for `todo`/`skip`, and not for subtest or subtest-hook assertions. Callback-style tests that throw before `done` are reported; U+2028/U+2029 are escaped in names. `NEVER_PASS` and `NEVER_PASS_MESSAGE` are no longer exported and the `./sabotage` subpath is closed.
 - KILN22 slice 1a (P19): `never-pass` sabotage mode. Under `TF_SABOTAGE=never-pass` (read once at import) every `expect` matcher, `expect.fail`, `expectCallOrder`, `assertProperty` and `Ctx.deepEqual`/`errorIs` fails; a test that reaches no assertion stays `ok` and is named in a `tf-never-pass: no-assertion` TAP diagnostic. Assertions in hooks and `describe` bodies keep their real verdict. Normal mode is unchanged. New `src/sabotage.ts`, `tests/never-pass.test.ts` (with mutation negative controls) and specimen suites under `tests/fixtures/never-pass/`, added to `package.json`, `BUILD` and `BUILD_windows`.
 - Fixed: the CLI accepted `--sabotage` with test files and ran them unsabotaged, exit 0. `never-pass` now reaches them; other modes with files are a usage error (exit 2).
 - `required_capabilities.json` now declares the one environment read, `TF_SABOTAGE` (unsigned proposal).

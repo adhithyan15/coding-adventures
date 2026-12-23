@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect } from "../dist/matchers.js";
 import { Ctx } from "../dist/harness.js";
-import { NO_ASSERTION_MARKER } from "../dist/sabotage.js";
+import { ASSERTED_MARKER, NO_ASSERTION_MARKER } from "../dist/sabotage.js";
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -23,8 +23,11 @@ interface Run {
   status: number | null;
   /** Result of each leaf specimen, by name. */
   results: Map<string, "ok" | "not ok">;
-  /** Full names the no-assertion diagnostic reported. */
+  /** Full names the two diagnostics reported. */
+  asserted: string[];
   unasserted: string[];
+  /** The raw marker lines, as node wrote them. */
+  markerLines: string[];
   stderr: string;
 }
 
@@ -36,17 +39,26 @@ function run(command: string[], sabotage?: string): Run {
   const child = spawnSync(process.execPath, command, { encoding: "utf-8", env });
 
   const results = new Map<string, "ok" | "not ok">();
+  const asserted: string[] = [];
   const unasserted: string[] = [];
+  const markerLines: string[] = [];
+  const kinds = [
+    [ASSERTED_MARKER, asserted],
+    [NO_ASSERTION_MARKER, unasserted],
+  ] as const;
   for (const line of String(child.stdout).split("\n")) {
-    const result = /^\s*(ok|not ok) \d+ - ((?:asserts|empty|swallows): .*?)(?: # .*)?$/.exec(line);
+    const result = /^\s*(ok|not ok) \d+ - ((?:asserts|empty|swallows): .*?)(?: # (?:TODO|SKIP).*)?$/.exec(line);
     if (result) results.set(result[2], result[1] as "ok" | "not ok");
-    const marker = line.trim();
-    if (marker.startsWith(`# ${NO_ASSERTION_MARKER} `)) {
-      // node escapes `\` and `#` in TAP diagnostics; neither occurs here.
-      unasserted.push(JSON.parse(marker.slice(NO_ASSERTION_MARKER.length + 3)) as string);
+    const wire = line.trim();
+    for (const [marker, names] of kinds) {
+      if (!wire.startsWith(`# ${marker} `)) continue;
+      markerLines.push(wire);
+      // Undo node's TAP escaping of `\` and `#`, then read the JSON string.
+      const json = wire.slice(marker.length + 3).replace(/\\([\\#])/g, "$1");
+      names.push(JSON.parse(json) as string);
     }
   }
-  return { status: child.status, results, unasserted, stderr: String(child.stderr) };
+  return { status: child.status, results, asserted, unasserted, markerLines, stderr: String(child.stderr) };
 }
 
 function specimen(root: string, file: string, sabotage?: string): Run {
@@ -64,6 +76,8 @@ function problems(root: string): string[] {
     for (const [name, result] of sabotaged.results) {
       const wanted = name.startsWith("asserts:") ? "not ok" : "ok";
       if (result !== wanted) found.push(`${file}: ${name} reported ${result}`);
+      const marked = sabotaged.asserted.some((full) => full.endsWith(name));
+      if (marked === name.startsWith("empty:")) found.push(`${file}: ${name} asserted=${marked}`);
     }
   }
   return found;
@@ -110,6 +124,63 @@ describe("never-pass sabotage mode (P19)", () => {
     const sabotaged = specimen(PACKAGE, "suite.ts", "never-pass");
     expect([...sabotaged.unasserted].sort()).toEqual(UNASSERTED);
     expect(specimen(PACKAGE, "matchers.ts", "never-pass").unasserted).toEqual([]);
+  });
+
+  // Each control keeps one witness that MUST be reported as asserted, so none of
+  // them can pass just because no marker is being written.
+  for (const [file, what] of [
+    ["node-before-each.ts", "a node:test beforeEach"],
+    ["async-describe.ts", "an assertion after await in describe"],
+    ["shared-fixture.ts", "a module-level fixture awaited from before"],
+    ["todo-skip.ts", "todo and skip"],
+  ]) {
+    it(`no asserted marker from ${what}`, () => {
+      const sabotaged = specimen(PACKAGE, file, "never-pass");
+      expect(sabotaged.asserted).toEqual(["asserts: witness"]);
+    });
+  }
+
+  it("subtests and subtest hooks do not count for the parent body", () => {
+    const sabotaged = specimen(PACKAGE, "subtests.ts", "never-pass");
+    expect([...sabotaged.asserted].sort()).toEqual([
+      "asserts: itself as well as in a subtest",
+      "asserts: witness",
+    ]);
+  });
+
+  it("callback style, replaced context methods and odd names are reported exactly", () => {
+    const sabotaged = specimen(PACKAGE, "markers.ts", "never-pass");
+    const odd = "asserts: odd # name \\ \u2028 and \u2029 end";
+    expect([...sabotaged.asserted].sort()).toEqual(
+      [
+        "asserts: callback assertion before done",
+        "asserts: odd # name \\ \u2028 and \u2029 end",
+        "asserts: replaces t.diagnostic and t.name",
+        "asserts: witness",
+      ].sort(),
+    );
+    expect(sabotaged.unasserted).toEqual(["empty: callback throws before done"]);
+    const line = sabotaged.markerLines.find((l) => l.includes("odd"));
+    expect(sabotaged.asserted).toContain(odd);
+    expect(line).toBe(`# ${ASSERTED_MARKER} "asserts: odd \\# name \\\\\\\\ \\\\u2028 and \\\\u2029 end"`);
+  });
+
+  it("the sabotage switch is not reachable through the public exports", async () => {
+    const api = (await import("../dist/index.js")) as Record<string, unknown>;
+    expect(api.ASSERTED_MARKER).toBe(ASSERTED_MARKER);
+    expect(api.NEVER_PASS).toBeUndefined();
+    expect(api.NEVER_PASS_MESSAGE).toBeUndefined();
+    const hidden = "@coding-adventures/test-bootstrap/sabotage";
+    await expect(import(hidden)).rejects.toThrow("is not defined by");
+  });
+
+  it("negative control: a marker that claims everything is caught", () => {
+    const root = mutant("sabotage.js", "if (scope.assertions === 0)", "if (false)");
+    try {
+      expect(problems(root)).toContain("suite.ts: empty: nothing asserted=true");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("negative control: a never-pass that does nothing is caught", () => {

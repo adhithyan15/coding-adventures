@@ -13,6 +13,7 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./sabotage": null,
     "./*": {
       "types": "./dist/*.d.ts",
       "import": "./dist/*.js"

@@ -23,14 +23,18 @@ TF_SABOTAGE=never-pass node --experimental-strip-types --test --test-reporter=ta
 ```
 
 **The run must fail, but a non-zero exit is not enough.** One real assertion
-anywhere makes the exit non-zero. A judge must require **every test name** to
-report `not ok`. A test that still reports `ok` either made no assertion or
-caught its own assertion error. Tests that reached no assertion are also named
-in a TAP diagnostic, which a judge should treat as a failure by itself:
+anywhere makes the exit non-zero. A judge must require, for **every test name**,
+all of: `not ok`, no `# TODO` or `# SKIP`, and the asserted diagnostic. A broken
+hook also makes an empty test `not ok`, so only the diagnostic shows that the
+test's own body asserted something:
 
 ```text
+# tf-never-pass: asserted "lz77 > round trip"
 # tf-never-pass: no-assertion "lz77 > empty input"
 ```
+
+The exact grammar is in TF01a §6.1. Assertions made in subtests (`t.test`) or
+subtest hooks do not count for the parent body.
 
 Rules:
 
@@ -46,9 +50,12 @@ Rules:
 - Only tests defined with this package's `it`/`test` are reported by name, and
   only hooks from this package get the rule above.
 - Assertions made by `node:assert`, or by another package's own helpers, are not
-  affected, so tests using only those report `ok` and fail the judge's rule.
-  Subtests made with `t.test` count towards their parent and are not reported
-  separately.
+  affected, so tests using only those get no asserted diagnostic.
+- The diagnostics catch mistakes, not a hostile test. A test can read the
+  environment variable, print a look-alike line with `console.log`, or call
+  `t.todo` through the prototype. A judge needs its own source rules for that.
+  A `t.todo()`/`t.skip()` placed after an assertion never runs under sabotage, so
+  a judge must reject `TODO` and `SKIP` in the normal run too.
 - It detects tests that assert **nothing**, not tests that assert too little.
 
 `--filter`, `--reporter` and `--bail` are still ignored when the CLI is given
