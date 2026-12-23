@@ -86,7 +86,7 @@ fn pattern(g: &mut Seeded) -> String {
 #[ignore = "needs node; run locally"]
 fn whatever_node_is_slow_on_is_not_called_clean() {
     let patterns: Vec<String> = (0..CASES)
-        .map(|case| pattern(&mut Seeded::new(0x5AFE_D05 + case)))
+        .map(|case| pattern(&mut Seeded::new(0x05AF_ED05 + case)))
         .collect();
     let mut node = Command::new("node")
         .args(["-e", SCRIPT])
