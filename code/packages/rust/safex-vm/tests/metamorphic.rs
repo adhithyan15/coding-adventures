@@ -17,6 +17,15 @@
 //! never differ; a deliberately broken one (the negative control) must be
 //! caught, or the property is not looking.
 //!
+//! ## What counts as "caught"
+//!
+//! Only a **difference in results**. A broken rewrite that the crate refuses
+//! to compile has shown nothing about the comparison, so refusals are a
+//! separate [`Outcome`] and are never counted. The comparison itself is also
+//! a parameter: with a comparison that says "equal" to everything, every
+//! control must catch nothing
+//! ([`a_blind_comparison_makes_every_control_fail`]).
+//!
 //! Every case is derived from a fixed seed and its index, printed on failure.
 
 mod support;
@@ -24,7 +33,7 @@ mod support;
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use safex_vm::ir::{LineFamily, PositionKind};
 use safex_vm::{CheckedPattern, CompileError, Extent, Limits, Match, TemplatePart};
-use support::oracle::{all_matches, conflict, Policy};
+use support::oracle::{all_matches, conflict, Policy, Winner};
 use support::smith::{self, feature, Choices, Config, Mutation, Tree};
 
 const SEED: u64 = 0x5AFE_2100_0004;
@@ -83,53 +92,126 @@ fn every_match(p: &CheckedPattern, text: &str) -> Vec<Match> {
 /// A rewrite of a tree.
 type Transform = fn(&Tree) -> Tree;
 
-/// Compile both, and compare every result on every input. `Ok(false)` means
-/// the original was refused, so there was nothing to compare.
+/// "Are these the same result?" Injected, so that a test can blind it.
+type Same<T> = fn(&T, &T) -> bool;
+
+fn exact<T: PartialEq + ?Sized>(a: &T, b: &T) -> bool {
+    a == b
+}
+
+/// Broken on purpose: nothing ever differs.
+fn blind<T: ?Sized>(_: &T, _: &T) -> bool {
+    true
+}
+
+/// Every comparison a property makes.
+#[derive(Clone, Copy)]
+struct Judges {
+    matches: Same<[Match]>,
+    text: Same<str>,
+    oracle: fn(&[Match], &[Winner]) -> bool,
+}
+
+const EXACT: Judges = Judges {
+    matches: exact::<[Match]>,
+    text: exact::<str>,
+    oracle: agrees,
+};
+
+/// What one rewrite did to one case.
+#[derive(Debug)]
+enum Outcome {
+    /// The original was refused, or the rewrite ran out of checker budget.
+    NotCompared,
+    Same,
+    /// The crate refused the rewritten pattern.
+    Refused(String),
+    Differs(String),
+}
+
+/// A control must catch a difference on more than one case in a hundred.
+fn enough(caught: u64, cases: u64) -> bool {
+    caught > cases / 100
+}
+
+/// How many cases a property compared, and on how many its control showed a
+/// difference.
+#[derive(Clone, Copy, Debug)]
+struct Counts {
+    compared: u64,
+    caught: u64,
+}
+
+impl Counts {
+    fn check(self, name: &str, cases: u64) {
+        let Self { compared, caught } = self;
+        println!("{name}: {compared} of {cases} cases compared, control caught {caught}");
+        assert!(compared > cases / 3, "{name} compared only {compared}");
+        assert!(
+            enough(caught, cases),
+            "{name}: control caught only {caught}"
+        );
+    }
+}
+
+/// Compile both, and compare every result on every input.
 fn same_results(
     index: u64,
     (tree, extent, texts): &(Tree, Extent, Vec<String>),
     transform: Transform,
-) -> Result<bool, String> {
-    let mut other = transform(tree);
+    same: Same<[Match]>,
+) -> Outcome {
+    let other = transform(tree);
     let original = match compile(tree, *extent) {
         Ok(p) => p,
         Err(e) => {
             assert!(allowed_refusal(&e), "seed {SEED:#x} case {index}: {e}");
-            return Ok(false);
+            return Outcome::NotCompared;
         }
     };
     let changed = match compile(&other, *extent) {
         Ok(p) => p,
         // Running out of checker budget is possible for a larger tree; a new
         // ambiguity would be a changed answer.
-        Err(e) if e.id.as_str() == "SFX-LIM-007" => return Ok(false),
-        Err(e) => return Err(format!("the rewrite was refused: {e}: {other:?}")),
+        Err(e) if e.id.as_str() == "SFX-LIM-007" => return Outcome::NotCompared,
+        Err(e) => return Outcome::Refused(format!("the rewrite was refused: {e}: {other:?}")),
     };
-    other.sanitize();
     for text in texts {
         let (a, b) = (every_match(&original, text), every_match(&changed, text));
-        if a != b {
-            return Err(format!("{text:?}: {a:?} became {b:?} from {other:?}"));
+        if !same(&a, &b) {
+            return Outcome::Differs(format!("{text:?}: {a:?} became {b:?} from {other:?}"));
         }
     }
-    Ok(true)
+    Outcome::Same
 }
 
-/// Run a property over `CASES` seeded cases; then its control, which must
-/// be caught at least `least` times.
-fn property(name: &str, allowed: u32, good: Transform, broken: Transform) {
-    let (mut compared, mut caught) = (0, 0);
-    for index in 0..CASES {
+/// Run a property over `cases` seeded cases, and its control beside it.
+fn property(
+    cases: u64,
+    allowed: u32,
+    good: Transform,
+    broken: Transform,
+    judges: Judges,
+) -> Counts {
+    let mut counts = Counts {
+        compared: 0,
+        caught: 0,
+    };
+    for index in 0..cases {
         let case = case(index, allowed);
-        match same_results(index, &case, good) {
-            Ok(ran) => compared += u64::from(ran),
-            Err(why) => panic!("seed {SEED:#x} case {index}: {why}\nfrom {case:?}"),
+        match same_results(index, &case, good, judges.matches) {
+            Outcome::NotCompared => {}
+            Outcome::Same => counts.compared += 1,
+            Outcome::Refused(why) | Outcome::Differs(why) => {
+                panic!("seed {SEED:#x} case {index}: {why}\nfrom {case:?}")
+            }
         }
-        caught += u64::from(same_results(index, &case, broken).is_err());
+        counts.caught += u64::from(matches!(
+            same_results(index, &case, broken, judges.matches),
+            Outcome::Differs(_)
+        ));
     }
-    println!("{name}: {compared} of {CASES} cases compared, control caught {caught}");
-    assert!(compared > CASES / 3, "{name} compared only {compared}");
-    assert!(caught > CASES / 100, "{name}: control caught only {caught}");
+    counts
 }
 
 fn never_branch(tree: &Tree) -> Tree {
@@ -145,9 +227,13 @@ fn matching_branch(tree: &Tree) -> Tree {
     Tree::Choice(vec![tree.clone(), Tree::Literal("cc".into())])
 }
 
+fn never_branches(cases: u64, judges: Judges) -> Counts {
+    property(cases, feature::ALL, never_branch, matching_branch, judges)
+}
+
 #[test]
 fn a_never_matching_branch_changes_nothing() {
-    property("never branch", feature::ALL, never_branch, matching_branch);
+    never_branches(CASES, EXACT).check("never branch", CASES);
 }
 
 /// `a b c d` to `(a b) (c d)`-style nesting, and a lone step to `(() step)`.
@@ -186,9 +272,13 @@ fn reorder(tree: &Tree) -> Tree {
     out
 }
 
+fn reassociations(cases: u64, judges: Judges) -> Counts {
+    property(cases, feature::ALL, reassociate, reorder, judges)
+}
+
 #[test]
 fn reassociating_sequences_changes_nothing() {
-    property("re-association", feature::ALL, reassociate, reorder);
+    reassociations(CASES, EXACT).check("re-association", CASES);
 }
 
 fn rename(tree: &Tree) -> Tree {
@@ -217,9 +307,13 @@ fn widen_capture(tree: &Tree) -> Tree {
     }
 }
 
+fn renamings(cases: u64, judges: Judges) -> Counts {
+    property(cases, feature::ALL, rename, widen_capture, judges)
+}
+
 #[test]
 fn renaming_captures_changes_no_span() {
-    property("renaming", feature::ALL, rename, widen_capture);
+    renamings(CASES, EXACT).check("renaming", CASES);
 }
 
 fn optional_empty(tree: &Tree) -> Tree {
@@ -233,14 +327,13 @@ fn optional_letter(tree: &Tree) -> Tree {
     Tree::Seq(vec![tree.clone(), letter])
 }
 
+fn optional_empties(cases: u64, judges: Judges) -> Counts {
+    property(cases, feature::ALL, optional_empty, optional_letter, judges)
+}
+
 #[test]
 fn an_optional_empty_step_changes_nothing() {
-    property(
-        "optional empty",
-        feature::ALL,
-        optional_empty,
-        optional_letter,
-    );
+    optional_empties(CASES, EXACT).check("optional empty", CASES);
 }
 
 // --- Each line against line by line -----------------------------------------
@@ -279,13 +372,15 @@ fn lf_lines(text: &str) -> Vec<(usize, &str)> {
         .collect()
 }
 
-#[test]
-fn each_line_is_whole_text_on_every_line() {
+fn each_lines(cases: u64, judges: Judges) -> Counts {
     // `start of text` means the whole input in an `each line` run, so it is
     // the one thing that must be left out.
     let allowed = feature::ALL & !feature::TEXT_ANCHORS;
-    let (mut compared, mut caught) = (0, 0);
-    for index in 0..CASES {
+    let mut counts = Counts {
+        compared: 0,
+        caught: 0,
+    };
+    for index in 0..cases {
         let (tree, _, texts) = case(index, allowed);
         let (Ok(by_line), Ok(whole)) = (
             compile(&tree, Extent::EachLine(LineFamily::Safex)),
@@ -293,7 +388,8 @@ fn each_line_is_whole_text_on_every_line() {
         ) else {
             continue;
         };
-        compared += 1;
+        counts.compared += 1;
+        let mut caught = false;
         for text in &texts {
             let together = by_line.find_all(text).expect("within budget");
             let separately = |split: fn(&str) -> Vec<(usize, &str)>| -> Vec<Match> {
@@ -309,102 +405,146 @@ fn each_line_is_whole_text_on_every_line() {
                     })
                     .collect()
             };
-            assert_eq!(
-                together,
-                separately(lines),
+            assert!(
+                (judges.matches)(&together, &separately(lines)),
                 "seed {SEED:#x} case {index} {text:?} {tree:?}"
             );
-            caught += u64::from(together != separately(lf_lines));
+            caught |= !(judges.matches)(&together, &separately(lf_lines));
         }
+        counts.caught += u64::from(caught);
     }
-    println!("each line: {compared} of {CASES} cases compared, control caught {caught}");
-    assert!(compared > CASES / 3 && caught > CASES / 100);
+    counts
+}
+
+#[test]
+fn each_line_is_whole_text_on_every_line() {
+    each_lines(CASES, EXACT).check("each line", CASES);
 }
 
 // --- Split, join and replace ------------------------------------------------
 
-#[test]
-fn split_and_matches_rebuild_the_input() {
-    let (mut compared, mut caught) = (0, 0);
-    for index in 0..CASES {
+/// The extent the iteration properties use for a case.
+fn iteration_extent(index: u64) -> Extent {
+    if index.is_multiple_of(3) {
+        Extent::EachLine(LineFamily::Safex)
+    } else {
+        Extent::Search
+    }
+}
+
+/// `split` of one pattern, rejoined with the matches `find_all` of the tree
+/// reports, must give the input back. The control asks `split` of a
+/// **different pattern**, so what it breaks is the crate's own answer.
+fn split_joins(cases: u64, judges: Judges) -> Counts {
+    let mut counts = Counts {
+        compared: 0,
+        caught: 0,
+    };
+    for index in 0..cases {
         let (tree, _, texts) = case(index, feature::ALL);
-        let extent = if index % 3 == 0 {
-            Extent::EachLine(LineFamily::Safex)
-        } else {
-            Extent::Search
-        };
+        let extent = iteration_extent(index);
         let Ok(p) = compile(&tree, extent) else {
             continue;
         };
-        compared += 1;
+        counts.compared += 1;
+        let broken = compile(&optional_letter(&tree), extent).ok();
+        let mut caught = false;
         for text in &texts {
             let found = p.find_all(text).expect("within budget");
-            let pieces = p.split(text).expect("within budget");
-            let context = format!("seed {SEED:#x} case {index} {text:?} {tree:?}");
-            assert_eq!(pieces.len(), found.len() + 1, "{context}");
-            let join = |skip: usize| {
+            let rejoin = |splitter: &CheckedPattern| {
+                let pieces = splitter.split(text).expect("within budget");
                 let mut out = String::from(pieces[0]);
-                for (m, piece) in found.iter().zip(&pieces[1..]).skip(skip) {
+                for (m, piece) in found.iter().zip(&pieces[1..]) {
                     out.push_str(&text[m.span.clone()]);
                     out.push_str(piece);
                 }
-                out
+                (pieces.len(), out)
             };
-            assert_eq!(&join(0), text, "{context}");
-            // Broken: one match is forgotten.
-            caught += u64::from(join(1) != *text);
+            let context = format!("seed {SEED:#x} case {index} {text:?} {tree:?}");
+            let (pieces, joined) = rejoin(&p);
+            assert_eq!(pieces, found.len() + 1, "{context}");
+            assert!((judges.text)(&joined, text), "{context}");
+            if let Some(broken) = &broken {
+                caught |= !(judges.text)(&rejoin(broken).1, text);
+            }
         }
+        counts.caught += u64::from(caught);
     }
-    println!("split/join: {compared} of {CASES} cases compared, control caught {caught}");
-    assert!(compared > CASES / 3 && caught > CASES / 100);
+    counts
 }
 
 #[test]
-fn replacing_every_match_with_itself_changes_nothing() {
-    let (mut compared, mut caught) = (0, 0);
-    for index in 0..CASES {
+fn split_and_matches_rebuild_the_input() {
+    split_joins(CASES, EXACT).check("split/join", CASES);
+}
+
+/// Replacing every match of `(whole: P)` by `whole` changes nothing. The
+/// control compiles a pattern whose match reaches past the capture, so the
+/// crate's own `replace` drops text.
+fn identity_replaces(cases: u64, judges: Judges) -> Counts {
+    let mut counts = Counts {
+        compared: 0,
+        caught: 0,
+    };
+    let template = [TemplatePart::Capture(vec!["whole".to_string()])];
+    for index in 0..cases {
         let (tree, _, texts) = case(index, feature::ALL);
-        let extent = if index % 3 == 0 {
-            Extent::EachLine(LineFamily::Safex)
-        } else {
-            Extent::Search
-        };
+        let extent = iteration_extent(index);
         let whole = Tree::Capture("whole".into(), Box::new(tree));
         let Ok(p) = compile(&whole, extent) else {
             continue;
         };
-        compared += 1;
+        counts.compared += 1;
+        let broken = compile(&optional_letter(&whole), extent).ok();
+        let mut caught = false;
         for text in &texts {
-            let name = vec!["whole".to_string()];
-            let same = p
-                .replace(text, &[TemplatePart::Capture(name.clone())])
-                .expect("within budget");
-            assert_eq!(&same, text, "seed {SEED:#x} case {index} {whole:?}");
-            // Broken: the template drops the match.
-            let dropped = p.replace(text, &[]).expect("within budget");
-            caught += u64::from(dropped != *text);
+            let same = p.replace(text, &template).expect("within budget");
+            assert!(
+                (judges.text)(&same, text),
+                "seed {SEED:#x} case {index} {text:?} {whole:?}"
+            );
+            if let Some(broken) = &broken {
+                let changed = broken.replace(text, &template).expect("within budget");
+                caught |= !(judges.text)(&changed, text);
+            }
         }
+        counts.caught += u64::from(caught);
     }
-    println!("replace: {compared} of {CASES} cases compared, control caught {caught}");
-    assert!(compared > CASES / 3 && caught > CASES / 100);
+    counts
+}
+
+#[test]
+fn replacing_every_match_with_itself_changes_nothing() {
+    identity_replaces(CASES, EXACT).check("replace", CASES);
 }
 
 // --- Differential against the oracle ----------------------------------------
 
-/// The VM's answers against the oracle's, under `policy` for the oracle.
-fn differs(p: &CheckedPattern, tree: &Tree, extent: Extent, text: &str, policy: Policy) -> bool {
-    let pattern = tree.pattern(extent);
-    let expected = all_matches(&pattern, text, policy);
-    let got = every_match(p, text);
-    got.len() != expected.len()
-        || got.iter().zip(&expected).any(|(m, w)| {
+/// The VM's matches are the oracle's: the same spans, and captures the
+/// oracle allows.
+fn agrees(got: &[Match], expected: &[Winner]) -> bool {
+    got.len() == expected.len()
+        && got.iter().zip(expected).all(|(m, w)| {
             let captures: Vec<_> = m
                 .captures
                 .iter()
                 .map(|c| c.as_ref().map(|r| (r.start, r.end)))
                 .collect();
-            (m.span.start, m.span.end) != (w.start, w.end) || !w.captures.contains(&captures)
+            (m.span.start, m.span.end) == (w.start, w.end) && w.captures.contains(&captures)
         })
+}
+
+/// The VM's answers against the oracle's, under `policy` for the oracle.
+fn differs(
+    p: &CheckedPattern,
+    tree: &Tree,
+    extent: Extent,
+    text: &str,
+    policy: Policy,
+    judges: Judges,
+) -> bool {
+    let expected = all_matches(&tree.pattern(extent), text, policy);
+    !(judges.oracle)(&every_match(p, text), &expected)
 }
 
 #[derive(Default, Debug)]
@@ -415,7 +555,12 @@ struct Tally {
     control: u64,
 }
 
-fn differential(index: u64, tree: &Tree, extent: Extent, texts: &[String], tally: &mut Tally) {
+fn differential(
+    index: u64,
+    (tree, extent, texts): (&Tree, Extent, &[String]),
+    tally: &mut Tally,
+    judges: Judges,
+) {
     let p = match compile(tree, extent) {
         Ok(p) => p,
         Err(e) => {
@@ -438,26 +583,68 @@ fn differential(index: u64, tree: &Tree, extent: Extent, texts: &[String], tally
     for text in texts {
         let context = format!("seed {SEED:#x} case {index} {text:?} {extent:?} {tree:?}");
         assert!(
-            !differs(&p, tree, extent, text, Policy::LeftmostLongest),
+            !differs(&p, tree, extent, text, Policy::LeftmostLongest, judges),
             "VM and oracle differ: {context}"
         );
         assert!(
             !conflict(&tree.pattern(extent), text),
             "accepted, but ambiguous: {context}"
         );
-        tally.control += u64::from(differs(&p, tree, extent, text, Policy::LeftmostFirst));
+        let control = differs(&p, tree, extent, text, Policy::LeftmostFirst, judges);
+        tally.control += u64::from(control);
     }
+}
+
+fn smith_differential(cases: u64, judges: Judges) -> Tally {
+    let mut tally = Tally::default();
+    for index in 0..cases {
+        let (tree, extent, texts) = case(index, feature::ALL);
+        differential(index, (&tree, extent, &texts), &mut tally, judges);
+    }
+    tally
 }
 
 #[test]
 fn smith_patterns_agree_with_the_oracle() {
-    let mut tally = Tally::default();
-    for index in 0..CASES {
-        let (tree, extent, texts) = case(index, feature::ALL);
-        differential(index, &tree, extent, &texts, &mut tally);
-    }
+    let tally = smith_differential(CASES, EXACT);
     println!("differential: {CASES} cases, {tally:?}");
-    assert!(tally.checked > CASES / 2 && tally.control > CASES / 100);
+    assert!(tally.checked > CASES / 2 && enough(tally.control, CASES));
+}
+
+// --- The controls' own control ----------------------------------------------
+
+/// Blind every comparison: no property may then report a catch, so each
+/// control assertion above would fail. A control that still "catches"
+/// something is counting something other than a difference.
+#[test]
+fn a_blind_comparison_makes_every_control_fail() {
+    const FEW: u64 = 2_000;
+    let blinded = Judges {
+        matches: blind::<[Match]>,
+        text: blind::<str>,
+        oracle: |_, _| true,
+    };
+    type Property = fn(u64, Judges) -> Counts;
+    let properties: [(&str, Property); 7] = [
+        ("never branch", never_branches),
+        ("re-association", reassociations),
+        ("renaming", renamings),
+        ("optional empty", optional_empties),
+        ("each line", each_lines),
+        ("split/join", split_joins),
+        ("replace", identity_replaces),
+    ];
+    for (name, run) in properties {
+        let caught = run(FEW, blinded).caught;
+        println!("blind {name}: control caught {caught}");
+        assert_eq!(
+            caught, 0,
+            "{name} counts something that is not a difference"
+        );
+        assert!(!enough(caught, FEW));
+    }
+    let tally = smith_differential(FEW, blinded);
+    assert_eq!(tally.control, 0, "{tally:?}");
 }
 
 #[test]
@@ -476,7 +663,7 @@ fn mutated_trees_agree_with_the_oracle() {
                 }
             }
             changed += u64::from(before != tree);
-            differential(index, &tree, extent, &texts, &mut tally);
+            differential(index, (&tree, extent, &texts), &mut tally, EXACT);
         }
         println!("mutation {mutation:?}: {changed} changed, {tally:?}");
         assert!(changed > CASES / 10, "{mutation:?} rarely applies");

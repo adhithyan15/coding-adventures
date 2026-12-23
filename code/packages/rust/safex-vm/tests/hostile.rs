@@ -21,13 +21,19 @@
 //! Each case prints one row: `HOSTILE | name | outcome | peak | time`.
 //! Run with `--nocapture` to see them.
 
+#[allow(dead_code)] // the hostile suite uses the matcher, not the conflict search
+#[path = "support/oracle.rs"]
+mod oracle;
+
+use oracle::{all_matches, Policy};
 use safex_vm::ir::{
     AmbiguityPolicy, CaseMode, LazyRepetition, LineFamily, MatchPolicy, NotInM1, PositionKind,
     ValueModifier,
 };
 use safex_vm::{
     modelled_iteration_step_bound, modelled_step_bound, AmbiguityAnalysis, CheckedPattern,
-    CompileError, Extent, Ir, Limits, MatchError, NodeId, NodeKind, Pattern, TemplatePart,
+    CompileError, Extent, Ir, Limits, MatchError, NodeId, NodeKind, Operation, Pattern,
+    TemplatePart,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -763,11 +769,27 @@ fn loops_that_consume_nothing() {
             let p = pattern(extent, |ir| f(ir, line));
             let checked = accepted(&format!("{name} {extent:?}"), &p, base);
             let text = "aab\r\naa\raaa\n".repeat(100);
+            // The expected answers, from the independent matcher.
+            let expected: Vec<(usize, usize)> = all_matches(&p, &text, Policy::LeftmostLongest)
+                .iter()
+                .map(|w| (w.start, w.end))
+                .collect();
             let (found, usage) = case(name, run_bound(&base), || {
                 let r = checked.find_with_usage(&text);
                 (show(&r), r)
             })
             .unwrap();
+            assert_eq!(
+                found.map(|m| (m.span.start, m.span.end)),
+                expected.first().copied(),
+                "{name} {extent:?}: find"
+            );
+            if checked.allowed_operations().allows(Operation::FindAll) {
+                let all = run(name, run_bound(&base), || checked.find_all(&text)).unwrap();
+                let all: Vec<(usize, usize)> =
+                    all.iter().map(|m| (m.span.start, m.span.end)).collect();
+                assert_eq!(all, expected, "{name} {extent:?}: find_all");
+            }
             let chars = text.chars().count() as u64;
             // `each line` searches once per line, each within the bound.
             let lines = if matches!(extent, Extent::EachLine(_)) {
@@ -777,7 +799,6 @@ fn loops_that_consume_nothing() {
             };
             let bound = modelled_step_bound(checked.weighted_size(), chars + lines).unwrap();
             assert!(usage.steps <= bound, "{name}: {} > {bound}", usage.steps);
-            drop(found);
         }
     }
 }
@@ -973,7 +994,10 @@ fn checker_worst_cases() {
     });
     let checked = accepted("(a|b)* a (a|b){20}", &blow, base);
     let text = "ab".repeat(20_000);
-    run("find on it", run_bound(&base), || checked.find(&text)).unwrap();
+    let found = run("find on it", run_bound(&base), || checked.find(&text)).unwrap();
+    // The longest match ends twenty scalars after the last `a` that has
+    // twenty after it: the `a` at offset 39,978.
+    assert_eq!(found.map(|m| m.span), Some(0..39_999));
 
     // Ambiguity whose shortest witness is long.
     let long = |n: usize| {
@@ -1120,7 +1144,10 @@ fn quadratic_iteration_ends_in_a_typed_error() {
             (show(&r), r)
         })
         .unwrap();
-        assert_eq!(all.len(), n);
+        assert!(all
+            .iter()
+            .map(|m| m.span.clone())
+            .eq((0..n).map(|i| i..i + 1)));
         let bound = modelled_iteration_step_bound(checked.weighted_size(), n as u64).unwrap();
         assert!(usage.steps <= bound);
         println!("HOSTILE | quadratic n={n} | {} steps", usage.steps);
@@ -1185,7 +1212,11 @@ fn an_empty_match_at_every_position() {
     let all = run("10^6 + 1 empty matches", run_bound(&base), || {
         checked.find_all(&text)
     });
-    assert_eq!(all.unwrap().len(), DEEP + 1);
+    let all = all.unwrap();
+    assert!(all
+        .iter()
+        .map(|m| m.span.clone())
+        .eq((0..=DEEP).map(|i| i..i)));
     let tight = Limits {
         max_result_bytes: MIB,
         ..limits
@@ -1217,7 +1248,11 @@ fn a_million_empty_lines() {
     let all = run("10^6 + 1 matching lines", run_bound(&base), || {
         empty.find_all(&text)
     });
-    assert_eq!(all.unwrap().len(), DEEP + 1);
+    let all = all.unwrap();
+    assert!(all
+        .iter()
+        .map(|m| m.span.clone())
+        .eq((0..=DEEP).map(|i| i..i)));
     let a = accepted("a line", &pattern(line, |ir| ir.literal("a")), base);
     assert!(!run("10^6 lines, none matching", run_bound(&base), || a
         .is_match(&text))
@@ -1323,7 +1358,7 @@ fn templates_with_a_million_parts() {
     let out = run("10^6 literal parts", template_bound, || {
         checked.replace("a", &parts)
     });
-    assert_eq!(out.unwrap().len(), DEEP);
+    assert_eq!(out.unwrap(), "x".repeat(DEEP));
     let empty = vec![TemplatePart::Literal(String::new()); DEEP];
     let text = "a".repeat(1000);
     let result = run("10^6 empty parts, 1000 matches", template_bound, || {
