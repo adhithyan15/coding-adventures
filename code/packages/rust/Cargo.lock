@@ -8963,10 +8963,7 @@ dependencies = [
 
 [[package]]
 name = "intel-4004-packager"
-version = "0.1.0"
-dependencies = [
- "hex",
-]
+version = "0.1.1"
 
 [[package]]
 name = "intel-8008-assembler"

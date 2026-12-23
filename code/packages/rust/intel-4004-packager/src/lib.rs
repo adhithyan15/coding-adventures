@@ -1,3 +1,5 @@
+mod base16;
+
 use std::collections::BTreeMap;
 
 const BYTES_PER_RECORD: usize = 16;
@@ -34,7 +36,7 @@ pub fn decode_hex(text: &str) -> Result<DecodedHex, String> {
             return Err(format!("line {}: expected ':'", index + 1));
         }
         let record =
-            hex::decode(&line[1..]).map_err(|_| format!("line {}: invalid hex", index + 1))?;
+            base16::decode(&line[1..]).map_err(|_| format!("line {}: invalid hex", index + 1))?;
         if record.len() < 5 {
             return Err(format!("line {}: record too short", index + 1));
         }
@@ -90,7 +92,7 @@ fn data_record(address: usize, chunk: &[u8]) -> String {
         ":{:02X}{:04X}00{}{:02X}\n",
         chunk.len(),
         address,
-        hex::encode_upper(chunk),
+        base16::encode_upper(chunk),
         checksum(&fields)
     )
 }
@@ -109,5 +111,53 @@ mod tests {
         let text = encode_hex(&[0xD5, 0xB2, 0x01], 0).unwrap();
         let decoded = decode_hex(&text).unwrap();
         assert_eq!(decoded.binary, vec![0xD5, 0xB2, 0x01]);
+    }
+
+    /// The exact text, so a change in the digit writer cannot slip through a
+    /// round trip.
+    #[test]
+    fn writes_the_expected_records() {
+        assert_eq!(
+            encode_hex(&[0xD5, 0xB2, 0x01], 0x0AF0).unwrap(),
+            ":030AF000D5B2017B\n:00000001FF\n"
+        );
+    }
+
+    #[test]
+    fn refuses_bad_digits_and_odd_lengths_with_the_line_number() {
+        for text in [
+            ":0",
+            ":000000001FF",
+            ":0000000GFF",
+            ":00000001F\u{e9}",
+            ":+1",
+        ] {
+            assert_eq!(
+                decode_hex(text),
+                Err("line 1: invalid hex".to_string()),
+                "{text:?}"
+            );
+        }
+        assert_eq!(decode_hex("\n:zz"), Err("line 2: invalid hex".to_string()));
+    }
+
+    #[test]
+    fn refuses_malformed_records() {
+        let cases = [
+            ("00", "expected ':'"),
+            (":", "record too short"),
+            (":00", "record too short"),
+            (":FF00000001", "truncated record"),
+            (":0000000100", "checksum mismatch"),
+            (":00000002FE", "unsupported record type"),
+        ];
+        for (text, reason) in cases {
+            assert_eq!(decode_hex(text), Err(format!("line 1: {reason}")), "{text}");
+        }
+        assert_eq!(
+            decode_hex(":00000001FF\n").unwrap().binary,
+            Vec::<u8>::new()
+        );
+        assert!(encode_hex(&[], 0).is_err());
     }
 }
