@@ -178,9 +178,10 @@ The detect job opts into this policy only for `pull_request` events. It runs
 once after all platform overrides have been computed and before the plan is
 written. Other events, forced builds, CI-gate fallback-to-force plans, and
 plans with a null or empty Linux affected set keep their existing routing.
-The macOS leg keeps its existing unsharded affected-package plan. The Windows
-leg is split, or not, by its own policy (next section); this pilot adds at most
-three Linux rows.
+A macOS leg appears only when the macOS-only suites gate selects it, and it
+then keeps its existing unsharded affected-package plan. The Windows leg is
+split, or not, by its own policy (next section). This pilot adds at most three
+Linux rows.
 
 The pilot uses the existing measured-weight platform sharder with the Linux
 platform state only. It considers at most two shards first, then three, and
@@ -282,8 +283,9 @@ fields. Detect publishes `windows_pr_sharded=true|false` next to
 `pr_sharded`.
 
 **Shard count and matrix size.** Windows uses two or three shards, like Linux.
-A pull-request matrix therefore has at most seven rows: three Linux, one macOS
-and three Windows (previously five). Windows-hosted runners are not the
+A pull-request matrix therefore has at most six rows, three Linux and three
+Windows, plus one macOS row when the macOS-only suites gate selects it (seven in
+all). Windows-hosted runners are not the
 saturated pool, and each Windows shard replaces hours on one runner with a
 bounded fraction of that work. The 360-minute Windows step ceiling and the
 6-hour job limit are unchanged.
@@ -356,7 +358,9 @@ audit keeps pinning the unsharded Windows row and also pins the Windows shard
 row's runner, `pr_shard: true` marker, index and label, so a shard row with a
 missing or changed `pr_shard`, runner or index fails it.
 
-**macOS stays unsharded.** This is deliberate. macOS runners are badly
+**macOS stays unsharded.** A pull request gets a macOS row only when the
+macOS-only suites gate selects it, and that row is never split. This is
+deliberate. macOS runners are badly
 saturated (pull-request jobs have queued for more than five hours), and extra
 macOS rows would lengthen every queue. Splitting macOS PR builds is future
 work, to revisit when macOS capacity allows.
@@ -429,8 +433,10 @@ once, on Linux, and every OS runs the same `-shard-index` values against the sam
 `build-plan.json`; each entry's label is prefixed with its OS
 (`windows-2025 shard-3-of-15`). The macOS and Windows legs use a 300-minute step
 ceiling instead of Linux's 150. This is the only per-`main` cross-OS coverage, so a
-platform-only regression can take up to a day to surface; pull requests keep their
-per-change macOS and Windows legs.
+platform-only regression can take up to a day to surface. Pull requests keep their
+Windows leg. They get a macOS leg only when the `build-macos-os-suites` registry gate
+selects the macOS-only suites (`needs_macos` in the `Plan build matrix` step); per-change
+macOS build legs are no longer run on pull requests (#22552).
 
 ## Scaling Notes
 

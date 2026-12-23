@@ -37,11 +37,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME two NIH National Human
 % Genome Research Institute (NHGRI) "Genetics Glossary" sentences already
-% quoted inside `cell-division-daughter-cells.adj`'s own header — no new
-% WebFetch, only a different schema decoding the genetic-outcome half of
-% each already-verified quote. `trust authoritative` — the same tier
-% `cell-division-daughter-cells.adj` already carries (a primary U.S.
-% government reference).
+% quoted inside `cell-division-daughter-cells.adj`'s own header — copied and
+% not re-checked against the page at authoring; only the schema differs,
+% decoding the genetic-outcome half of each already-verified quote. `trust
+% authoritative` — the same tier `cell-division-daughter-cells.adj` already
+% carries (a primary U.S. government reference).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

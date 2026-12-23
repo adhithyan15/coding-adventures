@@ -412,8 +412,9 @@ Windows workers. The durations file is measured on Linux, so Windows reads it
 times 1.3, the Windows/Linux ratio of two daily cross-OS full builds; uniform
 scaling never moves a package between shards, it only shifts the 1,800-second
 floor. A selected Windows split is written as `windows_pr_sharding_selected`
-and `windows_pr_shards` and published as `windows_pr_sharded=true`. The macOS
-PR leg stays unsharded.
+and `windows_pr_shards` and published as `windows_pr_sharded=true`. A pull
+request gets a macOS leg only when the macOS-only suites gate selects it, and
+that leg stays unsharded.
 
 For strict Starlark packages with declared sources, diff selection recognizes
 only the exact recursive build fronts `BUILD`, `BUILD_windows`, `BUILD_mac`,

@@ -49,13 +49,13 @@
 %     ? bill_back_vignette($Dollars, white_house)   % 20
 %
 % Provenance: reproduces, byte-for-byte, the SAME six USCEP per-note feature-
-% sheet spans already quoted inside `us-bills.adj`'s own header -- no new
-% WebFetch, only a different schema decoding the back-vignette half of each
-% already-verified quote. The table-level envelope reuses `us-bills.adj`'s
-% own framing source and locator (the "Dollars in Detail" guide enumerating
-% the seven banknotes); `trust authoritative` -- the same tier `us-bills.adj`
-% already carries (U.S. Currency Education Program, a primary U.S.
-% government source).
+% sheet spans already quoted inside `us-bills.adj`'s own header -- copied and
+% not re-checked against the page at authoring; only the schema differs,
+% decoding the back-vignette half of each already-verified quote. The
+% table-level envelope reuses `us-bills.adj`'s own framing source and locator
+% (the "Dollars in Detail" guide enumerating the seven banknotes); `trust
+% authoritative` -- the same tier `us-bills.adj` already carries (U.S. Currency
+% Education Program, a primary U.S. government source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
