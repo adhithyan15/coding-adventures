@@ -10,11 +10,11 @@
 
 use super::alphabet::representatives;
 use super::compare::{compare_under, Rules as CompareRules};
-use super::derive::Rules as ExampleRules;
+use super::derive::{window, Rules as ExampleRules};
 use super::near::Rules as NearRules;
 use super::*;
 use crate::cost::modelled_step_bound;
-use crate::ir::{NodeKind, Pattern};
+use crate::ir::{AmbiguityPolicy, MatchPolicy, NodeKind, Pattern};
 use crate::support::generate::Gen;
 use crate::support::oracle::{all_matches, uses, Aim, Policy};
 use crate::support::smith::{self, feature, Choices, Config, Tree};
@@ -972,5 +972,66 @@ fn near_misses_that_run_out_keep_what_they_found() {
     assert_eq!(
         found.stopped,
         Some(Meter::exceeded(GenerateResource::Candidates, 5))
+    );
+}
+
+// --- What is charged ---------------------------------------------------------
+
+fn working(max_work: u64) -> Meter {
+    Meter::new(GenerationLimits {
+        max_work,
+        ..GenerationLimits::default()
+    })
+}
+
+#[test]
+fn a_window_is_charged_for_what_it_copies_and_compiles() {
+    let out_of_work = |max_work| Some(Meter::exceeded(GenerateResource::Work, max_work));
+    // A set of 2,000 ranges inside the window; then one letter.
+    let wide: Vec<(char, char)> = (0..2_000)
+        .map(|i| char::from_u32(0x1000 + 2 * i).unwrap())
+        .map(|c| (c, c))
+        .collect();
+    for (ranges, max_work) in [(wide, 2_000), (vec![('a', 'a')], 100)] {
+        let mut ir = Ir::new();
+        let set = ir.set(&ranges);
+        let root = ir.context(true, false, set);
+        let pattern = ir.finish(root, Extent::Search);
+        let meter = &mut working(max_work);
+        let compiled = window(&pattern, root.0, Limits::default(), meter);
+        assert_eq!(compiled.err(), out_of_work(max_work), "{}", ranges.len());
+    }
+}
+
+#[test]
+fn a_stop_search_is_charged_for_the_bytes_it_compares() {
+    let mut ir = Ir::new();
+    let root = ir.scan_up_to(&[&format!("{}b", "a".repeat(1_000))], true);
+    let mut pattern = ir.finish(root, Extent::Search);
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    let generator = generator(&pattern);
+    let meter = &mut working(100_000);
+    let found = generator.first_stop(root.0, &"a".repeat(2_000), 0, meter);
+    assert_eq!(found, Err(Meter::exceeded(GenerateResource::Work, 100_000)));
+}
+
+#[test]
+fn character_classes_are_charged_for_the_scan_and_the_renaming() {
+    let ranges: Vec<(u32, u32)> = (0..1_000)
+        .map(|i| (0x1000 + 2 * i, 0x1000 + 2 * i))
+        .collect();
+    let sets = BTreeSet::from([ranges]);
+    assert_eq!(
+        representatives(&sets, 1, &mut working(20_000)),
+        Err(Meter::exceeded(GenerateResource::Work, 20_000))
+    );
+    let meter = &mut Meter::new(GenerationLimits {
+        max_state_bytes: 30_000,
+        ..GenerationLimits::default()
+    });
+    assert_eq!(
+        representatives(&sets, 1, meter),
+        Err(Meter::exceeded(GenerateResource::StateBytes, 30_000))
     );
 }

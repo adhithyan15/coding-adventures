@@ -59,9 +59,14 @@ use std::time::{Duration, Instant};
 thread_local! {
     static LIVE: Cell<isize> = const { Cell::new(0) };
     static PEAK: Cell<isize> = const { Cell::new(0) };
+    /// Every byte ever handed out: a copy that is freed at once leaves no
+    /// trace in the peak, only here.
+    static TOTAL: Cell<usize> = const { Cell::new(0) };
 }
 
 fn record(grow: isize, transient: isize) {
+    let new = transient.max(grow).max(0) as usize;
+    let _ = TOTAL.try_with(|total| total.set(total.get().saturating_add(new)));
     // `try_with`: a thread that is being torn down may still allocate.
     let _ = LIVE.try_with(|live| {
         let high = live.get() + transient;
@@ -2786,4 +2791,74 @@ fn compare_over_nested_sets_keeps_its_memory_small() {
 
 fn char_at(value: u32) -> char {
     char::from_u32(value).expect("below the surrogates")
+}
+
+/// The bytes `f` allocates on this thread, whether or not it keeps them.
+fn allocated<T>(f: impl FnOnce() -> T) -> (usize, T) {
+    let before = TOTAL.with(Cell::get);
+    let value = f();
+    (TOTAL.with(Cell::get) - before, value)
+}
+
+/// `n` windows that always need testing, then a set of 60,000 ranges that no
+/// window has any use for.
+#[test]
+fn examples_over_many_windows_cost_in_proportion_to_their_number() {
+    let cost = |n: u32| {
+        let mut ir = Ir::new();
+        let mut steps: Vec<NodeId> = (0..n)
+            .map(|_| {
+                let a = ir.literal("a");
+                ir.context(true, false, a)
+            })
+            .collect();
+        steps.insert(0, ir.literal("a"));
+        let ranges: Vec<(char, char)> = (0..60_000)
+            .map(|i| (char_at(0x1_0000 + 2 * i), char_at(0x1_0000 + 2 * i)))
+            .collect();
+        let set = ir.set(&ranges);
+        steps.push(ir.repeat(set, 0, Some(1)));
+        let root = ir.seq(&steps);
+        let mut pattern = ir.finish(root, Extent::Search);
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+        let generator = Generator::new(&pattern, wide(), GenerationLimits::default())
+            .unwrap_or_else(|e| panic!("{n} windows: {e}"));
+        let name = format!("examples over {n} windows");
+        case(&name, 256 * MIB, || {
+            let (bytes, found) = allocated(|| generator.examples(&mut First));
+            let found = found.map(|f| f.examples.len());
+            (format!("{found:?}, {} KiB allocated", bytes / KIB), bytes)
+        })
+    };
+    let (small, middle) = (cost(1_000), cost(4_000));
+    cost(8_000);
+    // Four times the windows: linear work allocates about four times as much,
+    // a copy of the pattern per window about eight.
+    assert!(middle <= 5 * small, "{small} then {middle}");
+}
+
+/// A stop longer than any text the generator may write is never pasted onto
+/// one only to be thrown away.
+#[test]
+fn a_pad_over_the_text_cap_is_not_built() {
+    const STOP: usize = 100_000;
+    let mut ir = Ir::new();
+    let branches: Vec<NodeId> = ["a", "b", "c", "d", "e", "f", "g", "h"]
+        .into_iter()
+        .map(|s| ir.literal(s))
+        .collect();
+    let either = ir.choice(&branches);
+    let scan = ir.scan_up_to(&[&"z".repeat(STOP)], false);
+    let root = ir.seq(&[either, scan]);
+    let mut pattern = ir.finish(root, Extent::Search);
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    let generator = Generator::new(&pattern, wide(), GenerationLimits::default()).unwrap();
+    case("examples beside a 100,000 letter stop", 256 * MIB, || {
+        let (bytes, found) = allocated(|| generator.examples(&mut First));
+        let found = found.map(|f| f.examples.len());
+        // The stop is copied once, into the list of pads.
+        assert!(bytes < 4 * STOP, "{bytes} bytes allocated");
+        (format!("{found:?}, {} KiB allocated", bytes / KIB), ())
+    });
 }

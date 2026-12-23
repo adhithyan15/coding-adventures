@@ -38,7 +38,7 @@ use super::alphabet::{readable, Ranges};
 use super::{pick, GenerateError, Generator, Meter, Rng};
 use crate::checked::CheckedPattern;
 use crate::ir::{
-    AmbiguityPolicy, CapturePath, Extent, MatchPolicy, Node, NodeId, NodeKind, Pattern,
+    AmbiguityPolicy, CapturePath, Extent, MatchPolicy, Node, NodeId, NodeKind, Pattern, Policies,
     PositionKind,
 };
 use crate::look::Scratch;
@@ -489,7 +489,7 @@ fn assertion(kind: &PositionKind) -> Option<Assertion> {
 
 /// The window at `node`, compiled alone, so that the VM's own simulation can
 /// answer it at any offset.
-fn window(
+pub(super) fn window(
     pattern: &Pattern,
     node: usize,
     limits: crate::Limits,
@@ -511,7 +511,11 @@ fn window(
     let index: BTreeMap<usize, usize> = wanted.iter().copied().zip(0..).collect();
     let moved = |id: &NodeId| NodeId(index[&id.0]);
     let mut nodes: Vec<Node> = Vec::new();
+    let mut copied = 0_u64;
     for &at in &wanted {
+        let units = payload(&pattern.nodes[at].kind);
+        meter.work(units)?;
+        copied = copied.saturating_add(units);
         let mut copy = pattern.nodes[at].clone();
         match &mut copy.kind {
             NodeKind::Seq(c) | NodeKind::Choice(c) => c.iter_mut().for_each(|c| *c = moved(c)),
@@ -523,12 +527,41 @@ fn window(
         }
         nodes.push(copy);
     }
-    let mut alone = pattern.clone();
-    alone.root = NodeId(index[&node]);
-    alone.nodes = nodes;
-    alone.policies.match_policy = MatchPolicy::LeftmostFirst;
-    alone.policies.ambiguity = AmbiguityPolicy::Report;
+    // Built field by field: a clone of the whole pattern, only to replace its
+    // nodes, would cost each window the size of everything.
+    let alone = Pattern {
+        ir_version: pattern.ir_version,
+        extent: pattern.extent,
+        policies: Policies {
+            match_policy: MatchPolicy::LeftmostFirst,
+            ambiguity: AmbiguityPolicy::Report,
+            ..pattern.policies
+        },
+        nodes,
+        root: NodeId(index[&node]),
+    };
+    // Compiling reads what was copied several times over.
+    meter.work(COMPILE_WORK.saturating_add(copied.saturating_mul(8)))?;
     Ok(CheckedPattern::compile(&alone, limits).ok())
+}
+
+/// The work a compile costs before it reads anything.
+const COMPILE_WORK: u64 = 256;
+
+/// The units a copy of `kind` costs: one, and one for each thing it owns.
+fn payload(kind: &NodeKind) -> u64 {
+    let owned = match kind {
+        NodeKind::Literal { text, .. } => text.len(),
+        NodeKind::Set { ranges } => ranges.len(),
+        NodeKind::Seq(children) | NodeKind::Choice(children) => children.len(),
+        NodeKind::Capture { name, .. } | NodeKind::SameText { name } => {
+            name.iter().map(String::len).sum()
+        }
+        NodeKind::ScanUpTo { stops, .. } => stops.iter().map(String::len).sum(),
+        NodeKind::Nested { open, close, .. } => open.len() + close.len(),
+        _ => 0,
+    };
+    1 + owned as u64
 }
 
 /// The windows compiled so far in one call.
@@ -616,7 +649,7 @@ impl Generator {
     }
 
     /// Where the first stop of `node` begins at or after `from`, and which.
-    fn first_stop(
+    pub(super) fn first_stop(
         &self,
         node: usize,
         text: &str,
@@ -633,7 +666,12 @@ impl Generator {
         };
         let rest = &rest[..limit];
         for (at, _) in rest.char_indices() {
-            meter.work(stops.len() as u64)?;
+            // Each stop may be compared as far as it, or the text, reaches.
+            let left = rest.len() - at;
+            let compared = stops
+                .iter()
+                .fold(stops.len(), |sum, s| sum.saturating_add(s.len().min(left)));
+            meter.work(compared as u64)?;
             let found = stops
                 .iter()
                 .position(|s| rest[at..].starts_with(s.as_str()));
@@ -784,16 +822,15 @@ impl Generator {
                     continue;
                 };
                 // The walk's text, then with each pad at one end.
-                let ends = pads.iter().flat_map(|pad| {
+                // Only those that fit: a pad may be longer than any text.
+                let room = cap.saturating_sub(walk.text.len());
+                let ends = pads.iter().filter(|p| p.len() <= room).flat_map(|pad| {
                     [
                         (format!("{}{pad}", walk.text), 0),
                         (format!("{pad}{}", walk.text), pad.len()),
                     ]
                 });
                 for (text, offset) in std::iter::once((walk.text.clone(), 0)).chain(ends) {
-                    if text.len() > cap {
-                        continue;
-                    }
                     meter.work(1 + text.len() as u64)?;
                     let proves =
                         walk.hit && self.holds(&walk, &text, offset, &mut windows, meter)?;

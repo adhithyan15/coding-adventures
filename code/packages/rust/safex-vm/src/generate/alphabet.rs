@@ -33,26 +33,36 @@ fn rank(c: char) -> (u8, u32) {
     (kind, u32::from(c))
 }
 
+/// The readable characters, as ranges, most readable first ([`rank`]).
+const READABLE: [(char, char); 9] = [
+    ('a', 'z'),
+    ('0', '9'),
+    ('A', 'Z'),
+    ('!', '/'),
+    (':', '@'),
+    ('[', '`'),
+    ('{', '~'),
+    (' ', ' '),
+    ('\n', '\n'),
+];
+
 /// The most readable scalars of `low..=high`, at most `count` of them.
 fn best_of(low: u32, high: u32, count: usize, into: &mut Vec<char>) {
-    // The readable ones are few: ask for each whether it lies in the range.
-    let readable = ('a'..='z')
-        .chain('0'..='9')
-        .chain('A'..='Z')
-        .chain('!'..='/')
-        .chain(':'..='@')
-        .chain('['..='`')
-        .chain('{'..='~')
-        .chain([' ', '\n']);
+    // The readable ones are few: cut each of their ranges to `low..=high`.
+    let readable = READABLE.iter().flat_map(|&(first, last)| {
+        let from = char::from_u32(low.max(u32::from(first))).unwrap_or(last);
+        let to = char::from_u32(high.min(u32::from(last))).unwrap_or(first);
+        // Empty when the two do not meet.
+        let meet = low <= u32::from(last) && high >= u32::from(first);
+        meet.then_some(from..=to).into_iter().flatten()
+    });
     let mut taken = 0;
     for c in readable {
         if taken == count {
             return;
         }
-        if (low..=high).contains(&u32::from(c)) {
-            into.push(c);
-            taken += 1;
-        }
+        into.push(c);
+        taken += 1;
     }
     let mut at = low;
     while taken < count && at <= high {
@@ -109,6 +119,9 @@ pub(super) fn representatives(
         Ok(())
     };
     charge(segments * 2 * size_of::<u32>(), meter)?;
+    // The renaming map holds at most an entry a segment, in a tree that may
+    // be half empty.
+    charge(segments * 2 * size_of::<(u32, u32)>(), meter)?;
     meter.work(segments as u64)?;
     let mut cuts = Vec::new();
     cuts.try_reserve_exact(segments)
@@ -148,7 +161,8 @@ pub(super) fn representatives(
         if (0xD800..0xE000).contains(&low) || low >= 0x11_0000 {
             continue;
         }
-        meter.work(1 + each as u64)?;
+        // `best_of` looks at each readable range, then takes up to `each`.
+        meter.work(1 + READABLE.len() as u64 + each as u64)?;
         if !classes.contains_key(&class) {
             // The map's entry and the vector's header.
             charge(64, meter)?;
