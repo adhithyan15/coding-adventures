@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/pilot"
@@ -406,6 +407,25 @@ func TestPilotNegativeControls(t *testing.T) {
 			l.redeclare(actions, leafFiles)
 		}},
 		{"a hand-written map", "source-map-comment", func(l leaf) { l.append("src/leaf.ts", forgedCoverage()) }},
+		// The third review's reproductions.  The compiler ends a line at these
+		// and the coverage reader does not, so the source map's line numbers
+		// point past what the reader marks: a function of 200 lines that never
+		// ran counted as covered.
+		{"line separators hiding a function", "source-text-encoding", func(l leaf) { l.append("src/leaf.ts", hiddenFunction("\u2028")) }},
+		{"lone carriage returns hiding a function", "source-text-encoding", func(l leaf) { l.append("src/leaf.ts", hiddenFunction("\r")) }},
+		// The compiler reads UTF-16; a check that looks for bytes does not.
+		{"a UTF-16 source that turns type checking off", "source-text-encoding", func(l leaf) {
+			data, err := os.ReadFile(filepath.Join(l.dir, "src", "leaf.ts"))
+			if err != nil {
+				l.t.Fatal(err)
+			}
+			text := "// @ts-nocheck\n" + string(data) + "export const wrong: number = \"text\";\n"
+			wide := []byte{0xff, 0xfe}
+			for _, unit := range utf16.Encode([]rune(text)) {
+				wide = append(wide, byte(unit), byte(unit>>8))
+			}
+			l.write("src/leaf.ts", string(wide))
+		}},
 		{"an import of a file that is not an input", "Cannot find module '../../shared.js'", func(l leaf) {
 			l.write("../shared.ts", "export const shared = 1;\n")
 			l.append("src/leaf.ts", "export { shared } from \"../../shared.js\";\n")
@@ -445,6 +465,14 @@ func forgedCoverage() string {
 	m := `{"version":3,"sources":["../../src/leaf.ts"],"sourcesContent":["export {};\n"],"names":[],"mappings":"AAAA;AAAU` +
 		strings.Repeat(";AAAA", 3000) + `"}`
 	return body + "//# sourceMappingURL=data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(m)) + "\n"
+}
+
+// hiddenFunction is a function of 200 lines that nothing calls, after a type
+// (which the compiler erases) holding many of one line terminator, and before
+// blank lines enough that the shifted line numbers still fall inside the file.
+func hiddenFunction(terminator string) string {
+	return "export type Gap = /*" + strings.Repeat(terminator, 1000) + "*/ number;\nexport function neverRan(x: number): number {\n" +
+		strings.Repeat("  x += 1;\n", 200) + "  return x;\n}\n" + strings.Repeat("\n", 10000)
 }
 
 func firstLine(out, want string) string {
