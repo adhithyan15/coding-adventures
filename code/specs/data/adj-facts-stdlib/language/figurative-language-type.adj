@@ -12,10 +12,11 @@
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
 % relation `figurative_language_type(type, description)` carrying the
-% source citation, so the lookup above is the ordinary SLD binding query
-% — the engine returns the description WITH its source, on the CPU, with
-% zero model calls, and abstains on a figurative-language term that is
-% not one of these three. The query also runs BACKWARD — bind a
+% provenance that row states in its own `{ … }` block, and the envelope's for
+% whatever the row does not state, so the lookup above is the ordinary SLD
+% binding query — the engine returns the description WITH its source, on the
+% CPU, with zero model calls, and abstains on a figurative-language term that
+% is not one of these three. The query also runs BACKWARD — bind a
 % description and recall the type it names:
 %
 %     ? figurative_language_type($T, gives_human_characteristics_to_nonhuman_or_abstract_things)

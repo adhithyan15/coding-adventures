@@ -51,11 +51,11 @@
 % source does not state.
 %
 % Provenance: reproduces, byte-for-byte, the SAME sheep sentence already
-% quoted inside `farm-animals.adj`'s own `source` field -- no new
-% WebFetch, only a different schema decoding the husbandry-difficulty half
-% of that already-verified quote. `trust authoritative` -- the same tier
-% `farm-animals.adj` already carries (Iowa State University CFSPH, a
-% primary university educational source).
+% quoted inside `farm-animals.adj`'s own `source` field -- copied and not
+% re-checked against the page at authoring; only the schema differs, decoding
+% the husbandry-difficulty half of that already-verified quote. `trust
+% authoritative` -- the same tier `farm-animals.adj` already carries (Iowa
+% State University CFSPH, a primary university educational source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
