@@ -130,12 +130,39 @@ contain CR, LF or NUL, so headers cannot be smuggled in.
 
 | Bound | Value |
 |---|---|
+| Total deadline for one fetch | 45 s, the tool definition's `timeout_seconds` |
 | Connect timeout | 10 s |
 | Handshake timeout | 10 s |
 | Read and write timeouts | 15 s each |
 | Response head | 32 KiB |
 | Response body read | 256 KiB; beyond that, `truncated: true` |
 | Response body returned | What fits V-R5a, never more than the 256 KiB read; beyond that, `truncated: true` |
+
+**The total deadline is enforced (#22149).** The per-operation timeouts above
+bound the *silence* between two bytes, not the length of a call: a server that
+sends one byte every 14 s never trips a 15 s read timeout, and the tool runs
+synchronously on the data-plane thread serving that host. So one deadline
+starts when the fetch starts and covers connect, the TLS handshake, the request
+write and the whole response read. Before **every** blocking socket operation,
+including each read and write inside the handshake, the socket's read and write
+timeouts are set to `min(per-operation timeout, time remaining)`, and once no
+time remains the call fails with `timeout`. Partial response bytes are
+discarded, not returned as a truncated body.
+
+- The deadline is `timeout_seconds` of the tool definition; both are read from
+  one constant (`NET_FETCH_TIMEOUT_SECONDS`), so what is declared is what is
+  enforced.
+- Time comes from an injected `MonotonicClock`. The crate declares the trait
+  and ships no implementation, so it holds no ambient time authority
+  (CLAUDE.md rules 17 and 18). The daemon adapts its monotonic process clock,
+  for which it already declares `time:read`.
+- DNS resolution counts against the deadline, but the system resolver call
+  itself cannot be interrupted; its duration is bounded only by the operating
+  system's resolver settings. A deadline already spent after resolution fails
+  before any lease is redeemed (V-S6).
+
+This is enforced by `net.fetch` itself. `tool-api` does not apply
+`timeout_seconds` to tools generically.
 
 The body is decoded from `Content-Length`, chunked, or read until EOF. A chunk
 size is the server's word and the server is not trusted. Every size is checked
@@ -145,7 +172,8 @@ bytes is a protocol error. Without this, a size near `usize::MAX` would wrap
 `size + 2` and panic the daemon. A
 compressed body cannot occur, because `accept-encoding: identity` is forced.
 
-**V-R5a — the returned body is bounded by the tool-result codec.** The whole
+**V-R5a — the returned body is bounded by the tool-result codec.** (Time is
+bounded separately, by V-R5's enforced total deadline.) The whole
 tool output object is one JSON value on the host data plane, and the codec
 caps one such value at `MAX_MODEL_TOOL_JSON_BYTES` (64 KiB; host-control-protocol).
 A body that the fetch accepts but the codec then refuses would spend the
@@ -365,9 +393,10 @@ is its only implementation. A `Fetcher` that skipped authorization or the
 address check would be a way to spend a lease anywhere, and sealing makes that
 impossible to write.
 
-- `run` and `compose_host_data_plane` pass `NetFetch::production()`.
+- `run` and `compose_host_data_plane` pass `NetFetch::production(clock)`, with
+  the daemon's clock.
 - `compose_host_data_plane_with_fetcher` takes a `NetFetch<R, T>`, meaning a
-  caller-chosen `Resolver` and `Transport`. The P1.5 end-to-end test passes
+  caller-chosen `Resolver`, `Transport` and `MonotonicClock`. The P1.5 end-to-end test passes
   fakes for both.
 
 Authorization, the public-address check, redemption, encoding and masking
@@ -380,7 +409,8 @@ failed `net.fetch` returns `is_error: true` with output `{ kind, message,
 details }`. `kind` is the D18D error kind, `message` is fixed text, and
 `details.reason` is the V-Output kind. The model can tell `unauthorized` from
 `timeout` and act on it, and nothing in the result carries request or
-response data.
+response data. A spent total deadline (V-R5) is such a `timeout` result; the
+host keeps running.
 
 ## Audit
 

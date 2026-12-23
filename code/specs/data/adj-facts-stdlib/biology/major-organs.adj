@@ -86,16 +86,35 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% CITATIONS (#15311). This note supersedes what the header above says about the
+% envelope and the spans: each row other than heart now carries its own `source`
+% and `locator`. Where the header's span began with a pronoun or did not name
+% the organ, the row quotes a longer or different sentence.
 
 table organ_function {
     columns organ, function
 
     row (heart, pumps_blood)
-    row (lungs, gas_exchange)
-    row (liver, removes_poisons)
-    row (kidneys, filter_blood)
-    row (brain, controls_body)
-    row (stomach, digests_food)
+    row (lungs, gas_exchange) {
+        source "At the same time, carbon dioxide, a waste gas, moves from your blood to the lungs and is exhaled (breathed out). This process, called gas exchange, is essential to life."
+        locator "https://www.nhlbi.nih.gov/health/lungs"
+    }
+    row (liver, removes_poisons) {
+        source "Your liver is the largest organ inside your body. It helps your body digest food, store energy, and remove poisons."
+        locator "https://medlineplus.gov/liverdiseases.html"
+    }
+    row (kidneys, filter_blood) {
+        source "You have two kidneys that filter your blood, removing wastes and extra water to make urine."
+        locator "https://www.niddk.nih.gov/health-information/kidney-disease/kidneys-how-they-work"
+    }
+    row (brain, controls_body) {
+        source "Your brain is the control center of your body."
+        locator "https://medlineplus.gov/braindiseases.html"
+    }
+    row (stomach, digests_food) {
+        source "Your stomach is an organ between your esophagus and small intestine. It is where digestion of protein begins. The stomach has three tasks. It stores swallowed food. It mixes the food with stomach acids. Then it sends the mixture on to the small intestine."
+        locator "https://medlineplus.gov/stomachdisorders.html"
+    }
 
     source "The heart is an organ about the size of your fist that pumps blood through your body."
     locator "https://www.nhlbi.nih.gov/health/heart"
