@@ -86,13 +86,14 @@
 %      left over from the early formation of our solar system about 4.6 billion
 %      years ago."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the NASA StarChild statement
-% that fixes the first row (star → gives_off_light). Every OTHER row's per-fact
-% source and verbatim span is listed above, so each property remains
-% independently checkable. All sources are NASA (StarChild / NASA Science), a
-% primary U.S. government (National Aeronautics and Space Administration)
-% resource, so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the NASA
+% StarChild statement that fixes the first row (star → gives_off_light). Every
+% OTHER row's per-fact source and verbatim span is listed above, so each
+% property remains independently checkable. All sources are NASA (StarChild /
+% NASA Science), a primary U.S. government (National Aeronautics and Space
+% Administration) resource, so `trust authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

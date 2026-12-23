@@ -411,6 +411,7 @@ fn all_labels() -> Vec<String> {
         LABEL_SAT_DRAT,
         LABEL_INDUCTION,
         LABEL_REFINE_OBS,
+        LABEL_REFINE_WRAPPED,
         LABEL_REFINE_NO_OBS,
     ]
     .iter()

@@ -726,3 +726,14 @@ The circuit builder is the separate crate `warrant-bitblast`. It owns `W0812` (a
 that cannot be bit-blasted: `*`, `to_nat`, `match`, tuples, lists, quantifiers, an
 unknown model) and `W0813` (a bit-blast budget: AND gates, input bits, lowering nodes,
 lowering depth), as `BlastCode`, because the diagnostic enums here are per phase.
+
+### `machine` and `refines` checking (VER04y slice 3)
+
+`profile machine` documents are checked: `check_hardware(&file)` validates flat-able state,
+input and output types (`W0817`), the rows of every `machine` (`W0815`) and `refines`
+(`W0816`), the wiring-only `abs` expression and its coverage, and types the `set(agg, key, v)`
+builtin. Nothing is evaluated. The results are in `CheckedWarrantModule::machines` and
+`refinements` (flat leaf layout, `abs_map`). Limits are `MachineLimits`; use
+`check_hardware_with_machine_limits(&file, CheckerLimits::default(), limits)` to change them
+(state bits 256 up to 1024, io bits 64 up to 128, steps 4 up to 8). The cases live in
+`code/specs/fixtures/warrant-profile-machine-check-v1/`.

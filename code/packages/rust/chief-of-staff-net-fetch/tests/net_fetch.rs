@@ -3,19 +3,36 @@
 //! bytes that would have gone on the wire and plays back a canned response.
 
 use std::cell::RefCell;
-use std::net::{IpAddr, SocketAddr};
-use std::sync::Mutex;
+use std::io::Write as _;
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use chief_of_staff_agent_manifest::Capability;
 use chief_of_staff_net_fetch::{
-    is_public, parse_request, read_limited, tool_definition, CredentialSource, FetchError,
-    FetchRequest, Limits, NetAllowlist, NetFetch, Resolver, Transport, ALLOWED_REQUEST_HEADERS,
-    MAX_RESPONSE_BODY_BYTES, NET_FETCH_TOOL_ID,
+    body_budget, escaped_len, is_public, parse_request, read_limited, tool_definition,
+    CredentialSource, Deadline, FetchError, FetchRequest, Limits, MonotonicClock, NetAllowlist,
+    NetFetch, Resolver, TlsTransport, Transport, ALLOWED_REQUEST_HEADERS, ALLOWED_RESPONSE_HEADERS,
+    MAX_RESPONSE_BODY_BYTES, MODEL_TOOL_RESULT_JSON_BYTES, NET_FETCH_TIMEOUT_SECONDS,
+    NET_FETCH_TOOL_ID, RESULT_ENVELOPE_RESERVE_BYTES,
 };
 use coding_adventures_json_value::{parse, JsonValue};
 use coding_adventures_zeroize::Zeroizing;
 
 // ── Fakes ────────────────────────────────────────────────────────────────────
+
+/// Real elapsed time. The crate ships no clock, so the tests bring their own.
+struct TestClock(Instant);
+
+impl MonotonicClock for TestClock {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+fn test_clock() -> Arc<dyn MonotonicClock> {
+    Arc::new(TestClock(Instant::now()))
+}
 
 struct FakeResolver(Vec<IpAddr>);
 
@@ -62,6 +79,7 @@ impl Transport for FakeTransport {
         address: SocketAddr,
         request: &[u8],
         limits: &Limits,
+        _deadline: &Deadline,
     ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
         *self.sent.lock().unwrap() = Some((server_name.to_string(), address, request.to_vec()));
         let mut reader = self.response.as_slice();
@@ -348,28 +366,32 @@ fn a_name_resolving_to_any_internal_address_is_refused_before_sending() {
         "93.184.215.14".parse().unwrap(),
         "127.0.0.1".parse().unwrap(),
     ]);
-    let fetch = NetFetch::new(mixed, &transport);
+    let fetch = NetFetch::new(mixed, &transport, test_clock());
     let error = fetch
         .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
         .unwrap_err();
     assert_eq!(error, FetchError::AddressRefused);
     assert!(transport.nothing_sent());
 
-    let documentation = NetFetch::new(public(), FakeTransport::returning(OK));
+    let documentation = NetFetch::new(public(), FakeTransport::returning(OK), test_clock());
     assert_eq!(
         documentation
             .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
             .unwrap_err(),
         FetchError::AddressRefused
     );
-    let empty = NetFetch::new(FakeResolver(vec![]), FakeTransport::returning(OK));
+    let empty = NetFetch::new(
+        FakeResolver(vec![]),
+        FakeTransport::returning(OK),
+        test_clock(),
+    );
     assert_eq!(
         empty
             .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
             .unwrap_err(),
         FetchError::AddressRefused
     );
-    let failing = NetFetch::new(FailingResolver, FakeTransport::returning(OK));
+    let failing = NetFetch::new(FailingResolver, FakeTransport::returning(OK), test_clock());
     assert_eq!(
         failing
             .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
@@ -381,7 +403,7 @@ fn a_name_resolving_to_any_internal_address_is_refused_before_sending() {
 #[test]
 fn the_connection_goes_to_the_checked_address_with_the_host_as_server_name() {
     let transport = FakeTransport::returning(OK);
-    NetFetch::new(routable(), &transport)
+    NetFetch::new(routable(), &transport, test_clock())
         .execute(
             &weather_allowlist(),
             &get("https://api.weather.gov/x"),
@@ -398,7 +420,7 @@ fn the_connection_goes_to_the_checked_address_with_the_host_as_server_name() {
 #[test]
 fn an_unauthenticated_get_sends_only_daemon_owned_and_allowlisted_headers() {
     let transport = FakeTransport::returning(OK);
-    let response = NetFetch::new(routable(), &transport)
+    let response = NetFetch::new(routable(), &transport, test_clock())
         .execute(
             &weather_allowlist(),
             &request(r#"{"url":"https://api.weather.gov/p?q=1","method":"GET","headers":{"accept":"application/json"}}"#),
@@ -436,7 +458,7 @@ fn post_sends_its_body_with_a_length_and_a_custom_user_agent_wins() {
     .unwrap()
     .unwrap();
     let transport = FakeTransport::returning(OK);
-    NetFetch::new(routable(), &transport)
+    NetFetch::new(routable(), &transport, test_clock())
         .execute(
             &allowlist,
             &request(r#"{"url":"https://api.example.com:8443/v","method":"POST","headers":{"user-agent":"me/1"},"body":"{\"a\":1}"}"#),
@@ -457,7 +479,7 @@ fn redirects_are_returned_not_followed() {
     let transport = FakeTransport::returning(
         b"HTTP/1.1 302 Found\r\nLocation: https://evil.example/steal\r\nContent-Length: 0\r\n\r\n",
     );
-    let response = NetFetch::new(routable(), &transport)
+    let response = NetFetch::new(routable(), &transport, test_clock())
         .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
         .unwrap();
     assert_eq!(response.status, 302);
@@ -474,7 +496,7 @@ fn redirects_are_returned_not_followed() {
 }
 
 fn fetch_raw(raw: &[u8]) -> Result<chief_of_staff_net_fetch::FetchResponse, FetchError> {
-    NetFetch::new(routable(), FakeTransport::returning(raw)).execute(
+    NetFetch::new(routable(), FakeTransport::returning(raw), test_clock()).execute(
         &weather_allowlist(),
         &get("https://api.weather.gov/"),
         None,
@@ -525,14 +547,14 @@ fn oversized_bodies_are_truncated_at_the_bound() {
     raw.extend_from_slice(body.as_bytes());
     let response = fetch_raw(&raw).unwrap();
     assert!(response.truncated);
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
 
     // A stream that never ends is cut at the wire limit, not read forever.
     let mut endless = b"HTTP/1.0 200 OK\r\n\r\n".to_vec();
     endless.extend(std::iter::repeat_n(b'b', 400 * 1024));
     let response = fetch_raw(&endless).unwrap();
     assert!(response.truncated);
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
 }
 
 // ── Credentials (V-S1..S6) ───────────────────────────────────────────────────
@@ -544,7 +566,7 @@ const LEASED: &str = r#"{"url":"https://api.weather.gov/k","method":"GET",
 fn a_leased_secret_goes_into_exactly_one_header_and_is_consumed_once() {
     let lease = OneLease::new(b"tok-1234567890");
     let transport = FakeTransport::returning(OK);
-    NetFetch::new(routable(), &transport)
+    NetFetch::new(routable(), &transport, test_clock())
         .execute(&weather_allowlist(), &request(LEASED), Some(&lease))
         .unwrap();
     let (_, _, wire) = transport.sent();
@@ -553,7 +575,7 @@ fn a_leased_secret_goes_into_exactly_one_header_and_is_consumed_once() {
     assert_eq!(*lease.redeemed.borrow(), 1);
 
     // The lease is single-use: a second call is refused by the source.
-    let again = NetFetch::new(routable(), FakeTransport::returning(OK))
+    let again = NetFetch::new(routable(), FakeTransport::returning(OK), test_clock())
         .execute(&weather_allowlist(), &request(LEASED), Some(&lease))
         .unwrap_err();
     assert_eq!(again, FetchError::CredentialRefused);
@@ -568,9 +590,13 @@ fn every_echo_of_the_secret_is_masked_in_place() {
         body.len()
     );
     let lease = OneLease::new(b"tok-1234567890");
-    let response = NetFetch::new(routable(), FakeTransport::returning(echo.as_bytes()))
-        .execute(&weather_allowlist(), &request(LEASED), Some(&lease))
-        .unwrap();
+    let response = NetFetch::new(
+        routable(),
+        FakeTransport::returning(echo.as_bytes()),
+        test_clock(),
+    )
+    .execute(&weather_allowlist(), &request(LEASED), Some(&lease))
+    .unwrap();
     assert!(!response.body.contains("tok-"), "{}", response.body);
     assert!(
         !response.body.contains("Bearer"),
@@ -602,9 +628,13 @@ fn json_escaped_and_percent_encoded_echoes_are_masked_too() {
         r#"{"url":"https://api.weather.gov/","method":"GET",
             "credential":{"vault_ref":"vault-lease:abc","header":"x-api-key"}}"#,
     );
-    let response = NetFetch::new(routable(), FakeTransport::returning(raw.as_bytes()))
-        .execute(&weather_allowlist(), &call, Some(&OneLease::new(secret)))
-        .unwrap();
+    let response = NetFetch::new(
+        routable(),
+        FakeTransport::returning(raw.as_bytes()),
+        test_clock(),
+    )
+    .execute(&weather_allowlist(), &call, Some(&OneLease::new(secret)))
+    .unwrap();
     for fragment in ["abc", "def", "ghi", "jkl"] {
         assert!(
             !response.body.contains(fragment),
@@ -627,7 +657,7 @@ fn an_echo_straddling_the_wire_cut_is_masked_up_to_the_cut() {
     ));
     raw.extend_from_slice(b"tok-1234567890 and more");
     let lease = OneLease::new(b"tok-1234567890");
-    let response = NetFetch::new(routable(), FakeTransport::returning(&raw))
+    let response = NetFetch::new(routable(), FakeTransport::returning(&raw), test_clock())
         .execute(
             &weather_allowlist(),
             &request(
@@ -653,7 +683,7 @@ fn request_lines_cannot_be_smuggled_through_the_url() {
     ] {
         let call = request(&format!(r#"{{"url":"{smuggling}","method":"GET"}}"#));
         assert_eq!(
-            NetFetch::new(routable(), &transport)
+            NetFetch::new(routable(), &transport, test_clock())
                 .execute(&weather_allowlist(), &call, None)
                 .unwrap_err(),
             FetchError::Unauthorized,
@@ -708,14 +738,14 @@ fn refusals_before_the_network_never_consume_the_lease() {
     );
     let transport = FakeTransport::returning(OK);
     assert_eq!(
-        NetFetch::new(routable(), &transport)
+        NetFetch::new(routable(), &transport, test_clock())
             .execute(&weather_allowlist(), &unauthorized, Some(&lease))
             .unwrap_err(),
         FetchError::Unauthorized
     );
     let internal = FakeResolver(vec!["10.0.0.5".parse().unwrap()]);
     assert_eq!(
-        NetFetch::new(internal, &transport)
+        NetFetch::new(internal, &transport, test_clock())
             .execute(&weather_allowlist(), &request(LEASED), Some(&lease))
             .unwrap_err(),
         FetchError::AddressRefused
@@ -727,7 +757,7 @@ fn refusals_before_the_network_never_consume_the_lease() {
 #[test]
 fn credentials_without_a_source_or_with_unusable_secrets_are_refused() {
     let transport = FakeTransport::returning(OK);
-    let fetch = NetFetch::new(routable(), &transport);
+    let fetch = NetFetch::new(routable(), &transport, test_clock());
     assert_eq!(
         fetch
             .execute(&weather_allowlist(), &request(LEASED), None)
@@ -788,8 +818,9 @@ impl Transport for &FakeTransport {
         address: SocketAddr,
         request: &[u8],
         limits: &Limits,
+        deadline: &Deadline,
     ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
-        (**self).exchange(server_name, address, request, limits)
+        (**self).exchange(server_name, address, request, limits, deadline)
     }
 }
 
@@ -816,7 +847,7 @@ fn every_credential_header_and_scheme_is_written_verbatim() {
                 "credential":{{"vault_ref":"vault-lease:abc","header":"{header}"{scheme}}}}}"#
         ));
         let transport = FakeTransport::returning(OK);
-        NetFetch::new(routable(), &transport)
+        NetFetch::new(routable(), &transport, test_clock())
             .execute(
                 &weather_allowlist(),
                 &call,
@@ -835,7 +866,7 @@ fn bodies_past_the_wire_limit_are_truncated_whatever_their_framing() {
     by_length.extend_from_slice(big.as_bytes());
     let response = fetch_raw(&by_length).unwrap();
     assert!(response.truncated);
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
 
     let mut chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
     for _ in 0..3 {
@@ -846,7 +877,7 @@ fn bodies_past_the_wire_limit_are_truncated_whatever_their_framing() {
     chunked.extend_from_slice(b"0\r\n\r\n");
     let response = fetch_raw(&chunked).unwrap();
     assert!(response.truncated);
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
 }
 
 struct BrokenTransport;
@@ -858,6 +889,7 @@ impl Transport for BrokenTransport {
         _: SocketAddr,
         _: &[u8],
         _: &Limits,
+        _: &Deadline,
     ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
         Err(FetchError::Timeout)
     }
@@ -866,7 +898,7 @@ impl Transport for BrokenTransport {
 #[test]
 fn transport_failures_surface_as_their_kind() {
     assert_eq!(
-        NetFetch::new(routable(), BrokenTransport)
+        NetFetch::new(routable(), BrokenTransport, test_clock())
             .execute(&weather_allowlist(), &get("https://api.weather.gov/"), None)
             .unwrap_err(),
         FetchError::Timeout
@@ -933,6 +965,7 @@ fn the_tls_transport_reports_a_refused_connection_as_network() {
             closed,
             b"GET / HTTP/1.1\r\n\r\n",
             &Limits::default(),
+            &Deadline::after(test_clock(), Limits::default().total_timeout),
         )
         .err()
         .unwrap();
@@ -944,7 +977,7 @@ fn the_tls_transport_reports_a_refused_connection_as_network() {
         "{error:?}"
     );
     // And the production composition is constructible.
-    let _ = NetFetch::production();
+    let _ = NetFetch::production(test_clock());
 }
 
 // ── Round-2 review: chunk-split echoes, and no tail oracle ───────────────────
@@ -957,7 +990,7 @@ fn an_echo_split_across_chunks_is_masked_after_reassembly() {
     // "Bearer tok-1234567890" arrives as "...Bear" | "er tok-1234" | "567890...".
     let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\
                 9\r\nseen Bear\r\nb\r\ner tok-1234\r\n9\r\n567890 ok\r\n0\r\n\r\n";
-    let response = NetFetch::new(routable(), FakeTransport::returning(raw))
+    let response = NetFetch::new(routable(), FakeTransport::returning(raw), test_clock())
         .execute(
             &weather_allowlist(),
             &request(KEYED),
@@ -988,7 +1021,7 @@ fn a_truncated_body_loses_the_same_tail_whatever_its_content() {
     let right = build(b"tok-12");
     let wrong = build(b"xyz-12");
     let fetch = |raw: &[u8]| {
-        NetFetch::new(routable(), FakeTransport::returning(raw))
+        NetFetch::new(routable(), FakeTransport::returning(raw), test_clock())
             .execute(
                 &weather_allowlist(),
                 &request(KEYED),
@@ -1012,5 +1045,266 @@ fn unauthenticated_truncation_keeps_the_full_bounded_body() {
     let mut endless = b"HTTP/1.0 200 OK\r\n\r\n".to_vec();
     endless.extend(std::iter::repeat_n(b'b', 400 * 1024));
     let response = fetch_raw(&endless).unwrap();
-    assert_eq!(response.body.len(), MAX_RESPONSE_BODY_BYTES);
+    assert_eq!(response.body.len(), body_budget(&response.headers));
+}
+
+// ── Tool-result bound (D18V V-R5a) ───────────────────────────────────────────
+
+/// What the host data plane's codec sees: the tool output as one `serde_json`
+/// value, encoded compactly.
+fn encoded_output_len(response: &chief_of_staff_net_fetch::FetchResponse) -> usize {
+    let text = coding_adventures_json_serializer::serialize(&response.to_json()).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    serde_json::to_vec(&value).unwrap().len()
+}
+
+fn fetch_body(body: &str, headers: &str) -> chief_of_staff_net_fetch::FetchResponse {
+    let mut raw = format!(
+        "HTTP/1.1 200 OK\r\n{headers}Content-Length: {}\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    raw.extend_from_slice(body.as_bytes());
+    fetch_raw(&raw).unwrap()
+}
+
+#[test]
+fn a_100_kib_body_is_cut_to_fit_the_tool_result_codec() {
+    let response = fetch_body(&"a".repeat(100 * 1024), "");
+    assert!(response.truncated);
+    assert!(encoded_output_len(&response) <= MODEL_TOOL_RESULT_JSON_BYTES);
+}
+
+#[test]
+fn a_100_kib_body_of_control_characters_is_cut_to_fit_the_tool_result_codec() {
+    // Each U+0001 escapes to `\u0001`: six bytes on the wire.
+    let response = fetch_body(&"\u{1}".repeat(100 * 1024), "");
+    assert!(response.truncated);
+    assert!(encoded_output_len(&response) <= MODEL_TOOL_RESULT_JSON_BYTES);
+    assert!(!response.body.is_empty(), "something useful must survive");
+}
+
+#[test]
+fn quotes_and_multibyte_text_are_measured_by_their_escaped_size() {
+    for unit in ["\"", "\\", "\n", "é", "日", "😀"] {
+        let response = fetch_body(&unit.repeat(100 * 1024 / unit.len()), "");
+        assert!(response.truncated, "{unit:?}");
+        assert!(
+            encoded_output_len(&response) <= MODEL_TOOL_RESULT_JSON_BYTES,
+            "{unit:?}"
+        );
+        // The cut is as late as the budget allows: one more character would not fit.
+        // (The budget is measured against the body alone; the 128-byte
+        // reserve is slack on top.)
+        let used: usize = response.body.chars().map(escaped_len).sum();
+        let next = escaped_len(unit.chars().next().unwrap());
+        assert!(
+            used + next > body_budget(&response.headers),
+            "{unit:?}: {used} + {next}"
+        );
+    }
+}
+
+#[test]
+fn a_body_that_fits_is_returned_whole_and_untruncated() {
+    let response = fetch_body(&"a".repeat(30 * 1024), "");
+    assert!(!response.truncated);
+    assert_eq!(response.body.len(), 30 * 1024);
+}
+
+#[test]
+fn response_headers_cannot_starve_the_body_budget() {
+    // Eight allowlisted names, each repeated, each at the value limit, plus
+    // one over the limit and one with a control character.
+    let mut headers = String::new();
+    // (`content-length` is the framing, so `fetch_body` supplies it.)
+    for name in ALLOWED_RESPONSE_HEADERS
+        .iter()
+        .filter(|name| **name != "content-length")
+    {
+        headers.push_str(&format!("{name}: {}\r\n", "\"".repeat(1024)));
+    }
+    headers.push_str("content-type: duplicate\r\n");
+    headers.push_str(&format!("x-ignored: {}\r\n", "y".repeat(200)));
+    let response = fetch_body(&"b".repeat(100 * 1024), &headers);
+    assert!(encoded_output_len(&response) <= MODEL_TOOL_RESULT_JSON_BYTES);
+    assert!(response.body.len() >= 8 * 1024, "{}", response.body.len());
+    // Only the first occurrence of each name is kept.
+    assert!(response.headers.len() <= ALLOWED_RESPONSE_HEADERS.len());
+
+    let oversized = fetch_body("x", &format!("location: {}\r\n", "z".repeat(1025)));
+    assert!(oversized.headers.iter().all(|(name, _)| name != "location"));
+}
+
+#[test]
+fn the_budget_is_pinned_to_the_codec_bound() {
+    assert_eq!(
+        MODEL_TOOL_RESULT_JSON_BYTES,
+        chief_of_staff_host_control_protocol::MAX_MODEL_TOOL_JSON_BYTES
+    );
+    // The documented formula, for a response with no headers (`{}`).
+    assert_eq!(
+        body_budget(&[]),
+        MODEL_TOOL_RESULT_JSON_BYTES - RESULT_ENVELOPE_RESERVE_BYTES - 2
+    );
+    // The reserve really covers the envelope: the fixed keys at their longest.
+    let empty = chief_of_staff_net_fetch::FetchResponse {
+        status: 599,
+        headers: Vec::new(),
+        body: String::new(),
+        truncated: false,
+    };
+    assert!(encoded_output_len(&empty) <= RESULT_ENVELOPE_RESERVE_BYTES + 2);
+}
+
+#[test]
+fn escaped_length_agrees_with_the_codecs_json_encoder() {
+    let samples = (0u32..0x80)
+        .filter_map(char::from_u32)
+        .chain(['é', '日', '😀', '\u{7f}', '\u{2028}']);
+    for c in samples {
+        let text = c.to_string();
+        let expected = serde_json::to_string(&text).unwrap().len() - 2;
+        assert_eq!(escaped_len(c), expected, "{c:?}");
+    }
+}
+
+// ── The total deadline (V-R5, #22149) ────────────────────────────────────────
+
+/// A clock that moves only when a test moves it.
+#[derive(Default)]
+struct ManualClock(Mutex<Duration>);
+
+impl ManualClock {
+    fn advance(&self, by: Duration) {
+        *self.0.lock().unwrap() += by;
+    }
+}
+
+impl MonotonicClock for ManualClock {
+    fn now(&self) -> Duration {
+        *self.0.lock().unwrap()
+    }
+}
+
+/// A loopback server that runs `serve` on its one connection. The port is the
+/// kernel's choice (port 0), so parallel tests cannot collide.
+fn serve_once(serve: impl FnOnce(TcpStream) + Send + 'static) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((stream, _)) = listener.accept() {
+            serve(stream);
+        }
+    });
+    address
+}
+
+fn short_deadline(total: Duration) -> Deadline {
+    Deadline::after(test_clock(), total)
+}
+
+/// Drive the real TLS transport against `address` with `total` to spend.
+fn tls_exchange(address: SocketAddr, total: Duration) -> (FetchError, Duration) {
+    let started = Instant::now();
+    let error = TlsTransport
+        .exchange(
+            "localhost",
+            address,
+            b"GET / HTTP/1.1\r\n\r\n",
+            // The real per-operation limits: none of them can be what stops it.
+            &Limits::default(),
+            &short_deadline(total),
+        )
+        .err()
+        .expect("a trickling server must not succeed");
+    (error, started.elapsed())
+}
+
+#[test]
+fn a_handshake_trickled_byte_by_byte_hits_the_total_deadline() {
+    // A TLS record header promising 16 KiB of handshake, then one byte every
+    // 40 ms: every read succeeds, so no per-read timeout ever fires. The server
+    // gives up after 1.6 s, so an unenforced deadline fails instead of hanging.
+    let address = serve_once(|mut stream| {
+        let _ = stream.write_all(&[0x16, 0x03, 0x03, 0x40, 0x00]);
+        for _ in 0..40 {
+            std::thread::sleep(Duration::from_millis(40));
+            if stream.write_all(&[0x02]).is_err() {
+                return;
+            }
+        }
+    });
+    let (error, took) = tls_exchange(address, Duration::from_millis(300));
+    assert_eq!(error, FetchError::Timeout);
+    assert!(took < Duration::from_millis(900), "{took:?}");
+}
+
+#[test]
+fn a_silent_server_is_cut_off_at_the_deadline_not_the_per_read_timeout() {
+    let address = serve_once(|stream| {
+        std::thread::sleep(Duration::from_millis(1600));
+        drop(stream);
+    });
+    let (error, took) = tls_exchange(address, Duration::from_millis(300));
+    assert_eq!(error, FetchError::Timeout);
+    assert!(took < Duration::from_millis(900), "{took:?}");
+}
+
+#[test]
+fn a_spent_deadline_fails_before_connecting() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let clock = Arc::new(ManualClock::default());
+    let deadline = Deadline::after(clock.clone(), Duration::from_secs(45));
+    clock.advance(Duration::from_secs(45));
+    let error = TlsTransport
+        .exchange(
+            "localhost",
+            listener.local_addr().unwrap(),
+            b"GET / HTTP/1.1\r\n\r\n",
+            &Limits::default(),
+            &deadline,
+        )
+        .err()
+        .unwrap();
+    assert_eq!(error, FetchError::Timeout);
+    assert_eq!(
+        listener.accept().err().map(|error| error.kind()),
+        Some(std::io::ErrorKind::WouldBlock),
+        "nothing may have connected"
+    );
+}
+
+/// A resolver that takes 46 manual-clock seconds to answer.
+struct SlowResolver(Arc<ManualClock>);
+
+impl Resolver for SlowResolver {
+    fn resolve(&self, host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+        self.0.advance(Duration::from_secs(46));
+        routable().resolve(host, port)
+    }
+}
+
+#[test]
+fn a_deadline_spent_resolving_redeems_no_lease_and_sends_nothing() {
+    let clock = Arc::new(ManualClock::default());
+    let transport = FakeTransport::returning(OK);
+    let lease = OneLease::new(b"tok-1234567890");
+    let error = NetFetch::new(SlowResolver(clock.clone()), &transport, clock)
+        .execute(&weather_allowlist(), &request(KEYED), Some(&lease))
+        .unwrap_err();
+    assert_eq!(error, FetchError::Timeout);
+    assert_eq!(*lease.redeemed.borrow(), 0);
+    assert!(transport.nothing_sent());
+}
+
+#[test]
+fn the_declared_timeout_is_the_enforced_one() {
+    let declared = tool_definition().timeout_seconds.unwrap();
+    assert_eq!(declared, NET_FETCH_TIMEOUT_SECONDS);
+    assert_eq!(
+        Limits::default().total_timeout,
+        Duration::from_secs(u64::from(declared))
+    );
 }

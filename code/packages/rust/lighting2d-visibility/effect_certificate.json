@@ -1,0 +1,167 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/lighting2d-visibility",
+  "source_digest": "c8afb9d262bd68493cd66c43b255caafbb9604406891afbed17408e7373a126d",
+  "manifest_digest": "77f9906684b7bfddc5f6448cead8eccf13321d3d44c6cda2454afdbd75624148",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_grid_dims",
+      "signature": "pub const fn validate_grid_dims(width: u16, height: u16) -> Result<bool, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "validate_fov_radius",
+      "signature": "pub const fn validate_fov_radius(radius: u16) -> Result<bool, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "validate_light_radius",
+      "signature": "pub const fn validate_light_radius(radius: u8) -> Result<bool, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "validate_light_count",
+      "signature": "pub const fn validate_light_count(count: usize) -> Result<bool, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "validate_coord",
+      "signature": "pub const fn validate_coord( x: u16, y: u16, width: u16, height: u16, ) -> Result<bool, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(x: i32, y: i32, radius: u8, intensity: u8, falloff: u8) -> Self",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(num: i64, den: i64) -> Result<Self, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "round_ties_up",
+      "signature": "pub fn round_ties_up(self, depth: i64) -> Result<i64, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "round_ties_down",
+      "signature": "pub fn round_ties_down(self, depth: i64) -> Result<i64, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(width: u16, height: u16) -> Result<Self, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "with_initial_light_generation",
+      "signature": "pub fn with_initial_light_generation( width: u16, height: u16, initial_gen: u32, ) -> Result<Self, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "light_generation",
+      "signature": "pub const fn light_generation(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "from_opacities",
+      "signature": "pub fn from_opacities( width: u16, height: u16, opacities: &[CellOpacity], ) -> Result<Self, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "width",
+      "signature": "pub const fn width(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "height",
+      "signature": "pub const fn height(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "cell_count",
+      "signature": "pub fn cell_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "in_bounds",
+      "signature": "pub const fn in_bounds(&self, x: i32, y: i32) -> bool",
+      "effects": []
+    },
+    {
+      "name": "opacity",
+      "signature": "pub fn opacity(&self, x: i32, y: i32) -> Result<CellOpacity, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "set_opacity",
+      "signature": "pub fn set_opacity( &mut self, x: i32, y: i32, opacity: CellOpacity, ) -> Result<(), VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "fill_opacity",
+      "signature": "pub fn fill_opacity(&mut self, opacity: CellOpacity)",
+      "effects": []
+    },
+    {
+      "name": "visibility",
+      "signature": "pub fn visibility(&self, x: i32, y: i32) -> Result<VisibilityState, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "light_level",
+      "signature": "pub fn light_level(&self, x: i32, y: i32) -> Result<u8, VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "opacities",
+      "signature": "pub fn opacities(&self) -> &[CellOpacity]",
+      "effects": []
+    },
+    {
+      "name": "visibility_states",
+      "signature": "pub fn visibility_states(&self) -> &[VisibilityState]",
+      "effects": []
+    },
+    {
+      "name": "light_levels",
+      "signature": "pub fn light_levels(&self) -> &[u8]",
+      "effects": []
+    },
+    {
+      "name": "clear_visibility",
+      "signature": "pub fn clear_visibility(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "reset_fog",
+      "signature": "pub fn reset_fog(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "clear_lighting",
+      "signature": "pub fn clear_lighting(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "compute_fov",
+      "signature": "pub fn compute_fov( &mut self, origin_x: i32, origin_y: i32, radius: u16, ) -> Result<(), VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "compute_lighting",
+      "signature": "pub fn compute_lighting( &mut self, lights: &[LightSource], mode: LightCombineMode, ) -> Result<(), VisibilityError>",
+      "effects": []
+    },
+    {
+      "name": "state_digest",
+      "signature": "pub fn state_digest(&self) -> [u8; 32]",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

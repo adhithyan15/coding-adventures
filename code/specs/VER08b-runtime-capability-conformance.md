@@ -74,7 +74,7 @@ Source of truth: the `SandboxPlan` that `capability-os-sandbox` produces for `Os
 | `time:sleep` | `nanosleep`, `clock_nanosleep` (+ time:read set) | — |
 | `stdin:read` | `read` on fd 0 only | fd table |
 | `stdout:write` | `write` on fd 1 only (already inside baseline) | fd table |
-| `rand:read` | `getrandom` | brokered in D18S; in-process only |
+| `rand:read` | `getrandom` | ambient in the D18S agent sandbox (S-P1a); this gate still refuses it when undeclared |
 | `thread:spawn/message` | `clone`, `clone3`, `futex`, `set_robust_list`, `rseq`, `sched_yield`, `sigaltstack`, `rt_sigprocmask`, `mprotect` (no `PROT_EXEC`), `sched_getaffinity` | **coarse**: role/target not scoped. Plan marks it `Unsupported`, so the gate refuses (RCG006) unless the caller passes `allow_coarse_thread` |
 | `ffi:*`, `ui:*` | *refused* | cannot be scoped; gate emits `RCG006` and no certificate |
 

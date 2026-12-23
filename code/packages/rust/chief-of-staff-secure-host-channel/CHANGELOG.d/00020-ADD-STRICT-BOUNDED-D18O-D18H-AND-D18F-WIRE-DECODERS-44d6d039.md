@@ -1,0 +1,1 @@
+- Add strict bounded `D18O`, `D18H`, and `D18F` wire decoders.

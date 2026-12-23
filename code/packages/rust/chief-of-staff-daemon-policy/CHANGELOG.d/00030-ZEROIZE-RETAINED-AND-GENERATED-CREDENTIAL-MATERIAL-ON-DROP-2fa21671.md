@@ -1,0 +1,1 @@
+- Zeroize retained and generated credential material on drop.

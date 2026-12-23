@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"path"
 	"regexp"
 	"sort"
@@ -84,7 +84,7 @@ func objectMembers(data []byte) ([]string, []json.RawMessage, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return nil, nil, fmt.Errorf("want a JSON object")
+		return nil, nil, errors.New(msgWantObject)
 	}
 	var keys []string
 	var vals []json.RawMessage
@@ -145,11 +145,11 @@ func validPin(p string) bool {
 // `*` for the ephemeral list.
 func checkPolicyPath(p string, allowTmp, glob bool) error {
 	if p == "" || len(p) > 1024 || !utf8.ValidString(p) || strings.ContainsFunc(p, unicode.IsControl) || strings.Contains(p, "\\") {
-		return fmt.Errorf("invalid path %q", short(p))
+		return errInvalidPath(short(p))
 	}
 	// The list separators would let one entry smuggle a second PATH directory.
 	if strings.ContainsAny(p, ":;") {
-		return fmt.Errorf("path %q contains a path-list separator", short(p))
+		return errPathSays(short(p), msgListSeparator)
 	}
 	rest := p
 	switch {
@@ -159,20 +159,20 @@ func checkPolicyPath(p string, allowTmp, glob bool) error {
 	case allowTmp && (p == "$TMPDIR" || strings.HasPrefix(p, "$TMPDIR/")):
 		rest = p[len("$TMPDIR"):]
 	default:
-		return fmt.Errorf("path %q must be absolute or begin with $HOME", short(p))
+		return errPathSays(short(p), msgAbsOrHome)
 	}
 	if strings.Contains(rest, "$") || !glob && strings.Contains(rest, "*") {
-		return fmt.Errorf("path %q has a variable or wildcard where none is allowed", short(p))
+		return errPathSays(short(p), msgVarOrWildcard)
 	}
 	if rest == "" {
 		return nil
 	}
 	if rest == "/" || strings.HasSuffix(rest, "/") || strings.Contains(rest, "//") {
-		return fmt.Errorf("path %q is not clean", short(p))
+		return errPathSays(short(p), msgIsNotClean)
 	}
 	for _, seg := range strings.Split(rest[1:], "/") {
 		if seg == ".." || seg == "." {
-			return fmt.Errorf("path %q has a %q segment", short(p), seg)
+			return errPathSegment(short(p), seg)
 		}
 	}
 	return nil
@@ -199,12 +199,12 @@ var pkgInfoRe = regexp.MustCompile(`^--pkg-info=[a-z0-9]+(\.[A-Za-z0-9_-]+)+$`)
 // probe at all: its pin is identity only.
 func checkProbeTail(tool string, tail []string) error {
 	if len(tail) > 1 {
-		return fmt.Errorf("more than one argument after %q", short(tool))
+		return errMoreThanOneArg(short(tool))
 	}
 	a := ""
 	if len(tail) == 1 {
 		if a = tail[0]; a == "" {
-			return fmt.Errorf("empty argument")
+			return errors.New(msgEmptyArgument)
 		}
 	}
 	if probeTails[a] {
@@ -218,7 +218,7 @@ func checkProbeTail(tool string, tail []string) error {
 	if tool == "pkgutil" && pkgInfoRe.MatchString(a) {
 		return nil
 	}
-	return fmt.Errorf("argument %q is not an allowed version query", short(a))
+	return errNotVersionQuery(short(a))
 }
 
 // ParseToolchains reads toolchains.json strictly: unknown fields, duplicate
@@ -228,39 +228,39 @@ func checkProbeTail(tool string, tail []string) error {
 func ParseToolchains(data []byte) (*Toolchains, error) {
 	keys, vals, err := objectMembers(data)
 	if err != nil {
-		return nil, fmt.Errorf("toolchains: %w", err)
+		return nil, wrap(msgToolchains, err)
 	}
 	if err := checkSorted("toolchains", keys); err != nil {
-		return nil, fmt.Errorf("toolchains: %w", err)
+		return nil, wrap(msgToolchains, err)
 	}
 	if len(keys) > maxToolchains {
-		return nil, fmt.Errorf("toolchains: more than %d entries", maxToolchains)
+		return nil, errTooManyToolchains(maxToolchains)
 	}
 	tc := &Toolchains{entries: map[string]*Toolchain{}, pin: map[string]string{}, roots: map[string][]string{}, Digest: sha256.Sum256(data)}
 	// objectMembers stops at the end of the object; anything after it (or
 	// inside a value the entry decoder would not accept) must still fail.
 	if err := strictDecode(data, &map[string]json.RawMessage{}); err != nil {
-		return nil, fmt.Errorf("toolchains: %w", err)
+		return nil, wrap(msgToolchains, err)
 	}
 	for i, name := range keys {
 		if !validName(name) {
-			return nil, fmt.Errorf("toolchains: invalid name %q", short(name))
+			return nil, errToolchainsBadName(short(name))
 		}
 		e, err := parseToolchain(name, vals[i])
 		if err != nil {
-			return nil, fmt.Errorf("toolchains: %s: %w", name, err)
+			return nil, errToolchainsEntry(name, err)
 		}
 		tc.entries[name] = e
 		tc.names = append(tc.names, name)
 		for tool, v := range e.Pins {
 			if old, ok := tc.pin[tool]; ok && old != v {
-				return nil, fmt.Errorf("toolchains: tool %q is pinned to %q and to %q", tool, old, v)
+				return nil, errPinnedTwice(tool, old, v)
 			}
 			tc.pin[tool] = v
 		}
 		for tool, dirs := range e.Roots {
 			if old, ok := tc.roots[tool]; ok && strings.Join(old, "\x00") != strings.Join(dirs, "\x00") {
-				return nil, fmt.Errorf("toolchains: tool %q has two different root lists", tool)
+				return nil, errTwoRootLists(tool)
 			}
 			tc.roots[tool] = dirs
 		}
@@ -279,12 +279,12 @@ func parseToolchain(name string, raw json.RawMessage) (*Toolchain, error) {
 	}
 	for _, o := range j.OS {
 		if o != "linux" && o != "darwin" && o != "windows" {
-			return nil, fmt.Errorf("os %q is not linux, darwin or windows", short(o))
+			return nil, errNotAnOS(short(o))
 		}
 	}
 	pk, pv, err := objectMembers(j.Pins)
 	if err != nil {
-		return nil, fmt.Errorf("pins: %w", err)
+		return nil, wrap(msgPins, err)
 	}
 	if err := checkSorted("pins", pk); err != nil {
 		return nil, err
@@ -292,58 +292,58 @@ func parseToolchain(name string, raw json.RawMessage) (*Toolchain, error) {
 	for i, tool := range pk {
 		var v string
 		if err := json.Unmarshal(pv[i], &v); err != nil {
-			return nil, fmt.Errorf("pins[%s]: %w", tool, err)
+			return nil, wrap(pinsIdx(tool), err)
 		}
 		if !validName(tool) {
-			return nil, fmt.Errorf("pins: invalid tool name %q", short(tool))
+			return nil, errPinsBadTool(short(tool))
 		}
 		if !validPin(v) {
-			return nil, fmt.Errorf("pins[%s]: %q is neither %q nor an exact version", tool, short(v), ImagePin)
+			return nil, errPinNotExact(tool, short(v))
 		}
 		e.Pins[tool] = v
 	}
 	if len(j.Probes) > maxProbes {
-		return nil, fmt.Errorf("more than %d probes", maxProbes)
+		return nil, errMoreProbes(maxProbes)
 	}
 	for _, argv := range j.Probes {
 		if len(argv) == 0 || len(argv) > maxProbeArgs || !validName(argv[0]) {
-			return nil, fmt.Errorf("probe %q must be a binary name plus at most %d arguments", short(strings.Join(argv, " ")), maxProbeArgs-1)
+			return nil, errProbeShape(short(strings.Join(argv, " ")), maxProbeArgs-1)
 		}
 		// A probe runs a binary named by a PR-editable file, so it may only run
 		// a tool this entry pins, with arguments that cannot make it evaluate
 		// code.
 		if _, ok := e.Pins[argv[0]]; !ok {
-			return nil, fmt.Errorf("probe of %q: not one of this entry's pins", short(argv[0]))
+			return nil, errProbeNotPinned(short(argv[0]))
 		}
 		if err := checkProbeTail(argv[0], argv[1:]); err != nil {
-			return nil, fmt.Errorf("probe of %q: %w", short(argv[0]), err)
+			return nil, errProbeOf(short(argv[0]), err)
 		}
 	}
 	rk, rv, err := objectMembers(j.Roots)
 	if err != nil {
-		return nil, fmt.Errorf("roots: %w", err)
+		return nil, wrap(msgRoots, err)
 	}
 	if err := checkSorted("roots", rk); err != nil {
 		return nil, err
 	}
 	for i, tool := range rk {
 		if _, ok := e.Pins[tool]; !ok {
-			return nil, fmt.Errorf("roots: %q is not one of this entry's pins", short(tool))
+			return nil, errRootsNotPinned(short(tool))
 		}
 		var dirs []string
 		if err := json.Unmarshal(rv[i], &dirs); err != nil {
-			return nil, fmt.Errorf("roots[%s]: %w", tool, err)
+			return nil, wrap(rootsIdx(tool), err)
 		}
 		if len(dirs) == 0 || len(dirs) > maxRootsPer {
-			return nil, fmt.Errorf("roots[%s]: want 1 to %d directories", tool, maxRootsPer)
+			return nil, errRootsCount(tool, maxRootsPer)
 		}
 		seen := map[string]bool{}
 		for _, d := range dirs {
 			if err := checkPolicyPath(d, false, false); err != nil {
-				return nil, fmt.Errorf("roots[%s]: %w", tool, err)
+				return nil, wrap(rootsIdx(tool), err)
 			}
 			if seen[d] {
-				return nil, fmt.Errorf("roots[%s]: %q is listed twice", tool, short(d))
+				return nil, errRootsTwice(tool, short(d))
 			}
 			seen[d] = true
 		}

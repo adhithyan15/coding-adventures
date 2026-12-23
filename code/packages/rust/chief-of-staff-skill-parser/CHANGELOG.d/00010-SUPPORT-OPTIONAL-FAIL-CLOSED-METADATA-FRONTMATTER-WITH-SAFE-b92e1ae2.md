@@ -1,0 +1,1 @@
+- Support optional fail-closed metadata frontmatter with safe defaults.

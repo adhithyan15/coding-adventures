@@ -1362,6 +1362,7 @@ members = [
     "hdl-ir",
     "gate-netlist-format",
     "brick-kit",
+    "brick-models",
     "hnl-bricks-comb",
     "hnl-bricks-mem",
     "hnl-builder",
@@ -1638,4 +1639,6 @@ members = [
   "audio-edit-core",
   "game-render-list",
   "game-asset-pack",
+  "lighting2d-visibility",
+  "particles2d-pool",
 ]

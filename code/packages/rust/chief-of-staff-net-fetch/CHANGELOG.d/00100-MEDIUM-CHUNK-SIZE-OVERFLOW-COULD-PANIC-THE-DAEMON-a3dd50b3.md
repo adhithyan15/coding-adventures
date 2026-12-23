@@ -1,0 +1,1 @@
+- **MEDIUM**: chunk-size overflow could panic the daemon.

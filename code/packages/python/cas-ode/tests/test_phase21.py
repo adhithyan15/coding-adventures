@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 from symbolic_ir import (
     ADD,
     EQUAL,
@@ -59,16 +60,16 @@ from symbolic_ir import (
 from symbolic_ir.nodes import (
     BESSEL_J,
     BESSEL_Y,
-    CHEBYSHEV_T,
-    CHEBYSHEV_U,
     C1,
     C2,
-    D,
+    CHEBYSHEV_T,
+    CHEBYSHEV_U,
     HERMITE_H,
     HERMITE_H2,
     LEGENDRE_P,
     LEGENDRE_Q,
     ODE2,
+    D,
 )
 from symbolic_vm import VM, SymbolicBackend
 
@@ -1098,3 +1099,14 @@ def _has_rational_param(node: IRNode, p: int, q: int) -> bool:
     if isinstance(node, IRApply):
         return any(_has_rational_param(c, p, q) for c in node.args)
     return False
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all phase21 tests into ``suite``."""
+    register_namespace(suite, "phase21", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

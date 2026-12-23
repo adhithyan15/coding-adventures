@@ -1,0 +1,147 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/particles2d-pool",
+  "source_digest": "510aeab4fa352b6f74534dee7ff13160b1771070b7ba5dd5ba99bd1154cea165",
+  "manifest_digest": "8ddc9e2d99daa76bba104328a15cabfada8e05a3a4ec9d7472ffbbbe8f422584",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_capacity",
+      "signature": "pub const fn validate_capacity(capacity: usize) -> Result<bool, ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "validate_burst_count",
+      "signature": "pub const fn validate_burst_count(count: u16) -> Result<bool, ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "validate_ttl_range",
+      "signature": "pub const fn validate_ttl_range(ttl_min: u16, ttl_max: u16) -> Result<bool, ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "validate_speed_range",
+      "signature": "pub const fn validate_speed_range( speed_min_q8: i32, speed_max_q8: i32, ) -> Result<bool, ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "validate_drag_shift",
+      "signature": "pub const fn validate_drag_shift(drag_shift: u8) -> Result<bool, ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "lerp_rgba32",
+      "signature": "pub const fn lerp_rgba32(start_rgba: u32, end_rgba: u32, elapsed: u16, max_ttl: u16) -> u32",
+      "effects": []
+    },
+    {
+      "name": "pos_x_px",
+      "signature": "pub const fn pos_x_px(&self) -> i32",
+      "effects": []
+    },
+    {
+      "name": "pos_y_px",
+      "signature": "pub const fn pos_y_px(&self) -> i32",
+      "effects": []
+    },
+    {
+      "name": "interpolated_color_rgba",
+      "signature": "pub const fn interpolated_color_rgba(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(capacity: usize, policy: OverflowPolicy) -> Result<Self, ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "capacity",
+      "signature": "pub const fn capacity(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "policy",
+      "signature": "pub const fn policy(&self) -> OverflowPolicy",
+      "effects": []
+    },
+    {
+      "name": "live_count",
+      "signature": "pub const fn live_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "is_full",
+      "signature": "pub const fn is_full(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "total_emitted",
+      "signature": "pub const fn total_emitted(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "total_dropped",
+      "signature": "pub const fn total_dropped(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "total_overwritten",
+      "signature": "pub const fn total_overwritten(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "total_expired",
+      "signature": "pub const fn total_expired(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "clear",
+      "signature": "pub fn clear(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "emit_burst",
+      "signature": "pub fn emit_burst( &mut self, spec: &EmitterSpec, seed: u64, ) -> Result<BurstReport, ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "step",
+      "signature": "pub fn step(&mut self, gravity_y_q8: i32, drag_shift: u8) -> Result<StepReport, ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "step_with_spec",
+      "signature": "pub fn step_with_spec(&mut self, spec: &EmitterSpec) -> Result<StepReport, ParticleError>",
+      "effects": []
+    },
+    {
+      "name": "visit_live",
+      "signature": "pub fn visit_live(&self, mut visitor: impl FnMut(&Particle, u32))",
+      "effects": []
+    },
+    {
+      "name": "snapshot_particles",
+      "signature": "pub fn snapshot_particles(&self, out: &mut [ParticleSnapshot]) -> usize",
+      "effects": []
+    },
+    {
+      "name": "state_digest",
+      "signature": "pub fn state_digest(&self) -> [u8; 32]",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
