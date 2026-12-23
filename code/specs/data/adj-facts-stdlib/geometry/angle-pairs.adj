@@ -51,10 +51,10 @@
 % Provenance.  Every relationship→condition pair below is copied from ONE primary
 % teaching reference — the OpenStax "Contemporary Mathematics" chapter 10.2
 % "Angles", hosted on Mathematics LibreTexts — which defines all four pair
-% relationships on a single page.  The verbatim defining sentence for each row is
-% quoted in its inline `%` span comment; the representative sentence in the
-% `source` envelope is the complementary definition, and the `locator` is that
-% one page.  `trust consensus` — Mathematics LibreTexts is a widely used,
+% relationships on a single page.  The `source` envelope quotes the
+% complementary definition and each other row carries its own sentence, in the
+% page's own characters (it writes angle values in TeX, e.g. `\(90^{\circ}\)`).
+% `trust consensus` — Mathematics LibreTexts is a widely used,
 % peer-reviewed open textbook platform (a consensus reference), not a primary
 % research artifact, so it earns the consensus tier rather than authoritative.
 % Nothing here is asserted from memory; the atoms encode the source's OWN wording
@@ -69,15 +69,21 @@ table angle_pair {
     % "Two angles are complementary if the sum of their measures equals 90°."
     row (complementary, sum_to_90)
     % "Two angles are supplementary if the sum of their measures equals 180°."
-    row (supplementary, sum_to_180)
+    row (supplementary, sum_to_180) {
+        source "Two angles are supplementary if the sum of their measures equals \(180^{\circ}\)."
+    }
     % "When two lines intersect, the opposite angles are called vertical angles,
     %  and vertical angles have equal measure."
-    row (vertical, equal)
+    row (vertical, equal) {
+        source "When two lines intersect, the opposite angles are called vertical angles, and vertical angles have equal measure."
+    }
     % "Two angles with the same starting point or vertex and one common side are
     %  called adjacent angles."
-    row (adjacent, share_side_and_vertex)
+    row (adjacent, share_side_and_vertex) {
+        source "Two angles with the same starting point or vertex and one common side are called adjacent angles."
+    }
 
-    source "Two angles are complementary if the sum of their measures equals 90°."
+    source "Two angles are complementary if the sum of their measures equals \(90^{\circ}\)."
     locator "https://math.libretexts.org/Bookshelves/Applied_Mathematics/Contemporary_Mathematics_(OpenStax)/10:__Geometry/10.02:_Angles"
     trust consensus
 }

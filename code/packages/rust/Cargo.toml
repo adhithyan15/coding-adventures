@@ -1641,4 +1641,5 @@ members = [
   "game-render-list",
   "game-asset-pack",
   "lighting2d-visibility",
+  "particles2d-pool",
 ]

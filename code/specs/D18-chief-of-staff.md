@@ -2409,12 +2409,18 @@ activation/expiry checks, authorization audit, durable persistence, freshness,
 and every response projection produced by that request.
 
 The operator credential path is a fail-closed local trust boundary. Composition
-MUST load an existing canonical 64-byte lowercase-hex credential or claim an absent
-file name without truncating or replacing any existing object. Reads are bounded,
-links and non-regular files are rejected, and returned secret storage is wiped on
-drop. On Unix, every path component is opened relative to a trusted directory handle
-without following links; new bytes are durably written at mode `000` before the file
-is published as owner-readable/writable mode `0600`. Existing files must be owned by
+MUST load an existing canonical 64-byte lowercase-hex credential or create one under
+an absent file name without truncating or replacing any existing object. Reads are
+bounded, links and non-regular files are rejected, and returned secret storage is
+wiped on drop. On Unix, every path component is opened relative to a trusted
+directory handle without following links. The final name MUST never hold an
+unfinished credential: the bytes are written and synchronized to a new mode-`0600`
+temporary file in the same directory, which is then hard-linked to the final name
+(never replacing it) before the temporary name is removed and the directory is
+synchronized. The temporary name is removed on every failure, there is no non-atomic
+fallback for filesystems without hard links, and a temporary file left by a crash is
+neither read nor deleted by the adapter. An existing mode-`000` file is reported as
+an incomplete publication for the operator to remove. Existing files must be owned by
 the effective user and grant no group/world access. On Windows, ancestor directory
 handles prevent replacement during validation, reparse points are rejected, and
 creation supplies a protected DACL with exactly one allow ACE for the current token
