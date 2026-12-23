@@ -76,12 +76,14 @@
 %     "A scalene triangle is a triangle that has three unequal sides, such as
 %      those illustrated above."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the MathWorld statement that
-% fixes the first row (equilateral → three_equal_sides). Every OTHER row's
-% per-fact source and verbatim span is listed above, so each condition remains
-% independently checkable. All sources are Wolfram MathWorld, a widely-cited
-% mathematics reference, so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the
+% MathWorld statement that fixes the first row (equilateral →
+% three_equal_sides). Every OTHER row's per-fact source and verbatim span is
+% listed above, so each condition remains independently checkable. All sources
+% are Wolfram MathWorld, a widely-cited mathematics reference, so `trust
+% authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

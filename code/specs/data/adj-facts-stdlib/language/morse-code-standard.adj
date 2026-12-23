@@ -45,7 +45,7 @@
 % `morse-code.adj`'s own `source` field, from the SAME Wikipedia "Morse code"
 % article that table already cites -- copied and not re-checked against the
 % page at authoring; only the schema differs, decoding a part of that quote --
-% verified against the page byte-for-byte as of installment 4f, which restored
+% later verified against the page byte-for-byte as of installment 4f, which restored
 % an NBSP earlier sweeps could not see. `trust consensus`
 % -- the same tier the parent table already carries (an encyclopedia
 % reproducing the ITU chart is a secondary reference, not the primary ITU

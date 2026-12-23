@@ -404,7 +404,8 @@ A span count such as "occurs exactly once" is almost always taken from the page'
 text**, not from its raw bytes, so write it that way: "once in the page's tag-stripped text", never
 "once on the page". A raw search can find more. A page's opening sentence is often repeated in its
 `<meta name="description">`, `og:description`, `twitter:description` and JSON-LD blocks, all of which
-tag stripping removes (#15391). That matters most for an envelope `source`, which is usually exactly
+tag and script/style
+stripping removes (#15391). That matters most for an envelope `source`, which is usually exactly
 such a framing sentence: record the raw count beside the stripped one when you have it.
 
 **The controls are built from the page, never from the fields under test**, and that is the whole

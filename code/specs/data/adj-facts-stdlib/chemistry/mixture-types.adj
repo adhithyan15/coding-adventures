@@ -16,8 +16,7 @@
 % Like every FACTS library this is a native `table` (ADJ-TABLES RS-5): each `row`
 % lowers to a ground relation `mixture_example(mixture_type, example)` carrying
 % the provenance that row states in its own `{ … }` block, and the envelope's
-% for whatever the row does not state, with the envelope's locator and trust
-% inherited
+% for whatever the row does not state
 % (RS-5e, #14986), so the lookup above is the ordinary SLD binding query —
 % the engine returns the example WITH its source, on the CPU, with zero model
 % calls, and abstains on a kind that is not in the table. It also runs BACKWARD

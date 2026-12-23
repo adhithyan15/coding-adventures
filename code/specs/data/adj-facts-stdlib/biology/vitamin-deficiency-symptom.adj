@@ -43,7 +43,7 @@
 % does not state, so the lookup above is the ordinary SLD binding query — the
 % engine returns the symptom WITH its source, on the CPU, with zero model
 % calls. Two of the parent table's seven vitamins have NO symptom clause in
-% their already- quoted span — `vitamin_c`'s cited sentence only states the mg
+% their already-quoted span — `vitamin_c`'s cited sentence only states the mg
 % threshold and the disease name ("...can get scurvy"), and `vitamin_b3`'s
 % cited sentence only names the disease ("...leads to a disease called
 % pellagra") — so this sibling is HONESTLY NARROWER than its parent: it

@@ -90,7 +90,7 @@
 %
 % An ADJ `table` has one envelope `source`; further sentences belong in `cites`
 % clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
-% the `source`/`locator`/ `trust` below hold that single source's table caption
+% the `source`/`locator`/`trust` below hold that single source's table caption
 % plus two representative verbatim entries (one acid, one base); every other
 % row's verbatim name is listed above, so each substance→class pair remains
 % independently checkable. LibreTexts is a SECONDARY teaching reference (a

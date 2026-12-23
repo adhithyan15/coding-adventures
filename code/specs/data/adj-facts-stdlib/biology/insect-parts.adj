@@ -81,9 +81,9 @@
 %
 % An ADJ `table` has one envelope `source`; further sentences belong in `cites`
 % clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
-% the `source`/`locator`/ `trust` below hold the single cleanest span: the
+% the `source`/`locator`/`trust` below hold the single cleanest span: the
 % UF/IFAS statement that fixes the first row (head →
-% eyes_antennae_and_mouthparts). Every OTHER row's per- fact source and
+% eyes_antennae_and_mouthparts). Every OTHER row's per-fact source and
 % verbatim span is listed above, so each value remains independently checkable.
 % All sources are the UF/IFAS EDIS entomology publication, a University of
 % Florida (land-grant Entomology & Nematology Dept) teaching resource, so

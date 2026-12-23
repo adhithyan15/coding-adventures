@@ -50,8 +50,8 @@
 % inside `circle-parts.adj`'s own provenance block (its `source` field, in
 % fact — not even the header), from the SAME MathWorld "Radius" page that
 % table already cites — copied and not re-checked against the page at
-% authoring; only the schema differs, (shape → description, not part →
-% description) decoding the SECOND clause of a sentence that table's first row
+% authoring; only the schema
+% differs (shape → description, not part → description), decoding the SECOND clause of a sentence that table's first row
 % already used the FIRST clause of. An ADJ `table` has one envelope `source`;
 % further sentences belong in `cites` clauses, and a row may carry its own `{ …
 % }` block (ADJ-TABLES RS-5e). Here, `source`/`locator`/`trust` below hold the

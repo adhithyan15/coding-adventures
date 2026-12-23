@@ -114,7 +114,7 @@
 % "quoted character-for-character" is true of what a reader sees, not of
 % the fetched markup.
 %
-% An ADJ `table` carries ONE provenance envelope, and the `source`/`locator`/
+% An ADJ `table` has one envelope `source`, and here the `source`/`locator`/
 % `trust` below hold that single classification sentence — the span that
 % fixes the two-family split every row draws from. It names no row key, so it
 % mis-warrants nothing, and it is unchanged by this edit. The source is a primary
