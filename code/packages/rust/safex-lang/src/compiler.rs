@@ -285,9 +285,19 @@ fn from_vm(e: &CompileError, fallback: Span, lowered: &Lowered) -> Diagnostic {
         Id::Placement => Code::Placement,
         Id::CaptureInRepetition => Code::CaptureInRepetition,
         Id::NotSupportedInM1 => Code::NotYetSupported,
-        Id::MalformedIr | Id::UnknownVersion | Id::InconsistentPolicies | Id::CompilerInvariant => {
-            Code::Internal
-        }
+        // `the same text as`. This front end still refuses it before lowering
+        // (`SFX-NYI-001`), so the VM should not report these; if it does, they
+        // carry the codes SAFEX20 gives them.
+        Id::SameTextInSearch => Code::SameTextInSearch,
+        Id::SameTextTooLong => Code::SameTextUnbounded,
+        Id::AmbiguousBeforeCapture => Code::SameTextPrefixSplit,
+        Id::CaptureNotPresent => Code::SameTextAbsent,
+        // This front end builds the IR, so a bad tree is its own fault.
+        Id::BadReference
+        | Id::MalformedIr
+        | Id::UnknownVersion
+        | Id::InconsistentPolicies
+        | Id::CompilerInvariant => Code::Internal,
     };
     let mut d = Diagnostic::new(code, e.span.map_or(fallback, span_of), e.explanation);
     if let Some(a) = &e.ambiguity {
