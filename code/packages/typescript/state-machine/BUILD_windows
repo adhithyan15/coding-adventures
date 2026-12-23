@@ -1,3 +1,4 @@
+# needs-toolchain: python
 # Builds and type-checks only. The tests live in
 # code/programs/typescript/state-machine-test-cli, which depends on this
 # package and is therefore rebuilt whenever it changes.
@@ -7,4 +8,6 @@
 npm ci --prefix ../test-bootstrap --silent
 npm ci --prefix ../directed-graph --silent
 npm ci --quiet
+# The source list in tsconfig.json must match src/ exactly.
+python ../../../scripts/check_source_list.py .
 npm run build

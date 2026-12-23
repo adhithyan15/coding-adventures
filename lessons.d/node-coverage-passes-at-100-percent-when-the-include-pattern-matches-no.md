@@ -14,9 +14,9 @@ table rather than counted as 0 %.
 **Fix.** Load the package's entry point before the tests (`--import`), and add a
 second test reporter that reads the `test:coverage` event and throws unless
 every source file is listed. Take the list from the
-disk, not from a hand-written array: a new file nothing imports is otherwise
-invisible to both. See
-`code/programs/typescript/state-machine-test-cli/hooks/coverage-guard.mjs`.
+package's explicit source list, and check that list against `src/` in the
+package's BUILD (`code/scripts/check_source_list.py`): a new file nothing
+imports is otherwise invisible to both.
 
 **Next time.** When gating coverage, run the negative control where the include
 pattern matches nothing, not only the one with uncovered code.
