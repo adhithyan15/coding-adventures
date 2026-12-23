@@ -18,7 +18,7 @@
 
   Measured 2026-09-16 UTC by this table's own fetch of the LibreTexts CHM 200 "9.1: Mixtures" page,
   inline tags removed without inserting a space, only ASCII whitespace collapsed.
-  - Five spans, five rows, **one-to-one**. Each occurs **exactly once** on the page and **zero** times
+  - Five spans, five rows, **one-to-one**. Each occurs **exactly once** in the page's tag-stripped text and **zero** times
     against a real 404 control (a nonsense path on the same host returns **404**, with a real error
     page rather than an empty body). Each is tightest-held in a `<p>`. The control's byte count is
     deliberately not quoted: two fetches of it in one session returned 99 203 and 99 265 bytes, so that
