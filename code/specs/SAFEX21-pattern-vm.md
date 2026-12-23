@@ -771,7 +771,8 @@ same structure and, where it can, shows a text on which `leftmost-longest`
 | class ranges, summed over the pattern | 65,536 | `SFX-LIM-002` |
 | repetition count | 10,000 | `SFX-LIM-003` |
 
-Errors are never capped in number; the pattern's size bounds them. A limit
+Errors are never capped in number; the pattern's size bounds them (printing
+shows the first 20 and counts the rest). A limit
 stops the parse. `explain` caps its findings (not errors) at 64.
 
 **`explain` (SAFEX20 §8) in `safex-regex`.** It runs no host engine and reports
@@ -780,14 +781,34 @@ same tree, a generated text on which `leftmost-longest` finds a different
 match, and these findings: `SFX-RX-EXPONENTIAL`, `-POLYNOMIAL`, `-RESCAN`,
 `-OVERLAP`, `-UNANCHORED`, `-PARTIAL-ANCHOR`, `-SHORTHAND`, `-END-ANCHOR` and
 `-POLICY`.
-- The backtracking analysis looks for two loops over one text (exponential),
-  chained loops over shared text (polynomial) and an unanchored retried loop
-  (quadratic) on the position automaton. It has its own budget. Finding
-  nothing is **not** a safety verdict.
+- The backtracking analysis looks for two loops over one text, or two ways to
+  match nothing inside a loop (exponential), chained loops over shared text
+  (polynomial) and an unanchored retried loop (quadratic) on the position
+  automaton. It has its own budget. Finding nothing is **not** a safety
+  verdict.
+- **It fails closed.** "Nothing found" is reported only when every part of the
+  regex is in the analysed structure, written out exactly or through a loop
+  that has at least the same paths. Otherwise the report is a finding or "not
+  analysed": a refused construct (its body is still looked into), a budget, or
+  more than 10,000 ways to walk the loop-free part. A degree read from a count
+  cut to three copies is reported as "at least".
 - **Differs from SAFEX20 §8:** the SafeX source rendering is offered only when
   the ambiguity check passes and every construct has a spelling, and it is
   **not** compiled by this crate, which does not depend on the SafeX front
   end. A word boundary has no spelling as a position, so it gets none.
+- **Gap:** no test in the repository re-parses the rendering with the SafeX
+  front end; it has only been checked by hand against a development copy.
+
+**Unicode version: a stated difference from the host.** The classes and case
+folding are those of **Unicode 16.0** (`UNICODE_VERSION`, from
+`regex-syntax` 0.8), whatever engine the regex came from. A host on a later
+version differs on the characters added since: Node on Unicode 17 has more
+letters under `\p{L}` and more case pairs under `iu`. `explain` says so
+(`SFX-RX-UNICODE-VERSION`) where a pattern depends on it, and a test pins the
+version.
+
+**`{0}`.** As `regex` does, the Rust dialect gives no slot to groups repeated
+zero times after the last group that can take part; ECMAScript keeps them.
 
 ## 8. Other front ends
 

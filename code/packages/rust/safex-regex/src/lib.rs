@@ -58,6 +58,10 @@ pub use backtracking::Exposure;
 pub use diag::{Code, Diagnostic, Rejection};
 pub use explain::{explain, Explanation, Finding, FindingKind, Overlap, PolicyDifference};
 pub use lower::Translation;
+
+/// The Unicode version of the built-in classes and of case folding. A host
+/// engine may use another one, and then differs on the characters it added.
+pub const UNICODE_VERSION: (u8, u8, u8) = (16, 0, 0);
 pub use options::{ApiMode, CaptureMode, Dialect, FrontLimits, Options};
 
 use safex_vm::{CheckedPattern, MatchError};
@@ -76,6 +80,10 @@ pub fn translate(pattern: &str, options: &Options<'_>) -> Result<Translation, Re
         return Err(Rejection {
             diagnostics: parsed.diagnostics,
         });
+    }
+    // Checked before the copies are made.
+    if lower::ranges_needed(&parsed.ast) > options.limits.max_class_ranges {
+        return Err(Rejection::one(Code::ParseLimit, 0..pattern.len()));
     }
     Ok(lower::lower(&parsed.ast, options.api.extent()))
 }

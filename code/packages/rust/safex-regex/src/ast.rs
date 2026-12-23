@@ -79,6 +79,8 @@ pub(crate) struct Node {
 pub(crate) struct Ast {
     pub(crate) nodes: Vec<Node>,
     pub(crate) root: usize,
+    /// Bodies of refused groups, which are not in the tree under `root`.
+    pub(crate) refused: Vec<usize>,
     /// One entry per capture group, in group-number order.
     pub(crate) group_names: Vec<Option<String>>,
 }

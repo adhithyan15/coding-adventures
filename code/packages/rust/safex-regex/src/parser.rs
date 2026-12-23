@@ -150,6 +150,8 @@ pub(crate) struct Parsed {
     pub(crate) shorthand: Option<Range<usize>>,
     /// The first `$` outside multi-line mode.
     pub(crate) dollar: Option<Range<usize>>,
+    /// The first construct whose meaning depends on the Unicode version.
+    pub(crate) unicode: Option<Range<usize>>,
 }
 
 struct Parser<'p> {
@@ -165,7 +167,14 @@ struct Parser<'p> {
     stopped: bool,
     shorthand: Option<Range<usize>>,
     dollar: Option<Range<usize>>,
+    unicode: Option<Range<usize>>,
     stand_in: Option<usize>,
+    /// Built-in tables already charged: borrowed, so they cost once.
+    tables: BTreeSet<(usize, usize)>,
+    /// Where each capture group's `(` is.
+    group_starts: Vec<usize>,
+    /// Rust only: groups repeated zero times.
+    dead: BTreeSet<usize>,
 }
 
 /// Parse `source` as `options.dialect`, reading the host flags first.
@@ -189,7 +198,11 @@ pub(crate) fn parse(source: &str, options: &Options<'_>) -> Parsed {
         stopped: false,
         shorthand: None,
         dollar: None,
+        unicode: None,
         stand_in: None,
+        tables: BTreeSet::new(),
+        group_starts: Vec::new(),
+        dead: BTreeSet::new(),
     };
     if source.len() > options.front.max_pattern_bytes {
         parser.stop(Code::SourceLimit, 0..source.len());
@@ -197,10 +210,15 @@ pub(crate) fn parse(source: &str, options: &Options<'_>) -> Parsed {
         parser.host_flags();
         parser.run();
     }
+    // `regex` has no slot for a zero-times group after the last live one.
+    while parser.dead.contains(&parser.ast.group_names.len()) {
+        parser.ast.group_names.pop();
+    }
     Parsed {
         complete: !parser.stopped,
         shorthand: parser.shorthand,
         dollar: parser.dollar,
+        unicode: parser.unicode,
         ast: parser.ast,
         diagnostics: parser.diagnostics,
     }
@@ -327,6 +345,14 @@ impl Parser<'_> {
         !self.stopped
     }
 
+    /// Charge a borrowed table the first time it is used.
+    fn charge_table(&mut self, set: &'static [(u32, u32)], span: &Range<usize>) -> bool {
+        if self.tables.insert((set.as_ptr() as usize, set.len())) {
+            return self.charge(set.len(), span);
+        }
+        !self.stopped
+    }
+
     fn push_item(&mut self, node: usize, last: Last) {
         if self.stopped {
             return;
@@ -355,13 +381,18 @@ impl Parser<'_> {
     }
 
     fn assertion(&mut self, assertion: Assertion, start: usize) {
-        let size = match &assertion {
-            Assertion::LineStart { others } | Assertion::LineEnd { others } => others.len(),
-            // Four windows, each with its own copy.
-            Assertion::Word { word, .. } => word.len().saturating_mul(4),
-            _ => 0,
+        let span = start..self.at;
+        let affordable = match &assertion {
+            Assertion::LineStart { others } | Assertion::LineEnd { others } => {
+                self.charge(others.len(), &span)
+            }
+            Assertion::Word {
+                word: Cow::Borrowed(word),
+                ..
+            } => self.charge_table(word, &span),
+            _ => !self.stopped,
         };
-        if self.charge(size, &(start..self.at)) {
+        if affordable {
             let node = self.node(Kind::Assert(assertion), start..self.at);
             self.push_item(node, Last::Assertion);
         }
@@ -369,6 +400,9 @@ impl Parser<'_> {
 
     /// A literal scalar, widened to its case variants under `i`.
     fn literal(&mut self, c: char, start: usize) {
+        if self.flags.ignore_case && !c.is_ascii() {
+            self.unicode.get_or_insert(start..self.at);
+        }
         if !self.flags.ignore_case {
             return self.atom(Kind::Char(c), start);
         }
@@ -395,7 +429,7 @@ impl Parser<'_> {
 
     /// A built-in table used whole, borrowed rather than copied.
     fn table(&mut self, set: &'static [(u32, u32)], start: usize) {
-        if self.charge(set.len(), &(start..self.at)) {
+        if self.charge_table(set, &(start..self.at)) {
             self.atom(Kind::Class(Cow::Borrowed(set)), start);
         }
     }
@@ -497,7 +531,10 @@ impl Parser<'_> {
                 let node = self.node(Kind::Capture { group, child: body }, span);
                 self.push_item(node, Last::Atom);
             }
-            Group::Refused => self.stand_in(frame.start),
+            Group::Refused => {
+                self.ast.refused.push(body);
+                self.stand_in(frame.start);
+            }
             _ => {
                 // The group itself is no node; its body answers for it.
                 if let Some(node) = self.ast.nodes.get_mut(body) {
@@ -609,6 +646,7 @@ impl Parser<'_> {
             }
         }
         self.ast.group_names.push(name);
+        self.group_starts.push(start);
         self.open(Group::Capture(self.ast.group_names.len()), start);
     }
 
@@ -724,8 +762,12 @@ impl Parser<'_> {
         if max.is_some_and(|max| max < min) {
             return self.refuse(Code::Syntax, operator);
         }
+        let optional = max != Some(min);
+        let (mut min, mut max) = (min, max);
         if min.max(max.unwrap_or(0)) > self.options.front.max_repeat {
-            return self.refuse(Code::RepeatLimit, operator);
+            // Keep a loop in its place, so that `explain` still sees one.
+            self.refuse(Code::RepeatLimit, operator.clone());
+            (min, max) = (min.min(4), None);
         }
         let Some(frame) = self.frames.last_mut() else {
             return;
@@ -738,7 +780,6 @@ impl Parser<'_> {
         let Some(child) = frame.items.pop() else {
             return self.refuse(Code::Syntax, operator);
         };
-        let optional = max != Some(min);
         if lazy && optional {
             self.refuse(Code::Lazy, operator.clone());
         }
@@ -749,6 +790,10 @@ impl Parser<'_> {
         }
         if has_capture && max.is_none_or(|max| max > 1) {
             self.refuse(Code::CaptureInRepetition, from..operator.end);
+        }
+        if !self.es() && max == Some(0) && has_capture {
+            let first = self.group_starts.partition_point(|&at| at < from);
+            self.dead.extend(first + 1..=self.group_starts.len());
         }
         let end = self.at;
         let node = self.node(Kind::Repeat { child, min, max }, from..end);
@@ -808,6 +853,14 @@ impl Parser<'_> {
                 }
         ) {
             self.shorthand.get_or_insert(start..self.at);
+        }
+        let by_table = match &escape {
+            Escape::Shorthand { property: true, .. } => true,
+            Escape::Shorthand { .. } | Escape::Boundary { .. } => !self.es() && self.flags.unicode,
+            _ => false,
+        };
+        if by_table {
+            self.unicode.get_or_insert(start..self.at);
         }
         match escape {
             Escape::Char(c) => self.literal(c, start),
@@ -1219,6 +1272,9 @@ impl Parser<'_> {
                     if property && self.flags.ignore_case {
                         problems.push(Diagnostic::new(Code::CaseFolding, at..self.at));
                     }
+                    if property || (!es && self.flags.unicode) {
+                        self.unicode.get_or_insert(at..self.at);
+                    }
                     if used.insert((set.as_ptr() as usize, set.len(), negated)) {
                         let set = self.shorthand(set, negated);
                         if !self.charge(set.len(), &(start..self.at)) {
@@ -1237,6 +1293,9 @@ impl Parser<'_> {
             problems.push(Diagnostic::new(Code::NotScalar, start..self.at));
         }
         if self.flags.ignore_case {
+            if written.iter().any(|&(_, high)| high > 0x7F) {
+                self.unicode.get_or_insert(start..self.at);
+            }
             if self.flags.unicode && ranges::has_cased_non_ascii(&written) {
                 problems.push(Diagnostic::new(Code::CaseFolding, start..self.at));
             }

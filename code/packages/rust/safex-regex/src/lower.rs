@@ -103,6 +103,28 @@ impl Builder {
     }
 }
 
+/// The set ranges the IR would hold: every use of a table is a copy there.
+pub(crate) fn ranges_needed(ast: &Ast) -> usize {
+    let mut total = 0_usize;
+    let mut open = vec![ast.root];
+    while let Some(index) = open.pop() {
+        let Some(node) = ast.nodes.get(index) else {
+            continue;
+        };
+        total = total.saturating_add(match &node.kind {
+            Kind::Class(set) => set.len(),
+            Kind::Assert(Assertion::LineStart { others } | Assertion::LineEnd { others }) => {
+                others.len()
+            }
+            // Four windows, each with its own copy.
+            Kind::Assert(Assertion::Word { word, .. }) => word.len().saturating_mul(4),
+            _ => 0,
+        });
+        open.extend(children(&node.kind));
+    }
+    total
+}
+
 /// Translate a tree that parsed without diagnostics.
 pub(crate) fn lower(ast: &Ast, extent: Extent) -> Translation {
     let mut builder = Builder {
@@ -188,7 +210,10 @@ pub(crate) fn lower(ast: &Ast, extent: Extent) -> Translation {
                     }
                     Kind::Capture { group, .. } => {
                         let child = done.pop().unwrap_or(NodeId(0));
-                        slots[group - 1] = Some(captures);
+                        // A group repeated zero times may have no slot.
+                        if let Some(slot) = slots.get_mut(group - 1) {
+                            *slot = Some(captures);
+                        }
                         captures += 1;
                         let kind = NodeKind::Capture {
                             name: vec![format!("g{group}")],

@@ -47,6 +47,8 @@ pub enum FindingKind {
     Unanchored,
     /// `SFX-RX-PARTIAL-ANCHOR`: an anchor that binds only one branch.
     PartialAnchor,
+    /// `SFX-RX-UNICODE-VERSION`: the classes are those of Unicode 16.0.
+    UnicodeVersion,
     /// `SFX-RX-SHORTHAND`: `\d`, `\w`, `\s`, `\b` differ by dialect.
     Shorthand,
     /// `SFX-RX-END-ANCHOR`: `$` differs by dialect.
@@ -65,6 +67,7 @@ impl FindingKind {
             Self::Overlap => "SFX-RX-OVERLAP",
             Self::Unanchored => "SFX-RX-UNANCHORED",
             Self::PartialAnchor => "SFX-RX-PARTIAL-ANCHOR",
+            Self::UnicodeVersion => "SFX-RX-UNICODE-VERSION",
             Self::Shorthand => "SFX-RX-SHORTHAND",
             Self::EndAnchor => "SFX-RX-END-ANCHOR",
             Self::Policy => "SFX-RX-POLICY",
@@ -94,6 +97,10 @@ impl FindingKind {
                  anything around a match"
             }
             Self::PartialAnchor => "an anchor binds one branch only, not the whole alternation",
+            Self::UnicodeVersion => {
+                "Unicode classes and case folding here are those of Unicode 16.0; \
+                 the host engine may use another version"
+            }
             Self::Shorthand => "\\d, \\w, \\s and \\b mean different sets in different dialects",
             Self::EndAnchor => "in some dialects $ also matches before a final line break",
             Self::Policy => "leftmost-longest (SafeX) finds a different match on the shown text",
@@ -202,8 +209,11 @@ impl fmt::Display for Explanation {
             Exposure::Exponential { .. } => {
                 writeln!(f, "backtracking engines: exponential time possible")?;
             }
-            Exposure::Polynomial { degree, .. } => {
-                writeln!(f, "backtracking engines: time about n^{degree} possible")?;
+            Exposure::Polynomial {
+                degree, at_least, ..
+            } => {
+                let how = if *at_least { "at least" } else { "about" };
+                writeln!(f, "backtracking engines: time {how} n^{degree} possible")?;
             }
             Exposure::Rescan { .. } => {
                 writeln!(f, "backtracking engines: quadratic time possible")?;
@@ -390,6 +400,40 @@ fn anchors(ast: &Ast, explanation: &mut Explanation) {
     }
 }
 
+/// Refused bodies looked into, at most.
+const MAX_REFUSED: usize = 8;
+
+/// The backtracking verdict. With `exact` false, something of the regex is
+/// not in the tree: a flag still counts, silence does not. The bodies of
+/// refused groups are then looked at on their own.
+fn exposure(ast: &Ast, search: bool, exact: bool) -> Exposure {
+    let found = backtracking::analyse(ast, ast.root, search);
+    if exact
+        || matches!(
+            found,
+            Exposure::Exponential { .. } | Exposure::Polynomial { .. }
+        )
+    {
+        return found;
+    }
+    let inside = ast
+        .refused
+        .iter()
+        .take(MAX_REFUSED)
+        .map(|&body| backtracking::analyse(ast, body, false))
+        .find(|e| {
+            matches!(
+                e,
+                Exposure::Exponential { .. } | Exposure::Polynomial { .. }
+            )
+        });
+    match (inside, found) {
+        (Some(inside), _) => inside,
+        (None, Exposure::NoneFound) => Exposure::NotAnalysed,
+        (None, found) => found,
+    }
+}
+
 /// Report on a foreign regex without running it.
 pub fn explain(pattern: &str, options: &Options<'_>) -> Explanation {
     let mut explanation = Explanation {
@@ -404,16 +448,27 @@ pub fn explain(pattern: &str, options: &Options<'_>) -> Explanation {
     };
     let mut parsed = parser::parse(pattern, options);
     let mut translated = None;
+    // Only these refusals leave every part of the regex where it was.
+    let exact = parsed.diagnostics.iter().all(|d| {
+        matches!(
+            d.code,
+            Code::CaptureInRepetition | Code::EmptyIteration | Code::Lazy
+        )
+    });
     if parsed.complete && parsed.diagnostics.is_empty() {
-        let translation = lower::lower(&parsed.ast, options.api.extent());
-        match CheckedPattern::compile(&translation.pattern, options.limits) {
-            Ok(checked) => explanation.weighted_size = Some(checked.weighted_size()),
-            Err(e) => {
-                let span = e.span.map_or(0..pattern.len(), |s| s.start..s.end);
-                explanation.rejection = Some(Rejection::one(Code::Core(e.id), span));
+        if lower::ranges_needed(&parsed.ast) > options.limits.max_class_ranges {
+            explanation.rejection = Some(Rejection::one(Code::ParseLimit, 0..pattern.len()));
+        } else {
+            let translation = lower::lower(&parsed.ast, options.api.extent());
+            match CheckedPattern::compile(&translation.pattern, options.limits) {
+                Ok(checked) => explanation.weighted_size = Some(checked.weighted_size()),
+                Err(e) => {
+                    let span = e.span.map_or(0..pattern.len(), |s| s.start..s.end);
+                    explanation.rejection = Some(Rejection::one(Code::Core(e.id), span));
+                }
             }
+            translated = Some(translation);
         }
-        translated = Some(translation);
     } else {
         let only_captures = parsed.complete
             && parsed
@@ -426,7 +481,9 @@ pub fn explain(pattern: &str, options: &Options<'_>) -> Explanation {
         // The structure is still whole if only captures were in the way.
         if only_captures {
             parsed = parser::parse(pattern, &options.captures(CaptureMode::Discard));
-            if parsed.diagnostics.is_empty() {
+            if parsed.diagnostics.is_empty()
+                && lower::ranges_needed(&parsed.ast) <= options.limits.max_class_ranges
+            {
                 translated = Some(lower::lower(&parsed.ast, options.api.extent()));
             }
         }
@@ -441,7 +498,7 @@ pub fn explain(pattern: &str, options: &Options<'_>) -> Explanation {
             .any(|d| d.code == Code::Syntax);
     if whole {
         let ast = &parsed.ast;
-        explanation.backtracking = backtracking::analyse(ast, options.api == ApiMode::Search);
+        explanation.backtracking = exposure(ast, options.api == ApiMode::Search, exact);
         match explanation.backtracking.clone() {
             Exposure::Exponential { span } => explanation.find(FindingKind::Exponential, span),
             Exposure::Polynomial { span, .. } => explanation.find(FindingKind::Polynomial, span),
@@ -451,6 +508,9 @@ pub fn explain(pattern: &str, options: &Options<'_>) -> Explanation {
         if options.api == ApiMode::Search {
             anchors(ast, &mut explanation);
         }
+    }
+    if let Some(span) = parsed.unicode.clone() {
+        explanation.find(FindingKind::UnicodeVersion, span);
     }
     if let Some(span) = parsed.shorthand.clone() {
         explanation.find(FindingKind::Shorthand, span);

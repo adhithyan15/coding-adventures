@@ -20,25 +20,41 @@
 //! operators add the same move (`(a*)*`: the inner and the outer star both
 //! add `a -> a`), that is two paths, so moves are counted.
 //!
+//! ## Failing closed
+//!
+//! [`Exposure::NoneFound`] is returned only when the structure was analysed
+//! **exactly**, or through a model that can only have more paths than the
+//! regex. Everything else is a flag or [`Exposure::NotAnalysed`]:
+//!
+//! ```text
+//! x{3}, a{0,200}       written out copy by copy
+//! (a|a){30}            large count of a part with choices: modelled as a loop
+//! (a+){10}             also cut to 3 copies, to read a degree: "at least"
+//! (?:b?|c?)*           two ways to match nothing, in a loop: exponential
+//! a?a?a?...a?          no loop, but too many ways to walk: not analysed
+//! ```
+//!
 //! ## What it is not
 //!
-//! It reads structure only. Positions such as `^` are ignored, large counted
-//! repetitions are shortened to a few copies, and whether a suffix actually
-//! makes the engine fail is not decided. Engines also optimise some shapes
-//! away. So a report means "this structure can blow up", and no report means
-//! **nothing was found**, never "safe".
+//! It reads structure only. Whether a suffix actually makes the engine fail
+//! is not decided, and engines optimise some shapes away. So a report means
+//! "this structure can blow up", and no report means **nothing was found**,
+//! never "safe".
 
-use crate::ast::{Assertion, Ast, Kind};
+use crate::ast::{children, Assertion, Ast, Kind};
 use crate::ranges::{self, Ranges};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
 /// Positions beyond this are not analysed.
 const MAX_POSITIONS: usize = 256;
 /// Elementary steps over the whole analysis.
 const MAX_WORK: u64 = 2_000_000;
-/// Copies of a counted repetition that are written out.
+/// Counts up to this are small: always written out.
 const COPIES: u32 = 3;
+/// More ways than this to walk the loop-free part of a pattern is not called
+/// clean. Node needs tens of milliseconds from about a million.
+const MAX_PATHS: u64 = 10_000;
 
 /// The worst behaviour found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +68,8 @@ pub enum Exposure {
     Polynomial {
         /// At least 2.
         degree: u32,
+        /// A count was cut short to read it: the true degree may be higher.
+        at_least: bool,
         /// Bytes of the pattern.
         span: Range<usize>,
     },
@@ -77,21 +95,42 @@ struct Automaton {
     /// `follow[p]`: (q, how many ways), ways capped at 2.
     follow: Vec<Vec<(usize, u8)>>,
     work: u64,
+    /// A position in a loop that has two ways to read nothing.
+    ambiguous_empty: Option<usize>,
+    /// Alternations with two or more ways to read nothing.
+    forks: u32,
+    /// Some count was modelled by a loop or cut short.
+    approximated: bool,
 }
 
 struct Fragment {
     nullable: bool,
+    /// Ways to match the empty string, capped at 2.
+    empties: u8,
+    /// Something inside has two of them.
+    multi: bool,
     first: Vec<usize>,
     last: Vec<usize>,
 }
 
 impl Fragment {
+    /// The empty string, matched one way.
     fn empty() -> Self {
         Self {
             nullable: true,
+            empties: 1,
+            multi: false,
             first: Vec::new(),
             last: Vec::new(),
         }
+    }
+
+    /// `x?` or `x*`: skipping is a way of matching nothing. An engine rejects
+    /// a round that reads nothing, so only the body's own ambiguity adds.
+    fn skippable(mut self) -> Self {
+        self.nullable = true;
+        self.empties = self.empties.max(1);
+        self
     }
 }
 
@@ -123,6 +162,8 @@ impl Automaton {
         self.follow.push(Vec::new());
         Ok(Fragment {
             nullable: false,
+            empties: 0,
+            multi: false,
             first: vec![p],
             last: vec![p],
         })
@@ -150,8 +191,11 @@ impl Automaton {
         if b.nullable {
             last.extend(a.last);
         }
+        let empties = (a.empties * b.empties).min(2);
         Ok(Fragment {
             nullable: a.nullable && b.nullable,
+            empties,
+            multi: a.multi || b.multi || empties > 1,
             first: a.first,
             last,
         })
@@ -159,10 +203,10 @@ impl Automaton {
 
     fn looped(&mut self, x: Fragment, at_least_once: bool) -> Result<Fragment, Out> {
         self.link(&x.last, &x.first)?;
-        Ok(Fragment {
-            nullable: x.nullable || !at_least_once,
-            ..x
-        })
+        if x.multi {
+            self.ambiguous_empty = self.ambiguous_empty.or(x.first.first().copied());
+        }
+        Ok(if at_least_once { x } else { x.skippable() })
     }
 }
 
@@ -176,11 +220,53 @@ enum Task {
     Optional,
 }
 
+/// What is known about each node, children before parents.
+struct Facts {
+    /// One path only: no branches and no variable counts.
+    simple: Vec<bool>,
+    /// Has a repetition with no upper bound inside.
+    unbounded: Vec<bool>,
+}
+
+fn facts(ast: &Ast) -> Facts {
+    let mut simple: Vec<bool> = Vec::with_capacity(ast.nodes.len());
+    let mut unbounded: Vec<bool> = Vec::with_capacity(ast.nodes.len());
+    for node in &ast.nodes {
+        let kids = children(&node.kind);
+        let (own_simple, own_unbounded) = match &node.kind {
+            Kind::Alt(_) => (false, false),
+            Kind::Repeat { min, max, .. } => (*max == Some(*min), max.is_none()),
+            _ => (true, false),
+        };
+        simple.push(own_simple && kids.iter().all(|&c| simple[c]));
+        unbounded.push(own_unbounded || kids.iter().any(|&c| unbounded[c]));
+    }
+    Facts { simple, unbounded }
+}
+
+/// How large counts of a part with choices are modelled.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Model {
+    /// As a loop, which has every path the count has.
+    Over,
+    /// Where the part has a loop of its own, cut to a few copies, which has
+    /// only paths the count has.
+    Under,
+}
+
 /// Build the position automaton with an explicit stack. A counted repetition
-/// is written out: `x{2,4}` as `x x (x (x)?)?`, `x{2,}` as `x x+`.
-fn build(ast: &Ast, automaton: &mut Automaton) -> Result<Fragment, Out> {
+/// is written out: `x{2,4}` as `x x (x (x)?)?`, `x{2,}` as `x x+`. The second
+/// result says whether a finite count of a looping part was modelled.
+fn build(
+    ast: &Ast,
+    root: usize,
+    model: Model,
+    facts: &Facts,
+    automaton: &mut Automaton,
+) -> Result<(Fragment, bool), Out> {
+    let mut shortened = false;
     let mut done: Vec<Fragment> = Vec::new();
-    let mut tasks = vec![Task::Enter(ast.root)];
+    let mut tasks = vec![Task::Enter(root)];
     while let Some(task) = tasks.pop() {
         automaton.charge(1)?;
         match task {
@@ -205,35 +291,49 @@ fn build(ast: &Ast, automaton: &mut Automaton) -> Result<Fragment, Out> {
                         tasks.extend(branches.iter().rev().map(|&c| Task::Enter(c)));
                     }
                     Kind::Repeat { child, min, max } => {
-                        let fixed = (*min).min(COPIES);
+                        let (child, min, mut max) = (*child, *min, *max);
+                        let large = max.map_or(min, |m| (m - min).max(min)) > COPIES;
+                        // A nullable part in a loop would lose the choice of
+                        // which round reads, so it is always written out.
+                        let exact = !large || facts.simple[child] || ast.nodes[child].nullable;
+                        let mut fixed = min;
+                        if !exact {
+                            automaton.approximated = true;
+                            let looping = facts.unbounded[child];
+                            shortened |= looping && max.is_some();
+                            fixed = min.min(COPIES);
+                            max = match max {
+                                Some(m) if model == Model::Under && looping => {
+                                    Some(fixed + (m - min).min(COPIES))
+                                }
+                                _ => None,
+                            };
+                        }
+                        let optional = max.map_or(0, |m| m - fixed);
+                        automaton.charge(fixed as usize + optional as usize)?;
                         // Tasks are a stack, so they are pushed last first.
-                        match max {
-                            None => {
-                                let copies = fixed.max(1);
-                                tasks.push(Task::Join(copies as usize));
-                                tasks.push(Task::Loop(*min > 0));
-                                tasks.push(Task::Enter(*child));
-                                for _ in 1..copies {
-                                    tasks.push(Task::Enter(*child));
+                        if max.is_none() {
+                            let copies = fixed.max(1);
+                            tasks.push(Task::Join(copies as usize));
+                            tasks.push(Task::Loop(min > 0));
+                            for _ in 0..copies {
+                                tasks.push(Task::Enter(child));
+                            }
+                        } else {
+                            tasks.push(Task::Join(fixed as usize + usize::from(optional > 0)));
+                            // Innermost first: (x (x)?)?
+                            if optional > 0 {
+                                tasks.push(Task::Optional);
+                                for _ in 1..optional {
+                                    tasks.push(Task::Join(2));
+                                    tasks.push(Task::Optional);
+                                }
+                                for _ in 0..optional {
+                                    tasks.push(Task::Enter(child));
                                 }
                             }
-                            Some(max) => {
-                                let optional = (max - min).min(COPIES);
-                                tasks.push(Task::Join(fixed as usize + usize::from(optional > 0)));
-                                // Innermost first: (x (x)?)?
-                                if optional > 0 {
-                                    tasks.push(Task::Optional);
-                                    for _ in 1..optional {
-                                        tasks.push(Task::Join(2));
-                                        tasks.push(Task::Optional);
-                                    }
-                                    for _ in 0..optional {
-                                        tasks.push(Task::Enter(*child));
-                                    }
-                                }
-                                for _ in 0..fixed {
-                                    tasks.push(Task::Enter(*child));
-                                }
+                            for _ in 0..fixed {
+                                tasks.push(Task::Enter(child));
                             }
                         }
                     }
@@ -251,14 +351,24 @@ fn build(ast: &Ast, automaton: &mut Automaton) -> Result<Fragment, Out> {
                 let parts = done.split_off(done.len().saturating_sub(n));
                 let mut either = Fragment {
                     nullable: false,
+                    empties: 0,
+                    multi: false,
                     first: Vec::new(),
                     last: Vec::new(),
                 };
+                let mut one_alone = false;
                 for part in parts {
                     automaton.charge(part.first.len() + part.last.len())?;
                     either.nullable |= part.nullable;
+                    one_alone |= part.empties > 1;
+                    either.empties = (either.empties + part.empties).min(2);
+                    either.multi |= part.multi;
                     either.first.extend(part.first);
                     either.last.extend(part.last);
+                }
+                if either.empties > 1 {
+                    either.multi = true;
+                    automaton.forks += u32::from(!one_alone);
                 }
                 done.push(either);
             }
@@ -267,13 +377,12 @@ fn build(ast: &Ast, automaton: &mut Automaton) -> Result<Fragment, Out> {
                 done.push(automaton.looped(x, at_least_once)?);
             }
             Task::Optional => {
-                let mut x = done.pop().ok_or(Out)?;
-                x.nullable = true;
-                done.push(x);
+                let x = done.pop().ok_or(Out)?;
+                done.push(x.skippable());
             }
         }
     }
-    done.pop().ok_or(Out)
+    Ok((done.pop().ok_or(Out)?, shortened))
 }
 
 /// Strongly connected components, iteratively (Tarjan). Returns each node's
@@ -353,8 +462,25 @@ fn loops(automaton: &Automaton) -> Loops {
     }
 }
 
+/// `meets[a * n + b]`: can classes `a` and `b` read the same character?
+fn meets(automaton: &mut Automaton) -> Result<Vec<bool>, Out> {
+    let classes = automaton.classes.len();
+    let mut meet = vec![false; classes * classes];
+    for a in 0..classes {
+        for b in 0..classes {
+            automaton.charge(automaton.classes[a].len() + automaton.classes[b].len())?;
+            meet[a * classes + b] = ranges::overlaps(&automaton.classes[a], &automaton.classes[b]);
+        }
+    }
+    Ok(meet)
+}
+
 /// Two different loops over the same text?
-fn exponential(automaton: &mut Automaton, loops: &Loops) -> Result<Option<usize>, Out> {
+fn exponential(
+    automaton: &mut Automaton,
+    loops: &Loops,
+    meet: &[bool],
+) -> Result<Option<usize>, Out> {
     let n = loops.next.len();
     // A move added twice, inside a loop.
     for (p, follow) in automaton.follow.iter().enumerate() {
@@ -368,13 +494,6 @@ fn exponential(automaton: &mut Automaton, loops: &Loops) -> Result<Option<usize>
     // with itself. A cycle through a diagonal pair and an off-diagonal one
     // means two different loops.
     let classes = automaton.classes.len();
-    let mut meet = vec![false; classes * classes];
-    for a in 0..classes {
-        for b in 0..classes {
-            automaton.charge(automaton.classes[a].len() + automaton.classes[b].len())?;
-            meet[a * classes + b] = ranges::overlaps(&automaton.classes[a], &automaton.classes[b]);
-        }
-    }
     let mut ids: HashMap<(usize, usize), usize> = HashMap::new();
     let mut pairs: Vec<(usize, usize)> = (0..n).map(|p| (p, p)).collect();
     for (i, &pair) in pairs.iter().enumerate() {
@@ -495,55 +614,204 @@ fn polynomial(automaton: &mut Automaton, loops: &Loops) -> Result<Option<(u32, u
     Ok(best)
 }
 
-/// Is there a test at the start of every match (`^`, `\A`)?
-fn anchored(ast: &Ast) -> bool {
-    let mut node = ast.root;
-    loop {
+/// The ways to walk the automaton with its loops taken once: an upper bound
+/// on what a backtracking engine tries at one start, loops aside.
+fn paths(
+    automaton: &mut Automaton,
+    loops: &Loops,
+    meet: &[bool],
+    first: &[usize],
+) -> Result<u64, Out> {
+    let n = loops.next.len();
+    let classes = automaton.classes.len();
+    let mut members: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for p in 0..n {
+        members[loops.component[p]].push(p);
+    }
+    // Component numbers are reverse topological: exits are already known.
+    let mut value = vec![1_u64; n];
+    let at = |automaton: &mut Automaton, value: &[u64], exits: &[usize]| {
+        automaton.charge(exits.len() * exits.len() + 1)?;
+        let class = &automaton.class;
+        let most = exits.iter().map(|&q| {
+            exits
+                .iter()
+                .filter(|&&r| meet[class[q] * classes + class[r]])
+                .fold(0_u64, |sum, &r| {
+                    sum.saturating_add(value[loops.component[r]])
+                })
+        });
+        Ok::<u64, Out>(most.max().unwrap_or(1).max(1))
+    };
+    for component in 0..n {
+        let mut exits = BTreeSet::new();
+        for &p in &members[component] {
+            automaton.charge(loops.next[p].len())?;
+            exits.extend(
+                loops.next[p]
+                    .iter()
+                    .filter(|&&q| loops.component[q] != component),
+            );
+        }
+        let exits: Vec<usize> = exits.into_iter().collect();
+        value[component] = at(automaton, &value, &exits)?;
+    }
+    let first: Vec<usize> = first
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    at(automaton, &value, &first)
+}
+
+/// A loop that a search can enter from many starts and then fail in.
+///
+/// A start reaches the loop through a prefix. If some character of every
+/// prefix cannot be read by the loop, the run one start reads ends before the
+/// next start's begins, and the whole search is linear.
+fn rescan(
+    automaton: &mut Automaton,
+    loops: &Loops,
+    meet: &[bool],
+    whole: &Fragment,
+    can_fail: bool,
+) -> Result<Option<usize>, Out> {
+    let n = loops.next.len();
+    let classes = automaton.classes.len();
+    let accepts: BTreeSet<usize> = whole.last.iter().copied().collect();
+    let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for p in (0..n).filter(|&p| loops.cyclic[p]) {
+        members.entry(loops.component[p]).or_default().push(p);
+    }
+    for (component, inside) in members {
+        // Once a match is certain, a search does not go on to another start.
+        if !can_fail && inside.iter().all(|p| accepts.contains(p)) {
+            continue;
+        }
+        let mut alphabet = vec![false; classes];
+        automaton.charge(inside.len() * classes + n)?;
+        for &p in &inside {
+            for (c, read) in alphabet.iter_mut().enumerate() {
+                *read |= meet[automaton.class[p] * classes + c];
+            }
+        }
+        let mut seen = vec![false; n];
+        let mut queue: Vec<usize> = whole.first.clone();
+        while let Some(p) = queue.pop() {
+            automaton.charge(loops.next[p].len() + 1)?;
+            if !alphabet[automaton.class[p]] || std::mem::replace(&mut seen[p], true) {
+                continue;
+            }
+            if loops.component[p] == component {
+                return Ok(Some(p));
+            }
+            queue.extend(&loops.next[p]);
+        }
+    }
+    Ok(None)
+}
+
+/// Is every match tied to the start of the text?
+fn anchored(ast: &Ast, root: usize) -> bool {
+    let mut open = vec![root];
+    while let Some(node) = open.pop() {
         match &ast.nodes[node].kind {
-            Kind::Assert(Assertion::TextStart) => return true,
-            Kind::Concat(items) if !items.is_empty() => node = items[0],
-            Kind::Capture { child, .. } => node = *child,
+            Kind::Assert(Assertion::TextStart) => {}
+            Kind::Concat(items) if !items.is_empty() => open.push(items[0]),
+            Kind::Capture { child, .. } => open.push(*child),
+            Kind::Alt(branches) => open.extend(branches),
             _ => return false,
         }
     }
+    true
 }
 
-fn analyse_or_stop(ast: &Ast, search: bool) -> Result<Exposure, Out> {
-    let mut automaton = Automaton::default();
-    let whole = build(ast, &mut automaton)?;
-    let loops = loops(&automaton);
-    if let Some(p) = exponential(&mut automaton, &loops)? {
-        return Ok(Exposure::Exponential {
-            span: automaton.span[p].clone(),
-        });
-    }
-    if let Some((degree, p)) = polynomial(&mut automaton, &loops)? {
-        return Ok(Exposure::Polynomial {
-            degree,
-            span: automaton.span[p].clone(),
-        });
-    }
-    if search && !anchored(ast) {
-        let tested_after = ast
-            .nodes
-            .iter()
-            .any(|n| matches!(n.kind, Kind::Assert(Assertion::TextEnd)));
-        // A loop a match starts in, which must still be followed by
-        // something that can fail.
-        let retried = whole
-            .first
-            .iter()
-            .find(|&&p| loops.cyclic[p] && (tested_after || !whole.last.contains(&p)));
-        if let Some(&p) = retried {
-            return Ok(Exposure::Rescan {
-                span: automaton.span[p].clone(),
-            });
+/// Is there a test, other than a line start at the very front, that can stop
+/// a match?
+fn has_test(ast: &Ast, root: usize) -> bool {
+    let mut front = root;
+    loop {
+        match &ast.nodes[front].kind {
+            Kind::Concat(items) if !items.is_empty() => front = items[0],
+            Kind::Capture { child, .. } => front = *child,
+            _ => break,
         }
     }
-    Ok(Exposure::NoneFound)
+    let mut open = vec![root];
+    while let Some(node) = open.pop() {
+        let kind = &ast.nodes[node].kind;
+        let leading = node == front
+            && matches!(
+                kind,
+                Kind::Assert(Assertion::LineStart { .. } | Assertion::LineStartCrlf)
+            );
+        if matches!(kind, Kind::Assert(_)) && !leading {
+            return true;
+        }
+        open.extend(children(kind));
+    }
+    false
 }
 
-/// Analyse a parsed pattern, used as a search or anchored at the start.
-pub(crate) fn analyse(ast: &Ast, search: bool) -> Exposure {
-    analyse_or_stop(ast, search).unwrap_or(Exposure::NotAnalysed)
+/// One model's answer, and whether a finite count of a loop was modelled.
+fn analyse_model(
+    ast: &Ast,
+    root: usize,
+    search: bool,
+    model: Model,
+    facts: &Facts,
+) -> Result<(Exposure, bool), Out> {
+    let mut automaton = Automaton::default();
+    let (whole, shortened) = build(ast, root, model, facts, &mut automaton)?;
+    let loops = loops(&automaton);
+    let meet = meets(&mut automaton)?;
+    let exposed = match exponential(&mut automaton, &loops, &meet)? {
+        Some(p) => Some(p),
+        None => automaton.ambiguous_empty,
+    };
+    if let Some(p) = exposed {
+        let span = automaton.span[p].clone();
+        return Ok((Exposure::Exponential { span }, shortened));
+    }
+    if let Some((degree, p)) = polynomial(&mut automaton, &loops)? {
+        let span = automaton.span[p].clone();
+        let found = Exposure::Polynomial {
+            degree,
+            at_least: shortened,
+            span,
+        };
+        return Ok((found, shortened));
+    }
+    if search && !anchored(ast, root) {
+        let can_fail = automaton.approximated || has_test(ast, root);
+        if let Some(p) = rescan(&mut automaton, &loops, &meet, &whole, can_fail)? {
+            let span = automaton.span[p].clone();
+            return Ok((Exposure::Rescan { span }, shortened));
+        }
+    }
+    let many = paths(&mut automaton, &loops, &meet, &whole.first)?
+        .saturating_mul(1 << automaton.forks.min(40));
+    if many > MAX_PATHS {
+        return Ok((Exposure::NotAnalysed, shortened));
+    }
+    Ok((Exposure::NoneFound, shortened))
+}
+
+/// Analyse the tree under `root`, used as a search or anchored at the start.
+pub(crate) fn analyse(ast: &Ast, root: usize, search: bool) -> Exposure {
+    let facts = facts(ast);
+    let run = |model| analyse_model(ast, root, search, model, &facts);
+    let Ok((over, shortened)) = run(Model::Over) else {
+        return Exposure::NotAnalysed;
+    };
+    if !shortened || !matches!(over, Exposure::Exponential { .. }) {
+        return over;
+    }
+    // The loop stands for a finite count: say "exponential" only if the
+    // part is so on its own.
+    match run(Model::Under) {
+        Ok((found @ (Exposure::Exponential { .. } | Exposure::Polynomial { .. }), _)) => found,
+        _ => Exposure::NotAnalysed,
+    }
 }

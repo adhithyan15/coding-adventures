@@ -298,13 +298,22 @@ impl Rejection {
     }
 }
 
+/// Diagnostics a [`Rejection`] prints.
+const MAX_PRINTED: usize = 20;
+
 impl fmt::Display for Rejection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, d) in self.diagnostics.iter().enumerate() {
+        // Every problem is in the list; a hostile pattern has tens of
+        // thousands, so only the first few are printed.
+        for (i, d) in self.diagnostics.iter().take(MAX_PRINTED).enumerate() {
             if i > 0 {
                 f.write_str("\n")?;
             }
             d.fmt(f)?;
+        }
+        let rest = self.diagnostics.len().saturating_sub(MAX_PRINTED);
+        if rest > 0 {
+            write!(f, "\n... and {rest} more")?;
         }
         Ok(())
     }

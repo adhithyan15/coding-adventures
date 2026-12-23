@@ -73,7 +73,9 @@ It reports, without running the regex on any host engine:
 
 - the refusals;
 - whether a **backtracking** engine could take exponential or polynomial time
-  on it (a structural check; no report is not a safety verdict);
+  on it. This fails closed: "no blow-up found" is said only when the whole
+  structure was analysed; a refused part or a budget gives "not analysed".
+  It is still a structural check, not a safety verdict;
 - whether two parts can read the same text (SafeX's ambiguity check);
 - a text on which leftmost-longest, SafeX's rule, finds something else;
 - a SafeX source rendering, where one exists (not compiled here);
@@ -87,7 +89,12 @@ It reports, without running the regex on any host engine:
   string, because `matchAll` iterates differently. `split` and `replace` are
   not offered; those on `checked()` follow the engine's rules.
 - Non-ASCII characters that have a case are refused under `i`.
-- Unicode tables come from `regex-syntax` 0.8 (Unicode License v3).
+- Classes and case folding are **Unicode 16.0** (`UNICODE_VERSION`; tables
+  from `regex-syntax` 0.8, Unicode License v3). A host engine on another
+  version differs on the characters that version changed.
+- The engine allows 65,536 set ranges in one pattern, which is about 85 uses
+  of Unicode `\w`. Past that, `compile` refuses; `explain` still analyses.
+- The SafeX rendering is not re-parsed by any test here.
 
 ## Status
 
@@ -98,7 +105,7 @@ SAFEX21 §12: there are tests and fuzz targets, not proofs.
 
 | CWE | How it is excluded | Tests here |
 |---|---|---|
-| 1333 (ReDoS) | Compiles only to the non-backtracking VM | `tests/redos.rs`: classic attack patterns, steps within `P x (N + 1)` |
+| 1333 (ReDoS) | Compiles only to the non-backtracking VM | `tests/redos.rs`, `redos_families.rs`: classic attack patterns, steps within `P x (N + 1)`; local Node property test |
 | 185, 186 (incorrect or over-strict regex) | Allowlist with exact meaning; refusals are typed | `tests/properties.rs`, `negative_controls.rs`, `unicode_tables.rs`, local Node and PCRE2 differentials |
 | 400, 770 (resource use) | Budgets on source, depth, nodes, class ranges, counts | `tests/hostile.rs` under a counting allocator, 32 MiB |
 | 674 (recursion) | Explicit stacks; no recursion over the pattern | `tests/hostile.rs` on a 64 KiB stack |
@@ -111,6 +118,8 @@ cargo test -p safex-regex
 # Local differentials against real engines (node, pcre2test):
 cargo test -p safex-regex --test node_differential -- --ignored --nocapture
 cargo test -p safex-regex --test pcre2_differential -- --ignored --nocapture
+# What Node is slow on must not be called clean (a few minutes):
+cargo test --release -p safex-regex --test redos_node -- --ignored --nocapture
 # Fuzzing (nightly):
 cargo +nightly fuzz run parser -- -max_total_time=120
 cargo +nightly fuzz run differential -- -max_total_time=120
