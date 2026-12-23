@@ -57,19 +57,21 @@
 //! raising a size limit trades a typed error for a possible abort. Keep the
 //! limits for untrusted patterns at or near the defaults.
 //!
-//! To size a raised limit: compiling took about **752 bytes per
-//! instruction** at the peak, measured with every limit at `u64::MAX` (2^22
-//! instructions took 3.0 GiB; 2^24 needed more than 12 GB). This is a
-//! measurement on one 64-bit machine, not a bound.
+//! To size a raised limit: compiling took about **750 to 1000 bytes per
+//! instruction, depending on the pattern**, at the peak, measured with every
+//! limit at `u64::MAX` (2^22 instructions take about 3 to 4 GiB; 2^24 needed
+//! more than 12 GB). This is a measurement on one 64-bit machine, not a
+//! bound.
 
 /// Finite ceilings for compiling and running one pattern.
 ///
 /// **Raising a size limit can turn a typed error into an abort.** Much of the
 /// memory these limits allow is allocated infallibly, so a limit larger than
 /// the machine can hold ends the process instead of returning an error. Keep
-/// the limits for untrusted patterns at or near [`Limits::default`]. A
-/// compiled instruction took about 752 bytes at the peak (measured, not a
-/// bound), so `max_instructions` of 2^22 allows about 3 GiB.
+/// the limits for untrusted patterns at or near [`Limits::default`].
+/// Compiling took about 750 to 1000 bytes per instruction, depending on the
+/// pattern, at the peak (measured, not a bound), so `max_instructions` of
+/// 2^22 allows about 3 to 4 GiB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// IR nodes.
