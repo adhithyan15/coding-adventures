@@ -3,5 +3,7 @@ go test -race -count=1 ./...
 go vet ./...
 python3 tools/check_open_cleanup_receipt_mutations.py
 python3 tools/check_locked_create_receipt_mutations.py
+python3 tools/check_locked_create_inventory_mutations.py collector-receives-the-caller-cap within-cap-foreign-name-still-refuses
 go test -run=^$ -fuzz=FuzzLockedOpenCleanupEvidence -fuzztime=60000x -parallel=1 -timeout=60s .
 go test -run=^$ -fuzz=FuzzCreateLockedRootReceiptLifecycle -fuzztime=60000x -parallel=1 -timeout=60s .
+go test -run=^$ -fuzz=FuzzFreshCreateBoundedInventory -fuzztime=60000x -parallel=1 -timeout=60s .
