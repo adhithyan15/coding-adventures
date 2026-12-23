@@ -334,6 +334,20 @@ skip:
 
 ---
 
+## Checking Patterns for Exponential Backtracking
+
+Several lexer engines backtrack, so two alternatives that can consume the same
+text inside a repeat make a pattern exponential on hostile input. Keep
+alternatives disjoint.
+
+The check is local only: CI does not run it. Run it from the repository root
+before pushing any change to `code/grammars/**/*.tokens` or to a lexer's
+embedded patterns (about 20 s):
+
+```sh
+python3 code/scripts/token_regex_redos.py
+```
+
 ## Relationship to Other Specs
 
 | Spec | Relationship |

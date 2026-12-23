@@ -24,5 +24,13 @@ on the Rust side never showed it.
   into a Lua pattern and drop optional groups, so a rewrite that is equivalent
   in PCRE can be wrong there.
 - `code/scripts/token_regex_redos.py` runs every `.tokens` regex against
-  hostile inputs in CI. A `.tokens` fix must also reach the checked-in
-  generated copies; `git grep` for the pattern in each language's escaping.
+  hostile inputs. It is local only (CI does not run it), so run it before
+  pushing any change to `code/grammars/**/*.tokens` or to a lexer's embedded
+  patterns (about 20 s):
+
+  ```sh
+  python3 code/scripts/token_regex_redos.py
+  ```
+
+- A `.tokens` fix must also reach the checked-in generated copies; `git grep`
+  for the pattern in each language's escaping.

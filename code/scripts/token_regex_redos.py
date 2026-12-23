@@ -55,7 +55,15 @@ for much longer inputs.
 Usage
 =====
 
+This check is **local only**: CI does not run it. Run it before pushing any
+change to ``code/grammars/**/*.tokens`` or to a lexer's embedded patterns
+(about 20 s), from the repository root::
+
     python3 code/scripts/token_regex_redos.py [--grammar-dir DIR] [--packages-dir DIR]
+
+Its unit tests are local too. Run them when you change this script::
+
+    python3 -m unittest discover -s code/scripts/tests -p test_token_regex_redos.py
 
 Exit status is 0 when clean, 1 on findings, 2 when the check cannot run.
 """
