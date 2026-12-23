@@ -313,14 +313,43 @@ func checkFreshCreateDirectory(root *os.Root) error {
 		return err
 	}
 	for _, entry := range entries {
-		switch entry.Name() {
-		case "LOCK", storageleveldbbootstrapplan.CurrentName, storageleveldbbootstrapplan.ManifestName, storageleveldbbootstrapplan.WALName, storageleveldbbootstrappublish.CurrentTempName:
-			continue
-		default:
-			return &ExistingDirectoryEntryError{Name: entry.Name()}
+		if err := checkFreshCreateName(entry.Name()); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func checkFreshCreateDirectoryBounded(root *os.Root, maxEntries uint64) error {
+	return checkFreshCreateDirectoryBoundedWithOpen(func() (storageboundeddirectorylisting.Stream, error) {
+		stream, err := root.Open(".")
+		if stream == nil {
+			return nil, err
+		}
+		return stream, err
+	}, maxEntries)
+}
+
+func checkFreshCreateDirectoryBoundedWithOpen(open storageboundeddirectorylisting.OpenFunc, maxEntries uint64) error {
+	names, err := storageboundeddirectorylisting.Collect(open, maxEntries)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := checkFreshCreateName(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkFreshCreateName(name string) error {
+	switch name {
+	case "LOCK", storageleveldbbootstrapplan.CurrentName, storageleveldbbootstrapplan.ManifestName, storageleveldbbootstrapplan.WALName, storageleveldbbootstrappublish.CurrentTempName:
+		return nil
+	default:
+		return &ExistingDirectoryEntryError{Name: name}
+	}
 }
 
 // Get returns the newest visible value or tombstone for user.

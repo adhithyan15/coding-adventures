@@ -53,6 +53,16 @@ compositions that intentionally have no durable pipeline wiring.
 Channel endpoint and LLM service implementations remain injected behind
 `chief-of-staff-host-data-plane` rather than entering this process-authority crate.
 
+### Host-request pump (D18R)
+
+Each running host has a `host-pump` thread that reads its records, applies the
+request budget and hands requests to the broker relay or the dispatch worker,
+so a request is served as soon as it arrives rather than at the next reconcile
+tick. `inspect` only reports state. While a request is in flight the host is
+reported alive (it is blocked on the supervisor and cannot heartbeat), so a
+slow completion does not make a healthy host stale. The pump ends with its
+host; `running_host_pumps()` counts live ones.
+
 ### Per-agent channel brokers (D18S P2.6d-2b)
 
 `with_channel_brokers(ChannelBrokers)` gives every agent with bound channels

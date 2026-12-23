@@ -1,0 +1,21 @@
+// expected final state of G5e: R0..R15, ACC, CY, PC
+// source: code/specs/data/ingot4/golden/G5e.expect.json (lock step of the two 4004 oracles and the Ingot-4 netlist; TEST low)
+00
+00
+04
+01
+00
+03
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+03
