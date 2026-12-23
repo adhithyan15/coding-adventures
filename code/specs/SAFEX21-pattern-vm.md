@@ -793,67 +793,140 @@ writes each claim as a Warrant `claim` or `bound`, then adds the property
 tests, fuzz targets, independent oracles with negative controls, proofs and
 microbenchmarks that VER00 requires. That work is tracked in GitHub issues.
 
-**The `safex-vm` crate.** The status above is the specification's. The crate
-implements part of v1 and has unit, property and fuzz tests for what it
-implements; none of its claims is proved, so all remain `not-live` or
-modelled. For `text up to` they are:
+**The `safex-vm` crate (23 December 2026).** The paragraph above is the
+specification's own starting point. The crate implements part of v1, and the
+tables below say which evidence it has. The labels mean this and nothing more:
+
+| Label | What ran |
+|---|---|
+| `tested` | Unit, property or hostile tests in the crate, with the negative controls named |
+| `fuzzed` | `tests/fuzz_targets.rs` on the repository's VER06 engine, with coverage reported by the targets themselves |
+| `cross-checked` | Agreement with an implementation that shares no code (the exhaustive oracle, `regex`, PCRE2 or `z3`), on the inputs named |
+| `bounded-proof (kani, B)` | A Kani harness proved the statement for every input **up to the bound B**, and says nothing beyond it |
+
+None of these is a proof of a claim in general. The fuzz engine is weaker
+than instrumented fuzzers: its coverage is IR node kinds, diagnostics and
+what each instruction did; its mutation schedule is weaker than the algebra
+VER06 specifies (§9.4 #7); it cannot stop a hang or see memory exhaustion;
+and no address sanitizer runs (the crate is `forbid(unsafe_code)`).
+
+The long campaigns of 23 December 2026 (each `long_*` test, release build):
+
+| Target | Iterations | Admitted | Edges (target-reported) | Crashes, timeouts, out of memory | Time |
+|---|---|---|---|---|---|
+| `ir_bytes` | 3,000,000 | 1,171 | 3,017 | 0, 0, 0 | 1,013 s |
+| `smith_ops` | 1,000,000 | 1,098 | 3,337 | 0, 0, 0 | 377 s |
+| `differential` | 3,000,000 | 1,289 | 3,427 | 0, 0, 0 | 464 s |
+| `generate` | 500,000 | 1,245 | 3,420 | 0, 0, 0 | 534 s |
+
+The Kani harnesses (`cargo kani -p safex-vm`, Kani 0.69.0, CBMC 6.11.0):
+
+| Harness | What it proves | Bound |
+|---|---|---|
+| `vm::proofs::the_meters_only_go_up_and_stop_at_their_limits` | The step and decode counts never wrap or pass their limits, and a spent budget refuses | 2 charges and 1 decode, any `u64` limits and amounts |
+| `generate::proofs::generation_work_stops_at_its_limit` | The same for the generation work count | 2 charges, any `u64` |
+| `validate::proofs::an_accepted_arena_is_one_tree` | The arena check the validator runs never panics, and accepts only one tree: no index out of range, no cycle, no shared node | 1 to 4 nodes, up to 2 children each, any indices and root |
+| `validate::proofs::canonical_ranges_are_scalars_in_order` | An accepted set table holds only scalar values, in order and apart | up to 2 ranges, any `u32` ends |
+| `validate::proofs::a_delimiter_leaves_a_range_and_nothing_else_does` | Splitting a range at a `nested` delimiter drops exactly that value | one range and delimiter, any `u32`; not the vector handling around it |
+| `generate::proofs::the_line_limit_is_where_find_ends_the_line` | The line limit of a stop search is where `find` ends the line | texts of 4 bytes from `a`, LF, CR |
+
+**No bounded proof, although tried:** the Pike VM's thread list, its
+leftmost-longest selection, the stop automaton and the keyword trie. Kani did
+not finish on them (vectors, reference counts and maps), even for programs of
+two instructions. A validated program never indexing out of bounds is not
+proved either.
+
+For `text up to` they are:
 
 | Weakness | What is meant to prevent it | Tests that ran | Status |
 |---|---|---|---|
-| CWE-1333 (super-linear time) | One forward pass per stop set; the meter; constant unmetered work per position | 1 MiB with no stop and with a near-stop everywhere; a repeated scan that never stops, linear over `find_all`; a 131,000-letter stop on 1 MiB under both match policies; wall time against charged units on the matching calls the hostile suite watches (not `compile`, the budget sweep, the all-maximum `replace`, or `forgetful()`) | Modelled |
-| CWE-400/770 (memory) | Table priced before building; bits charged per call | Counting allocator in the hostile suite | `not-live` |
-| CWE-129/125 (indexing) | Table shape checked by the program validator; no `unsafe` | Malformed tables refused; fuzzing | `not-live` |
+| CWE-1333 (super-linear time) | One forward pass per stop set; the meter; constant unmetered work per position | 1 MiB with no stop and with a near-stop everywhere; a repeated scan that never stops, linear over `find_all`; a 131,000-letter stop on 1 MiB under both match policies; wall time against charged units on the matching calls the hostile suite watches (not `compile`, the budget sweep, the all-maximum `replace`, or `forgetful()`) | `tested` (`hostile.rs` `text_up_to_*`, `a_long_stop_costs_no_more_at_each_position`, `many_stops_and_many_empty_lines`); the bound is modelled |
+| CWE-400/770 (memory) | Table priced before building; bits charged per call | Counting allocator in the hostile suite | `tested` (counting allocator); `fuzzed` |
+| CWE-129/125 (indexing) | Table shape checked by the program validator; no `unsafe` | Malformed tables refused; fuzzing | `tested` (`program.rs` negative tests); `fuzzed` |
 
 For `after` / `before` windows and word boundaries:
 
 | Weakness | What is meant to prevent it | Tests that ran | Status |
 |---|---|---|---|
-| CWE-1333 (super-linear time) | Bounded length; factor `L` in the weight; every instruction metered | The longest window at every position of 1 MiB ends in a typed error; small inputs stay within the modelled bound | Modelled |
-| CWE-400/770 (memory) | Fixed lists, admitted with the workspace | Counting allocator in the hostile suite | `not-live` |
-| CWE-674 (recursion) | A window holds no window; simulation uses a list | Nesting refused (`SFX-IR-003`) | `not-live` |
-| CWE-129/125 (indexing) | Program validator checks each window's code stays inside it; no `unsafe` | Fuzzing | `not-live` |
+| CWE-1333 (super-linear time) | Bounded length; factor `L` in the weight; every instruction metered | The longest window at every position of 1 MiB ends in a typed error; small inputs stay within the modelled bound | `tested` (`the_longest_window_at_every_position`); the bound is modelled |
+| CWE-400/770 (memory) | Fixed lists, admitted with the workspace | Counting allocator in the hostile suite | `tested` (counting allocator) |
+| CWE-674 (recursion) | A window holds no window; simulation uses a list | Nesting refused (`SFX-IR-003`) | `tested` (`what_a_window_may_hold`) |
+| CWE-129/125 (indexing) | Program validator checks each window's code stays inside it; no `unsafe` | Fuzzing | `tested`; `fuzzed` |
 
 For `the same text as` (`EqualText`):
 
 | Weakness | What is meant to prevent it | Tests that ran | Status |
 |---|---|---|---|
-| CWE-1333 (super-linear time) | Bounded capture; factor `K` in the weight; one thread per (instruction, progress); one start | Comparisons at the longest bound, 16,000, and 1 MiB of near misses; 256 comparisons live at once on 1 MiB ends in a typed error; inside a repetition and on empty captures over 1 MiB; steps within the modelled bound on 80,000 generated inputs | Modelled |
-| CWE-400/770 (memory) | Comparison states charged to the workspace as they are made; copies priced before they are written | Counting allocator in the hostile suite; copies of copies 40 deep refused; too little workspace is a typed error | `not-live` |
-| Wrong results (an ambiguity accepted) | SAFEX20 §7.3 item 5, fail closed | Brute force over all strings to length 5 on 20,000 accepted patterns, refusals as the control; agreement with an exhaustive matcher, and with PCRE2 backreferences (a local, ignored test) | Modelled |
+| CWE-1333 (super-linear time) | Bounded capture; factor `K` in the weight; one thread per (instruction, progress); one start | Comparisons at the longest bound, 16,000, and 1 MiB of near misses; 256 comparisons live at once on 1 MiB ends in a typed error; inside a repetition and on empty captures over 1 MiB; steps within the modelled bound on 80,000 generated inputs | `tested` (`equality_on_the_longest_captures`, `equality_with_every_comparison_distance_live`); `fuzzed`; the bound is modelled |
+| CWE-400/770 (memory) | Comparison states charged to the workspace as they are made; copies priced before they are written | Counting allocator in the hostile suite; copies of copies 40 deep refused; too little workspace is a typed error | `tested` (`copies_of_copies_are_priced_before_they_are_written`) |
+| Wrong results (an ambiguity accepted) | SAFEX20 §7.3 item 5, fail closed | Brute force over all strings to length 5 on 20,000 accepted patterns, refusals as the control; agreement with an exhaustive matcher, and with PCRE2 backreferences (a local, ignored test) | `tested` (`no_accepted_pattern_has_two_results`); `cross-checked` (oracle, `equality_agrees_with_pcre2`); `fuzzed`; soundness is modelled |
 
 For `nested`:
 
 | Weakness | What is meant to prevent it | Tests that ran | Status |
 |---|---|---|---|
-| CWE-674 (recursion) | Depth bounded by `max_nesting_depth_match`; expanded by a loop into flat code | A depth of 4 x 10^9 is refused (`SFX-LIM-004`), the limit plus one is refused (`SFX-LIM-003`); 64 KiB stack in the hostile suite | `not-live` |
-| CWE-1333 (super-linear time) | `P` linear in the depth; ordinary instructions only | Full depth and 1 MiB of openings at every position: answered or a typed error | Modelled |
-| CWE-400/770 (memory) | Size priced before lowering | Counting allocator in the hostile suite | `not-live` |
+| CWE-674 (recursion) | Depth bounded by `max_nesting_depth_match`; expanded by a loop into flat code | A depth of 4 x 10^9 is refused (`SFX-LIM-004`), the limit plus one is refused (`SFX-LIM-003`); 64 KiB stack in the hostile suite | `tested` (`every_restriction_has_its_refusal`, 64 KiB stack) |
+| CWE-1333 (super-linear time) | `P` linear in the depth; ordinary instructions only | Full depth and 1 MiB of openings at every position: answered or a typed error | `tested` (`nesting_at_the_depth_limit_on_a_megabyte`); the bound is modelled |
+| CWE-400/770 (memory) | Size priced before lowering | Counting allocator in the hostile suite | `tested` (counting allocator) |
 
 For input generation (§4.4):
 
 | Weakness | What is meant to prevent it | Tests that ran | Status |
 |---|---|---|---|
-| CWE-400/770 (unbounded generation) | Finite `GenerationLimits` per call, charged before the work; typed errors | 10,000-level and 5,000-keyword patterns, loop counts past the text cap, copies of a capture, budgets of zero, an exponential product, all under the counting allocator on a 64 KiB stack; a fuzz target | `not-live` |
-| Wrong results (a claimed example, miss or difference that is none) | Every text is judged by the VM; witnesses are run through both patterns | 20,000 seeded patterns for examples and near misses, and 20,000 pattern pairs for `compare`, against the exhaustive matcher, with broken generators as controls; differentials with `regex` and (local, ignored) PCRE2 | Modelled |
+| CWE-400/770 (unbounded generation) | Finite `GenerationLimits` per call, charged before the work; typed errors | 10,000-level and 5,000-keyword patterns, loop counts past the text cap, copies of a capture, budgets of zero, an exponential product, all under the counting allocator on a 64 KiB stack; a fuzz target | `tested` (`generation_on_huge_and_deep_patterns_stays_within_budget`, budget tests); `fuzzed` (`generate`); `bounded-proof (kani, 2 charges)` for the work meter |
+| Wrong results (a claimed example, miss or difference that is none) | Every text is judged by the VM; witnesses are run through both patterns | 20,000 seeded patterns for examples and near misses, and 20,000 pattern pairs for `compare`, against the exhaustive matcher, with broken generators as controls; differentials with `regex` and (local, ignored) PCRE2 | `tested` with broken-generator controls; `cross-checked` (oracle, `regex`, PCRE2); `fuzzed` |
 
 For `leftmost-first`, the meters and limits are unchanged (CWE-1333, CWE-400).
 Its semantics is tested against the `regex` crate on generated patterns; the
-memo's soundness under it is tested, not proved. All `not-live`.
+memo's soundness under it is `tested`
+(`remembering_dead_states_changes_no_result_under_leftmost_first`,
+`negative_controls_broken_memos_are_caught`), not proved.
 
-| Claim | Required evidence (VER rung) | v0 today | v1 |
+### 12.1 Work a match call does that no step pays for
+
+Setting a call up costs `O(P)`: the workspace lists, one scan bit set for each
+`text up to` table, and the longest window. With 2,000 such tables a call on a
+one-letter text takes about 80 microseconds in a release build, whatever it
+charges, so many short calls (as input generation makes) run far slower per
+step than one long call. It is bounded by the program's budgets. It is left as
+it is: pooling the workspace across calls would change the API.
+
+### 12.2 The CWE matrix for the VM (VER00)
+
+| CWE | How `safex-vm` excludes it | Evidence | Gaps |
 |---|---|---|---|
-| Every call terminates, and its work stays within its meter (CWE-1333, CWE-400) | Unit tests, property tests, fuzzing, a `bound` proof at or above the VER00 §9.1 floor for denial-of-service classes, microbenchmarks against the proved bound | Meters implemented. Unit tests and bounded-domain model checks (SAFEX15). No property tests, fuzzing or proof | `not-live` |
+| 1333 super-linear time | No backtracking; one thread per instruction; every step metered | `tested`: `meters.rs` `adversarial_inputs_stay_linear`, `work_stays_under_the_modelled_bound_up_to_ten_thousand_scalars`, `hostile.rs` pace watch. No bounded proof of the thread list | The `P x K x (N + 1)` formula is modelled. Setting up a call costs `O(P)` and is not charged |
+| 400/770 resource use | Charged before allocated, `try_reserve` | `tested`: the counting allocator in `hostile.rs`; `every_budget_at_zero_one_and_the_maximum`; `fuzzed`; `bounded-proof (kani, 2 charges, any u64)` that the step, decode and work meters stop at their limits | No `heap` bound proof; the fuzz engine does not see memory exhaustion |
+| 674 recursion | Arena IR and explicit worklists | `tested`: `trees_a_million_deep`, `deep_trees_need_no_stack`, 64 KiB stacks | No analyzer or `depth` proof |
+| 835 infinite loop | Positions only advance; one visit per instruction per position | `tested`: `loops_that_consume_nothing`. No bounded proof of the thread list | Beyond the bound, untested inputs; no timeout in the fuzz engine |
+| 409 amplification | Sizes computed before building | `tested`: `repetition_bounds_that_overflow`, `expansion_budgets_are_sfx_lim_004`, `copies_of_copies_are_priced_before_they_are_written` | |
+| 190/191/197/681 integers | Checked or saturating arithmetic; overflow checks in the test build | `tested`: `bounds_are_checked_arithmetic`, `a_spent_budget_of_every_u64_refuses_another_step`; `bounded-proof (kani, 2 charges)` for the meters, `(kani, 2 ranges)` for `canonical_ranges` | No cast lint gate |
+| 129/125/787 indexing | Program validator; no `unsafe` | `tested`: the negative tests in `program.rs`; `fuzzed` | No proof that a validated program never indexes out of bounds |
+| 248/617 panic | Typed errors | `fuzzed`: a panic is a failure in all four targets | No lint gate on `unwrap`/`expect` |
+| 20/1284/1286 input validation | Closed node catalog; validator before lowering | `tested`: `rejections.rs`, `malformed_arenas_and_unsupported_nodes`; `fuzzed` (`ir_bytes`). `bounded-proof (kani, arenas of up to 4 nodes)` for the tree shape | |
+| 502 deserialization | The crate has no serialized IR decoder | `not-live` | The decoder is not built |
+| 176/180/838 Unicode | Scalar-based processing | `tested`: `line_breaks_and_scalars_at_the_boundaries`, `windows_at_the_edges_and_across_multi_byte_characters`; `fuzzed` with multi-byte letters | |
+| 1007/451 homoglyphs, bidi | A source-language rule | Not this crate | |
+| 185/186/625/777 wrong pattern | Explicit extent; ambiguity check; generation and `compare` | `tested`: `whole_text_is_part_of_the_program_not_a_filter`, `compare_finds_what_hand_written_patterns_get_wrong`; `cross-checked`: `checker_agrees_with_brute_force`, `tests/z3_crosscheck.rs` (2,000 capture-free patterns, texts to 5 letters), `vm_agrees_with_the_oracle`, `regex` | |
+| 117/116/93 injection | Templates are data; lines exclude CR and LF | `tested`: `template_text_that_looks_like_syntax_stays_literal`, `nothing_is_between_cr_and_lf` | Other control characters are the caller's job |
+| 22/23/59/73/367 paths | The crate does no file I/O | `not-live`: no capability audit has run | |
+| 345/353/494/829, 209/532 | Loading and reporting | Not this crate, or `not-live` | |
+
+| Claim | Required evidence (VER rung) | v0 today | v1 (`safex-vm`) |
+|---|---|---|---|
+| Every call terminates, and its work stays within its meter (CWE-1333, CWE-400) | Unit tests, property tests, fuzzing, a `bound` proof at or above the VER00 §9.1 floor for denial-of-service classes, microbenchmarks against the proved bound | Meters implemented. Unit tests and bounded-domain model checks (SAFEX15). No property tests, fuzzing or proof | `tested`; `fuzzed`; `bounded-proof (kani, 2 charges)` for the meters only. No bound proof or microbenchmark |
 | The `P × K × (N + 1)` cost formula | Proof (E5 bounds), with the formula stated as a concrete inequality | Modelled for `P × (N + 1)` | Modelled |
-| Memory stays within the workspace and thread budgets (CWE-770) | Property tests, fuzzing, `heap` bound proof | Accounted and unit-tested | `not-live` |
-| No recursion on hostile nesting (CWE-674) | Analyzer plus `depth` bound proof | Not established | `not-live` |
-| Every budget breach is a typed error, never a no-match or fallback | Unit tests, property tests, fuzzing with negative controls | Unit-tested | `not-live` |
-| Results equal the specified semantics | Independent oracle (property tests), proof | Bounded-domain conformance (SAFEX05, SAFEX10, SAFEX15) | `not-live` |
-| Deduplication is exact (§5.2, §5.3) | Oracle with mutation controls, proof | v0 opcodes only, bounded-domain | `not-live` |
-| The ambiguity checker never accepts an ambiguous pattern | Brute-force oracle, property tests, proof | Not applicable | `not-live` |
-| The IR decoder rejects every malformed input, allocating nothing first (CWE-502, CWE-789) | Fuzzing, property tests, proof | Not applicable | `not-live` |
-| Program validator accepts only well-formed programs | Negative tests for every rule, fuzzing | SAFEX18 negative tests | `not-live` |
+| Memory stays within the workspace and thread budgets (CWE-770) | Property tests, fuzzing, `heap` bound proof | Accounted and unit-tested | `tested`; `fuzzed`. No proof |
+| No recursion on hostile nesting (CWE-674) | Analyzer plus `depth` bound proof | Not established | `tested`. No analyzer or proof |
+| Every budget breach is a typed error, never a no-match or fallback | Unit tests, property tests, fuzzing with negative controls | Unit-tested | `tested`; `fuzzed`, with negative controls |
+| Results equal the specified semantics | Independent oracle (property tests), proof | Bounded-domain conformance (SAFEX05, SAFEX10, SAFEX15) | `cross-checked` (oracle, `regex`); `fuzzed` (`differential`). No proof |
+| Deduplication is exact (§5.2, §5.3) | Oracle with mutation controls, proof | v0 opcodes only, bounded-domain | `cross-checked` (oracle, with mutation controls); no bounded proof |
+| The ambiguity checker never accepts an ambiguous pattern | Brute-force oracle, property tests, proof | Not applicable | `cross-checked` (brute force, `z3`, bounded lengths); `fuzzed`. No proof |
+| The IR decoder rejects every malformed input, allocating nothing first (CWE-502, CWE-789) | Fuzzing, property tests, proof | Not applicable | `not-live` (no decoder; the in-memory IR validator is `tested` and `fuzzed`) |
+| Program validator accepts only well-formed programs | Negative tests for every rule, fuzzing | SAFEX18 negative tests | `tested`; `fuzzed` |
 | The core does no I/O and uses no ambient host service (CWE-22 and related) | Capability audit (E0), analyzer, locked-box observation | Not established | `not-live` |
-| Dialect front ends agree with their engines on the accepted subset | Differential tests only. This claim can never be proved, because the dialects have no formal semantics here | Not applicable | `not-live` |
+| Dialect front ends agree with their engines on the accepted subset | Differential tests only. This claim can never be proved, because the dialects have no formal semantics here | Not applicable | `not-live` (no front end here) |
 
 No README, product page or paper may describe a `not-live` or modelled claim
-as safe or verified.
+as safe or verified, and `tested`, `fuzzed`, `cross-checked` and
+`bounded-proof` are not to be read as "proved".
