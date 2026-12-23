@@ -100,7 +100,9 @@ boolean profile. Unknown escapes, unknown properties or flags, backreferences,
 and other excluded constructs are `Unsupported`; malformed accepted constructs
 are `InvalidPattern`. The existing engine's permissive escape-as-literal
 behavior is not inherited by the checked profile. Legacy `Regex::new` and
-`RegexBuilder` remain unchanged by this boundary.
+`RegexBuilder` remain unchanged by this boundary. (Separately, regex-engine
+0.7.0, issue #22557, made the legacy parser refuse unknown escapes too; it
+still takes escaped ASCII punctuation literally.)
 
 ## Evidence and limits
 
