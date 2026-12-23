@@ -24,6 +24,34 @@
 //! core never asks a loader for one. These modules live outside the core, so
 //! their names begin `safex-std/`.
 //!
+//! ## Use
+//!
+//! ```
+//! use safex_lang::{compile_with, Modules, Options, Parameters};
+//! use safex_std::StdLoader;
+//!
+//! let source = "\
+//! use ipv4_address from \"safex-std/ipv4\"
+//!
+//! pattern peer:
+//!     whole text
+//!     capture address: ipv4_address
+//!     \":\"
+//!     capture port: between 1 and 5 of digit
+//! ";
+//! let library = StdLoader::new();
+//! let pattern = compile_with(
+//!     source,
+//!     None,
+//!     &Parameters::new(),
+//!     &Options::default(),
+//!     &Modules::from_loader(&library),
+//! )
+//! .unwrap();
+//! assert!(pattern.is_match("192.0.2.1:443").unwrap());
+//! assert!(!pattern.is_match("192.0.2.256:443").unwrap());
+//! ```
+//!
 //! ## What a built-in checks, and what it does not
 //!
 //! Each one decides whether text **has the form** its standard gives. It does
@@ -73,7 +101,7 @@ macro_rules! modules {
     };
 }
 
-modules![];
+modules!["ipv4"];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +115,11 @@ pub struct BuiltIn {
 }
 
 /// Every built-in.
-pub const BUILT_INS: &[BuiltIn] = &[];
+pub const BUILT_INS: &[BuiltIn] = &[BuiltIn {
+    name: "ipv4_address",
+    module: "safex-std/ipv4",
+    accepts: "IPv4 in dotted decimal (RFC 3986 dec-octet)",
+}];
 
 impl BuiltIn {
     /// The built-in of this name.

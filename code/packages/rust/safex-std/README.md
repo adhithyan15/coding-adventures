@@ -15,6 +15,35 @@ safex-std           this crate: SafeX modules as text, a loader, lock pins
 A built-in is an ordinary module in `modules/`. There is no matcher written in
 Rust behind it: what `explain` reports about it is what runs.
 
+## Use
+
+```rust
+use safex_lang::{compile_with, Modules, Options, Parameters};
+use safex_std::StdLoader;
+
+let source = "\
+use ipv4_address from \"safex-std/ipv4\"
+
+pattern peer:
+    whole text
+    capture address: ipv4_address
+";
+let library = StdLoader::new();
+let pattern = compile_with(
+    source,
+    None,
+    &Parameters::new(),
+    &Options::default(),
+    &Modules::from_loader(&library),
+)
+.unwrap();
+assert!(pattern.is_match("192.0.2.1").unwrap());
+```
+
+`BuiltIn::named("ipv4_address")` gives the same as a ready `whole text`
+pattern, pinned. `StdLoader::with_fallback` adds your own modules.
+`lock()` pins every built-in module by SHA-256.
+
 ## Tier 1: sets and set operations
 
 SAFEX20 §4.4's named sets, `or` and `except` are part of the language, and a
@@ -23,6 +52,17 @@ module cannot export a set, so this crate adds no SafeX for them.
 intersection of sets.
 
 ## Built-ins
+
+Each is validated by hand-checked vectors, a differential against a
+recognizer written in Rust from the same standard (random text and near
+misses), `explain`, a work-against-length test and a fuzz target.
+
+### `ipv4_address` (`safex-std/ipv4`)
+
+Dotted decimal: exactly four octets, each 0 to 255, with no leading zero.
+RFC 3986 §3.2.2 <https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2>.
+It does not accept the other spellings `inet_aton` takes (`127.1`,
+`0x7f.0.0.1`, octal), which is why they are not valid here.
 
 <!-- built-ins -->
 
@@ -44,6 +84,8 @@ been shown. Nothing here is proved.
 | Built-in | CWE | Claim | Tests | Status |
 |---|---|---|---|---|
 | Tier 1 sets | 20, 185 | The named sets and operators mean what SAFEX20 §4.4 says (not the Unicode categories, which `safex-lang` tests) | `tests/sets.rs`, every scalar value | Modelled |
+| `ipv4_address` | 20, 185, 186, 1389 | Accepts exactly RFC 3986 `IPv4address`, so no leading zero is read as octal elsewhere | Vectors; all 2,441,406 strings to 9 characters over `0125.`; every octet spelling to 4 digits in each place; two oracles (hand-written and `std::net::Ipv4Addr`) on random and near-miss text | Modelled |
+| `ipv4_address` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, validation and search; `explain` finds no issue | Modelled |
 <!-- evidence -->
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The crate | 22 | No host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |

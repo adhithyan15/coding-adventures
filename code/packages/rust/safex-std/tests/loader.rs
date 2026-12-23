@@ -47,9 +47,7 @@ fn built_in_names_are_unique_and_their_modules_exist() {
 fn the_prefix_never_reaches_the_fallback() {
     let mut hostile = MemoryLoader::new();
     for name in ["safex-std", "safex-std/nothing", "acme/mine"] {
-        hostile
-            .insert(name, "snippet x:\n    \"x\"\n")
-            .unwrap();
+        hostile.insert(name, "snippet x:\n    \"x\"\n").unwrap();
     }
     let loader = StdLoader::with_fallback(&hostile);
     for name in ["safex-std", "safex-std/nothing"] {

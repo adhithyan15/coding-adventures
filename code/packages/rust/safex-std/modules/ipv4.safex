@@ -1,0 +1,18 @@
+safex 1
+
+# A decimal octet, 0 to 255, with no leading zero (RFC 3986 section 3.2.2,
+# `dec-octet`): https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2
+snippet ipv4_octet:
+    either:
+        "25", from "0" to "5"
+    or:
+        "2", from "0" to "4", digit
+    or:
+        "1", digit, digit
+    or:
+        from "1" to "9", digit
+    or:
+        digit
+
+snippet ipv4_address:
+    ipv4_octet, ".", ipv4_octet, ".", ipv4_octet, ".", ipv4_octet

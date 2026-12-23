@@ -51,10 +51,7 @@ fn blank_sets() {
     assert_eq!(check("space", |c| c == ' '), 1);
     assert_eq!(check("tab", |c| c == '\t'), 1);
     // SAFEX20 lists U+000B; `is_ascii_whitespace` leaves it out.
-    assert_eq!(
-        check("whitespace", |c| matches!(c, '\t'..='\r' | ' ')),
-        6
-    );
+    assert_eq!(check("whitespace", |c| matches!(c, '\t'..='\r' | ' ')), 6);
     // Rust's `is_whitespace` is the Unicode White_Space property.
     assert_eq!(check("unicode whitespace", char::is_whitespace), 25);
 }
@@ -69,7 +66,8 @@ fn any_and_the_operators() {
     );
     // Union, difference and left-to-right reading.
     assert_eq!(
-        check("digit or ascii letter or \"_\"", |c| c.is_ascii_alphanumeric()
+        check("digit or ascii letter or \"_\"", |c| c
+            .is_ascii_alphanumeric()
             || c == '_'),
         63
     );
@@ -79,9 +77,10 @@ fn any_and_the_operators() {
         12
     );
     assert_eq!(
-        check("from \"a\" to \"f\" except one of \"b\", \"d\" or \"z\"", |c| {
-            matches!(c, 'a' | 'c' | 'e' | 'f' | 'z')
-        }),
+        check(
+            "from \"a\" to \"f\" except one of \"b\", \"d\" or \"z\"",
+            |c| { matches!(c, 'a' | 'c' | 'e' | 'f' | 'z') }
+        ),
         5
     );
     assert_eq!(
