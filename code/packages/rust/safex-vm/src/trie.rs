@@ -8,13 +8,12 @@
 //! ```text
 //! either "car", "cat", "do", "dog"
 //!
-//!   0: Switch { c -> 1, d -> 4 }     one step chooses among the first letters
+//!   0: Switch { c -> 1, d -> 3 }     one step chooses among the first letters
 //!   1: Char 'a'
-//!   2: Switch { r -> end, t -> end }
-//!   3: (nothing: both lead straight out)
-//!   4: Char 'o'
-//!   5: Split end 6                   "do" is a word, and also a prefix
-//!   6: Char 'g'                      then fall through to `end`
+//!   2: Switch { r -> end, t -> end }  nothing follows: straight out
+//!   3: Char 'o'
+//!   4: Split end 5                   "do" is a word, and also a prefix
+//!   5: Char 'g'                      then fall through to `end`
 //! ```
 //!
 //! ## Why results cannot change
@@ -200,5 +199,29 @@ impl Trie {
             tables.push(table?.into_boxed_slice());
         }
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The layout the module comment shows.
+    #[test]
+    fn the_documented_example_is_the_layout() {
+        let trie = Trie::new(&["car", "cat", "do", "dog"], Sharing::Trie);
+        assert_eq!(
+            trie.insts,
+            [
+                Inst::Switch(0),
+                Inst::Char('a'),
+                Inst::Switch(1),
+                Inst::Char('o'),
+                Inst::Split(EXIT, 5),
+                Inst::Char('g'),
+            ]
+        );
+        assert_eq!(trie.tables[0], [('c', 1), ('d', 3)]);
+        assert_eq!(trie.tables[1], [('r', EXIT), ('t', EXIT)]);
     }
 }
