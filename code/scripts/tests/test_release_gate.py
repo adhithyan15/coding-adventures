@@ -20,6 +20,7 @@ import copy
 import dataclasses
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -919,6 +920,54 @@ class ReviewRoundTwoTests(unittest.TestCase):
             (pkg / "evidence.bindings").write_text("spec code/specs/a.warrant\nspec code/specs/a.warrant\n")
             self.assertIsNone(rg.warrant_path(repo, report))
         self.assertEqual(rg.warrant_path(REPO, CT / "assurance_report.json"), "code/specs/ct-compare.warrant")
+
+    def test_contract_warrant_is_found_only_at_its_one_legal_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            contracts = repo / "code/specs/contracts"
+            (contracts / "lz/deeper").mkdir(parents=True)
+            pkg = repo / "code/packages/rust/lz"
+            pkg.mkdir(parents=True)
+            report = pkg / "assurance_report.json"
+
+            def bound(spec: str) -> str | None:
+                (pkg / "evidence.bindings").write_text(f"spec {spec}\n")
+                return rg.warrant_path(repo, report)
+
+            good = "code/specs/contracts/lz/lz.warrant"
+            self.assertIsNone(bound(good))  # not there yet
+            for rel in ("lz/lz.warrant", "lz/other.warrant", "lz/deeper/deeper.warrant", "lz.warrant"):
+                (contracts / rel).write_text("x")
+            self.assertEqual(bound(good), good)
+            # Each of these names a file that exists, and is still refused.
+            for bad in ("code/specs/contracts/lz/other.warrant",  # misnamed
+                        "code/specs/contracts/lz/deeper/deeper.warrant",  # nested
+                        "code/specs/contracts/lz.warrant",  # no directory
+                        "code/specs/contracts/lz/../lz/lz.warrant",  # traversal
+                        "code/specs/contracts/../contracts/lz.warrant"):
+                self.assertIsNone(bound(bad), bad)
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "needs symlinks")
+    def test_contract_warrant_behind_a_symlink_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            outside = Path(tmp) / "outside"
+            outside.mkdir()
+            (outside / "lz.warrant").write_text("x")
+            contracts = repo / "code/specs/contracts"
+            contracts.mkdir(parents=True)
+            pkg = repo / "code/packages/rust/lz"
+            pkg.mkdir(parents=True)
+            report = pkg / "assurance_report.json"
+            (pkg / "evidence.bindings").write_text("spec code/specs/contracts/lz/lz.warrant\n")
+            # A linked contract directory that leads out of the repository.
+            (contracts / "lz").symlink_to(outside, target_is_directory=True)
+            self.assertIsNone(rg.warrant_path(repo, report))
+            # A linked file.
+            (contracts / "lz").unlink()
+            (contracts / "lz").mkdir()
+            (contracts / "lz/lz.warrant").symlink_to(outside / "lz.warrant")
+            self.assertIsNone(rg.warrant_path(repo, report))
 
     def test_h1_needs_warrant_derived_evidence(self) -> None:
         self.assertTrue(rg.h1_holds(REPORT, "code/specs/ct-compare.warrant"))

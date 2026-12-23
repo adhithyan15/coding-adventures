@@ -744,6 +744,7 @@ below.
 
 The Go build-tool hash for `rust/warrant-grammar` also inventories the direct
 files read by its Warrant evidence tests: top-level `code/specs/*.warrant`,
+every `.warrant` under `code/specs/contracts/` (links there are refused),
 each immediate Rust package's `evidence.bindings`, and direct `.rs` files in
 the `tests/generated` directory of bound packages. It hashes the four exact
 recursive Warrant grammar/profile/vector trees and the BVMS-43/IR table files

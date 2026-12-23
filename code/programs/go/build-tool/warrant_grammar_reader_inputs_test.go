@@ -548,3 +548,38 @@ func writeReaderFixtureFile(t *testing.T, root, rel, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestWarrantGrammarReaderInventoryIncludesContracts(t *testing.T) {
+	root := makeWarrantReaderFixture(t)
+	// The legal place, a misplaced document (hashed so its refusal reruns), and prose.
+	writeReaderFixtureFile(t, root, "code/specs/contracts/lz/lz.warrant", "contract\n")
+	writeReaderFixtureFile(t, root, "code/specs/contracts/lz/sub/other.warrant", "misplaced\n")
+	writeReaderFixtureFile(t, root, "code/specs/contracts/lz/README.md", "prose\n")
+	inventory, err := discoverWarrantGrammarReaderInputs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, file := range inventory.files {
+		if strings.HasPrefix(file, "code/specs/contracts/") {
+			got = append(got, file)
+			if !isWarrantGrammarReaderPath(file) {
+				t.Errorf("inventoried contract %q is not a reader path", file)
+			}
+		}
+	}
+	want := []string{"code/specs/contracts/lz/lz.warrant", "code/specs/contracts/lz/sub/other.warrant"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("contract inventory = %v, want %v", got, want)
+	}
+	if isWarrantGrammarReaderPath("code/specs/contracts/lz/README.md") {
+		t.Error("prose beside a contract is not a reader path")
+	}
+	link := filepath.Join(root, "code", "specs", "contracts", "linked")
+	if err := os.Symlink(filepath.Join(root, "code", "specs", "contracts", "lz"), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := discoverWarrantGrammarReaderInputs(root); err == nil || !strings.Contains(err.Error(), "code/specs/contracts/linked") {
+		t.Fatalf("linked contract directory error = %v", err)
+	}
+}
