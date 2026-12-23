@@ -49,11 +49,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME span already quoted
 % inside `silent-e-word.adj`'s own `source` field, from the SAME Reading
-% Rockets "Six Syllable Types" article that table already cites -- no new
-% WebFetch, only a different schema decoding a part of that
-% already-verified quote. `trust consensus` -- the same tier the parent
-% table already carries (Reading Rockets is a reputable literacy-education
-% secondary reference, not a primary standards body).
+% Rockets "Six Syllable Types" article that table already cites -- copied and
+% not re-checked against the page at authoring; only the schema differs,
+% decoding a part of that already-verified quote. `trust consensus` -- the same
+% tier the parent table already carries (Reading Rockets is a reputable
+% literacy-education secondary reference, not a primary standards body).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

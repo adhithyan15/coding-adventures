@@ -11,10 +11,11 @@
 %     ? cloud_altitude(cirrus, $Level)      % high  (cirrus is a high cloud)
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `cloud_altitude(cloud, altitude)` carrying the NOAA / National
-% Weather Service citation, so the lookup above is the ordinary SLD binding
-% query — the engine returns the level WITH its source, on the CPU, with zero
-% model calls. The relation binds BOTH ways: forward `? cloud_altitude(stratus,
+% relation `cloud_altitude(cloud, altitude)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the level WITH its source, on the CPU, with zero model calls. The
+% relation binds BOTH ways: forward `? cloud_altitude(stratus,
 % $L)` gives low, and reverse `? cloud_altitude($C, middle)` gives altostratus.
 % Both atoms — the cloud name and its level — are lowercase.
 %

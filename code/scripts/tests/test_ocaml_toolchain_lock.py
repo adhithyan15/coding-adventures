@@ -510,9 +510,11 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
             " || needs.detect.outputs.needs_ocaml == 'true'"
         )
         cases = (
+            # The daily cross-OS full build is OCaml's only generic-CI macOS
+            # coverage; dropping macOS from it must be rejected.
             self.mutate(
-                '"rust", "wasm", "swift", "c", "cpp", "csharp", "fsharp", "dotnet", "ocaml"',
-                '"rust", "wasm", "swift", "c", "cpp", "csharp", "fsharp", "dotnet"',
+                "for platform in (MACOS, WINDOWS):",
+                "for platform in (WINDOWS,):",
             ),
             self.mutate('              or flag("NEEDS_OCAML")\n', ""),
             self.workflow.replace(build_guard, build_without_ocaml, 1),
