@@ -6,8 +6,8 @@
 % potential or kinetic?": it states no physics fact of its own — it only
 % `import`s the grounded table and asks binding queries. The engine resolves
 % each `?` against the `energy_form_family` rows and returns the family + the
-% table's source/locator/trust. A form the source does not classify abstains
-% honestly — the engine never invents a family.
+% table's source/locator/trust and the row's two corroborations. A form the
+% source does not classify abstains honestly — the engine never invents a family.
 %
 % Run (from this directory so the relative import resolves):
 %     ../../../../packages/rust/target/debug/adj-lang-cli energy-form-family.query.adj
