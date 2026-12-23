@@ -96,15 +96,28 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_provenance_justified_inference.)
 % ============================================================================
+% CITATIONS (#15135). This note supersedes the header above. Each row cites its
+% own sentence, and renal_medulla -> innermost_part has been REMOVED: the SEER
+% page does not say it (it puts the renal pelvis in the central region). The
+% header's Wikipedia sentence would be cited at the table's `authoritative`
+% tier, and choosing a tier for it is not settled.
 
 table kidney_part {
     columns part, role
 
-    row (renal_cortex, outer_region)
-    row (renal_medulla, innermost_part)
+    row (renal_cortex, outer_region) {
+        source "The outer, reddish region, next to the capsule, is the renal cortex."
+        locator "https://training.seer.cancer.gov/anatomy/urinary/components/kidney.html"
+    }
     row (renal_pelvis, collects_urine)
-    row (nephron, filtering_unit)
-    row (ureter, carries_urine_to_bladder)
+    row (nephron, filtering_unit) {
+        source "Each of your kidneys is made up of about a million filtering units called nephrons."
+        locator "https://www.niddk.nih.gov/health-information/kidney-disease/kidneys-how-they-work"
+    }
+    row (ureter, carries_urine_to_bladder) {
+        source "The urine flows from the kidneys to the bladder through two thin tubes of muscle called ureters, one on each side of your bladder."
+        locator "https://www.niddk.nih.gov/health-information/kidney-disease/kidneys-how-they-work"
+    }
 
     source "The renal pelvis is a large cavity that collects the urine as it is produced."
     locator "https://training.seer.cancer.gov/anatomy/urinary/components/kidney.html"
