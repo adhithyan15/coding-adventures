@@ -24,9 +24,8 @@
  * - unknown type (default branch) → returns raw value
  */
 
-import { describe, it, expect } from "vitest";
-import { coerceValue } from "../positional-resolver.js";
-import { existsSync } from "fs";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { coerceValue } from "@coding-adventures/cli-builder/src/positional-resolver.js";
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -225,12 +224,10 @@ describe("coerceValue — file type", () => {
   it("accepts a path to an existing file", () => {
     // Use this very test file as a real existing file.
     const result = coerceValue(REAL_FILE, "file", "input", ["tool"]);
-    // Should succeed if the file exists
-    if (existsSync(REAL_FILE)) {
-      expect("value" in result).toBe(true);
-      if ("value" in result) {
-        expect(result.value).toBe(REAL_FILE);
-      }
+    // The file is the one running, so it exists.
+    expect("value" in result).toBe(true);
+    if ("value" in result) {
+      expect(result.value).toBe(REAL_FILE);
     }
   });
 
@@ -276,22 +273,18 @@ describe("coerceValue — file type", () => {
 describe("coerceValue — directory type", () => {
   it("accepts a path to an existing directory", () => {
     const result = coerceValue(REAL_DIR, "directory", "outdir", ["tool"]);
-    if (existsSync(REAL_DIR)) {
-      expect("value" in result).toBe(true);
-      if ("value" in result) {
-        expect(result.value).toBe(REAL_DIR);
-      }
+    expect("value" in result).toBe(true);
+    if ("value" in result) {
+      expect(result.value).toBe(REAL_DIR);
     }
   });
 
   it("returns error for a path that is a file, not a directory", () => {
     const result = coerceValue(REAL_FILE, "directory", "outdir", ["tool"]);
-    if (existsSync(REAL_FILE)) {
-      expect("error" in result).toBe(true);
-      if ("error" in result) {
-        expect(result.error.errorType).toBe("invalid_value");
-        expect(result.error.message).toContain("not a directory");
-      }
+    expect("error" in result).toBe(true);
+    if ("error" in result) {
+      expect(result.error.errorType).toBe("invalid_value");
+      expect(result.error.message).toContain("not a directory");
     }
   });
 

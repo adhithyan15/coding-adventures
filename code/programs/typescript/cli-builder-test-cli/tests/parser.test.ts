@@ -15,11 +15,11 @@
  * 9. Error cases from all error types
  */
 
-import { describe, it, expect } from "vitest";
-import { Parser } from "../parser.js";
-import { SpecLoader } from "../spec-loader.js";
-import { ParseErrors } from "../errors.js";
-import type { CliSpec, ParseResult } from "../types.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { Parser } from "@coding-adventures/cli-builder/src/parser.js";
+import { SpecLoader } from "@coding-adventures/cli-builder/src/spec-loader.js";
+import { ParseErrors } from "@coding-adventures/cli-builder/src/errors.js";
+import type { CliSpec, ParseResult } from "@coding-adventures/cli-builder/src/types.js";
 
 // ---------------------------------------------------------------------------
 // Helper to build a Parser from a raw spec object

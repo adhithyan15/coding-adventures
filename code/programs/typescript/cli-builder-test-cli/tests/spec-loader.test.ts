@@ -11,9 +11,9 @@
  * 7. Cross-reference validation (conflicts_with, requires with unknown IDs).
  */
 
-import { describe, it, expect } from "vitest";
-import { SpecLoader } from "../spec-loader.js";
-import { SpecError } from "../errors.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { SpecLoader } from "@coding-adventures/cli-builder/src/spec-loader.js";
+import { SpecError } from "@coding-adventures/cli-builder/src/errors.js";
 
 // ---------------------------------------------------------------------------
 // Helper: create a minimal valid echo spec

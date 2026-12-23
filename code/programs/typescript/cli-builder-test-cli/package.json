@@ -1,0 +1,21 @@
+{
+  "name": "@coding-adventures/cli-builder-test-cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The test program for @coding-adventures/cli-builder, run from outside the package",
+  "type": "module",
+  "scripts": {
+    "typecheck": "node node_modules/typescript/bin/tsc",
+    "test": "node --experimental-transform-types --import ./hooks/resolve-ts.mjs --import ./hooks/load-package.mjs --experimental-test-coverage --test-coverage-include=../../../packages/typescript/cli-builder/src/**/*.ts --test-coverage-lines=95 --test-coverage-branches=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./hooks/coverage-guard.mjs --test-reporter-destination=stdout --test tests/*.test.ts"
+  },
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {
+    "@coding-adventures/cli-builder": "file:../../../packages/typescript/cli-builder"
+  },
+  "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.0.0"
+  }
+}

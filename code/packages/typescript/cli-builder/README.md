@@ -393,9 +393,18 @@ optional `suggestion` (fuzzy match for typos), and `context` (command_path).
 ## Development
 
 ```bash
-npm install
-npm test
-npm run test:coverage
+npm ci
+npm run build   # type-check
 ```
 
-Tests use [Vitest](https://vitest.dev/) with V8 coverage. Target: 90%+ line coverage.
+The tests live in
+[`code/programs/typescript/cli-builder-test-cli`](../../../programs/typescript/cli-builder-test-cli);
+this package's `BUILD` only builds and type-checks. See that program's `README.md`.
+
+Warrant contract: pending (`code/specs/contracts/cli-builder/`).
+
+### Known gap: direct host calls
+
+`spec-loader.ts` and `validate.ts` import `readFileSync`, and
+`positional-resolver.ts` calls `statSync`, instead of receiving injected
+interfaces. Moving these behind narrow host interfaces belongs to spec VER38.
