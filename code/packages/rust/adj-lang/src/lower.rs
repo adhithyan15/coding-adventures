@@ -873,6 +873,10 @@ pub struct LoweredProgram {
     /// Formula-domain refusals, in source execution order. A refusal publishes
     /// no derived value and does not make an otherwise valid program fail to compile.
     pub formula_abstentions: Vec<FormulaAbstention>,
+    /// Sources of the formulas applied on a predicate gate's right-hand side.
+    /// The clause keeps only their citations, so a verifier reads the quotes
+    /// and snapshot pins from here.
+    pub gate_formula_sources: Vec<Provenance>,
     /// Direct formula-query executions in source order. Unlike derived bindings,
     /// this records both evaluated and withheld bodies.
     pub formula_executions: Vec<FormulaExecutionTrace>,
@@ -896,6 +900,7 @@ pub(crate) fn lower_with_binding_origins(
     let mut constraints = ConstraintSystem::default();
     let mut dictionary: Vec<Define> = Vec::new();
     let mut formula_abstentions = Vec::new();
+    let mut gate_formula_sources = Vec::new();
     let mut formula_executions = Vec::new();
     let mut binding_cursor = 0usize;
     let mut computation_bindings = HashMap::new();
@@ -1906,6 +1911,11 @@ pub(crate) fn lower_with_binding_origins(
             d.lr,
         )
         .with_provenance(compose_provenance(d.prov.clone(), &rhs_chain));
+        for source in rhs_chain {
+            if !gate_formula_sources.contains(&source) {
+                gate_formula_sources.push(source);
+            }
+        }
         kb.add_predicate_contribution(clause);
     }
 
@@ -1984,6 +1994,7 @@ pub(crate) fn lower_with_binding_origins(
         state_machines,
         constraints,
         dictionary,
+        gate_formula_sources,
         formula_abstentions,
         formula_executions,
         computation_bindings,
