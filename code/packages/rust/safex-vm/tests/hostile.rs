@@ -1,0 +1,1490 @@
+//! # The hostile suite (MH1): attack the engine on purpose
+//!
+//! Fuzzing finds what random mutation stumbles on. These cases are built to
+//! hurt: absurdly deep trees, products that overflow, checker worst cases,
+//! quadratic inputs, templates with a million parts. **Every case must end in
+//! a typed error or a correct result**, and every case is run under four
+//! watches:
+//!
+//! | Watch | How |
+//! |---|---|
+//! | memory | this binary's own counting allocator; peak ≤ a stated bound |
+//! | stack | each case runs on a 64 KiB thread, so recursion over input depth would abort |
+//! | steps | the meters, checked against the modelled bound where one applies |
+//! | time | a generous wall-clock ceiling |
+//!
+//! The memory bounds are made of the configured budgets plus the constants
+//! below. A budget says what one part may keep; the constants cover the
+//! tables that are linear in the pattern (and so bounded by the node and
+//! instruction budgets rather than by a byte budget).
+//!
+//! Each case prints one row: `HOSTILE | name | outcome | peak | time`.
+//! Run with `--nocapture` to see them.
+
+use safex_vm::ir::{
+    AmbiguityPolicy, CaseMode, LazyRepetition, LineFamily, MatchPolicy, NotInM1, PositionKind,
+    ValueModifier,
+};
+use safex_vm::{
+    modelled_iteration_step_bound, modelled_step_bound, AmbiguityAnalysis, CheckedPattern,
+    CompileError, Extent, Ir, Limits, MatchError, NodeId, NodeKind, Pattern, TemplatePart,
+};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+// --- The counting allocator --------------------------------------------------
+//
+// This test binary is an application of its own, so it may choose its
+// allocator. The counts are per thread: each case runs on its own thread, so
+// tests running beside it do not disturb the measurement.
+
+thread_local! {
+    static LIVE: Cell<isize> = const { Cell::new(0) };
+    static PEAK: Cell<isize> = const { Cell::new(0) };
+}
+
+fn record(grow: isize, transient: isize) {
+    // `try_with`: a thread that is being torn down may still allocate.
+    let _ = LIVE.try_with(|live| {
+        let high = live.get() + transient;
+        live.set(live.get() + grow);
+        let _ = PEAK.try_with(|peak| peak.set(peak.get().max(high).max(live.get())));
+    });
+}
+
+struct Counting;
+
+#[allow(unsafe_code)]
+// SAFETY: every call is forwarded unchanged to the system allocator, which
+// upholds the contract; the bookkeeping does not allocate.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let p = System.alloc(layout);
+        if !p.is_null() {
+            record(layout.size() as isize, 0);
+        }
+        p
+    }
+
+    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
+        System.dealloc(p, layout);
+        record(-(layout.size() as isize), 0);
+    }
+
+    unsafe fn realloc(&self, p: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        let q = System.realloc(p, layout, size);
+        if !q.is_null() {
+            // Old and new may both be live while the data moves.
+            record(size as isize - layout.size() as isize, size as isize);
+        }
+        q
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+// --- The harness -------------------------------------------------------------
+
+const KIB: usize = 1024;
+const MIB: usize = 1024 * 1024;
+/// Fixed overhead of a case: small vectors, error values, thread startup.
+const BASE: usize = 64 * KIB;
+/// Tables the validator, lowering and checker keep per IR node.
+const NODE_BYTES: usize = 256;
+/// Instructions, layout and checker scratch, per instruction.
+const INST_BYTES: usize = 256;
+/// One lowering task, per compile step.
+const TASK_BYTES: usize = 96;
+/// The wall-clock ceiling. Generous on purpose: this catches hangs.
+const CEILING: Duration = Duration::from_secs(60);
+const STACK: usize = 64 * KIB;
+
+/// Run `f` on a small stack, measuring its peak allocation and time.
+fn case<T: Send>(name: &str, bound: usize, f: impl FnOnce() -> (String, T) + Send) -> T {
+    let (outcome, value, peak, time) = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(scope, || {
+                LIVE.with(|l| l.set(0));
+                PEAK.with(|p| p.set(0));
+                let started = Instant::now();
+                let (outcome, value) = f();
+                let time = started.elapsed();
+                (outcome, value, PEAK.with(Cell::get).max(0) as usize, time)
+            })
+            .expect("a thread")
+            .join()
+            .unwrap_or_else(|_| panic!("{name}: panicked"))
+    });
+    println!(
+        "HOSTILE | {name} | {outcome} | {} KiB (bound {} KiB) | {} ms",
+        peak.div_ceil(KIB),
+        bound / KIB,
+        time.as_millis()
+    );
+    assert!(peak <= bound, "{name}: peak {peak} over the bound {bound}");
+    assert!(time <= CEILING, "{name}: took {time:?}");
+    value
+}
+
+/// The most a compile may allocate under `limits` for a tree of `nodes`.
+fn compile_bound(limits: &Limits, nodes: usize, instructions: usize) -> usize {
+    let tasks = (limits.max_compile_steps as usize).min(4 * instructions + 4 * nodes + 200_000);
+    BASE + NODE_BYTES * nodes
+        + INST_BYTES * instructions
+        + TASK_BYTES * tasks
+        + limits.max_ambiguity_check_bytes as usize
+}
+
+/// The most a match operation may allocate: its workspace, and its results
+/// and output (a growing vector briefly holds up to three times its length).
+fn run_bound(limits: &Limits) -> usize {
+    BASE + limits.max_vm_workspace_bytes as usize
+        + 3 * limits.max_result_bytes
+        + 3 * limits.max_output_bytes
+}
+
+fn show_compile(result: &Result<CheckedPattern, CompileError>) -> String {
+    match result {
+        Ok(p) => match p.ambiguity_analysis() {
+            AmbiguityAnalysis::Unambiguous => "ok".into(),
+            AmbiguityAnalysis::NotAnalysed => "ok, ambiguity not analysed".into(),
+            AmbiguityAnalysis::Ambiguous(a) => format!("ok, reports {}", a.id.as_str()),
+        },
+        Err(e) => format!("{} ({})", e.id.as_str(), e.explanation),
+    }
+}
+
+fn show<T>(result: &Result<T, MatchError>) -> String {
+    match result {
+        Ok(_) => "ok".into(),
+        Err(MatchError::LimitExceeded { resource, .. }) => format!("{resource:?} limit"),
+        Err(e) => format!("{e:?}"),
+    }
+}
+
+/// Compile under watch.
+fn compiled(name: &str, pattern: &Pattern, limits: Limits) -> Result<CheckedPattern, CompileError> {
+    let nodes = pattern.nodes.len();
+    let instructions = (limits.max_instructions as usize).min(1 << 20);
+    let bound = compile_bound(&limits, nodes, instructions);
+    case(&format!("compile {name}"), bound, || {
+        let result = CheckedPattern::compile(pattern, limits);
+        (show_compile(&result), result)
+    })
+}
+
+fn refused(name: &str, pattern: &Pattern, limits: Limits, id: &str) {
+    let e = compiled(name, pattern, limits).expect_err(name);
+    assert_eq!(e.id.as_str(), id, "{name}: {e}");
+}
+
+fn accepted(name: &str, pattern: &Pattern, limits: Limits) -> CheckedPattern {
+    compiled(name, pattern, limits).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// Run one operation under watch.
+fn run<T: Send>(
+    name: &str,
+    bound: usize,
+    f: impl FnOnce() -> Result<T, MatchError> + Send,
+) -> Result<T, MatchError> {
+    case(name, bound, || {
+        let result = f();
+        (show(&result), result)
+    })
+}
+
+fn resource<T: std::fmt::Debug>(result: Result<T, MatchError>) -> String {
+    match result {
+        Err(MatchError::LimitExceeded { resource, .. }) => format!("{resource:?}"),
+        other => panic!("expected a limit error, got {other:?}"),
+    }
+}
+
+fn pattern(extent: Extent, f: impl FnOnce(&mut Ir) -> NodeId) -> Pattern {
+    let mut ir = Ir::new();
+    let root = f(&mut ir);
+    ir.finish(root, extent)
+}
+
+fn reporting(mut p: Pattern) -> Pattern {
+    p.policies.ambiguity = AmbiguityPolicy::Report;
+    p
+}
+
+fn anything(ir: &mut Ir) -> NodeId {
+    ir.add(NodeKind::Set {
+        ranges: vec![(0, 0xD7FF), (0xE000, 0x10_FFFF)],
+    })
+}
+
+// --- Trees -------------------------------------------------------------------
+
+const DEEP: usize = 1_000_000;
+
+/// One way to wrap a node in another.
+type Wrap = fn(&mut Ir, NodeId) -> NodeId;
+/// A named shape that depends on the line family.
+type LineShape = fn(&mut Ir, LineFamily) -> NodeId;
+
+/// Budgets opened wide enough for a million-node tree; the instruction,
+/// program, checker and run budgets stay at their defaults.
+fn wide() -> Limits {
+    Limits {
+        max_ast_nodes: 4_000_000,
+        max_nesting_depth: 4_000_000,
+        max_compile_steps: 16_000_000,
+        ..Limits::default()
+    }
+}
+
+fn chain(f: impl Fn(&mut Ir, NodeId) -> NodeId) -> Pattern {
+    pattern(Extent::Search, |ir| {
+        let mut node = ir.literal("a");
+        for _ in 0..DEEP {
+            node = f(ir, node);
+        }
+        node
+    })
+}
+
+#[test]
+fn trees_a_million_deep() {
+    let base = Limits::default();
+    // Shapes that lower to a tiny program: they must compile and run.
+    let flat: [(&str, Wrap); 3] = [
+        ("seq chain 10^6", |ir, n| ir.seq(&[n])),
+        ("one-branch choice chain 10^6", |ir, n| ir.choice(&[n])),
+        ("repeat{1,1} chain 10^6", |ir, n| ir.repeat(n, 1, Some(1))),
+    ];
+    for (name, f) in flat {
+        let p = chain(f);
+        refused(&format!("{name}, default budgets"), &p, base, "SFX-LIM-002");
+        refused(
+            &format!("{name}, depth budget only"),
+            &p,
+            Limits {
+                max_ast_nodes: 4_000_000,
+                ..base
+            },
+            "SFX-LIM-002",
+        );
+        let checked = accepted(name, &p, wide());
+        let found = run("find on it", run_bound(&base), || checked.find("xxaxx"));
+        assert_eq!(found.unwrap().unwrap().span, 2..3);
+    }
+    // Shapes whose program grows with depth: refused before anything is built.
+    let growing: [(&str, Wrap); 4] = [
+        ("optional chain 10^6", |ir, n| ir.repeat(n, 0, Some(1))),
+        ("star chain 10^6", |ir, n| ir.repeat(n, 0, None)),
+        ("plus chain 10^6", |ir, n| ir.repeat(n, 1, None)),
+        ("two-branch choice chain 10^6", |ir, n| {
+            let b = ir.literal("b");
+            ir.choice(&[n, b])
+        }),
+    ];
+    for (name, f) in growing {
+        let p = chain(f);
+        refused(name, &p, wide(), "SFX-LIM-004");
+    }
+    // A capture at every level: names are data the caller already holds.
+    let mut names = 0_usize;
+    let mut ir = Ir::new();
+    let mut node = ir.literal("a");
+    for _ in 0..DEEP {
+        names += 1;
+        node = ir.capture(&format!("c{names}"), node);
+    }
+    let p = ir.finish(node, Extent::Search);
+    refused("capture chain 10^6", &p, base, "SFX-LIM-002");
+    refused(
+        "capture chain 10^6, wide",
+        &p,
+        Limits {
+            max_name_bytes: 64 * MIB,
+            ..wide()
+        },
+        "SFX-LIM-004",
+    );
+}
+
+#[test]
+fn a_hundred_thousand_branches() {
+    let n = 100_000;
+    let p = pattern(Extent::Search, |ir| {
+        let branches: Vec<NodeId> = (0..n).map(|_| ir.literal("a")).collect();
+        ir.choice(&branches)
+    });
+    let base = Limits::default();
+    refused("10^5 branches, default budgets", &p, base, "SFX-LIM-002");
+    let nodes = Limits {
+        max_ast_nodes: 200_000,
+        ..base
+    };
+    refused(
+        "10^5 branches, node budget raised",
+        &p,
+        nodes,
+        "SFX-LIM-004",
+    );
+    let limits = Limits {
+        max_instructions: 1_000_000,
+        max_compile_steps: 4_000_000,
+        max_program_bytes: 64 << 20,
+        ..nodes
+    };
+    refused(
+        "10^5 branches, all but checker raised",
+        &p,
+        limits,
+        "SFX-LIM-007",
+    );
+    let checked = accepted("10^5 branches, ambiguity: report", &reporting(p), limits);
+    let found = run("find on 10^5 branches", run_bound(&limits), || {
+        checked.find("zzza")
+    });
+    assert_eq!(found.unwrap().unwrap().span, 3..4);
+    // The thread and workspace budgets bite when they are small.
+    for (name, tight, want) in [
+        (
+            "10^5 branches, 100 threads",
+            Limits {
+                max_live_threads: 100,
+                ..limits
+            },
+            "LiveThreads",
+        ),
+        (
+            "10^5 branches, 1 MiB workspace",
+            Limits {
+                max_vm_workspace_bytes: 1 << 20,
+                ..limits
+            },
+            "WorkspaceBytes",
+        ),
+    ] {
+        let mut ir = Ir::new();
+        let branches: Vec<NodeId> = (0..n).map(|_| ir.literal("a")).collect();
+        let root = ir.choice(&branches);
+        let p = reporting(ir.finish(root, Extent::Search));
+        let checked = accepted(name, &p, tight);
+        assert_eq!(
+            resource(run(name, run_bound(&tight), || checked.find("a"))),
+            want
+        );
+    }
+}
+
+/// `n` captured letters in a row.
+fn captured_letters(extent: Extent, n: usize) -> Pattern {
+    pattern(extent, |ir| {
+        let steps: Vec<NodeId> = (0..n)
+            .map(|i| {
+                let a = ir.literal("a");
+                ir.capture(&format!("c{i}"), a)
+            })
+            .collect();
+        ir.seq(&steps)
+    })
+}
+
+#[test]
+fn ten_thousand_captures() {
+    let base = Limits::default();
+    // Anchored: one thread. (Searched anywhere, every start would carry its
+    // own 160 KiB of slots; see `the_workspace_formula_covers_the_slots`.)
+    let p = captured_letters(Extent::WholeText, 10_000);
+    refused("10^4 captures, default budgets", &p, base, "SFX-LIM-002");
+    let wide = Limits {
+        max_ast_nodes: 100_000,
+        max_name_bytes: MIB,
+        ..base
+    };
+    refused("10^4 captures, names allowed", &p, wide, "SFX-LIM-004");
+    let limits = Limits {
+        max_capture_slots: 20_000,
+        max_instructions: 100_000,
+        ..wide
+    };
+    let checked = accepted("10^4 captures, slots allowed", &p, limits);
+    let text = "a".repeat(10_000);
+    // The workspace formula prices a slot vector per thread: far too much.
+    assert_eq!(
+        resource(run("find, default workspace", run_bound(&base), || {
+            checked.find(&text)
+        })),
+        "WorkspaceBytes"
+    );
+    let open = Limits {
+        max_vm_workspace_bytes: 1 << 40,
+        ..limits
+    };
+    let checked = accepted("10^4 captures, workspace allowed", &p, open);
+    // 20,000 saves weighing 20,001 each.
+    assert_eq!(
+        resource(run("find, default steps", 64 * MIB, || checked.find(&text))),
+        "MatchSteps"
+    );
+    let open = Limits {
+        max_match_steps: u64::MAX,
+        ..open
+    };
+    let checked = accepted("10^4 captures, steps allowed", &p, open);
+    let found = run("find 10^4 captures", 64 * MIB, || checked.find(&text))
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.captures.len(), 10_000);
+    assert_eq!(found.captures[9_999], Some(9_999..10_000));
+}
+
+/// Searched anywhere, a thread per start position each owns a copy of the
+/// slots. The workspace the VM asked for must really cover them.
+#[test]
+fn the_workspace_formula_covers_the_slots() {
+    let limits = Limits {
+        max_capture_slots: 2_000,
+        max_instructions: 10_000,
+        max_vm_workspace_bytes: 1 << 30,
+        max_match_steps: u64::MAX,
+        max_name_bytes: MIB,
+        ..Limits::default()
+    };
+    let p = captured_letters(Extent::Search, 1_000);
+    let checked = accepted("1000 captures, searched", &p, limits);
+    let text = "a".repeat(1_000);
+    let (usage, peak) = case("1000 captures, 1000 threads", 64 * MIB, || {
+        LIVE.with(|l| l.set(0));
+        PEAK.with(|p| p.set(0));
+        let r = checked.find_with_usage(&text);
+        let peak = PEAK.with(Cell::get) as u64;
+        (show(&r), (r.map(|(_, usage)| usage), peak))
+    });
+    let claimed = usage.expect("found").workspace_bytes;
+    println!("HOSTILE | workspace | measured {peak} of {claimed} claimed");
+    assert!(peak <= claimed + BASE as u64, "{peak} > {claimed}");
+}
+
+/// Thousands of capture tags with nothing between them: one reader saves them
+/// all without consuming, the checker's worst case for memory.
+fn empty_captures(n: usize) -> Pattern {
+    pattern(Extent::Search, |ir| {
+        let mut steps: Vec<NodeId> = (0..n)
+            .map(|i| {
+                let nothing = ir.seq(&[]);
+                ir.capture(&format!("c{i}"), nothing)
+            })
+            .collect();
+        steps.push(ir.literal("a"));
+        ir.seq(&steps)
+    })
+}
+
+#[test]
+fn thousands_of_capture_tags_stay_within_the_checker_budgets() {
+    let limits = Limits {
+        max_ast_nodes: 100_000,
+        max_name_bytes: MIB,
+        max_capture_slots: 20_000,
+        max_instructions: 100_000,
+        ..Limits::default()
+    };
+    let p = empty_captures(10_000);
+    refused("10^4 empty captures", &p, limits, "SFX-LIM-007");
+    // With steps unlimited, the byte budget alone must stop it.
+    let tight = Limits {
+        max_ambiguity_check_steps: u64::MAX,
+        max_ambiguity_check_bytes: MIB as u64,
+        ..limits
+    };
+    refused(
+        "10^4 empty captures, 1 MiB checker",
+        &p,
+        tight,
+        "SFX-LIM-007",
+    );
+}
+
+#[test]
+fn names_of_a_megabyte() {
+    let long = "n".repeat(MIB);
+    let p = pattern(Extent::Search, |ir| {
+        let a = ir.literal("a");
+        ir.capture(&long, a)
+    });
+    let base = Limits::default();
+    refused("1 MiB capture name, default", &p, base, "SFX-LIM-002");
+    let limits = Limits {
+        max_name_bytes: 2 * MIB,
+        ..base
+    };
+    let checked = case("compile 1 MiB capture name", 4 * MIB, || {
+        let r = CheckedPattern::compile(&p, limits);
+        (show_compile(&r), r.expect("fits"))
+    });
+    let template = [TemplatePart::Capture(vec![long.clone()])];
+    let out = run("replace by a 1 MiB name", run_bound(&base), || {
+        checked.replace("xax", &template)
+    });
+    assert_eq!(out.unwrap(), "xax");
+    let unknown = [TemplatePart::Capture(vec!["m".repeat(MIB)])];
+    assert_eq!(
+        run("replace by an unknown 1 MiB name", BASE, || {
+            checked.replace("xax", &unknown)
+        }),
+        Err(MatchError::UnknownCapture { part: 0 })
+    );
+    for (name, segments, id) in [
+        (
+            "10^6 empty segments",
+            vec![String::new(); DEEP],
+            "SFX-IR-001",
+        ),
+        ("10^6 segments", vec!["a".to_string(); DEEP], "SFX-LIM-002"),
+        ("no segments", Vec::new(), "SFX-IR-001"),
+        ("a dotted name", vec!["a.b".into()], "SFX-IR-001"),
+        ("a non-ASCII name", vec!["\u{430}".into()], "SFX-IR-001"),
+        ("a NUL in a name", vec!["a\0".into()], "SFX-IR-001"),
+    ] {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let root = ir.add(NodeKind::Capture {
+            name: segments,
+            child: a,
+            modifier: ValueModifier::Raw,
+        });
+        refused(name, &ir.finish(root, Extent::Search), base, id);
+    }
+}
+
+fn set_pattern(ranges: Vec<(u32, u32)>) -> Pattern {
+    pattern(Extent::Search, |ir| ir.add(NodeKind::Set { ranges }))
+}
+
+#[test]
+fn sets_of_a_hundred_thousand_ranges() {
+    let base = Limits::default();
+    let canonical: Vec<(u32, u32)> = (0..100_000_u32)
+        .map(|i| {
+            // Every other scalar, stepping over the surrogates.
+            let c = 2 * i;
+            let c = if c >= 0xD800 { c + 0x800 } else { c };
+            (c, c)
+        })
+        .collect();
+    refused(
+        "10^5 ranges, default",
+        &set_pattern(canonical.clone()),
+        base,
+        "SFX-LIM-002",
+    );
+    let limits = Limits {
+        max_class_ranges: 100_000,
+        ..base
+    };
+    let checked = accepted("10^5 ranges", &set_pattern(canonical.clone()), limits);
+    let text = "\u{1}".repeat(500) + "\u{2}";
+    let found = run("find in 10^5 ranges", run_bound(&base), || {
+        checked.find(&text)
+    });
+    assert_eq!(found.unwrap().unwrap().span, 500..501);
+    // Each character costs the whole table, and is charged so.
+    let text = "\u{1}".repeat(10_000);
+    assert_eq!(
+        resource(run("10^4 misses in 10^5 ranges", run_bound(&base), || {
+            checked.find(&text)
+        })),
+        "MatchSteps"
+    );
+    let mut reversed = canonical.clone();
+    reversed.reverse();
+    let mut overlapping = canonical.clone();
+    overlapping[1] = overlapping[0];
+    for (name, ranges) in [
+        ("10^5 unsorted ranges", reversed),
+        ("10^5 ranges, one repeated", overlapping),
+        ("no ranges", vec![]),
+        ("touching ranges", vec![(1, 2), (3, 4)]),
+        ("overlapping ranges", vec![(1, 5), (3, 4)]),
+        ("reversed bounds", vec![(5, 1)]),
+        ("a surrogate", vec![(0xD800, 0xD800)]),
+        ("across the surrogates", vec![(0, 0x10_FFFF)]),
+        ("ending in a surrogate", vec![(0xD7FF, 0xD800)]),
+        ("starting in a surrogate", vec![(0xDFFF, 0xE000)]),
+        ("past U+10FFFF", vec![(0x11_0000, 0x11_0000)]),
+        ("up to u32::MAX", vec![(0xE000, u32::MAX)]),
+    ] {
+        refused(name, &set_pattern(ranges), limits, "SFX-IR-001");
+    }
+    let edges = vec![(0xD7FF, 0xD7FF), (0xE000, 0xE000), (0x10_FFFF, 0x10_FFFF)];
+    let checked = accepted("surrogate and top edges", &set_pattern(edges), base);
+    let all = run("find_all at the edges", run_bound(&base), || {
+        checked.find_all("\u{D7FF}a\u{E000}\u{10FFFF}")
+    });
+    assert_eq!(all.unwrap().len(), 3);
+}
+
+fn repeated(bounds: &[(u32, Option<u32>)], child: &str) -> Pattern {
+    pattern(Extent::Search, |ir| {
+        let mut node = if child.is_empty() {
+            ir.seq(&[])
+        } else {
+            ir.literal(child)
+        };
+        for &(min, max) in bounds {
+            node = ir.repeat(node, min, max);
+        }
+        node
+    })
+}
+
+#[test]
+fn repetition_bounds_that_overflow() {
+    let base = Limits::default();
+    let max = u32::MAX;
+    let thousand = (1000, Some(1000));
+    for (name, p, id) in [
+        (
+            "min = u32::MAX",
+            repeated(&[(max, None)], "a"),
+            "SFX-LIM-003",
+        ),
+        (
+            "max = u32::MAX",
+            repeated(&[(0, Some(max))], "a"),
+            "SFX-LIM-003",
+        ),
+        ("min > max", repeated(&[(2, Some(1))], "a"), "SFX-IR-001"),
+        (
+            "{1000}{1000}{1000}",
+            repeated(&[thousand; 3], "a"),
+            "SFX-LIM-004",
+        ),
+        (
+            "{1000}{1000}{1000} of nothing",
+            repeated(&[thousand; 3], ""),
+            "SFX-LIM-004",
+        ),
+        (
+            "{100000}{100000} of nothing",
+            repeated(&[(100_000, Some(100_000)); 2], ""),
+            "SFX-LIM-004",
+        ),
+    ] {
+        refused(name, &p, base, id);
+    }
+    let open = Limits {
+        max_repeat: max,
+        ..base
+    };
+    for (name, p) in [
+        ("{u32::MAX} raised", repeated(&[(max, Some(max))], "a")),
+        ("{u32::MAX,} raised", repeated(&[(max, None)], "a")),
+        ("{0,u32::MAX} raised", repeated(&[(0, Some(max))], "a")),
+        ("{u32::MAX} of nothing", repeated(&[(max, Some(max))], "")),
+        ("u32::MAX cubed", repeated(&[(max, Some(max)); 3], "a")),
+    ] {
+        refused(name, &p, open, "SFX-LIM-004");
+    }
+    // Saturating sizes with the compile budget also wide open: the
+    // instruction and byte budgets still refuse.
+    let wider = Limits {
+        max_compile_steps: u64::MAX,
+        ..open
+    };
+    let cubed = repeated(&[(max, Some(max)); 3], "a");
+    refused(
+        "u32::MAX cubed, compile steps open",
+        &cubed,
+        wider,
+        "SFX-LIM-004",
+    );
+    let widest = Limits {
+        max_instructions: u64::MAX,
+        ..wider
+    };
+    refused(
+        "u32::MAX cubed, instructions open",
+        &cubed,
+        widest,
+        "SFX-LIM-004",
+    );
+    // A large but legal bound, of nothing.
+    let checked = accepted(
+        "{100000} of nothing",
+        &repeated(&[(100_000, Some(100_000))], ""),
+        base,
+    );
+    assert!(run("is_match of it", run_bound(&base), || checked.is_match("x")).unwrap());
+}
+
+#[test]
+fn loops_that_consume_nothing() {
+    let base = Limits::default();
+    let line = LineFamily::Safex;
+    let shapes: [(&str, LineShape); 6] = [
+        ("(nothing)*", |ir, _| {
+            let n = ir.seq(&[]);
+            ir.repeat(n, 0, None)
+        }),
+        ("(optional a)*", |ir, _| {
+            let a = ir.literal("a");
+            let o = ir.repeat(a, 0, Some(1));
+            ir.repeat(o, 0, None)
+        }),
+        ("(start of line)+", |ir, f| {
+            let p = ir.position(PositionKind::StartOfLine(f));
+            ir.repeat(p, 1, None)
+        }),
+        ("(end of line)*", |ir, f| {
+            let p = ir.position(PositionKind::EndOfLine(f));
+            ir.repeat(p, 0, None)
+        }),
+        ("((a*)*)*", |ir, _| {
+            let mut n = ir.literal("a");
+            for _ in 0..3 {
+                n = ir.repeat(n, 0, None);
+            }
+            n
+        }),
+        ("((start of text)*(end of text)*)*", |ir, _| {
+            let s = ir.position(PositionKind::StartOfText);
+            let s = ir.repeat(s, 0, None);
+            let e = ir.position(PositionKind::EndOfText);
+            let e = ir.repeat(e, 0, None);
+            let both = ir.seq(&[s, e]);
+            ir.repeat(both, 0, None)
+        }),
+    ];
+    for (name, f) in shapes {
+        for extent in [Extent::Search, Extent::WholeText, Extent::EachLine(line)] {
+            let p = pattern(extent, |ir| f(ir, line));
+            let checked = accepted(&format!("{name} {extent:?}"), &p, base);
+            let text = "aab\r\naa\raaa\n".repeat(100);
+            let (found, usage) = case(name, run_bound(&base), || {
+                let r = checked.find_with_usage(&text);
+                (show(&r), r)
+            })
+            .unwrap();
+            let chars = text.chars().count() as u64;
+            // `each line` searches once per line, each within the bound.
+            let lines = if matches!(extent, Extent::EachLine(_)) {
+                400
+            } else {
+                1
+            };
+            let bound = modelled_step_bound(checked.weighted_size(), chars + lines).unwrap();
+            assert!(usage.steps <= bound, "{name}: {} > {bound}", usage.steps);
+            drop(found);
+        }
+    }
+}
+
+#[test]
+fn malformed_arenas_and_unsupported_nodes() {
+    let base = Limits::default();
+    let raw = |kinds: Vec<NodeKind>, root: usize| {
+        let mut ir = Ir::new();
+        for kind in kinds {
+            ir.add(kind);
+        }
+        ir.finish(NodeId(root), Extent::Search)
+    };
+    let empty = || NodeKind::Seq(Vec::new());
+    let seq = |c: &[usize]| NodeKind::Seq(c.iter().map(|&i| NodeId(i)).collect());
+    for (name, p) in [
+        ("empty arena", raw(vec![], 0)),
+        ("root out of range", raw(vec![empty()], usize::MAX)),
+        ("a node that is its own child", raw(vec![seq(&[0])], 0)),
+        ("a cycle of two", raw(vec![seq(&[1]), seq(&[0])], 1)),
+        ("a forward reference", raw(vec![seq(&[1]), empty()], 0)),
+        ("a dangling child", raw(vec![seq(&[usize::MAX])], 0)),
+        ("a shared child", raw(vec![empty(), seq(&[0, 0])], 1)),
+        (
+            "a child shared by two parents",
+            raw(vec![empty(), seq(&[0]), seq(&[0, 1])], 2),
+        ),
+        ("an orphan", raw(vec![empty(), empty()], 1)),
+        ("a root with a parent", raw(vec![empty(), seq(&[0])], 0)),
+        (
+            "10^4 children that are one node",
+            raw(vec![empty(), seq(&[0; 10_000])], 1),
+        ),
+        ("an empty choice", raw(vec![NodeKind::Choice(vec![])], 0)),
+    ] {
+        refused(name, &p, base, "SFX-IR-001");
+    }
+    // A chain of shared children would double at every level.
+    let doubling = raw(
+        std::iter::once(NodeKind::Literal {
+            text: "a".into(),
+            case: CaseMode::Exact,
+        })
+        .chain((0..60).map(|i| seq(&[i, i])))
+        .collect(),
+        60,
+    );
+    refused(
+        "60-level doubling by sharing",
+        &doubling,
+        base,
+        "SFX-IR-001",
+    );
+
+    for kind in [
+        NotInM1::Empty,
+        NotInM1::ScanUpTo,
+        NotInM1::Context,
+        NotInM1::SameChoice,
+        NotInM1::SameCount,
+        NotInM1::SameText,
+        NotInM1::RunSame,
+        NotInM1::Nested,
+        NotInM1::Intersect,
+        NotInM1::Except,
+        NotInM1::Param,
+    ] {
+        let p = raw(vec![NodeKind::NotInM1(kind)], 0);
+        refused(&format!("{kind:?}"), &p, base, "SFX-M1-001");
+    }
+    for case_mode in [CaseMode::AsciiFold, CaseMode::UnicodeSimpleFold] {
+        let p = raw(
+            vec![NodeKind::Literal {
+                text: "\u{df}".into(),
+                case: case_mode,
+            }],
+            0,
+        );
+        refused(&format!("{case_mode:?}"), &p, base, "SFX-M1-001");
+    }
+    let mut old = raw(vec![empty()], 0);
+    old.ir_version = u32::MAX;
+    refused("unknown IR version", &old, base, "SFX-IR-002");
+    let mut first = raw(vec![empty()], 0);
+    first.policies.match_policy = MatchPolicy::LeftmostFirst;
+    refused("leftmost-first", &first, base, "SFX-M1-001");
+    let mut lazy = raw(vec![empty()], 0);
+    lazy.policies.lazy_repetition = LazyRepetition::Allow;
+    refused("lazy policy", &lazy, base, "SFX-M1-001");
+    let lazy_node = raw(
+        vec![
+            empty(),
+            NodeKind::Repeat {
+                child: NodeId(0),
+                min: 0,
+                max: None,
+                lazy: true,
+            },
+        ],
+        1,
+    );
+    refused("a lazy node", &lazy_node, base, "SFX-IR-007");
+}
+
+#[test]
+fn node_and_instruction_budgets_at_the_edge() {
+    let base = Limits::default();
+    let empties = |n: usize| {
+        pattern(Extent::Search, |ir| {
+            let c: Vec<NodeId> = (1..n).map(|_| ir.seq(&[])).collect();
+            ir.seq(&c)
+        })
+    };
+    accepted(
+        "nodes exactly at the budget",
+        &empties(base.max_ast_nodes),
+        base,
+    );
+    refused(
+        "nodes one past the budget",
+        &empties(base.max_ast_nodes + 1),
+        base,
+        "SFX-LIM-002",
+    );
+    // A search program is the body and `Match`; three are reserved. A long
+    // literal is slow for the checker (a state per character), not refused.
+    let literal = |n: usize| pattern(Extent::Search, |ir| ir.literal(&"a".repeat(n)));
+    let most = base.max_instructions as usize - 3;
+    accepted("instructions exactly at the budget", &literal(most), base);
+    refused(
+        "instructions one past the budget",
+        &literal(most + 1),
+        base,
+        "SFX-LIM-004",
+    );
+    refused("a 16 MiB literal", &literal(16 * MIB), base, "SFX-LIM-004");
+}
+
+// --- The ambiguity checker ---------------------------------------------------
+
+fn optionals(n: usize) -> Pattern {
+    pattern(Extent::Search, |ir| {
+        let c: Vec<NodeId> = (0..n)
+            .map(|_| {
+                let x = ir.literal("x");
+                ir.repeat(x, 0, Some(1))
+            })
+            .collect();
+        ir.seq(&c)
+    })
+}
+
+#[test]
+fn checker_worst_cases() {
+    let base = Limits::default();
+    // Exponentially many parses, a polynomial product: but O(P^4) work.
+    refused("x? times 64", &optionals(64), base, "SFX-LIM-007");
+    let more = Limits {
+        max_ambiguity_check_steps: 100_000_000,
+        ..base
+    };
+    let checked = accepted("x? times 64, 10^8 steps", &optionals(64), more);
+    let text = "x".repeat(10_000);
+    assert_eq!(
+        run("find on x? times 64", run_bound(&base), || checked
+            .find(&text))
+        .unwrap()
+        .unwrap()
+        .span,
+        0..64
+    );
+    let checked = accepted("x? times 64, report", &reporting(optionals(64)), base);
+    assert_eq!(
+        *checked.ambiguity_analysis(),
+        AmbiguityAnalysis::NotAnalysed
+    );
+    refused("x? times 2000", &optionals(2000), base, "SFX-LIM-007");
+
+    // Blows up determinization; the product of two readers does not care.
+    let blow = pattern(Extent::Search, |ir| {
+        let either = |ir: &mut Ir| {
+            let a = ir.literal("a");
+            let b = ir.literal("b");
+            ir.choice(&[a, b])
+        };
+        let first = either(ir);
+        let first = ir.repeat(first, 0, None);
+        let a = ir.literal("a");
+        let last = either(ir);
+        let last = ir.repeat(last, 20, Some(20));
+        ir.seq(&[first, a, last])
+    });
+    let checked = accepted("(a|b)* a (a|b){20}", &blow, base);
+    let text = "ab".repeat(20_000);
+    run("find on it", run_bound(&base), || checked.find(&text)).unwrap();
+
+    // Ambiguity whose shortest witness is long.
+    let long = |n: usize| {
+        pattern(Extent::Search, |ir| {
+            let x = ir.literal(&"a".repeat(n));
+            let y = ir.literal(&"a".repeat(n));
+            ir.choice(&[x, y])
+        })
+    };
+    let e = compiled("two equal 4000-letter branches", &long(4000), base).unwrap_err();
+    assert_eq!(e.id.as_str(), "SFX-AMBIG-002");
+    assert_eq!(e.ambiguity.unwrap().witness.len(), 4000);
+    let short = Limits {
+        max_ambiguity_check_steps: 10_000,
+        ..base
+    };
+    refused("witness past the budget", &long(4000), short, "SFX-LIM-007");
+    let small = Limits {
+        max_ambiguity_check_bytes: 64 * KIB as u64,
+        ..base
+    };
+    refused(
+        "witness past the byte budget",
+        &long(4000),
+        small,
+        "SFX-LIM-007",
+    );
+
+    // Many choices in a row, each pair of branches to be tried.
+    let many = pattern(Extent::Search, |ir| {
+        let c: Vec<NodeId> = (0..1000)
+            .map(|_| {
+                let a = ir.literal("a");
+                let b = ir.literal("b");
+                ir.choice(&[a, b])
+            })
+            .collect();
+        ir.seq(&c)
+    });
+    let e = compiled("1000 choices in a row", &many, base);
+    assert!(e.is_ok_and(|p| p.ambiguity_analysis() == &AmbiguityAnalysis::Unambiguous));
+}
+
+// --- Input text --------------------------------------------------------------
+
+fn star_a(extent: Extent) -> Pattern {
+    pattern(extent, |ir| {
+        let a = ir.literal("a");
+        ir.repeat(a, 0, None)
+    })
+}
+
+#[test]
+fn ten_million_bytes() {
+    let base = Limits::default();
+    let text = "a".repeat(10_000_000);
+    let checked = accepted("a*", &star_a(Extent::WholeText), base);
+    assert_eq!(
+        resource(run("10^7 bytes, default", BASE, || checked.find(&text))),
+        "InputBytes"
+    );
+    let limits = Limits {
+        max_input_bytes: text.len(),
+        max_decode_steps: 100_000_000,
+        ..base
+    };
+    let checked = accepted("a*, big input", &star_a(Extent::WholeText), limits);
+    let (found, usage) = case("10^7 bytes, a*", run_bound(&base), || {
+        let r = checked.find_with_usage(&text);
+        (show(&r), r)
+    })
+    .unwrap();
+    assert_eq!(found.unwrap().span, 0..text.len());
+    assert!(usage.steps <= modelled_step_bound(checked.weighted_size(), 10_000_000).unwrap());
+
+    let edge = accepted(
+        "a*, 1 MiB",
+        &star_a(Extent::WholeText),
+        Limits {
+            max_input_bytes: MIB,
+            ..base
+        },
+    );
+    let at = "a".repeat(MIB);
+    assert!(run("exactly max_input_bytes", run_bound(&base), || edge
+        .is_match(&at))
+    .unwrap());
+    let past = "a".repeat(MIB + 1);
+    assert_eq!(
+        resource(run("one byte past", BASE, || edge.is_match(&past))),
+        "InputBytes"
+    );
+}
+
+#[test]
+fn inputs_that_keep_every_thread_alive() {
+    let base = Limits::default();
+    // (a|aa)* b
+    let p = pattern(Extent::Search, |ir| {
+        let a = ir.literal("a");
+        let aa = ir.literal("aa");
+        let c = ir.choice(&[a, aa]);
+        let s = ir.repeat(c, 0, None);
+        let b = ir.literal("b");
+        ir.seq(&[s, b])
+    });
+    // With no captures, the two ways to divide `aa` give the same result, and
+    // no two branches match the same text: SafeX accepts it.
+    accepted("(a|aa)* b", &p, base);
+    let checked = accepted("(a|aa)* b, report", &reporting(p), base);
+    let text = "a".repeat(MIB);
+    let (found, usage) = case("10^6 a on (a|aa)* b", run_bound(&base), || {
+        let r = checked.find_with_usage(&text);
+        (show(&r), r)
+    })
+    .unwrap();
+    assert_eq!(found, None);
+    assert!(usage.steps <= modelled_step_bound(checked.weighted_size(), MIB as u64).unwrap());
+}
+
+/// `.*[^A-Z]|[A-Z]`: each search reads to the end, then keeps one letter.
+fn quadratic() -> Pattern {
+    pattern(Extent::Search, |ir| {
+        let any = anything(ir);
+        let any = ir.repeat(any, 0, None);
+        let other = ir.add(NodeKind::Set {
+            ranges: vec![(0, 64), (91, 0xD7FF), (0xE000, 0x10_FFFF)],
+        });
+        let long = ir.seq(&[any, other]);
+        let upper = ir.set(&[('A', 'Z')]);
+        ir.choice(&[long, upper])
+    })
+}
+
+#[test]
+fn quadratic_iteration_ends_in_a_typed_error() {
+    let base = Limits::default();
+    let checked = accepted(".*[^A-Z]|[A-Z]", &quadratic(), base);
+    let mut steps = Vec::new();
+    for n in [250, 500, 1000, 2000] {
+        let text = "A".repeat(n);
+        let (all, usage) = case(&format!("find_all on A x {n}"), run_bound(&base), || {
+            let r = checked.find_all_with_usage(&text);
+            (show(&r), r)
+        })
+        .unwrap();
+        assert_eq!(all.len(), n);
+        let bound = modelled_iteration_step_bound(checked.weighted_size(), n as u64).unwrap();
+        assert!(usage.steps <= bound);
+        println!("HOSTILE | quadratic n={n} | {} steps", usage.steps);
+        steps.push(usage.steps);
+    }
+    // The recorded behaviour: doubling the input about quadruples the work.
+    assert!(steps[3] > 3 * steps[2], "{steps:?}");
+    let small = Limits {
+        max_iteration_steps: 1_000_000,
+        ..base
+    };
+    let checked = accepted(".*[^A-Z]|[A-Z], small budget", &quadratic(), small);
+    let text = "A".repeat(100_000);
+    for (name, result) in [
+        (
+            "find_all",
+            run("find_all A x 10^5", run_bound(&small), || {
+                checked.find_all(&text).map(drop)
+            }),
+        ),
+        (
+            "split",
+            run("split A x 10^5", run_bound(&small), || {
+                checked.split(&text).map(drop)
+            }),
+        ),
+        (
+            "replace",
+            run("replace A x 10^5", run_bound(&small), || {
+                checked.replace(&text, &[]).map(drop)
+            }),
+        ),
+    ] {
+        assert_eq!(resource(result), "IterationSteps", "{name}");
+    }
+    // Under the defaults the decode budget is what stops a long text.
+    let checked = accepted(".*[^A-Z]|[A-Z] again", &quadratic(), base);
+    let result = run("find_all A x 10^5, default", run_bound(&base), || {
+        checked.find_all(&text)
+    });
+    assert_eq!(resource(result), "DecodeSteps");
+}
+
+#[test]
+fn an_empty_match_at_every_position() {
+    let base = Limits::default();
+    let p = pattern(Extent::Search, |ir| ir.seq(&[]));
+    let text = "a".repeat(DEEP);
+    let checked = accepted("nothing", &p, base);
+    assert_eq!(
+        resource(run("10^6 empty matches", run_bound(&base), || {
+            checked.find_all(&text)
+        })),
+        "Matches"
+    );
+    let limits = Limits {
+        max_matches: 2 * DEEP,
+        max_template_parts: 8,
+        ..base
+    };
+    let checked = accepted("nothing, many", &p, limits);
+    let all = run("10^6 + 1 empty matches", run_bound(&base), || {
+        checked.find_all(&text)
+    });
+    assert_eq!(all.unwrap().len(), DEEP + 1);
+    let tight = Limits {
+        max_result_bytes: MIB,
+        ..limits
+    };
+    let checked = accepted("nothing, 1 MiB results", &p, tight);
+    let result = run("empty matches, 1 MiB results", run_bound(&tight), || {
+        checked.find_all(&text)
+    });
+    assert_eq!(resource(result), "ResultBytes");
+}
+
+#[test]
+fn a_million_empty_lines() {
+    let base = Limits::default();
+    let line = Extent::EachLine(LineFamily::Safex);
+    let text = "\n".repeat(DEEP);
+    let empty = accepted("empty line", &pattern(line, |ir| ir.seq(&[])), base);
+    assert_eq!(
+        resource(run("10^6 empty lines", run_bound(&base), || {
+            empty.find_all(&text)
+        })),
+        "Matches"
+    );
+    let many = Limits {
+        max_matches: 2 * DEEP,
+        ..base
+    };
+    let empty = accepted("empty line, many", &pattern(line, |ir| ir.seq(&[])), many);
+    let all = run("10^6 + 1 matching lines", run_bound(&base), || {
+        empty.find_all(&text)
+    });
+    assert_eq!(all.unwrap().len(), DEEP + 1);
+    let a = accepted("a line", &pattern(line, |ir| ir.literal("a")), base);
+    assert!(!run("10^6 lines, none matching", run_bound(&base), || a
+        .is_match(&text))
+    .unwrap());
+}
+
+#[test]
+fn line_breaks_and_scalars_at_the_boundaries() {
+    let base = Limits::default();
+    let line = Extent::EachLine(LineFamily::Safex);
+    let any_line = pattern(line, |ir| {
+        let any = anything(ir);
+        ir.repeat(any, 0, None)
+    });
+    let checked = accepted("whole line", &any_line, base);
+    let text = "\r\ne\u{301}\r\u{10FFFF}\n\r\r\n\n\u{301}";
+    let all = run("CR, LF, CR LF, marks, U+10FFFF", run_bound(&base), || {
+        checked.find_all(text)
+    })
+    .unwrap();
+    let lines: Vec<&str> = all.iter().map(|m| &text[m.span.clone()]).collect();
+    assert_eq!(lines, ["", "e\u{301}", "\u{10FFFF}", "", "", "", "\u{301}"]);
+    // The point between CR and LF is not a line boundary.
+    let between = pattern(Extent::Search, |ir| {
+        let cr = ir.literal("\r");
+        let start = ir.position(PositionKind::StartOfLine(LineFamily::Safex));
+        ir.seq(&[cr, start])
+    });
+    let checked = accepted("CR then start of line", &between, base);
+    let found = run("lone CR against CR LF", run_bound(&base), || {
+        checked.find_all("\r\n\r\ra\r")
+    })
+    .unwrap();
+    let spans: Vec<_> = found.into_iter().map(|m| m.span).collect();
+    assert_eq!(spans, [2..3, 3..4, 5..6]);
+}
+
+// --- Operations --------------------------------------------------------------
+
+fn letter_a() -> Pattern {
+    pattern(Extent::Search, |ir| ir.literal("a"))
+}
+
+#[test]
+fn a_million_matches() {
+    let base = Limits::default();
+    let text = "a".repeat(DEEP);
+    let limits = |max_matches| Limits {
+        max_matches,
+        ..base
+    };
+    let at = accepted("a", &letter_a(), limits(DEEP));
+    let under = accepted("a, one fewer", &letter_a(), limits(DEEP - 1));
+    let pieces = run("split into 10^6 + 1 empty pieces", run_bound(&base), || {
+        at.split(&text)
+    })
+    .unwrap();
+    assert_eq!(pieces.len(), DEEP + 1);
+    assert!(pieces.iter().all(|p| p.is_empty()));
+    for result in [
+        run("max_matches passed: find_all", run_bound(&base), || {
+            under.find_all(&text).map(drop)
+        }),
+        run("max_matches passed: split", run_bound(&base), || {
+            under.split(&text).map(drop)
+        }),
+        run("max_matches passed: replace", run_bound(&base), || {
+            under.replace(&text, &[]).map(drop)
+        }),
+    ] {
+        assert_eq!(resource(result), "Matches");
+    }
+    let tight = Limits {
+        max_result_bytes: 64 * KIB,
+        max_matches: DEEP,
+        ..base
+    };
+    let small = accepted("a, small results", &letter_a(), tight);
+    let result = run("split with 64 KiB results", run_bound(&tight), || {
+        small.split(&text)
+    });
+    assert_eq!(resource(result), "ResultBytes");
+}
+
+#[test]
+fn templates_with_a_million_parts() {
+    let base = Limits::default();
+    let checked = accepted("a", &letter_a(), base);
+    let parts = vec![TemplatePart::Literal("x".into()); DEEP];
+    assert_eq!(
+        resource(run("10^6 parts, default", BASE, || {
+            checked.replace("a", &parts)
+        })),
+        "TemplateParts"
+    );
+    let limits = Limits {
+        max_template_parts: 2 * DEEP,
+        ..base
+    };
+    let checked = accepted("a, big templates", &letter_a(), limits);
+    // The resolved list is 32 bytes a part, under the parts budget.
+    let template_bound = run_bound(&base) + 128 * DEEP;
+    let out = run("10^6 literal parts", template_bound, || {
+        checked.replace("a", &parts)
+    });
+    assert_eq!(out.unwrap().len(), DEEP);
+    let empty = vec![TemplatePart::Literal(String::new()); DEEP];
+    let text = "a".repeat(1000);
+    let result = run("10^6 empty parts, 1000 matches", template_bound, || {
+        checked.replace(&text, &empty)
+    });
+    assert_eq!(resource(result), "IterationSteps");
+    let mut unknown = empty;
+    unknown.push(TemplatePart::Capture(vec!["nope".into()]));
+    assert_eq!(
+        run("unknown name after 10^6 parts", template_bound, || {
+            checked.replace("a", &unknown)
+        }),
+        Err(MatchError::UnknownCapture { part: DEEP })
+    );
+}
+
+/// A template is data: nothing in a literal is read as a reference.
+#[test]
+fn template_text_that_looks_like_syntax_stays_literal() {
+    let base = Limits::default();
+    let checked = accepted("a", &letter_a(), base);
+    let text = "$0 $1 $& ${x} \\1 \\g<0> %s {{x}}";
+    let out = run("$-like literals", run_bound(&base), || {
+        checked.replace("a", &[TemplatePart::Literal(text.into())])
+    });
+    assert_eq!(out.unwrap(), text);
+}
+
+/// Literal parts must not be copied beyond what the output budget allows,
+/// whether or not anything matches.
+#[test]
+fn large_template_literals_are_not_copied_past_the_output_budget() {
+    let limits = Limits {
+        max_output_bytes: MIB,
+        ..Limits::default()
+    };
+    let checked = accepted("a", &letter_a(), limits);
+    let parts = vec![TemplatePart::Literal("x".repeat(MIB)); 64];
+    let bound = BASE + 4 * MIB;
+    let out = run("64 MiB of literals, no match", bound, || {
+        checked.replace("zzz", &parts)
+    });
+    assert_eq!(out.unwrap(), "zzz");
+    let result = run("64 MiB of literals, one match", run_bound(&limits), || {
+        checked.replace("a", &parts)
+    });
+    assert_eq!(resource(result), "OutputBytes");
+}
+
+#[test]
+fn replacement_output_cannot_be_amplified() {
+    let base = Limits::default();
+    let p = pattern(Extent::Search, |ir| {
+        let any = anything(ir);
+        let any = ir.repeat(any, 1, None);
+        ir.capture("x", any)
+    });
+    let checked = accepted("(x: any+)", &p, base);
+    let text = "a".repeat(MIB);
+    let parts = vec![TemplatePart::Capture(vec!["x".into()]); 4096];
+    let result = run("4096 copies of 1 MiB", run_bound(&base), || {
+        checked.replace(&text, &parts)
+    });
+    assert_eq!(resource(result), "OutputBytes");
+}
+
+/// The measurement itself must be able to fail.
+#[test]
+fn the_allocator_counts_what_a_case_allocates() {
+    let peak = std::thread::spawn(|| {
+        LIVE.with(|l| l.set(0));
+        PEAK.with(|p| p.set(0));
+        let v = std::hint::black_box(vec![1_u8; 3 * MIB]);
+        drop(v);
+        PEAK.with(Cell::get)
+    })
+    .join()
+    .unwrap();
+    assert!(peak >= 3 * MIB as isize, "{peak}");
+    let over = std::panic::catch_unwind(|| {
+        case("an allocation past its bound", MIB, || {
+            let v = std::hint::black_box(vec![1_u8; 2 * MIB]);
+            (format!("{} bytes", v.len()), ())
+        });
+    });
+    assert!(over.is_err(), "the bound was not enforced");
+}
+
+// --- Budgets at their extremes -----------------------------------------------
+
+/// Set one budget at a time to 0, 1 and its maximum. Whatever happens must be
+/// a result or a typed error, never a panic or an overflow.
+#[test]
+fn every_budget_at_zero_one_and_the_maximum() {
+    let set: [fn(&mut Limits, u64); 21] = [
+        |l, v| l.max_ast_nodes = size(v),
+        |l, v| l.max_nesting_depth = size(v),
+        |l, v| l.max_class_ranges = size(v),
+        |l, v| l.max_name_bytes = size(v),
+        |l, v| l.max_repeat = u32::try_from(v).unwrap_or(u32::MAX),
+        |l, v| l.max_capture_slots = size(v),
+        |l, v| l.max_compile_steps = v,
+        |l, v| l.max_instructions = v,
+        |l, v| l.max_ambiguity_check_steps = v,
+        |l, v| l.max_ambiguity_check_bytes = v,
+        |l, v| l.max_program_bytes = v,
+        |l, v| l.max_input_bytes = size(v),
+        |l, v| l.max_decode_steps = v,
+        |l, v| l.max_match_steps = v,
+        |l, v| l.max_live_threads = size(v),
+        |l, v| l.max_vm_workspace_bytes = v,
+        |l, v| l.max_iteration_steps = v,
+        |l, v| l.max_matches = size(v),
+        |l, v| l.max_output_bytes = size(v),
+        |l, v| l.max_result_bytes = size(v),
+        |l, v| l.max_template_parts = size(v),
+    ];
+    let p = pattern(Extent::Search, |ir| {
+        let a = ir.set(&[('a', 'b')]);
+        let a = ir.repeat(a, 1, Some(3));
+        let a = ir.capture("x", a);
+        let c = ir.literal("c");
+        ir.seq(&[a, c])
+    });
+    let template = [
+        TemplatePart::Capture(vec!["x".into()]),
+        TemplatePart::Literal("-".into()),
+    ];
+    let text = "abc xx bac";
+    case("21 budgets x {0, 1, max}", 16 * MIB, || {
+        let mut tried = 0;
+        for set in set {
+            for v in [0, 1, u64::MAX] {
+                let mut limits = Limits::default();
+                set(&mut limits, v);
+                tried += 1;
+                let Ok(checked) = CheckedPattern::compile(&p, limits) else {
+                    continue;
+                };
+                let _ = checked.is_match(text);
+                let _ = checked.find(text);
+                let _ = checked.find_all(text);
+                let _ = checked.split(text);
+                let _ = checked.replace(text, &template);
+            }
+        }
+        (format!("{tried} settings"), ())
+    });
+    // And all of them at the maximum at once.
+    let mut limits = Limits::default();
+    for set in set {
+        set(&mut limits, u64::MAX);
+    }
+    case("all budgets at the maximum", 16 * MIB, || {
+        let checked = CheckedPattern::compile(&p, limits).expect("compiles");
+        let out = checked.replace(text, &template);
+        assert_eq!(out.as_deref(), Ok("ab- xx ba-"));
+        (show(&out), ())
+    });
+}
+
+fn size(v: u64) -> usize {
+    usize::try_from(v).unwrap_or(usize::MAX)
+}

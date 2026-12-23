@@ -141,3 +141,16 @@ cargo test -p safex-vm
   showing the comparison catches a wrong match rule.
 - `tests/regex_crosscheck.rs`: yes/no agreement with the `regex` crate.
 - `tests/meters.rs`, `tests/rejections.rs`: every budget and diagnostic.
+- `tests/support/smith.rs`, "SafeX-smith": a seeded generator of valid
+  patterns with swarm testing and tree mutation.
+- `tests/metamorphic.rs`: changes that must not change an answer (a branch
+  that never matches, re-association, renaming, each line against line by
+  line, split and replace round trips), each with a broken twin that must be
+  caught; and smith output against the oracle.
+- `tests/hostile.rs`: deep, wide and overflowing trees, checker worst cases,
+  large and quadratic inputs, huge templates, budgets at 0, 1 and maximum.
+  Every case runs on a 64 KiB stack with this binary's counting allocator
+  watching its peak memory.
+- `examples/hostile_heavy.rs`: sizes too large for every run (10^8 bytes,
+  10^7-deep trees). Run by hand:
+  `cargo run -p safex-vm --release --example hostile_heavy`.

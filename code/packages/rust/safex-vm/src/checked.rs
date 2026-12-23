@@ -98,6 +98,14 @@ enum Resolved<'a> {
     Group(usize),
 }
 
+/// `push_str`, but a refused allocation is an error rather than an abort.
+fn append(to: &mut String, more: &str) -> Result<(), MatchError> {
+    to.try_reserve(more.len())
+        .map_err(|_| MatchError::AllocationFailed)?;
+    to.push_str(more);
+    Ok(())
+}
+
 /// A validated, lowered pattern with its budgets.
 #[derive(Debug)]
 pub struct CheckedPattern {
@@ -416,6 +424,11 @@ impl CheckedPattern {
 
     /// Look every capture name up once, drop empty literals and join
     /// neighbouring ones, so that no match repeats that work.
+    ///
+    /// Joining copies text, and nothing may be copied that no budget covers: a
+    /// template of large literals could otherwise be duplicated in memory
+    /// before any match is found, or with none at all. So at most
+    /// `max_output_bytes` are copied here; past that, literals stay borrowed.
     fn resolve<'t>(&self, template: &'t [TemplatePart]) -> Result<Vec<Resolved<'t>>, MatchError> {
         let names: BTreeMap<&[String], usize> = self
             .capture_names
@@ -427,19 +440,35 @@ impl CheckedPattern {
         parts
             .try_reserve_exact(template.len())
             .map_err(|_| MatchError::AllocationFailed)?;
+        let mut copied = 0_usize;
         for (part, piece) in template.iter().enumerate() {
             match piece {
                 TemplatePart::Literal(s) if s.is_empty() => {}
-                TemplatePart::Literal(s) => match parts.last_mut() {
-                    Some(Resolved::Text(joined)) => {
-                        let joined = joined.to_mut();
-                        joined
-                            .try_reserve(s.len())
-                            .map_err(|_| MatchError::AllocationFailed)?;
-                        joined.push_str(s);
+                TemplatePart::Literal(s) => {
+                    if let Some(Resolved::Text(joined)) = parts.last_mut() {
+                        // A borrowed neighbour has to be copied too.
+                        let first = match joined {
+                            Cow::Borrowed(b) => b.len(),
+                            Cow::Owned(_) => 0,
+                        };
+                        let after = copied.saturating_add(first).saturating_add(s.len());
+                        if after <= self.limits.max_output_bytes {
+                            let mut owned = match std::mem::take(joined) {
+                                Cow::Owned(owned) => owned,
+                                Cow::Borrowed(borrowed) => {
+                                    let mut owned = String::new();
+                                    append(&mut owned, borrowed)?;
+                                    owned
+                                }
+                            };
+                            append(&mut owned, s)?;
+                            *joined = Cow::Owned(owned);
+                            copied = after;
+                            continue;
+                        }
                     }
-                    _ => parts.push(Resolved::Text(Cow::Borrowed(s))),
-                },
+                    parts.push(Resolved::Text(Cow::Borrowed(s)));
+                }
                 TemplatePart::Capture(name) => parts.push(Resolved::Group(
                     *names
                         .get(name.as_slice())
@@ -472,7 +501,7 @@ impl CheckedPattern {
             meters.charge(template_steps)?;
             let kept = &text[last..found.start];
             self.output(&mut total, kept.len())?;
-            out.push_str(kept);
+            append(&mut out, kept)?;
             for part in &parts {
                 let s = match part {
                     Resolved::Text(literal) => literal.as_ref(),
@@ -481,13 +510,13 @@ impl CheckedPattern {
                     }
                 };
                 self.output(&mut total, s.len())?;
-                out.push_str(s);
+                append(&mut out, s)?;
             }
             last = found.end;
             Ok(())
         })?;
         self.output(&mut total, text.len() - last)?;
-        out.push_str(&text[last..]);
+        append(&mut out, &text[last..])?;
         Ok(out)
     }
 }
