@@ -173,7 +173,9 @@ use implicit AND, `OR` joins groups, parentheses group subexpressions, and
 leading `-` negates a term or group.
 
 Patterns typed into a search (`re:`, `w:` and `*`/`_` terms) share one matching
-budget per search, which grows with the amount of text searched. A pattern that
+budget per search, which grows with the cards and text searched and not with the
+number of terms. A query is also limited in length (262,144 bytes), in terms
+(1,000) and in how large its compiled patterns may be together. A pattern that
 is too large to compile or too expensive to run makes the search return a
 `SearchError` saying so, rather than a shorter result list.
 

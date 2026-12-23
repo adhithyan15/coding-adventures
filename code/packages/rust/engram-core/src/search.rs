@@ -1,6 +1,6 @@
 use std::{
     borrow::Cow,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     rc::Rc,
     sync::LazyLock,
@@ -66,14 +66,41 @@ pub struct SearchError {
 }
 
 /// The regex work one search may spend on what the user typed, before looking at
-/// any text. One unit is one step of one matching thread (see
+/// any card. One unit is one step of one matching thread (see
 /// [`regex_engine::MatchBudget`]); this is well under a second of matching.
 const SEARCH_MATCH_UNITS: u64 = 50_000_000;
 
-/// The further units granted for each byte of text a user pattern is offered.
-/// An ordinary pattern costs a few units a byte, so it does not run out however
-/// large the collection is; a pattern costing far more than this does.
+/// The further units granted, once per search, for each *candidate*: a card
+/// (for the names it is filtered by) and each text it offers.
+///
+/// A call costs at least one unit for each instruction of the pattern, even on
+/// an empty text. Without an allowance for that, `re:\d{1,40}x` (about 80
+/// instructions) is refused on a few hundred thousand empty cards, which have
+/// no bytes to earn anything with. An ordinary pattern is tens to a couple of
+/// hundred instructions, so 500 covers a few of them on each text.
+const SEARCH_MATCH_UNITS_PER_CANDIDATE: u64 = 500;
+
+/// The further units granted, once per search, for each byte of a candidate's
+/// text. An ordinary pattern costs a few units a byte, so it does not run out
+/// however large the collection is; a pattern costing far more than this does.
 const SEARCH_MATCH_UNITS_PER_BYTE: u64 = 64;
+
+/// The longest query that is read, in bytes. A person types tens of bytes; a
+/// list of some thousands of card ids is tens of thousands.
+const MAX_QUERY_BYTES: usize = 256 * 1024;
+
+/// The most search terms in one query. Every term is tried against every card.
+const MAX_QUERY_TERMS: usize = 1_000;
+
+/// The most instructions all the patterns of one search may hold together,
+/// about 24 MiB. The regex engine caps each pattern at 200,000, which does not
+/// stop a query from holding a thousand such patterns.
+const MAX_SEARCH_PROGRAM_SIZE: usize = 1_000_000;
+
+/// The most character-class ranges all the patterns of one search may hold
+/// together: 32 MiB, what the engine allows one pattern. A `w:` term holds a few
+/// thousand.
+const MAX_SEARCH_CLASS_RANGES: usize = 4 * 1024 * 1024;
 
 /// Everything one search needs to run user-typed patterns safely.
 ///
@@ -83,16 +110,42 @@ const SEARCH_MATCH_UNITS_PER_BYTE: u64 = 64;
 /// pattern that stays just under it run for that long times the number of cards,
 /// so all of a search's matching is paid for out of one [`MatchBudget`].
 ///
+/// ## How the budget grows
+///
+/// The budget is granted for the *data*, never for the query:
+///
+/// ```text
+///   work <= 50,000,000 + 500 x candidates + 64 x bytes of candidate text
+/// ```
+///
+/// [`offer`](Self::offer) adds a card's share once, when the search reaches it,
+/// however many terms then read it. So an `or` of two hundred terms has to fit in
+/// the same allowance as one term.
+///
+/// ## Why patterns are compiled while the query is parsed
+///
+/// A pattern the engine refuses is an error in the query. Compiled on first use,
+/// it would be an error only if some card got that far: not on an empty
+/// collection, and not after `a or` had already matched. So
+/// [`prepare`](Self::prepare) compiles everything the user typed, once, and
+/// matching finds it here.
+///
 /// ## Why a failure is kept rather than returned
 ///
 /// The matching functions answer yes or no, and "no" would be a lie for a
 /// pattern that could not be run: the card would silently drop out (or, under a
 /// `-`, silently be let in). So the first failure is recorded here and the search
 /// returns it as its error, discarding the results.
+#[derive(Debug)]
 struct UserPatterns {
     budget: RefCell<MatchBudget>,
-    /// Patterns built from `*`/`_` terms, compiled once per search.
+    /// Every pattern of this search, by source and case-insensitivity, so that
+    /// identical terms share one program.
     compiled: RefCell<HashMap<(String, bool), Rc<Regex>>>,
+    /// Instructions held by `compiled`.
+    program_size: Cell<usize>,
+    /// Class ranges held by `compiled`.
+    class_ranges: Cell<usize>,
     failure: RefCell<Option<SearchError>>,
 }
 
@@ -101,19 +154,152 @@ impl UserPatterns {
         UserPatterns {
             budget: RefCell::new(MatchBudget::new(SEARCH_MATCH_UNITS)),
             compiled: RefCell::default(),
+            program_size: Cell::new(0),
+            class_ranges: Cell::new(0),
             failure: RefCell::default(),
         }
+    }
+
+    /// The compiled form of `source`. `what` and `token` describe it in an
+    /// error: the engine refused it, or it takes the search's patterns over
+    /// what they may hold together.
+    fn compile(
+        &self,
+        source: String,
+        case_insensitive: bool,
+        what: &str,
+        token: &str,
+    ) -> Result<Rc<Regex>, SearchError> {
+        let key = (source, case_insensitive);
+        if let Some(regex) = self.compiled.borrow().get(&key) {
+            return Ok(regex.clone());
+        }
+        let error = |message: String| SearchError {
+            message,
+            token: token.to_string(),
+        };
+        let regex = RegexBuilder::new(&key.0)
+            .case_insensitive(case_insensitive)
+            .build()
+            .map_err(|refusal| error(format!("{what}: {refusal}")))?;
+        let size = self.program_size.get() + regex.program_size();
+        let ranges = self.class_ranges.get() + regex.class_range_count();
+        if size > MAX_SEARCH_PROGRAM_SIZE || ranges > MAX_SEARCH_CLASS_RANGES {
+            return Err(error(
+                "search patterns are too large together; remove or shorten some".to_string(),
+            ));
+        }
+        self.program_size.set(size);
+        self.class_ranges.set(ranges);
+        let regex = Rc::new(regex);
+        self.compiled.borrow_mut().insert(key, regex.clone());
+        Ok(regex)
+    }
+
+    /// Compile every pattern that matching `kind` will ask for. Each arm mirrors
+    /// the matching function of that kind of clause.
+    fn prepare(&self, kind: &mut SearchClauseKind, token: &str) -> Result<(), SearchError> {
+        match kind {
+            SearchClauseKind::Text(filter) => self.prepare_text(filter),
+            SearchClauseKind::Field(filter) => {
+                self.prepare_name(&filter.name_pattern, token)?;
+                match &mut filter.value_pattern {
+                    FieldValuePattern::Wildcard(expected) => {
+                        self.prepare_name(expected, token)?;
+                        match decoded_html_entity_pattern(expected) {
+                            Some(decoded) => {
+                                self.prepare_name(&standard_search_fold(&decoded), token)
+                            }
+                            None => Ok(()),
+                        }
+                    }
+                    FieldValuePattern::Text(filter) => self.prepare_text(filter),
+                    _ => Ok(()),
+                }
+            }
+            SearchClauseKind::CardTemplate(term)
+            | SearchClauseKind::Deck(term)
+            | SearchClauseKind::Preset(term)
+            | SearchClauseKind::NoteType(term) => self.prepare_name(term, token),
+            SearchClauseKind::Tag(TagFilter::Hierarchical(tag)) if tag != "*" => {
+                self.prepare_name(tag, token)
+            }
+            SearchClauseKind::Tag(TagFilter::NoCombining(pattern)) => {
+                self.prepare_name(&normalize_no_combining(pattern), token)
+            }
+            SearchClauseKind::Tag(TagFilter::Regex(filter)) => self.prepare_text(filter),
+            _ => Ok(()),
+        }
+    }
+
+    /// A `*`/`_` pattern that must cover the whole of a name or value.
+    fn prepare_name(&self, pattern: &str, token: &str) -> Result<(), SearchError> {
+        if contains_search_wildcard(pattern) {
+            self.compile(anchored_source(pattern), false, INVALID_PATTERN, token)?;
+        }
+        Ok(())
+    }
+
+    fn prepare_text(&self, filter: &mut TextFilter) -> Result<(), SearchError> {
+        let token = filter.token.as_str();
+        let decoded = decoded_html_entity_pattern(&filter.pattern);
+        // The forms of the pattern that are searched for as substrings.
+        let contained: Vec<String> = match filter.mode {
+            TextMatchMode::Regex => {
+                let source = filter.pattern.clone();
+                filter.regex =
+                    Some(self.compile(source, true, "invalid regular expression", token)?);
+                Vec::new()
+            }
+            TextMatchMode::WholeWord => {
+                let what = "invalid whole-word search pattern";
+                let source = whole_word_source(&filter.pattern);
+                filter.regex = Some(self.compile(source, true, what, token)?);
+                if let Some(decoded) = decoded {
+                    self.compile(whole_word_source(&decoded), true, what, token)?;
+                }
+                Vec::new()
+            }
+            TextMatchMode::Contains | TextMatchMode::StripCloze => {
+                [Some(&filter.pattern), decoded.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .map(|pattern| standard_search_fold(pattern))
+                    .collect()
+            }
+            TextMatchMode::NoCombining => [Some(&filter.pattern), decoded.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|pattern| normalize_no_combining(pattern))
+                .collect(),
+        };
+        for pattern in contained.iter().filter(|p| contains_search_wildcard(p)) {
+            let source = search_pattern_regex_source(pattern, WildcardScope::Text);
+            self.compile(source, false, INVALID_PATTERN, token)?;
+        }
+        Ok(())
+    }
+
+    /// Grant the share of one card to the match budget: once, before any term
+    /// reads it. `texts` are the values a term may be matched against.
+    fn offer<'a>(&self, texts: impl Iterator<Item = &'a str>) {
+        // One candidate for the card itself.
+        let (candidates, bytes) = texts.fold((1u64, 0u64), |(candidates, bytes), text| {
+            (candidates + 1, bytes.saturating_add(text.len() as u64))
+        });
+        self.budget.borrow_mut().grant(
+            SEARCH_MATCH_UNITS_PER_CANDIDATE
+                .saturating_mul(candidates)
+                .saturating_add(SEARCH_MATCH_UNITS_PER_BYTE.saturating_mul(bytes)),
+        );
     }
 
     fn failed(&self) -> bool {
         self.failure.borrow().is_some()
     }
 
-    fn fail(&self, message: String, token: &str) -> bool {
-        self.failure.borrow_mut().get_or_insert(SearchError {
-            message,
-            token: token.to_string(),
-        });
+    fn fail(&self, error: SearchError) -> bool {
+        self.failure.borrow_mut().get_or_insert(error);
         false
     }
 
@@ -123,20 +309,19 @@ impl UserPatterns {
         if self.failed() {
             return false;
         }
-        let mut budget = self.budget.borrow_mut();
-        budget.grant(SEARCH_MATCH_UNITS_PER_BYTE.saturating_mul(candidate.len() as u64));
-        regex
-            .try_is_match_with(candidate, &mut budget)
-            .unwrap_or_else(|_| {
-                self.fail(
-                    "search pattern is too expensive to run; try a simpler one".to_string(),
-                    token,
-                )
+        let matched = regex.try_is_match_with(candidate, &mut self.budget.borrow_mut());
+        matched.unwrap_or_else(|_| {
+            self.fail(SearchError {
+                message: "search pattern is too expensive to run; try a simpler one".to_string(),
+                token: token.to_string(),
             })
+        })
     }
 
     /// [`is_match`](Self::is_match) for a pattern source built from a search
-    /// term. `term` names it in errors.
+    /// term, which `term` names in errors. A typed term's pattern is already
+    /// compiled; one made from the collection, for `deck:current`, is compiled
+    /// here.
     fn source_is_match(
         &self,
         source: String,
@@ -147,29 +332,18 @@ impl UserPatterns {
         if self.failed() {
             return false;
         }
-        let key = (source, case_insensitive);
-        let cached = self.compiled.borrow().get(&key).cloned();
-        let regex = match cached {
-            Some(regex) => regex,
-            None => match RegexBuilder::new(&key.0)
-                .case_insensitive(case_insensitive)
-                .build()
-            {
-                Ok(regex) => {
-                    let regex = Rc::new(regex);
-                    self.compiled.borrow_mut().insert(key, regex.clone());
-                    regex
-                }
-                Err(error) => return self.fail(format!("invalid search pattern: {error}"), term),
-            },
-        };
-        self.is_match(&regex, term, candidate)
+        match self.compile(source, case_insensitive, INVALID_PATTERN, term) {
+            Ok(regex) => self.is_match(&regex, term, candidate),
+            Err(error) => self.fail(error),
+        }
     }
 
     fn finish(self) -> Result<(), SearchError> {
         self.failure.into_inner().map_or(Ok(()), Err)
     }
 }
+
+const INVALID_PATTERN: &str = "invalid search pattern";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SearchContext<'a> {
@@ -227,7 +401,8 @@ struct TextFilter {
     mode: TextMatchMode,
     /// The query token this filter came from, to name it in an error.
     token: String,
-    regex: Option<Regex>,
+    /// Set for the `w` and `re` modes by [`UserPatterns::prepare`].
+    regex: Option<Rc<Regex>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -383,7 +558,7 @@ pub fn search_cards_with_context(
     now: u64,
     context: SearchContext<'_>,
 ) -> Result<Vec<CardSearchResult>, SearchError> {
-    let expression = parse_query(query)?;
+    let (expression, user) = parse_query(query)?;
     let progress_by_card: HashMap<&str, &CardProgress> = state
         .card_progress
         .iter()
@@ -413,7 +588,6 @@ pub fn search_cards_with_context(
             .push(review);
     }
 
-    let user = UserPatterns::new();
     let results = state
         .cards
         .iter()
@@ -431,6 +605,7 @@ pub fn search_cards_with_context(
             let reviews = reviews_by_card
                 .get(card.id.as_str())
                 .map_or(&[] as &[&Review], Vec::as_slice);
+            user.offer(card_texts(card, note, note_type, &metadata));
             expression_matches(
                 &user,
                 &expression,
@@ -573,7 +748,41 @@ impl<'a> SearchMetadata<'a> {
     }
 }
 
-fn parse_query(query: &str) -> Result<SearchExpr, SearchError> {
+/// The texts of a card that a term may be matched against: its two sides, and
+/// its note's fields, tags and preserved Anki sort field. A field of the note
+/// type that the note has no value for is matched as an empty text, so it is
+/// listed too.
+fn card_texts<'a>(
+    card: &'a Card,
+    note: Option<&'a Note>,
+    note_type: Option<&NoteType>,
+    metadata: &SearchMetadata<'a>,
+) -> impl Iterator<Item = &'a str> {
+    let unset_fields = note.map_or(0, |note| {
+        note_type.map_or(0, |note_type| {
+            note_type.fields.len().saturating_sub(note.fields.len())
+        })
+    });
+    [card.front.as_str(), card.back.as_str()]
+        .into_iter()
+        .chain(note.into_iter().flat_map(|note| {
+            note.fields
+                .iter()
+                .map(|field| field.value.as_str())
+                .chain(note.tags.iter().map(String::as_str))
+        }))
+        .chain(std::iter::repeat_n("", unset_fields))
+        .chain(note.and_then(|note| preserved_anki_sort_field(note, metadata)))
+}
+
+/// Parse a query and compile every pattern typed in it.
+fn parse_query(query: &str) -> Result<(SearchExpr, UserPatterns), SearchError> {
+    if query.len() > MAX_QUERY_BYTES {
+        return Err(SearchError {
+            message: format!("search query is longer than {MAX_QUERY_BYTES} bytes"),
+            token: String::new(),
+        });
+    }
     let tokens = tokenize(query)?;
     let mut parser = SearchParser::new(tokens);
     let expression = parser.parse_or()?;
@@ -589,7 +798,7 @@ fn parse_query(query: &str) -> Result<SearchExpr, SearchError> {
         });
     }
 
-    Ok(expression)
+    Ok((expression, parser.patterns))
 }
 
 fn tokenize(query: &str) -> Result<Vec<String>, SearchError> {
@@ -678,6 +887,9 @@ struct SearchParser {
     tokens: Vec<String>,
     position: usize,
     depth: usize,
+    /// Search terms read so far.
+    terms: usize,
+    patterns: UserPatterns,
 }
 
 impl SearchParser {
@@ -686,6 +898,8 @@ impl SearchParser {
             tokens,
             position: 0,
             depth: 0,
+            terms: 0,
+            patterns: UserPatterns::new(),
         }
     }
 
@@ -836,7 +1050,16 @@ impl SearchParser {
                 token,
             })
         } else {
-            parse_clause(&token).map(SearchExpr::Clause)
+            self.terms += 1;
+            if self.terms > MAX_QUERY_TERMS {
+                return Err(SearchError {
+                    message: format!("search has more than {MAX_QUERY_TERMS} terms"),
+                    token,
+                });
+            }
+            let mut clause = parse_clause(&token)?;
+            self.patterns.prepare(&mut clause.kind, &token)?;
+            Ok(SearchExpr::Clause(clause))
         }
     }
 
@@ -1083,17 +1306,11 @@ fn parse_text_filter(token: &str, mode: &str, pattern: &str) -> Result<TextFilte
         TextMatchMode::Regex => pattern.to_string(),
         _ => unescape_search_pattern(token, pattern)?,
     };
-    let regex = match mode {
-        TextMatchMode::WholeWord => Some(build_whole_word_regex(token, &pattern)?),
-        TextMatchMode::Regex => Some(build_search_regex(token, &pattern)?),
-        TextMatchMode::Contains | TextMatchMode::NoCombining | TextMatchMode::StripCloze => None,
-    };
-
     Ok(TextFilter {
         pattern,
         mode,
         token: token.to_string(),
-        regex,
+        regex: None,
     })
 }
 
@@ -1109,30 +1326,6 @@ fn split_text_modifier(value: &str) -> Option<(&'static str, &str)> {
     Some((mode, pattern))
 }
 
-fn build_search_regex(token: &str, pattern: &str) -> Result<Regex, SearchError> {
-    RegexBuilder::new(pattern)
-        .case_insensitive(true)
-        .build()
-        .map_err(|error| SearchError {
-            message: format!("invalid regular expression: {error}"),
-            token: token.to_string(),
-        })
-}
-
-fn build_whole_word_regex(token: &str, pattern: &str) -> Result<Regex, SearchError> {
-    let source = format!(
-        "(?u)(?:^|[^\\p{{Alphabetic}}\\p{{Mark}}\\p{{Nd}}_]){}(?:$|[^\\p{{Alphabetic}}\\p{{Mark}}\\p{{Nd}}_])",
-        search_pattern_regex_source(pattern, WildcardScope::Word)
-    );
-    RegexBuilder::new(&source)
-        .case_insensitive(true)
-        .build()
-        .map_err(|error| SearchError {
-            message: format!("invalid whole-word search pattern: {error}"),
-            token: token.to_string(),
-        })
-}
-
 #[derive(Clone, Copy)]
 enum WildcardScope {
     Text,
@@ -1140,6 +1333,20 @@ enum WildcardScope {
 }
 
 const ESCAPED_BACKSLASH: char = '\u{E000}';
+
+/// The pattern for a `*`/`_` term that must cover a whole name or value.
+fn anchored_source(pattern: &str) -> String {
+    let body = search_pattern_regex_source(pattern, WildcardScope::Text);
+    format!("^{body}$")
+}
+
+/// The pattern for a `w:` term: the term between two word boundaries.
+fn whole_word_source(pattern: &str) -> String {
+    format!(
+        "(?u)(?:^|[^\\p{{Alphabetic}}\\p{{Mark}}\\p{{Nd}}_]){}(?:$|[^\\p{{Alphabetic}}\\p{{Mark}}\\p{{Nd}}_])",
+        search_pattern_regex_source(pattern, WildcardScope::Word)
+    )
+}
 
 fn search_pattern_regex_source(pattern: &str, scope: WildcardScope) -> String {
     let mut source = String::new();
@@ -1841,11 +2048,7 @@ fn text_filter_matches(user: &UserPatterns, filter: &TextFilter, candidate: &str
 }
 
 fn whole_word_pattern_matches(user: &UserPatterns, pattern: &str, candidate: &str) -> bool {
-    let source = format!(
-        "(?u)(?:^|[^\\p{{Alphabetic}}\\p{{Mark}}\\p{{Nd}}_]){}(?:$|[^\\p{{Alphabetic}}\\p{{Mark}}\\p{{Nd}}_])",
-        search_pattern_regex_source(pattern, WildcardScope::Word)
-    );
-    user.source_is_match(source, true, pattern, candidate)
+    user.source_is_match(whole_word_source(pattern), true, pattern, candidate)
 }
 
 fn contains_search_pattern(
@@ -2283,11 +2486,7 @@ fn search_pattern_matches(user: &UserPatterns, pattern: &str, candidate: &str) -
         return candidate == search_literal_text(pattern);
     }
 
-    let source = format!(
-        "^{}$",
-        search_pattern_regex_source(pattern, WildcardScope::Text)
-    );
-    user.source_is_match(source, false, pattern, candidate)
+    user.source_is_match(anchored_source(pattern), false, pattern, candidate)
 }
 
 fn note_type_matches(
@@ -6043,5 +6242,150 @@ mod tests {
                 "{query}"
             );
         }
+    }
+
+    #[test]
+    fn a_refused_wildcard_is_an_error_whatever_the_data() {
+        let long = "a".repeat(70_000);
+        let empty = state_of_fronts([]);
+        let matching = state_of_fronts(["a".to_string()]);
+        for query in [
+            format!("*{long}"),
+            format!("a or *{long}"),
+            format!("zzz or *{long}"),
+            format!("-a *{long}"),
+        ] {
+            for state in [&empty, &matching] {
+                let error = search_cards(state, &query, NOW).unwrap_err();
+                assert!(error.message.starts_with("invalid search pattern"));
+            }
+        }
+    }
+
+    #[test]
+    fn every_kind_of_typed_pattern_is_compiled_while_parsing() {
+        let long = "a".repeat(70_000);
+        for term in [
+            "_{}",
+            "nc:*{}",
+            "sc:*{}",
+            "w:*{}",
+            "re:{}",
+            "front:*{}",
+            "front:re:{}",
+            "*{}:x",
+            "deck:*{}",
+            "preset:*{}",
+            "note:*{}",
+            "card:*{}",
+            "tag:*{}",
+            "tag:nc:*{}",
+            "tag:re:{}",
+            "w:&amp;{}",
+        ] {
+            let query = term.replace("{}", &long);
+            let error = parse_query(&query).expect_err(term);
+            assert!(
+                error.message.contains("too large"),
+                "{term}: {}",
+                error.message
+            );
+        }
+    }
+
+    #[test]
+    fn patterns_with_html_entities_are_compiled_in_both_forms() {
+        let state = state_of_fronts(["x &amp; y".to_string(), "x & y".to_string()]);
+        for (query, forms) in [
+            ("*&amp;*", 2),
+            ("nc:*&amp;*", 2),
+            ("sc:*&amp;*", 2),
+            ("w:&amp;", 2),
+            ("front:*&amp;*", 2),
+            // Nothing to compile.
+            ("tag:* deck:current x", 0),
+        ] {
+            let (_, user) = parse_query(query).unwrap();
+            assert_eq!(user.compiled.borrow().len(), forms, "{query}");
+            search_cards(&state, query, NOW).unwrap();
+        }
+    }
+
+    #[test]
+    fn what_all_the_patterns_of_a_query_hold_is_limited() {
+        // About 200,000 instructions each.
+        let large = (0..200)
+            .map(|i| format!(r#""re:(?:x{{1000}}){{199}}y{i}""#))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        // About 750 ranges for each of 1,000 class atoms, and few instructions.
+        let classes = (0..8)
+            .map(|i| format!("re:{}{i}", r"\p{Alphabetic}".repeat(1_000)))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        for (query, crossing) in [(large, "y"), (classes, "Alphabetic")] {
+            let error = parse_query(&query).expect_err("over the allowance");
+            assert!(
+                error.message.starts_with("search patterns are too large"),
+                "{}",
+                error.message
+            );
+            assert!(error.token.contains(crossing), "{}", error.token);
+        }
+    }
+
+    #[test]
+    fn identical_terms_share_one_program() {
+        let query = vec![r#""re:(?:x{1000}){199}""#; 200].join(" or ");
+        let (_, user) = parse_query(&query).unwrap();
+        assert_eq!(user.compiled.borrow().len(), 1);
+        assert!(user.program_size.get() < 200_000);
+    }
+
+    #[test]
+    fn the_length_and_term_count_of_a_query_are_limited() {
+        let terms = vec!["a"; MAX_QUERY_TERMS].join(" ");
+        assert!(parse_query(&terms).is_ok());
+        let error = parse_query(&format!("{terms} b")).expect_err("one term too many");
+        assert_eq!(error.message, "search has more than 1000 terms");
+        assert_eq!(error.token, "b");
+
+        assert!(parse_query(&"a".repeat(MAX_QUERY_BYTES)).is_ok());
+        let error = parse_query(&"a".repeat(MAX_QUERY_BYTES + 1)).expect_err("too long");
+        assert!(error.message.contains("longer than"), "{}", error.message);
+    }
+
+    #[test]
+    fn ordinary_patterns_do_not_run_out_on_many_empty_cards() {
+        // Each call costs at least the program's size, and empty cards have no
+        // bytes: without an allowance per candidate this ran out.
+        let mut state = state_of_fronts(std::iter::repeat_n(String::new(), 300_000));
+        for card in &mut state.cards {
+            card.back.clear();
+        }
+        assert_eq!(search_cards(&state, r"re:\d{1,40}x", NOW).unwrap(), []);
+    }
+
+    #[test]
+    fn many_terms_do_not_buy_a_search_more_work() {
+        let state = state_of_fronts(std::iter::repeat_n("lorem ipsum ".repeat(8), 2_000));
+        assert_eq!(search_cards(&state, "re:zzz0", NOW).unwrap(), []);
+        let query = (0..200)
+            .map(|i| format!("re:zzz{i}"))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        let error = search_error(&state, &query);
+        assert!(error.message.contains("too expensive"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_data_derived_pattern_that_is_refused_is_reported() {
+        let user = UserPatterns::new();
+        let source = "a".repeat(70_000);
+        assert!(!user.source_is_match(source, false, "term", "a"));
+        // Later matches do nothing: the search has failed.
+        assert!(!user.source_is_match("a".to_string(), false, "term", "a"));
+        let error = user.finish().unwrap_err();
+        assert_eq!(error.token, "term");
     }
 }

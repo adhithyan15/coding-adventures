@@ -9,10 +9,17 @@ pattern that the regex engine refused to compile counted as "no match", so a
 search returned nothing (or, under `-`, everything) without saying why.
 
 All user-typed patterns of one search now share one matching budget: 50,000,000
-work units plus 64 for each byte of text offered. A refused or over-budget
-pattern makes `search_cards` return a `SearchError` naming it; no partial result
-is returned. Wildcard patterns are also compiled once per search, not once per
-card.
+work units, plus 500 for each card and each text it offers and 64 for each byte
+of that text, granted once however many terms read it. So the number of terms
+does not add to the work a search may do, and a large collection of empty or
+short cards does not run out. A refused or over-budget pattern makes
+`search_cards` return a `SearchError` naming it; no partial result is returned.
+
+What a query may compile is limited too: 262,144 bytes of query, 1,000 terms,
+and 1,000,000 instructions and 4,194,304 class ranges across all its patterns.
+Identical patterns are compiled once. Every typed pattern is compiled while the
+query is parsed, so a refused wildcard term is an error even on an empty
+collection or after an `or` that already matched.
 
 ### Fixed — an imported archive name could make two provenance records collide
 
