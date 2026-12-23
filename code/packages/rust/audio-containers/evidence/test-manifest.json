@@ -1,0 +1,1811 @@
+{
+  "evidence_seed": "4707743959347052867",
+  "module": "audio_containers",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "2f038b5771f8e9e3683bdf950086208009aedc7181748cf5c29821c8cb0b38b8",
+  "spec": "code/specs/audio-containers.warrant",
+  "spec_sha256": "1d2c0c1ca1284344251d44978478d41175e448a0ce35d8e5b1a0f4d517caee8f",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/container_bytes_valid",
+      "kind": "example",
+      "op": "validate_container_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/container_bytes_zero_rejected",
+      "kind": "example",
+      "op": "validate_container_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/container_bytes_over_cap_rejected",
+      "kind": "example",
+      "op": "validate_container_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/chunk_budget_valid",
+      "kind": "example",
+      "op": "validate_chunk_budget",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/chunk_budget_at_cap",
+      "kind": "example",
+      "op": "validate_chunk_budget",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/chunk_budget_over_cap_rejected",
+      "kind": "example",
+      "op": "validate_chunk_budget",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/chunk_budget_overflow_rejected",
+      "kind": "example",
+      "op": "validate_chunk_budget",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/audio_frame_bytes_valid",
+      "kind": "example",
+      "op": "validate_audio_frame_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/audio_frame_bytes_zero_channels_rejected",
+      "kind": "example",
+      "op": "validate_audio_frame_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/audio_frame_bytes_bad_bps_rejected",
+      "kind": "example",
+      "op": "validate_audio_frame_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/audio_frame_bytes_over_cap_rejected",
+      "kind": "example",
+      "op": "validate_audio_frame_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/flac_block_valid",
+      "kind": "example",
+      "op": "validate_flac_block_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/flac_block_zero_rejected",
+      "kind": "example",
+      "op": "validate_flac_block_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/flac_block_lpc_exceeds_block_rejected",
+      "kind": "example",
+      "op": "validate_flac_block_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/flac_block_lpc_over_cap_rejected",
+      "kind": "example",
+      "op": "validate_flac_block_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/flac_rice_valid",
+      "kind": "example",
+      "op": "validate_flac_rice_partition",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/flac_rice_indivisible_rejected",
+      "kind": "example",
+      "op": "validate_flac_rice_partition",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/flac_rice_partition_too_small_rejected",
+      "kind": "example",
+      "op": "validate_flac_rice_partition",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/flac_rice_order_over_cap_rejected",
+      "kind": "example",
+      "op": "validate_flac_rice_partition",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/au_header_valid",
+      "kind": "example",
+      "op": "validate_au_header_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/au_header_unknown_size_resolved",
+      "kind": "example",
+      "op": "validate_au_header_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/au_header_short_offset_rejected",
+      "kind": "example",
+      "op": "validate_au_header_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/au_header_oob_rejected",
+      "kind": "example",
+      "op": "validate_au_header_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/label_count_valid",
+      "kind": "example",
+      "op": "validate_label_count",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/label_count_at_cap",
+      "kind": "example",
+      "op": "validate_label_count",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/label_count_over_cap_rejected",
+      "kind": "example",
+      "op": "validate_label_count",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/riff_chunk_even_valid",
+      "kind": "example",
+      "op": "checked_riff_chunk_end",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/riff_chunk_odd_padded",
+      "kind": "example",
+      "op": "checked_riff_chunk_end",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/riff_chunk_odd_at_eof",
+      "kind": "example",
+      "op": "checked_riff_chunk_end",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/audio_containers/example/riff_chunk_truncated_rejected",
+      "kind": "example",
+      "op": "checked_riff_chunk_end",
+      "verdict": "pass"
+    },
+    {
+      "cases": 377,
+      "claim": "validate_container_bytes_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "b: U64 edge(377)",
+      "id": "warrant/audio_containers/exhaustive/validate_container_bytes_matches_model",
+      "kind": "exhaustive",
+      "op": "validate_container_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_container_bytes_matches_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/audio_containers/property/validate_container_bytes_matches_model",
+      "kind": "property",
+      "op": "validate_container_bytes",
+      "seed": "4829479042306682103",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "validate_container_bytes_matches_model",
+      "id": "warrant/audio_containers/fuzz/validate_container_bytes_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_container_bytes",
+      "seed": "5296936398484418152",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 65,
+      "claim": "validate_container_bytes_bounded_when_ok",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "n: Nat set(65)",
+      "id": "warrant/audio_containers/exhaustive/validate_container_bytes_bounded_when_ok",
+      "kind": "exhaustive",
+      "op": "validate_container_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_container_bytes_bounded_when_ok",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/audio_containers/property/validate_container_bytes_bounded_when_ok",
+      "kind": "property",
+      "op": "validate_container_bytes",
+      "seed": "7879529020520727432",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "validate_container_bytes_bounded_when_ok",
+      "id": "warrant/audio_containers/fuzz/validate_container_bytes_bounded_when_ok",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_container_bytes",
+      "seed": "10562017212708063318",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "validate_chunk_budget_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "cur: U64 edge(377); delta: U64 edge(377)",
+      "id": "warrant/audio_containers/exhaustive/validate_chunk_budget_matches_model",
+      "kind": "exhaustive",
+      "op": "validate_chunk_budget",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_chunk_budget_matches_model",
+      "discarded": 0,
+      "equal_cases": 1032,
+      "id": "warrant/audio_containers/property/validate_chunk_budget_matches_model",
+      "kind": "property",
+      "op": "validate_chunk_budget",
+      "seed": "5060261200450771000",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "validate_chunk_budget_matches_model",
+      "id": "warrant/audio_containers/fuzz/validate_chunk_budget_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_chunk_budget",
+      "seed": "16550277909123047939",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4225,
+      "claim": "validate_chunk_budget_bounded_when_ok",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "cur: Nat set(65); delta: Nat set(65)",
+      "id": "warrant/audio_containers/exhaustive/validate_chunk_budget_bounded_when_ok",
+      "kind": "exhaustive",
+      "op": "validate_chunk_budget",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_chunk_budget_bounded_when_ok",
+      "discarded": 24,
+      "equal_cases": 1067,
+      "id": "warrant/audio_containers/property/validate_chunk_budget_bounded_when_ok",
+      "kind": "property",
+      "op": "validate_chunk_budget",
+      "seed": "12295226449727544312",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 4950,
+      "claim": "validate_chunk_budget_bounded_when_ok",
+      "id": "warrant/audio_containers/fuzz/validate_chunk_budget_bounded_when_ok",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_chunk_budget",
+      "seed": "15312345029760478469",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 15015,
+      "claim": "validate_audio_frame_bytes_matches_model",
+      "demoted": [],
+      "discarded": 259610,
+      "domain": "frames: Nat set(65); ch: Nat set(65); bps: Nat set(65)",
+      "id": "warrant/audio_containers/exhaustive/validate_audio_frame_bytes_matches_model",
+      "kind": "exhaustive",
+      "op": "validate_audio_frame_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_audio_frame_bytes_matches_model",
+      "discarded": 27146,
+      "equal_cases": 1286,
+      "id": "warrant/audio_containers/property/validate_audio_frame_bytes_matches_model",
+      "kind": "property",
+      "op": "validate_audio_frame_bytes",
+      "seed": "11954846271027958719",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 675,
+      "claim": "validate_audio_frame_bytes_matches_model",
+      "id": "warrant/audio_containers/fuzz/validate_audio_frame_bytes_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_audio_frame_bytes",
+      "seed": "2813690817773176992",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "validate_audio_frame_bytes_rejects_zero_ch",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "frames: U64 edge(377); bps: U64 edge(377)",
+      "id": "warrant/audio_containers/exhaustive/validate_audio_frame_bytes_rejects_zero_ch",
+      "kind": "exhaustive",
+      "op": "validate_audio_frame_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_audio_frame_bytes_rejects_zero_ch",
+      "discarded": 0,
+      "equal_cases": 1096,
+      "id": "warrant/audio_containers/property/validate_audio_frame_bytes_rejects_zero_ch",
+      "kind": "property",
+      "op": "validate_audio_frame_bytes",
+      "seed": "18300755824626927933",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "validate_audio_frame_bytes_rejects_zero_ch",
+      "id": "warrant/audio_containers/fuzz/validate_audio_frame_bytes_rejects_zero_ch",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_audio_frame_bytes",
+      "seed": "1986006005500380353",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "validate_flac_block_bounds_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "bs: U64 edge(377); ord: U64 edge(377)",
+      "id": "warrant/audio_containers/exhaustive/validate_flac_block_bounds_matches_model",
+      "kind": "exhaustive",
+      "op": "validate_flac_block_bounds",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_flac_block_bounds_matches_model",
+      "discarded": 0,
+      "equal_cases": 1081,
+      "id": "warrant/audio_containers/property/validate_flac_block_bounds_matches_model",
+      "kind": "property",
+      "op": "validate_flac_block_bounds",
+      "seed": "1657003733458236209",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "validate_flac_block_bounds_matches_model",
+      "id": "warrant/audio_containers/fuzz/validate_flac_block_bounds_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_flac_block_bounds",
+      "seed": "6088001438783758076",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 2665,
+      "claim": "validate_flac_block_bounds_ordered_when_ok",
+      "demoted": [],
+      "discarded": 1560,
+      "domain": "bs: Nat set(65); ord: Nat set(65)",
+      "id": "warrant/audio_containers/exhaustive/validate_flac_block_bounds_ordered_when_ok",
+      "kind": "exhaustive",
+      "op": "validate_flac_block_bounds",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_flac_block_bounds_ordered_when_ok",
+      "discarded": 2485,
+      "equal_cases": 1041,
+      "id": "warrant/audio_containers/property/validate_flac_block_bounds_ordered_when_ok",
+      "kind": "property",
+      "op": "validate_flac_block_bounds",
+      "seed": "4178686042983708885",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 3250,
+      "claim": "validate_flac_block_bounds_ordered_when_ok",
+      "id": "warrant/audio_containers/fuzz/validate_flac_block_bounds_ordered_when_ok",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_flac_block_bounds",
+      "seed": "14918890473784238612",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 14365,
+      "claim": "validate_flac_rice_partition_matches_model",
+      "demoted": [],
+      "discarded": 260260,
+      "domain": "bs: Nat set(65); pred: Nat set(65); part: Nat set(65)",
+      "id": "warrant/audio_containers/exhaustive/validate_flac_rice_partition_matches_model",
+      "kind": "exhaustive",
+      "op": "validate_flac_rice_partition",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_flac_rice_partition_matches_model",
+      "discarded": 22230,
+      "equal_cases": 1354,
+      "id": "warrant/audio_containers/property/validate_flac_rice_partition_matches_model",
+      "kind": "property",
+      "op": "validate_flac_rice_partition",
+      "seed": "4266372668764649311",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 699,
+      "claim": "validate_flac_rice_partition_matches_model",
+      "id": "warrant/audio_containers/fuzz/validate_flac_rice_partition_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_flac_rice_partition",
+      "seed": "1024509593907246040",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "validate_flac_rice_partition_rejects_zero_block",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "pred: U64 edge(377); part: U64 edge(377)",
+      "id": "warrant/audio_containers/exhaustive/validate_flac_rice_partition_rejects_zero_block",
+      "kind": "exhaustive",
+      "op": "validate_flac_rice_partition",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_flac_rice_partition_rejects_zero_block",
+      "discarded": 0,
+      "equal_cases": 1085,
+      "id": "warrant/audio_containers/property/validate_flac_rice_partition_rejects_zero_block",
+      "kind": "property",
+      "op": "validate_flac_rice_partition",
+      "seed": "5843122959343340416",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "validate_flac_rice_partition_rejects_zero_block",
+      "id": "warrant/audio_containers/fuzz/validate_flac_rice_partition_rejects_zero_block",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_flac_rice_partition",
+      "seed": "14572618149808045873",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "validate_au_header_bounds_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "off: U64 edge(377); sz: U64 edge(377)",
+      "id": "warrant/audio_containers/exhaustive/validate_au_header_bounds_matches_model",
+      "kind": "exhaustive",
+      "op": "validate_au_header_bounds",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_au_header_bounds_matches_model",
+      "discarded": 0,
+      "equal_cases": 1052,
+      "id": "warrant/audio_containers/property/validate_au_header_bounds_matches_model",
+      "kind": "property",
+      "op": "validate_au_header_bounds",
+      "seed": "17079063034400330019",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "validate_au_header_bounds_matches_model",
+      "id": "warrant/audio_containers/fuzz/validate_au_header_bounds_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_au_header_bounds",
+      "seed": "8762490527326445429",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "validate_au_header_bounds_rejects_over_cap",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "off: U64 edge(377); sz: U64 edge(377)",
+      "id": "warrant/audio_containers/exhaustive/validate_au_header_bounds_rejects_over_cap",
+      "kind": "exhaustive",
+      "op": "validate_au_header_bounds",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_au_header_bounds_rejects_over_cap",
+      "discarded": 0,
+      "equal_cases": 1046,
+      "id": "warrant/audio_containers/property/validate_au_header_bounds_rejects_over_cap",
+      "kind": "property",
+      "op": "validate_au_header_bounds",
+      "seed": "12277574142204333229",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "validate_au_header_bounds_rejects_over_cap",
+      "id": "warrant/audio_containers/fuzz/validate_au_header_bounds_rejects_over_cap",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_au_header_bounds",
+      "seed": "17515476482988244003",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "validate_label_count_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "cur: U64 edge(377); delta: U64 edge(377)",
+      "id": "warrant/audio_containers/exhaustive/validate_label_count_matches_model",
+      "kind": "exhaustive",
+      "op": "validate_label_count",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_label_count_matches_model",
+      "discarded": 0,
+      "equal_cases": 1060,
+      "id": "warrant/audio_containers/property/validate_label_count_matches_model",
+      "kind": "property",
+      "op": "validate_label_count",
+      "seed": "12445728519087795983",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "validate_label_count_matches_model",
+      "id": "warrant/audio_containers/fuzz/validate_label_count_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_label_count",
+      "seed": "2778271155375026474",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4225,
+      "claim": "validate_label_count_bounded_when_ok",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "cur: Nat set(65); delta: Nat set(65)",
+      "id": "warrant/audio_containers/exhaustive/validate_label_count_bounded_when_ok",
+      "kind": "exhaustive",
+      "op": "validate_label_count",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "validate_label_count_bounded_when_ok",
+      "discarded": 34,
+      "equal_cases": 1080,
+      "id": "warrant/audio_containers/property/validate_label_count_bounded_when_ok",
+      "kind": "property",
+      "op": "validate_label_count",
+      "seed": "5522058538502941114",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 4931,
+      "claim": "validate_label_count_bounded_when_ok",
+      "id": "warrant/audio_containers/fuzz/validate_label_count_bounded_when_ok",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "validate_label_count",
+      "seed": "10200163514984561167",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "checked_riff_chunk_end_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "off: U64 edge(377); sz: U64 edge(377)",
+      "id": "warrant/audio_containers/exhaustive/checked_riff_chunk_end_matches_model",
+      "kind": "exhaustive",
+      "op": "checked_riff_chunk_end",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "checked_riff_chunk_end_matches_model",
+      "discarded": 0,
+      "equal_cases": 1085,
+      "id": "warrant/audio_containers/property/checked_riff_chunk_end_matches_model",
+      "kind": "property",
+      "op": "checked_riff_chunk_end",
+      "seed": "3896349571334462853",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "checked_riff_chunk_end_matches_model",
+      "id": "warrant/audio_containers/fuzz/checked_riff_chunk_end_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "checked_riff_chunk_end",
+      "seed": "14071103796446507223",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4225,
+      "claim": "checked_riff_chunk_end_ordered_when_ok",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "off: Nat set(65); sz: Nat set(65)",
+      "id": "warrant/audio_containers/exhaustive/checked_riff_chunk_end_ordered_when_ok",
+      "kind": "exhaustive",
+      "op": "checked_riff_chunk_end",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "checked_riff_chunk_end_ordered_when_ok",
+      "discarded": 0,
+      "equal_cases": 1010,
+      "id": "warrant/audio_containers/property/checked_riff_chunk_end_ordered_when_ok",
+      "kind": "property",
+      "op": "checked_riff_chunk_end",
+      "seed": "10329159435811138946",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "checked_riff_chunk_end_ordered_when_ok",
+      "id": "warrant/audio_containers/fuzz/checked_riff_chunk_end_ordered_when_ok",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "checked_riff_chunk_end",
+      "seed": "760900733538812174",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "riff_chunk_even_valid",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/example/checked_riff_chunk_end/drop-consumed",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "riff_chunk_even_valid",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/example/checked_riff_chunk_end/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "riff_chunk_odd_padded",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/example/checked_riff_chunk_end/swap-components",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "riff_chunk_even_valid",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/example/checked_riff_chunk_end/ok-as-err",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "riff_chunk_truncated_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/example/checked_riff_chunk_end/missing-error",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/drop-consumed",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/swap-components",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/ok-as-err",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/missing-error",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/property/checked_riff_chunk_end/drop-consumed",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/property/checked_riff_chunk_end/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/property/checked_riff_chunk_end/swap-components",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/property/checked_riff_chunk_end/ok-as-err",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/property/checked_riff_chunk_end/missing-error",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/drop-consumed",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/swap-components",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/ok-as-err",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "checked_riff_chunk_end_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/missing-error",
+      "kind": "negctl",
+      "op": "checked_riff_chunk_end",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "au_header_valid",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/example/validate_au_header_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "au_header_valid",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/example/validate_au_header_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "au_header_valid",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/example/validate_au_header_bounds/swap-components",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "au_header_valid",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/example/validate_au_header_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "au_header_short_offset_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/example/validate_au_header_bounds/missing-error",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/swap-components",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/missing-error",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/property/validate_au_header_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/property/validate_au_header_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/property/validate_au_header_bounds/swap-components",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/property/validate_au_header_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/property/validate_au_header_bounds/missing-error",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/swap-components",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_au_header_bounds_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/missing-error",
+      "kind": "negctl",
+      "op": "validate_au_header_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "audio_frame_bytes_valid",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/example/validate_audio_frame_bytes/field-zero",
+      "kind": "negctl",
+      "op": "validate_audio_frame_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "audio_frame_bytes_zero_channels_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/example/validate_audio_frame_bytes/missing-error",
+      "kind": "negctl",
+      "op": "validate_audio_frame_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_audio_frame_bytes_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_audio_frame_bytes/field-zero",
+      "kind": "negctl",
+      "op": "validate_audio_frame_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_audio_frame_bytes_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_audio_frame_bytes/missing-error",
+      "kind": "negctl",
+      "op": "validate_audio_frame_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_audio_frame_bytes_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/property/validate_audio_frame_bytes/field-zero",
+      "kind": "negctl",
+      "op": "validate_audio_frame_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_audio_frame_bytes_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/property/validate_audio_frame_bytes/missing-error",
+      "kind": "negctl",
+      "op": "validate_audio_frame_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_audio_frame_bytes_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_audio_frame_bytes/field-zero",
+      "kind": "negctl",
+      "op": "validate_audio_frame_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_audio_frame_bytes_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_audio_frame_bytes/missing-error",
+      "kind": "negctl",
+      "op": "validate_audio_frame_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chunk_budget_valid",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/example/validate_chunk_budget/field-zero",
+      "kind": "negctl",
+      "op": "validate_chunk_budget",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chunk_budget_over_cap_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/example/validate_chunk_budget/missing-error",
+      "kind": "negctl",
+      "op": "validate_chunk_budget",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_chunk_budget_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_chunk_budget/field-zero",
+      "kind": "negctl",
+      "op": "validate_chunk_budget",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_chunk_budget_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_chunk_budget/missing-error",
+      "kind": "negctl",
+      "op": "validate_chunk_budget",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_chunk_budget_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/property/validate_chunk_budget/field-zero",
+      "kind": "negctl",
+      "op": "validate_chunk_budget",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_chunk_budget_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/property/validate_chunk_budget/missing-error",
+      "kind": "negctl",
+      "op": "validate_chunk_budget",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_chunk_budget_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_chunk_budget/field-zero",
+      "kind": "negctl",
+      "op": "validate_chunk_budget",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_chunk_budget_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_chunk_budget/missing-error",
+      "kind": "negctl",
+      "op": "validate_chunk_budget",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "container_bytes_valid",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/example/validate_container_bytes/field-zero",
+      "kind": "negctl",
+      "op": "validate_container_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "container_bytes_zero_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/example/validate_container_bytes/missing-error",
+      "kind": "negctl",
+      "op": "validate_container_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_container_bytes_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_container_bytes/field-zero",
+      "kind": "negctl",
+      "op": "validate_container_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_container_bytes_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_container_bytes/missing-error",
+      "kind": "negctl",
+      "op": "validate_container_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_container_bytes_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/property/validate_container_bytes/field-zero",
+      "kind": "negctl",
+      "op": "validate_container_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_container_bytes_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/property/validate_container_bytes/missing-error",
+      "kind": "negctl",
+      "op": "validate_container_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_container_bytes_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_container_bytes/field-zero",
+      "kind": "negctl",
+      "op": "validate_container_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_container_bytes_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_container_bytes/missing-error",
+      "kind": "negctl",
+      "op": "validate_container_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "flac_block_valid",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/example/validate_flac_block_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "flac_block_valid",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/example/validate_flac_block_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "flac_block_valid",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/example/validate_flac_block_bounds/swap-components",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "flac_block_valid",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/example/validate_flac_block_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "flac_block_zero_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/example/validate_flac_block_bounds/missing-error",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/swap-components",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/missing-error",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/property/validate_flac_block_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/property/validate_flac_block_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/property/validate_flac_block_bounds/swap-components",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/property/validate_flac_block_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/property/validate_flac_block_bounds/missing-error",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/swap-components",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_block_bounds_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/missing-error",
+      "kind": "negctl",
+      "op": "validate_flac_block_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "flac_rice_valid",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/example/validate_flac_rice_partition/field-zero",
+      "kind": "negctl",
+      "op": "validate_flac_rice_partition",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "flac_rice_indivisible_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/example/validate_flac_rice_partition/missing-error",
+      "kind": "negctl",
+      "op": "validate_flac_rice_partition",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_rice_partition_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_flac_rice_partition/field-zero",
+      "kind": "negctl",
+      "op": "validate_flac_rice_partition",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_rice_partition_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_flac_rice_partition/missing-error",
+      "kind": "negctl",
+      "op": "validate_flac_rice_partition",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_rice_partition_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/property/validate_flac_rice_partition/field-zero",
+      "kind": "negctl",
+      "op": "validate_flac_rice_partition",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_rice_partition_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/property/validate_flac_rice_partition/missing-error",
+      "kind": "negctl",
+      "op": "validate_flac_rice_partition",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_rice_partition_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_flac_rice_partition/field-zero",
+      "kind": "negctl",
+      "op": "validate_flac_rice_partition",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_flac_rice_partition_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_flac_rice_partition/missing-error",
+      "kind": "negctl",
+      "op": "validate_flac_rice_partition",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "label_count_valid",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/example/validate_label_count/field-zero",
+      "kind": "negctl",
+      "op": "validate_label_count",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "label_count_over_cap_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/example/validate_label_count/missing-error",
+      "kind": "negctl",
+      "op": "validate_label_count",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_label_count_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_label_count/field-zero",
+      "kind": "negctl",
+      "op": "validate_label_count",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_label_count_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/exhaustive/validate_label_count/missing-error",
+      "kind": "negctl",
+      "op": "validate_label_count",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_label_count_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/property/validate_label_count/field-zero",
+      "kind": "negctl",
+      "op": "validate_label_count",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_label_count_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/property/validate_label_count/missing-error",
+      "kind": "negctl",
+      "op": "validate_label_count",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_label_count_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_label_count/field-zero",
+      "kind": "negctl",
+      "op": "validate_label_count",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "validate_label_count_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/audio_containers/negctl/fuzz/validate_label_count/missing-error",
+      "kind": "negctl",
+      "op": "validate_label_count",
+      "target": "fuzz",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

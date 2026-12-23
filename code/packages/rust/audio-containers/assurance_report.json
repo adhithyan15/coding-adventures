@@ -1,0 +1,671 @@
+{
+  "assumptions": [
+    "att.analyzer.name-allowlist-regex-free",
+    "att.ast-audit.no-compression-routines",
+    "att.ast-audit.no-deserialization",
+    "att.ast-audit.no-legacy-ciphers",
+    "att.ast-audit.no-protocol-sinks",
+    "att.ast-call-graph.acyclic",
+    "att.language-type-system.no-prototype-pollution",
+    "att.type-signatures.unconstrained-slices",
+    "att.warrant-ir.cost-semantics-linear",
+    "gov.approval.blocked",
+    "gov.catalogue.integrity",
+    "wir.cost.step-model"
+  ],
+  "capabilities": {
+    "analyzer": "pass",
+    "certificate": "proved",
+    "declared": [],
+    "new_since_last_release": []
+  },
+  "catalogue": {
+    "evidence_kinds_sha256": "80ddc39cd9f4f3baaa245cb7fc6bfca998a5e526595eba95dae8930db9f2a391",
+    "non_claims_sha256": "22043eebae7626d36efe42f54e222e9486c61fb79c682b6a74140ad93c166f26",
+    "path": "code/assumptions/catalogue-v1.json",
+    "schema": "ver13-assumption-catalogue-v1",
+    "sha256": "8ad3cf2766136114b6f64a7c3830db6abd6fcdc614c2808a8de19091bde77a7a"
+  },
+  "claims": [
+    {
+      "evidence": [
+        "warrant/audio_containers/example/container_bytes_over_cap_rejected",
+        "warrant/audio_containers/example/container_bytes_valid",
+        "warrant/audio_containers/example/container_bytes_zero_rejected",
+        "warrant/audio_containers/exhaustive/validate_container_bytes_bounded_when_ok",
+        "warrant/audio_containers/exhaustive/validate_container_bytes_matches_model",
+        "warrant/audio_containers/fuzz/validate_container_bytes_bounded_when_ok",
+        "warrant/audio_containers/fuzz/validate_container_bytes_matches_model",
+        "warrant/audio_containers/negctl/example/validate_container_bytes/field-zero",
+        "warrant/audio_containers/negctl/example/validate_container_bytes/missing-error",
+        "warrant/audio_containers/negctl/exhaustive/validate_container_bytes/field-zero",
+        "warrant/audio_containers/negctl/exhaustive/validate_container_bytes/missing-error",
+        "warrant/audio_containers/negctl/fuzz/validate_container_bytes/field-zero",
+        "warrant/audio_containers/negctl/fuzz/validate_container_bytes/missing-error",
+        "warrant/audio_containers/negctl/property/validate_container_bytes/field-zero",
+        "warrant/audio_containers/negctl/property/validate_container_bytes/missing-error",
+        "warrant/audio_containers/property/validate_container_bytes_bounded_when_ok",
+        "warrant/audio_containers/property/validate_container_bytes_matches_model"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 442,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "validate_container_bytes_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "validate_container_bytes"
+    },
+    {
+      "evidence": [
+        "warrant/audio_containers/example/chunk_budget_at_cap",
+        "warrant/audio_containers/example/chunk_budget_over_cap_rejected",
+        "warrant/audio_containers/example/chunk_budget_overflow_rejected",
+        "warrant/audio_containers/example/chunk_budget_valid",
+        "warrant/audio_containers/exhaustive/validate_chunk_budget_bounded_when_ok",
+        "warrant/audio_containers/exhaustive/validate_chunk_budget_matches_model",
+        "warrant/audio_containers/fuzz/validate_chunk_budget_bounded_when_ok",
+        "warrant/audio_containers/fuzz/validate_chunk_budget_matches_model",
+        "warrant/audio_containers/negctl/example/validate_chunk_budget/field-zero",
+        "warrant/audio_containers/negctl/example/validate_chunk_budget/missing-error",
+        "warrant/audio_containers/negctl/exhaustive/validate_chunk_budget/field-zero",
+        "warrant/audio_containers/negctl/exhaustive/validate_chunk_budget/missing-error",
+        "warrant/audio_containers/negctl/fuzz/validate_chunk_budget/field-zero",
+        "warrant/audio_containers/negctl/fuzz/validate_chunk_budget/missing-error",
+        "warrant/audio_containers/negctl/property/validate_chunk_budget/field-zero",
+        "warrant/audio_containers/negctl/property/validate_chunk_budget/missing-error",
+        "warrant/audio_containers/property/validate_chunk_budget_bounded_when_ok",
+        "warrant/audio_containers/property/validate_chunk_budget_matches_model"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 146354,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "validate_chunk_budget_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "validate_chunk_budget"
+    },
+    {
+      "evidence": [
+        "warrant/audio_containers/example/audio_frame_bytes_bad_bps_rejected",
+        "warrant/audio_containers/example/audio_frame_bytes_over_cap_rejected",
+        "warrant/audio_containers/example/audio_frame_bytes_valid",
+        "warrant/audio_containers/example/audio_frame_bytes_zero_channels_rejected",
+        "warrant/audio_containers/exhaustive/validate_audio_frame_bytes_matches_model",
+        "warrant/audio_containers/exhaustive/validate_audio_frame_bytes_rejects_zero_ch",
+        "warrant/audio_containers/fuzz/validate_audio_frame_bytes_matches_model",
+        "warrant/audio_containers/fuzz/validate_audio_frame_bytes_rejects_zero_ch",
+        "warrant/audio_containers/negctl/example/validate_audio_frame_bytes/field-zero",
+        "warrant/audio_containers/negctl/example/validate_audio_frame_bytes/missing-error",
+        "warrant/audio_containers/negctl/exhaustive/validate_audio_frame_bytes/field-zero",
+        "warrant/audio_containers/negctl/exhaustive/validate_audio_frame_bytes/missing-error",
+        "warrant/audio_containers/negctl/fuzz/validate_audio_frame_bytes/field-zero",
+        "warrant/audio_containers/negctl/fuzz/validate_audio_frame_bytes/missing-error",
+        "warrant/audio_containers/negctl/property/validate_audio_frame_bytes/field-zero",
+        "warrant/audio_containers/negctl/property/validate_audio_frame_bytes/missing-error",
+        "warrant/audio_containers/property/validate_audio_frame_bytes_matches_model",
+        "warrant/audio_containers/property/validate_audio_frame_bytes_rejects_zero_ch"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 157144,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "validate_audio_frame_bytes_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "validate_audio_frame_bytes"
+    },
+    {
+      "evidence": [
+        "warrant/audio_containers/example/flac_block_lpc_exceeds_block_rejected",
+        "warrant/audio_containers/example/flac_block_lpc_over_cap_rejected",
+        "warrant/audio_containers/example/flac_block_valid",
+        "warrant/audio_containers/example/flac_block_zero_rejected",
+        "warrant/audio_containers/exhaustive/validate_flac_block_bounds_matches_model",
+        "warrant/audio_containers/exhaustive/validate_flac_block_bounds_ordered_when_ok",
+        "warrant/audio_containers/fuzz/validate_flac_block_bounds_matches_model",
+        "warrant/audio_containers/fuzz/validate_flac_block_bounds_ordered_when_ok",
+        "warrant/audio_containers/negctl/example/validate_flac_block_bounds/drop-consumed",
+        "warrant/audio_containers/negctl/example/validate_flac_block_bounds/missing-error",
+        "warrant/audio_containers/negctl/example/validate_flac_block_bounds/off-by-one-consumed",
+        "warrant/audio_containers/negctl/example/validate_flac_block_bounds/ok-as-err",
+        "warrant/audio_containers/negctl/example/validate_flac_block_bounds/swap-components",
+        "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/drop-consumed",
+        "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/missing-error",
+        "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/off-by-one-consumed",
+        "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/ok-as-err",
+        "warrant/audio_containers/negctl/exhaustive/validate_flac_block_bounds/swap-components",
+        "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/drop-consumed",
+        "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/missing-error",
+        "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/off-by-one-consumed",
+        "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/ok-as-err",
+        "warrant/audio_containers/negctl/fuzz/validate_flac_block_bounds/swap-components",
+        "warrant/audio_containers/negctl/property/validate_flac_block_bounds/drop-consumed",
+        "warrant/audio_containers/negctl/property/validate_flac_block_bounds/missing-error",
+        "warrant/audio_containers/negctl/property/validate_flac_block_bounds/off-by-one-consumed",
+        "warrant/audio_containers/negctl/property/validate_flac_block_bounds/ok-as-err",
+        "warrant/audio_containers/negctl/property/validate_flac_block_bounds/swap-components",
+        "warrant/audio_containers/property/validate_flac_block_bounds_matches_model",
+        "warrant/audio_containers/property/validate_flac_block_bounds_ordered_when_ok"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 144794,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "validate_flac_block_bounds_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "validate_flac_block_bounds"
+    },
+    {
+      "evidence": [
+        "warrant/audio_containers/example/flac_rice_indivisible_rejected",
+        "warrant/audio_containers/example/flac_rice_order_over_cap_rejected",
+        "warrant/audio_containers/example/flac_rice_partition_too_small_rejected",
+        "warrant/audio_containers/example/flac_rice_valid",
+        "warrant/audio_containers/exhaustive/validate_flac_rice_partition_matches_model",
+        "warrant/audio_containers/exhaustive/validate_flac_rice_partition_rejects_zero_block",
+        "warrant/audio_containers/fuzz/validate_flac_rice_partition_matches_model",
+        "warrant/audio_containers/fuzz/validate_flac_rice_partition_rejects_zero_block",
+        "warrant/audio_containers/negctl/example/validate_flac_rice_partition/field-zero",
+        "warrant/audio_containers/negctl/example/validate_flac_rice_partition/missing-error",
+        "warrant/audio_containers/negctl/exhaustive/validate_flac_rice_partition/field-zero",
+        "warrant/audio_containers/negctl/exhaustive/validate_flac_rice_partition/missing-error",
+        "warrant/audio_containers/negctl/fuzz/validate_flac_rice_partition/field-zero",
+        "warrant/audio_containers/negctl/fuzz/validate_flac_rice_partition/missing-error",
+        "warrant/audio_containers/negctl/property/validate_flac_rice_partition/field-zero",
+        "warrant/audio_containers/negctl/property/validate_flac_rice_partition/missing-error",
+        "warrant/audio_containers/property/validate_flac_rice_partition_matches_model",
+        "warrant/audio_containers/property/validate_flac_rice_partition_rejects_zero_block"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 156494,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "validate_flac_rice_partition_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "validate_flac_rice_partition"
+    },
+    {
+      "evidence": [
+        "warrant/audio_containers/example/au_header_oob_rejected",
+        "warrant/audio_containers/example/au_header_short_offset_rejected",
+        "warrant/audio_containers/example/au_header_unknown_size_resolved",
+        "warrant/audio_containers/example/au_header_valid",
+        "warrant/audio_containers/exhaustive/validate_au_header_bounds_matches_model",
+        "warrant/audio_containers/exhaustive/validate_au_header_bounds_rejects_over_cap",
+        "warrant/audio_containers/fuzz/validate_au_header_bounds_matches_model",
+        "warrant/audio_containers/fuzz/validate_au_header_bounds_rejects_over_cap",
+        "warrant/audio_containers/negctl/example/validate_au_header_bounds/drop-consumed",
+        "warrant/audio_containers/negctl/example/validate_au_header_bounds/missing-error",
+        "warrant/audio_containers/negctl/example/validate_au_header_bounds/off-by-one-consumed",
+        "warrant/audio_containers/negctl/example/validate_au_header_bounds/ok-as-err",
+        "warrant/audio_containers/negctl/example/validate_au_header_bounds/swap-components",
+        "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/drop-consumed",
+        "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/missing-error",
+        "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/off-by-one-consumed",
+        "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/ok-as-err",
+        "warrant/audio_containers/negctl/exhaustive/validate_au_header_bounds/swap-components",
+        "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/drop-consumed",
+        "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/missing-error",
+        "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/off-by-one-consumed",
+        "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/ok-as-err",
+        "warrant/audio_containers/negctl/fuzz/validate_au_header_bounds/swap-components",
+        "warrant/audio_containers/negctl/property/validate_au_header_bounds/drop-consumed",
+        "warrant/audio_containers/negctl/property/validate_au_header_bounds/missing-error",
+        "warrant/audio_containers/negctl/property/validate_au_header_bounds/off-by-one-consumed",
+        "warrant/audio_containers/negctl/property/validate_au_header_bounds/ok-as-err",
+        "warrant/audio_containers/negctl/property/validate_au_header_bounds/swap-components",
+        "warrant/audio_containers/property/validate_au_header_bounds_matches_model",
+        "warrant/audio_containers/property/validate_au_header_bounds_rejects_over_cap"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 284258,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "validate_au_header_bounds_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "validate_au_header_bounds"
+    },
+    {
+      "evidence": [
+        "warrant/audio_containers/example/label_count_at_cap",
+        "warrant/audio_containers/example/label_count_over_cap_rejected",
+        "warrant/audio_containers/example/label_count_valid",
+        "warrant/audio_containers/exhaustive/validate_label_count_bounded_when_ok",
+        "warrant/audio_containers/exhaustive/validate_label_count_matches_model",
+        "warrant/audio_containers/fuzz/validate_label_count_bounded_when_ok",
+        "warrant/audio_containers/fuzz/validate_label_count_matches_model",
+        "warrant/audio_containers/negctl/example/validate_label_count/field-zero",
+        "warrant/audio_containers/negctl/example/validate_label_count/missing-error",
+        "warrant/audio_containers/negctl/exhaustive/validate_label_count/field-zero",
+        "warrant/audio_containers/negctl/exhaustive/validate_label_count/missing-error",
+        "warrant/audio_containers/negctl/fuzz/validate_label_count/field-zero",
+        "warrant/audio_containers/negctl/fuzz/validate_label_count/missing-error",
+        "warrant/audio_containers/negctl/property/validate_label_count/field-zero",
+        "warrant/audio_containers/negctl/property/validate_label_count/missing-error",
+        "warrant/audio_containers/property/validate_label_count_bounded_when_ok",
+        "warrant/audio_containers/property/validate_label_count_matches_model"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 146354,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "validate_label_count_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "validate_label_count"
+    },
+    {
+      "evidence": [
+        "warrant/audio_containers/example/riff_chunk_even_valid",
+        "warrant/audio_containers/example/riff_chunk_odd_at_eof",
+        "warrant/audio_containers/example/riff_chunk_odd_padded",
+        "warrant/audio_containers/example/riff_chunk_truncated_rejected",
+        "warrant/audio_containers/exhaustive/checked_riff_chunk_end_matches_model",
+        "warrant/audio_containers/exhaustive/checked_riff_chunk_end_ordered_when_ok",
+        "warrant/audio_containers/fuzz/checked_riff_chunk_end_matches_model",
+        "warrant/audio_containers/fuzz/checked_riff_chunk_end_ordered_when_ok",
+        "warrant/audio_containers/negctl/example/checked_riff_chunk_end/drop-consumed",
+        "warrant/audio_containers/negctl/example/checked_riff_chunk_end/missing-error",
+        "warrant/audio_containers/negctl/example/checked_riff_chunk_end/off-by-one-consumed",
+        "warrant/audio_containers/negctl/example/checked_riff_chunk_end/ok-as-err",
+        "warrant/audio_containers/negctl/example/checked_riff_chunk_end/swap-components",
+        "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/drop-consumed",
+        "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/missing-error",
+        "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/off-by-one-consumed",
+        "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/ok-as-err",
+        "warrant/audio_containers/negctl/exhaustive/checked_riff_chunk_end/swap-components",
+        "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/drop-consumed",
+        "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/missing-error",
+        "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/off-by-one-consumed",
+        "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/ok-as-err",
+        "warrant/audio_containers/negctl/fuzz/checked_riff_chunk_end/swap-components",
+        "warrant/audio_containers/negctl/property/checked_riff_chunk_end/drop-consumed",
+        "warrant/audio_containers/negctl/property/checked_riff_chunk_end/missing-error",
+        "warrant/audio_containers/negctl/property/checked_riff_chunk_end/off-by-one-consumed",
+        "warrant/audio_containers/negctl/property/checked_riff_chunk_end/ok-as-err",
+        "warrant/audio_containers/negctl/property/checked_riff_chunk_end/swap-components",
+        "warrant/audio_containers/property/checked_riff_chunk_end_matches_model",
+        "warrant/audio_containers/property/checked_riff_chunk_end_ordered_when_ok"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 146354,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "checked_riff_chunk_end_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "checked_riff_chunk_end"
+    }
+  ],
+  "closure": [
+    "rust/audio-containers"
+  ],
+  "commit": "HEAD",
+  "exemptions": [
+    {
+      "approved": false,
+      "assumptions": [],
+      "cwe": 400,
+      "evidence": [],
+      "id": "EXEMPT-CWE-400-NO-STEP-PROOF",
+      "kind": "no-live-proof",
+      "rationale": "computed exemption (unapproved): no step-bound proof is live, so the Warrant steps bounds are declarations that no tool checks (Rust-subset WIR front end refuses src/lib.rs (inner attribute #![forbid(unsafe_code)], pub mod submodules, f64/String/Vec/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib)"
+    }
+  ],
+  "lanes": [
+    {
+      "cases_by_label": {},
+      "checks": [],
+      "lane": "go",
+      "package": "go/audio-containers",
+      "release_ready": false,
+      "rung": "absent",
+      "sandbox": "absent",
+      "unclaimed": []
+    },
+    {
+      "cases_by_label": {},
+      "checks": [],
+      "lane": "python",
+      "package": "python/audio-containers",
+      "release_ready": false,
+      "rung": "absent",
+      "sandbox": "absent",
+      "unclaimed": []
+    },
+    {
+      "cases_by_label": {},
+      "checks": [],
+      "lane": "typescript",
+      "package": "typescript/audio-containers",
+      "release_ready": false,
+      "rung": "absent",
+      "sandbox": "absent",
+      "unclaimed": []
+    }
+  ],
+  "package": "rust/audio-containers",
+  "profile": "audio-containers",
+  "profile_sha256": "26321af1ffa531e1789e00908da09819fd4c2ae9efb2768d9cdff2b25addc04a",
+  "public_symbols_without_claims": [],
+  "rungs": {
+    "E0": "pass",
+    "E1": "pass",
+    "E2": "not-live",
+    "E3": "pass",
+    "E4": "pass",
+    "E5": "not-live"
+  },
+  "verdict": "report-only",
+  "version": "0.1.0",
+  "weaknesses": [
+    {
+      "cwe": 416,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Use After Free",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 787,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Out-of-bounds Write",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 125,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Out-of-bounds Read",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 415,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Double Free",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 476,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "NULL Pointer Dereference",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 190,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Integer Overflow to Buffer Boundary",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 78,
+      "evidence": [
+        "capability-audit::proc-empty"
+      ],
+      "name": "OS Command Injection",
+      "reason": "pure computation: package declares no proc capability; analyzer verified zero process or shell execution",
+      "status": "excluded"
+    },
+    {
+      "cwe": 89,
+      "evidence": [
+        "capability-audit::no-database-sinks"
+      ],
+      "name": "SQL Injection",
+      "reason": "pure computation: package contains no database interaction or SQL query construction",
+      "status": "excluded"
+    },
+    {
+      "cwe": 22,
+      "evidence": [
+        "capability-audit::fs-empty"
+      ],
+      "name": "Path Traversal",
+      "reason": "pure computation: package declares no fs capability; analyzer verified zero filesystem operations",
+      "status": "excluded"
+    },
+    {
+      "cwe": 79,
+      "evidence": [
+        "capability-audit::ui-empty"
+      ],
+      "name": "Cross-Site Scripting (XSS)",
+      "reason": "pure computation: package declares no ui capability and renders no HTML or DOM structures",
+      "status": "excluded"
+    },
+    {
+      "cwe": 94,
+      "evidence": [
+        "capability-audit::banned-constructs-clean"
+      ],
+      "name": "Code Injection / Eval",
+      "reason": "compiled Rust: language has no dynamic code evaluation or runtime eval primitives; analyzer verified no dynamic loading",
+      "status": "excluded"
+    },
+    {
+      "cwe": 116,
+      "evidence": [
+        "unverified::ast-audit::no-protocol-sinks"
+      ],
+      "name": "Improper Output Encoding",
+      "reason": "pure computation: package performs no serialized protocol formatting with unescaped control delimiters [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 117,
+      "evidence": [
+        "capability-audit::stdout-empty"
+      ],
+      "name": "Log Injection",
+      "reason": "pure computation: package declares no stdout or logging capabilities; analyzer verified zero log sinks",
+      "status": "excluded"
+    },
+    {
+      "approved": false,
+      "cwe": 400,
+      "name": "Uncontrolled Resource Consumption",
+      "reason": "computed exemption (unapproved): no step-bound proof is live, so the Warrant steps bounds are declarations that no tool checks (Rust-subset WIR front end refuses src/lib.rs (inner attribute #![forbid(unsafe_code)], pub mod submodules, f64/String/Vec/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib)",
+      "status": "exemption"
+    },
+    {
+      "cwe": 409,
+      "evidence": [
+        "unverified::ast-audit::no-compression-routines"
+      ],
+      "name": "Decompression Bomb",
+      "reason": "pure computation: package implements no decompression or archive decoding routines [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 674,
+      "evidence": [
+        "unverified::ast-call-graph::acyclic"
+      ],
+      "name": "Uncontrolled Recursion",
+      "reason": "iterative algorithms: package contains zero recursive function calls; call graph is strictly acyclic [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 1333,
+      "evidence": [
+        "unverified::analyzer::name-allowlist-regex-free"
+      ],
+      "name": "Inefficient Regular Expression (ReDoS)",
+      "reason": "zero regular expressions: package contains no regular expression engines or pattern matching dependencies [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 407,
+      "evidence": [
+        "unverified::warrant-ir::cost-semantics-linear"
+      ],
+      "name": "Inefficient Algorithmic Complexity",
+      "reason": "bounded work per call: Warrant-bound operations (validate_container_bytes, validate_chunk_budget, validate_audio_frame_bytes, validate_flac_block_bounds, validate_flac_rice_partition, validate_au_header_bounds, validate_label_count, checked_riff_chunk_end) execute in O(1) constant time, and codecs enforce MAX_CONTAINER_BYTES = 67108864, MAX_CHUNKS = 4096, MAX_LABELS = 16384, MAX_CHANNELS = 16, MAX_FRAMES = 16777216, MAX_FLAC_BLOCK_SIZE = 65535, MAX_FLAC_LPC_ORDER = 32, MAX_TEXT_BYTES = 4096, and MAX_WORK_BUDGET = 268435456 with zero regexes and zero recursion [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 208,
+      "evidence": [
+        "capability-audit::no-secret-inputs",
+        "warrant-spec::all-operands-public"
+      ],
+      "name": "Observable Timing Discrepancy",
+      "reason": "no secret inputs: package contains no secret operands or cryptographic comparison operations; timing variation reveals no sensitive data",
+      "status": "excluded"
+    },
+    {
+      "cwe": 330,
+      "evidence": [
+        "capability-audit::rand-empty"
+      ],
+      "name": "Use of Insufficiently Random Values",
+      "reason": "pure computation: package performs purely deterministic computation and declares no rand capability",
+      "status": "excluded"
+    },
+    {
+      "cwe": 327,
+      "evidence": [
+        "unverified::ast-audit::no-legacy-ciphers"
+      ],
+      "name": "Use of Broken or Risky Cryptographic Algorithm",
+      "reason": "pure audio container codec and metadata transform: package implements RIFF/RF64/BWF, AIFF/AIFC, AU/SND, lossless FLAC subset framing, Audacity label parsing/formatting, and pcm-audio bridging only, no cipher, MAC, or key derivation [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 326,
+      "evidence": [
+        "unverified::type-signatures::unconstrained-slices"
+      ],
+      "name": "Inadequate Encryption Strength",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are WAV/RF64/BWF, AIFF/AIFC, AU/SND, lossless FLAC subset byte containers, Audacity label track UTF-8 lines, and MD5 audio checksums only [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 362,
+      "evidence": [
+        "capability-audit::thread-empty"
+      ],
+      "name": "Concurrent Execution Race Condition",
+      "reason": "pure computation: package declares no thread capability and uses zero multithreading or shared mutable state",
+      "status": "excluded"
+    },
+    {
+      "cwe": 367,
+      "evidence": [
+        "capability-audit::no-external-resources"
+      ],
+      "name": "Time-of-check Time-of-use (TOCTOU) Race Condition",
+      "reason": "pure computation: package interacts with no external filesystem or process state",
+      "status": "excluded"
+    },
+    {
+      "cwe": 502,
+      "evidence": [
+        "unverified::ast-audit::no-deserialization"
+      ],
+      "name": "Deserialization of Untrusted Data",
+      "reason": "pure computation: package contains no dynamic object deserialization, polymorphic factories, or reflection [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 1321,
+      "evidence": [
+        "unverified::language-type-system::no-prototype-pollution"
+      ],
+      "name": "Prototype Pollution",
+      "reason": "strongly typed language: Rust has no object prototypes or dynamic prototype inheritance chains [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    }
+  ]
+}

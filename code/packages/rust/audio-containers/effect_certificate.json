@@ -1,0 +1,32 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/audio-containers",
+  "source_digest": "9c3f76f289752bdea0e886c58df332dc8bffc572965a969d0bee71a8f4a8cb6c",
+  "manifest_digest": "77ff79b079d2483eff6e65ca21e26eb41f307fc9e2da69e0eca8f6aef59a5eea",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "dimensions",
+      "signature": "pub fn dimensions(&self) -> Result<(usize, usize), ContainerError>",
+      "effects": []
+    },
+    {
+      "name": "to_normalized_f64",
+      "signature": "pub fn to_normalized_f64(&self) -> Result<Vec<Vec<f64>>, ContainerError>",
+      "effects": []
+    },
+    {
+      "name": "to_pcm_audio",
+      "signature": "pub fn to_pcm_audio(&self, sample_rate_hz: u32) -> Result<pcm_audio::PcmAudio, ContainerError>",
+      "effects": []
+    },
+    {
+      "name": "from_pcm_audio",
+      "signature": "pub fn from_pcm_audio(audio: &pcm_audio::PcmAudio) -> Result<(u32, Self), ContainerError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

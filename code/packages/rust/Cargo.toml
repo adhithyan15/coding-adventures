@@ -1671,6 +1671,7 @@ members = [
   "audio-restoration",
   "audio-spectral-editor",
   "audio-mastering-fx",
+  "audio-containers",
   "game-render-list",
   "game-asset-pack",
   "lighting2d-visibility",

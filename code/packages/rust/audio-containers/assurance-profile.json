@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "audio-containers",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are WAV/RF64/BWF, AIFF/AIFC, AU/SND, lossless FLAC subset byte containers, Audacity label track UTF-8 lines, and MD5 audio checksums only"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure audio container codec and metadata transform: package implements RIFF/RF64/BWF, AIFF/AIFC, AU/SND, lossless FLAC subset framing, Audacity label parsing/formatting, and pcm-audio bridging only, no cipher, MAC, or key derivation"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: Warrant-bound operations (validate_container_bytes, validate_chunk_budget, validate_audio_frame_bytes, validate_flac_block_bounds, validate_flac_rice_partition, validate_au_header_bounds, validate_label_count, checked_riff_chunk_end) execute in O(1) constant time, and codecs enforce MAX_CONTAINER_BYTES = 67108864, MAX_CHUNKS = 4096, MAX_LABELS = 16384, MAX_CHANNELS = 16, MAX_FRAMES = 16777216, MAX_FLAC_BLOCK_SIZE = 65535, MAX_FLAC_LPC_ORDER = 32, MAX_TEXT_BYTES = 4096, and MAX_WORK_BUDGET = 268435456 with zero regexes and zero recursion"
+    }
+  }
+}

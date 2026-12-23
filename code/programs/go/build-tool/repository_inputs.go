@@ -2071,6 +2071,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("arithmetic"),
 	warrantEvidenceRow("audio-device-sink"),
 	warrantEvidenceRow("audio-edit-core"),
+	warrantEvidenceRow("audio-containers"),
 	warrantEvidenceRow("ct-compare"),
 	warrantEvidenceRow("daw-timeline"),
 	warrantEvidenceRow("gf256"),

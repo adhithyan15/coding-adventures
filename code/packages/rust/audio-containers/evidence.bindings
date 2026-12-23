@@ -1,0 +1,35 @@
+# Warrant binding manifest (VER04 section 6, VER04j section 4.6) for
+# code/specs/audio-containers.warrant.
+#
+# Each Warrant operation binds to a real public export of `audio_containers`
+# (`src/lib.rs`), mapping every `ContainerError` variant to its corresponding
+# Warrant `ContainerError` case via `errors=`.
+#
+# proofs_not_live=frontend-refuses-lib: the Rust-subset WIR front end refuses
+# `src/lib.rs` (attributes, `pub mod` submodules, `f64`, `String`, `Vec`),
+# so every `steps-bound` obligation is recorded `not-live` (VER04h section 9,
+# check 18).
+package audio_containers
+revision 0.1.0
+spec code/specs/audio-containers.warrant
+output code/packages/rust/audio-containers/tests/generated/warrant_evidence.rs
+seed 0x4155_4430_365f_4143
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct ContainerSize path=audio_containers::ContainerSize fields=bytes:u64
+struct ChunkCount path=audio_containers::ChunkCount fields=chunks:u64
+struct AudioByteCount path=audio_containers::AudioByteCount fields=bytes:u64
+struct PartitionCount path=audio_containers::PartitionCount fields=partitions:u64
+struct LabelCount path=audio_containers::LabelCount fields=count:u64
+
+op validate_container_bytes export=validate_container_bytes errors=audio_containers::ContainerError/InvalidParameter=INVALID_PARAMETER,InvalidMagic=INVALID_MAGIC,UnsupportedFormat=UNSUPPORTED_FORMAT,TruncatedInput=TRUNCATED_INPUT,MalformedChunk=MALFORMED_CHUNK,DuplicateChunk=DUPLICATE_CHUNK,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,CrcMismatch=CRC_MISMATCH,InvalidText=INVALID_TEXT,PcmExportError=PCM_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_chunk_budget export=validate_chunk_budget errors=audio_containers::ContainerError/InvalidParameter=INVALID_PARAMETER,InvalidMagic=INVALID_MAGIC,UnsupportedFormat=UNSUPPORTED_FORMAT,TruncatedInput=TRUNCATED_INPUT,MalformedChunk=MALFORMED_CHUNK,DuplicateChunk=DUPLICATE_CHUNK,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,CrcMismatch=CRC_MISMATCH,InvalidText=INVALID_TEXT,PcmExportError=PCM_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_audio_frame_bytes export=validate_audio_frame_bytes errors=audio_containers::ContainerError/InvalidParameter=INVALID_PARAMETER,InvalidMagic=INVALID_MAGIC,UnsupportedFormat=UNSUPPORTED_FORMAT,TruncatedInput=TRUNCATED_INPUT,MalformedChunk=MALFORMED_CHUNK,DuplicateChunk=DUPLICATE_CHUNK,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,CrcMismatch=CRC_MISMATCH,InvalidText=INVALID_TEXT,PcmExportError=PCM_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_flac_block_bounds export=validate_flac_block_bounds ret=(u64,u64) errors=audio_containers::ContainerError/InvalidParameter=INVALID_PARAMETER,InvalidMagic=INVALID_MAGIC,UnsupportedFormat=UNSUPPORTED_FORMAT,TruncatedInput=TRUNCATED_INPUT,MalformedChunk=MALFORMED_CHUNK,DuplicateChunk=DUPLICATE_CHUNK,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,CrcMismatch=CRC_MISMATCH,InvalidText=INVALID_TEXT,PcmExportError=PCM_ERROR faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op validate_flac_rice_partition export=validate_flac_rice_partition errors=audio_containers::ContainerError/InvalidParameter=INVALID_PARAMETER,InvalidMagic=INVALID_MAGIC,UnsupportedFormat=UNSUPPORTED_FORMAT,TruncatedInput=TRUNCATED_INPUT,MalformedChunk=MALFORMED_CHUNK,DuplicateChunk=DUPLICATE_CHUNK,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,CrcMismatch=CRC_MISMATCH,InvalidText=INVALID_TEXT,PcmExportError=PCM_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_au_header_bounds export=validate_au_header_bounds ret=(u64,u64) errors=audio_containers::ContainerError/InvalidParameter=INVALID_PARAMETER,InvalidMagic=INVALID_MAGIC,UnsupportedFormat=UNSUPPORTED_FORMAT,TruncatedInput=TRUNCATED_INPUT,MalformedChunk=MALFORMED_CHUNK,DuplicateChunk=DUPLICATE_CHUNK,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,CrcMismatch=CRC_MISMATCH,InvalidText=INVALID_TEXT,PcmExportError=PCM_ERROR faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op validate_label_count export=validate_label_count errors=audio_containers::ContainerError/InvalidParameter=INVALID_PARAMETER,InvalidMagic=INVALID_MAGIC,UnsupportedFormat=UNSUPPORTED_FORMAT,TruncatedInput=TRUNCATED_INPUT,MalformedChunk=MALFORMED_CHUNK,DuplicateChunk=DUPLICATE_CHUNK,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,CrcMismatch=CRC_MISMATCH,InvalidText=INVALID_TEXT,PcmExportError=PCM_ERROR faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op checked_riff_chunk_end export=checked_riff_chunk_end ret=(u64,u64) errors=audio_containers::ContainerError/InvalidParameter=INVALID_PARAMETER,InvalidMagic=INVALID_MAGIC,UnsupportedFormat=UNSUPPORTED_FORMAT,TruncatedInput=TRUNCATED_INPUT,MalformedChunk=MALFORMED_CHUNK,DuplicateChunk=DUPLICATE_CHUNK,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,CrcMismatch=CRC_MISMATCH,InvalidText=INVALID_TEXT,PcmExportError=PCM_ERROR faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
