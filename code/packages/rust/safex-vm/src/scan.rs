@@ -35,7 +35,7 @@
 //! the characters that occur in a stop matter; every other character behaves
 //! the same (it sends every state back to the start), so they share column 0.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 /// Why a stop set was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,14 +77,37 @@ fn longest(ends: &[(u32, u32)]) -> (u32, u32) {
 
 /// An upper bound on the table's entries for `words`, to be charged **before**
 /// [`Stops::build`] allocates it: one state per character plus the start, and
-/// one column per distinct character plus one.
-pub(crate) fn table_cost(words: &[String]) -> Option<u64> {
-    let chars = words.iter().map(|w| w.chars().count() as u64).sum::<u64>();
-    let mut distinct: Vec<char> = words.iter().flat_map(|w| w.chars()).collect();
-    distinct.sort_unstable();
-    distinct.dedup();
-    // `None`: past `u64`, so past every limit.
-    chars.checked_add(1)?.checked_mul(distinct.len() as u64 + 1)
+/// one column per distinct character plus one. `None` if that is more than
+/// `limit`.
+///
+/// Pricing the stops must not cost what it is meant to refuse. The characters
+/// are therefore read one at a time, never collected, and reading stops as
+/// soon as the price passes `limit`: both factors only grow. So at most
+/// `limit` characters are read, and the set of different ones stays small
+/// (its square is under `limit`).
+///
+/// ```text
+/// stops {"ab", "ac"}    read   a   b   a   c
+///                       chars  1   2   3   4
+///                       seen   1   2   2   3
+///                       price  4   9  12  20 = (chars + 1) x (seen + 1)
+/// ```
+pub(crate) fn table_cost(words: &[String], limit: u64) -> Option<u64> {
+    let mut chars = 0_u64;
+    let mut distinct: BTreeSet<char> = BTreeSet::new();
+    let mut cost = 1_u64;
+    for c in words.iter().flat_map(|w| w.chars()) {
+        chars = chars.checked_add(1)?;
+        distinct.insert(c);
+        // `None`: past `u64`, so past every limit.
+        cost = chars
+            .checked_add(1)?
+            .checked_mul(distinct.len() as u64 + 1)?;
+        if cost > limit {
+            return None;
+        }
+    }
+    (cost <= limit).then_some(cost)
 }
 
 impl Stops {
@@ -259,6 +282,18 @@ mod tests {
     }
 
     #[test]
+    fn the_table_is_priced_exactly_and_refused_past_the_limit() {
+        // Four characters, three of them different: 5 x 4.
+        let stops = words(&["ab", "ac"]);
+        assert_eq!(table_cost(&stops, 20), Some(20));
+        assert_eq!(table_cost(&stops, 19), None);
+        assert_eq!(table_cost(&stops, u64::MAX), Some(20));
+        // Nothing to read is the start state and the column of the others.
+        assert_eq!(table_cost(&[], 1), Some(1));
+        assert_eq!(table_cost(&[], 0), None);
+    }
+
+    #[test]
     fn overlapping_occurrences_are_all_reported_in_order() {
         let stops = Stops::build(&words(&["aa"])).unwrap();
         assert_eq!(begins(&stops, "aaaa"), [0, 1, 2]);
@@ -349,7 +384,7 @@ mod tests {
     fn the_table_is_priced_before_it_is_built() {
         let set = words(&["abc", "cab"]);
         let stops = Stops::build(&set).unwrap();
-        assert!(table_cost(&set).unwrap() >= stops.table.len() as u64);
-        assert_eq!(table_cost(&set), Some(7 * 4));
+        assert!(table_cost(&set, u64::MAX).unwrap() >= stops.table.len() as u64);
+        assert_eq!(table_cost(&set, u64::MAX), Some(7 * 4));
     }
 }

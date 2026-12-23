@@ -2965,3 +2965,33 @@ fn worst_case_charges_for_a_text_before_building_it() {
         }
     }
 }
+
+/// The stops of `text up to` are refused before anything is copied from them.
+/// The price of the table needs the count of characters and of different
+/// characters; taking those by collecting every character once copied 1.1 GiB
+/// from a 300 MB stop, only to refuse it (the seventh review's F2).
+#[test]
+fn oversized_stops_are_refused_without_copying_them() {
+    // Longer than `max_compile_steps` in one repeated letter, and shorter
+    // than it in letters that are all different.
+    let long = "a".repeat(4_000_000);
+    let distinct: String = ('\u{10000}'..).take(200_000).collect();
+    let many = vec!["ab"; 200_000];
+    for (name, stops) in [
+        ("one long stop", vec![long.as_str()]),
+        ("a long stop after a short one", vec!["-->", long.as_str()]),
+        ("many different characters", vec![distinct.as_str()]),
+        ("many short stops", many),
+    ] {
+        let p = pattern(Extent::Search, |ir| ir.scan_up_to(&stops, false));
+        let before = TOTAL.with(Cell::get);
+        let result = CheckedPattern::compile(&p, Limits::default());
+        let allocated = TOTAL.with(Cell::get) - before;
+        println!(
+            "STOPS | {name} | {} | {allocated} bytes",
+            show_compile(&result)
+        );
+        assert_eq!(result.expect_err(name).id.as_str(), "SFX-LIM-004", "{name}");
+        assert!(allocated <= BASE, "{name}: allocated {allocated} bytes");
+    }
+}

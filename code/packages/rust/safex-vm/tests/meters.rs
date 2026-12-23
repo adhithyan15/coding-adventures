@@ -355,6 +355,50 @@ fn the_result_budget_of_find_is_exact() {
     }
 }
 
+/// The states of `the same text as` are charged to the workspace as they are
+/// met. A workspace of exactly the peak of a match passes, and one byte less
+/// is a typed error.
+#[test]
+fn the_workspace_of_the_same_text_states_is_exact() {
+    let compile = |max_vm_workspace_bytes| {
+        let limits = Limits {
+            max_vm_workspace_bytes,
+            ..Limits::default()
+        };
+        checked(Extent::WholeText, limits, |ir| {
+            let a = ir.literal("a");
+            let run = ir.repeat(a, 1, Some(8));
+            let x = ir.capture("x", run);
+            let comma = ir.literal(",");
+            let same = ir.same_text("x");
+            ir.seq(&[x, comma, same])
+        })
+    };
+    let text = "aaaaaaaa,aaaaaaaa";
+    let (found, usage) = compile(Limits::default().max_vm_workspace_bytes)
+        .is_match_with_usage(text)
+        .unwrap();
+    assert!(found);
+    let need = usage.workspace_bytes;
+    // The peak is above what is reserved at the start of a match, which is
+    // all that a match of the empty text takes: the states made it.
+    let (_, idle) = compile(need).is_match_with_usage("").unwrap();
+    assert!(
+        idle.workspace_bytes < need,
+        "{} {need}",
+        idle.workspace_bytes
+    );
+
+    assert_eq!(compile(need).is_match(text), Ok(true));
+    assert_eq!(
+        compile(need - 1).is_match(text),
+        Err(MatchError::LimitExceeded {
+            resource: MatchResource::WorkspaceBytes,
+            limit: need - 1,
+        })
+    );
+}
+
 /// Template parts that write nothing must still cost iteration steps.
 #[test]
 fn empty_template_parts_are_charged_to_the_iteration_budget() {
