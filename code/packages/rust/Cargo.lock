@@ -2490,12 +2490,15 @@ name = "chief-of-staff-net-fetch"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-agent-manifest",
+ "chief-of-staff-host-control-protocol",
  "chief-of-staff-tool-api",
+ "coding-adventures-json-serializer",
  "coding-adventures-json-value",
  "coding_adventures_zeroize",
  "http-core",
  "http1",
  "operation-primitives",
+ "serde_json",
  "tls-platform",
 ]
 
@@ -5634,7 +5637,7 @@ dependencies = [
 
 [[package]]
 name = "coding_adventures_warrant_grammar"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "coding_adventures_ct_compare",
  "coding_adventures_sha256",
