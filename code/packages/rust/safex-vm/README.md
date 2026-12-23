@@ -217,6 +217,10 @@ assert_eq!(flipped, "1=a 2=b");
 
   A `replace` also pays one iteration step per template part to read the
   template, and again for every match, even for parts that write nothing.
+- **Raising a size limit** can turn a typed error into an abort: much of the
+  memory is allocated infallibly. Keep the limits for untrusted patterns at or
+  near the defaults. Compiling peaked at about 752 bytes per instruction
+  (measured with every limit at `u64::MAX`, not a bound). See SAFEX21 §12.2.
 - **Cost.** One search is modelled as at most `P × (N + 1)` steps. `find_all`,
   `split` and `replace` remember the states that led nowhere (Reps, TOPLAS
   1998), so `a|a*b` over `aaaa…` is linear: modelled at `3 × P × (N + 1)`
@@ -239,8 +243,14 @@ assert_eq!(flipped, "1=a 2=b");
 ## Testing
 
 ```sh
-cargo test -p safex-vm
+cargo test --release -p safex-vm --features trace
 ```
+
+A plain debug `cargo test -p safex-vm` is **very slow** (the suite runs tens of
+thousands of generated cases). Use `--release` as above, or the profile flags
+in `BUILD`, which optimise while keeping `debug-assertions` and
+`overflow-checks` on; `--release` alone turns those two off. `BUILD` also runs
+the unit tests and the fuzz targets without the `trace` feature.
 
 - `tests/support/oracle.rs`: an exhaustive matcher written separately from the
   VM.
