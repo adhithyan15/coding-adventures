@@ -132,8 +132,12 @@ library reads no environment variable: the preload injects the mode, which can
 be set only once and not after the first test definition or assertion. This
 replaces the `TF_SABOTAGE` variable KILN22 §4.2 names. The CLI adds the preload
 for `--sabotage never-pass` with test files and rejects every other mode there
-(exit 2). `Suite.run` writes only to an injected `HostReport`
-(`src/host-ports.ts`); with none, the report is in `Summary.tapOutput`. Assertions in this package's hooks and in `describe` bodies keep their real
+(exit 2). `Suite.run` writes TAP only to an
+injected `HostTapOut` and other diagnostics only to a `HostReport`
+(`src/host-ports.ts`); with neither, the report is in `Summary.tapOutput`. Ids
+and messages are escaped as `host-tap-out` (VER38) fixes, so none can forge a
+TAP line. The property runner reads no `CI` variable: its caller passes
+`isCi`. Assertions in this package's hooks and in `describe` bodies keep their real
 verdict.
 
 Each test defined with this package's `it`/`test` reports whether its own body

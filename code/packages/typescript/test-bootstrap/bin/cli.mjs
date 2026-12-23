@@ -11,6 +11,7 @@ import {
   USAGE_EXIT,
   Parser,
   ParseErrors,
+  tapText,
 } from "../dist/index.js";
 
 async function main() {
@@ -129,7 +130,8 @@ async function main() {
   const summary = await suite.run({
     seed: BigInt(seed),
     sabotage: sabotage !== "none",
-    // The harness owns no output stream; this is where one is wired in.
+    // The harness owns no output stream; this is where they are wired in.
+    tap: tapText((line) => process.stdout.write(line + "\n")),
     report: {
       info: (line) => process.stdout.write(line + "\n"),
       problem: (line) => process.stderr.write(line + "\n"),

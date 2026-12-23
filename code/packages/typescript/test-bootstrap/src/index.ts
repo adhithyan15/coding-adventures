@@ -1,5 +1,6 @@
 export * from "./types.js";
-export type { HostReport } from "./host-ports.js";
+export type { BailReason, HostReport, HostTapOut } from "./host-ports.js";
+export { tapText } from "./tap-out.js";
 export * from "./verdict.js";
 export * from "./deep_equal.js";
 export * from "./prng.js";

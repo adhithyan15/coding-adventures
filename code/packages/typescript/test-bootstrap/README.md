@@ -67,10 +67,16 @@ test files.
 ## Host services
 
 `src/` reads no environment and owns no output stream. The sabotage mode arrives
-through the preload, and `Suite.run` writes only to a `HostReport` you pass as
-`report` (`{ info(line), problem(line) }`, `src/host-ports.ts`); without one the
-report is in `Summary.tapOutput`. A self-test scans `src/` to keep it so.
-`bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
+through the preload. `Suite.run` takes two ports (`src/host-ports.ts`):
+
+- `tap`, a `HostTapOut`: typed TAP records. `tapText(writeLine)` turns them into
+  lines, escaping every id and message so that none can forge a line. Without
+  it the report is only in `Summary.tapOutput`.
+- `report`, a `HostReport`: diagnostics that are not TAP (a panic's stack).
+
+`checkProperty` and `assertProperty` do not read `CI`: pass `isCi: true` where
+the output is public, so that a counterexample is reported only as a digest.
+A self-test scans `src/` for host globals. `bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
 declares none of that authority; rebuilding it as a composition package is
 separate work.
 
