@@ -11,6 +11,12 @@ import re
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 MAX_HISTORY = 16 << 20
+# KILN22 section 3.4: a package also declares its ACTIONS in the same log, as
+# keys "@actions:action:<name>".  Run records and revocations are not shards;
+# they live under pilot/ and this reducer never looks at them.
+ACTION_PREFIX = "@actions:action:"
+ACTION_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?\Z")
+RECORDS_DIR = "pilot/"
 
 
 def _canonical_options():
@@ -87,10 +93,53 @@ def validate_recipe(recipe):
                 raise ValueError("invalid literal argv")
 
 
+def _strings(value, what, limit, allow_empty=True):
+    """A bounded list of distinct one-line strings."""
+    if (not isinstance(value, list) or len(value) > 4096 or (not allow_empty and not value)
+            or any(not isinstance(x, str) or not x or len(x) > limit
+                   or any(c in x for c in "\x00\n\r") for x in value)
+            or len(value) != len(set(value))):
+        raise ValueError(f"invalid or duplicate action {what}")
+
+
+def _relative_pattern(pattern):
+    """A path or glob relative to the package; ".." may only lead it."""
+    parts = pattern.split("/")
+    while parts and parts[0] == "..":
+        parts.pop(0)
+    if "\\" in pattern or not parts or any(p in {"", ".", ".."} for p in parts):
+        raise ValueError("invalid action path pattern")
+
+
+def validate_action(action):
+    exact(action, ("rule", "inputs", "uses", "outputs", "tests", "removed_tests", "why"))
+    if not isinstance(action["rule"], str) or not NAME.fullmatch(action["rule"]):
+        raise ValueError("invalid action rule")
+    _strings(action["inputs"], "inputs", 256, allow_empty=False)
+    _strings(action["uses"], "uses", 128)
+    _strings(action["outputs"], "outputs", 256)
+    _strings(action["tests"], "tests", 512)
+    _strings(action["removed_tests"], "removed_tests", 512)
+    for pattern in action["inputs"] + action["outputs"]:
+        _relative_pattern(pattern)
+    if any(not ACTION_NAME.fullmatch(use) for use in action["uses"]):
+        raise ValueError("invalid action name in uses")
+    why = action["why"]
+    if not isinstance(why, str) or not why.strip() or len(why.encode()) > 8192:
+        raise ValueError("an action must say why it exists")
+
+
+def is_action_key(key):
+    return isinstance(key, str) and key.startswith(ACTION_PREFIX)
+
+
 def validate_change(change):
     exact(change, ("key", "previous", "value"))
     key, previous, value = change["key"], change["previous"], change["value"]
-    if key != "@recipe":
+    if is_action_key(key):
+        if not ACTION_NAME.fullmatch(key[len(ACTION_PREFIX):]):
+            raise ValueError("invalid action name")
+    elif key != "@recipe":
         flat_name(key)
     if (not isinstance(previous, list) or len(previous) > 64
             or any(not isinstance(p, str) or not HEX.fullmatch(p) for p in previous)
@@ -98,6 +147,9 @@ def validate_change(change):
         raise ValueError("invalid predecessor list")
     if key == "@recipe":
         validate_recipe(value)
+    elif is_action_key(key):
+        if value is not None:
+            validate_action(value)
     elif value is not None:
         exact(value, ("sha256", "mode"))
         if (not isinstance(value["sha256"], str) or not HEX.fullmatch(value["sha256"])
@@ -121,6 +173,7 @@ def replay(shards, package, allow_forks=False):
     ancestors contain every record is the only acceptable current value.
     Sorting is for deterministic serialization, never conflict resolution.
     """
+    shards = {name: data for name, data in shards.items() if not name.startswith(RECORDS_DIR)}
     if len(shards) > 4096 or sum(map(len, shards.values())) > MAX_HISTORY:
         raise ValueError("history limit exceeded")
     groups, represented = {}, []
@@ -272,7 +325,7 @@ def file_fact(data):
 def verify_files(state, files):
     actual = {name: file_fact(data) for name, data in files.items()}
     expected = {name: value for name, value in state["values"].items()
-                if name != "@recipe" and value is not None}
+                if not name.startswith("@") and value is not None}
     if expected != actual:
         raise ValueError("current inputs differ from recorded facts; record a change shard")
 
@@ -282,6 +335,8 @@ def changes_for(state, files, recipe):
     desired = {name: file_fact(data) for name, data in files.items()} | {"@recipe": recipe}
     changes = []
     for key in sorted(set(desired) | set(state["heads"])):
+        if is_action_key(key):
+            continue  # A file comparison never tombstones an action.
         value = desired.get(key)
         if key not in state["heads"] or state["values"].get(key) != value or len(state["heads"][key]) != 1:
             changes.append({"key": key, "previous": state["heads"].get(key, []), "value": value})
