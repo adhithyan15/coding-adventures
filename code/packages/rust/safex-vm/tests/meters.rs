@@ -320,6 +320,41 @@ fn many_matches_with_many_captures_hit_the_result_budget() {
     assert_eq!(resource(p.find_all(&text)), MatchResource::ResultBytes);
 }
 
+/// What `find` returns costs one `Match` and one slot per capture. A result
+/// budget of exactly that passes, and one byte less is a typed error.
+#[test]
+fn the_result_budget_of_find_is_exact() {
+    use std::mem::size_of;
+    for captures in [0, 2] {
+        let slot = size_of::<Option<std::ops::Range<usize>>>();
+        let need = size_of::<safex_vm::Match>() + captures * slot;
+        let compile = |max_result_bytes| {
+            let limits = Limits {
+                max_result_bytes,
+                ..Limits::default()
+            };
+            checked(Extent::Search, limits, |ir| {
+                let mut steps = vec![ir.literal("a")];
+                for i in 0..captures {
+                    let x = ir.literal("x");
+                    steps.push(ir.capture(&format!("c{i}"), x));
+                }
+                ir.seq(&steps)
+            })
+        };
+        let text = format!("a{}", "x".repeat(captures));
+        let found = compile(need).find(&text).unwrap().expect("a match");
+        assert_eq!(found.captures.len(), captures);
+        assert_eq!(
+            compile(need - 1).find(&text),
+            Err(MatchError::LimitExceeded {
+                resource: MatchResource::ResultBytes,
+                limit: need as u64 - 1,
+            })
+        );
+    }
+}
+
 /// Template parts that write nothing must still cost iteration steps.
 #[test]
 fn empty_template_parts_are_charged_to_the_iteration_budget() {

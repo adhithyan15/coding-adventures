@@ -431,3 +431,52 @@ fn sizes_past_u64_max_are_over_maximal_limits() {
         assert_eq!(id_with(&p, limits), "SFX-LIM-004", "{counts:?}");
     }
 }
+
+/// Compiles under a step budget of exactly `total`, and is refused by the
+/// **total** check (which names no node) under one less.
+fn compile_steps_are_exactly(total: u64, p: &Pattern) {
+    let held = |max_compile_steps| Limits {
+        max_compile_steps,
+        ..Limits::default()
+    };
+    let at = CheckedPattern::compile(p, held(total));
+    assert!(at.is_ok(), "{total}: {:?}", at.err());
+    let e = CheckedPattern::compile(p, held(total - 1)).expect_err("one step short");
+    assert_eq!(e.id.as_str(), "SFX-LIM-004");
+    assert!(
+        e.path.is_empty(),
+        "a node was refused, not the total: {e:?}"
+    );
+}
+
+/// The total of the compile steps is the root's lowering work plus what the
+/// keyword tries and stop automata cost to build. Only a pattern with one of
+/// those has a total above every node's own count, so only such a pattern
+/// reaches the total check.
+///
+/// - `"ab" | "cd" | "ef"`: lowering is 3 for each branch (two characters and
+///   the node) and 1 for the choice, 10. The trie is 6 bytes and `1 + 2` for
+///   each of 3 words, 15. Total 25.
+/// - `text up to "-->"`, then `"a"{20}`: lowering is 1 for the scan, 61 for
+///   the repetition (20 copies of `2 + 1`, and the node) and 1 for the
+///   sequence, 63. The automaton has `(3 + 1)` states of `(2 + 1)` columns,
+///   12. Total 75. With the stop included it is also consumed, 3 more
+///   lowering steps: 78. (The repetition keeps the total above what
+///   validating the finished program costs, which has the same limit.)
+#[test]
+fn the_total_of_the_compile_steps_is_exact() {
+    let keywords = pattern(|ir| {
+        let words = ["ab", "cd", "ef"].map(|w| ir.literal(w));
+        ir.choice(&words)
+    });
+    compile_steps_are_exactly(25, &keywords);
+    for (include, total) in [(false, 75), (true, 78)] {
+        let scan = pattern(|ir| {
+            let stop = ir.scan_up_to(&["-->"], include);
+            let a = ir.literal("a");
+            let many = ir.repeat(a, 20, Some(20));
+            ir.seq(&[stop, many])
+        });
+        compile_steps_are_exactly(total, &scan);
+    }
+}

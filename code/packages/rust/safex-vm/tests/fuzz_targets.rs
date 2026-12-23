@@ -1189,19 +1189,22 @@ fn budgets_delivering(
             })
         }
         "results" => {
-            // No result at all fits in zero bytes; there is nothing to hold
-            // where nothing matched.
-            let holds_one = match &baseline {
-                Answer::First(found) => found.is_some(),
-                Answer::All(all) => !all.is_empty(),
-                _ => true,
+            let limit: Set = |l, n| l.max_result_bytes = n as usize;
+            // `find` returns at most one match, so its need is known exactly:
+            // the match and one slot per capture. Iteration's is not
+            // measured here: all that is known is that no result fits in
+            // zero bytes. Where nothing matched there is nothing to hold.
+            let (need, exact) = match &baseline {
+                Answer::First(Some(found)) => {
+                    let slot = std::mem::size_of::<Option<std::ops::Range<usize>>>();
+                    let bytes = std::mem::size_of::<Match>() + found.captures.len() * slot;
+                    (bytes as u64, true)
+                }
+                Answer::First(None) => (0, false),
+                Answer::All(all) => (u64::from(!all.is_empty()), false),
+                _ => (1, false),
             };
-            (
-                u64::from(holds_one),
-                false,
-                MatchResource::ResultBytes,
-                |l, n| l.max_result_bytes = n as usize,
-            )
+            (need, exact, MatchResource::ResultBytes, limit)
         }
         _ => (
             template.len() as u64,
