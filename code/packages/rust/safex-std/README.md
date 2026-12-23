@@ -133,6 +133,22 @@ runs of name characters, and at the default budgets `find_all` over 512 KiB of
 such text ends in a typed budget error (64 KiB completes). Validating a whole
 text looks ahead once.
 
+### `http_url` (`safex-std/url`)
+
+A **subset** of the WHATWG URL Standard's writing grammar
+<https://url.spec.whatwg.org/#url-writing>: absolute `http` and `https` URLs
+with an IPv4 or ASCII-domain host, an optional port to 65535, path, query and
+fragment. Left out: other schemes, relative URLs, IPv6, internationalized and
+`xn--` domains, a domain whose last label starts with a digit, a trailing dot,
+credentials. A browser's parser accepts much more than this; and an accepted
+URL can still point at a private host (CWE-918 is **not** addressed).
+
+Captures `scheme`, `host`, `port`, `path`, `query`, `fragment`.
+
+`explain` reports one issue, `SFX-LIM-007-W`: `safex-lang` cannot look for
+*harmless* splits in a repetition that holds a look-ahead (the domain labels).
+The check for splits that would change a result did run, and passed.
+
 <!-- built-ins -->
 
 ## Read this before using one
@@ -170,6 +186,9 @@ been shown. Nothing here is proved.
 | the four number forms | 190, 197 | **Not addressed**: the size of a number is unbounded | none | `not-live` |
 | `host_name` | 20, 185, 1286 | RFC 1123 labels and both length limits | Label lengths 1 to 130; name lengths 1 to 600; all strings to 9 characters over `a-._`; differential with a control | Modelled |
 | `host_name` | 1333, 400 | Work is linear in the input, with a factor near 254 | Metered steps; budget errors are typed; `explain` finds no issue | Modelled |
+| `http_url` | 20, 185, 186 | Every accepted text has the form of the stated subset | Vectors; every port to 99,999; every scalar value in a path and a query; differential with a control | Modelled |
+| `http_url` | 1333, 400 | Work is linear in the input, with a large factor in a search | Metered steps; budget errors are typed; harmless-split warnings are not analysed | Modelled |
+| `http_url` | 601, 918 | **Not addressed**: a well-formed URL may lead anywhere | none | `not-live` |
 <!-- evidence -->
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The crate | 22 | No host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |

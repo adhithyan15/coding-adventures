@@ -193,3 +193,58 @@ pub fn json_number(s: &str) -> bool {
 pub fn host_name(s: &str) -> bool {
     s.len() <= 253 && s.split('.').all(label)
 }
+
+/// The URL Standard's "URL code points".
+fn url_code_point(c: char) -> bool {
+    let n = u32::from(c);
+    c.is_ascii_alphanumeric()
+        || "!$&'()*+,-./:;=?@_~".contains(c)
+        || (0xA0..=0x10_FFFD).contains(&n)
+            && !(0xFDD0..=0xFDEF).contains(&n)
+            && n & 0xFFFE != 0xFFFE
+}
+
+/// URL code points and percent-encoded bytes.
+fn url_units(s: &str) -> bool {
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        let ok = if c == '%' {
+            (0..2).all(|_| chars.next().is_some_and(|h| h.is_ascii_hexdigit()))
+        } else {
+            url_code_point(c)
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
+
+/// The domain of the subset: a host name whose last label starts with a
+/// letter, with no `--` third and fourth in any label.
+fn url_domain(s: &str) -> bool {
+    host_name(s)
+        && s.split('.').all(|l| l.as_bytes().get(2..4) != Some(b"--"))
+        && s.rsplit('.')
+            .next()
+            .is_some_and(|last| last.starts_with(|c: char| c.is_ascii_alphabetic()))
+}
+
+/// The subset of the URL Standard that `http_url` states, read the way a
+/// parser reads: cut at `#`, then `?`, then the first `/` after `://`.
+pub fn http_url(s: &str) -> bool {
+    let Some((scheme, rest)) = s.split_once("://") else {
+        return false;
+    };
+    let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
+    let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
+    (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        && (ipv4_address(host) || url_domain(host))
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && (port.trim_start_matches('0').is_empty() || port.parse::<u16>().is_ok())
+        && url_units(path)
+        && url_units(query)
+        && url_units(fragment)
+}

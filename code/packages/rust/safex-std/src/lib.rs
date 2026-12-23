@@ -101,7 +101,7 @@ macro_rules! modules {
     };
 }
 
-modules!["ipv4", "uuid", "colour", "email", "rfc3339", "semver", "number", "hostname"];
+modules!["ipv4", "uuid", "colour", "email", "rfc3339", "semver", "number", "hostname", "url"];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,6 +190,11 @@ pub const BUILT_INS: &[BuiltIn] = &[
         name: "host_name",
         module: "safex-std/hostname",
         accepts: "an RFC 1123 host name of at most 253 characters",
+    },
+    BuiltIn {
+        name: "http_url",
+        module: "safex-std/url",
+        accepts: "an absolute http or https URL (a stated subset of the URL Standard)",
     },
 ];
 

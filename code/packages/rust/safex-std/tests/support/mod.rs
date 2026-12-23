@@ -189,6 +189,16 @@ pub fn exhaustive(name: &str, oracle: fn(&str) -> bool, alphabet: &[char], lengt
 /// `explain` finds nothing to report, every public snippet of the module
 /// passes `check_snippet`, and the report says the pattern is unambiguous.
 pub fn explains_clean(name: &str) {
+    explains(name, &[]);
+}
+
+/// As [`explains_clean`], but the harmless-split warnings are reported as not
+/// analysed, and that is the only issue.
+pub fn explains_with_unchecked_warnings(name: &str) {
+    explains(name, &["SFX-LIM-007-W"]);
+}
+
+fn explains(name: &str, expected: &[&str]) {
     let built_in = built_in(name);
     let library = StdLoader::new();
     let lock = lock();
@@ -202,12 +212,17 @@ pub fn explains_clean(name: &str) {
     )
     .unwrap_or_else(|e| panic!("{name}: {e}"));
     assert!(report.contains("unambiguous by the check"), "{report}");
-    assert!(report.contains("issues: none found"), "{report}");
+    assert_eq!(
+        report.contains("issues: none found"),
+        expected.is_empty(),
+        "{report}"
+    );
     assert!(report.contains("linear"), "{report}");
     let source = safex_std::source(built_in.module).unwrap_or_default();
     let checked = check_snippet(source, name, &Parameters::new(), &options, &modules)
         .unwrap_or_else(|e| panic!("{name}: {e}"));
-    assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);
+    let found: Vec<&str> = checked.warnings.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(found, expected, "{name}");
 }
 
 /// The built-in in a search, `anywhere in the text`: every start is live, so
