@@ -76,7 +76,13 @@ struct Oracle<'a> {
     capture_of: HashMap<usize, usize>,
     captures: usize,
     record_branches: bool,
-    memo: HashMap<(usize, usize), Parses>,
+    /// Keyed by node, position and, only when the pattern compares captured
+    /// text, what was captured on the way here.
+    memo: HashMap<(usize, usize, Caps), Parses>,
+    /// Capture name -> index, for `the same text as`.
+    names: HashMap<Vec<String>, usize>,
+    /// Does the pattern hold `the same text as`?
+    compares: bool,
 }
 
 impl<'a> Oracle<'a> {
@@ -107,7 +113,20 @@ impl<'a> Oracle<'a> {
             .map(|(number, (node, _))| (node, number))
             .collect();
         let captures = capture_of.len();
+        let names = capture_of
+            .iter()
+            .filter_map(|(&node, &number)| match &pattern.nodes[node].kind {
+                NodeKind::Capture { name, .. } => Some((name.clone(), number)),
+                _ => None,
+            })
+            .collect();
+        let compares = pattern
+            .nodes
+            .iter()
+            .any(|n| matches!(n.kind, NodeKind::SameText { .. }));
         Self {
+            names,
+            compares,
             pattern,
             chars,
             line_starts,
@@ -158,8 +177,58 @@ impl<'a> Oracle<'a> {
         vec![None; self.captures]
     }
 
+    /// `nested`, read off the text with a counter: a delimiter is always a
+    /// delimiter, so there is at most one way. Returns where the group that
+    /// opens at `at` closes.
+    fn group(
+        &self,
+        at: usize,
+        open: char,
+        close: char,
+        depth: u32,
+        content: NodeId,
+    ) -> Option<usize> {
+        if self.chars.get(at) != Some(&open) {
+            return None;
+        }
+        let allowed = |c: char| match &self.pattern.nodes[content.0].kind {
+            NodeKind::Set { ranges } => ranges.iter().any(|&(a, b)| a <= c as u32 && c as u32 <= b),
+            NodeKind::Literal { text, .. } => text.chars().eq([c]),
+            other => panic!("oracle: unsupported content {other:?}"),
+        };
+        let mut level = 1;
+        for (i, &c) in self.chars.iter().enumerate().skip(at + 1) {
+            if c == open {
+                level += 1;
+                if level > depth {
+                    return None;
+                }
+            } else if c == close {
+                level -= 1;
+                if level == 0 {
+                    return Some(i + 1);
+                }
+            } else if !allowed(c) {
+                return None;
+            }
+        }
+        None
+    }
+
     fn parses(&mut self, node: NodeId, at: usize) -> Parses {
-        if let Some(known) = self.memo.get(&(node.0, at)) {
+        let none = self.none();
+        self.parses_after(node, at, &none)
+    }
+
+    /// [`Self::parses`] having already captured `before`.
+    fn parses_after(&mut self, node: NodeId, at: usize, before: &Caps) -> Parses {
+        let key = if self.compares {
+            before.clone()
+        } else {
+            Caps::new()
+        };
+        let key = (node.0, at, key);
+        if let Some(known) = self.memo.get(&key) {
             return known.clone();
         }
         let pattern = self.pattern;
@@ -184,7 +253,9 @@ impl<'a> Oracle<'a> {
                 for child in children {
                     let mut grown = Vec::new();
                     for (middle, caps, taken) in &out {
-                        for (end, more, also) in self.parses(*child, *middle).iter() {
+                        let so_far = merge(before, caps);
+                        for (end, more, also) in self.parses_after(*child, *middle, &so_far).iter()
+                        {
                             push_new(&mut grown, (*end, merge(caps, more), taken | also));
                         }
                     }
@@ -193,7 +264,7 @@ impl<'a> Oracle<'a> {
             }
             NodeKind::Choice(children) => {
                 for (branch, child) in children.iter().enumerate() {
-                    for item in self.parses(*child, at).iter() {
+                    for item in self.parses_after(*child, at, before).iter() {
                         let mut item = item.clone();
                         if self.record_branches {
                             item.2.insert((node.0, at, item.0, branch));
@@ -212,13 +283,13 @@ impl<'a> Oracle<'a> {
                     spare_used: false,
                 };
                 out = self
-                    .repeat((*child, *min, *max), start, &mut seen)
+                    .repeat((*child, *min, *max), start, before, &mut seen)
                     .as_ref()
                     .clone();
             }
             NodeKind::Capture { child, .. } => {
                 let number = self.capture_of[&node.0];
-                for (end, caps, taken) in self.parses(*child, at).iter() {
+                for (end, caps, taken) in self.parses_after(*child, at, before).iter() {
                     let mut caps = caps.clone();
                     caps[number] = Some((at, *end));
                     push_new(&mut out, (*end, caps, taken.clone()));
@@ -274,10 +345,30 @@ impl<'a> Oracle<'a> {
                     out.push((at, self.none(), Branches::new()));
                 }
             }
+            // Exactly the captured characters, again.
+            NodeKind::SameText { name } => {
+                let number = self.names[name];
+                if let Some((from, to)) = before[number] {
+                    if self.chars[at..].starts_with(&self.chars[from..to]) {
+                        out.push((at + (to - from), self.none(), Branches::new()));
+                    }
+                }
+            }
+            NodeKind::Nested {
+                open,
+                close,
+                depth,
+                content,
+            } => {
+                let one = |s: &str| s.chars().next().expect("a delimiter");
+                if let Some(end) = self.group(at, one(open), one(close), *depth, *content) {
+                    out.push((end, self.none(), Branches::new()));
+                }
+            }
             NodeKind::NotInM1(kind) => panic!("oracle: unsupported node {kind:?}"),
         }
         let out = Rc::new(out);
-        self.memo.insert((node.0, at), out.clone());
+        self.memo.insert(key, out.clone());
         out
     }
 
@@ -296,6 +387,9 @@ impl<'a> Oracle<'a> {
         &mut self,
         (child, min, max): (NodeId, u32, Option<u32>),
         round: Round,
+        // What was captured before the repetition. Nothing captured inside a
+        // round is ever compared outside it.
+        before: &Caps,
         seen: &mut HashMap<Round, Parses>,
     ) -> Parses {
         // Without a maximum, all counts from `min` up behave alike.
@@ -313,7 +407,7 @@ impl<'a> Oracle<'a> {
         } = round;
         let mut out = Vec::new();
         if max.is_none_or(|max| done < max) {
-            for (middle, caps, taken) in self.parses(child, at).iter() {
+            for (middle, caps, taken) in self.parses_after(child, at, before).iter() {
                 let spare = max.is_none() && *middle == at && done >= min;
                 if spare && spare_used {
                     continue;
@@ -323,7 +417,7 @@ impl<'a> Oracle<'a> {
                     done: done + 1,
                     spare_used: spare || (*middle == at && spare_used),
                 };
-                let rest = self.repeat((child, min, max), next, seen);
+                let rest = self.repeat((child, min, max), next, before, seen);
                 for (end, more, also) in rest.iter() {
                     push_new(&mut out, (*end, merge(caps, more), taken | also));
                 }

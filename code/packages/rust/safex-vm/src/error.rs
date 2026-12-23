@@ -30,6 +30,20 @@ pub enum DiagnosticId {
     /// `SFX-PRIM-004`: the stops of `text up to` overlap: one is a prefix of,
     /// or occurs inside, another.
     OverlappingStops,
+    /// `SFX-IR-005`: `the same text as` names a capture that is undefined,
+    /// defined later, or in another branch.
+    BadReference,
+    /// `SFX-PRIM-003`: `the same text as` under a `search` extent.
+    SameTextInSearch,
+    /// `SFX-PRIM-005`: the referenced capture may be longer than
+    /// `max_same_text_length`, or has no bound.
+    SameTextTooLong,
+    /// `SFX-PRIM-006`: something up to and including the referenced capture
+    /// can read a text two ways.
+    AmbiguousBeforeCapture,
+    /// `SFX-PRIM-008`: the referenced capture is not present on every path
+    /// that reaches the reference.
+    CaptureNotPresent,
     /// `SFX-M1-001`: a construct this milestone does not implement. SAFEX21
     /// defines no ID for this; it disappears as the constructs land.
     NotSupportedInM1,
@@ -67,6 +81,11 @@ impl DiagnosticId {
             Self::CaptureInRepetition => "SFX-IR-004",
             Self::InconsistentPolicies => "SFX-IR-007",
             Self::OverlappingStops => "SFX-PRIM-004",
+            Self::BadReference => "SFX-IR-005",
+            Self::SameTextInSearch => "SFX-PRIM-003",
+            Self::SameTextTooLong => "SFX-PRIM-005",
+            Self::AmbiguousBeforeCapture => "SFX-PRIM-006",
+            Self::CaptureNotPresent => "SFX-PRIM-008",
             Self::NotSupportedInM1 => "SFX-M1-001",
             Self::ParseLimit => "SFX-LIM-002",
             Self::RepeatLimit => "SFX-LIM-003",
@@ -183,6 +202,10 @@ pub enum MatchError {
     },
     /// The allocator refused a workspace reservation.
     AllocationFailed,
+    /// `SFX-INT-001`: the VM found its own state impossible (a referenced
+    /// capture longer than the compiler allowed). A bug here, and the call
+    /// stops rather than answer.
+    Invariant,
 }
 
 impl fmt::Display for MatchError {
@@ -201,6 +224,7 @@ impl fmt::Display for MatchError {
                 write!(f, "template part {part} names an unknown capture")
             }
             Self::AllocationFailed => f.write_str("could not reserve VM workspace"),
+            Self::Invariant => f.write_str("SFX-INT-001: the VM reached an impossible state"),
         }
     }
 }

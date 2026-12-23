@@ -726,7 +726,9 @@ impl<'a> Search<'a> {
                 Inst::Char(_) | Inst::Class(_) => out.leaves.push((Leaf::Consume(pc), saved)),
                 // Only the program the VM runs has these, never the one
                 // checked. Fail closed if one ever appears.
-                Inst::Switch(_) | Inst::Scan(_) | Inst::Look(_) => return Err(Exhausted),
+                Inst::Switch(_) | Inst::Scan(_) | Inst::Look(_) | Inst::EqualText(..) => {
+                    return Err(Exhausted)
+                }
                 Inst::Oblige(table, state) => {
                     let mut marks = (*saved).clone();
                     self.budget.keep(
@@ -1387,7 +1389,9 @@ impl<'a> Search<'a> {
                     Inst::Split(first, second) => stack.extend([second, first]),
                     Inst::Assert(_) | Inst::Save(_) | Inst::Oblige(..) => stack.push(pc + 1),
                     Inst::Match => {}
-                    Inst::Switch(_) | Inst::Scan(_) | Inst::Look(_) => return Err(Exhausted),
+                    Inst::Switch(_) | Inst::Scan(_) | Inst::Look(_) | Inst::EqualText(..) => {
+                        return Err(Exhausted)
+                    }
                     #[cfg(test)]
                     Inst::RecallStart => return Err(Exhausted),
                 }

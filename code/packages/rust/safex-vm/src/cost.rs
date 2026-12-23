@@ -1,12 +1,13 @@
 //! # The cost model (SAFEX20 §9, SAFEX21 §5.2) — **modelled**, not proved
 //!
 //! Let `P` be the weighted program size and `N` the input length in scalars.
-//! The VM keeps at most one thread per instruction at each of the `N + 1`
+//! The VM keeps at most one thread per instruction (at an `EqualText`, one per
+//! scalar already compared, which its weight `K` pays for) at each of the `N + 1`
 //! positions, and charges an instruction's weight when a thread executes it.
 //! So one match operation is modelled to take at most
 //!
 //! ```text
-//! P × K × (N + 1)      K = 1 in M1 (no EqualText, no Look)
+//! P × K × (N + 1)      K = 1 here: each factor is inside P
 //! ```
 //!
 //! metered steps. Example: `a+b` searched anywhere is `Char a; Split; Jmp;

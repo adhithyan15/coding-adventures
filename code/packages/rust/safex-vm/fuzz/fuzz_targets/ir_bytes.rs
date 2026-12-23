@@ -159,6 +159,21 @@ fuzz_target!(|data: &[u8]| {
                         include: b.byte() < 128,
                     }
                 }
+                250..=252 => NodeKind::SameText {
+                    name: match b.byte() {
+                        0..=200 => vec![format!("c{}", b.pick(index as u64 + 1)), "s0".into()],
+                        _ => vec!["x".into()],
+                    },
+                },
+                253..=254 => NodeKind::Nested {
+                    open: letters(&mut b, 2),
+                    close: letters(&mut b, 2),
+                    depth: match b.byte() {
+                        255 => u32::MAX,
+                        n => u32::from(n % 6),
+                    },
+                    content: child(&mut b, &mut free, index),
+                },
                 _ => NodeKind::NotInM1(NotInM1::Empty),
             },
         };

@@ -54,13 +54,20 @@ use std::ops::{ControlFlow, Range};
 pub struct AllowedOperations(u8);
 
 impl AllowedOperations {
+    fn single_start() -> Self {
+        Self(1 << Operation::Matches as u8 | 1 << Operation::Find as u8)
+    }
+
     fn for_extent(extent: Extent) -> Self {
         let bit = |o: Operation| 1_u8 << o as u8;
-        let single = bit(Operation::Matches) | bit(Operation::Find);
+        let single = Self::single_start();
         match extent {
-            Extent::WholeText | Extent::AtStart => Self(single),
+            Extent::WholeText | Extent::AtStart => single,
             Extent::Search | Extent::EachLine(_) => Self(
-                single | bit(Operation::FindAll) | bit(Operation::Split) | bit(Operation::Replace),
+                single.0
+                    | bit(Operation::FindAll)
+                    | bit(Operation::Split)
+                    | bit(Operation::Replace),
             ),
         }
     }
@@ -161,7 +168,27 @@ impl CheckedPattern {
         }
         // With `text up to`, the check reads a form of its own, which writes
         // the automata out; the witness is confirmed against the VM's.
-        let ambiguity = if first {
+        let ambiguity = if !facts.referenced.is_empty() {
+            // `the same text as`: the check has rules of its own, under every
+            // ambiguity policy (SAFEX21 §4.1).
+            let saves: Vec<usize> = facts
+                .referenced
+                .iter()
+                .map(|&node| 2 * facts.capture_index[node] + 1)
+                .collect();
+            match lower_for_check(pattern, &facts, limits.max_instructions) {
+                Some((copied, copied_layout)) if copied.validate(&limits).is_ok() => {
+                    ambiguity::analyse_equality((&copied, &copied_layout), &saves, &limits)?;
+                    AmbiguityAnalysis::Unambiguous
+                }
+                _ => {
+                    return Err(CompileError::global(
+                        DiagnosticId::AmbiguityCheckLimit,
+                        "the copies for the same text as are too large to check",
+                    ))
+                }
+            }
+        } else if first {
             AmbiguityAnalysis::NotApplicable
         } else if facts.scans.is_empty() && !facts.has_context {
             ambiguity::analyse(pattern, (&checked, &layout), (&checked, &layout), &limits)?
@@ -187,7 +214,14 @@ impl CheckedPattern {
         }
         Ok(Self {
             ambiguity,
-            allowed: AllowedOperations::for_extent(program.extent),
+            // Equality allows only the operations with one candidate start,
+            // which `each line` otherwise has more than.
+            // By what the pattern says, even if no comparison was written out.
+            allowed: if !facts.referenced.is_empty() {
+                AllowedOperations::single_start()
+            } else {
+                AllowedOperations::for_extent(program.extent)
+            },
             program,
             capture_names: facts.capture_names,
             limits,

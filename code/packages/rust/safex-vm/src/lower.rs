@@ -34,7 +34,7 @@ use crate::ir::{Extent, MatchPolicy, NodeKind, Pattern, PositionKind};
 use crate::program::{Assertion, Inst, Look, Program, ISA_VERSION};
 use crate::scan::Stops;
 use crate::trie::{partition, Sharing, Trie};
-use crate::validate::Validated;
+use crate::validate::{content_ranges, nested_size, single, Validated};
 use std::collections::BTreeMap;
 
 /// What the program is for.
@@ -185,6 +185,10 @@ fn nullable(pattern: &Pattern) -> Vec<bool> {
             NodeKind::Repeat { child, min, .. } => *min == 0 || out[child.0],
             NodeKind::Capture { child, .. } => out[child.0],
             NodeKind::ScanUpTo { include, .. } => !include,
+            // It holds what its capture holds; only leftmost-first asks, and
+            // that refuses equality.
+            NodeKind::SameText { .. } => true,
+            NodeKind::Nested { .. } => false,
             NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => true,
         };
         out.push(empty);
@@ -231,6 +235,46 @@ fn emit_stops_choice(insts: &mut Vec<Inst>, words: &[String]) -> Option<()> {
     Some(())
 }
 
+/// The size of the copy of each node that stands for `the same text as` in
+/// the check's program: the same code without its `Save`s, position tests and
+/// windows. Leaving the tests out matters: equality compares text only, so
+/// the copy must read everything the captured text could be.
+fn copy_sizes(pattern: &Pattern, facts: &Validated) -> Vec<u64> {
+    let mut out: Vec<u64> = Vec::with_capacity(pattern.nodes.len());
+    // Children, and referenced captures, come before.
+    for (index, node) in pattern.nodes.iter().enumerate() {
+        let of = |c: usize| out.get(c).copied().unwrap_or(0);
+        let size = match &node.kind {
+            NodeKind::Seq(c) => c.iter().fold(0_u64, |sum, c| sum.saturating_add(of(c.0))),
+            NodeKind::Choice(c) => c
+                .iter()
+                .fold(2 * (c.len() as u64).saturating_sub(1), |sum, c| {
+                    sum.saturating_add(of(c.0))
+                }),
+            NodeKind::Capture { child, .. } => of(child.0),
+            NodeKind::Repeat {
+                child, min, max, ..
+            } => {
+                let (each, min) = (of(child.0), u64::from(*min));
+                let extra = match max {
+                    None => each.saturating_add(2),
+                    Some(max) => each
+                        .saturating_add(1)
+                        .saturating_mul(u64::from(*max).saturating_sub(min)),
+                };
+                each.saturating_mul(min).saturating_add(extra)
+            }
+            NodeKind::SameText { .. } => of(facts.referent[index]),
+            NodeKind::Position(_) | NodeKind::Context { .. } => 0,
+            // Literals, sets and `nested` are what they are. A `text up to`
+            // is never inside a referenced capture (it has no length bound).
+            _ => facts.size[index],
+        };
+        out.push(size);
+    }
+    out
+}
+
 /// The size of each node when literal branches share a trie, and the tries.
 ///
 /// The validator's sizes are of the unshared program. Children come before
@@ -245,6 +289,7 @@ fn shared_sizes(
     facts: &Validated,
     sharing: Sharing,
     fragments: &[Fragment],
+    copies: &[u64],
     form: Form,
 ) -> Option<(Vec<u64>, Vec<Option<Trie>>)> {
     let count = pattern.nodes.len();
@@ -256,7 +301,8 @@ fn shared_sizes(
     let unwindowed = form == Form::Check && facts.has_context;
     // Leftmost-first loops have their own shape ([`Loop`]).
     let first = pattern.policies.match_policy == MatchPolicy::LeftmostFirst;
-    if sharing == Sharing::Off && fragments.is_empty() && !unwindowed && !first {
+    let copying = form == Form::Check && !facts.referenced.is_empty();
+    if sharing == Sharing::Off && fragments.is_empty() && !unwindowed && !first && !copying {
         return Some((sizes, tries));
     }
     let windowed = in_windows(pattern);
@@ -338,6 +384,9 @@ fn shared_sizes(
                     scan
                 }
             }
+            NodeKind::SameText { .. } if form == Form::Check => {
+                *copies.get(*facts.referent.get(index)?)?
+            }
             _ => continue,
         };
         sizes[index] = size;
@@ -345,9 +394,70 @@ fn shared_sizes(
     Some((sizes, tries))
 }
 
+/// `nested`, written out level by level, outside in and then back:
+///
+/// ```text
+/// open                        level 1 of D
+/// L: Split B, E
+/// B: Split C, G     C: class  Jmp L        (content, if there is any)
+/// G:   ... level 2 ...                     (not at the innermost level)
+///      Jmp L
+/// E: close
+/// ```
+///
+/// A loop, not recursion, so no depth can overflow the stack. No two of the
+/// instructions a level waits at accept the same character (the delimiters
+/// differ and are cut from the class), so one thread per start survives.
+fn emit_nested(
+    insts: &mut Vec<Inst>,
+    (open, close): (char, char),
+    depth: u64,
+    class: Option<usize>,
+) -> Option<()> {
+    let has_content = class.is_some();
+    // (the loop's `Split`, the level's `close`), outermost first.
+    let mut open_levels: Vec<(usize, usize)> = Vec::new();
+    open_levels
+        .try_reserve_exact(usize::try_from(depth).ok()?)
+        .ok()?;
+    for level in (1..=depth).rev() {
+        let start = insts.len();
+        let end = start.checked_add(usize::try_from(nested_size(level, has_content)).ok()?)?;
+        let last = end.checked_sub(1)?;
+        let again = start.checked_add(1)?;
+        open_levels.push((again, last));
+        insts.push(Inst::Char(open));
+        if level == 1 && !has_content {
+            break;
+        }
+        insts.push(Inst::Split(start + 2, last));
+        if let Some(class) = class {
+            if level > 1 {
+                insts.push(Inst::Split(start + 3, start + 5));
+            }
+            insts.push(Inst::Class(class));
+            insts.push(Inst::Jmp(again));
+        }
+    }
+    // Close the levels from the innermost out: each inner group is followed by
+    // the jump back into the level around it.
+    while let Some((_, last)) = open_levels.pop() {
+        if insts.len() != last {
+            return None;
+        }
+        insts.push(Inst::Char(close));
+        if let Some(&(again, _)) = open_levels.last() {
+            insts.push(Inst::Jmp(again));
+        }
+    }
+    Some(())
+}
+
 /// What remains to be emitted.
 enum Task {
-    Node(usize, bool),
+    /// A node, whether it reads backward, and whether it is part of a copy
+    /// standing for `the same text as` ([`copy_sizes`]).
+    Node(usize, bool, bool),
     /// The trie of a choice, whose code ends at `usize`.
     Trie(usize, usize),
     /// An instruction that belongs to a node whose code ends at `usize`.
@@ -419,7 +529,11 @@ fn lower_form(
             .map(|(i, stops)| scan_fragment(i, stops))
             .collect::<Option<Vec<_>>>()?,
     };
-    let (sizes, tries) = shared_sizes(pattern, facts, sharing, &fragments, form)?;
+    let copies = match form {
+        Form::Check if !facts.referenced.is_empty() => copy_sizes(pattern, facts),
+        _ => Vec::new(),
+    };
+    let (sizes, tries) = shared_sizes(pattern, facts, sharing, &fragments, &copies, form)?;
     let windowed = in_windows(pattern);
     let mut looks: Vec<Look> = Vec::new();
     let first = pattern.policies.match_policy == MatchPolicy::LeftmostFirst;
@@ -448,10 +562,10 @@ fn lower_form(
     // The two anchors and `Match` are attributed to the root.
     layout.origin.resize(insts.len(), (root, insts.len()));
 
-    let mut stack = vec![Task::Node(pattern.root.0, false)];
+    let mut stack = vec![Task::Node(pattern.root.0, false, false)];
     while let Some(task) = stack.pop() {
         // `reversed`: inside an `after` window, where code reads backward.
-        let (index, reversed) = match task {
+        let (index, reversed, copy) = match task {
             Task::Trie(node, end) => {
                 let trie = tries.get(node)?.as_ref()?;
                 let after = insts.len().checked_add(trie.len())?;
@@ -464,10 +578,13 @@ fn lower_form(
                 layout.origin.push((node, end));
                 continue;
             }
-            Task::Node(index, reversed) => (index, reversed),
+            Task::Node(index, reversed, copy) => (index, reversed, copy),
         };
         let start = insts.len();
-        let size = |node: usize| usize::try_from(sizes[node]).ok();
+        let size = |node: usize| {
+            let table = if copy { &copies } else { &sizes };
+            usize::try_from(*table.get(node)?).ok()
+        };
         // Tasks in emission order; pushed reversed.
         let mut next = Vec::new();
         match &pattern.nodes.get(index)?.kind {
@@ -483,7 +600,7 @@ fn lower_form(
                 insts.push(Inst::Class(class));
             }
             NodeKind::Seq(children) => {
-                next.extend(children.iter().map(|c| Task::Node(c.0, reversed)));
+                next.extend(children.iter().map(|c| Task::Node(c.0, reversed, copy)));
                 if reversed {
                     next.reverse();
                 }
@@ -504,7 +621,7 @@ fn lower_form(
                 // The trie's end is where its code falls through to: the next
                 // instruction, `Jmp end` or `end` itself.
                 let code = |branch: &Option<usize>| match branch {
-                    Some(child) => Task::Node(*child, reversed),
+                    Some(child) => Task::Node(*child, reversed, copy),
                     None => Task::Trie(index, end),
                 };
                 for branch in rest {
@@ -525,7 +642,9 @@ fn lower_form(
                 entries.push(at);
                 // The check never enters a window, so its choices are not
                 // sites; both forms then number the sites alike.
-                if entries.len() > 1 && !windowed[index] {
+                // Nor is a choice inside a copy: which branch a comparison
+                // "took" is no part of any result.
+                if entries.len() > 1 && !windowed[index] && !copy {
                     layout.sites.push(Site {
                         node: index,
                         start,
@@ -539,7 +658,7 @@ fn lower_form(
             } => {
                 let each = size(child.0)?;
                 let end = start.checked_add(size(index)?)?;
-                next.extend((0..*min).map(|_| Task::Node(child.0, reversed)));
+                next.extend((0..*min).map(|_| Task::Node(child.0, reversed, copy)));
                 let mandatory = each.checked_mul(usize::try_from(*min).ok()?)?;
                 let mut at = start.checked_add(mandatory)?;
                 match max {
@@ -555,25 +674,67 @@ fn lower_form(
                             Inst::Jmp(at)
                         };
                         next.push(Task::Emit(Inst::Split(body, end), index, end));
-                        next.push(Task::Node(child.0, reversed));
+                        next.push(Task::Node(child.0, reversed, copy));
                         next.push(Task::Emit(again, index, end));
                     }
                     Some(max) => {
                         for _ in *min..*max {
                             let body = at.checked_add(1)?;
                             next.push(Task::Emit(Inst::Split(body, end), index, end));
-                            next.push(Task::Node(child.0, reversed));
+                            next.push(Task::Node(child.0, reversed, copy));
                             at = body.checked_add(each)?;
                         }
                     }
                 }
             }
+            // A copy reads the text and records nothing.
+            NodeKind::Capture { child, .. } if copy => {
+                next.push(Task::Node(child.0, reversed, copy));
+            }
             NodeKind::Capture { child, .. } => {
                 let slot = facts.capture_index[index].checked_mul(2)?;
                 let end = start.checked_add(size(index)?)?;
                 next.push(Task::Emit(Inst::Save(slot), index, end));
-                next.push(Task::Node(child.0, reversed));
+                next.push(Task::Node(child.0, reversed, copy));
                 next.push(Task::Emit(Inst::Save(slot.checked_add(1)?), index, end));
+            }
+            NodeKind::Position(_) if copy => {}
+            NodeKind::Context { .. } if copy => {}
+            NodeKind::SameText { .. } => {
+                let capture = *facts.referent.get(index)?;
+                match form {
+                    Form::Check => next.push(Task::Node(capture, false, true)),
+                    Form::Run => {
+                        let slot = facts.capture_index.get(capture)?.checked_mul(2)?;
+                        let bound = u32::try_from((*facts.max_chars.get(index)?)?).ok()?;
+                        insts.push(Inst::EqualText(slot, bound));
+                    }
+                }
+            }
+            NodeKind::Nested {
+                open,
+                close,
+                depth,
+                content,
+            } => {
+                let kind = &pattern.nodes.get(content.0)?.kind;
+                let ranges = content_ranges(kind, single(open)?, single(close)?)?;
+                let has_content = !ranges.is_empty();
+                let class = match (has_content, class_of[index]) {
+                    (false, _) => None,
+                    (true, Some(known)) => Some(known),
+                    (true, None) => {
+                        classes.push(ranges.into_boxed_slice());
+                        class_of[index] = Some(classes.len() - 1);
+                        class_of[index]
+                    }
+                };
+                emit_nested(
+                    &mut insts,
+                    (single(open)?, single(close)?),
+                    u64::from(*depth),
+                    class,
+                )?;
             }
             NodeKind::Position(kind) => insts.push(Inst::Assert(match kind {
                 PositionKind::StartOfText => Assertion::StartOfText,
@@ -600,7 +761,7 @@ fn lower_form(
                         // Priced once its code exists.
                         cost: 0,
                     });
-                    next.push(Task::Node(child.0, *behind));
+                    next.push(Task::Node(child.0, *behind, false));
                     next.push(Task::Emit(Inst::Match, index, end));
                 }
             }
@@ -639,6 +800,8 @@ fn lower_form(
     insts.extend(close.map(Inst::Assert));
     insts.push(Inst::Match);
     layout.origin.resize(insts.len(), (root, insts.len()));
+    // By what was written out: a comparison under `{0,0}` is not.
+    let history = insts.iter().any(|i| matches!(i, Inst::EqualText(..)));
     let mut program = Program {
         version: ISA_VERSION,
         extent: pattern.extent,
@@ -650,6 +813,7 @@ fn lower_form(
         looks,
         obliging: form == Form::Check,
         slot_count: facts.capture_names.len().checked_mul(2)?,
+        history,
     };
     for pc in 0..program.insts.len() {
         if let Inst::Look(i) = program.insts[pc] {

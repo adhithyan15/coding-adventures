@@ -572,7 +572,7 @@ Lifting restriction 3 requires a proof that equality checks for different
 starts cannot interfere, or a separately budgeted algorithm. Either is a spec
 revision.
 
-### 7.4 Implementation status (`safex-vm`, M2)
+### 7.4 Implementation status (`safex-vm`, M2 and M3)
 
 The check of §7.1 exists for the node kinds `safex-vm` implements. The claim
 stays `not-live` (SAFEX21 §12): it has tests and no proof. It makes these
@@ -597,6 +597,36 @@ points of §7 exact, or falls short of them:
   separated-repetition node, so a separator problem that changes a result is
   reported as `001`).
 - **Rewrites** are one fixed sentence per kind.
+- **`the same text as`.** The checker does exactly this, and nothing
+  cleverer:
+  1. For each referenced capture, a separate pass requires that everything
+     from the start through the capture's end has one derivation
+     (`SFX-PRIM-006`). It treats every position test as able to pass, so it
+     may refuse more than it must, never less.
+  2. It writes the pattern with each comparison replaced by a copy of the
+     captured sub-pattern, **without** the captures, position tests and
+     windows inside it: a comparison reads only text, so a copy that kept a
+     test would not be an over-approximation.
+  3. It runs the §7 search on that pattern, whatever the `ambiguity` policy.
+     No two results: accepted. Two results: rejected as "not decided"
+     (`SFX-LIM-007`), with no witness, because the real pattern may still be
+     unambiguous. Out of budget: rejected (`SFX-LIM-007`).
+  So some unambiguous patterns are refused. For example, with `a* ` before a
+  capture of exactly 1,024 characters the pass of step 1 exceeds its default
+  budget; 256 characters are analysed.
+- **The other restrictions of §7.3 in `safex-vm`.** NAME must be a capture
+  that appears earlier in the pattern (`SFX-IR-005`). `leftmost-first` with
+  `the same text as` is rejected (`SFX-IR-007`): priority there would let
+  captures, not the text, decide which thread survives.
+  `max_same_text_length` defaults to 1,024 characters. A capture of the empty
+  text equals the empty text. Under `each line`, the one start is the start
+  of each line.
+- **`nested`.** `safex-vm` implements less than §4.9: OPEN and CLOSE are one
+  character each and differ (`SFX-PRIM-004` if equal); X is one character or
+  one character set, and a delimiter is never content even when the set names
+  it. So a text has at most one reading and the depth bound is exact.
+  `max_nesting_depth_match` defaults to 64. Longer delimiters (`/*`, `*/`)
+  and a general X are not implemented (`SFX-M1-001`).
 - **Budgets.** `max_ambiguity_check_steps`, default 2,000,000, and
   `max_ambiguity_check_bytes`, default 64 MiB. Literal branches of a choice
   share their prefixes in the search, and other branches are paired only when

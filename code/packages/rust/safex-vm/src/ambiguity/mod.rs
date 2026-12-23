@@ -38,6 +38,7 @@
 //! [`AmbiguityAnalysis::NotAnalysed`], which is **not** "no ambiguity".
 
 mod confirm;
+mod derivation;
 mod graph;
 mod search;
 #[cfg(test)]
@@ -47,7 +48,7 @@ use crate::error::{CompileError, DiagnosticId};
 use crate::ir::{Pattern, Span};
 use crate::limits::Limits;
 use crate::lower::Layout;
-use crate::program::Program;
+use crate::program::{Inst, Program};
 use crate::NodeId;
 use search::{Rules, Verdict};
 use std::ops::Range;
@@ -180,6 +181,67 @@ fn analyse_forms(
         }
     };
     Ok((analysis, size))
+}
+
+/// The checks of a pattern with `the same text as` (SAFEX20 §7.3), on the
+/// check's program, in which each comparison is a copy of its capture's
+/// sub-language. `saves` are the closing `Save` slots of the captures referred
+/// to.
+///
+/// 1. `SFX-PRIM-006`: the paths from the start to each of those slots read
+///    every text one way only ([`derivation`]).
+/// 2. The pattern with the copies has no two results. It reads every text the
+///    real pattern reads, so "none" holds for the real one too.
+///
+/// A two-results finding here is of the copy, which may read what the real
+/// comparison would not. No witness is shown and nothing is claimed either
+/// way: the pattern is **not analysed**, and refused whatever the policy.
+///
+/// # Errors
+///
+/// `SFX-PRIM-006`, or `SFX-LIM-007` for "not decided" and "out of budget".
+pub(crate) fn analyse_equality(
+    (program, layout): Lowered<'_>,
+    saves: &[usize],
+    limits: &Limits,
+) -> Result<(), CompileError> {
+    let budget = || {
+        search::Budget::new(
+            limits.max_ambiguity_check_steps,
+            limits.max_ambiguity_check_bytes,
+        )
+    };
+    let limit = |why| CompileError::global(DiagnosticId::AmbiguityCheckLimit, why);
+    let out_of_budget = "the ambiguity check ran out of budget, so the pattern was not analysed";
+    // One budget for all the prefixes together.
+    let mut shared = budget();
+    for &slot in saves {
+        let target = program.insts.iter().position(|&i| i == Inst::Save(slot));
+        // A capture under `{0,0}` is never written out, nor is its reader.
+        let Some(target) = target else {
+            continue;
+        };
+        match derivation::unambiguous_up_to(program, target, &mut shared) {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(CompileError::global(
+                    DiagnosticId::AmbiguousBeforeCapture,
+                    "everything up to a capture that the same text as reads \
+                     must read a text one way only",
+                ))
+            }
+            Err(search::Exhausted) => return Err(limit(out_of_budget)),
+        }
+    }
+    let mut own = budget();
+    match search::search(program, layout, &mut own, Rules::default()).0 {
+        Verdict::None => Ok(()),
+        Verdict::OutOfBudget => Err(limit(out_of_budget)),
+        Verdict::Found(_) => Err(limit(
+            "with the same text as read as any text its capture allows, the pattern has \
+             two results, so it was not decided",
+        )),
+    }
 }
 
 /// What `ambiguity: reject` does with an analysis: only "unambiguous" passes.

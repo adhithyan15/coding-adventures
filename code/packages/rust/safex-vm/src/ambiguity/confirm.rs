@@ -167,7 +167,7 @@ fn walk(
             match program.insts[reader.pc] {
                 Inst::Char(_) | Inst::Class(_) => blocked.push(reader),
                 // Not in the unshared program; a reader here simply dies.
-                Inst::Switch(_) | Inst::Oblige(..) => {}
+                Inst::Switch(_) | Inst::Oblige(..) | Inst::EqualText(..) => {}
                 // Asked directly, not through the automaton the search used.
                 Inst::Scan(i) => {
                     let words = &program.scans[i].words;

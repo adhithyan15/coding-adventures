@@ -69,6 +69,7 @@ use crate::ir::MatchPolicy;
 use crate::limits::Limits;
 use crate::memo::{Memo, Rule};
 use crate::program::{is_word, Assertion, Inst, Program};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 /// An unset capture slot.
@@ -81,7 +82,13 @@ struct Thread {
     pc: usize,
     start: usize,
     slots: Slots,
+    /// At an `EqualText`: how many bytes of the capture have been matched.
+    progress: usize,
 }
+
+/// A thread standing at an `EqualText`: the instruction, and how far into the
+/// comparison it is.
+type State = (usize, usize);
 
 /// The best match found so far.
 pub(crate) struct Found {
@@ -238,6 +245,9 @@ pub(crate) struct Vm<'a> {
     seen: Vec<u64>,
     generation: u64,
     stack: Vec<(usize, Slots)>,
+    /// The `EqualText` states that have a thread at the position being built.
+    /// Every other instruction is marked in `seen`.
+    states: BTreeSet<State>,
     best: Option<Found>,
     /// Under `leftmost-first`: a match was just recorded, so every thread of
     /// lower priority than the one that made it is to be dropped.
@@ -253,6 +263,8 @@ pub(crate) struct Vm<'a> {
     to: usize,
     /// The bytes reserved for this call.
     workspace: u64,
+    /// `max_vm_workspace_bytes`.
+    max_workspace: u64,
 }
 
 /// What the scanners of a text of `length` bytes add to the workspace.
@@ -335,6 +347,7 @@ impl<'a> Vm<'a> {
             seen,
             generation: 0,
             stack: reserve(2 * n + 1)?,
+            states: BTreeSet::new(),
             best: None,
             cut: false,
             memo: None,
@@ -343,6 +356,7 @@ impl<'a> Vm<'a> {
             from: 0,
             to: text.len(),
             workspace: needed,
+            max_workspace: limits.max_vm_workspace_bytes,
         })
     }
 
@@ -401,6 +415,111 @@ impl<'a> Vm<'a> {
         self.memo = (rule != Rule::Off).then(|| Memo::new(rule, room));
     }
 
+    /// Begin the thread list of a new position.
+    fn advance(&mut self) {
+        self.generation += 1;
+        // Dropping the entries costs what inserting them did.
+        self.states.clear();
+    }
+
+    /// Is this the first thread in this state at this position?
+    ///
+    /// The state is the instruction and, at an `EqualText`, how far into the
+    /// comparison the thread is. **What it captured is not part of it**, even
+    /// though a comparison reads the captures. That is safe because of what
+    /// the ambiguity check decided ([`crate::ambiguity`]): the pattern, with
+    /// each comparison replaced by a copy of what was captured, gives no text
+    /// two results.
+    ///
+    /// Suppose two threads are in one state with different captures, and one
+    /// of them, `A`, can still match with the rest of the text. In the copy
+    /// pattern the other, `B`, has read the same text so far and is at the
+    /// same place (mid-comparison it may follow `A`'s path through the copy,
+    /// which read the very same characters). So `B` followed by `A`'s ending
+    /// is a second result for one text, which the check ruled out. Therefore
+    /// **neither can match**, and dropping either changes nothing.
+    ///
+    /// So the states are fixed in number by the program, one per instruction
+    /// and at most `K` per `EqualText`: the step bound does not depend on the
+    /// check, only the answers do. `EqualText` states are not known at
+    /// admission, so each is charged to the workspace budget before it is
+    /// kept.
+    fn first(
+        &mut self,
+        meters: &mut Meters,
+        pc: usize,
+        progress: usize,
+    ) -> Result<bool, MatchError> {
+        if !matches!(self.program.insts[pc], Inst::EqualText(..)) {
+            if self.seen[pc] == self.generation {
+                return Ok(false);
+            }
+            self.seen[pc] = self.generation;
+            return Ok(true);
+        }
+        let state = (pc, progress);
+        if self.states.contains(&state) {
+            return Ok(false);
+        }
+        // This state and, in the lists for this position and the last, its
+        // thread and capture slots; three times over for container room.
+        let word = std::mem::size_of::<usize>() as u64;
+        let slot_vector = (self.program.slot_count as u64 + 5) * word;
+        let each = 3 * (std::mem::size_of::<State>() + 2 * std::mem::size_of::<Thread>()) as u64
+            + 2 * slot_vector;
+        let needed = self
+            .workspace
+            .saturating_add(each.saturating_mul(self.states.len() as u64 + 1));
+        if needed > self.max_workspace {
+            return Err(exceeded(MatchResource::WorkspaceBytes, self.max_workspace));
+        }
+        meters.usage.workspace_bytes = meters.usage.workspace_bytes.max(needed);
+        self.states.insert(state);
+        Ok(true)
+    }
+
+    /// Queue a thread that waits for the next character.
+    fn wait(&mut self, meters: &mut Meters, thread: Thread) -> Result<(), MatchError> {
+        if self.next.len() >= self.max_threads {
+            return Err(exceeded(
+                MatchResource::LiveThreads,
+                self.max_threads as u64,
+            ));
+        }
+        self.next
+            .try_reserve(1)
+            .map_err(|_| MatchError::AllocationFailed)?;
+        self.next.push(thread);
+        meters.usage.peak_threads = meters.usage.peak_threads.max(self.next.len());
+        Ok(())
+    }
+
+    /// The bytes an `EqualText` compares against: what the capture at `slot`
+    /// recorded, or `None` if it recorded nothing, and then the thread dies.
+    fn recorded(
+        &self,
+        slots: &Slots,
+        slot: usize,
+        bound: u32,
+    ) -> Result<Option<(usize, usize)>, MatchError> {
+        let Some(slots) = slots else {
+            return Ok(None);
+        };
+        let (Some(&from), Some(&to)) = (slots.get(slot), slots.get(slot + 1)) else {
+            return Err(MatchError::Invariant);
+        };
+        if from == UNSET || to == UNSET {
+            return Ok(None);
+        }
+        // A scalar is at most four bytes.
+        match to.checked_sub(from) {
+            Some(length) if length as u64 <= 4 * u64::from(bound) && to <= self.text.len() => {
+                Ok(Some((from, to)))
+            }
+            _ => Err(MatchError::Invariant),
+        }
+    }
+
     /// Follow every non-consuming instruction from `pc` at offset `at`, adding
     /// the threads that now wait for a character to `self.next`. An explicit
     /// stack, popped in priority order.
@@ -414,10 +533,9 @@ impl<'a> Vm<'a> {
     ) -> Result<(), MatchError> {
         self.stack.push((pc, slots));
         while let Some((pc, mut slots)) = self.stack.pop() {
-            if self.seen[pc] == self.generation {
+            if !self.first(meters, pc, 0)? {
                 continue;
             }
-            self.seen[pc] = self.generation;
             if let Some(memo) = &mut self.memo {
                 // The program's length fits: `memo_admissible` checked it.
                 let state = pc as u32;
@@ -433,22 +551,32 @@ impl<'a> Vm<'a> {
                 Inst::Char(_) | Inst::Class(_) | Inst::Switch(_) => true,
                 // Where a stop begins it goes on; anywhere else it reads on.
                 Inst::Scan(table) => !self.stop_begins(meters, table, at)?,
+                // An empty capture is equal to the empty text, at once.
+                Inst::EqualText(slot, bound) => self
+                    .recorded(&slots, slot, bound)?
+                    .is_some_and(|(from, to)| from < to),
                 _ => false,
             };
             if waits {
                 // Charged when it is tested against a character.
-                if self.next.len() >= self.max_threads {
-                    return Err(exceeded(
-                        MatchResource::LiveThreads,
-                        self.max_threads as u64,
-                    ));
-                }
-                self.next.push(Thread { pc, start, slots });
-                meters.usage.peak_threads = meters.usage.peak_threads.max(self.next.len());
+                let thread = Thread {
+                    pc,
+                    start,
+                    slots,
+                    progress: 0,
+                };
+                self.wait(meters, thread)?;
                 continue;
             }
             meters.charge(self.program.thread_cost(inst))?;
             match inst {
+                // Here without waiting: the capture is empty (go on) or was
+                // never recorded (die).
+                Inst::EqualText(slot, bound) => {
+                    if self.recorded(&slots, slot, bound)?.is_some() {
+                        self.stack.push((pc + 1, slots));
+                    }
+                }
                 Inst::Scan(_) => self.stack.push((pc + 1, slots)),
                 Inst::Look(window) => {
                     let passes =
@@ -464,6 +592,10 @@ impl<'a> Vm<'a> {
                 Inst::Oblige(..) => {}
                 Inst::Jmp(target) => self.stack.push((target, slots)),
                 Inst::Split(first, second) => {
+                    // At most two entries for each instruction run.
+                    self.stack
+                        .try_reserve(2)
+                        .map_err(|_| MatchError::AllocationFailed)?;
                     self.stack.push((second, slots.clone()));
                     self.stack.push((first, slots));
                 }
@@ -541,7 +673,7 @@ impl<'a> Vm<'a> {
         let before = meters.usage.steps - meters.scan_steps;
         let mut positions = 1_u64;
         let mut at = window.from;
-        self.generation += 1;
+        self.advance();
         self.add(meters, 0, at, None, at)?;
 
         loop {
@@ -564,7 +696,7 @@ impl<'a> Vm<'a> {
             meters.decode()?;
             let after = at + c.len_utf8();
             positions += 1;
-            self.generation += 1;
+            self.advance();
 
             let mut threads = std::mem::take(&mut self.current);
             for thread in threads.drain(..) {
@@ -574,7 +706,23 @@ impl<'a> Vm<'a> {
                 let inst = self.program.insts[thread.pc];
                 meters.charge(self.program.thread_cost(inst))?;
                 // Where a thread that consumes `c` goes on.
+                let mut progress = 0;
                 let on = match inst {
+                    Inst::EqualText(slot, bound) => {
+                        let Some((from, to)) = self.recorded(&thread.slots, slot, bound)? else {
+                            continue;
+                        };
+                        let done = from + thread.progress;
+                        let expected = self.text[..to].get(done..).and_then(|s| s.chars().next());
+                        if expected != Some(c) {
+                            None
+                        } else if done + c.len_utf8() == to {
+                            Some(thread.pc + 1)
+                        } else {
+                            progress = thread.progress + c.len_utf8();
+                            Some(thread.pc)
+                        }
+                    }
                     // Asked before and told no: it reads on.
                     Inst::Scan(_) => Some(thread.pc),
                     Inst::Char(expected) => (c == expected).then_some(thread.pc + 1),
@@ -592,6 +740,13 @@ impl<'a> Vm<'a> {
                     _ => None,
                 };
                 if let Some(pc) = on {
+                    if progress > 0 {
+                        // Still comparing: it waits at the same instruction.
+                        if self.first(meters, pc, progress)? {
+                            self.wait(meters, Thread { progress, ..thread })?;
+                        }
+                        continue;
+                    }
                     self.add(meters, pc, thread.start, thread.slots, after)?;
                     if self.cut {
                         break;
@@ -681,6 +836,7 @@ mod tests {
             looks: Vec::new(),
             obliging: false,
             slot_count: 2,
+            history: false,
         };
         assert!(!program.memo_admissible());
         let limits = Limits::default();
@@ -699,6 +855,68 @@ mod tests {
         assert_eq!(run(true), [(0, 1)], "without the gate a match is lost");
     }
 
+    /// `any(x) EqualText x`, as the whole text.
+    fn comparing(insts: Vec<Inst>) -> Program {
+        Program {
+            version: crate::program::ISA_VERSION,
+            extent: Extent::AtStart,
+            policies: crate::ir::Policies::default(),
+            insts,
+            classes: vec![vec![(0, 0x7F)].into_boxed_slice()],
+            tables: Vec::new(),
+            scans: Vec::new(),
+            looks: Vec::new(),
+            obliging: false,
+            slot_count: 2,
+            history: true,
+        }
+    }
+
+    /// The memo's gate fires for the instruction SafeX emits, not only for the
+    /// test-only one above: no memo is made for a program with `EqualText`.
+    #[test]
+    fn equal_text_gets_no_memo() {
+        let program = comparing(vec![
+            Inst::Assert(Assertion::StartOfText),
+            Inst::Save(0),
+            Inst::Class(0),
+            Inst::Save(1),
+            Inst::EqualText(0, 1),
+            Inst::Match,
+        ]);
+        let limits = Limits::default();
+        program.validate(&limits).unwrap();
+        assert!(!program.memo_admissible());
+        let mut meters = Meters::new(&limits, true);
+        let mut vm = Vm::new(&program, "aa", &limits, &mut meters).unwrap();
+        vm.remember_dead_states(Rule::Sound, &limits);
+        assert!(vm.memo.is_none());
+        let found = iterate(&mut vm, &mut meters);
+        assert_eq!(found.first(), Some(&(0, 2)));
+    }
+
+    /// Validation makes an unrecorded capture unreachable. If a program had
+    /// one all the same, the thread dies: it is not read as empty text.
+    #[test]
+    fn a_comparison_with_nothing_recorded_matches_nothing() {
+        let program = comparing(vec![
+            Inst::Assert(Assertion::StartOfText),
+            Inst::Split(2, 5),
+            Inst::Save(0),
+            Inst::Class(0),
+            Inst::Save(1),
+            Inst::EqualText(0, 4),
+            Inst::Match,
+        ]);
+        let limits = Limits::default();
+        program.validate(&limits).unwrap();
+        for text in ["", "b"] {
+            let mut meters = Meters::new(&limits, true);
+            let mut vm = Vm::new(&program, text, &limits, &mut meters).unwrap();
+            assert_eq!(iterate(&mut vm, &mut meters), [], "{text:?}");
+        }
+    }
+
     /// A thread that has not reached a `Save` must own no slot vector:
     /// seeding one per start position would be work nothing charges for.
     #[test]
@@ -715,11 +933,11 @@ mod tests {
         let mut meters = Meters::new(&limits, false);
         let mut vm = Vm::new(&program, "ab", &limits, &mut meters).unwrap();
 
-        vm.generation += 1;
+        vm.advance();
         vm.add(&mut meters, 0, 0, None, 0).unwrap();
         assert!(vm.next.iter().all(|t| t.slots.is_none()), "waiting for `a`");
         // Past `a`, the `Save` has run.
-        vm.generation += 1;
+        vm.advance();
         vm.next.clear();
         vm.add(&mut meters, 1, 0, None, 1).unwrap();
         assert!(vm.next.iter().all(|t| t.slots.is_some()), "waiting for `b`");

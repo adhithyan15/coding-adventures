@@ -1097,9 +1097,7 @@ fn malformed_arenas_and_unsupported_nodes() {
         NotInM1::Empty,
         NotInM1::SameChoice,
         NotInM1::SameCount,
-        NotInM1::SameText,
         NotInM1::RunSame,
-        NotInM1::Nested,
         NotInM1::Intersect,
         NotInM1::Except,
         NotInM1::Param,
@@ -2232,4 +2230,270 @@ fn leftmost_first_iteration_stays_linear() {
         steps.push(usage.steps);
     }
     assert!(steps[1] < 3 * steps[0], "not linear: {steps:?}");
+}
+
+// --- `the same text as` --------------------------------------------------------
+
+/// `(x: a{min,max}) "." same x`.
+fn doubled(extent: Extent, min: u32, max: u32) -> Pattern {
+    pattern(extent, |ir| {
+        let a = ir.literal("a");
+        let x = ir.repeat(a, min, Some(max));
+        let x = ir.capture("x", x);
+        let dot = ir.literal(".");
+        let same = ir.same_text("x");
+        ir.seq(&[x, dot, same])
+    })
+}
+
+/// A capture of 1 MiB cannot be asked for: the bound is derived from the
+/// capture, and the program that could hold it is past every budget. The
+/// longest the default limit allows, and a much longer one, compare right.
+#[test]
+fn equality_on_the_longest_captures() {
+    let base = Limits::default();
+    let huge = pattern(Extent::WholeText, |ir| {
+        let a = ir.literal("a");
+        let inner = ir.repeat(a, 1024, Some(1024));
+        let x = ir.repeat(inner, 1024, Some(1024));
+        let x = ir.capture("x", x);
+        let same = ir.same_text("x");
+        ir.seq(&[x, same])
+    });
+    refused("a 1 MiB capture", &huge, base, "SFX-LIM-004");
+    refused(
+        "one past max_same_text_length",
+        &doubled(Extent::WholeText, 0, base.max_same_text_length + 1),
+        base,
+        "SFX-PRIM-005",
+    );
+    let long = Limits {
+        max_same_text_length: 16_000,
+        max_repeat: 16_000,
+        ..base
+    };
+    for (name, limits, k) in [
+        ("K = max", base, base.max_same_text_length as usize),
+        ("K = 16000", long, 16_000),
+    ] {
+        let checked = accepted(name, &doubled(Extent::WholeText, 0, k as u32), limits);
+        let half = "a".repeat(k);
+        let text = format!("{half}.{half}");
+        assert_eq!(
+            is_match(name, run_bound(&limits), &checked, &text),
+            Ok(true)
+        );
+        let off = format!("{half}.{}", &half[1..]);
+        assert_eq!(
+            is_match(name, run_bound(&limits), &checked, &off),
+            Ok(false)
+        );
+    }
+    // 1 MiB of lines, each compared in full.
+    let checked = accepted(
+        "each line, K = max",
+        &doubled(Extent::EachLine(LineFamily::Safex), 0, 1024),
+        base,
+    );
+    let half = "a".repeat(1_000);
+    let line = format!("{half}.{}b\n", &half[1..]);
+    let text = line.repeat(MIB / line.len());
+    assert_eq!(
+        is_match("1 MiB of near misses", run_bound(&base), &checked, &text),
+        Ok(false)
+    );
+}
+
+/// `a* (x: a{k}) same x` at the start keeps `k` comparisons going at every
+/// position. The meter counts each, so a long input is a typed error, in time
+/// that follows the units charged. At the longest capture allowed, the check
+/// that everything before `x` reads one way runs out of budget, and the
+/// pattern is refused.
+#[test]
+fn equality_with_every_comparison_distance_live() {
+    let base = Limits::default();
+    let behind_any = |k| {
+        pattern(Extent::AtStart, |ir| {
+            let a = ir.literal("a");
+            let any = ir.repeat(a, 0, None);
+            let a = ir.literal("a");
+            let x = ir.repeat(a, k, Some(k));
+            let x = ir.capture("x", x);
+            let same = ir.same_text("x");
+            ir.seq(&[any, x, same])
+        })
+    };
+    refused(
+        "a* (x: a{1024}) same x",
+        &behind_any(base.max_same_text_length),
+        base,
+        "SFX-LIM-007",
+    );
+    let k = 256;
+    let p = behind_any(k);
+    let checked = accepted("a* (x: a{256}) same x", &p, base);
+    let short = "a".repeat(4 * k as usize);
+    let (found, usage) = find("k live comparisons", run_bound(&base), &checked, &short).unwrap();
+    assert_eq!(found.map(|m| m.span), Some(0..short.len()));
+    assert!(usage.peak_threads > k as usize / 2, "{usage:?}");
+    let chars = short.len() as u64;
+    assert!(usage.steps <= modelled_step_bound(checked.weighted_size(), chars).unwrap());
+    let text = "a".repeat(MIB);
+    let result = find(
+        "k live comparisons, 1 MiB",
+        run_bound(&base),
+        &checked,
+        &text,
+    );
+    assert_eq!(resource(result), "MatchSteps");
+    // With too little workspace the states are refused, not dropped.
+    let tight = Limits {
+        max_vm_workspace_bytes: find_usage_bytes(&checked),
+        ..base
+    };
+    let checked = accepted("little workspace", &p, tight);
+    let result = find("little workspace", run_bound(&tight), &checked, &short);
+    assert_eq!(resource(result), "WorkspaceBytes");
+}
+
+/// The bytes a search of nothing needs.
+fn find_usage_bytes(checked: &CheckedPattern) -> u64 {
+    let (_, usage) = checked.find_with_usage("").expect("within budget");
+    usage.workspace_bytes + 4_096
+}
+
+/// Hundreds of comparisons in a row; thousands are refused at compile time.
+#[test]
+fn many_equalities() {
+    let base = Limits::default();
+    let many = |n: usize, extent| {
+        pattern(extent, |ir| {
+            let x = ir.literal("ab");
+            let mut steps = vec![ir.capture("x", x)];
+            for _ in 0..n {
+                steps.push(ir.same_text("x"));
+            }
+            ir.seq(&steps)
+        })
+    };
+    let checked = accepted("1000 comparisons", &many(1_000, Extent::WholeText), base);
+    let text = "ab".repeat(1_001);
+    assert_eq!(
+        is_match("1000 comparisons", run_bound(&base), &checked, &text),
+        Ok(true)
+    );
+    let e = compiled(
+        "10^5 comparisons",
+        &many(100_000, Extent::WholeText),
+        wide(),
+    )
+    .expect_err("too large");
+    assert!(e.id.as_str().starts_with("SFX-LIM-"), "{e}");
+}
+
+/// `(x: a{1,64}) "." (same x ".")*` over 1 MiB, and the same loop over an
+/// empty capture, which must not spin.
+#[test]
+fn equality_inside_a_repetition() {
+    let base = Limits::default();
+    let looped = |min, max| {
+        pattern(Extent::WholeText, move |ir| {
+            let a = ir.literal("a");
+            let x = ir.repeat(a, min, Some(max));
+            let x = ir.capture("x", x);
+            let dot = ir.literal(".");
+            let same = ir.same_text("x");
+            let dot2 = ir.literal(".");
+            let item = ir.seq(&[same, dot2]);
+            let items = ir.repeat(item, 0, None);
+            ir.seq(&[x, dot, items])
+        })
+    };
+    let checked = accepted("(same x .)*", &looped(1, 64), base);
+    let item = format!("{}.", "a".repeat(63));
+    let text = item.repeat(MIB / item.len());
+    assert_eq!(
+        is_match("1 MiB of repeats", run_bound(&base), &checked, &text),
+        Ok(true)
+    );
+    let checked = accepted("(same nothing .)*", &looped(0, 0), base);
+    let text = format!(".{}", ".".repeat(MIB - 1));
+    assert_eq!(
+        is_match("1 MiB of empty repeats", run_bound(&base), &checked, &text),
+        Ok(true)
+    );
+}
+
+// --- `nested` --------------------------------------------------------------------
+
+fn parens(extent: Extent, depth: u32) -> Pattern {
+    pattern(extent, |ir| {
+        let content = anything(ir);
+        ir.nested('(', ')', depth, content)
+    })
+}
+
+/// At the depth limit on 1 MiB: balanced text is matched, one level too deep
+/// is not, and a text that opens a new attempt at every position stays within
+/// the meter. One level past the limit is refused when compiled.
+#[test]
+fn nesting_at_the_depth_limit_on_a_megabyte() {
+    let base = Limits::default();
+    let max = base.max_nesting_depth_match;
+    refused(
+        "nested, one past the depth limit",
+        &parens(Extent::Search, max + 1),
+        base,
+        "SFX-LIM-003",
+    );
+    let unlimited = Limits {
+        max_nesting_depth_match: u32::MAX,
+        ..base
+    };
+    refused(
+        "nested, 4 x 10^9 deep",
+        &parens(Extent::Search, u32::MAX),
+        unlimited,
+        "SFX-LIM-004",
+    );
+    let checked = accepted("nested at the limit", &parens(Extent::WholeText, max), base);
+    let d = max as usize;
+    let group = format!("{}{}", "(".repeat(d - 1), ")".repeat(d - 1));
+    let text = format!("({})", group.repeat((MIB - 2) / group.len()));
+    let answer = is_match("1 MiB at full depth", run_bound(&base), &checked, &text);
+    assert_eq!(answer, Ok(true));
+    let deep = format!("{}{}", "(".repeat(d + 1), ")".repeat(d + 1));
+    assert_eq!(
+        is_match("one level too deep", run_bound(&base), &checked, &deep),
+        Ok(false)
+    );
+    let checked = accepted("nested search", &parens(Extent::Search, max), base);
+    let text = "(".repeat(MIB);
+    for (name, result) in [
+        (
+            "1 MiB of opens",
+            find("1 MiB of opens", run_bound(&base), &checked, &text).map(drop),
+        ),
+        (
+            "find_all, 1 MiB of opens",
+            find_all(
+                "find_all, 1 MiB of opens",
+                run_bound(&base),
+                &checked,
+                &text,
+            )
+            .map(drop),
+        ),
+    ] {
+        // Either the whole text is searched in budget or the meter says why.
+        if let Err(e) = result {
+            assert!(
+                matches!(e, MatchError::LimitExceeded { .. }),
+                "{name}: {e:?}"
+            );
+        }
+    }
+    let text = "()".repeat(100_000);
+    let (all, _) = find_all("10^5 groups", run_bound(&base), &checked, &text).unwrap();
+    assert_eq!(all.len(), 100_000);
 }

@@ -103,6 +103,10 @@ pub(crate) enum Inst {
     Scan(usize),
     /// `after` / `before` window `i`: a zero-width test.
     Look(usize),
+    /// `the same text as`: consume exactly the text between the capture slots
+    /// `slot` and `slot + 1`, one scalar at a time, which the compiler bounds
+    /// at `bound` characters. A thread here also holds how far it has read.
+    EqualText(usize, u32),
     /// Only in the program the ambiguity check reads ([`crate::lower::Form`]),
     /// never in one the VM runs: "a stop of table `i` begins here", where its
     /// automaton is in state `q`. The check carries it forward until the text
@@ -110,8 +114,8 @@ pub(crate) enum Inst {
     Oblige(usize, u32),
     /// A test-only opcode whose answer depends on what the thread captured:
     /// continue only if the scalar just before the position is the one at the
-    /// offset in slot 0, further on. It stands for every future opcode of that
-    /// kind (`EqualText`) in the regression test of the memo's gate.
+    /// offset in slot 0, further on. A small opcode that reads captures, for
+    /// the regression test of the memo's gate.
     #[cfg(test)]
     RecallStart,
     Match,
@@ -140,6 +144,8 @@ impl Inst {
             // A window is a fact about the text next to the position.
             | Inst::Look(_)
             | Inst::Match => true,
+            // Reads what the thread captured.
+            Inst::EqualText(..) => false,
             // Never run by the VM.
             Inst::Oblige(..) => false,
             #[cfg(test)]
@@ -171,11 +177,24 @@ pub(crate) struct Program {
     /// May this program hold `Oblige`? Only the ambiguity check's may.
     pub obliging: bool,
     pub slot_count: usize,
+    /// Does the program hold an `EqualText`? Then what a thread can still do
+    /// depends on its captures, and each line is searched from one start.
+    pub history: bool,
 }
 
 impl Program {
-    /// The metered cost of executing one instruction once.
+    /// The metered cost an instruction adds to `P`.
+    ///
+    /// `EqualText` has the factor `K`, its length bound: that many threads,
+    /// one for each distance read, can stand at it at once, each costing one.
     pub(crate) fn weight(&self, inst: Inst) -> u64 {
+        match inst {
+            Inst::EqualText(_, bound) => u64::from(bound.max(1)),
+            _ => self.base_weight(inst),
+        }
+    }
+
+    fn base_weight(&self, inst: Inst) -> u64 {
         match inst {
             Inst::Class(i) => 1 + self.classes.get(i).map_or(0, |c| c.len() as u64),
             Inst::Save(_) => 1 + self.slot_count as u64,
@@ -198,6 +217,8 @@ impl Program {
         match inst {
             // A window is charged as it runs, like a scan.
             Inst::Scan(_) | Inst::Look(_) => 1,
+            // One scalar compared, charged before it is.
+            Inst::EqualText(..) => 1,
             _ => self.weight(inst),
         }
     }
@@ -329,6 +350,9 @@ impl Program {
         if self.insts.last() != Some(&Inst::Match) {
             return bad("the program does not end in Match");
         }
+        if self.history != self.insts.iter().any(|i| matches!(i, Inst::EqualText(..))) {
+            return bad("the history flag does not match the instructions");
+        }
         let mut saved = vec![false; self.slot_count];
         // The `Match` that ends each window's code.
         let mut window_ends = vec![false; len];
@@ -365,6 +389,18 @@ impl Program {
                     return bad("Match before the end")
                 }
                 _ => {}
+            }
+        }
+        // What `EqualText` reads must be a capture the program records, and
+        // its bound within the limit.
+        for &inst in &self.insts {
+            if let Inst::EqualText(slot, bound) = inst {
+                let recorded = slot % 2 == 0
+                    && saved.get(slot) == Some(&true)
+                    && slot.checked_add(1).and_then(|s| saved.get(s)) == Some(&true);
+                if !recorded || bound > limits.max_same_text_length {
+                    return bad("an equality reads no capture, or too long a one");
+                }
             }
         }
         // A capture's two slots are saved together or not at all (a capture
@@ -410,6 +446,7 @@ mod tests {
             looks: Vec::new(),
             obliging: false,
             slot_count: 0,
+            history: false,
         }
     }
 
@@ -423,6 +460,40 @@ mod tests {
             DiagnosticId::CompilerInvariant,
             "{p:?}"
         );
+    }
+
+    #[test]
+    fn rejects_a_malformed_comparison() {
+        let mut good = program(vec![
+            Inst::Save(0),
+            Inst::Save(1),
+            Inst::EqualText(0, 4),
+            Inst::Match,
+        ]);
+        good.slot_count = 2;
+        good.history = true;
+        let limits = Limits::default();
+        good.validate(&limits).unwrap();
+        assert!(!good.memo_admissible());
+        let mut no_flag = good.clone();
+        no_flag.history = false;
+        invalid(no_flag);
+        let mut flag_only = program(vec![Inst::Match]);
+        flag_only.history = true;
+        invalid(flag_only);
+        for bad in [
+            Inst::EqualText(1, 4),
+            Inst::EqualText(2, 4),
+            Inst::EqualText(usize::MAX - 1, 4),
+            Inst::EqualText(0, limits.max_same_text_length + 1),
+        ] {
+            let mut p = good.clone();
+            p.insts[2] = bad;
+            invalid(p);
+        }
+        let mut unsaved = good.clone();
+        unsaved.insts.drain(0..2);
+        invalid(unsaved);
     }
 
     #[test]

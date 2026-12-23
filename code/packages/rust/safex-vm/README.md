@@ -9,13 +9,13 @@ The specification is [SAFEX21](../../../specs/SAFEX21-pattern-vm.md).
 
 ## Status
 
-**Milestones M1 (VM core), M2 (ambiguity check) and part of M3.** Every safety claim is `not-live` until its
+**Milestones M1 (VM core), M2 (ambiguity check) and M3.** Every safety claim is `not-live` until its
 evidence passes (SAFEX21 §12). The crate has tests, not proofs. The cost
 formula is **modelled**. Do not describe it as verified.
 
 | Built | Not built (rejected with `SFX-M1-001`) |
 |---|---|
-| Literals, sets, sequence, choice, greedy repetition, `text up to` literal stops, `after` / `before` windows | Anchored stops, equality nodes, `Nested`, `Intersect`, `Except`, `Param`, `Empty` |
+| Literals, sets, sequence, choice, greedy repetition, `text up to` literal stops, `after` / `before` windows, `the same text as`, one-character `nested` | Anchored stops, same choice, same count, same run, `Intersect`, `Except`, `Param`, `Empty` |
 | Named captures outside repetition | Captures in repetition, value modifiers |
 | Text and line positions (CR LF, LF, CR), ASCII word boundaries | Declared word sets, other line families |
 | Exact case | Case folding |
@@ -36,6 +36,41 @@ run.
 `ir.context(behind, negated, child)` tests the text beside the position without
 consuming it; the child may match at most `max_context_chars` characters.
 `PositionKind::WordBoundary` uses the ASCII word set `0-9 A-Z _ a-z` only.
+
+## `the same text as`
+
+```rust
+use safex_vm::{CheckedPattern, Extent, Ir, Limits};
+
+let mut ir = Ir::new();
+let letter = ir.set(&[('a', 'z')]);
+let name = ir.repeat(letter, 1, Some(8));
+let name = ir.capture("x", name);
+let open = ir.literal("<");
+let middle = ir.literal("></");
+let same = ir.same_text("x");
+let close = ir.literal(">");
+let root = ir.seq(&[open, name, middle, same, close]);
+let tag = CheckedPattern::compile(&ir.finish(root, Extent::WholeText), Limits::default()).unwrap();
+assert!(tag.is_match("<em></em>").unwrap());
+assert!(!tag.is_match("<em></b>").unwrap());
+```
+
+Equality is restricted (SAFEX20 §7.3). The capture comes earlier
+(`SFX-IR-005`), is on every path (`SFX-PRIM-008`), has a length bound of at
+most `max_same_text_length` (`SFX-PRIM-005`), and everything up to it reads
+one way (`SFX-PRIM-006`). Scope is `whole text`, `at start` or `each line`
+(`SFX-PRIM-003`), only `matches` and `find` may be called, and
+`leftmost-first` is refused. The ambiguity check reads each comparison as
+"any text the capture allows", so it refuses some patterns that are in fact
+unambiguous (`SFX-LIM-007`); it never accepts an ambiguous one in our tests.
+
+## `nested`
+
+`ir.nested('(', ')', depth, content)` matches balanced delimiters at most
+`depth` deep (limit `max_nesting_depth_match`, default 64). Delimiters are one
+character each, the content is one character or set, and a delimiter is never
+content. The program grows linearly with the depth and nothing recurses.
 
 ## Match policy
 

@@ -17,7 +17,7 @@ use libfuzzer_sys::fuzz_target;
 use oracle::{all_matches, conflict, Policy};
 use safex_vm::ir::{AmbiguityPolicy, MatchPolicy};
 use safex_vm::{CheckedPattern, Operation};
-use smith::{Choices, Config, Tree, MUTATIONS};
+use smith::{feature, Choices, Config, Tree, MUTATIONS};
 
 /// The most parses the oracle is asked to list. It keeps every parse, so a
 /// repeated choice of repeats makes it (not the crate) exponential.
@@ -51,8 +51,19 @@ fuzz_target!(|data: &[u8]| {
     if c.pick(2) == 0 {
         config = config.swarm(&mut c);
     }
+    // Comparisons and balanced delimiters, half the time.
+    if c.pick(2) == 0 {
+        config.features |= feature::EQUAL | feature::NESTED;
+    }
     let extent = smith::extent(&mut c);
-    let text = smith::text(&mut c, &Config::default(), 10);
+    let text = smith::text(
+        &mut c,
+        &Config {
+            features: config.features | Config::default().features,
+            ..Config::default()
+        },
+        10,
+    );
     let mut tree = smith::tree(&mut c, &config);
     for _ in 0..c.pick(3) {
         if tree.count() < 40 {
@@ -92,7 +103,9 @@ fuzz_target!(|data: &[u8]| {
                 );
             } else {
                 let id = e.id.as_str();
-                let expected = id.starts_with("SFX-LIM-") || id.starts_with("SFX-AMBIG-");
+                let expected = id.starts_with("SFX-LIM-")
+                    || id.starts_with("SFX-AMBIG-")
+                    || ["SFX-PRIM-003", "SFX-PRIM-005", "SFX-PRIM-006"].contains(&id);
                 assert!(expected, "{e}: {pattern:?}");
             }
             return;

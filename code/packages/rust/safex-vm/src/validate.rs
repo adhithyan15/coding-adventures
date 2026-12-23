@@ -42,7 +42,7 @@ use crate::limits::Limits;
 use crate::program::Inst;
 use crate::scan::{table_cost, StopError, Stops};
 use crate::trie::{construction_cost, partition};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What validation learned, for lowering.
 #[derive(Debug)]
@@ -61,6 +61,11 @@ pub(crate) struct Validated {
     pub max_chars: Vec<Option<u64>>,
     /// Does the pattern have `after` or `before` windows?
     pub has_context: bool,
+    /// For a `the same text as` node, the capture node it refers to.
+    pub referent: Vec<usize>,
+    /// The capture nodes that are referred to, each once, in arena order.
+    /// Empty when the pattern has no `the same text as`.
+    pub referenced: Vec<usize>,
 }
 
 /// Children of a node, in order.
@@ -74,8 +79,10 @@ pub(crate) fn children(kind: &NodeKind) -> &[NodeId] {
         | NodeKind::Set { .. }
         | NodeKind::Position(_)
         | NodeKind::ScanUpTo { .. }
+        | NodeKind::SameText { .. }
         | NodeKind::NotInM1(_) => &[],
         NodeKind::Context { child, .. } => std::slice::from_ref(child),
+        NodeKind::Nested { content, .. } => std::slice::from_ref(content),
     }
 }
 
@@ -88,6 +95,111 @@ pub(crate) fn path_to(parent: &[Option<(usize, usize)>], mut node: usize) -> Vec
     }
     path.reverse();
     path
+}
+
+/// Instructions of `nested` to `depth` ([`crate::lower`] writes them out).
+/// With content, one group is `open, Split, Class, Jmp, close` (5) and each
+/// further level adds `open, Split, Split, Class, Jmp, .., Jmp, close` (7);
+/// without content, 2 and 4.
+pub(crate) fn nested_size(depth: u64, has_content: bool) -> u64 {
+    let (first, each) = if has_content { (5, 7) } else { (2, 4) };
+    depth.saturating_sub(1).saturating_mul(each) + first
+}
+
+/// The one scalar of `text`, if it has exactly one.
+pub(crate) fn single(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    chars.next().filter(|_| chars.next().is_none())
+}
+
+/// The content of a `nested` as ranges, **without** its two delimiters: a
+/// delimiter is never content. `None` if the node is not a set or a
+/// one-character literal. The result may be empty.
+pub(crate) fn content_ranges(
+    content: &NodeKind,
+    open: char,
+    close: char,
+) -> Option<Vec<(u32, u32)>> {
+    let mut ranges = match content {
+        NodeKind::Set { ranges } => ranges.clone(),
+        NodeKind::Literal { text, .. } => {
+            let c = u32::from(single(text)?);
+            vec![(c, c)]
+        }
+        _ => return None,
+    };
+    for delimiter in [u32::from(open), u32::from(close)] {
+        if let Some(at) = ranges
+            .iter()
+            .position(|&(low, high)| (low..=high).contains(&delimiter))
+        {
+            let (low, high) = ranges.remove(at);
+            let below = (low < delimiter).then(|| (low, delimiter - 1));
+            let above = (delimiter < high).then(|| (delimiter + 1, high));
+            ranges.splice(at..at, below.into_iter().chain(above));
+        }
+    }
+    Some(ranges)
+}
+
+/// Is the capture node `capture` certainly passed, once, before the node
+/// `reference` is reached? Walks up from the reference marking its ancestors,
+/// then up from the capture to the first marked one.
+///
+/// ```text
+/// Seq [ x: .., Choice [ same x, "z" ] ]     yes: x is before the choice
+/// Seq [ Choice [ x: .., "z" ], same x ]     no:  not on every path
+/// Choice [ x: .., same x ]                  no:  another branch
+/// ```
+#[allow(clippy::too_many_arguments)]
+fn check_reference(
+    pattern: &Pattern,
+    parent: &[Option<(usize, usize)>],
+    mark: &mut [(usize, usize)],
+    reference: usize,
+    capture: usize,
+    steps: &mut u64,
+    limit: u64,
+) -> Result<(), DiagnosticId> {
+    let mut charge = || {
+        *steps = steps.saturating_add(1);
+        (*steps <= limit)
+            .then_some(())
+            .ok_or(DiagnosticId::CompileLimit)
+    };
+    // `mark[a] = (reference, i)`: child `i` of `a` leads to `reference`.
+    let mut at = reference;
+    while let Some(&Some((up, index))) = parent.get(at) {
+        charge()?;
+        mark[up] = (reference, index);
+        at = up;
+    }
+    let mut at = capture;
+    loop {
+        charge()?;
+        // The reference is a leaf, so the root is reached at worst.
+        let Some((up, index)) = parent[at] else {
+            return Err(DiagnosticId::BadReference);
+        };
+        let (marked, towards) = mark[up];
+        if marked == reference {
+            return match pattern.nodes[up].kind {
+                NodeKind::Seq(_) if index < towards => Ok(()),
+                _ => Err(DiagnosticId::BadReference),
+            };
+        }
+        match &pattern.nodes[up].kind {
+            NodeKind::Seq(_) | NodeKind::Capture { .. } => {}
+            NodeKind::Choice(c) if c.len() == 1 => {}
+            NodeKind::Choice(_) | NodeKind::Repeat { min: 0, .. } => {
+                return Err(DiagnosticId::CaptureNotPresent)
+            }
+            NodeKind::Repeat { max: Some(1), .. } => {}
+            NodeKind::Repeat { .. } => return Err(DiagnosticId::CaptureInRepetition),
+            _ => return Err(DiagnosticId::BadReference),
+        }
+        at = up;
+    }
 }
 
 fn valid_segment(s: &str) -> bool {
@@ -193,6 +305,13 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     // What has been and will be spent on the automata of `text up to`.
     let mut scan_entries = 0_u64;
 
+    // Captures by name, among the nodes already seen.
+    let mut captures_by_name: BTreeMap<&[String], usize> = BTreeMap::new();
+    let mut referent = vec![0_usize; count];
+    let mut referenced: BTreeSet<usize> = BTreeSet::new();
+    let mut mark = vec![(usize::MAX, 0_usize); count];
+    let mut reference_steps = 0_u64;
+
     for (index, node) in pattern.nodes.iter().enumerate() {
         let fail = |id, explanation| {
             Err(CompileError {
@@ -230,7 +349,9 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 _ => None,
             },
             NodeKind::Capture { child, .. } => max_chars[child.0],
-            NodeKind::ScanUpTo { .. } => None,
+            NodeKind::ScanUpTo { .. } | NodeKind::Nested { .. } => None,
+            // Set below, from the capture.
+            NodeKind::SameText { .. } => None,
             NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => Some(0),
         };
         windowable[index] = matches!(
@@ -389,6 +510,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 if !seen_names.insert(name.as_slice()) {
                     return fail(Id::MalformedIr, "duplicate capture name");
                 }
+                captures_by_name.insert(name.as_slice(), index);
                 if pattern.policies.match_policy == MatchPolicy::LeftmostLongest
                     && pattern.policies.ambiguity != AmbiguityPolicy::Reject
                 {
@@ -414,6 +536,88 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 | PositionKind::EndOfLine(LineFamily::Safex) => (1, 0),
                 _ => return fail(Id::NotSupportedInM1, "this position is not supported"),
             },
+            NodeKind::SameText { name } => {
+                if pattern.extent == Extent::Search {
+                    return fail(
+                        Id::SameTextInSearch,
+                        "the same text as needs one candidate start, not a search",
+                    );
+                }
+                if pattern.policies.match_policy == MatchPolicy::LeftmostFirst {
+                    return fail(
+                        Id::InconsistentPolicies,
+                        "the same text as needs the ambiguity check, so not leftmost-first",
+                    );
+                }
+                // A capture later in the arena is not in the map yet.
+                let Some(&capture) = captures_by_name.get(name.as_slice()) else {
+                    return fail(
+                        Id::BadReference,
+                        "the same text as needs a capture defined before it",
+                    );
+                };
+                if let Err(id) = check_reference(
+                    pattern,
+                    &parent,
+                    &mut mark,
+                    index,
+                    capture,
+                    &mut reference_steps,
+                    limits.max_compile_steps,
+                ) {
+                    return fail(id, "the referenced capture is not surely before this");
+                }
+                let Some(chars) = max_chars[capture]
+                    .filter(|&chars| chars <= u64::from(limits.max_same_text_length))
+                else {
+                    return fail(
+                        Id::SameTextTooLong,
+                        "the referenced capture may hold too long a text",
+                    );
+                };
+                max_chars[index] = Some(chars);
+                referent[index] = capture;
+                referenced.insert(capture);
+                // One instruction. The work is that of the copy of the
+                // capture which the ambiguity check writes out.
+                (1, work[capture])
+            }
+            NodeKind::Nested {
+                open,
+                close,
+                depth: levels,
+                content,
+            } => {
+                if *levels == 0 || open.is_empty() || close.is_empty() {
+                    return fail(
+                        Id::MalformedIr,
+                        "nested needs two delimiters and a depth of at least 1",
+                    );
+                }
+                if *levels > limits.max_nesting_depth_match {
+                    return fail(Id::RepeatLimit, "the nesting depth bound is too large");
+                }
+                let (Some(open), Some(close)) = (single(open), single(close)) else {
+                    return fail(Id::NotSupportedInM1, "delimiters of one character only");
+                };
+                if open == close {
+                    return fail(Id::OverlappingStops, "the two delimiters must differ");
+                }
+                let Some(ranges) = content_ranges(&pattern.nodes[content.0].kind, open, close)
+                else {
+                    return fail(
+                        Id::NotSupportedInM1,
+                        "nested content must be a set or one character",
+                    );
+                };
+                // The content without the delimiters is a table of its own.
+                class_ranges = class_ranges.saturating_add(ranges.len());
+                if class_ranges > limits.max_class_ranges {
+                    return fail(Id::ParseLimit, "too many set ranges");
+                }
+                let size = nested_size(u64::from(*levels), !ranges.is_empty());
+                (size, size)
+            }
             NodeKind::NotInM1(_) => {
                 return fail(Id::NotSupportedInM1, "this node kind is not supported")
             }
@@ -462,5 +666,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         scans,
         max_chars,
         has_context,
+        referent,
+        referenced: referenced.into_iter().collect(),
     })
 }

@@ -48,6 +48,11 @@ pub mod feature {
     /// How many bits there are.
     pub const COUNT: u32 = 15;
     pub const ALL: u32 = (1 << COUNT) - 1;
+    /// `the same text as`, and balanced delimiters. Opt-in: they are not in
+    /// `ALL`, so that the suites seeded before they existed draw what they
+    /// always drew.
+    pub const EQUAL: u32 = 1 << 15;
+    pub const NESTED: u32 = 1 << 16;
 }
 
 /// The knobs.
@@ -108,31 +113,47 @@ pub enum Tree {
     Scan(Vec<String>, bool),
     /// A window: `(behind, negated, what is looked for)`.
     Context(bool, bool, Box<Tree>),
+    /// `the same text as` one of the captures surely passed by now; the
+    /// number picks which. With none, the empty string.
+    Same(u32),
+    /// `nested` to a depth, with the content set.
+    Nested(u32, Vec<(u32, u32)>),
 }
 
 impl Tree {
     /// Write the tree into `ir`, children first. (Recursive: the generator's
     /// trees are shallow. The crate under test never recurses.)
     pub fn emit(&self, ir: &mut Ir) -> NodeId {
+        self.emit_after(ir, &mut Vec::new())
+    }
+
+    /// [`Self::emit`], knowing which captures are surely passed: `passed`
+    /// gains those this tree surely passes.
+    fn emit_after(&self, ir: &mut Ir, passed: &mut Vec<String>) -> NodeId {
         match self {
             Self::Literal(text) => ir.literal(text),
             Self::Set(ranges) => ir.add(safex_vm::NodeKind::Set {
                 ranges: ranges.clone(),
             }),
             Self::Seq(children) => {
-                let ids: Vec<NodeId> = children.iter().map(|c| c.emit(ir)).collect();
+                let ids: Vec<NodeId> = children.iter().map(|c| c.emit_after(ir, passed)).collect();
                 ir.seq(&ids)
             }
             Self::Choice(children) => {
-                let ids: Vec<NodeId> = children.iter().map(|c| c.emit(ir)).collect();
+                // What one branch captures is not surely passed after it.
+                let ids: Vec<NodeId> = children
+                    .iter()
+                    .map(|c| c.emit_after(ir, &mut passed.clone()))
+                    .collect();
                 ir.choice(&ids)
             }
             Self::Repeat(child, min, max) => {
-                let id = child.emit(ir);
+                let id = child.emit_after(ir, &mut passed.clone());
                 ir.repeat(id, *min, *max)
             }
             Self::Capture(name, child) => {
-                let id = child.emit(ir);
+                let id = child.emit_after(ir, passed);
+                passed.push(name.clone());
                 ir.capture(name, id)
             }
             Self::Position(kind) => ir.position(*kind),
@@ -141,8 +162,18 @@ impl Tree {
                 include: *include,
             }),
             Self::Context(behind, negated, child) => {
-                let id = child.emit(ir);
+                let id = child.emit_after(ir, &mut passed.clone());
                 ir.context(*behind, *negated, id)
+            }
+            Self::Same(pick) => match passed.len() {
+                0 => ir.seq(&[]),
+                n => ir.same_text(&passed[*pick as usize % n]),
+            },
+            Self::Nested(depth, ranges) => {
+                let content = ir.add(safex_vm::NodeKind::Set {
+                    ranges: ranges.clone(),
+                });
+                ir.nested('(', ')', *depth, content)
             }
         }
     }
@@ -198,6 +229,7 @@ impl Tree {
                 return self.windowed();
             }
             Tree::Scan(stops, _) => *self = Tree::Literal(stops[0].clone()),
+            Tree::Same(_) | Tree::Nested(..) => *self = Tree::Seq(Vec::new()),
             Tree::Repeat(_, min, max @ None) => *max = Some(*min + 1),
             _ => {}
         }
@@ -234,6 +266,9 @@ impl Tree {
 }
 
 fn letter(c: &mut dyn Choices, config: &Config) -> char {
+    if config.has(feature::NESTED) && c.below(3) == 0 {
+        return if c.below(2) == 0 { '(' } else { ')' };
+    }
     let pick = c.below(16);
     match pick {
         11 if config.has(feature::WORD) => ' ',
@@ -289,7 +324,27 @@ fn scan(c: &mut dyn Choices, config: &Config) -> Tree {
     Tree::Scan(stops, c.below(2) == 0)
 }
 
+/// Balanced `(` `)` to a small depth; the content may name a delimiter, which
+/// must then never be content.
+fn group(c: &mut dyn Choices, config: &Config) -> Tree {
+    let content = match c.below(3) {
+        0 => vec![(0, 0xD7FF), (0xE000, 0x10_FFFF)],
+        1 => vec![(u32::from('a'), u32::from('b'))],
+        _ => vec![(u32::from('('), u32::from(')'))],
+    };
+    let depth = 1 + c.below(config.bound.max(1)) as u32;
+    Tree::Nested(depth.min(8), content)
+}
+
 fn leaf(c: &mut dyn Choices, config: &Config) -> Tree {
+    // Asked first, and only when switched on: nothing is drawn otherwise.
+    if config.features & (feature::EQUAL | feature::NESTED) != 0 {
+        match c.below(8) {
+            0 | 1 if config.has(feature::EQUAL) => return Tree::Same(c.below(4) as u32),
+            2 if config.has(feature::NESTED) => return group(c, config),
+            _ => {}
+        }
+    }
     for _ in 0..8 {
         match c.below(12) {
             10 if config.has(feature::WORD) => {

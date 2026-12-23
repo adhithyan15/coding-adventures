@@ -208,12 +208,8 @@ pub enum NotInM1 {
     SameChoice,
     /// `SameCount`.
     SameCount,
-    /// `SameText` (lowers to `EqualText`).
-    SameText,
     /// `RunSame` (lowers to `SamePrev`).
     RunSame,
-    /// `Nested`.
-    Nested,
     /// `Intersect`.
     Intersect,
     /// `Except`.
@@ -294,6 +290,42 @@ pub enum NodeKind {
         negated: bool,
         /// What is looked for.
         child: NodeId,
+    },
+    /// `the same text as NAME` (SAFEX20 §7.3): match exactly, scalar for
+    /// scalar, the text the capture `name` recorded.
+    ///
+    /// Equality is not a regular construction, so it is restricted:
+    ///
+    /// - the capture is earlier in the arena and on every path that reaches
+    ///   this node, outside any repetition (`SFX-IR-005`, `SFX-PRIM-008`);
+    /// - its longest text is known and at most `max_same_text_length`
+    ///   characters (`SFX-PRIM-005`);
+    /// - everything up to and including the capture reads any text one way
+    ///   only (`SFX-PRIM-006`);
+    /// - the extent has one candidate start: not `search` (`SFX-PRIM-003`),
+    ///   and only `is_match` and `find` may be called;
+    /// - leftmost-first is refused (`SFX-IR-007`).
+    SameText {
+        /// The capture's name path.
+        name: CapturePath,
+    },
+    /// `nested OPEN and CLOSE, at most D deep, containing X`: `open`, any
+    /// number of content characters or nested groups, `close`, with at most
+    /// `depth` groups open at once (the outermost counts).
+    ///
+    /// In this milestone `open` and `close` are one character each and
+    /// different, and `content` is a set (or a one-character literal). A
+    /// delimiter is **never** content, whatever the set holds, so the text
+    /// decides every step: there is one reading, and the depth bound is exact.
+    Nested {
+        /// The opening delimiter.
+        open: String,
+        /// The closing delimiter.
+        close: String,
+        /// How many groups may be open at once; at least 1.
+        depth: u32,
+        /// The characters allowed inside a group besides nested groups.
+        content: NodeId,
     },
     /// A node kind M1 rejects.
     NotInM1(NotInM1),
@@ -421,6 +453,24 @@ impl Ir {
             behind,
             negated,
             child,
+        })
+    }
+
+    /// `the same text as` the capture with this one-segment name; see
+    /// [`NodeKind::SameText`].
+    pub fn same_text(&mut self, name: &str) -> NodeId {
+        self.add(NodeKind::SameText {
+            name: vec![name.to_owned()],
+        })
+    }
+
+    /// Balanced delimiters to a bounded depth; see [`NodeKind::Nested`].
+    pub fn nested(&mut self, open: char, close: char, depth: u32, content: NodeId) -> NodeId {
+        self.add(NodeKind::Nested {
+            open: open.to_string(),
+            close: close.to_string(),
+            depth,
+            content,
         })
     }
 

@@ -365,7 +365,7 @@ for every match is quadratic in `N`. The VM therefore remembers failures
 - **The gate.** A mark says something about an (instruction, offset) pair
   alone, so it is sound only while no instruction reads a thread's history.
   `safex-vm` decides this with an exhaustive match over its opcodes: a program
-  holding any history-dependent opcode (`EqualText`, when it lands), or too
+  holding any history-dependent opcode (`EqualText`), or too
   many instructions for a 32-bit program counter, runs with **no** memo and
   keeps the `P × (N + 1)²` bound under `max_iteration_steps`.
 - **Scope.** This has tests and no proof (§12).
@@ -382,11 +382,33 @@ change which branch is tried first.
 **Keyword tries.** Building them is priced before lowering, per word and per
 byte, against `max_compile_steps` (`SFX-LIM-004`).
 
-**What makes deduplication exact.** Merging two threads at one instruction is
-correct only if their futures are identical. In v1, a thread's future depends
-only on three things: its instruction, the position and, for `EqualText`, the
-recorded capture. Its history never matters. §5.3 is designed to ensure this for `Scan`
-and `Look`. §3.4 and SAFEX20 §7.3 are designed to ensure it for `EqualText`.
+**What makes deduplication exact.** Merging two threads is correct if their
+futures are identical, or if neither has one. A thread's future depends on
+its instruction, the position and, inside an `EqualText`, how far it has
+compared and what was captured. §5.3 is designed to ensure its history does
+not matter for `Scan` and `Look`.
+
+For `EqualText` the captures are **not** part of the key. A thread is keyed
+by its instruction and, at an `EqualText`, its progress, so there are at most
+`K` states for that instruction and one for every other. The argument rests
+on the check of SAFEX20 §7.3 item 5, that the pattern with each comparison
+replaced by a copy of the captured sub-pattern gives no text two results:
+
+> Let two threads be in one state with different captures, and let `A` still
+> be able to match. In the copy pattern the other thread, `B`, has read the
+> same text and is at the same place (inside a comparison it may follow `A`'s
+> path through the copy, which read the same characters). `B` followed by
+> `A`'s ending is then a second result for that text. So neither can match,
+> and it does not matter which is kept.
+
+Keying by captures instead is unsound for the work bound: threads that can no
+longer match (behind a later `start of text`, say) are not merged, their
+captures differ, and their number grows with the input. An implementation of
+this spec did that and exceeded `P x (N + 1)`. This is an argument, not a
+proof. The step bound does not depend on it; the results do.
+
+A program holding `EqualText` is searched from one start (per line under
+`each line`) and never uses the memo.
 
 ### 5.3 Windows: how `Scan` and `Look` see past the position
 
@@ -736,6 +758,22 @@ For `after` / `before` windows and word boundaries:
 | CWE-400/770 (memory) | Fixed lists, admitted with the workspace | Counting allocator in the hostile suite | `not-live` |
 | CWE-674 (recursion) | A window holds no window; simulation uses a list | Nesting refused (`SFX-IR-003`) | `not-live` |
 | CWE-129/125 (indexing) | Program validator checks each window's code stays inside it; no `unsafe` | Fuzzing | `not-live` |
+
+For `the same text as` (`EqualText`):
+
+| Weakness | What is meant to prevent it | Tests that ran | Status |
+|---|---|---|---|
+| CWE-1333 (super-linear time) | Bounded capture; factor `K` in the weight; one thread per (instruction, progress); one start | Comparisons at the longest bound, 16,000, and 1 MiB of near misses; 256 comparisons live at once on 1 MiB ends in a typed error; inside a repetition and on empty captures over 1 MiB; steps within the modelled bound on 80,000 generated inputs | Modelled |
+| CWE-400/770 (memory) | Comparison states charged to the workspace as they are made; copies priced before they are written | Counting allocator in the hostile suite; copies of copies 40 deep refused; too little workspace is a typed error | `not-live` |
+| Wrong results (an ambiguity accepted) | SAFEX20 §7.3 item 5, fail closed | Brute force over all strings to length 5 on 20,000 accepted patterns, refusals as the control; agreement with an exhaustive matcher, and with PCRE2 backreferences (a local, ignored test) | Modelled |
+
+For `nested`:
+
+| Weakness | What is meant to prevent it | Tests that ran | Status |
+|---|---|---|---|
+| CWE-674 (recursion) | Depth bounded by `max_nesting_depth_match`; expanded by a loop into flat code | A depth of 4 x 10^9 is refused (`SFX-LIM-004`), the limit plus one is refused (`SFX-LIM-003`); 64 KiB stack in the hostile suite | `not-live` |
+| CWE-1333 (super-linear time) | `P` linear in the depth; ordinary instructions only | Full depth and 1 MiB of openings at every position: answered or a typed error | Modelled |
+| CWE-400/770 (memory) | Size priced before lowering | Counting allocator in the hostile suite | `not-live` |
 
 For `leftmost-first`, the meters and limits are unchanged (CWE-1333, CWE-400).
 Its semantics is tested against the `regex` crate on generated patterns; the
