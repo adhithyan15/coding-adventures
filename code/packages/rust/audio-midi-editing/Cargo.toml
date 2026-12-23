@@ -1,0 +1,21 @@
+[package]
+name = "audio-midi-editing"
+version = "0.1.0"
+edition = "2021"
+description = "AUD09: Headless piano-roll MIDI/MPE editing, groove/quantize/humanize, chord/arp, Western & 22-Shruti/Raga scale snap, iterative RDP curve thinning, and audio-to-MIDI transcription"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+midi-core = { path = "../midi-core" }
+indian-music-theory = { path = "../indian-music-theory" }
+music-analysis = { package = "coding_adventures_music_analysis", path = "../music-analysis" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/audio-midi-editing",
+  "source_digest": "8359d4bec6462e604a8b79c7b9a142311dbfd7318cff8c06725a999481be1bdc",
+  "manifest_digest": "11a00722e88c7986dee22f65d99a61a21021fb7ac9e0e2649afb95894113d905",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

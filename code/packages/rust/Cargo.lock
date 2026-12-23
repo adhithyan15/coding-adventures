@@ -742,6 +742,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-midi-editing"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_music_analysis",
+ "coding_adventures_test_bootstrap",
+ "indian-music-theory",
+ "midi-core",
+]
+
+[[package]]
 name = "audio-mixer-realtime"
 version = "0.1.0"
 dependencies = [
