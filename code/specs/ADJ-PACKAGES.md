@@ -126,7 +126,9 @@ import "sha256:9f2c...64hex"                            % a package by exact con
 - **A program-tree relative import may not reach into a package root.** A file found under
   any `--package-root` is loaded only as a package, or it is an error. A package file's
   identity is `(package name, path)`, never a filesystem path, and imports inside a package
-  are served only from that package's verified bytes.
+  are served only from that package's verified bytes. The check compares canonical paths.
+- A root program that sits inside a package directory, such as a `*.query.adj`, imports
+  that package with `import package`, never by relative path. There is no exception.
 - A `sha256:` import written inside a package must still resolve to a declared dependency.
 
 ## 5. Resolution
@@ -198,25 +200,11 @@ CLI.
 ### 5.4 `adj-verify`
 
 `adj-verify` recompiles the program, so it takes the same `--package-root` and `--lock`
-flags and resolves through the same library code. A proof step or citation whose recorded
-package name, version or hash differs from what it resolved is a verification failure.
-
-### 5.3 Fail closed
-
-| Condition | Error |
-|---|---|
-| Package import and no lockfile | `LockMissing` |
-| Name not in the lockfile | `NotLocked` |
-| Computed hash differs from the lock or the `sha256:` import | `HashMismatch` |
-| Manifest name or version differs from what was asked | `IdentityMismatch` |
-| No root has the package | `UnknownPackage` |
-| Two roots have it | `AmbiguousPackage` |
-| Two requirements that the locked version does not both satisfy | `VersionConflict` |
-| Dependency imported but not declared in the importer's manifest | `UndeclaredDependency` |
-| Listed file missing, not a regular file, or over a limit | `BadPackageFile` |
-| Cycle between packages | `Cycle` |
-
-No error falls back to another source. No partial program is evaluated.
+flags and resolves through the same library code; a lock or hash failure is a
+verification failure. It re-runs the program and reads no saved trail, so it checks the
+program against the lock it is given. It does **not** attest which packages produced an
+earlier answer: to establish that, compare the `package` hashes in that answer with the
+lock. Checking a saved trail belongs to a later proof-format design.
 
 ## 6. Namespaces
 
@@ -329,7 +317,8 @@ New tool `adj-pack` (arguments through `cli-builder`):
 change a hash, and concurrent PRs would collide on the same lines. A test helper runs
 `adj-pack lock` into its scratch directory, then runs the CLI with the real verification
 on. Each resolver failure in §5.3 has its own fixture with a committed, deliberately
-wrong lock. These checks run locally and in the affected package's own `BUILD`. This
+wrong lock, as do a root `*.query.adj` inside a package and a relative import from outside
+a package root into it. These checks run locally and in the affected package's own `BUILD`. This
 design adds no check that runs on every pull request: no new CI job and no
 `portfolio_checks.d` entry. Released versions pin hashes; while packages are `0.x` and unreleased, PRs
 do not bump versions.
