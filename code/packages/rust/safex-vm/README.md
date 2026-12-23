@@ -154,3 +154,13 @@ cargo test -p safex-vm
 - `examples/hostile_heavy.rs`: sizes too large for every run (10^8 bytes,
   10^7-deep trees). Run by hand:
   `cargo run -p safex-vm --release --example hostile_heavy`.
+- `fuzz/`: cargo-fuzz targets, a separate project outside the workspace.
+  `ir_bytes` decodes arbitrary bytes into a (mostly broken) IR arena;
+  `smith_ops` drives SafeX-smith and every operation; `differential` compares
+  the VM and the ambiguity check with the oracle. Seeds are in `fuzz/seeds`.
+  From this directory:
+
+  ```sh
+  mkdir -p fuzz/corpus/ir_bytes
+  cargo +nightly fuzz run ir_bytes fuzz/corpus/ir_bytes fuzz/seeds/ir_bytes -- -max_total_time=600
+  ```

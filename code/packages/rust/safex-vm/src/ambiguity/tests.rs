@@ -778,3 +778,25 @@ fn the_memory_budget_stops_the_check() {
     .expect_err("fails closed");
     assert_eq!(error.id, DiagnosticId::AmbiguityCheckLimit);
 }
+
+/// Found by the differential fuzz target. `($ | $ | "\r"){0,2}` then "aa": on
+/// "\raa" the first round can match nothing through either `$` and the second
+/// consume the break. The oracle does not follow an empty round with another,
+/// so it sees one result; the check follows the program, sees two branches
+/// matching the same (empty) text, and refuses. This pins that choice.
+#[test]
+fn overlapping_branches_in_an_empty_round_are_refused() {
+    let found = refused(Extent::WholeText, |ir| {
+        let x = ir.position(PositionKind::EndOfLine(LineFamily::Safex));
+        let y = ir.position(PositionKind::EndOfLine(LineFamily::Safex));
+        let z = ir.literal("\r");
+        let c = ir.choice(&[x, y, z]);
+        let r = ir.repeat(c, 0, Some(2));
+        let tail = ir.literal("aa");
+        ir.seq(&[r, tail])
+    });
+    assert_eq!(
+        (found.id.as_str(), found.witness.as_str()),
+        ("SFX-AMBIG-002", "\raa")
+    );
+}
