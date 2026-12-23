@@ -293,7 +293,9 @@ cargo test -p safex-vm
   `differential` compares the VM and the ambiguity check with the oracle;
   `generate` drives input generation and checks it against the oracle;
   `budgets` sets one budget below what a run used and requires that budget's
-  typed error. The
+  typed error; a compile budget is bisected to the smallest limit that
+  compiles, an ambiguous pattern must be refused at any ambiguity budget, and
+  a subtree under `{0,0}` checks that every node is priced. The
   coverage signal is the targets' own: IR node kinds, diagnostics, and what
   each instruction of the program did (the `trace` feature, which only the
   tests turn on). Without the feature the targets and their assertions are the
