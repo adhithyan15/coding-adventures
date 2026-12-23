@@ -217,6 +217,9 @@ func checkFragment(declared map[string]kp.Declared, f kp.Fragment) (map[string]k
 		if a.Kind != kp.Fetch && (a.Kind != kp.Exec || a.Network) {
 			return nil, errors.New("action " + a.Name + ": only a fetch may use the network")
 		}
+		if a.Kind == kp.Fetch && len(a.Uses) > 0 {
+			return nil, errors.New("action " + a.Name + ": a fetch uses no other action, since it has the network")
+		}
 		tests = tests || (a.Kind == kp.Exec && len(a.Tests) > 0)
 		actions[a.Name] = a
 	}

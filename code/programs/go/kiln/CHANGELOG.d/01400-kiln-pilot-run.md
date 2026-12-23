@@ -13,6 +13,8 @@
   reads of a tree and of the log are bounded, links through links and staged
   outputs are refused, host variables go to Windows only, and the report is
   written by rename and states that network isolation is not enforced.
+- From the second review: a fetch uses no other action, and a `.git` that is a
+  dangling link no longer selects folder mode.
 - A core string check: no core source names a language or its tools.
 
 ### Changed

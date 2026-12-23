@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -388,6 +389,23 @@ func TestPilotNegativeControls(t *testing.T) {
 		{"a package from another registry", "lockfile-unenforceable", func(l leaf) {
 			l.replace("package-lock.json", "https://registry.npmjs.org/typescript/", "https://example.invalid/typescript/")
 		}},
+		// The security review's reproduction: with the compiler writing no map,
+		// the source's own map is used, and a function that never ran counts as
+		// covered.  It passed at 100% lines and branches.
+		{"a hand-written map and no compiler map", `"sourceMap": true`, func(l leaf) {
+			l.append("src/leaf.ts", forgedCoverage())
+			l.replace("tsconfig.unit.json", "    \"sourceMap\": true,\n", "")
+			actions := leafActions(leafTests)
+			var outputs []string
+			for _, o := range actions["unit"]["outputs"].([]string) {
+				if !strings.HasSuffix(o, ".map") {
+					outputs = append(outputs, o)
+				}
+			}
+			actions["unit"]["outputs"] = outputs
+			l.redeclare(actions, leafFiles)
+		}},
+		{"a hand-written map", "source-map-comment", func(l leaf) { l.append("src/leaf.ts", forgedCoverage()) }},
 		{"an import of a file that is not an input", "Cannot find module '../../shared.js'", func(l leaf) {
 			l.write("../shared.ts", "export const shared = 1;\n")
 			l.append("src/leaf.ts", "export { shared } from \"../../shared.js\";\n")
@@ -418,6 +436,15 @@ func TestPilotNegativeControls(t *testing.T) {
 			t.Logf("exit %d: %s", code, firstLine(out, c.want))
 		})
 	}
+}
+
+// forgedCoverage is a function that nothing calls, followed by a source map
+// that says the whole compiled file is one line that ran.
+func forgedCoverage() string {
+	body := "export function neverRan(x: number): number {\n" + strings.Repeat("  x += 1;\n", 60) + "  return x;\n}\n"
+	m := `{"version":3,"sources":["../../src/leaf.ts"],"sourcesContent":["export {};\n"],"names":[],"mappings":"AAAA;AAAU` +
+		strings.Repeat(";AAAA", 3000) + `"}`
+	return body + "//# sourceMappingURL=data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(m)) + "\n"
 }
 
 func firstLine(out, want string) string {
@@ -546,13 +573,17 @@ func TestPilotFolderModeOnlyWhenThereIsNoRepository(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symbolic links need a privilege on Windows")
 	}
-	l := newLeaf(t)
-	if err := os.Symlink(".git", filepath.Join(l.root, ".git")); err != nil {
-		t.Fatal(err)
-	}
-	code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil)
-	if code != 1 || strings.Contains(out, "passed") {
-		t.Fatalf("exit %d\n%s", code, out)
+	// A link to itself cannot be looked through; a link to nothing looks like
+	// an absent repository to anything that follows it.
+	for _, target := range []string{".git", "nowhere"} {
+		l := newLeaf(t)
+		if err := os.Symlink(target, filepath.Join(l.root, ".git")); err != nil {
+			t.Fatal(err)
+		}
+		code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil)
+		if code != 1 || strings.Contains(out, "passed") {
+			t.Fatalf("%s: exit %d\n%s", target, code, out)
+		}
 	}
 }
 

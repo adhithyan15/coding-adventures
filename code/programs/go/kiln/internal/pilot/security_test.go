@@ -113,3 +113,13 @@ func TestTheReportSaysWhatIsNotEnforced(t *testing.T) {
 		t.Fatal(r.NetworkIsolation, r.Files, err)
 	}
 }
+
+// A fetch has the network, so it is handed nothing another action made.
+func TestAFetchUsesNoOtherAction(t *testing.T) {
+	declared := actions()
+	declared["more"] = action("fetch", []string{"m"}, []string{"get"}, []string{"more/x"}, nil)
+	w := newWorld(declared, fakePack{})
+	if _, err := w.run(); err == nil || !strings.Contains(err.Error(), "a fetch uses no other action") {
+		t.Fatal(err)
+	}
+}

@@ -173,7 +173,7 @@ func runPilotWith(args []string, stdout, stderr io.Writer, packs []kp.Pack, runn
 	// must not quietly widen what counts as the package.
 	var files source.Source = source.NewFolder(root)
 	mode := "folder"
-	switch _, err := os.Stat(filepath.Join(root, ".git")); {
+	switch _, err := os.Lstat(filepath.Join(root, ".git")); {
 	case err == nil:
 		files, mode = source.NewGit(root), "git"
 	case !errors.Is(err, fs.ErrNotExist):
