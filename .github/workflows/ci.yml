@@ -45,7 +45,9 @@
 # - Feature branches: one authoritative pull-request suite. A second push event
 #   for the same commit used to duplicate Linux work and pollute the PR rollup.
 # - Main pushes: repeat the committed squash with the full forced build.
-# - PRs to main: Linux + macOS + Windows (thorough validation).
+# - PRs to main: Linux + Windows. macOS only for the narrow macOS-only
+#   suites gate; everything else on macOS runs in the daily cross-OS build,
+#   because hosted macOS runners are too scarce to gate every PR on.
 
 name: CI
 
@@ -575,7 +577,6 @@ jobs:
           NEEDS_LANG_WINDOWS: ${{ steps.lang-windows.outputs.required }}
           NEEDS_VENTURE_WINDOWS: ${{ steps.venture-windows.outputs.required }}
           NEEDS_MOSAIC_XAML_WINDOWS: ${{ steps.mosaic-xaml-windows.outputs.required }}
-          NEEDS_MOSAIC_SWIFT_RUNTIME: ${{ steps.mosaic-swift-runtime.outputs.required }}
           RUN_MACOS_OS_SUITES: ${{ steps.detect.outputs.run_build_macos_os_suites }}
           RUN_WINDOWS_OS_SUITES: ${{ steps.detect.outputs.run_build_windows_os_suites }}
           RUN_WINDOWS_RECIPES: ${{ steps.detect.outputs.run_build_windows_recipes }}
@@ -591,49 +592,32 @@ jobs:
           def flag(name):
             return os.environ.get(name, "") == "true"
 
-          # Languages whose behavior can genuinely differ between Linux and
-          # macOS: native compilation, platform cfgs, and platform-gated clippy
-          # lints. lessons.md records that Apple-gated dead code is only caught
-          # on one of the two legs, so a Rust/Swift/C/.NET change keeps macOS.
-          PLATFORM_SENSITIVE = {"rust", "wasm", "swift", "c", "cpp", "csharp", "fsharp", "dotnet", "ocaml"}
-
           def platform_state(plan, goos):
             override = (plan.get("platform_overrides") or {}).get(goos)
             if override is None:
               return plan.get("affected_packages")
             return override.get("affected_packages")
 
-          def needs_macos(plan):
-            """macOS re-runs the whole affected build. It earns its runner only
-            when the change could behave differently there.
+          def needs_macos():
+            """Pull requests no longer get a macOS build leg by default.
 
-            These per-change legs exist ONLY on pull requests. main's only
-            cross-OS coverage is the daily full build (cross_os_full), which
-            can lag a regression by up to a day, so unlike the job gates there
-            is no per-merge safety net. Dropping a leg removes that coverage
-            from pull requests entirely, which is why the OS-only suites below
-            get an explicit gate."""
-            # The macOS leg carries one suite gated on runner.os alone, with no
-            # toolchain condition: the ADJ POSIX process-tree containment tests.
-            if flag("RUN_MACOS_OS_SUITES"):
-              return True
-            if flag("NEEDS_MOSAIC_SWIFT_RUNTIME") or flag("NEEDS_VENTURE_WINDOWS"):
-              return True
-            if plan is None:
-              return True
-            darwin = platform_state(plan, "darwin")
-            # null means "rebuild everything" — never trim on that.
-            if not isinstance(darwin, list):
-              return True
-            if not darwin:
-              return False
-            # A platform BUILD override changed the darwin closure, so the two
-            # legs are no longer building the same thing.
-            linux = platform_state(plan, "linux")
-            if not isinstance(linux, list) or set(darwin) != set(linux):
-              return True
-            language_of = {p["name"]: p.get("language", "") for p in plan.get("packages", [])}
-            return any(language_of.get(name, "") in PLATFORM_SENSITIVE for name in darwin)
+            GitHub-hosted macOS runners are scarce: PR macOS legs queued for
+            one to five hours, and most were cancelled by a newer push before
+            a runner ever picked them up, which held every PR behind them.
+            Rust/Swift/C/.NET/OCaml changes (and unknown or platform-overridden
+            plans) used to add the leg; they now rely on the daily cross-OS
+            full build (`cross_os_full`, 00:00 UTC), which repeats every Linux
+            shard on macOS. A macOS-only regression therefore reaches main and
+            is caught by that run, up to a day later, and is fixed forward.
+
+            The one exception is the `build-macos-os-suites` registry gate: a
+            few suites (the ADJ POSIX process-tree containment tests, the
+            Forme macOS sandbox, the Go capability analyzer's macOS path and
+            architecture checks) run only on a Mac, and the gate's paths are
+            narrow, so those changes keep their macOS leg
+            (ci-gate-registry.md, "Go capability analyzer native macOS
+            tests")."""
+            return flag("RUN_MACOS_OS_SUITES")
 
           def needs_windows():
             """The Windows leg's *build* step is guarded to Swift/Elixir/.NET and its
@@ -932,7 +916,7 @@ jobs:
                 raise SystemExit("build plan selected PR shards but detect did not report them")
               entries = [LINUX]
               pr_sharded = False
-            if needs_macos(plan):
+            if needs_macos():
               entries.append(MACOS)
             windows_candidates, windows_split = windows_pr_rows(plan)
             if needs_windows():
@@ -2480,6 +2464,10 @@ jobs:
   # library exactly as a generated project gets it -- on a Mac (arm64), on
   # Windows and on Linux arm64. MOSAIC_REQUIRE_DART makes a runner without
   # Dart a failure rather than a skip.
+  #
+  # The Mac row runs only in the daily cross-OS full build (cross_os_full):
+  # hosted macOS runners are scarce, and this 2-minute job was waiting one to
+  # three hours for one on every selected PR and main push.
   mosaic-flutter-platform-library:
     name: Flutter platform library (${{ matrix.os }})
     needs: detect
@@ -2487,7 +2475,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-24.04-arm]
+        os: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["macos-latest", "windows-latest", "ubuntu-24.04-arm"]' || '["windows-latest", "ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -7436,6 +7424,10 @@ jobs:
   # D199 narrows native coverage to the resolver whose path/manifest behavior
   # differs across operating systems. The Linux BUILD still runs the complete
   # Go build-tool suite; this lane does not expand every Go package natively.
+  # The macOS row runs only in the daily cross-OS full build (cross_os_full):
+  # hosted macOS runners are scarce, and this 3-minute job was waiting one to
+  # three hours for one on every selected PR and main push. Windows stays
+  # per-change.
   go-build-tool-native-resolver:
     name: Go build-tool resolver (${{ matrix.runner }})
     needs: detect
@@ -7447,7 +7439,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, windows-2025]
+        runner: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["macos-latest", "windows-2025"]' || '["windows-2025"]') }}
     env:
       GOFLAGS: -mod=readonly
     steps:

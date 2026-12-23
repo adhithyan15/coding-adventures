@@ -133,9 +133,11 @@ GENERIC_MATRIX_PLAN_RUN_SHA256 = (
     # S0 adds adaptive Linux PR shards; B1 adds the selected VOS native-Windows
     # owner. W1 (build-plan-sharding.md, "Adaptive Windows pull-request
     # sharding") adds adaptive Windows PR shard rows and the primary-Windows-row
-    # assertion. Review confirms OCaml routing (the PLATFORM_SENSITIVE list,
-    # NEEDS_OCAML in needs_windows) and full-build behavior are unchanged.
-    "bf489e8f81064f09cc4f0ba5e4af8e1854ee52cf6fcf0c6b8b1418620337c1be"
+    # assertion. The PR macOS leg is narrowed to the macOS-only suites gate;
+    # OCaml's generic-CI macOS coverage is the daily cross-OS full build
+    # (unchanged). Review confirms OCaml routing (NEEDS_OCAML in needs_windows
+    # and in WINDOWS_PACKAGE_BUILD_FLAGS) and full-build behavior are unchanged.
+    "17be646ed6e09d7c710e58e389c0f0d976e545889e2a5e9ac4db02c2fd279fb7"
 )
 # The build job's checkout: shallow (depth 1, the build runs from the detect
 # job's build-plan.json and only the plan-less fallback deepens history), and
@@ -1323,8 +1325,14 @@ def validate_generic_ci_workflow_text(
     plan_run = _workflow_string(
         plan_step.get("run"), "jobs.detect.plan-build-matrix.run"
     )
+    # Generic CI no longer adds a macOS leg to OCaml pull requests (hosted
+    # macOS runners are too scarce to gate every PR on). OCaml's macOS
+    # coverage in generic CI is the daily cross-OS full build, which repeats
+    # every shard on macOS and Windows; the dedicated OCaml workflows keep
+    # their own exact macOS rows. Pin that daily repetition, and the per-PR
+    # Windows selection, so neither can silently drop OCaml.
     required_plan_fragments = (
-        '"rust", "wasm", "swift", "c", "cpp", "csharp", "fsharp", "dotnet", "ocaml"',
+        "for platform in (MACOS, WINDOWS):",
         'or flag("NEEDS_OCAML")',
     )
     for fragment in required_plan_fragments:

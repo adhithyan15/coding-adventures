@@ -857,7 +857,12 @@ them distinct from the existing `needs_<lang>` toolchain flags, which
 
 The Go build tool has an OS-sensitive Cargo path and manifest resolver. A change
 to `code/programs/go/build-tool` must schedule a focused native resolver suite on
-`macos-latest` and `windows-2025`; the ordinary Linux build remains in place.
+`windows-2025`; the ordinary Linux build remains in place. The `macos-latest`
+leg of the same job runs only in the daily cross-OS full build
+(`cross_os_full`): hosted macOS runners are scarce enough that this 3-minute
+leg was waiting one to three hours on every selected pull request and main
+push, so a macOS-only resolver regression is caught by the daily run, up to a
+day after it merges.
 This is a distinct gate, not a reason to run every affected Go package on every
 platform. The job key is `go-build-tool-native-resolver`, and its registry entry
 uses the exact owning package `go/programs/build-tool` plus raw changed-path
