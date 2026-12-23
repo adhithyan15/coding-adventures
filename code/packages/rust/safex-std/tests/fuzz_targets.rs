@@ -272,4 +272,5 @@ targets! {
     short_ipv4_address, long_ipv4_address: ipv4_address;
     short_uuid, long_uuid: uuid;
     short_versioned_uuid, long_versioned_uuid: versioned_uuid;
+    short_hex_colour, long_hex_colour: hex_colour;
 }

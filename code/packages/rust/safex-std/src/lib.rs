@@ -101,7 +101,7 @@ macro_rules! modules {
     };
 }
 
-modules!["ipv4", "uuid"];
+modules!["ipv4", "uuid", "colour"];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +130,11 @@ pub const BUILT_INS: &[BuiltIn] = &[
         name: "versioned_uuid",
         module: "safex-std/uuid",
         accepts: "RFC 9562 variant, versions 1 to 8",
+    },
+    BuiltIn {
+        name: "hex_colour",
+        module: "safex-std/colour",
+        accepts: "CSS hex colour: #rgb, #rgba, #rrggbb or #rrggbbaa",
     },
 ];
 

@@ -72,6 +72,12 @@ says; nothing is normalized, so compare values, not texts. No braces, `urn:`
 prefix or unhyphenated form. `uuid` takes any value, Nil and Max included;
 `versioned_uuid` wants the RFC's variant and a version from 1 to 8.
 
+### `hex_colour` (`safex-std/colour`)
+
+`#` then 3, 4, 6 or 8 hexadecimal digits, CSS Color 4 §5.2
+<https://www.w3.org/TR/css-color-4/#hex-notation>. Either case. Not named
+colours or `rgb()`.
+
 <!-- built-ins -->
 
 ## Read this before using one
@@ -96,6 +102,7 @@ been shown. Nothing here is proved.
 | `ipv4_address` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, validation and search; `explain` finds no issue | Modelled |
 | `uuid`, `versioned_uuid` | 20, 185, 186 | Accepts exactly the form; the versioned one checks version and variant | RFC 9562 appendix A vectors; every byte-valued character in each of 36 places; random and near-miss differential with controls | Modelled |
 | `uuid`, `versioned_uuid` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain` finds no issue | Modelled |
+| `hex_colour` | 20, 185, 186, 1333 | Accepts exactly the four forms; linear | Vectors; all strings to 10 characters over `#a1g`; differential with a control; metered steps; `explain` | Modelled |
 <!-- evidence -->
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The crate | 22 | No host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |

@@ -37,3 +37,10 @@ pub fn versioned_uuid(s: &str) -> bool {
         && u128::from_str_radix(&s.replace('-', ""), 16)
             .is_ok_and(|v| (1..=8).contains(&((v >> 76) & 0xF)) && (v >> 62) & 0b11 == 0b10)
 }
+
+/// CSS Color 4 §5.2: `#` and 3, 4, 6 or 8 hexadecimal digits.
+pub fn hex_colour(s: &str) -> bool {
+    s.strip_prefix('#').is_some_and(|h| {
+        [3, 4, 6, 8].contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
