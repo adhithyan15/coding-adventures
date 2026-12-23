@@ -157,8 +157,6 @@ The WHATWG "valid MIME type string"
 `subtype` and `parameters` (as one text: a capture cannot repeat). Duplicate
 parameter names and IANA registration are not checked.
 
-<!-- built-ins -->
-
 ## Read this before using one
 
 - A built-in decides the **form** of a text, not whether the thing exists.
@@ -167,6 +165,9 @@ parameter names and IANA registration are not checked.
   `56.1.1.1` inside `256.1.1.1`. To validate a value, use `whole text`.
 - A snippet with `before` or `after` in it cannot itself be put inside
   `before` or `after` (SAFEX21 §3.4).
+- **A built-in with captures cannot be repeated** (`SFX-CAP-002`): the email,
+  date and time, version, URL and MIME built-ins. To take a list apart, split
+  it first. The others repeat.
 
 ## Evidence
 
@@ -199,15 +200,16 @@ been shown. Nothing here is proved.
 | `http_url` | 601, 918 | **Not addressed**: a well-formed URL may lead anywhere | none | `not-live` |
 | `mime_type` | 20, 185, 186 | Accepts exactly RFC 9110 `media-type` | Vectors; all strings to 8 characters over `a/;= "`; differential with a control | Modelled |
 | `mime_type` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, long blank and quoted runs included; `explain` finds no issue | Modelled |
-<!-- evidence -->
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
+| The built-ins together | 185 | Composing them does not weaken a check: seams are judged, the lock refuses altered text | `tests/compose.rs` | Modelled |
+| The fuzz targets | 20, 185 | No panic, difference from the oracle or budget error on mutated inputs | Short campaigns in `BUILD`, with a sabotage control; byte mutation and no code coverage, so weak | Modelled |
 | The crate | 22 | No host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |
 
 ## Testing
 
 ```sh
 sh BUILD
-# The long fuzz campaigns:
+# The long fuzz campaigns (30 seconds a target unless set):
 SAFEX_FUZZ_SECONDS=600 cargo test --release -p safex-std --test fuzz_targets \
     long_ -- --ignored --nocapture
 ```

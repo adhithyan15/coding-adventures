@@ -80,9 +80,10 @@
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
+pub use safex_lang::CompiledPattern;
 use safex_lang::{
-    compile_with, CompiledPattern, Diagnostics, LoadError, Lock, ModuleId, ModuleLoader, Modules,
-    Options, Parameters,
+    compile_with, Diagnostics, LoadError, Lock, ModuleId, ModuleLoader, Modules, Options,
+    Parameters,
 };
 
 /// The first segment of every name this crate serves.
