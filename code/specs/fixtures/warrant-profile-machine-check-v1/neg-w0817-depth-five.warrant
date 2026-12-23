@@ -1,0 +1,18 @@
+-- expect: W0817
+-- row: VER04y 3.2 record Deep: D1..D5 nested: depth 5 > 4
+-- phase: check
+-- message: nesting deeper than 4
+warrant t v1 profile machine
+  record D1(a: Bits<4>)
+  record D2(a: D1)
+  record D3(a: D2)
+  record D4(a: D3)
+  record D5(a: D4)
+  record I(x: Bits<4>)
+  model s_init(s: D5) -> Bool = true
+  model s_step(s: D5, e: I) -> D5 = s
+  machine M:
+    state D5
+    inputs I
+    init s_init
+    step s_step

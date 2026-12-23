@@ -1,0 +1,6 @@
+-- expect: W0810
+-- row: VER04y 3.5 set is reserved: a parameter
+-- phase: parse
+-- message: parse error W0810
+warrant t v1 profile hardware
+  model f(set: Bool) -> Bool = set

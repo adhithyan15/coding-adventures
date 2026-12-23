@@ -376,19 +376,34 @@ fn the_ceiling_symbol_view_stays_inside_the_time_bar() {
         std::hint::black_box(&keys);
     };
     floor_pass();
-    // Noise only ever lengthens a sample, so the least of three errs strict.
-    let floor = (0..3)
-        .map(|_| measured(floor_pass).2)
-        .fold(f64::INFINITY, f64::min);
-    let (r, heap, secs) = measured(|| {
-        StateSymbols::new(&n, &ImportLimits::CEILING).map(|t| t.get(&n.symbols[77].name, 0))
-    });
-    println!(
-        "ceiling symbol view: {:.1} MB heap, {secs:.2} s (floor {floor:.2} s)",
-        heap as f64 / 1e6
-    );
-    assert_eq!(r.unwrap(), Ok(77));
-    assert!(heap < 256_000_000, "{heap} B");
+    // Five rounds, each timing the floor and then the view back to back, so
+    // the two are measured under the same load. Noise only ever lengthens a
+    // sample, so the bar compares the least floor with the least view.
+    //
+    // Why both, and why interleaved (#22493): the floor used to be the least
+    // of three samples while the view was one sample taken afterwards. On a
+    // shared CI runner a burst of load landing on that one sample put the
+    // view at 6-7 x the floor (2.09 s on a 0.34 s floor, then 4.04 s on a
+    // 0.55 s floor) against 2.2-2.7 x on a quiet machine. A slow algorithm
+    // is slow in every round, so its least view still fails the bar; only
+    // noise that spares no round at all can lift the least view.
+    //
+    // Every round's answer and heap are checked, not just the fastest one's.
+    let (mut floor, mut secs) = (f64::INFINITY, f64::INFINITY);
+    for _ in 0..5 {
+        floor = floor.min(measured(floor_pass).2);
+        let (r, heap, s) = measured(|| {
+            StateSymbols::new(&n, &ImportLimits::CEILING).map(|t| t.get(&n.symbols[77].name, 0))
+        });
+        assert_eq!(r.unwrap(), Ok(77));
+        assert!(heap < 256_000_000, "{heap} B");
+        println!(
+            "ceiling symbol view: {:.1} MB heap, {s:.2} s",
+            heap as f64 / 1e6
+        );
+        secs = secs.min(s);
+    }
+    println!("ceiling symbol view: least {secs:.2} s (least floor {floor:.2} s)");
     assert!(
         secs < time_bar(floor),
         "{secs} s against a floor of {floor} s"
