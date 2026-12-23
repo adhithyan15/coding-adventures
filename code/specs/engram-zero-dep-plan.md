@@ -179,14 +179,45 @@ DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
     `RegexBuilder::match_limit`, default 100,000,000. A limit of 0 refuses every
     search; there is no "unlimited" value. A `MatchBudget` can also be shared by
     many calls (`try_is_match_with`). The older methods are unchanged and
-    unbounded.
-  - **Engram search.** One search shares one budget across all its cards and all
-    its user patterns (`re:`, whole-word and `*`/`_` wildcards): 50,000,000
-    units, plus 64 for every byte of text a pattern is offered, so ordinary
-    patterns do not run out as a collection grows. A pattern that is refused at
-    compile time or exceeds the budget makes the search return a `SearchError`
-    saying so, never an empty or partial result. The card browser shows that
-    message in its result summary.
+    unbounded, and so are `captures_iter` and `replace_all`, which have no
+    budgeted form.
+  - **Engram search: matching.** One search shares one budget across all its
+    cards and all its user patterns (`re:`, whole-word and `*`/`_` wildcards).
+    It starts at 50,000,000 units and grows once per card, when the search
+    reaches it, by 500 units for each *candidate* and 64 for each byte of the
+    candidates' text. The candidates of a card are the card itself (for the names
+    it is filtered by: deck, preset, note type, template), its front, its back,
+    each field and tag of its note, and the note's preserved Anki sort field. So
+    the work of a search is at most about `50,000,000 + 500 x candidates +
+    64 x bytes`, **whatever the number of terms**: a query with many terms does
+    not buy itself more time.
+    - *Why 500.* A call costs at least one unit per compiled instruction, even on
+      an empty text, so a text's allowance must cover that fixed cost or a large
+      collection of empty or short cards makes a valid pattern fail. An ordinary
+      pattern is tens to a couple of hundred instructions, and 500 covers a few
+      of them on each text.
+    - *Why 64.* Ordinary patterns cost a few units a byte.
+    - A query with very many patterns, or with very large ones, can still run
+      out on a large collection; it is then reported, never cut short silently.
+  - **Engram search: compiling.** Compile limits are per pattern, so a query
+    also has its own limits. A query is at most 262,144 bytes and at most 1,000
+    search terms. All the patterns compiled for one search may hold at most
+    1,000,000 instructions and 4,194,304 character-class ranges between them
+    (about 24 MiB and 32 MiB); the term that crosses either is named in the
+    error. Identical patterns are compiled once and counted once.
+    `Regex::program_size` and `Regex::class_range_count` report the two sizes.
+    Every pattern made from what the user typed is compiled while the query is
+    parsed, so a pattern that is refused is an error whatever the collection
+    holds and whichever other term matches first. Only patterns made from the
+    collection itself (the current deck's name, for `deck:current`) are compiled
+    when first used, under the same limits.
+  - **Engram search: errors.** A pattern that is refused at compile time or
+    exceeds the budget makes the search return a `SearchError` saying so, never
+    an empty or partial result. The card browser shows that message in its
+    result summary. The browser rebuilds its properties after every action, so
+    it keeps the last failed query's error and answers with it, without
+    searching again, until the query, the current deck or the collection
+    changes. (The passing of time alone does not retry it.)
 - **Escape rules (regex-engine 0.7.0, #22557; extended in 0.8.0).** These are
   the legacy `Regex`/`RegexBuilder` rules; the checked profile accepts none of
   the 0.8.0 additions. Inside a bracket class a shorthand or property escape
