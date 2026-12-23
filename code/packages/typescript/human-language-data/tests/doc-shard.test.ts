@@ -161,6 +161,7 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/ruby/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
   "code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 9,
   "code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md": 2,
+  "code/packages/rust/capability-os-sandbox/CHANGELOG.md": 5,
   "code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md": 4,
   "code/packages/rust/chief-of-staff-agent-stdio-host/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-agent-stdio-protocol/CHANGELOG.md": 2,
