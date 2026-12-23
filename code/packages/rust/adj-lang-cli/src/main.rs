@@ -1358,6 +1358,14 @@ fn main() -> ExitCode {
                 &argument_chains,
             )
         );
+        // The argument view renders nothing for an unproven query, so say
+        // separately that some search was cut short.
+        if !truncated_queries.is_empty() {
+            println!(
+                "Search limit reached for {}: no decision about it is settled.",
+                truncated_queries.join(", ")
+            );
+        }
         return ExitCode::SUCCESS;
     }
 
@@ -1384,18 +1392,27 @@ fn main() -> ExitCode {
 /// for the query itself, or for any evidence its likelihood clauses name. A
 /// term asserted outright as a certain fact needs no search.
 fn ground_search_gave_up(query: &Term, kb: &KnowledgeBase) -> bool {
+    // A directly observed term answers without a search; a search that gave up
+    // returns nothing.
+    let gave_up =
+        |term: &Term| kb.observed_evidence(term).is_none() && enumerate_all(term, kb).truncated;
     let mut terms: Vec<&Term> = vec![query];
     terms.extend(kb.contributions_for(query).iter().map(|c| &c.evidence_term));
-    for joint in kb.joint_contributions_for(query) {
-        terms.extend(joint.evidence_set.iter());
-    }
     for marker in kb.uncertainty_markers_for(query) {
         terms.extend(marker.domain.iter());
     }
-    terms.into_iter().any(|term| {
-        // A directly observed term answers without a search; a search that
-        // gave up returns nothing.
-        kb.observed_evidence(term).is_none() && enumerate_all(term, kb).truncated
+    if terms.into_iter().any(gave_up) {
+        return true;
+    }
+    // Aggregation stops a joint set at its first unobserved member, so members
+    // after it are never searched and cannot have bearing on the decision.
+    kb.joint_contributions_for(query).iter().any(|joint| {
+        for term in &joint.evidence_set {
+            if kb.observed_evidence(term).is_none() {
+                return enumerate_all(term, kb).truncated;
+            }
+        }
+        false
     })
 }
 
@@ -1495,6 +1512,16 @@ fn state_machine_outcome_json(outcome: &StateMachineOutcome, kb: &KnowledgeBase)
         StateMachineOutcome::Stuck { state } => {
             format!("{{\"type\":\"stuck\",\"state\":\"{}\"}}", esc(state))
         }
+        StateMachineOutcome::SearchLimit {
+            state,
+            phase,
+            expression,
+        } => format!(
+            "{{\"type\":\"search_limit_exceeded\",\"state\":\"{}\",\"phase\":\"{}\",\"expression\":\"{}\"}}",
+            esc(state),
+            phase.type_tag(),
+            esc(expression)
+        ),
         StateMachineOutcome::PrecisionLoss {
             state,
             phase,

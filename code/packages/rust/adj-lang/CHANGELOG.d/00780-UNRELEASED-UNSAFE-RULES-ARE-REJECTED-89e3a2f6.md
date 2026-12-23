@@ -4,4 +4,7 @@
   a negated-literal variable no *earlier* positive literal binds
   (`LowerError::UnsafeVariable`), and a predicate cycle through `not`
   (`LowerError::NegationCycle`). Both used to be accepted and answered.
+- `relate` and `observe` facts with variables are rejected the same way.
+- A state-machine presence guard whose search gave up now ends the run with
+  `StateMachineOutcome::SearchLimit` instead of counting as false.
 

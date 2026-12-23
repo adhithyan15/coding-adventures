@@ -40,7 +40,7 @@
 //! same strongly connected component, so one linear SCC pass decides it. The
 //! pass keeps its own stack: a long chain of rules must not overflow ours.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use logic_core::Term;
 use logic_engine::BodyLiteral;
@@ -69,11 +69,11 @@ fn variables<'a>(term: &'a Term, out: &mut Vec<&'a Term>) {
 }
 
 fn check_range_restriction(head: &Term, body: &[BodyLiteral]) -> Result<(), LowerError> {
-    let unsafe_variable = |term: &Term, bound: &[&Term], position: &'static str| {
+    let unsafe_variable = |term: &Term, bound: &HashSet<u64>, position: &'static str| {
         let mut used = Vec::new();
         variables(term, &mut used);
         used.into_iter()
-            .find(|v| !bound.contains(v))
+            .find(|v| !matches!(v, Term::Var(var) if bound.contains(&var.id)))
             .map(|free| LowerError::UnsafeVariable {
                 variable: free.to_string(),
                 position,
@@ -81,10 +81,17 @@ fn check_range_restriction(head: &Term, body: &[BodyLiteral]) -> Result<(), Lowe
             })
     };
     // Walk the body in proof order, so `bound` is what is known at each `not`.
-    let mut bound = Vec::new();
+    let mut bound = HashSet::new();
     for literal in body {
         match literal {
-            BodyLiteral::Pos(term) => variables(term, &mut bound),
+            BodyLiteral::Pos(term) => {
+                let mut found = Vec::new();
+                variables(term, &mut found);
+                bound.extend(found.into_iter().filter_map(|v| match v {
+                    Term::Var(var) => Some(var.id),
+                    _ => None,
+                }));
+            }
             BodyLiteral::Neg(term) => {
                 if let Some(error) = unsafe_variable(term, &bound, "negated literal") {
                     return Err(error);

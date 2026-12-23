@@ -65,3 +65,28 @@ fn a_long_rule_chain_is_checked_without_recursion() {
     src.push_str("rule { head: p20000 when: not p0 }\n");
     rejected_with(&src, "NegationCycle");
 }
+
+/// A fact with a variable would "bind" `$Y` to nothing, leaving it free under
+/// `not` in a rule that looks safe.
+#[test]
+fn a_fact_with_a_variable_is_rejected() {
+    rejected_with("relate r($X)\n", "UnsafeVariable");
+    rejected_with("observe r(f($X))\n", "UnsafeVariable");
+}
+
+/// An unfinished search for a presence guard is not "the guard is false".
+#[test]
+fn a_truncated_state_machine_guard_does_not_halt() {
+    let lowered = compile(
+        "observe stable\nrule { head: emergency when: emergency }\n\
+         statemachine triage {\n    initial s0\n    state s0 {\n        \
+         transition on emergency to s0 do assert escalated\n        \
+         transition on stable to discharge do assert discharged\n    }\n    \
+         state discharge { }\n    exit when discharged yield send_home\n    \
+         budget 5 steps\n    source \"example\"\n    trust authoritative\n}\n",
+    )
+    .expect("compiles");
+    let run = adj_lang::run_state_machine(&lowered.state_machines[0], &lowered.kb);
+    assert_eq!(run.outcome.type_tag(), "search_limit_exceeded", "{run:?}");
+    assert!(run.steps.is_empty(), "no transition may fire past it");
+}

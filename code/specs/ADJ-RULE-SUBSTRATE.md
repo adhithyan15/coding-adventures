@@ -254,6 +254,10 @@ per predicate (name and arity) and an edge from each rule head to each body
 predicate, no cycle may pass through a negated edge. Constant arguments do not
 split a node: a rulebook that needs two meanings uses two predicate names.
 
+**Ground facts** (`LowerError::UnsafeVariable`, position `fact`). A `relate`
+edge or `observe` finding has no variables. A fact with one is true of
+everything, so a positive literal matching it would "bind" nothing.
+
 ### 9.1 A search that gave up
 
 A ground query is decided by likelihood aggregation, which reads evidence whose
@@ -264,3 +268,8 @@ adds `"truncated_queries":[…]` to its output, and a `determinate` or
 `search_limit_exceeded` (a `kickback` keeps its shape and takes that reason).
 The exit status stays 0, as for a recall query that abstains with
 `search_limit_exceeded`. Output without truncation is unchanged.
+
+A `statemachine` presence guard whose search gave up ends the run with outcome
+`search_limit_exceeded`; it is never read as "does not hold".
+
+With `--explain`, a line names the ground queries whose search gave up.

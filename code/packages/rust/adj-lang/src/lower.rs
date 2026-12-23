@@ -1110,6 +1110,7 @@ pub(crate) fn lower_with_binding_origins(
                 kb.add_joint_contribution(clause);
             }
             Statement::Observe { term, annotations } => {
+                check_ground_fact(term)?;
                 let prov = annotations_to_provenance(annotations)?;
                 if let AstTerm::Compound { functor, .. } = term {
                     unavailable_bindings.remove(functor);
@@ -1121,6 +1122,7 @@ pub(crate) fn lower_with_binding_origins(
                 // as provenance, so a binding query's answer can name the edge
                 // (and its source) as its proof. The edge term's functor is the
                 // relation; its arguments are the entities.
+                check_ground_fact(edge)?;
                 let prov = annotations_to_provenance(annotations)?;
                 kb.add_fact(Fact::certain(lower_term(edge)).with_provenance(prov));
             }
@@ -2254,6 +2256,22 @@ fn lower_cell(cell: &crate::ast::TableCell) -> CoreTerm {
         crate::ast::TableCell::Number(x) => lower_numlit(x),
         crate::ast::TableCell::Atom(name) => core_atom(name),
         crate::ast::TableCell::Text(s) => CoreTerm::Str(s.clone()),
+    }
+}
+
+/// A `relate` edge or `observe` finding states something about particular
+/// things. One with a variable is true of everything, which lets a positive
+/// literal "bind" a variable to nothing and so defeats the range restriction
+/// on rules (`crate::safety`).
+fn check_ground_fact(term: &AstTerm) -> Result<(), LowerError> {
+    match term {
+        AstTerm::Var(name) => Err(LowerError::UnsafeVariable {
+            variable: format!("${name}"),
+            position: "fact",
+            rule_head: String::new(),
+        }),
+        AstTerm::Compound { args, .. } => args.iter().try_for_each(check_ground_fact),
+        AstTerm::Atom(_) | AstTerm::Num(_) => Ok(()),
     }
 }
 

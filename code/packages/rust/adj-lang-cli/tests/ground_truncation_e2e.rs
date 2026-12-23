@@ -59,3 +59,30 @@ fn directly_observed_evidence_is_not_flagged() {
     assert!(!out.contains("truncated_queries"), "{out}");
     assert!(out.contains("\"type\":\"determinate\""), "{out}");
 }
+
+/// Aggregation gives up on a joint set at its first unobserved member, so a
+/// runaway search behind a later member cannot bear on the decision.
+#[test]
+fn members_after_an_unobserved_one_are_not_searched() {
+    let (code, out) = run(
+        "gt_joint",
+        "prior 0.5 for h\ninteracts 2 when nothing and loop for h\n\
+         rule { head: loop when: loop }\n? h\n",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("truncated_queries"), "{out}");
+}
+
+#[test]
+fn explain_says_when_a_search_was_cut_short() {
+    let dir = scratch("gt_explain");
+    let program = dir.join("case.adj");
+    std::fs::write(&program, "rule { head: p when: p }\n? p\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
+        .arg("--explain")
+        .arg(&program)
+        .output()
+        .expect("run adj-lang-cli");
+    let out = String::from_utf8(out.stdout).unwrap();
+    assert!(out.contains("Search limit reached for \"p\""), "{out}");
+}
