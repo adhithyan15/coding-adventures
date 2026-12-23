@@ -89,8 +89,7 @@ pub enum MatchPolicy {
 
 /// What the front end asks of the ambiguity check (SAFEX20 §7).
 ///
-/// M1 has **no** ambiguity checker. `Reject` is recorded, and the resulting
-/// [`crate::CheckedPattern`] reports that no analysis ran.
+/// The check runs under both policies; they differ in what its answer does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AmbiguityPolicy {
     /// Ambiguous patterns are errors (SafeX).

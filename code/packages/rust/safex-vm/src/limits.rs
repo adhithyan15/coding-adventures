@@ -9,6 +9,7 @@
 //! | `max_ast_nodes`, `max_nesting_depth`, `max_class_ranges`, `max_name_bytes` | an oversized IR | validation |
 //! | `max_repeat`, `max_capture_slots` | wide counts | validation |
 //! | `max_compile_steps`, `max_instructions`, `max_program_bytes` | expansion blow-up | before lowering emits anything |
+//! | `max_ambiguity_check_steps` | an expensive ambiguity check | at compile time, after lowering |
 //! | `max_input_bytes` | oversized input | before the input is read |
 //! | `max_decode_steps`, `max_match_steps`, `max_live_threads`, `max_vm_workspace_bytes` | runtime work and memory | while matching |
 //! | `max_iteration_steps`, `max_matches` | `find_all`, `split`, `replace` | across the whole call |
@@ -33,6 +34,9 @@ pub struct Limits {
     pub max_compile_steps: u64,
     /// Instructions in the program.
     pub max_instructions: u64,
+    /// Work in the ambiguity check (SAFEX20 §7). Running out is "not
+    /// analysed", which refuses compilation under `ambiguity: reject`.
+    pub max_ambiguity_check_steps: u64,
     /// Conservative bytes for the program and its tables.
     pub max_program_bytes: u64,
     /// UTF-8 bytes of input.
@@ -64,6 +68,7 @@ impl Default for Limits {
             max_capture_slots: 512,
             max_compile_steps: 262_144,
             max_instructions: 8_192,
+            max_ambiguity_check_steps: 2_000_000,
             max_program_bytes: 4_194_304,
             max_input_bytes: 1_048_576,
             max_decode_steps: 8_388_608,

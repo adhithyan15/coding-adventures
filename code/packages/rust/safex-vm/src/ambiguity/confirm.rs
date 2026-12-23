@@ -1,0 +1,381 @@
+//! # Confirming a witness, and naming the steps involved
+//!
+//! The search says "this text has two results". Before anyone is told, the
+//! claim is checked by a **different method**: no pairs, no classes of
+//! characters, just readers walking the real text with real offsets, using the
+//! VM's own position tests. The VM itself is also run on it.
+//!
+//! - *Captures differ:* walk the text keeping up to two different capture
+//!   vectors per instruction. Two of them must reach `Match`. (Two are enough:
+//!   a slot already saved is never saved again, so different vectors stay
+//!   different.)
+//! - *Branches overlap:* walk it twice, once forced through each branch
+//!   between the two positions. Both walks must reach `Match`.
+//!
+//! Each walk keeps its path, and the two paths give the diagnostic its kind:
+//!
+//! ```text
+//! the readers part at a split, inside node N
+//!   both leave N at the same position, N is a choice  -> SFX-AMBIG-002
+//!   both leave N at the same position, N is a repeat,
+//!       and saved different captures inside it        -> SFX-AMBIG-003
+//!   they leave N at different positions               -> SFX-AMBIG-001
+//! ```
+//!
+//! `SFX-AMBIG-004` (a separator that also occurs inside an item) is not
+//! produced: the IR has no separated-repetition node to hang it on.
+
+use super::search::{Budget, Exhausted, Found, Overlap};
+use super::{Ambiguity, AmbiguousStep, Captures};
+use crate::error::DiagnosticId;
+use crate::ir::{NodeId, NodeKind, Pattern};
+use crate::limits::Limits;
+use crate::lower::Layout;
+use crate::program::{Inst, Program};
+use crate::validate::{children, path_to};
+use crate::vm::{holds, Meters, Vm, Window, UNSET};
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+pub(super) enum Failure {
+    OutOfBudget,
+    Unconfirmed,
+}
+
+impl From<Exhausted> for Failure {
+    fn from(_: Exhausted) -> Self {
+        Self::OutOfBudget
+    }
+}
+
+/// One instruction a reader executed, with the way back.
+struct Visit {
+    parent: usize,
+    pc: usize,
+    at: usize,
+}
+
+const NO_PARENT: usize = usize::MAX;
+
+/// Keep a reader on a chosen branch between two byte offsets.
+#[derive(Clone, Copy)]
+struct Force {
+    start: usize,
+    entry: usize,
+    end: usize,
+    from: usize,
+    to: usize,
+}
+
+#[derive(Clone)]
+struct Reader {
+    pc: usize,
+    /// 0 before the forced choice, 1 inside it, 2 after.
+    phase: u8,
+    slots: Rc<Vec<usize>>,
+    visit: usize,
+}
+
+/// An accepting reading: its captures, and its path as (instruction, byte
+/// offset), first instruction first.
+struct Reading {
+    slots: Rc<Vec<usize>>,
+    path: Vec<(usize, usize)>,
+}
+
+/// Walk `text` and return up to two readings with different captures that
+/// accept all of it.
+fn walk(
+    program: &Program,
+    text: &str,
+    force: Option<Force>,
+    budget: &mut Budget,
+) -> Result<Vec<Reading>, Exhausted> {
+    let mut visits: Vec<Visit> = Vec::new();
+    let mut waiting = vec![Reader {
+        pc: 0,
+        phase: 0,
+        slots: Rc::new(vec![UNSET; program.slot_count]),
+        visit: NO_PARENT,
+    }];
+    let mut accepted: Vec<Reader> = Vec::new();
+    let mut at = 0;
+    loop {
+        let next = text[at..].chars().next();
+        let mut seen: BTreeMap<(usize, u8), Vec<Rc<Vec<usize>>>> = BTreeMap::new();
+        let mut blocked: Vec<Reader> = Vec::new();
+        let mut stack: Vec<Reader> = waiting.drain(..).rev().collect();
+        while let Some(mut reader) = stack.pop() {
+            budget.charge(1 + program.slot_count as u64)?;
+            if let Some(f) = force {
+                if reader.phase == 1 && reader.pc == f.end {
+                    if at != f.to {
+                        continue;
+                    }
+                    reader.phase = 2;
+                }
+            }
+            let known = seen.entry((reader.pc, reader.phase)).or_default();
+            if known.len() >= 2 || known.contains(&reader.slots) {
+                continue;
+            }
+            known.push(reader.slots.clone());
+            visits.push(Visit {
+                parent: reader.visit,
+                pc: reader.pc,
+                at,
+            });
+            reader.visit = visits.len() - 1;
+            if let Some(f) = force {
+                if reader.phase == 0 && reader.pc == f.start && at == f.from {
+                    stack.push(Reader {
+                        pc: f.entry,
+                        phase: 1,
+                        ..reader.clone()
+                    });
+                }
+            }
+            let go = |pc| Reader {
+                pc,
+                ..reader.clone()
+            };
+            match program.insts[reader.pc] {
+                Inst::Char(_) | Inst::Class(_) => blocked.push(reader),
+                Inst::Match => {
+                    let done = force.is_none() || reader.phase == 2;
+                    if next.is_none() && done && accepted.len() < 2 {
+                        accepted.push(reader);
+                    }
+                }
+                Inst::Jmp(target) => stack.push(go(target)),
+                Inst::Split(first, second) => {
+                    stack.push(go(second));
+                    stack.push(go(first));
+                }
+                Inst::Assert(assertion) => {
+                    if holds(assertion, text, at) {
+                        stack.push(go(reader.pc + 1));
+                    }
+                }
+                Inst::Save(slot) => {
+                    let mut follow = go(reader.pc + 1);
+                    Rc::make_mut(&mut follow.slots)[slot] = at;
+                    stack.push(follow);
+                }
+            }
+        }
+        let Some(c) = next else { break };
+        for reader in blocked {
+            budget.charge(1)?;
+            let consumes = match program.insts[reader.pc] {
+                Inst::Char(expected) => c == expected,
+                Inst::Class(i) => program.classes[i]
+                    .iter()
+                    .any(|&(low, high)| (low..=high).contains(&u32::from(c))),
+                _ => false,
+            };
+            if consumes {
+                waiting.push(Reader {
+                    pc: reader.pc + 1,
+                    ..reader
+                });
+            }
+        }
+        at += c.len_utf8();
+    }
+    Ok(accepted
+        .into_iter()
+        .map(|reader| {
+            let mut path = Vec::new();
+            let mut id = reader.visit;
+            while id != NO_PARENT {
+                path.push((visits[id].pc, visits[id].at));
+                id = visits[id].parent;
+            }
+            path.reverse();
+            Reading {
+                slots: reader.slots,
+                path,
+            }
+        })
+        .collect())
+}
+
+/// The capture slots a stretch of path saved, with their offsets.
+fn saves(program: &Program, path: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = path
+        .iter()
+        .filter_map(|&(pc, at)| match program.insts[pc] {
+            Inst::Save(slot) => Some((slot, at)),
+            _ => None,
+        })
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// Where two readings part for a reason that matters: the diagnostic kind and
+/// the step each one took.
+fn classify(
+    pattern: &Pattern,
+    program: &Program,
+    layout: &Layout,
+    a: &[(usize, usize)],
+    b: &[(usize, usize)],
+) -> Option<(DiagnosticId, [usize; 2])> {
+    let (mut i, mut j) = (0, 0);
+    loop {
+        // Walk together until the next instruction differs.
+        while i + 1 < a.len() && j + 1 < b.len() && a[i + 1] == b[j + 1] {
+            i += 1;
+            j += 1;
+        }
+        if i + 1 >= a.len() || j + 1 >= b.len() {
+            return None;
+        }
+        let (node, exit) = layout.origin[a[i].0];
+        let leave_a = i + a[i..].iter().position(|&(pc, _)| pc == exit)?;
+        let leave_b = j + b[j..].iter().position(|&(pc, _)| pc == exit)?;
+        // What each reading did first after parting: the node of its next
+        // consumed character, or else of the next instruction.
+        let took = |path: &[(usize, usize)], from: usize| {
+            let step = path[from + 1..]
+                .iter()
+                .find(|&&(pc, _)| matches!(program.insts[pc], Inst::Char(_) | Inst::Class(_)))
+                .unwrap_or(&path[from + 1]);
+            layout.origin[step.0].0
+        };
+        let steps = [took(a, i), took(b, j)];
+        if a[leave_a].1 != b[leave_b].1 {
+            return Some((DiagnosticId::AmbiguousSteps, steps));
+        }
+        if let NodeKind::Choice(c) = &pattern.nodes[node].kind {
+            let branch = |path: &[(usize, usize)], from: usize| {
+                let site = layout
+                    .sites
+                    .iter()
+                    .find(|s| s.node == node && s.end == exit)?;
+                let k = path[from + 1..]
+                    .iter()
+                    .find_map(|&(pc, _)| site.entries.iter().position(|&e| e == pc))?;
+                Some(c[k].0)
+            };
+            return Some((
+                DiagnosticId::AmbiguousChoice,
+                [branch(a, i)?, branch(b, j)?],
+            ));
+        }
+        if saves(program, &a[i..=leave_a]) != saves(program, &b[j..=leave_b]) {
+            return Some((DiagnosticId::AmbiguousRepetition, [node, node]));
+        }
+        // A difference nothing can see. Carry on from where they rejoin.
+        (i, j) = (leave_a, leave_b);
+    }
+}
+
+/// The VM, run on the witness as a user would, must match all of it.
+fn vm_matches(program: &Program, text: &str) -> bool {
+    // The witness is already bounded by the check's budget.
+    let limits = Limits {
+        max_match_steps: u64::MAX,
+        max_decode_steps: u64::MAX,
+        max_live_threads: usize::MAX,
+        max_vm_workspace_bytes: u64::MAX,
+        ..Limits::default()
+    };
+    let mut meters = Meters::new(&limits, false);
+    let window = Window {
+        from: 0,
+        to: text.len(),
+        unanchored: false,
+        first_is_enough: false,
+    };
+    Vm::new(program, text, &limits, &mut meters)
+        .and_then(|mut vm| vm.search(&mut meters, &window))
+        .is_ok_and(|found| found.is_some_and(|f| f.start == 0 && f.end == text.len()))
+}
+
+fn step_of(pattern: &Pattern, node: usize) -> AmbiguousStep {
+    let mut parent = vec![None; pattern.nodes.len()];
+    for (index, n) in pattern.nodes.iter().enumerate() {
+        for (position, child) in children(&n.kind).iter().enumerate() {
+            parent[child.0] = Some((index, position));
+        }
+    }
+    AmbiguousStep {
+        node: NodeId(node),
+        path: path_to(&parent, node),
+        span: pattern.nodes[node].span,
+    }
+}
+
+fn captures(slots: &[usize]) -> Captures {
+    slots
+        .chunks(2)
+        .map(|pair| (pair[0] != UNSET && pair[1] != UNSET).then(|| pair[0]..pair[1]))
+        .collect()
+}
+
+/// Check what the search found and describe it.
+pub(super) fn confirm(
+    pattern: &Pattern,
+    program: &Program,
+    layout: &Layout,
+    found: &Found,
+    budget: &mut Budget,
+) -> Result<Ambiguity, Failure> {
+    let text = found.witness.as_str();
+    budget.charge(1 + text.len() as u64)?;
+    if !vm_matches(program, text) {
+        return Err(Failure::Unconfirmed);
+    }
+    let (id, steps, a, b) = match found.overlap {
+        None => {
+            let mut readings = walk(program, text, None, budget)?.into_iter();
+            let (Some(a), Some(b)) = (readings.next(), readings.next()) else {
+                return Err(Failure::Unconfirmed);
+            };
+            if a.slots == b.slots {
+                return Err(Failure::Unconfirmed);
+            }
+            let (id, steps) =
+                classify(pattern, program, layout, &a.path, &b.path).ok_or(Failure::Unconfirmed)?;
+            (id, steps, a, b)
+        }
+        Some(Overlap {
+            site,
+            branches,
+            from,
+            to,
+        }) => {
+            let site = &layout.sites[site];
+            // Character positions to byte offsets.
+            let offset = |n: usize| text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
+            let mut through = |branch: usize| {
+                let force = Force {
+                    start: site.start,
+                    entry: site.entries[branch],
+                    end: site.end,
+                    from: offset(from),
+                    to: offset(to),
+                };
+                walk(program, text, Some(force), budget)?
+                    .into_iter()
+                    .next()
+                    .ok_or(Failure::Unconfirmed)
+            };
+            let (a, b) = (through(branches.0)?, through(branches.1)?);
+            let NodeKind::Choice(c) = &pattern.nodes[site.node].kind else {
+                return Err(Failure::Unconfirmed);
+            };
+            let steps = [c[branches.0].0, c[branches.1].0];
+            (DiagnosticId::AmbiguousChoice, steps, a, b)
+        }
+    };
+    Ok(Ambiguity {
+        id,
+        witness: found.witness.clone(),
+        readings: [captures(&a.slots), captures(&b.slots)],
+        steps: steps.map(|node| step_of(pattern, node)),
+    })
+}

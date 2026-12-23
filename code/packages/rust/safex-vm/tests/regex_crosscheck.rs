@@ -62,7 +62,7 @@ fn is_match_agrees_with_the_regex_crate() {
     let mut matched = 0;
     for index in 0..CASES {
         let mut g = Gen::new(SEED + index);
-        let pattern = g.pattern();
+        let (pattern, _) = support::compile_either(g.pattern());
         let body = render(&pattern, pattern.root);
         let source = match pattern.extent {
             Extent::WholeText => format!(r"\A(?:{body})\z"),

@@ -1,0 +1,168 @@
+//! # The ambiguity check (SAFEX20 §7)
+//!
+//! A pattern is ambiguous when some text has **two readings with different
+//! results**. A reading's result is its captures, and also **which branch of
+//! a choice matched a piece of text** (SAFEX20 §7.2, `SFX-AMBIG-002`: "which
+//! branch matched is part of the result"). So two things are errors:
+//!
+//! 1. two readings of one span set a capture differently, or one sets it and
+//!    the other does not;
+//! 2. two branches of one choice can match the same text at the same place.
+//!
+//! Readings that differ only in some other way (`a*a*` splitting `"aaa"` with
+//! no captures to see it) give the same result and are accepted.
+//!
+//! ## Why only whole inputs need to be searched
+//!
+//! SafeX asks about every input, start and span. But every position test in
+//! the instruction set only gets *more* true when the text around a span is
+//! cut away: the span's start becomes the start of the text and of a line, and
+//! its end the end of both. So if a span inside a long input has two readings,
+//! the span **on its own** has them too. The search therefore looks for one
+//! string `w` whose two readings both cover all of it. That also makes `w`
+//! the match `find` returns on `w`, in every extent. (`each line` adds one
+//! restriction: `w` is a single line, so it has no break characters.)
+//!
+//! ## The three parts
+//!
+//! | Module | Job |
+//! |---|---|
+//! | `search` | runs two readings side by side, breadth first, and finds the shortest `w` |
+//! | `confirm` | replays `w` by a different method and produces the two readings |
+//! | this one | turns the result into an [`AmbiguityAnalysis`] |
+//!
+//! Every step of work in the first two is charged to
+//! [`Limits::max_ambiguity_check_steps`]. Running out gives
+//! [`AmbiguityAnalysis::NotAnalysed`], which is **not** "no ambiguity".
+
+mod confirm;
+mod search;
+#[cfg(test)]
+mod tests;
+
+use crate::error::{CompileError, DiagnosticId};
+use crate::ir::{Pattern, Span};
+use crate::limits::Limits;
+use crate::lower::Layout;
+use crate::program::Program;
+use crate::NodeId;
+use search::{Rules, Verdict};
+use std::ops::Range;
+
+/// One reading's captures, as byte ranges into the witness, in
+/// [`crate::CheckedPattern::capture_names`] order.
+pub type Captures = Vec<Option<Range<usize>>>;
+
+/// What the ambiguity check concluded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AmbiguityAnalysis {
+    /// The whole search finished and found no two results for any input.
+    Unambiguous,
+    /// Two results exist, and here is a shortest text that shows it.
+    Ambiguous(Box<Ambiguity>),
+    /// The budget ran out. This is not the same as "no ambiguity found".
+    NotAnalysed,
+}
+
+/// A step of the pattern involved in an ambiguity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AmbiguousStep {
+    /// The IR node.
+    pub node: NodeId,
+    /// Child indices from the root to it.
+    pub path: Vec<usize>,
+    /// The front end's span for it.
+    pub span: Span,
+}
+
+/// A confirmed ambiguity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ambiguity {
+    /// `SFX-AMBIG-001`, `-002` or `-003`.
+    pub id: DiagnosticId,
+    /// A shortest text with two results. Both readings match all of it.
+    pub witness: String,
+    /// The two readings' captures. For two overlapping branches they can be
+    /// equal: the results then differ in which branch matched.
+    pub readings: [Captures; 2],
+    /// The step each reading used where they part.
+    pub steps: [AmbiguousStep; 2],
+}
+
+/// The fixed sentence for an ambiguity kind, with a suggested rewrite.
+fn explanation(id: DiagnosticId) -> &'static str {
+    match id {
+        DiagnosticId::AmbiguousChoice => {
+            "two branches can match the same text; make them exclude each other or merge them"
+        }
+        DiagnosticId::AmbiguousRepetition => {
+            "a repeated step can match the same text two ways; let it match nothing in only one way"
+        }
+        _ => {
+            "neighbouring steps can divide the same text two ways; require a separator between them"
+        }
+    }
+}
+
+/// Run the check on a validated program.
+///
+/// # Errors
+///
+/// Only `SFX-INT-001`: the search reported a witness that the replay could
+/// not confirm. An unconfirmed witness is never shown to anyone.
+pub(crate) fn analyse(
+    pattern: &Pattern,
+    program: &Program,
+    layout: &Layout,
+    limits: &Limits,
+) -> Result<AmbiguityAnalysis, CompileError> {
+    analyse_with(pattern, program, layout, limits, Rules::default()).map(|(a, _)| a)
+}
+
+/// [`analyse`] with the search's rules injected (tests break them on purpose)
+/// and the search's size reported.
+fn analyse_with(
+    pattern: &Pattern,
+    program: &Program,
+    layout: &Layout,
+    limits: &Limits,
+    rules: Rules,
+) -> Result<(AmbiguityAnalysis, search::Size), CompileError> {
+    let mut budget = search::Budget::new(limits.max_ambiguity_check_steps);
+    let (verdict, size) = search::search(program, layout, &mut budget, rules);
+    let analysis = match verdict {
+        Verdict::None => AmbiguityAnalysis::Unambiguous,
+        Verdict::OutOfBudget => AmbiguityAnalysis::NotAnalysed,
+        Verdict::Found(found) => {
+            match confirm::confirm(pattern, program, layout, &found, &mut budget) {
+                Ok(ambiguity) => AmbiguityAnalysis::Ambiguous(Box::new(ambiguity)),
+                Err(confirm::Failure::OutOfBudget) => AmbiguityAnalysis::NotAnalysed,
+                Err(confirm::Failure::Unconfirmed) => {
+                    return Err(CompileError::global(
+                        DiagnosticId::CompilerInvariant,
+                        "the ambiguity check could not confirm its own witness",
+                    ))
+                }
+            }
+        }
+    };
+    Ok((analysis, size))
+}
+
+/// What `ambiguity: reject` does with an analysis: only "unambiguous" passes.
+pub(crate) fn reject(analysis: &AmbiguityAnalysis) -> Result<(), CompileError> {
+    match analysis {
+        AmbiguityAnalysis::Unambiguous => Ok(()),
+        AmbiguityAnalysis::NotAnalysed => Err(CompileError::global(
+            DiagnosticId::AmbiguityCheckLimit,
+            "the ambiguity check ran out of budget, so the pattern was not analysed",
+        )),
+        AmbiguityAnalysis::Ambiguous(found) => Err(CompileError {
+            id: found.id,
+            path: found.steps[0].path.clone(),
+            span: Some(found.steps[0].span),
+            explanation: explanation(found.id),
+            ambiguity: Some(found.clone()),
+        }),
+    }
+}

@@ -34,13 +34,39 @@ use crate::validate::Validated;
 /// What remains to be emitted.
 enum Task {
     Node(usize),
-    Emit(Inst),
+    /// An instruction that belongs to a node whose code ends at `usize`.
+    Emit(Inst, usize, usize),
+}
+
+/// One emitted choice of two or more branches.
+#[derive(Debug)]
+pub(crate) struct Site {
+    /// The `Choice` node.
+    pub node: usize,
+    /// Its first instruction (a `Split`).
+    pub start: usize,
+    /// The first instruction after it: where every branch leads.
+    pub end: usize,
+    /// The first instruction of each branch, in child order.
+    pub entries: Vec<usize>,
+}
+
+/// Where instructions came from. The VM never reads this; the ambiguity check
+/// uses it to talk about the program in terms of the tree.
+#[derive(Debug, Default)]
+pub(crate) struct Layout {
+    /// For each instruction: the node that emitted it, and the first
+    /// instruction after that node's code (for this copy of the node).
+    pub origin: Vec<(usize, usize)>,
+    /// Every copy of every choice with at least two branches.
+    pub sites: Vec<Site>,
 }
 
 /// Lower a validated pattern. Returns `None` only if the validator and this
 /// function disagree, which the caller reports as `SFX-INT-001`.
-pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<Program> {
+pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<(Program, Layout)> {
     let mut insts = Vec::new();
+    let mut layout = Layout::default();
     let mut classes: Vec<Box<[(u32, u32)]>> = Vec::new();
     // Node index -> its class table, so repeated copies share one table.
     let mut class_of: Vec<Option<usize>> = vec![None; pattern.nodes.len()];
@@ -52,12 +78,16 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<Program> {
         Extent::EachLine(_) => (Some(Assertion::StartOfLine), Some(Assertion::EndOfLine)),
     };
     insts.extend(open.map(Inst::Assert));
+    let root = pattern.root.0;
+    // The two anchors and `Match` are attributed to the root.
+    layout.origin.resize(insts.len(), (root, insts.len()));
 
     let mut stack = vec![Task::Node(pattern.root.0)];
     while let Some(task) = stack.pop() {
         let index = match task {
-            Task::Emit(inst) => {
+            Task::Emit(inst, node, end) => {
                 insts.push(inst);
+                layout.origin.push((node, end));
                 continue;
             }
             Task::Node(index) => index,
@@ -79,15 +109,26 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<Program> {
             NodeKind::Choice(children) => {
                 let end = start.checked_add(size(index)?)?;
                 let mut at = start;
+                let mut entries = Vec::with_capacity(children.len());
                 let (last, rest) = children.split_last()?;
                 for child in rest {
                     let after = at + size(child.0)? + 2;
-                    next.push(Task::Emit(Inst::Split(at + 1, after)));
+                    next.push(Task::Emit(Inst::Split(at + 1, after), index, end));
                     next.push(Task::Node(child.0));
-                    next.push(Task::Emit(Inst::Jmp(end)));
+                    next.push(Task::Emit(Inst::Jmp(end), index, end));
+                    entries.push(at + 1);
                     at = after;
                 }
                 next.push(Task::Node(last.0));
+                entries.push(at);
+                if entries.len() > 1 {
+                    layout.sites.push(Site {
+                        node: index,
+                        start,
+                        end,
+                        entries,
+                    });
+                }
             }
             NodeKind::Repeat {
                 child, min, max, ..
@@ -98,13 +139,13 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<Program> {
                 let mut at = start + each * (*min as usize);
                 match max {
                     None => {
-                        next.push(Task::Emit(Inst::Split(at + 1, end)));
+                        next.push(Task::Emit(Inst::Split(at + 1, end), index, end));
                         next.push(Task::Node(child.0));
-                        next.push(Task::Emit(Inst::Jmp(at)));
+                        next.push(Task::Emit(Inst::Jmp(at), index, end));
                     }
                     Some(max) => {
                         for _ in *min..*max {
-                            next.push(Task::Emit(Inst::Split(at + 1, end)));
+                            next.push(Task::Emit(Inst::Split(at + 1, end), index, end));
                             next.push(Task::Node(child.0));
                             at += each + 1;
                         }
@@ -113,9 +154,10 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<Program> {
             }
             NodeKind::Capture { child, .. } => {
                 let slot = 2 * facts.capture_index[index];
-                next.push(Task::Emit(Inst::Save(slot)));
+                let end = start.checked_add(size(index)?)?;
+                next.push(Task::Emit(Inst::Save(slot), index, end));
                 next.push(Task::Node(child.0));
-                next.push(Task::Emit(Inst::Save(slot + 1)));
+                next.push(Task::Emit(Inst::Save(slot + 1), index, end));
             }
             NodeKind::Position(kind) => insts.push(Inst::Assert(match kind {
                 PositionKind::StartOfText => Assertion::StartOfText,
@@ -126,19 +168,24 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<Program> {
             })),
             NodeKind::NotInM1(_) => return None,
         }
+        // Instructions pushed directly by this node (literal, set, position).
+        let end = start.checked_add(size(index)?)?;
+        layout.origin.resize(insts.len(), (index, end));
         stack.extend(next.into_iter().rev());
     }
 
     insts.extend(close.map(Inst::Assert));
     insts.push(Inst::Match);
-    Some(Program {
+    layout.origin.resize(insts.len(), (root, insts.len()));
+    let program = Program {
         version: ISA_VERSION,
         extent: pattern.extent,
         policies: pattern.policies,
         insts,
         classes,
         slot_count: 2 * facts.capture_names.len(),
-    })
+    };
+    Some((program, layout))
 }
 
 #[cfg(test)]
@@ -159,7 +206,8 @@ mod tests {
         let k = ir.capture("x", s);
         let pattern = ir.finish(k, Extent::WholeText);
         let facts = validate(&pattern, &Limits::default()).unwrap();
-        let program = lower(&pattern, &facts).unwrap();
+        let (program, layout) = lower(&pattern, &facts).unwrap();
+        assert_eq!(layout.origin.len(), program.insts.len());
         assert_eq!(program.insts.len() as u64, facts.size[k.0] + 3);
         assert_eq!(program.classes.len(), 1, "copies share one class table");
         program.validate(&Limits::default()).unwrap();

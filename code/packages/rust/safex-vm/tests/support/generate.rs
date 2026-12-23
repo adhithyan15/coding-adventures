@@ -12,6 +12,10 @@ const DEPTH: u32 = 4;
 pub struct Gen {
     rng: SplitMix64,
     captures: usize,
+    /// Restrict to `a` and `b` (and, with `breaks`, the two line breaks), so
+    /// that every input up to a length can be enumerated.
+    small: bool,
+    breaks: bool,
 }
 
 impl Gen {
@@ -19,6 +23,26 @@ impl Gen {
         Self {
             rng: SplitMix64::new(seed),
             captures: 0,
+            small: false,
+            breaks: true,
+        }
+    }
+
+    /// A generator for brute-force tests: its patterns are only about the
+    /// characters of [`Gen::alphabet`].
+    pub fn small(seed: u64) -> Self {
+        let mut g = Self::new(seed);
+        g.small = true;
+        g.breaks = g.below(5) == 0;
+        g
+    }
+
+    /// Every character a [`Gen::small`] pattern can tell apart.
+    pub fn alphabet(&self) -> &'static [char] {
+        if self.breaks {
+            &['a', 'b', '\n', '\r']
+        } else {
+            &['a', 'b']
         }
     }
 
@@ -28,6 +52,14 @@ impl Gen {
 
     /// `a`, `b`, `c` mostly; sometimes a line break.
     fn letter(&mut self) -> char {
+        if self.small {
+            return match self.below(if self.breaks { 8 } else { 6 }) {
+                0..=3 => 'a',
+                4..=5 => 'b',
+                6 => '\n',
+                _ => '\r',
+            };
+        }
         match self.below(12) {
             0..=3 => 'a',
             4..=6 => 'b',
@@ -50,7 +82,11 @@ impl Gen {
                 ir.literal(&text)
             }
             5..=8 => {
+                let small = self.small;
                 let ranges: &[(char, char)] = match self.below(5) {
+                    1 if small => &[('b', 'b')],
+                    2 if small => &[('a', 'a')],
+                    3 if small && !self.breaks => &[('a', 'b')],
                     0 => &[('a', 'b')],
                     1 => &[('b', 'c')],
                     2 => &[('a', 'a'), ('c', 'c')],
@@ -64,6 +100,8 @@ impl Gen {
                 let kind = match self.below(4) {
                     0 => PositionKind::StartOfText,
                     1 => PositionKind::EndOfText,
+                    2 if !self.breaks => PositionKind::StartOfText,
+                    3 if !self.breaks => PositionKind::EndOfText,
                     2 => PositionKind::StartOfLine(LineFamily::Safex),
                     _ => PositionKind::EndOfLine(LineFamily::Safex),
                 };
@@ -110,10 +148,41 @@ impl Gen {
         }
     }
 
+    /// Two or three neighbouring steps, most of them captured: the shape in
+    /// which captures make a split visible. Random trees rarely build it.
+    fn seams(&mut self, ir: &mut Ir) -> NodeId {
+        let count = 2 + self.below(2);
+        let pieces: Vec<NodeId> = (0..count)
+            .map(|_| {
+                let atom = self.leaf(ir);
+                let min = self.below(2) as u32;
+                let piece = match self.below(5) {
+                    0 => atom,
+                    1 => ir.repeat(atom, 0, Some(1)),
+                    2 => ir.repeat(atom, min, Some(min + 2)),
+                    _ => ir.repeat(atom, min, None),
+                };
+                if self.below(4) == 0 {
+                    return piece;
+                }
+                self.captures += 1;
+                let name = format!("c{}", self.captures);
+                ir.capture(&name, piece)
+            })
+            .collect();
+        ir.seq(&pieces)
+    }
+
     pub fn pattern(&mut self) -> Pattern {
         self.captures = 0;
         let mut ir = Ir::new();
-        let root = self.node(&mut ir, DEPTH, false);
+        // Half of the brute-force cases are seams; the VM's cases are not
+        // affected.
+        let root = if self.small && self.below(2) == 0 {
+            self.seams(&mut ir)
+        } else {
+            self.node(&mut ir, DEPTH, false)
+        };
         let extent = match self.below(6) {
             0 => Extent::WholeText,
             1 => Extent::AtStart,

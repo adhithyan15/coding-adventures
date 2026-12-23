@@ -141,7 +141,7 @@ impl Meters {
 /// "a \r \n b"   offsets: 1 is an end of line, 3 is a start of line,
 ///   0 1  2  3   and 2 (between CR and LF) is neither.
 /// ```
-fn holds(assertion: Assertion, text: &str, at: usize) -> bool {
+pub(crate) fn holds(assertion: Assertion, text: &str, at: usize) -> bool {
     let bytes = text.as_bytes();
     let before = at.checked_sub(1).and_then(|i| bytes.get(i)).copied();
     let after = bytes.get(at).copied();

@@ -15,15 +15,23 @@
 //!
 //! Positions here are **character** indices; results are converted to byte
 //! offsets at the end.
+//!
+//! For the ambiguity check, [`conflict`] also records which branch of each
+//! choice matched which stretch, and asks the question by brute force: does
+//! any span of this text have two results?
 
 use safex_vm::ir::{NodeId, PositionKind};
 use safex_vm::{Extent, NodeKind, Pattern};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 /// Captures by index, in byte offsets when returned.
 pub type Caps = Vec<Option<(usize, usize)>>;
-type Parses = Rc<Vec<(usize, Caps)>>;
+/// Which branch matched where: (choice node, from, to, branch). Empty unless
+/// the oracle was asked to record them.
+type Branches = BTreeSet<(usize, usize, usize, usize)>;
+type Parse = (usize, Caps, Branches);
+type Parses = Rc<Vec<Parse>>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Policy {
@@ -39,7 +47,7 @@ pub struct Winner {
     pub captures: Vec<Caps>,
 }
 
-fn push_new(list: &mut Vec<(usize, Caps)>, item: (usize, Caps)) {
+fn push_new(list: &mut Vec<Parse>, item: Parse) {
     if !list.contains(&item) {
         list.push(item);
     }
@@ -58,6 +66,7 @@ struct Oracle<'a> {
     line_ends: Vec<usize>,
     capture_of: HashMap<usize, usize>,
     captures: usize,
+    record_branches: bool,
     memo: HashMap<(usize, usize), Parses>,
 }
 
@@ -96,6 +105,7 @@ impl<'a> Oracle<'a> {
             line_ends,
             capture_of,
             captures,
+            record_branches: false,
             memo: HashMap::new(),
         }
     }
@@ -114,33 +124,37 @@ impl<'a> Oracle<'a> {
             NodeKind::Literal { text, .. } => {
                 let want: Vec<char> = text.chars().collect();
                 if self.chars[at..].starts_with(&want) {
-                    out.push((at + want.len(), self.none()));
+                    out.push((at + want.len(), self.none(), Branches::new()));
                 }
             }
             NodeKind::Set { ranges } => {
                 if let Some(&c) = self.chars.get(at) {
                     let c = c as u32;
                     if ranges.iter().any(|&(a, b)| a <= c && c <= b) {
-                        out.push((at + 1, self.none()));
+                        out.push((at + 1, self.none(), Branches::new()));
                     }
                 }
             }
             NodeKind::Seq(children) => {
-                out.push((at, self.none()));
+                out.push((at, self.none(), Branches::new()));
                 for child in children {
                     let mut grown = Vec::new();
-                    for (middle, caps) in &out {
-                        for (end, more) in self.parses(*child, *middle).iter() {
-                            push_new(&mut grown, (*end, merge(caps, more)));
+                    for (middle, caps, taken) in &out {
+                        for (end, more, also) in self.parses(*child, *middle).iter() {
+                            push_new(&mut grown, (*end, merge(caps, more), taken | also));
                         }
                     }
                     out = grown;
                 }
             }
             NodeKind::Choice(children) => {
-                for child in children {
+                for (branch, child) in children.iter().enumerate() {
                     for item in self.parses(*child, at).iter() {
-                        push_new(&mut out, item.clone());
+                        let mut item = item.clone();
+                        if self.record_branches {
+                            item.2.insert((node.0, at, item.0, branch));
+                        }
+                        push_new(&mut out, item);
                     }
                 }
             }
@@ -155,10 +169,10 @@ impl<'a> Oracle<'a> {
             }
             NodeKind::Capture { child, .. } => {
                 let number = self.capture_of[&node.0];
-                for (end, caps) in self.parses(*child, at).iter() {
+                for (end, caps, taken) in self.parses(*child, at).iter() {
                     let mut caps = caps.clone();
                     caps[number] = Some((at, *end));
-                    push_new(&mut out, (*end, caps));
+                    push_new(&mut out, (*end, caps, taken.clone()));
                 }
             }
             NodeKind::Position(kind) => {
@@ -170,7 +184,7 @@ impl<'a> Oracle<'a> {
                     other => panic!("oracle: unsupported position {other:?}"),
                 };
                 if holds {
-                    out.push((at, self.none()));
+                    out.push((at, self.none(), Branches::new()));
                 }
             }
             NodeKind::NotInM1(kind) => panic!("oracle: unsupported node {kind:?}"),
@@ -198,21 +212,22 @@ impl<'a> Oracle<'a> {
         }
         let mut out = Vec::new();
         if max.is_none_or(|max| done < max) {
-            for (middle, caps) in self.parses(child, at).iter() {
+            for (middle, caps, taken) in self.parses(child, at).iter() {
                 if *middle == at && done >= min {
                     // One more empty iteration moves nothing, but it can set
                     // a capture (`optional (capture x: nothing)`). That is a
                     // derivation in its own right; further ones add nothing.
-                    push_new(&mut out, (at, caps.clone()));
+                    push_new(&mut out, (at, caps.clone(), taken.clone()));
                     continue;
                 }
-                for (end, more) in self.repeat(child, min, max, *middle, done + 1, seen).iter() {
-                    push_new(&mut out, (*end, merge(caps, more)));
+                let rest = self.repeat(child, min, max, *middle, done + 1, seen);
+                for (end, more, also) in rest.iter() {
+                    push_new(&mut out, (*end, merge(caps, more), taken | also));
                 }
             }
         }
         if done >= min {
-            push_new(&mut out, (at, self.none()));
+            push_new(&mut out, (at, self.none(), Branches::new()));
         }
         let out = Rc::new(out);
         seen.insert((at, done), out.clone());
@@ -227,15 +242,15 @@ impl<'a> Oracle<'a> {
         keep: impl Fn(usize) -> bool,
     ) -> Option<Winner> {
         let all = self.parses(self.pattern.root, start);
-        let kept: Vec<&(usize, Caps)> = all.iter().filter(|(end, _)| keep(*end)).collect();
+        let kept: Vec<&Parse> = all.iter().filter(|(end, ..)| keep(*end)).collect();
         let end = match policy {
-            Policy::LeftmostLongest => kept.iter().map(|(end, _)| *end).max()?,
+            Policy::LeftmostLongest => kept.iter().map(|(end, ..)| *end).max()?,
             Policy::LeftmostFirst => kept.first()?.0,
         };
         let captures = kept
             .iter()
-            .filter(|(e, _)| *e == end)
-            .map(|(_, c)| c.clone())
+            .filter(|(e, ..)| *e == end)
+            .map(|(_, c, _)| c.clone())
             .collect();
         Some(Winner {
             start,
@@ -310,6 +325,72 @@ pub fn all_matches(pattern: &Pattern, text: &str, policy: Policy) -> Vec<Winner>
                 .into_iter()
                 .map(|caps| caps.into_iter().map(|c| c.map(convert)).collect())
                 .collect(),
+        })
+        .collect()
+}
+
+/// Does any span of `text` that the pattern's extent allows have two results:
+/// two capture assignments, or two branches of one choice over one stretch?
+///
+/// This is SAFEX20 §6.2 read literally, over every start and every end, with
+/// the position tests judged against the whole text.
+pub fn conflict(pattern: &Pattern, text: &str) -> bool {
+    let mut oracle = Oracle::new(pattern, text);
+    oracle.record_branches = true;
+    let n = oracle.chars.len();
+    let spans: Vec<(usize, Option<usize>)> = match pattern.extent {
+        Extent::WholeText => vec![(0, Some(n))],
+        Extent::AtStart => vec![(0, None)],
+        Extent::Search => (0..=n).map(|start| (start, None)).collect(),
+        Extent::EachLine(_) => oracle
+            .line_starts
+            .iter()
+            .copied()
+            .zip(oracle.line_ends.iter().map(|&end| Some(end)))
+            .collect(),
+    };
+    for (start, only) in spans {
+        let all = oracle.parses(pattern.root, start);
+        for end in start..=n {
+            if only.is_some_and(|only| only != end) {
+                continue;
+            }
+            let mut captures: Option<&Caps> = None;
+            let mut taken: HashMap<(usize, usize, usize), usize> = HashMap::new();
+            for (_, caps, branches) in all.iter().filter(|p| p.0 == end) {
+                if captures.is_some_and(|known| known != caps) {
+                    return true;
+                }
+                captures = Some(caps);
+                for &(node, from, to, branch) in branches {
+                    if *taken.entry((node, from, to)).or_insert(branch) != branch {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The capture assignments, in byte offsets, of the parses covering all of
+/// `text`.
+pub fn whole_parses(pattern: &Pattern, text: &str) -> Vec<Caps> {
+    let mut oracle = Oracle::new(pattern, text);
+    let bytes: Vec<usize> = text
+        .char_indices()
+        .map(|(i, _)| i)
+        .chain([text.len()])
+        .collect();
+    let n = oracle.chars.len();
+    oracle
+        .parses(pattern.root, 0)
+        .iter()
+        .filter(|p| p.0 == n)
+        .map(|p| {
+            p.1.iter()
+                .map(|c| c.map(|(a, b)| (bytes[a], bytes[b])))
+                .collect()
         })
         .collect()
 }

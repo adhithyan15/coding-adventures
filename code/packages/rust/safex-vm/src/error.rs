@@ -10,6 +10,7 @@
 //! the offending node, the front end's span, and a fixed sentence. They never
 //! echo pattern or input text, so there is nothing to escape.
 
+use crate::ambiguity::Ambiguity;
 use crate::ir::Span;
 use std::fmt;
 
@@ -33,6 +34,15 @@ pub enum DiagnosticId {
     RepeatLimit,
     /// `SFX-LIM-004`: lowering would exceed a compile budget.
     CompileLimit,
+    /// `SFX-LIM-007`: the ambiguity check ran out of budget, so the pattern
+    /// was not analysed and is refused.
+    AmbiguityCheckLimit,
+    /// `SFX-AMBIG-001`: neighbouring steps can divide the same text two ways.
+    AmbiguousSteps,
+    /// `SFX-AMBIG-002`: two branches of a choice match the same text.
+    AmbiguousChoice,
+    /// `SFX-AMBIG-003`: a repeated step matches its own text two ways.
+    AmbiguousRepetition,
     /// `SFX-INT-001`: the compiler produced an invalid program. A bug here,
     /// never a user's mistake.
     CompilerInvariant,
@@ -50,6 +60,10 @@ impl DiagnosticId {
             Self::ParseLimit => "SFX-LIM-002",
             Self::RepeatLimit => "SFX-LIM-003",
             Self::CompileLimit => "SFX-LIM-004",
+            Self::AmbiguityCheckLimit => "SFX-LIM-007",
+            Self::AmbiguousSteps => "SFX-AMBIG-001",
+            Self::AmbiguousChoice => "SFX-AMBIG-002",
+            Self::AmbiguousRepetition => "SFX-AMBIG-003",
             Self::CompilerInvariant => "SFX-INT-001",
         }
     }
@@ -67,6 +81,12 @@ pub struct CompileError {
     pub span: Option<Span>,
     /// One sentence.
     pub explanation: &'static str,
+    /// For `SFX-AMBIG-*`: the shortest witness and its two readings.
+    ///
+    /// The witness is input text made up by the checker from the pattern's
+    /// own characters. `Display` never prints it; a front end that does must
+    /// escape it (SAFEX20 §3).
+    pub ambiguity: Option<Box<Ambiguity>>,
 }
 
 impl CompileError {
@@ -76,6 +96,7 @@ impl CompileError {
             path: Vec::new(),
             span: None,
             explanation,
+            ambiguity: None,
         }
     }
 }

@@ -1,7 +1,7 @@
 //! Every runtime budget fails with its own typed error, budgets are shared by
 //! the whole call, and measured work stays under the **modelled** bound.
 
-use safex_vm::ir::LineFamily;
+use safex_vm::ir::{AmbiguityPolicy, LineFamily};
 use safex_vm::{
     modelled_iteration_step_bound, modelled_step_bound, CheckedPattern, Extent, Ir, Limits,
     MatchError, MatchResource, NodeId, TemplatePart,
@@ -10,7 +10,11 @@ use safex_vm::{
 fn build(extent: Extent, limits: Limits, f: impl FnOnce(&mut Ir) -> NodeId) -> CheckedPattern {
     let mut ir = Ir::new();
     let root = f(&mut ir);
-    CheckedPattern::compile(&ir.finish(root, extent), limits).expect("valid")
+    // Several shapes here are deliberately ambiguous (`(a|a)*`); they have no
+    // captures, so `ambiguity: report` is a consistent policy for them.
+    let mut pattern = ir.finish(root, extent);
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    CheckedPattern::compile(&pattern, limits).expect("valid")
 }
 
 /// `(a|a)*`

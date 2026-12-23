@@ -4,10 +4,10 @@
 //! [`CheckedPattern::compile`], which runs
 //!
 //! ```text
-//! IR validator -> lowering -> program validator
+//! IR validator -> lowering -> program validator -> ambiguity check
 //! ```
 //!
-//! So holding one is evidence that all three accepted the pattern. It carries
+//! So holding one is evidence that all of them accepted the pattern. It carries
 //! its budgets and the set of operations it permits.
 //!
 //! ## Operations
@@ -34,8 +34,9 @@
 //! `is_match` asks whether **some** line matches; `find` returns the first
 //! matching line; `find_all` returns every matching line.
 
+use crate::ambiguity::{self, AmbiguityAnalysis};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
-use crate::ir::{CapturePath, Extent, Pattern, Policies};
+use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
 use crate::lower::lower;
 use crate::program::Program;
@@ -63,13 +64,6 @@ impl AllowedOperations {
     pub fn allows(self, operation: Operation) -> bool {
         self.0 & (1 << operation as u8) != 0
     }
-}
-
-/// Whether the pattern was analysed for ambiguity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AmbiguityAnalysis {
-    /// No analysis ran. This is not the same as "no ambiguity found".
-    NotAnalysed,
 }
 
 /// One match. Offsets are half-open UTF-8 byte ranges into the input.
@@ -105,17 +99,28 @@ pub struct CheckedPattern {
     capture_names: Vec<CapturePath>,
     limits: Limits,
     allowed: AllowedOperations,
+    ambiguity: AmbiguityAnalysis,
 }
 
 impl CheckedPattern {
-    /// Validate, lower and validate again.
+    /// Validate, lower, validate again, then check ambiguity (SAFEX20 §7).
+    ///
+    /// Under `ambiguity: reject` a pattern is accepted only if the check
+    /// proved it unambiguous: an ambiguity is `SFX-AMBIG-*`, and running out
+    /// of budget is `SFX-LIM-007`. Under `report` the outcome is only
+    /// recorded.
     pub fn compile(pattern: &Pattern, limits: Limits) -> Result<Self, CompileError> {
         let facts = validate(pattern, &limits)?;
-        let program = lower(pattern, &facts).ok_or_else(|| {
+        let (program, layout) = lower(pattern, &facts).ok_or_else(|| {
             CompileError::global(DiagnosticId::CompilerInvariant, "lowering failed")
         })?;
         program.validate(&limits)?;
+        let ambiguity = ambiguity::analyse(pattern, &program, &layout, &limits)?;
+        if pattern.policies.ambiguity == AmbiguityPolicy::Reject {
+            ambiguity::reject(&ambiguity)?;
+        }
         Ok(Self {
+            ambiguity,
             allowed: AllowedOperations::for_extent(program.extent),
             program,
             capture_names: facts.capture_names,
@@ -143,9 +148,10 @@ impl CheckedPattern {
         self.allowed
     }
 
-    /// M1 has no ambiguity checker.
-    pub fn ambiguity_analysis(&self) -> AmbiguityAnalysis {
-        AmbiguityAnalysis::NotAnalysed
+    /// What the ambiguity check found. Under `ambiguity: reject` this is
+    /// always [`AmbiguityAnalysis::Unambiguous`].
+    pub fn ambiguity_analysis(&self) -> &AmbiguityAnalysis {
+        &self.ambiguity
     }
 
     /// Capture names; a capture's index here is its index in

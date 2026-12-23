@@ -5,9 +5,10 @@
 //! `split` and `replace` to agree with the exhaustive matcher in
 //! `support/oracle.rs`.
 //!
-//! Captures: when the oracle finds exactly one capture assignment for the
-//! winning span they must be equal. When it finds several (the pattern is
-//! ambiguous, which M1 cannot yet reject) the VM's must be one of them.
+//! Captures must be equal, and the oracle must find exactly **one** capture
+//! assignment for every winning span: the ambiguity check accepted the
+//! pattern. A pattern it refuses is run again with `ambiguity: report` and no
+//! captures, so the VM is still tested on it.
 //!
 //! Every run uses a fixed seed; a failure prints it with the case number.
 
@@ -25,7 +26,7 @@ const CASES: u64 = 30_000;
 
 fn case(index: u64) -> (Pattern, String) {
     let mut g = Gen::new(SEED.wrapping_add(index.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
-    let pattern = g.pattern();
+    let (pattern, _) = support::compile_either(g.pattern());
     let text = g.text();
     (pattern, text)
 }
@@ -175,6 +176,10 @@ fn vm_agrees_with_the_oracle() {
     assert!(stats.matched < CASES * 19 / 20, "{stats:?}");
     assert!(stats.several_matches > CASES / 20, "{stats:?}");
     assert!(stats.unique_captures > CASES / 20, "{stats:?}");
+    assert_eq!(
+        stats.ambiguous_captures, 0,
+        "the ambiguity check let one through"
+    );
     assert!(stats.extents.iter().all(|&n| n > CASES / 20), "{stats:?}");
 }
 

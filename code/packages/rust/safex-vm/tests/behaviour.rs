@@ -93,7 +93,7 @@ fn split_and_replace_with_named_captures() {
         p.replace(text, &unknown),
         Err(MatchError::UnknownCapture { part: 0 })
     );
-    assert_eq!(p.ambiguity_analysis(), AmbiguityAnalysis::NotAnalysed);
+    assert_eq!(p.ambiguity_analysis(), &AmbiguityAnalysis::Unambiguous);
     let found = p.find(text).unwrap().unwrap();
     assert_eq!(found.captures, [Some(0..1), Some(2..3)]);
     assert_eq!(p.capture_names(), [["key"], ["value"]]);

@@ -1,11 +1,12 @@
-//! # safex-vm: the SafeX pattern VM, milestone M1
+//! # safex-vm: the SafeX pattern VM, milestones M1 and M2
 //!
 //! A front end describes a pattern as a tree (the **IR**). This crate checks
 //! the tree, lowers it to a small program and runs that program on a Pike VM
 //! that never backtracks, under explicit budgets.
 //!
 //! ```text
-//! Pattern (ir) -> validate -> lower -> program check -> CheckedPattern -> VM
+//! Pattern (ir) -> validate -> lower -> program check -> ambiguity check
+//!              -> CheckedPattern -> VM
 //! ```
 //!
 //! The authority is `code/specs/SAFEX21-pattern-vm.md`. Every safety claim in
@@ -20,6 +21,12 @@
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
+// The test support (oracle and generator) names this crate from outside; the
+// ambiguity property tests live inside it, to reach the checker's internals.
+#[cfg(test)]
+extern crate self as safex_vm;
+
+mod ambiguity;
 mod checked;
 mod cost;
 mod error;
@@ -30,7 +37,8 @@ mod program;
 mod validate;
 mod vm;
 
-pub use checked::{AllowedOperations, AmbiguityAnalysis, CheckedPattern, Match, TemplatePart};
+pub use ambiguity::{Ambiguity, AmbiguityAnalysis, AmbiguousStep, Captures};
+pub use checked::{AllowedOperations, CheckedPattern, Match, TemplatePart};
 pub use cost::{modelled_iteration_step_bound, modelled_step_bound};
 pub use error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 pub use ir::{Extent, Ir, NodeId, NodeKind, Pattern};

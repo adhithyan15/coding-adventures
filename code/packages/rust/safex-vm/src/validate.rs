@@ -67,7 +67,7 @@ pub(crate) fn children(kind: &NodeKind) -> &[NodeId] {
 }
 
 /// Child indices from the root down to `node`, by walking parent links up.
-fn path_to(parent: &[Option<(usize, usize)>], mut node: usize) -> Vec<usize> {
+pub(crate) fn path_to(parent: &[Option<(usize, usize)>], mut node: usize) -> Vec<usize> {
     let mut path = Vec::new();
     while let Some(&Some((up, index))) = parent.get(node) {
         path.push(index);
@@ -172,6 +172,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 path: path_to(&parent, index),
                 span: Some(node.span),
                 explanation,
+                ambiguity: None,
             })
         };
         use DiagnosticId as Id;
