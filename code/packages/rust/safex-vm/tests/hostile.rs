@@ -1041,6 +1041,68 @@ fn checker_worst_cases() {
     assert!(e.is_ok_and(|p| p.ambiguity_analysis() == &AmbiguityAnalysis::Unambiguous));
 }
 
+/// The bounds above carry tens of MiB of constants, which would hide a
+/// checker that ignored its byte budget. So measure the checker **alone**:
+/// compile once with no checker memory at all (which pays for validation and
+/// lowering) and once with a small budget, on the same pattern, and look at
+/// the increase in peak. It must follow the budget, not the pattern.
+#[test]
+fn the_checker_memory_follows_its_byte_budget() {
+    // Each of these wants far more than the budgets below.
+    let captured = pattern(Extent::Search, |ir| {
+        let c: Vec<NodeId> = (0..200)
+            .map(|i| {
+                let x = ir.literal("x");
+                let x = ir.capture(&format!("c{i}"), x);
+                ir.repeat(x, 0, Some(1))
+            })
+            .collect();
+        ir.seq(&c)
+    });
+    let long = pattern(Extent::Search, |ir| {
+        let x = ir.literal(&"a".repeat(4000));
+        let y = ir.literal(&"a".repeat(4000));
+        ir.choice(&[x, y])
+    });
+    for (name, p, budgets) in [
+        ("x? times 1000", optionals(1000), [256 * KIB, MIB, 4 * MIB]),
+        ("captured x? times 200", captured, [256 * KIB, MIB, 4 * MIB]),
+        ("4000-letter twins", long, [MIB, 2 * MIB, 4 * MIB]),
+    ] {
+        let peak = |bytes: usize| {
+            let limits = Limits {
+                max_ambiguity_check_steps: u64::MAX,
+                max_ambiguity_check_bytes: bytes as u64,
+                max_capture_slots: 1024,
+                ..Limits::default()
+            };
+            let (result, peak) = case(&format!("{name}, {bytes} bytes"), 512 * MIB, || {
+                let result = CheckedPattern::compile(&p, limits);
+                let peak = PEAK.with(Cell::get).max(0) as usize;
+                (show_compile(&result), (result, peak))
+            });
+            let e = result.expect_err(name);
+            assert_eq!(e.id.as_str(), "SFX-LIM-007", "{name} at {bytes}: {e}");
+            peak
+        };
+        let baseline = peak(0);
+        for bytes in budgets {
+            let grew = peak(bytes).saturating_sub(baseline);
+            println!(
+                "HOSTILE | {name} | checker budget {} KiB | grew {} KiB",
+                bytes / KIB,
+                grew / KIB
+            );
+            assert!(
+                grew <= bytes + bytes / 4 + 32 * KIB,
+                "{name}: {grew} bytes over a budget of {bytes}"
+            );
+            // And the measurement sees the checker at all.
+            assert!(grew >= bytes / 8, "{name}: only {grew} of {bytes}");
+        }
+    }
+}
+
 // --- Input text --------------------------------------------------------------
 
 fn star_a(extent: Extent) -> Pattern {

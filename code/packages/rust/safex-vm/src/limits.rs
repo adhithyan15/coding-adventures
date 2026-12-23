@@ -27,7 +27,23 @@
 //! check holds on to is also charged to `max_ambiguity_check_bytes`, before
 //! the allocation, and running out of it is "not analysed" like running out
 //! of steps. The charge is **modelled** from type sizes; the hostile tests
-//! measure the real peak with a counting allocator.
+//! measure the real peak with a counting allocator. The run of the VM that
+//! confirms a witness gets only the bytes that are left.
+//!
+//! ### What is not charged
+//!
+//! A few allocations of the check have a fixed size, whatever the pattern and
+//! the budgets:
+//!
+//! - the headers of its (empty) tables, vectors and budget;
+//! - the diagnostic built from a confirmed witness: two capture lists (at
+//!   most `max_capture_slots / 2` entries each), two paths to a node (at most
+//!   `max_nesting_depth` entries each) and one parent table (one entry per IR
+//!   node, bounded by `max_ast_nodes`);
+//! - the list of at most two accepting readings.
+//!
+//! Lowering and validation run before the check and are bounded by the node
+//! and instruction budgets, not by a byte budget.
 
 /// Finite ceilings for compiling and running one pattern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

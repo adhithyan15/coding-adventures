@@ -800,3 +800,56 @@ fn overlapping_branches_in_an_empty_round_are_refused() {
         ("SFX-AMBIG-002", "\raa")
     );
 }
+
+/// The run of the VM that confirms a witness gets the bytes that are left,
+/// not an unlimited workspace.
+#[test]
+fn the_confirmation_run_draws_on_the_byte_budget() {
+    let p = pattern(Extent::Search, |ir| {
+        let x = ir.literal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        let y = ir.literal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        ir.choice(&[x, y])
+    });
+    let (program, layout) = parts(&p);
+    let mut search_budget = search::Budget::new(u64::MAX, u64::MAX);
+    let (verdict, _) = search::search(&program, &layout, &mut search_budget, Rules::default());
+    let Verdict::Found(found) = verdict else {
+        panic!("{verdict:?}");
+    };
+    let confirm_with = |bytes| {
+        let mut budget = search::Budget::new(u64::MAX, bytes);
+        confirm::confirm(&p, &program, &layout, &found, &mut budget)
+    };
+    // Too little for the VM's workspace: out of budget, never "unconfirmed".
+    for bytes in [0, 1_000, 4_000] {
+        assert!(
+            matches!(confirm_with(bytes), Err(confirm::Failure::OutOfBudget)),
+            "{bytes}"
+        );
+    }
+    assert!(confirm_with(1 << 20).is_ok());
+}
+
+/// Comparing two readers' slot sets costs what it reads.
+#[test]
+fn unequal_slot_sets_are_charged_by_their_length() {
+    let p = pattern(Extent::Search, |ir| ir.literal("a"));
+    let (program, layout) = parts(&p);
+    let closure = || {
+        let slots: std::rc::Rc<Vec<usize>> = std::rc::Rc::new((0..100).collect());
+        search::Closure {
+            leaves: vec![(search::Leaf::Exit, slots)],
+            sites: Vec::new(),
+        }
+    };
+    let one = closure();
+    let other = closure();
+    // Outer and inner step; then 100 words only when the `Rc`s differ.
+    for (pair, needed) in [((&one, &one), 2), ((&one, &other), 102)] {
+        for (steps, enough) in [(needed - 1, false), (needed, true)] {
+            let mut budget = search::Budget::new(steps, u64::MAX);
+            let paired = search::pair_alone(&program, &layout, &mut budget, pair);
+            assert_eq!(paired, enough, "{needed} {steps}");
+        }
+    }
+}

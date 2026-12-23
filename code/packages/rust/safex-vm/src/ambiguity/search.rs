@@ -93,6 +93,11 @@ impl Budget {
         self.left
     }
 
+    /// Memory still allowed.
+    pub(super) fn bytes_left(&self) -> u64 {
+        self.bytes_left
+    }
+
     /// Charge memory the check is about to hold on to. It is never refunded,
     /// so the total bounds the peak.
     pub(super) fn keep(&mut self, bytes: usize) -> Result<(), Exhausted> {
@@ -269,8 +274,35 @@ fn key(pcs: (usize, usize), before: Before, mode: &Mode) -> Key {
     (pcs.0, pcs.1, before, tag)
 }
 
-/// Bytes charged for one stored state: the state and its visited key, twice.
-pub(super) const STATE_BYTES: usize = 2 * (size_of::<State>() + size_of::<Key>());
+/// How many times its size a growing table or vector is charged. While it
+/// grows, the old allocation (1x) and the new one (2x) are both live.
+pub(super) const GROWTH: usize = 3;
+
+/// Bytes charged for one stored state: the state and its visited key.
+pub(super) const STATE_BYTES: usize = GROWTH * (size_of::<State>() + size_of::<Key>());
+
+/// The smallest capacity a `Vec` of small elements allocates.
+const MIN_CAPACITY: usize = 4;
+
+/// The counters in front of an `Rc`'s value.
+const RC_BYTES: usize = 2 * size_of::<usize>();
+
+/// An empty capture-slot set: an `Rc` around an empty `Vec`.
+const SAVED_BYTES: usize = RC_BYTES + size_of::<Vec<usize>>();
+
+/// Bytes for one instruction's entry in the closure scratch: the entry, its
+/// (at most two, allocated as four) sets, and the choice index.
+const SCRATCH_BYTES: usize =
+    size_of::<(u64, Vec<Saved>)>() + MIN_CAPACITY * size_of::<Saved>() + size_of::<Option<usize>>();
+
+/// The bytes of a `Vec` that was grown one push at a time.
+fn grown<T>(length: usize) -> usize {
+    if length == 0 {
+        0
+    } else {
+        length.max(MIN_CAPACITY).saturating_mul(2 * size_of::<T>())
+    }
+}
 
 type ClosureKey = (usize, Before, After, Option<usize>);
 
@@ -330,6 +362,7 @@ impl<'a> Search<'a> {
             return Ok(known.clone());
         }
         self.generation += 1;
+        self.budget.keep(SAVED_BYTES)?;
         let mut out = Closure {
             leaves: Vec::new(),
             sites: Vec::new(),
@@ -339,7 +372,9 @@ impl<'a> Search<'a> {
             self.budget.charge(1 + saved.len() as u64)?;
             let entry = &mut self.seen[pc];
             if entry.0 != self.generation {
-                *entry = (self.generation, Vec::new());
+                // Cleared, not replaced: its capacity was paid for in `new`.
+                entry.0 = self.generation;
+                entry.1.clear();
                 if stop != Some(pc) {
                     out.sites.extend(self.site_at[pc]);
                 }
@@ -347,7 +382,12 @@ impl<'a> Search<'a> {
             if entry.1.len() >= 2 || entry.1.contains(&saved) {
                 continue;
             }
+            entry.1.try_reserve(1).map_err(|_| Exhausted)?;
             entry.1.push(saved.clone());
+            // A leaf or up to two more stack entries, charged before the push.
+            self.budget.keep(2 * size_of::<(Leaf, Saved)>())?;
+            stack.try_reserve(2).map_err(|_| Exhausted)?;
+            out.leaves.try_reserve(1).map_err(|_| Exhausted)?;
             if stop == Some(pc) {
                 out.leaves.push((Leaf::Exit, saved));
                 continue;
@@ -369,7 +409,8 @@ impl<'a> Search<'a> {
                 }
                 Inst::Save(slot) => {
                     // The new set, with its `Rc` counters and `Vec` header.
-                    self.budget.keep((saved.len() + 6) * size_of::<usize>())?;
+                    self.budget
+                        .keep(SAVED_BYTES + grown::<usize>(saved.len() + 1) / 2)?;
                     let mut grown = (*saved).clone();
                     if let Err(at) = grown.binary_search(&slot) {
                         grown.insert(at, slot);
@@ -378,14 +419,14 @@ impl<'a> Search<'a> {
                 }
             }
         }
-        // Two table slots (a hash table is at most doubled) and the leaves.
+        // The table slot, the closure behind its `Rc`, and its two vectors.
         // Each `Saved` was charged where it was made.
-        let leaf = size_of::<(Leaf, Saved)>();
         self.budget.keep(
-            2 * size_of::<(ClosureKey, Rc<Closure>)>()
+            GROWTH * size_of::<(ClosureKey, Rc<Closure>)>()
+                + RC_BYTES
                 + size_of::<Closure>()
-                + 2 * leaf * out.leaves.len()
-                + 2 * size_of::<usize>() * out.sites.len(),
+                + grown::<(Leaf, Saved)>(out.leaves.len())
+                + grown::<usize>(out.sites.len()),
         )?;
         self.closures.try_reserve(1).map_err(|_| Exhausted)?;
         let out = Rc::new(out);
@@ -394,12 +435,20 @@ impl<'a> Search<'a> {
         Ok(out)
     }
 
-    /// The scalar ranges a consuming instruction accepts.
-    fn accepts(&self, pc: usize) -> Vec<(u32, u32)> {
-        match self.program.insts[pc] {
-            Inst::Char(c) => vec![(c.into(), c.into())],
-            Inst::Class(i) => self.program.classes[i].to_vec(),
-            _ => Vec::new(),
+    /// The scalar ranges a consuming instruction accepts. Borrowed from the
+    /// program, or written into `one`: nothing is allocated.
+    fn accepts<'b>(
+        program: &'b Program,
+        pc: usize,
+        one: &'b mut [(u32, u32); 1],
+    ) -> &'b [(u32, u32)] {
+        match program.insts[pc] {
+            Inst::Char(c) => {
+                one[0] = (c.into(), c.into());
+                one
+            }
+            Inst::Class(i) => &program.classes[i],
+            _ => &[],
         }
     }
 
@@ -410,19 +459,44 @@ impl<'a> Search<'a> {
             self.budget.charge(1)?;
             return Ok(known);
         }
-        let ranges = |pc: usize| match self.program.insts[pc] {
-            Inst::Class(i) => self.program.classes[i].len() as u64,
-            _ => 1,
-        };
-        self.budget.charge(ranges(a).saturating_add(ranges(b)))?;
-        let (x, y) = (self.accepts(a), self.accepts(b));
-        // Both lists are sorted and disjoint: walk them together.
-        let mut both = Vec::new();
+        let program = self.program;
+        let (mut one_a, mut one_b) = ([(0, 0)], [(0, 0)]);
+        let x = Self::accepts(program, a, &mut one_a);
+        let y = Self::accepts(program, b, &mut one_b);
+        self.budget
+            .charge((x.len() as u64).saturating_add(y.len() as u64))?;
+        // Both lists are sorted and disjoint: walk them together, and stop at
+        // the first shared range with a character of the wanted kind.
+        let preferred = [(97, 122), (48, 57), (65, 90), (32, 126), (0, 0x10_FFFF)];
+        let mut best: Option<(usize, char)> = None;
         let (mut i, mut j) = (0, 0);
         while i < x.len() && j < y.len() {
             let (low, high) = (x[i].0.max(y[j].0), x[i].1.min(y[j].1));
             if low <= high {
-                both.push((low, high));
+                let has = |c: u32| low <= c && c <= high;
+                match after {
+                    After::End => {}
+                    After::Cr if has(13) => best = Some((0, '\r')),
+                    After::Lf if has(10) => best = Some((0, '\n')),
+                    After::Cr | After::Lf => {}
+                    After::Other => {
+                        // The most readable class first, then the lowest.
+                        let limit = best.map_or(preferred.len(), |(rank, _)| rank);
+                        for (rank, &(from, to)) in preferred.iter().enumerate().take(limit) {
+                            let mut c = low.max(from);
+                            // Step over the two line breaks, which have
+                            // classes of their own.
+                            while c == 10 || c == 13 {
+                                c += 1;
+                            }
+                            let found = (c <= high.min(to)).then(|| char::from_u32(c)).flatten();
+                            if let Some(found) = found {
+                                best = Some((rank, found));
+                                break;
+                            }
+                        }
+                    }
+                }
             }
             if x[i].1 < y[j].1 {
                 i += 1;
@@ -430,28 +504,9 @@ impl<'a> Search<'a> {
                 j += 1;
             }
         }
-        let has = |c: u32| both.iter().any(|&(low, high)| low <= c && c <= high);
-        let found = match after {
-            After::End => None,
-            After::Cr => has(13).then_some('\r'),
-            After::Lf => has(10).then_some('\n'),
-            After::Other => {
-                let preferred = [(97, 122), (48, 57), (65, 90), (32, 126), (0, 0x10_FFFF)];
-                preferred.iter().find_map(|&(low, high)| {
-                    both.iter().find_map(|&(a, b)| {
-                        let mut c = a.max(low);
-                        // Step over the two line breaks, which have classes
-                        // of their own.
-                        while c == 10 || c == 13 {
-                            c += 1;
-                        }
-                        (c <= b.min(high)).then(|| char::from_u32(c)).flatten()
-                    })
-                })
-            }
-        };
+        let found = best.map(|(_, c)| c);
         self.budget
-            .keep(2 * size_of::<((usize, usize, After), Option<char>)>())?;
+            .keep(GROWTH * size_of::<((usize, usize, After), Option<char>)>())?;
         self.common.insert((a, b, after), found);
         Ok(found)
     }
@@ -511,6 +566,16 @@ impl<'a> Search<'a> {
         })
     }
 
+    /// Do two readers save different slots here? Two sets behind one `Rc`
+    /// are equal at once; otherwise comparing them reads up to the shorter.
+    fn saved_differ(&mut self, a: &Saved, b: &Saved) -> Result<bool, Exhausted> {
+        if !self.rules.capture_tags || Rc::ptr_eq(a, b) {
+            return Ok(false);
+        }
+        self.budget.charge(a.len().min(b.len()) as u64)?;
+        Ok(a != b)
+    }
+
     /// Pair up what two free (not armed) readers can do at this position.
     /// `conflict` is `None` while their results agree.
     fn pair(
@@ -525,7 +590,7 @@ impl<'a> Search<'a> {
             self.budget.charge(1)?;
             for (y, saved_y) in &closures.1.leaves {
                 self.budget.charge(1)?;
-                let differ = self.rules.capture_tags && saved_x != saved_y;
+                let differ = self.saved_differ(saved_x, saved_y)?;
                 let conflict = conflict.or(differ.then_some(None));
                 match (*x, *y) {
                     (Leaf::Match, Leaf::Match) => {
@@ -577,7 +642,7 @@ impl<'a> Search<'a> {
                         }
                     }
                     (Leaf::Consume(a), Leaf::Consume(b)) if after != After::End => {
-                        let mode = if self.rules.capture_tags && saved_a != saved_b {
+                        let mode = if self.saved_differ(saved_a, saved_b)? {
                             Mode::Conflict(None)
                         } else {
                             Mode::Armed(arm)
@@ -655,7 +720,7 @@ impl<'a> Search<'a> {
             for &after in afters {
                 if let Some(overlap) = self.expand(id, after)? {
                     return Ok(Some(Found {
-                        witness: self.witness(id),
+                        witness: self.witness(id)?,
                         overlap,
                     }));
                 }
@@ -665,13 +730,22 @@ impl<'a> Search<'a> {
         Ok(None)
     }
 
-    fn witness(&self, mut id: usize) -> String {
+    fn witness(&mut self, mut id: usize) -> Result<String, Exhausted> {
+        // `depth` scalars, held once reversed and once as the string.
+        let depth = self.states[id].depth;
+        self.budget
+            .keep(depth.saturating_mul(size_of::<char>() + 4))?;
         let mut reversed = Vec::new();
+        reversed.try_reserve_exact(depth).map_err(|_| Exhausted)?;
         while let Some(c) = self.states[id].read {
             reversed.push(c);
             id = self.states[id].parent;
         }
-        reversed.into_iter().rev().collect()
+        let mut out = String::new();
+        out.try_reserve_exact(reversed.len() * 4)
+            .map_err(|_| Exhausted)?;
+        out.extend(reversed.into_iter().rev());
+        Ok(out)
     }
 }
 
@@ -697,7 +771,9 @@ pub(super) fn search(
 ) -> (Verdict, Size) {
     let length = program.insts.len();
     // The tables below are linear in the program; charge them first.
-    if budget.charge(length as u64).is_err() {
+    if budget.charge(length as u64).is_err()
+        || budget.keep(length.saturating_mul(SCRATCH_BYTES)).is_err()
+    {
         return (Verdict::OutOfBudget, Size::default());
     }
     let mut search = Search::new(program, layout, budget, rules);

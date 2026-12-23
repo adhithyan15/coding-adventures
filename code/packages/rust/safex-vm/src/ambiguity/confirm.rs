@@ -25,7 +25,7 @@
 //! `SFX-AMBIG-004` (a separator that also occurs inside an item) is not
 //! produced: the IR has no separated-repetition node to hang it on.
 
-use super::search::{Budget, Exhausted, Found, Overlap};
+use super::search::{Budget, Exhausted, Found, Overlap, GROWTH};
 use super::{Ambiguity, AmbiguousStep, Captures};
 use crate::error::DiagnosticId;
 use crate::ir::{NodeId, NodeKind, Pattern};
@@ -93,6 +93,8 @@ fn walk(
     budget: &mut Budget,
 ) -> Result<Vec<Reading>, Exhausted> {
     let mut visits: Vec<Visit> = Vec::new();
+    // The first reader and its slots.
+    budget.keep(size_of::<Reader>() + (program.slot_count + 5) * size_of::<usize>())?;
     let mut waiting = vec![Reader {
         pc: 0,
         phase: 0,
@@ -105,7 +107,11 @@ fn walk(
         let next = text[at..].chars().next();
         let mut seen: BTreeMap<(usize, u8), Vec<Rc<Vec<usize>>>> = BTreeMap::new();
         let mut blocked: Vec<Reader> = Vec::new();
-        let mut stack: Vec<Reader> = waiting.drain(..).rev().collect();
+        let mut stack: Vec<Reader> = Vec::new();
+        stack
+            .try_reserve_exact(waiting.len())
+            .map_err(|_| Exhausted)?;
+        stack.extend(waiting.drain(..).rev());
         while let Some(mut reader) = stack.pop() {
             budget.charge(1 + program.slot_count as u64)?;
             if let Some(f) = force {
@@ -121,8 +127,11 @@ fn walk(
                 continue;
             }
             known.push(reader.slots.clone());
-            // The visit (doubled, for vector growth) and its `seen` entry.
-            budget.keep(2 * size_of::<Visit>() + 4 * size_of::<usize>())?;
+            // The visit (a growing vector), its `seen` entry, and the reader
+            // in `blocked`, `waiting` or twice on the stack.
+            budget.keep(
+                GROWTH * size_of::<Visit>() + 4 * size_of::<usize>() + 4 * size_of::<Reader>(),
+            )?;
             visits.try_reserve(1).map_err(|_| Exhausted)?;
             visits.push(Visit {
                 parent: reader.visit,
@@ -174,9 +183,13 @@ fn walk(
             budget.charge(1)?;
             let consumes = match program.insts[reader.pc] {
                 Inst::Char(expected) => c == expected,
-                Inst::Class(i) => program.classes[i]
-                    .iter()
-                    .any(|&(low, high)| (low..=high).contains(&u32::from(c))),
+                Inst::Class(i) => {
+                    let ranges = &program.classes[i];
+                    budget.charge(ranges.len() as u64)?;
+                    ranges
+                        .iter()
+                        .any(|&(low, high)| (low..=high).contains(&u32::from(c)))
+                }
                 _ => false,
             };
             if consumes {
@@ -188,22 +201,31 @@ fn walk(
         }
         at += c.len_utf8();
     }
-    Ok(accepted
-        .into_iter()
-        .map(|reader| {
-            let mut path = Vec::new();
-            let mut id = reader.visit;
-            while id != NO_PARENT {
-                path.push((visits[id].pc, visits[id].at));
-                id = visits[id].parent;
-            }
-            path.reverse();
-            Reading {
-                slots: reader.slots,
-                path,
-            }
-        })
-        .collect())
+    let mut readings = Vec::with_capacity(accepted.len());
+    for reader in accepted {
+        let mut length = 0;
+        let mut id = reader.visit;
+        while id != NO_PARENT {
+            length += 1;
+            id = visits[id].parent;
+        }
+        // The path, and later the `saves` list made from a stretch of it.
+        budget.charge(length as u64)?;
+        budget.keep(2 * length * size_of::<(usize, usize)>())?;
+        let mut path = Vec::new();
+        path.try_reserve_exact(length).map_err(|_| Exhausted)?;
+        let mut id = reader.visit;
+        while id != NO_PARENT {
+            path.push((visits[id].pc, visits[id].at));
+            id = visits[id].parent;
+        }
+        path.reverse();
+        readings.push(Reading {
+            slots: reader.slots,
+            path,
+        });
+    }
+    Ok(readings)
 }
 
 /// The capture slots a stretch of path saved, with their offsets.
@@ -279,8 +301,9 @@ fn classify(
 }
 
 /// The VM, run on the witness as a user would, must match all of it. The run
-/// draws on what is left of the checker's budget: if that is not enough, the
-/// answer is "out of budget", not "the VM disagrees".
+/// draws on what is left of the checker's two budgets, steps and bytes: if
+/// either is not enough, the answer is "out of budget", not "the VM
+/// disagrees".
 fn vm_matches(program: &Program, text: &str, budget: &mut Budget) -> Result<(), Failure> {
     // The witness is already bounded by the check's budget, and the lists by
     // the program's length.
@@ -288,7 +311,7 @@ fn vm_matches(program: &Program, text: &str, budget: &mut Budget) -> Result<(), 
         max_match_steps: budget.left(),
         max_decode_steps: u64::MAX,
         max_live_threads: usize::MAX,
-        max_vm_workspace_bytes: u64::MAX,
+        max_vm_workspace_bytes: budget.bytes_left(),
         ..Limits::default()
     };
     let mut meters = Meters::new(&limits, false);
@@ -302,6 +325,8 @@ fn vm_matches(program: &Program, text: &str, budget: &mut Budget) -> Result<(), 
         .and_then(|mut vm| vm.search(&mut meters, &window))
         .map_err(|_| Failure::OutOfBudget)?;
     budget.charge(meters.usage.steps)?;
+    budget
+        .keep(usize::try_from(meters.usage.workspace_bytes).map_err(|_| Failure::OutOfBudget)?)?;
     match found {
         Some(f) if f.start == 0 && f.end == text.len() => Ok(()),
         _ => Err(Failure::Unconfirmed),
