@@ -172,9 +172,9 @@ The detect job opts into this policy only for `pull_request` events. It runs
 once after all platform overrides have been computed and before the plan is
 written. Other events, forced builds, CI-gate fallback-to-force plans, and
 plans with a null or empty Linux affected set keep their existing routing.
-macOS and Windows legs also keep their existing unsharded affected-package
-plans; at most three extra Linux rows are added, so the matrix has at most five
-rows while those legs remain enabled.
+The Windows leg also keeps its existing unsharded affected-package plan; pull
+requests never get a macOS leg (#22594). At most three Linux rows are emitted,
+so the matrix has at most four rows.
 
 The pilot uses the existing measured-weight platform sharder with the Linux
 platform state only. It considers at most two shards first, then three, and
@@ -211,8 +211,8 @@ succeed whenever the persisted plan selects PR sharding.
 
 This pilot changes only Linux package-build execution. Separate acceptance
 suites and native OS jobs keep their existing conditions and platform
-coverage; repeated global validation, and splitting macOS or Windows PR builds,
-are separate work.
+coverage; repeated global validation, and splitting Windows PR builds, are
+separate work.
 
 ### Reviewed workflow-contract consumers
 
@@ -282,8 +282,9 @@ once, on Linux, and every OS runs the same `-shard-index` values against the sam
 `build-plan.json`; each entry's label is prefixed with its OS
 (`windows-2025 shard-3-of-15`). The macOS and Windows legs use a 300-minute step
 ceiling instead of Linux's 150. This is the only per-`main` cross-OS coverage, so a
-platform-only regression can take up to a day to surface; pull requests keep their
-per-change macOS and Windows legs.
+platform-only regression can take up to a day to surface. Pull requests keep their
+Windows leg. They never get a macOS leg, and neither do pushes to `main` (#22594;
+ci-gate-registry.md, "Go capability analyzer native macOS tests (daily only)").
 
 ### Main push catch-up base
 

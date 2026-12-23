@@ -6,8 +6,8 @@
   "main": "src/index.ts",
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
-    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/lz77.test.js dist-test/tests/hostile_headers.test.js",
-    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/lz77.test.js dist-test/tests/hostile_headers.test.js"
+    "test": "npm run test:coverage",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --enable-source-maps --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-include=dist-test/src/** --test-coverage-include=src/**/*.ts --test-coverage-exclude=tests/** --test dist-test/tests/lz77.test.js dist-test/tests/hostile_headers.test.js"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -15,6 +15,7 @@
 
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@types/node": "^24.0.0",
     "typescript": "^5.0.0"
   }
