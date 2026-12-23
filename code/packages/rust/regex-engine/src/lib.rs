@@ -499,7 +499,7 @@ impl<'a> RegexBuilder<'a> {
     /// Compile the configured pattern.
     pub fn build(&self) -> Result<Regex, Error> {
         let (tree, group_count, mut flags) =
-            ast::parse(self.pattern).map_err(|e| Error(e.to_string()))?;
+            ast::parse(self.pattern, self.case_insensitive).map_err(|e| Error(e.to_string()))?;
         // Builder flags OR the inline `(?…)` flags. `unicode` is carried straight
         // from the pattern's inline flags (default on; `(?-u)` turns it off).
         flags = Flags {

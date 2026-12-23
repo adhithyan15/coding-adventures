@@ -1006,3 +1006,20 @@ which adds one line to the workspace lockfile. Refresh only the lockfile entry
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
 | `code/packages/rust/Cargo.lock` | `c32c8b6e5ae333e653833a459a5628192a1a33d0` | `7dd310519ffb3829bff7a580cefc4030bcc36c248267c6ac96234dec95802587` |
+
+### regex-engine 0.7.0 legacy-parser reconciliation
+
+Issue #22557 fixes negated escapes inside bracket classes and refuses unknown
+escapes in the legacy `Regex` profile. It changes `ast.rs` (the parser shared
+with the checked profile; checked parsing still rejects every class escape it
+rejected before), one call in `lib.rs`, one unit test in `checked.rs`, the engine manifest version and the
+workspace lock's `regex-engine` version. The profile's targets, inventory and
+other fixed identities are unchanged. The replaced identities are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/regex-engine/src/ast.rs` | `6cf95e7d2e95459b9283865346325a94b3cd321d` | `781608362866efe46695447e9e9fcd0465345fb062f788db094f16479295f393` |
+| `code/packages/rust/regex-engine/src/checked.rs` | `e0981d94955b750c288210dc88ceac2466193f38` | `5b290573a6d1e666a203f2e56ffeb748ce13cbbdcecca7e517209163fc2e764c` |
+| `code/packages/rust/regex-engine/src/lib.rs` | `83b7b0fd6fd56bfb7526615fdd4f2db948c07d41` | `9bee73b00a6b2dbb5593732c62765738ab6e4133bf2a7fc69436573896895d58` |
+| `code/packages/rust/regex-engine/Cargo.toml` | `09dd6f700b75eb82ec1713b5d4baa0f3e607d638` | `fcdc1038d2d46e5c8a7137d48f8c809e5ab5b8b7beaac94291d7b2e8922ff3a6` |
+| `code/packages/rust/Cargo.lock` | `9713595b3c5a12f2b4908d24c96c56b0c46cbbbc` | `de65b12583ce8beffeca4449c45437f74e522f42cc41f3e7e5efe2252db41e33` |

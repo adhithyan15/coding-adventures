@@ -55,11 +55,17 @@ separately-verified change adds extents here.)
 
 ## Supported syntax
 
-Literals; `.`; `\d \D \w \W \s \S` and escaped metacharacters; the Unicode
-property classes `\p{Alphabetic}`, `\p{Mark}`, `\p{Nd}` (and `\P{…}`);
-`[...]`/`[^...]` with ranges; `(...)`/`(?:...)`; `|`; `* + ?` and
-`{m}`/`{m,}`/`{m,n}` (greedy or lazy); `^ $`; `\b \B`; leading
-`(?i)`/`(?s)`/`(?u)`.
+Literals; `.`; `\d \D \w \W \s \S`; `\n \r \t \f \v \0`; escaped ASCII
+punctuation; the Unicode property classes `\p{Alphabetic}`, `\p{Mark}`,
+`\p{Nd}` (and `\P{…}`); `[...]`/`[^...]` with ranges, where the shorthand and
+property escapes (negated ones included) add their set to the class;
+`(...)`/`(?:...)`; `|`; `* + ?` and `{m}`/`{m,}`/`{m,n}` (greedy or lazy);
+`^ $`; `\b \B`; leading `(?i)`/`(?s)`/`(?u)`.
+
+Any other escape is a compile error. That covers unknown ones (`\q`),
+backreferences (`\1`), escapes the `regex` crate has and this engine does not
+(`\a \A \z \x.. \u.... \< \>`), non-ASCII characters, and `\b \B \0` inside a
+class. `\0` outside a class is NUL, which the `regex` crate rejects.
 
 Character classes and `\b` are **Unicode-aware by default** (matching `regex`);
 `(?-u)` selects the ASCII sets. `(?i)` uses Unicode simple case folding.

@@ -922,8 +922,11 @@ mod tests {
     }
 
     #[test]
-    fn legacy_api_keeps_compatibility_escape_behavior() {
-        assert!(crate::Regex::new(r"\q").is_ok());
+    fn legacy_api_refuses_unknown_escapes_but_keeps_punctuation_ones() {
+        // Since 0.7.0 both profiles refuse `\q`. The legacy profile still takes
+        // escaped punctuation literally, which checked v0 does not (below).
+        assert!(crate::Regex::new(r"\q").is_err());
+        assert!(crate::Regex::new(r"\#").is_ok());
     }
 
     #[test]

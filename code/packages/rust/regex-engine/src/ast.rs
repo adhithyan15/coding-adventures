@@ -167,8 +167,14 @@ pub(crate) const REPEAT_LIMIT: u32 = 100_000;
 
 /// Parse `pattern` into an [`Ast`], returning the tree, the number of capturing
 /// groups, and any leading inline flags.
-pub fn parse(pattern: &str) -> Result<(Ast, usize, Flags), ParseError> {
+///
+/// `case_insensitive` is the *builder's* flag. It is needed at parse time for
+/// exactly one construct, a negated property inside a class (`[\P{M}]`), whose
+/// complement must be taken after case folding (see [`ClassItem`]). The returned
+/// [`Flags`] still report only what the pattern itself said.
+pub fn parse(pattern: &str, case_insensitive: bool) -> Result<(Ast, usize, Flags), ParseError> {
     let mut p = Parser {
+        builder_case_insensitive: case_insensitive,
         chars: pattern.chars().collect(),
         byte_offsets: Vec::new(),
         pos: 0,
@@ -223,6 +229,8 @@ pub(crate) fn parse_checked(
     }
     byte_offsets.push(pattern.len());
     let mut p = Parser {
+        // The checked profile has no case-insensitivity.
+        builder_case_insensitive: false,
         chars,
         byte_offsets,
         pos: 0,
@@ -285,6 +293,7 @@ struct Parser {
     pos: usize,
     group_count: usize,
     flags: Flags,
+    builder_case_insensitive: bool,
     max_steps: Option<usize>,
     max_nodes: Option<usize>,
     max_nesting: usize,
@@ -949,9 +958,10 @@ impl Parser {
             'f' => Ast::Literal('\u{0C}'),
             'v' => Ast::Literal('\u{0B}'),
             '0' => Ast::Literal('\0'),
-            // Any other escaped character is that literal character (covers the
-            // metacharacters `. * + ? ( ) [ ] { } | ^ $ \` and ordinary escapes).
-            other => Ast::Literal(other),
+            // Escaped punctuation is that literal character (this covers every
+            // metacharacter); anything else is an error.
+            other if is_escapable_literal(other) => Ast::Literal(other),
+            other => return Err(unknown_escape(other)),
         })
     }
 
@@ -1136,15 +1146,29 @@ impl Parser {
                 }
                 Ok(match c {
                     'd' => ClassItem::from(digit_class(u, false)),
+                    'D' => ClassItem::from(digit_class(u, true)),
                     'w' => ClassItem::from(word_class(u, false)),
+                    'W' => ClassItem::from(word_class(u, true)),
                     's' => ClassItem::from(space_class(u, false)),
+                    'S' => ClassItem::from(space_class(u, true)),
                     'p' => ClassItem::from(self.parse_unicode_property(false)?),
+                    'P' => {
+                        let mut class = self.parse_unicode_property(true)?;
+                        // Fold first, complement second (see `ClassItem`).
+                        if u && (self.flags.case_insensitive || self.builder_case_insensitive) {
+                            class = case_fold_closure(class);
+                        }
+                        ClassItem::from(class)
+                    }
                     'n' => ClassItem::Char('\n'),
                     'r' => ClassItem::Char('\r'),
                     't' => ClassItem::Char('\t'),
                     'f' => ClassItem::Char('\u{0C}'),
                     'v' => ClassItem::Char('\u{0B}'),
-                    other => ClassItem::Char(other),
+                    // `\b`, `\B` and `\0` end up here too: inside a class they
+                    // are not literals, and there is no position to assert.
+                    other if is_escapable_literal(other) => ClassItem::Char(other),
+                    other => return Err(unknown_escape(other)),
                 })
             }
             Some(c) => Ok(ClassItem::Char(c)),
@@ -1192,17 +1216,122 @@ fn make_class(negated: bool, mut ranges: Vec<ClassRange>) -> Class {
 }
 
 /// An element parsed inside `[...]`.
+///
+/// A class is the **union** of its items, optionally negated as a whole by a
+/// leading `^`. A negated shorthand (`\D \W \S \P{..}`) is itself a set, "every
+/// scalar value *except* these", so inside a class it must contribute its
+/// **complement** to the union. The two negations are independent: the inner one
+/// is applied to the item's ranges here, the outer one stays on
+/// [`Class::negated`] and is applied by the VM after the membership test.
+///
+/// Where `x` is the input character and "x is space" is the only fact that
+/// matters:
+///
+/// | pattern    | set the class stands for       | x = `' '` | x = `'a'` |
+/// |------------|--------------------------------|-----------|-----------|
+/// | `[\s]`     | space                          | match     | no        |
+/// | `[\S]`     | not space                      | no        | match     |
+/// | `[^\s]`    | not (space)                    | no        | match     |
+/// | `[^\S]`    | not (not space) = space        | match     | no        |
+/// | `[\s\S]`   | space or not space = all       | match     | match     |
+/// | `[^\s\S]`  | not all = nothing              | no        | no        |
+///
+/// The one flag that cannot be ignored is inversion: `[\S]` cannot be written as
+/// "the ranges of `\s`, with `negated` set", because a sibling item (`[\S\n]`)
+/// must be *added* to the complement, not subtracted from it.
+///
+/// ## Case folding
+///
+/// Under `(?i)` the VM asks whether any case-fold mate of `x` is in the class.
+/// That is right for every item whose set is closed under folding (`\d \w \s`
+/// and their complements). It is not right for `\P{M}`: U+0345 is a Mark whose
+/// fold mates (`ι`, `Ι`) are letters. The `regex` crate folds a property first
+/// and complements second, so `(?i)[\P{M}]` excludes `ι`; see
+/// [`case_fold_closure`].
 enum ClassItem {
     Char(char),
-    /// The ranges of an embedded positive class escape (`\d`, `\w`, `\s`). Only
-    /// the positive forms are usable inside a class here.
+    /// The ranges an embedded class escape contributes to the union, already
+    /// complemented if the escape was a negated one.
     Range(Vec<ClassRange>),
 }
 
 impl ClassItem {
     fn from(class: Class) -> Self {
-        ClassItem::Range(class.ranges)
+        ClassItem::Range(if class.negated {
+            complement(&class.ranges)
+        } else {
+            class.ranges
+        })
     }
+}
+
+/// Every Unicode scalar value *not* covered by `ranges`, which must be sorted and
+/// disjoint (as [`make_class`] leaves them).
+///
+/// We walk left to right, emitting the gap before each range:
+///
+/// ```text
+///   '\0' ....[ r1 ]........[ r2 ]..... char::MAX
+///   ^^^^^^^^^      ^^^^^^^^      ^^^^^ these gaps are the complement
+/// ```
+///
+/// `char` has a hole at the surrogates U+D800..=U+DFFF, so "one before" and
+/// "one after" step over it.
+fn complement(ranges: &[ClassRange]) -> Vec<ClassRange> {
+    let mut gaps = Vec::with_capacity(ranges.len() + 1);
+    // The first scalar not yet accounted for; `None` once past `char::MAX`.
+    let mut next = Some('\0');
+    for r in ranges {
+        if let Some(start) = next.filter(|&n| n < r.start) {
+            let end = match r.start {
+                '\u{E000}' => Some('\u{D7FF}'),
+                c => char::from_u32(c as u32 - 1),
+            };
+            gaps.extend(end.map(|end| ClassRange { start, end }));
+        }
+        next = match r.end {
+            '\u{D7FF}' => Some('\u{E000}'),
+            c => char::from_u32(c as u32 + 1),
+        };
+    }
+    gaps.extend(next.map(|start| ClassRange {
+        start,
+        end: char::MAX,
+    }));
+    gaps
+}
+
+/// Add to `class` every case-fold mate of its members, keeping `negated`.
+///
+/// We walk the fold table (a few thousand orbits) instead of the class, which
+/// can hold well over a hundred thousand characters.
+fn case_fold_closure(class: Class) -> Class {
+    let mut ranges = class.ranges.clone();
+    for orbit in crate::casefold::ORBITS {
+        let touches = orbit.iter().any(|&c| {
+            // First range that does not end before `c`; is `c` inside it?
+            let i = class.ranges.partition_point(|r| r.end < c);
+            class.ranges.get(i).is_some_and(|r| r.start <= c)
+        });
+        if touches {
+            ranges.extend(orbit.iter().map(|&c| ClassRange { start: c, end: c }));
+        }
+    }
+    make_class(class.negated, ranges)
+}
+
+/// Whether `\c` may stand for the literal `c`. This is the `regex` crate's rule:
+/// any ASCII character that is not a letter or digit, except `<` and `>`.
+/// Letters and digits are reserved because `\q` or `\1` read as if they mean
+/// something, and silently matching `q` or `1` gives a wrong answer. `\<` and
+/// `\>` are word-start and word-end assertions in `regex`, which this engine
+/// does not implement.
+fn is_escapable_literal(c: char) -> bool {
+    c.is_ascii() && !c.is_ascii_alphanumeric() && c != '<' && c != '>'
+}
+
+fn unknown_escape(c: char) -> ParseError {
+    ParseError(format!("unsupported escape `\\{c}`"))
 }
 
 // --- Class definitions for `\d \w \s` — Unicode (default) or ASCII (`(?-u)`) ---
@@ -1244,4 +1373,45 @@ fn space_class(unicode: bool, negated: bool) -> Class {
         vec![ascii('\t', '\r'), ascii(' ', ' ')]
     };
     make_class(negated, ranges)
+}
+
+#[cfg(test)]
+mod class_set_tests {
+    use super::*;
+
+    fn r(start: char, end: char) -> ClassRange {
+        ClassRange { start, end }
+    }
+
+    #[test]
+    fn complement_handles_the_edges_and_the_surrogate_hole() {
+        let all = [r('\0', char::MAX)];
+        assert_eq!(complement(&[]), all);
+        assert_eq!(complement(&all), []);
+        assert_eq!(
+            complement(&[r('\0', '\u{D7FF}')]),
+            [r('\u{E000}', char::MAX)]
+        );
+        assert_eq!(
+            complement(&[r('\u{E000}', char::MAX)]),
+            [r('\0', '\u{D7FF}')]
+        );
+        assert_eq!(
+            complement(&[r('b', 'c')]),
+            [r('\0', 'a'), r('d', char::MAX)]
+        );
+    }
+
+    /// `ClassItem` folds only `\P{..}` items before complementing them. That is
+    /// enough only while the shorthand sets are closed under case folding.
+    #[test]
+    fn shorthand_classes_are_closed_under_case_folding() {
+        for class in [
+            digit_class(true, false),
+            word_class(true, false),
+            space_class(true, false),
+        ] {
+            assert_eq!(case_fold_closure(class.clone()), class);
+        }
+    }
 }

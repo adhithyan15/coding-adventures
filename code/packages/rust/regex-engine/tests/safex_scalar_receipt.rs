@@ -47,7 +47,7 @@ const KERNEL_VERSION: &str = "0.1.0";
 const PINNED_SOURCE_MANIFEST: [(&str, &str); 8] = [
     (
         "ast.rs",
-        "defa660fd090dbce606efb2f04ad815c36ee10296bde13c062812f974eec2eb3",
+        "781608362866efe46695447e9e9fcd0465345fb062f788db094f16479295f393",
     ),
     (
         "casefold.rs",
@@ -55,7 +55,7 @@ const PINNED_SOURCE_MANIFEST: [(&str, &str); 8] = [
     ),
     (
         "checked.rs",
-        "7c84d33c2a00f238193f6b4b2ef2b328ece9cfc000e5c0ddf71b7f22ee74d080",
+        "5b290573a6d1e666a203f2e56ffeb748ce13cbbdcecca7e517209163fc2e764c",
     ),
     (
         "checked/runtime.rs",
@@ -63,7 +63,7 @@ const PINNED_SOURCE_MANIFEST: [(&str, &str); 8] = [
     ),
     (
         "lib.rs",
-        "87d8dd1fb10547de6a9e207a21b74140eb82d32674859c03964a37bc0e523aea",
+        "9bee73b00a6b2dbb5593732c62765738ab6e4133bf2a7fc69436573896895d58",
     ),
     (
         "program.rs",
