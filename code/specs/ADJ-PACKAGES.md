@@ -197,6 +197,23 @@ and renames it into place, prints every hash that changed, and needs `--update` 
 an existing pin. `adj-pack` reads packages through the same provider and library code as the
 CLI.
 
+### 5.3 Fail closed
+
+| Condition | Error |
+|---|---|
+| Package import and no lockfile | `LockMissing` |
+| Name not in the lockfile | `NotLocked` |
+| Computed hash differs from the lock or the `sha256:` import | `HashMismatch` |
+| Manifest name or version differs from what was asked | `IdentityMismatch` |
+| No root has the package | `UnknownPackage` |
+| Two roots have it | `AmbiguousPackage` |
+| Two requirements that the locked version does not both satisfy | `VersionConflict` |
+| Dependency imported but not declared in the importer's manifest | `UndeclaredDependency` |
+| Listed file missing, not a regular file, or over a limit | `BadPackageFile` |
+| Cycle between packages | `Cycle` |
+
+No error falls back to another source. No partial program is evaluated.
+
 ### 5.4 `adj-verify`
 
 `adj-verify` recompiles the program, so it takes the same `--package-root` and `--lock`
