@@ -43,7 +43,6 @@ from pathlib import Path
 
 import yaml
 
-
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
 
 # Events where someone (a PR author, the merge queue, main's status) waits on
@@ -178,7 +177,7 @@ class NoChangeDrivenMacOSTests(unittest.TestCase):
             {row["os"] for row in pr_job["strategy"]["matrix"]["include"]},
         )
         # Same three CPython minors on macOS as on the PR job's other OSes.
-        minors = lambda job: sorted(  # noqa: E731
+        minors = lambda job: sorted(
             row["python-version"].rsplit(".", 1)[0]
             for row in job["strategy"]["matrix"]["include"]
         )
