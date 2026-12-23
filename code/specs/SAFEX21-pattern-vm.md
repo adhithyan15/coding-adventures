@@ -801,24 +801,38 @@ match, and these findings: `SFX-RX-EXPONENTIAL`, `-POLYNOMIAL`, `-RESCAN`,
   or class; an edge carries the number of different empty paths behind it.
   Every state counts as accepting, since a path that later fails still costs
   the engine. The empty-iteration rule applies to optional rounds only: in
-  `ecmascript` a round that read nothing fails; `rust-regex` does not
-  backtrack, so its syntax is read with the rule of Perl-like backtrackers (an
-  empty round leaves the loop), which has every ECMAScript path and more.
+  `ecmascript` a round that read nothing fails. `rust-regex` does not
+  backtrack, so its syntax is read with the rule of PCRE2: an empty round
+  leaves an unbounded loop (`*`, `+`, `{m,}`), but `{m,n}` is written out as
+  copies, and an empty copy goes on to the next one. Both have every
+  ECMAScript path and more.
   `^` without `m` is passed only before the first character, and nothing is
   read after `$` without `m`. Every other assertion is assumed able to pass,
   which can only add warnings. Lazy quantifiers and captures in repetitions
   (refused by the front end) do not change the set of paths and are analysed.
+- **What the verdict covers.** One search. Repeating it over a text
+  (`find_all`, `matchAll`) is not analysed and can be quadratic where one
+  search is linear (`a(?:a*b)?`); `explain` says so. For `rust-regex` the
+  verdict is about a backtracking engine the pattern is moved to; Rust's own
+  `regex` is linear, and `explain` says that too.
+- **It over-approximates.** Paths are counted without using branch order to
+  stop at a success, so `(?:a|a*b)` is a "rescan" though V8 is linear on it.
+  On patterns shaped like those in published packages, at most 36% of the
+  flagged patterns were not observed to be slow; that is an upper bound, since
+  a weak attack text looks the same as a false warning.
 - **Constant factors.** With no growth, the report is "not analysed" when the
   ways through the pattern exceed 10,000; when ways times length exceeds
   100,000 (anchored) or 2,000 (a search); or when one walk between two
   characters exceeds that cap by itself. *Length* is the number of nodes of
   the compiled program, assertions, groups and empty branches included, or
   the longest walk between two characters if that is more, plus 100 if there
-  is a loop. A single way is never costly by its length alone.
+  is a loop. A single way is never costly by its length alone. A pattern under
+  the cap is not therefore cheap: up to 100,000 steps for one character.
 - **Budgets.** 512 positions, 32,768 program nodes, 4,096 kinds of character
   and 4,000,000 elementary steps (a kept product state or edge costs 8, which
   also bounds memory). Over any of them the report is "not analysed", except
-  that pairs already found stand, with the degree as "at least".
+  that pairs already found stand, with the degree as "at least" (also when
+  only the search's rescan was found: "at least n^2", never "rescan").
 - **Counts that do not fit.** Then, and when the constant factor is over its
   cap, the pattern is read once more with every count over 3 turned into a
   loop. A growth found only there is reported as "possible"

@@ -98,9 +98,33 @@ The method is that of Weber and Seidl (1991), as applied to regexes by
 Weideman, van der Merwe, Berglund and Watson (CIAA 2016); see also Allauzen,
 Mohri and Rastogi on testing ambiguity (DLT 2008).
 
+**What the verdict is about.**
+
+- **One search.** It does not cover repeating the search over a text
+  (`find_all`, `find_iter`, `matchAll`, the `g` flag). `a(?:a*b)?` is linear
+  for one search and quadratic for all matches: each match reads to the end
+  looking for `b`, then keeps the one `a`. No analysis of iteration is made.
+- **For the Rust dialect, another engine.** Rust's `regex` crate is linear.
+  The verdict says what happens if the pattern moves to a backtracking engine
+  such as PCRE or Perl.
+
 **Modelled:** alternation, greedy (and, for this question, lazy) repetition,
 counts written out, each dialect's rule for a round that reads nothing, `^`
-and `$` without `m` exactly, and every other assertion as able to pass.
+and `$` without `m` exactly, and every other assertion as able to pass. In the
+Rust dialect the rule is PCRE2's: an empty round leaves `*`, `+` and `{m,}`,
+but in `{m,n}` it goes on to the next copy, so `^(?:a|){0,30}b` has up to 2^30
+paths.
+
+**It is conservative.** The model counts every path and does not use the order
+of the branches to stop at a success, so it can report growth a real engine
+does not show: `(?:a|a*b)` is reported as a rescan, and V8 runs it in linear
+time, because `a` succeeds before `a*b` is tried. A degree is that of a
+backtracker that tries the paths; an engine's optimisations may do better. On
+patterns shaped like those in published packages, up to 36% of the warnings
+were for patterns not observed to be slow (an upper bound: a weak attack text
+also looks like that).
+
+A degree is "at least" when the budget ran out with pairs of loops untried.
 
 **Not analysed:** more than 512 characters and classes once counts are written
 out, a program over 32,768 nodes, over 4,000,000 steps of work, anything
@@ -110,9 +134,12 @@ cap: more than 10,000 ways, or ways times length over 100,000 anchored and
 and empty groups too.
 
 **What "no blow-up found" claims:** that this NFA model, under the dialect
-semantics above, has no growing ambiguity and a small constant factor. It is
-not a safety verdict: a host engine may differ from the model, and can be slow
-by a constant factor on a long text. The full statement is SAFEX21 §7.5.
+semantics above, has no growing ambiguity in one search and a constant factor
+under the caps above. Under the cap is not the same as small: an anchored
+pattern may cost up to 100,000 steps for one character
+(`(?:a(?:(?:|){13}^)?)*` costs about 16,000). It is not a safety verdict: a
+host engine may differ from the model, and can be slow on a long text. The
+full statement is SAFEX21 §7.5.
 
 ## Things to know
 
@@ -138,7 +165,7 @@ SAFEX21 §12: there are tests and fuzz targets, not proofs.
 
 | CWE | How it is excluded | Tests here |
 |---|---|---|
-| 1333 (ReDoS) | Compiles only to the non-backtracking VM | `tests/redos.rs`, `redos_families.rs`: classic attack patterns, steps within `P x (N + 1)`; local Node property test |
+| 1333 (ReDoS) | Compiles only to the non-backtracking VM | `tests/redos.rs`, `redos_families.rs`: classic attack patterns, steps within `P x (N + 1)`; local Node and PCRE2 ReDoS property tests |
 | 185, 186 (incorrect or over-strict regex) | Allowlist with exact meaning; refusals are typed | `tests/properties.rs`, `negative_controls.rs`, `unicode_tables.rs`, local Node and PCRE2 differentials |
 | 400, 770 (resource use) | Budgets on source, depth, nodes, class ranges, counts | `tests/hostile.rs` under a counting allocator, 32 MiB |
 | 674 (recursion) | Explicit stacks; no recursion over the pattern | `tests/hostile.rs` on a 64 KiB stack |
@@ -154,6 +181,8 @@ cargo test -p safex-regex --test pcre2_differential -- --ignored --nocapture
 # What Node is slow on must not be called clean, and how often ordinary
 # patterns are decided (a few minutes):
 cargo test --release -p safex-regex --test redos_node -- --ignored --nocapture
+# The same for the Rust dialect against PCRE2, interpreter and JIT (long):
+cargo test --release -p safex-regex --test redos_pcre2 -- --ignored --nocapture
 # Ten-minute fuzz campaigns (the bounded ones run with `cargo test`):
 cargo test --release -p safex-regex --test fuzz_targets -- --ignored --nocapture
 ```

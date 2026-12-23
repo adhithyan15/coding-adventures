@@ -159,6 +159,10 @@ pub struct PolicyDifference {
 /// The report on one foreign regex.
 #[derive(Clone, Debug)]
 pub struct Explanation {
+    /// The dialect the pattern was read as.
+    pub dialect: Dialect,
+    /// The host call the backtracking verdict is about.
+    pub api: ApiMode,
     /// `None` if the front end compiles the pattern.
     pub rejection: Option<Rejection>,
     /// What a backtracking engine could suffer.
@@ -230,6 +234,20 @@ impl fmt::Display for Explanation {
                 "backtracking engines: a blow-up is possible; it depends on large counts \
                  that were only modelled"
             )?,
+        }
+        if self.dialect == Dialect::RustRegex {
+            writeln!(
+                f,
+                "  Rust's own `regex` crate is linear: this is about the pattern moved to a \
+                 backtracking engine such as PCRE or Perl"
+            )?;
+        }
+        if self.api == ApiMode::Search {
+            writeln!(
+                f,
+                "  this is the verdict of one search, not of repeating it over a text \
+                 (find_all, matchAll, the g flag), which can be quadratic even so"
+            )?;
         }
         match &self.overlap {
             Overlap::NoneFound => writeln!(f, "overlap: none; every text has one reading")?,
@@ -451,6 +469,8 @@ fn exposure(ast: &Ast, search: bool, ecmascript: bool, exact: bool) -> Exposure 
 /// Report on a foreign regex without running it.
 pub fn explain(pattern: &str, options: &Options<'_>) -> Explanation {
     let mut explanation = Explanation {
+        dialect: options.dialect,
+        api: options.api,
         rejection: None,
         backtracking: Exposure::NotAnalysed,
         overlap: Overlap::NotChecked,

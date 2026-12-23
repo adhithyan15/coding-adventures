@@ -138,3 +138,27 @@ fn nothing_is_called_safe_and_witnesses_are_escaped() {
         assert!(!shown.contains('\u{202E}'), "{shown}");
     }
 }
+
+/// L1: the verdict is about one search, and says so.
+#[test]
+fn the_report_says_that_iteration_is_not_covered() {
+    for options in [Options::rust(), Options::ecmascript("u")] {
+        let report = explain(r"a(?:a*b)?", &options).to_string();
+        assert!(report.contains("one search"), "{report}");
+        assert!(report.contains("not of repeating it"), "{report}");
+    }
+    // A call with one start has nothing to repeat.
+    let once = Options::ecmascript("u").api(ApiMode::FullMatch);
+    let report = explain(r"a(?:a*b)?", &once).to_string();
+    assert!(!report.contains("not of repeating it"), "{report}");
+}
+
+/// L2: Rust's own engine is linear; the verdict is about moving the pattern.
+#[test]
+fn a_rust_report_says_that_its_own_engine_is_linear() {
+    let report = explain(r"(a+)+$", &Options::rust()).to_string();
+    assert!(report.contains("`regex` crate is linear"), "{report}");
+    assert!(report.contains("PCRE"), "{report}");
+    let report = explain(r"(a+)+$", &Options::ecmascript("u")).to_string();
+    assert!(!report.contains("`regex` crate"), "{report}");
+}
