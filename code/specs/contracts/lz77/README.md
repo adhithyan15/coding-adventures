@@ -18,6 +18,12 @@ Recorded verbatim (2026-12-23):
 - **P16, leniency:** "strict only. Trailing bytes after the last declared token are a typed
   error, and so are offsets beyond the 4096-byte window. There is one decoder with no lenient
   mode, so callers can't come to rely on leniency (Hyrum's Law)."
+- **Literal offsets:** asked "Should a literal with a non-zero offset be rejected?", the owner
+  answered "Reject it". It fails with `OFFSET_OUT_OF_RANGE`.
+
+KILN22 section 10.3 (hardening) also binds this contract: one `OFFSET_OUT_OF_RANGE` code for
+every bad offset, including above 4096; the output, token and input budgets with their defaults;
+and the parameter ranges `window_size` 1..4096, `max_match` 0..255, `min_match` 1..255.
 
 ## How an implementation binds
 
@@ -29,10 +35,14 @@ A lane provides an adapter that maps its API to the operations in the document:
 | `decode` | `decode(tokens, initialBuffer)` | value wrapped in `Ok` |
 | `serialise`, `deserialise` | `serialiseTokens`, `deserialiseTokens` | a lane may keep these private |
 | `compress`, `decompress` | `compress`, `decompress` | |
-| `encode_with`, `compress_with` | `encode`, `compress` with their optional arguments | CMP00's parameters |
+| `encode_with`, `compress_with` | `encode`, `compress` with their optional arguments | CMP00's parameters; the input budget is missing |
+| `decode_with`, `decompress_with` | **none yet** | the output and token budgets |
 
 Rules for any adapter:
 
+- Budgets and token fields that a lane's types can get wrong (`NaN`, negative, fractional) are
+  refused (`INVALID_PARAMETER`, `INVALID_TOKEN`). The `.warrant` cannot express these values, so
+  the lane tests them itself.
 - A thrown exception maps to exactly one `Lz77Error` case. Unknown exceptions are failures, not
   errors.
 - No exception text may contain input bytes or input-derived numbers (CWE-209). A claim cannot
@@ -76,6 +86,8 @@ Found by reading `typescript/lz77/src/lz77.ts`. The pilot fixes these; this docu
 5. `serialiseTokens` wraps a length above 255 or an offset above 65535 (`setUint8`,
    `setUint16`), so `compress` with a large `maxMatch` or `windowSize` can corrupt data.
 6. No encoder parameter is refused.
+7. There is no input, output or token budget, and no token field is checked.
+8. A literal with a non-zero offset is accepted.
 
 ## Open questions
 
@@ -84,13 +96,11 @@ Each has a choice the Warrant makes today and a recommendation.
 | # | Question | Today | Recommendation |
 |---|---|---|---|
 | Q3 | Is a header shorter than 4 bytes `MALFORMED_HEADER` or `TRUNCATED_INPUT`? | `MALFORMED_HEADER` | Keep: there is no declared count to fall short of. |
-| Q4 | Should zero `window_size`, `max_match` or `min_match` be refused? | accepted | Keep: each still produces a stream that round-trips. |
 | Q7 | Should the language give error cases explicit numbers? | `LZ77-00n` comments, in declaration order | No language change for this contract; append new cases at the end. |
-| Q8 | The decoder has no caller-supplied output limit. The earlier draft had one on `decompress_strict`, which was removed with the strict/lenient pair. | output is below 64 times the input, a ratio only | Give the one decoder a `max_output` argument with an `OUTPUT_LIMIT_EXCEEDED` error. Until then a caller bounds output by bounding the input. |
-| Q9 | A literal with a non-zero offset of at most 4096 is accepted (CMP00: "irrelevant"). Is that leniency? | accepted | Require 0: the encoder never emits anything else, so strictness costs nothing. |
 
-Questions 1, 2 and 5 of the earlier draft are answered by P15 and P16; question 6 (whether
-CMP00 adopts separate hardened operations) is moot, since there are none.
+Questions 1, 2 and 5 of the earlier draft are answered by P15 and P16; 4 and 8 by KILN22
+section 10.3; 9 by the owner; question 6 (whether CMP00 adopts separate hardened operations) is
+moot, since there are none.
 
 ## Checking the file
 

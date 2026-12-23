@@ -51,28 +51,49 @@
 -- offset beyond the 4096-byte window are all errors, and no operation returns part of the output.
 --
 -- CMP00 gives encode and compress caller-supplied parameters (window_size, max_match,
--- min_match).  `encode_with` and `compress_with` are those calls; `encode` and `compress` are
--- the same with the defaults.
+-- min_match), and every operation that does work has a budget.  The language has no default
+-- arguments, so `encode_with`, `compress_with`, `decode_with` and `decompress_with` name every
+-- argument; the plain operations are the same calls with the defaults.  They are one encoder
+-- and one decoder, not a strict and a lenient pair.
+--
+--     window_size        1..4096      default 4096
+--     max_match          0..255       default 255
+--     min_match          1..255       default 3
+--     max_input_bytes    encode and compress: the data             default 4194304   (4 MiB)
+--     max_output_bytes   decode and decompress: seed plus output   default 67108864  (64 MiB)
+--     max_tokens         decompress and deserialise: the count     default 4194304
+--                        the header DECLARES, judged before anything is allocated
+--
+-- A caller may set a budget lower or higher.  The defaults keep every default round trip legal:
+-- each token stands for at least one input byte.  How an implementation sizes and allocates its
+-- output is its own business.
 --
 -- ============================================================================================
 -- 3. ERRORS
 -- ============================================================================================
 --
---     LZ77-001  MALFORMED_HEADER      fewer than 4 bytes: no header can be read
---     LZ77-002  TRUNCATED_INPUT       the header declares more tokens than are present
---     LZ77-003  OFFSET_OUT_OF_RANGE   a copy with offset 0, or reaching before the first byte
---     LZ77-004  OFFSET_BEYOND_WINDOW  any token, literal or copy, with an offset above 4096
---     LZ77-005  TRAILING_BYTES        bytes after the last declared token
---     LZ77-006  LENGTH_OUT_OF_RANGE   a length above 255 (possible only where a lane's token
---                                     type is wider than one byte)
---     LZ77-007  INVALID_PARAMETER     an encoder parameter the format cannot hold
+--     LZ77-001  MALFORMED_HEADER       fewer than 4 bytes: no header can be read
+--     LZ77-002  TRUNCATED_INPUT        the header declares more tokens than are present
+--     LZ77-003  OFFSET_OUT_OF_RANGE    a copy with offset 0 or reaching before the first byte,
+--                                      a literal (length 0) with an offset other than 0, or
+--                                      any offset above 4096
+--     LZ77-004  TRAILING_BYTES         bytes after the last declared token
+--     LZ77-005  INVALID_TOKEN          a token field that is not an integer, is negative, or is
+--                                      a length or next_char above 255 (possible only where a
+--                                      lane's token type is wider than the wire field)
+--     LZ77-006  INVALID_PARAMETER      an encoder parameter outside its range, or a budget that
+--                                      is not a non-negative integer
+--     LZ77-007  OUTPUT_LIMIT_EXCEEDED  seed plus output would exceed max_output_bytes
+--     LZ77-008  TOKEN_LIMIT_EXCEEDED   the header declares more than max_tokens
+--     LZ77-009  INPUT_LIMIT_EXCEEDED   the data to encode is longer than max_input_bytes
 --
--- Which error wins: the whole frame is judged first (001, 002, 005), then the tokens in order;
--- for one token 006, then 004, then 003.
+-- Which error wins.  Decoding a stream: 001, then 008, then 002, then 004; then the seed against
+-- the output budget, then the tokens in order, and for one token 005, then 003, then 007.
+-- Encoding: the parameters (006), then the input budget (009).
 --
 -- An error is a bare case of this enum.  It carries NO message, byte, offset, length or count
--- taken from the input (CWE-209).  A lane that throws maps each exception identity to one case
--- and the exception text must not contain input-derived values.
+-- taken from the input (CWE-209).  A lane that throws maps each exception identity to one case,
+-- with a fixed message per case.
 --
 -- ============================================================================================
 -- 4. WHY NOT `profile algorithm`
@@ -93,14 +114,14 @@
 -- CWE-681 (number conversion) are "open, tested, exempted until TypeScript E5 proof tooling
 -- lands".  No report, for any language, may mark them passed on the strength of this file.
 --
--- cwe: CWE-20  | input blocks; rejects rows; errors 001-007, one claim each | declared and exemplified; no lane is bound yet
--- cwe: CWE-125 | offset examples; claims bad_offset_is_rejected, offset_beyond_window_is_rejected; LZ77-003/004 | a claim observes results, not memory: raw-memory lanes (C, C++, unsafe) also need sanitizers
+-- cwe: CWE-20  | input blocks; rejects rows; errors 001-009 | declared and exemplified; no lane is bound yet
+-- cwe: CWE-125 | offset examples; claims bad_offset_is_rejected, offset_beyond_window_is_rejected; LZ77-003 | a claim observes results, not memory: raw-memory lanes (C, C++, unsafe) also need sanitizers
 -- cwe: CWE-787 | bound output and heap rows; claim expansion_is_below_64 | same limit as CWE-125 for raw-memory writes
--- cwe: CWE-400 | bound steps and heap rows | open, tested, exempted until TypeScript E5 proof tooling lands
--- cwe: CWE-409 | claim expansion_is_below_64: a RATIO; there is no caller-supplied absolute cap (README Q8) | open, tested, exempted until TypeScript E5 proof tooling lands
+-- cwe: CWE-400 | input, token and output budgets (LZ77-007/008/009); bound steps and heap rows | open, tested, exempted until TypeScript E5 proof tooling lands
+-- cwe: CWE-409 | max_output_bytes; claims decompress_output_within_budget, expansion_is_below_64 | open, tested, exempted until TypeScript E5 proof tooling lands
 -- cwe: CWE-190 | frame model compares in unbounded Nat; claim expansion_is_below_64; bounds | open, tested, exempted until TypeScript E5 proof tooling lands
 -- cwe: CWE-704 | token field types U16, U8, U8; encode_with and compress_with rejects rows; claim wire_length | open, tested, exempted until TypeScript E5 proof tooling lands
--- cwe: CWE-681 | encode_with and compress_with rejects rows; LZ77-007 | open, tested, exempted until TypeScript E5 proof tooling lands
+-- cwe: CWE-681 | encode_with and compress_with rejects rows; LZ77-005/006 | open, tested, exempted until TypeScript E5 proof tooling lands
 -- cwe: CWE-835 | input ensures terminates; bound steps rows | declared, not proved
 -- cwe: CWE-674 | bound depth rows (no recursion on input size) | declared, not proved; a lane with tail recursion (Haskell, Elixir) states why its stack is constant
 -- cwe: CWE-209 | the error enum has no payload | exception text in a lane is outside what a claim observes: review it
@@ -120,18 +141,21 @@
 --   G5  No `scenario` (E2) blocks exist in the language; LZ77 needs none (no capabilities).
 --   G6  A claim cannot observe that an error message is free of input data.
 warrant lz77 v1
-  error Lz77Error = MALFORMED_HEADER | TRUNCATED_INPUT | OFFSET_OUT_OF_RANGE | OFFSET_BEYOND_WINDOW | TRAILING_BYTES | LENGTH_OUT_OF_RANGE | INVALID_PARAMETER
+  error Lz77Error = MALFORMED_HEADER | TRUNCATED_INPUT | OFFSET_OUT_OF_RANGE | TRAILING_BYTES | INVALID_TOKEN | INVALID_PARAMETER | OUTPUT_LIMIT_EXCEEDED | TOKEN_LIMIT_EXCEEDED | INPUT_LIMIT_EXCEEDED
 
   -- ---- types ------------------------------------------------------------------------------
   -- The three fields have exactly the widths of the wire format: offset 0..65535, length
-  -- 0..255, next_char 0..255.  A literal has length 0; its offset is "irrelevant
-  -- (conventionally 0)" (CMP00), so a decoder ignores it, provided it is within the window.
+  -- 0..255, next_char 0..255.  A literal has length 0 and offset 0; any other offset on a
+  -- literal is refused (owner decision).
   record Token(offset: U16, length: U8, next_char: U8)
 
   -- ---- parameters and limits (CMP00 "Parameters") -----------------------------------------
   model default_window_size() -> Nat = 4096
   model default_max_match() -> Nat = 255
   model default_min_match() -> Nat = 3
+  model default_max_input_bytes() -> Nat = 4194304
+  model default_max_output_bytes() -> Nat = 67108864
+  model default_max_tokens() -> Nat = 4194304
   -- The largest offset and length a stream may carry.  The offset FIELD is 16 bits wide, but
   -- the window is the limit: a decoder refuses anything beyond it.
   model max_offset() -> Nat = 4096
@@ -142,11 +166,11 @@ warrant lz77 v1
   -- what the header declares; `data_len` is the length of the whole stream.  All arithmetic is in
   -- Nat, so a count of 2^32 - 1 cannot wrap (CWE-190).  Order matters: it fixes which error is
   -- reported.
-  model frame(data_len: Nat, declared: Nat) -> Result<Nat, Lz77Error> = (if data_len < 4 then Err(Lz77Error.MALFORMED_HEADER) else (if data_len < 4 + 4 * declared then Err(Lz77Error.TRUNCATED_INPUT) else (if data_len > 4 + 4 * declared then Err(Lz77Error.TRAILING_BYTES) else Ok(declared))))
+  model frame(data_len: Nat, declared: Nat, max_tokens: Nat) -> Result<Nat, Lz77Error> = (if data_len < 4 then Err(Lz77Error.MALFORMED_HEADER) else (if declared > max_tokens then Err(Lz77Error.TOKEN_LIMIT_EXCEEDED) else (if data_len < 4 + 4 * declared then Err(Lz77Error.TRUNCATED_INPUT) else (if data_len > 4 + 4 * declared then Err(Lz77Error.TRAILING_BYTES) else Ok(declared)))))
 
-  -- One decoder step, checked BEFORE any byte is copied or allocated.  `produced` is how many
-  -- bytes exist already; the answer is how many exist after this token.
-  model admit(offset: Nat, length: Nat, produced: Nat) -> Result<Int, Lz77Error> = (if length > 255 then Err(Lz77Error.LENGTH_OUT_OF_RANGE) else (if offset > 4096 then Err(Lz77Error.OFFSET_BEYOND_WINDOW) else (if length > 0 and (offset == 0 or offset > produced) then Err(Lz77Error.OFFSET_OUT_OF_RANGE) else Ok(produced + length + 1))))
+  -- One decoder step, judged BEFORE the token's bytes are produced.  `produced` is how many
+  -- bytes exist already (seed included); the answer is how many exist after this token.
+  model admit(offset: Nat, length: Nat, produced: Nat, max_output_bytes: Nat) -> Result<Int, Lz77Error> = (if length > 255 then Err(Lz77Error.INVALID_TOKEN) else (if offset > 4096 then Err(Lz77Error.OFFSET_OUT_OF_RANGE) else (if (length == 0 and offset > 0) or (length > 0 and (offset == 0 or offset > produced)) then Err(Lz77Error.OFFSET_OUT_OF_RANGE) else (if produced + length + 1 > max_output_bytes then Err(Lz77Error.OUTPUT_LIMIT_EXCEEDED) else Ok(produced + length + 1)))))
 
   -- The overlapping copy, without a loop.  A copy that starts `offset` back repeats the last
   -- `offset` bytes with that period.  Doubling the pattern 8 times gives at least 256 times its
@@ -176,20 +200,26 @@ warrant lz77 v1
   model rep2048(x: U8) -> Bytes = concat(rep1024(x), rep1024(x))
   model rep4096(x: U8) -> Bytes = concat(rep2048(x), rep2048(x))
   model rep8192(x: U8) -> Bytes = concat(rep4096(x), rep4096(x))
+  -- The budgets' own sizes: 8 KiB doubled 9 times is 4 MiB, and 4 more times 64 MiB.
+  model twice(b: Bytes) -> Bytes = concat(b, b)
+  model four_mib() -> Bytes = twice(twice(twice(twice(twice(twice(twice(twice(twice(rep8192(65u8))))))))))
+  model sixty_four_mib() -> Bytes = twice(twice(twice(twice(four_mib()))))
 
   -- ---- operations (CMP00) -------------------------------------------------------------------
   -- serialise/deserialise are the wire format; several lanes keep them private, and then bind
   -- only compress and decompress.  Every decoding operation either returns the whole output or
   -- an error.
-  op encode(data: Bytes) -> List<Token>
+  op encode(data: Bytes) -> Result<List<Token>, Lz77Error>
   op decode(tokens: List<Token>, initial_buffer: Bytes) -> Result<Bytes, Lz77Error>
   op serialise(tokens: List<Token>) -> Bytes
   op deserialise(data: Bytes) -> Result<List<Token>, Lz77Error>
-  op compress(data: Bytes) -> Bytes
+  op compress(data: Bytes) -> Result<Bytes, Lz77Error>
   op decompress(data: Bytes) -> Result<Bytes, Lz77Error>
-  -- The same encoder with CMP00's caller-supplied parameters.
-  op encode_with(data: Bytes, window_size: Nat, max_match: Nat, min_match: Nat) -> Result<List<Token>, Lz77Error>
-  op compress_with(data: Bytes, window_size: Nat, max_match: Nat, min_match: Nat) -> Result<Bytes, Lz77Error>
+  -- The same calls with every parameter and budget named.
+  op encode_with(data: Bytes, window_size: Nat, max_match: Nat, min_match: Nat, max_input_bytes: Nat) -> Result<List<Token>, Lz77Error>
+  op compress_with(data: Bytes, window_size: Nat, max_match: Nat, min_match: Nat, max_input_bytes: Nat) -> Result<Bytes, Lz77Error>
+  op decode_with(tokens: List<Token>, initial_buffer: Bytes, max_output_bytes: Nat) -> Result<Bytes, Lz77Error>
+  op decompress_with(data: Bytes, max_output_bytes: Nat, max_tokens: Nat) -> Result<Bytes, Lz77Error>
 
   assume platform:
     none
@@ -217,11 +247,21 @@ warrant lz77 v1
     window_size public
     max_match public
     min_match public
+    max_input_bytes public
   labels compress_with:
     data public
     window_size public
     max_match public
     min_match public
+    max_input_bytes public
+  labels decode_with:
+    tokens public
+    initial_buffer public
+    max_output_bytes public
+  labels decompress_with:
+    data public
+    max_output_bytes public
+    max_tokens public
 
   -- ---- hostile input shapes (E4) ----------------------------------------------------------
   -- Every operation that takes data must survive anything: the empty string, all 0x00, all
@@ -251,19 +291,53 @@ warrant lz77 v1
     ensures no_panic, terminates
   input encode_with.window_size:
     hostile
+    rejects window_size < 1 with Lz77Error.INVALID_PARAMETER
     rejects window_size > 4096 with Lz77Error.INVALID_PARAMETER
     ensures no_panic, terminates
   input encode_with.max_match:
     hostile
     rejects max_match > 255 with Lz77Error.INVALID_PARAMETER
     ensures no_panic, terminates
+  input encode_with.min_match:
+    hostile
+    rejects min_match < 1 with Lz77Error.INVALID_PARAMETER
+    rejects min_match > 255 with Lz77Error.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input encode_with.max_input_bytes:
+    hostile
+    ensures no_panic, terminates
   input compress_with.window_size:
     hostile
+    rejects window_size < 1 with Lz77Error.INVALID_PARAMETER
     rejects window_size > 4096 with Lz77Error.INVALID_PARAMETER
     ensures no_panic, terminates
   input compress_with.max_match:
     hostile
     rejects max_match > 255 with Lz77Error.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input compress_with.min_match:
+    hostile
+    rejects min_match < 1 with Lz77Error.INVALID_PARAMETER
+    rejects min_match > 255 with Lz77Error.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input compress_with.max_input_bytes:
+    hostile
+    ensures no_panic, terminates
+  input decode_with.tokens:
+    hostile
+    ensures no_panic, terminates
+  input decode_with.max_output_bytes:
+    hostile
+    ensures no_panic, terminates
+  input decompress_with.data:
+    hostile
+    rejects len(data) < 4 with Lz77Error.MALFORMED_HEADER
+    ensures no_panic, terminates
+  input decompress_with.max_output_bytes:
+    hostile
+    ensures no_panic, terminates
+  input decompress_with.max_tokens:
+    hostile
     ensures no_panic, terminates
 
   -- ---- resource bounds (E5) ---------------------------------------------------------------
@@ -272,8 +346,9 @@ warrant lz77 v1
   -- the input (CWE-674).
   --
   -- Encoding, worst case per position: window_size candidate starts, each compared for at most
-  -- the length of the best match plus one.  A token consumes best + 1 bytes (or one byte when
-  -- best < min_match = 3), so the total is linear in len(data) with a factor of the window.
+  -- the length of the best match plus one.  A token consumes best + 1 bytes, or one byte when
+  -- best < min_match, so the total is linear in len(data) with a factor of window_size times
+  -- min_match.
   bound encode:
     output <= len(data)
     steps <= 16384 * len(data) + 4096
@@ -281,12 +356,22 @@ warrant lz77 v1
     depth <= 8
   bound encode_with:
     output <= len(data)
-    steps <= 4 * window_size * len(data) + 64 * len(data) + 4096
+    steps <= window_size * (min_match + 1) * len(data) + 64 * len(data) + 4096
     heap <= 16 * len(data) + 4096
+    depth <= 8
+  bound decode_with:
+    output <= max_output_bytes
+    steps <= 8 * max_output_bytes + 8 * len(tokens) + 8 * len(initial_buffer) + 64
+    heap <= 8 * max_output_bytes + 8 * len(initial_buffer) + 4096
+    depth <= 8
+  bound decompress_with:
+    output <= max_output_bytes
+    steps <= 8 * max_output_bytes + 8 * len(data) + 64
+    heap <= 8 * max_output_bytes + 32 * len(data) + 4096
     depth <= 8
   bound compress_with:
     output <= 4 * len(data) + 4
-    steps <= 4 * window_size * len(data) + 64 * len(data) + 4096
+    steps <= window_size * (min_match + 1) * len(data) + 64 * len(data) + 4096
     heap <= 32 * len(data) + 4096
     depth <= 8
   bound compress:
@@ -322,69 +407,69 @@ warrant lz77 v1
 
   -- ---- empty input and single bytes ------------------------------------------------------
   example encode_empty:
-    encode(b"") == []
+    encode(b"") == Ok([])
   example compress_empty:
-    compress(b"") == b"00000000"
+    compress(b"") == Ok(b"00000000")
   example decompress_empty_stream:
     decompress(b"00000000") == Ok(b"")
   example decode_no_tokens:
     decode([], b"") == Ok(b"")
   example encode_zero_byte:
-    encode(b"00") == [Token(0u16, 0u8, 0u8)]
+    encode(b"00") == Ok([Token(0u16, 0u8, 0u8)])
   example encode_ff_byte:
-    encode(b"ff") == [Token(0u16, 0u8, 255u8)]
+    encode(b"ff") == Ok([Token(0u16, 0u8, 255u8)])
   example compress_single_a:
-    compress(b"41") == b"0000000100000041"
+    compress(b"41") == Ok(b"0000000100000041")
 
   -- ---- CMP00 test vectors ------------------------------------------------------------------
   -- Vector 1, "ABCDE": nothing repeats, five literals.
   example vector1_no_repetition:
-    compress(b"4142434445") == b"000000050000004100000042000000430000004400000045"
+    compress(b"4142434445") == Ok(b"000000050000004100000042000000430000004400000045")
   example vector1_back:
     decompress(b"000000050000004100000042000000430000004400000045") == Ok(b"4142434445")
   -- Vector 2, "AAAAAAA": one literal, then an overlapping copy (offset 1 < length 5).
   example vector2_tokens:
-    encode(b"41414141414141") == [Token(0u16, 0u8, 65u8), Token(1u16, 5u8, 65u8)]
+    encode(b"41414141414141") == Ok([Token(0u16, 0u8, 65u8), Token(1u16, 5u8, 65u8)])
   example vector2_wire:
-    compress(b"41414141414141") == b"000000020000004100010541"
+    compress(b"41414141414141") == Ok(b"000000020000004100010541")
   -- Vector 3, "ABABABAB".
   example vector3_tokens:
-    encode(b"4142414241424142") == [Token(0u16, 0u8, 65u8), Token(0u16, 0u8, 66u8), Token(2u16, 5u8, 66u8)]
+    encode(b"4142414241424142") == Ok([Token(0u16, 0u8, 65u8), Token(0u16, 0u8, 66u8), Token(2u16, 5u8, 66u8)])
   example vector3_wire:
-    compress(b"4142414241424142") == b"00000003000000410000004200020542"
+    compress(b"4142414241424142") == Ok(b"00000003000000410000004200020542")
   example vector3_back:
     decompress(b"00000003000000410000004200020542") == Ok(b"4142414241424142")
   -- Vector 4, "AABCBBABC": matches exist but are shorter than min_match, nine literals.
   example vector4_wire:
-    compress(b"414142434242414243") == b"00000009000000410000004100000042000000430000004200000042000000410000004200000043"
+    compress(b"414142434242414243") == Ok(b"00000009000000410000004100000042000000430000004200000042000000410000004200000043")
   -- Vector 5, the same bytes with min_match = 2: seven tokens.
   example vector5_min_match_two:
-    encode_with(b"414142434242414243", 4096, 255, 2) == Ok([Token(0u16, 0u8, 65u8), Token(0u16, 0u8, 65u8), Token(0u16, 0u8, 66u8), Token(0u16, 0u8, 67u8), Token(0u16, 0u8, 66u8), Token(0u16, 0u8, 66u8), Token(5u16, 2u8, 67u8)])
+    encode_with(b"414142434242414243", 4096, 255, 2, 4194304) == Ok([Token(0u16, 0u8, 65u8), Token(0u16, 0u8, 65u8), Token(0u16, 0u8, 66u8), Token(0u16, 0u8, 67u8), Token(0u16, 0u8, 66u8), Token(0u16, 0u8, 66u8), Token(5u16, 2u8, 67u8)])
 
   -- ---- tie-break, parameters, runs longer than the window ---------------------------------
   -- Among equally long matches the encoder keeps the FIRST one found scanning forward from the
   -- oldest byte, which is the LARGEST offset (CMP00 pseudocode: `if length > best_length`).
   example longest_match_tie_takes_the_largest_offset:
-    encode_with(rep16(65u8), 4096, 4, 3) == Ok([Token(0u16, 0u8, 65u8), Token(1u16, 4u8, 65u8), Token(6u16, 4u8, 65u8), Token(11u16, 4u8, 65u8)])
+    encode_with(rep16(65u8), 4096, 4, 3, 4194304) == Ok([Token(0u16, 0u8, 65u8), Token(1u16, 4u8, 65u8), Token(6u16, 4u8, 65u8), Token(11u16, 4u8, 65u8)])
   -- A match may be longer than the window, by overlapping.
   example run_longer_than_the_window:
-    encode_with(concat(rep16(65u8), rep4(65u8)), 4, 255, 3) == Ok([Token(0u16, 0u8, 65u8), Token(1u16, 18u8, 65u8)])
+    encode_with(concat(rep16(65u8), rep4(65u8)), 4, 255, 3, 4194304) == Ok([Token(0u16, 0u8, 65u8), Token(1u16, 18u8, 65u8)])
   -- "abcdXabcd": the repeat starts 5 back.  A window of 4 cannot see it; 5 can.
   example match_just_outside_the_window:
-    encode_with(b"616263645861626364", 4, 255, 3) == Ok([Token(0u16, 0u8, 97u8), Token(0u16, 0u8, 98u8), Token(0u16, 0u8, 99u8), Token(0u16, 0u8, 100u8), Token(0u16, 0u8, 88u8), Token(0u16, 0u8, 97u8), Token(0u16, 0u8, 98u8), Token(0u16, 0u8, 99u8), Token(0u16, 0u8, 100u8)])
+    encode_with(b"616263645861626364", 4, 255, 3, 4194304) == Ok([Token(0u16, 0u8, 97u8), Token(0u16, 0u8, 98u8), Token(0u16, 0u8, 99u8), Token(0u16, 0u8, 100u8), Token(0u16, 0u8, 88u8), Token(0u16, 0u8, 97u8), Token(0u16, 0u8, 98u8), Token(0u16, 0u8, 99u8), Token(0u16, 0u8, 100u8)])
   example match_just_inside_the_window:
-    encode_with(b"616263645861626364", 5, 255, 3) == Ok([Token(0u16, 0u8, 97u8), Token(0u16, 0u8, 98u8), Token(0u16, 0u8, 99u8), Token(0u16, 0u8, 100u8), Token(0u16, 0u8, 88u8), Token(5u16, 3u8, 100u8)])
+    encode_with(b"616263645861626364", 5, 255, 3, 4194304) == Ok([Token(0u16, 0u8, 97u8), Token(0u16, 0u8, 98u8), Token(0u16, 0u8, 99u8), Token(0u16, 0u8, 100u8), Token(0u16, 0u8, 88u8), Token(5u16, 3u8, 100u8)])
   -- All 0x00 and all 0xFF.
   example nine_zero_bytes:
-    compress(b"000000000000000000") == b"000000020000000000010700"
+    compress(b"000000000000000000") == Ok(b"000000020000000000010700")
   example nine_ff_bytes:
-    compress(b"ffffffffffffffffff") == b"00000002000000ff000107ff"
+    compress(b"ffffffffffffffffff") == Ok(b"00000002000000ff000107ff")
   -- The maximum length: 1 + (255 + 1) = 257 bytes are two tokens.
   example maximum_length:
-    encode(concat(rep256(65u8), b"41")) == [Token(0u16, 0u8, 65u8), Token(1u16, 255u8, 65u8)]
+    encode(concat(rep256(65u8), b"41")) == Ok([Token(0u16, 0u8, 65u8), Token(1u16, 255u8, 65u8)])
   -- Very long input, longer than the default window.
   example long_run_round_trips:
-    decompress(compress(rep8192(65u8))) == Ok(rep8192(65u8))
+    match compress(rep8192(65u8)) with Ok(z) -> decompress(z) == Ok(rep8192(65u8)) | Err(e) -> false
 
   -- ---- the overlapping copy, as the reference model sees it -------------------------------
   example model_overlap_period_two:
@@ -393,38 +478,44 @@ warrant lz77 v1
     step(b"41", 1, 5, 65u8) == b"41414141414141"
   example model_copy_without_overlap:
     copy_match(b"41424344", 4, 3) == b"414243"
-  example model_literal_ignores_offset:
-    step(b"", 9, 0, 122u8) == b"7a"
+  example model_literal_appends_one_byte:
+    step(b"", 0, 0, 122u8) == b"7a"
 
   -- ---- the checker models (these need no implementation) ----------------------------------
   example admit_literal_on_empty_output:
-    admit(0, 0, 0) == Ok(1)
+    admit(0, 0, 0, 1) == Ok(1)
+  example admit_literal_with_offset_one:
+    admit(1, 0, 10, 100) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
+  example admit_literal_with_offset_at_the_window:
+    admit(4096, 0, 5000, 6000) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
   example admit_offset_zero_copy:
-    admit(0, 3, 10) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
+    admit(0, 3, 10, 100) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
   example admit_offset_one_past_the_start:
-    admit(3, 1, 2) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
+    admit(3, 1, 2, 100) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
   example admit_offset_exactly_at_the_start:
-    admit(2, 1, 2) == Ok(4)
+    admit(2, 1, 2, 100) == Ok(4)
   example admit_offset_at_the_window:
-    admit(4096, 1, 5000) == Ok(5002)
+    admit(4096, 1, 5000, 6000) == Ok(5002)
   example admit_offset_beyond_the_window:
-    admit(4097, 1, 5000) == Err(Lz77Error.OFFSET_BEYOND_WINDOW)
+    admit(4097, 1, 5000, 6000) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
   example admit_literal_offset_beyond_the_window:
-    admit(4097, 0, 0) == Err(Lz77Error.OFFSET_BEYOND_WINDOW)
+    admit(4097, 0, 0, 100) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
   example admit_maximum_length:
-    admit(1, 255, 1) == Ok(257)
+    admit(1, 255, 1, 257) == Ok(257)
+  example admit_one_byte_over_the_budget:
+    admit(1, 255, 1, 256) == Err(Lz77Error.OUTPUT_LIMIT_EXCEEDED)
   example admit_length_above_the_wire_maximum:
-    admit(1, 256, 1) == Err(Lz77Error.LENGTH_OUT_OF_RANGE)
+    admit(1, 256, 1, 1000) == Err(Lz77Error.INVALID_TOKEN)
   example frame_empty_input:
-    frame(0, 0) == Err(Lz77Error.MALFORMED_HEADER)
+    frame(0, 0, 0) == Err(Lz77Error.MALFORMED_HEADER)
   example frame_empty_stream:
-    frame(4, 0) == Ok(0)
+    frame(4, 0, 0) == Ok(0)
   example frame_cut_stream:
-    frame(11, 2) == Err(Lz77Error.TRUNCATED_INPUT)
+    frame(11, 2, 100) == Err(Lz77Error.TRUNCATED_INPUT)
   example frame_trailing_bytes:
-    frame(9, 1) == Err(Lz77Error.TRAILING_BYTES)
-  example frame_huge_declared_count:
-    frame(8, 4294967295) == Err(Lz77Error.TRUNCATED_INPUT)
+    frame(9, 1, 100) == Err(Lz77Error.TRAILING_BYTES)
+  example frame_token_budget_before_truncation:
+    frame(8, 4294967295, 100) == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
 
   -- ======================================================================================
   -- HOSTILE VECTORS, one group per error.  None of them may yield any output.
@@ -440,10 +531,13 @@ warrant lz77 v1
 
   -- ---- LZ77-002 TRUNCATED_INPUT ------------------------------------------------------------
   example decompress_huge_declared_count_and_no_tokens:
-    decompress(b"ffffffff") == Err(Lz77Error.TRUNCATED_INPUT)
+    decompress(b"ffffffff") == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
   -- Two whole tokens are present, but the header declares more: NOT "hi".
   example decompress_huge_declared_count:
-    decompress(b"ffffffff0000006800000069") == Err(Lz77Error.TRUNCATED_INPUT)
+    decompress(b"ffffffff0000006800000069") == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
+  -- Exactly the default token budget, so it is judged as truncated.
+  example decompress_declared_count_at_the_token_budget:
+    decompress(b"00400000") == Err(Lz77Error.TRUNCATED_INPUT)
   -- Vector 3 with its last byte cut off.
   example decompress_cut_mid_token:
     decompress(b"000000030000004100000042000205") == Err(Lz77Error.TRUNCATED_INPUT)
@@ -466,20 +560,32 @@ warrant lz77 v1
   example decode_offset_past_the_start:
     decode([Token(0u16, 0u8, 65u8), Token(2u16, 1u8, 66u8)], b"") == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
 
-  -- ---- LZ77-004 OFFSET_BEYOND_WINDOW -------------------------------------------------------
+  -- Beyond the window is the same error.
   -- (offset 4097, length 1) on empty output: the window is judged before the start.
   example decompress_offset_beyond_the_window:
-    decompress(b"0000000110010100") == Err(Lz77Error.OFFSET_BEYOND_WINDOW)
+    decompress(b"0000000110010100") == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
   -- A literal with offset 65535.
   example decompress_literal_offset_beyond_the_window:
-    decompress(b"00000001ffff0041") == Err(Lz77Error.OFFSET_BEYOND_WINDOW)
+    decompress(b"00000001ffff0041") == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
   -- The byte 4097 back exists, and is still out of reach.
   example decode_offset_beyond_the_window_with_history:
-    decode([Token(4097u16, 1u8, 66u8)], rep8192(65u8)) == Err(Lz77Error.OFFSET_BEYOND_WINDOW)
+    decode([Token(4097u16, 1u8, 66u8)], rep8192(65u8)) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
   example decode_offset_exactly_at_the_window:
     decode([Token(4096u16, 1u8, 66u8)], rep4096(65u8)) == Ok(concat(rep4096(65u8), b"4142"))
 
-  -- ---- LZ77-005 TRAILING_BYTES -------------------------------------------------------------
+  -- ---- a literal's offset must be 0 ----------------------------------------------------------
+  -- 'A', then a literal 'B' with offset 1.
+  example decompress_literal_with_offset_one:
+    decompress(b"000000020000004100010042") == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
+  -- A literal with offset 4096, inside the window.
+  example decompress_literal_with_offset_at_the_window:
+    decompress(b"0000000110000041") == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
+  example decode_literal_with_offset_one_and_history:
+    decode([Token(1u16, 0u8, 66u8)], b"41") == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
+  example decompress_literal_with_offset_zero:
+    decompress(b"0000000100000041") == Ok(b"41")
+
+  -- ---- LZ77-004 TRAILING_BYTES -------------------------------------------------------------
   example decompress_one_trailing_byte:
     decompress(b"000000010000006800") == Err(Lz77Error.TRAILING_BYTES)
   -- The count is smaller than the body: NOT "h".
@@ -490,110 +596,184 @@ warrant lz77 v1
   example deserialise_trailing_bytes:
     deserialise(b"000000010000006800") == Err(Lz77Error.TRAILING_BYTES)
 
-  -- ---- LZ77-007 INVALID_PARAMETER ----------------------------------------------------------
-  -- (LZ77-006 cannot be written with a one-byte length field; see admit above.)
+  -- ---- LZ77-006 INVALID_PARAMETER ----------------------------------------------------------
+  -- (LZ77-005 cannot be written with the wire's field widths; see admit above.)
   example window_parameter_beyond_the_window:
-    encode_with(b"41", 4097, 255, 3) == Err(Lz77Error.INVALID_PARAMETER)
+    encode_with(b"41", 4097, 255, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
   example max_match_parameter_too_wide:
-    encode_with(b"41", 4096, 256, 3) == Err(Lz77Error.INVALID_PARAMETER)
+    encode_with(b"41", 4096, 256, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
   example compress_window_parameter_beyond_the_window:
-    compress_with(b"41", 4097, 255, 3) == Err(Lz77Error.INVALID_PARAMETER)
+    compress_with(b"41", 4097, 255, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
   example compress_max_match_parameter_too_wide:
-    compress_with(b"41", 4096, 256, 3) == Err(Lz77Error.INVALID_PARAMETER)
+    compress_with(b"41", 4096, 256, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  example encode_window_parameter_zero:
+    encode_with(b"41", 0, 255, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  example encode_min_match_parameter_zero:
+    encode_with(b"41", 4096, 255, 0, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  example encode_min_match_parameter_too_wide:
+    encode_with(b"41", 4096, 255, 256, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  example compress_window_parameter_zero:
+    compress_with(b"41", 0, 255, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  example compress_min_match_parameter_zero:
+    compress_with(b"41", 4096, 255, 0, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  example compress_min_match_parameter_too_wide:
+    compress_with(b"41", 4096, 255, 256, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  example smallest_parameters_are_legal:
+    encode_with(b"4141", 1, 0, 1, 4194304) == Ok([Token(0u16, 0u8, 65u8), Token(0u16, 0u8, 65u8)])
+
+  -- ---- LZ77-007 OUTPUT_LIMIT_EXCEEDED ------------------------------------------------------
+  example output_exactly_at_the_budget:
+    decompress_with(b"000000020000004100010541", 7, 4194304) == Ok(b"41414141414141")
+  example output_one_over_the_budget:
+    decompress_with(b"000000020000004100010541", 6, 4194304) == Err(Lz77Error.OUTPUT_LIMIT_EXCEEDED)
+  example maximum_expansion_is_stopped:
+    decompress_with(b"00000003000000410001ff410001ff41", 512, 4194304) == Err(Lz77Error.OUTPUT_LIMIT_EXCEEDED)
+  example seed_and_output_exactly_at_the_budget:
+    decode_with([Token(0u16, 0u8, 66u8)], b"41", 2) == Ok(b"4142")
+  example seed_counts_against_the_budget:
+    decode_with([Token(0u16, 0u8, 66u8)], b"41", 1) == Err(Lz77Error.OUTPUT_LIMIT_EXCEEDED)
+  example seed_alone_over_the_budget:
+    decode_with([], b"4142", 1) == Err(Lz77Error.OUTPUT_LIMIT_EXCEEDED)
+  example default_output_budget_is_64_mib:
+    decode([Token(0u16, 0u8, 66u8)], sixty_four_mib()) == Err(Lz77Error.OUTPUT_LIMIT_EXCEEDED)
+
+  -- ---- LZ77-008 TOKEN_LIMIT_EXCEEDED -------------------------------------------------------
+  example tokens_exactly_at_the_budget:
+    decompress_with(b"00000003000000410000004200020542", 67108864, 3) == Ok(b"4142414241424142")
+  example tokens_one_over_the_budget:
+    decompress_with(b"00000003000000410000004200020542", 67108864, 2) == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
+  example default_token_budget_is_4194304:
+    decompress(b"00400001") == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
+  example deserialise_over_the_token_budget:
+    deserialise(b"00400001") == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
+
+  -- ---- LZ77-009 INPUT_LIMIT_EXCEEDED -------------------------------------------------------
+  example input_exactly_at_the_budget:
+    compress_with(b"41", 4096, 255, 3, 1) == Ok(b"0000000100000041")
+  example encode_input_over_the_budget:
+    encode_with(b"4142", 4096, 255, 3, 1) == Err(Lz77Error.INPUT_LIMIT_EXCEEDED)
+  example compress_input_over_the_budget:
+    compress_with(b"4142", 4096, 255, 3, 1) == Err(Lz77Error.INPUT_LIMIT_EXCEEDED)
+  example default_encode_input_budget_is_4_mib:
+    encode(concat(four_mib(), b"41")) == Err(Lz77Error.INPUT_LIMIT_EXCEEDED)
+  example default_compress_input_budget_is_4_mib:
+    compress(concat(four_mib(), b"41")) == Err(Lz77Error.INPUT_LIMIT_EXCEEDED)
 
   -- ======================================================================================
   -- CLAIMS (E3, and E5 where a prover exists).
   -- ======================================================================================
 
+
   -- ---- round trips ------------------------------------------------------------------------
   claim token_round_trip:
-    forall d: Bytes. decode(encode(d), b"") == Ok(d)
+    forall d: Bytes | len(d) <= 4194304. match encode(d) with Ok(ts) -> decode(ts, b"") == Ok(d) | Err(e) -> false
   claim byte_round_trip:
-    forall d: Bytes. decompress(compress(d)) == Ok(d)
+    forall d: Bytes | len(d) <= 4194304. match compress(d) with Ok(z) -> decompress(z) == Ok(d) | Err(e) -> false
   -- Whatever legal parameters the encoder was given, the one decoder accepts its output.
   claim parameterised_round_trip:
-    forall d: Bytes, w: Nat, m: Nat, n: Nat | w <= 4096 and m <= 255. match compress_with(d, w, m, n) with Ok(z) -> decompress(z) == Ok(d) | Err(e) -> false
+    forall d: Bytes, w: Nat, m: Nat, n: Nat | len(d) <= 4194304 and w >= 1 and w <= 4096 and m <= 255 and n >= 1 and n <= 255. match compress_with(d, w, m, n, 4194304) with Ok(z) -> decompress(z) == Ok(d) | Err(e) -> false
   claim round_trip_after_a_prefix:
-    forall p: Bytes, d: Bytes. decompress(compress(concat(p, d))) == Ok(concat(p, d))
+    forall p: Bytes, d: Bytes | len(p) + len(d) <= 4194304. match compress(concat(p, d)) with Ok(z) -> decompress(z) == Ok(concat(p, d)) | Err(e) -> false
   claim wire_round_trip_of_one_token:
     forall t: Token. deserialise(serialise([t])) == Ok([t])
 
-  -- ---- truncation --------------------------------------------------------------------------
+  -- ---- truncation and trailing bytes -------------------------------------------------------
   -- Every proper prefix of a valid stream is an error, never a shorter answer.
   claim cut_after_the_header_is_truncated:
-    forall d: Bytes, k: Nat | k >= 4 and k < len(compress(d)). decompress(take(compress(d), k)) == Err(Lz77Error.TRUNCATED_INPUT)
+    forall d: Bytes, k: Nat | k >= 4. match compress(d) with Ok(z) -> (if k < len(z) then decompress(take(z, k)) == Err(Lz77Error.TRUNCATED_INPUT) else true) | Err(e) -> true
   claim cut_inside_the_header_is_malformed:
-    forall d: Bytes, k: Nat | k < 4. decompress(take(compress(d), k)) == Err(Lz77Error.MALFORMED_HEADER)
-  claim header_without_tokens:
-    forall n: U32. decompress(be_bytes(n)) == (if n == 0u32 then Ok(b"") else Err(Lz77Error.TRUNCATED_INPUT))
-
-  -- ---- trailing bytes ----------------------------------------------------------------------
+    forall d: Bytes, k: Nat | k < 4. match compress(d) with Ok(z) -> decompress(take(z, k)) == Err(Lz77Error.MALFORMED_HEADER) | Err(e) -> true
+  claim header_without_tokens_is_truncated:
+    forall n: U32 | n != 0u32 and to_nat(n) <= 4194304. decompress(be_bytes(n)) == Err(Lz77Error.TRUNCATED_INPUT)
   claim trailing_byte_is_rejected:
-    forall d: Bytes, x: U8. decompress(concat(compress(d), be_bytes(x))) == Err(Lz77Error.TRAILING_BYTES)
+    forall d: Bytes, x: U8. match compress(d) with Ok(z) -> decompress(concat(z, be_bytes(x))) == Err(Lz77Error.TRAILING_BYTES) | Err(e) -> true
   claim a_second_stream_is_rejected:
-    forall a: Bytes, b: Bytes. decompress(concat(compress(a), compress(b))) == Err(Lz77Error.TRAILING_BYTES)
+    forall a: Bytes, b: Bytes. match compress(a) with Ok(y) -> (match compress(b) with Ok(z) -> decompress(concat(y, z)) == Err(Lz77Error.TRAILING_BYTES) | Err(f) -> true) | Err(e) -> true
 
   -- ---- determinism and the exact wire image ------------------------------------------------
   claim encode_is_deterministic:
     forall d: Bytes. encode(d) == encode(d)
   claim compress_is_encode_then_serialise:
-    forall d: Bytes. compress(d) == serialise(encode(d))
+    forall d: Bytes. match encode(d) with Ok(ts) -> compress(d) == Ok(serialise(ts)) | Err(e) -> compress(d) == Err(e)
   claim wire_image_of_one_token:
     forall t: Token. serialise([t]) == concat(b"00000001", wire_token(t))
   claim compress_with_is_encode_with_then_serialise:
-    forall d: Bytes, w: Nat, m: Nat, n: Nat | w <= 4096 and m <= 255. match encode_with(d, w, m, n) with Ok(ts) -> compress_with(d, w, m, n) == Ok(serialise(ts)) | Err(e) -> false
+    forall d: Bytes, w: Nat, m: Nat, n: Nat, b: Nat. match encode_with(d, w, m, n, b) with Ok(ts) -> compress_with(d, w, m, n, b) == Ok(serialise(ts)) | Err(e) -> compress_with(d, w, m, n, b) == Err(e)
   claim wire_length:
-    forall d: Bytes. len(compress(d)) == 4 + 4 * len(encode(d))
+    forall d: Bytes. match encode(d) with Ok(ts) -> (match compress(d) with Ok(z) -> len(z) == 4 + 4 * len(ts) | Err(f) -> false) | Err(e) -> true
   claim compress_one_byte_image:
-    forall x: U8. compress(be_bytes(x)) == concat(b"00000001000000", be_bytes(x))
+    forall x: U8. compress(be_bytes(x)) == Ok(concat(b"00000001000000", be_bytes(x)))
 
   -- ---- invariants of encoder output -------------------------------------------------------
   -- "Every token i": `at` answers None past the end.
   -- A copy never starts before the first byte: offset <= bytes produced by tokens 0..i-1.
   claim encoded_offset_is_within_produced_output:
-    forall d: Bytes, i: Nat. match at(encode(d), i) with None -> true | Some(t) -> (match decode(take(encode(d), i), b"") with Ok(p) -> to_nat(t.offset) <= len(p) | Err(e) -> false)
+    forall d: Bytes, i: Nat. match encode(d) with Ok(ts) -> (match at(ts, i) with None -> true | Some(t) -> (match decode(take(ts, i), b"") with Ok(p) -> to_nat(t.offset) <= len(p) | Err(f) -> false)) | Err(e) -> true
   claim encoded_offset_is_within_window:
-    forall d: Bytes, i: Nat. match at(encode(d), i) with None -> true | Some(t) -> to_nat(t.offset) <= 4096
+    forall d: Bytes, i: Nat. match encode(d) with Ok(ts) -> (match at(ts, i) with None -> true | Some(t) -> to_nat(t.offset) <= 4096) | Err(e) -> true
   -- Every length is within the lookahead limit; offset 0 exactly for literals; a copy is at
   -- least min_match long.
   claim encoded_tokens_are_canonical:
-    forall d: Bytes, i: Nat. match at(encode(d), i) with None -> true | Some(t) -> to_nat(t.length) <= 255 and (if t.length == 0u8 then t.offset == 0u16 else t.offset > 0u16 and t.length >= 3u8)
+    forall d: Bytes, i: Nat. match encode(d) with Ok(ts) -> (match at(ts, i) with None -> true | Some(t) -> to_nat(t.length) <= 255 and (if t.length == 0u8 then t.offset == 0u16 else t.offset > 0u16 and t.length >= 3u8)) | Err(e) -> true
   claim encode_with_respects_its_parameters:
-    forall d: Bytes, w: Nat, m: Nat, i: Nat | w >= 1 and w <= 4096 and m >= 3 and m <= 255. match encode_with(d, w, m, 3) with Ok(ts) -> (match at(ts, i) with None -> true | Some(t) -> to_nat(t.offset) <= w and to_nat(t.length) <= m) | Err(e) -> false
+    forall d: Bytes, w: Nat, m: Nat, i: Nat | w >= 1 and w <= 4096 and m >= 3 and m <= 255. match encode_with(d, w, m, 3, len(d)) with Ok(ts) -> (match at(ts, i) with None -> true | Some(t) -> to_nat(t.offset) <= w and to_nat(t.length) <= m) | Err(e) -> false
   claim encode_is_encode_with_the_defaults:
-    forall d: Bytes. encode_with(d, 4096, 255, 3) == Ok(encode(d))
+    forall d: Bytes. encode_with(d, 4096, 255, 3, 4194304) == encode(d)
+
+  -- ---- parameter ranges -------------------------------------------------------------------
   -- A lane whose length field would truncate must refuse the parameter, not corrupt data.
+  claim encode_with_rejects_window_outside_its_range:
+    forall d: Bytes, w: Nat | w < 1 or w > 4096. encode_with(d, w, 255, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
   claim encode_with_rejects_unrepresentable_max_match:
-    forall d: Bytes, m: Nat | m > 255. encode_with(d, 4096, m, 3) == Err(Lz77Error.INVALID_PARAMETER)
-  claim encode_with_rejects_window_beyond_the_limit:
-    forall d: Bytes, w: Nat | w > 4096. encode_with(d, w, 255, 3) == Err(Lz77Error.INVALID_PARAMETER)
+    forall d: Bytes, m: Nat | m > 255. encode_with(d, 4096, m, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  claim encode_with_rejects_min_match_outside_its_range:
+    forall d: Bytes, n: Nat | n < 1 or n > 255. encode_with(d, 4096, 255, n, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  claim compress_with_rejects_window_outside_its_range:
+    forall d: Bytes, w: Nat | w < 1 or w > 4096. compress_with(d, w, 255, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
   claim compress_with_rejects_unrepresentable_max_match:
-    forall d: Bytes, m: Nat | m > 255. compress_with(d, 4096, m, 3) == Err(Lz77Error.INVALID_PARAMETER)
-  claim compress_with_rejects_window_beyond_the_limit:
-    forall d: Bytes, w: Nat | w > 4096. compress_with(d, w, 255, 3) == Err(Lz77Error.INVALID_PARAMETER)
+    forall d: Bytes, m: Nat | m > 255. compress_with(d, 4096, m, 3, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+  claim compress_with_rejects_min_match_outside_its_range:
+    forall d: Bytes, n: Nat | n < 1 or n > 255. compress_with(d, 4096, 255, n, 4194304) == Err(Lz77Error.INVALID_PARAMETER)
+
+  -- ---- budgets ------------------------------------------------------------------------------
+  claim encode_with_refuses_input_over_budget:
+    forall d: Bytes, b: Nat | len(d) > b. encode_with(d, 4096, 255, 3, b) == Err(Lz77Error.INPUT_LIMIT_EXCEEDED)
+  claim compress_with_refuses_input_over_budget:
+    forall d: Bytes, b: Nat | len(d) > b. compress_with(d, 4096, 255, 3, b) == Err(Lz77Error.INPUT_LIMIT_EXCEEDED)
+  claim decompress_refuses_a_count_over_the_token_budget:
+    forall n: U32, m: Nat, t: Nat | to_nat(n) > t. decompress_with(be_bytes(n), m, t) == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
+  claim decompress_output_within_budget:
+    forall d: Bytes, m: Nat, t: Nat. match decompress_with(d, m, t) with Ok(r) -> len(r) <= m | Err(e) -> true
+  claim decode_output_within_budget:
+    forall o: U16, l: U8, c: U8, p: Bytes, m: Nat. match decode_with([Token(o, l, c)], p, m) with Ok(r) -> len(r) <= m | Err(e) -> true
+  claim decode_is_decode_with_the_default:
+    forall o: U16, l: U8, c: U8, p: Bytes. decode([Token(o, l, c)], p) == decode_with([Token(o, l, c)], p, 67108864)
+  claim decompress_is_decompress_with_the_defaults:
+    forall d: Bytes. decompress(d) == decompress_with(d, 67108864, 4194304)
 
   -- ---- decode never reads before position 0, or beyond the window ---------------------------
-  -- One literal x, then a copy whose offset is 0, or 2 to 4096: an error, never the prefix.
-  -- Offsets above 4096 are the next claim.
+  -- One literal x, then a copy whose offset is anything but 1: an error, never the prefix.
   claim bad_offset_is_rejected:
-    forall x: U8, o: U16, l: U8, c: U8 | l > 0u8 and o != 1u16 and to_nat(o) <= 4096. decode([Token(0u16, 0u8, x), Token(o, l, c)], b"") == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
+    forall x: U8, o: U16, l: U8, c: U8 | l > 0u8 and o != 1u16. decode([Token(0u16, 0u8, x), Token(o, l, c)], b"") == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
   claim offset_beyond_window_is_rejected:
-    forall p: Bytes, o: U16, l: U8, c: U8 | to_nat(o) > 4096. decode([Token(o, l, c)], p) == Err(Lz77Error.OFFSET_BEYOND_WINDOW)
-  -- CMP00: the offset of a literal is irrelevant (within the window).
-  claim literal_offset_is_ignored:
-    forall o: U16, c: U8 | to_nat(o) <= 4096. decode([Token(o, 0u8, c)], b"") == Ok(be_bytes(c))
+    forall p: Bytes, o: U16, l: U8, c: U8 | to_nat(o) > 4096 and len(p) <= 8192. decode([Token(o, l, c)], p) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
+  -- A literal has exactly one spelling.
+  claim literal_with_a_nonzero_offset_is_rejected:
+    forall p: Bytes, o: U16, c: U8 | o != 0u16 and len(p) <= 8192. decode([Token(o, 0u8, c)], p) == Err(Lz77Error.OFFSET_OUT_OF_RANGE)
+  claim literal_with_offset_zero_is_accepted:
+    forall c: U8. decode([Token(0u16, 0u8, c)], b"") == Ok(be_bytes(c))
 
   -- ---- the decoder against the reference models --------------------------------------------
   -- Every length (overlapping or not) for the two offsets that are valid after two literals.
   claim decode_copy_matches_the_model:
-    forall a: U8, b: U8, far: Bool, l: U8, c: U8. decode([Token(0u16, 0u8, a), Token(0u16, 0u8, b), Token(if far then 2u16 else 1u16, l, c)], b"") == Ok(step(concat(be_bytes(a), be_bytes(b)), if far then 2 else 1, to_nat(l), c))
+    forall a: U8, b: U8, far: Bool, l: U8, c: U8 | l > 0u8. decode([Token(0u16, 0u8, a), Token(0u16, 0u8, b), Token(if far then 2u16 else 1u16, l, c)], b"") == Ok(step(concat(be_bytes(a), be_bytes(b)), if far then 2 else 1, to_nat(l), c))
   claim decode_uses_the_initial_buffer:
-    forall p: Bytes, l: U8, c: U8 | len(p) >= 1. decode([Token(1u16, l, c)], p) == Ok(step(p, 1, to_nat(l), c))
+    forall p: Bytes, l: U8, c: U8 | l > 0u8 and len(p) >= 1 and len(p) <= 8192. decode([Token(1u16, l, c)], p) == Ok(step(p, 1, to_nat(l), c))
   claim decode_agrees_with_admit:
-    forall o: U16, l: U8, c: U8. match decode([Token(o, l, c)], b"") with Ok(r) -> admit(to_nat(o), to_nat(l), 0) == Ok(len(r)) | Err(e) -> admit(to_nat(o), to_nat(l), 0) == Err(e)
+    forall o: U16, l: U8, c: U8, m: Nat. match decode_with([Token(o, l, c)], b"", m) with Ok(r) -> admit(to_nat(o), to_nat(l), 0, m) == Ok(len(r)) | Err(e) -> admit(to_nat(o), to_nat(l), 0, m) == Err(e)
   claim length_above_the_wire_maximum_is_refused:
-    forall o: Nat, l: Nat, p: Nat | l > 255. admit(o, l, p) == Err(Lz77Error.LENGTH_OUT_OF_RANGE)
+    forall o: Nat, l: Nat, p: Nat, m: Nat | l > 255. admit(o, l, p, m) == Err(Lz77Error.INVALID_TOKEN)
 
-  -- ---- resource safety ----------------------------------------------------------------------
+  -- ---- the format's own expansion limit -------------------------------------------------------
   claim expansion_is_below_64:
     forall d: Bytes. match decompress(d) with Ok(r) -> len(r) <= 64 * len(d) | Err(e) -> true

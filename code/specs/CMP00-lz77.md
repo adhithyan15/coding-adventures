@@ -96,8 +96,9 @@ The encoder's output is a sequence of **tokens**. Each token is a triple:
 | `length`    | int  | How many bytes the match covers (0 = no match found)                |
 | `next_char` | byte | The literal byte immediately following the match                     |
 
-**When `length == 0`:** `offset` is irrelevant (conventionally 0); the token encodes a single
-literal byte. This handles characters that appear for the first time.
+**When `length == 0`:** `offset` must be 0; the token encodes a single literal byte. This
+handles characters that appear for the first time. A literal with any other offset is the error
+`OFFSET_OUT_OF_RANGE`: a literal has exactly one spelling.
 
 **When `length > 0`:** the decoder should copy `length` bytes from position
 `(current_output_length - offset)` in the already-decoded output, then append `next_char`. This
@@ -131,8 +132,21 @@ sliding-window model.
 | `max_match`   | 255     | Maximum match length. Bounded by how many bits store length.|
 | `min_match`   | 3       | Minimum length before a backreference is worth using. A token `(offset, length, next_char)` costs the same whether `length` is 0 or 1; a length-2 match saves nothing over two literals (each also emits a next_char); length ≥ 3 is the break-even point. |
 
-A `window_size` above 4096 or a `max_match` above 255 is the error `INVALID_PARAMETER`: the
-encoder must never write a stream the decoder would refuse, or truncate a number to fit a field.
+`window_size` is an integer from 1 to 4096, `max_match` from 0 to 255 and `min_match` from 1 to
+255. Anything else is the error `INVALID_PARAMETER`: the encoder must never write a stream the
+decoder would refuse, or truncate a number to fit a field.
+
+### Budgets
+
+| Budget             | Default             | Applies to                                         | Error                   |
+|--------------------|---------------------|----------------------------------------------------|-------------------------|
+| `max_input_bytes`  | 4194304 (4 MiB)     | `encode`, `compress`                               | `INPUT_LIMIT_EXCEEDED`  |
+| `max_output_bytes` | 67108864 (64 MiB)   | `decode`, `decompress`: seed buffer plus output    | `OUTPUT_LIMIT_EXCEEDED` |
+| `max_tokens`       | 4194304             | `decompress`: the DECLARED count, before anything is allocated from it | `TOKEN_LIMIT_EXCEEDED` |
+
+A caller may set a budget lower or higher. A budget that is not a non-negative integer is
+`INVALID_PARAMETER`: it must never silently switch a check off. The defaults keep every default
+round trip legal, since each token stands for at least one input byte.
 
 ---
 
@@ -395,16 +409,22 @@ There is one decoder and it has no lenient mode. It either returns the whole out
 ### Pseudocode
 
 ```
-function decode(tokens, initial_buffer=b""):
+function decode(tokens, initial_buffer=b"", max_output_bytes=67108864):
+    if len(initial_buffer) > max_output_bytes:
+        error OUTPUT_LIMIT_EXCEEDED
     output = list(initial_buffer)
     for (offset, length, next_char) in tokens:
-        if length > 255:                     # only if the type can hold it
-            error LENGTH_OUT_OF_RANGE
-        if offset > 4096:                    # literals too
-            error OFFSET_BEYOND_WINDOW
+        if any field is not an integer in range:   # only if the types can hold it
+            error INVALID_TOKEN
+        if offset > 4096:
+            error OFFSET_OUT_OF_RANGE
+        if length == 0 and offset != 0:      # a literal
+            error OFFSET_OUT_OF_RANGE
+        if length > 0 and (offset == 0 or offset > len(output)):
+            error OFFSET_OUT_OF_RANGE
+        if len(output) + length + 1 > max_output_bytes:
+            error OUTPUT_LIMIT_EXCEEDED
         if length > 0:
-            if offset == 0 or offset > len(output):
-                error OFFSET_OUT_OF_RANGE
             start = len(output) - offset
             # Copy byte by byte — DO NOT use bulk copy.
             # The match may overlap the region being written.
@@ -450,7 +470,7 @@ A 4-byte big-endian token count, then one 4-byte token each:
 [4 bytes: token count][N × 4 bytes: tokens]
 ```
 
-The stream is exactly `4 + 4 × count` bytes. Arithmetic on the count must not overflow, and
+The stream is exactly `4 + 4 × count` bytes, and the count is at most `max_tokens`. Arithmetic on the count must not overflow, and
 nothing may be allocated from the count before it has been checked against the bytes present.
 
 > **Note:** This is a teaching format, not an industry format. Production LZ77 descendants
@@ -461,20 +481,23 @@ nothing may be allocated from the count before it has been checked against the b
 
 ## Errors
 
-| Code     | Name                   | When                                                        |
-|----------|------------------------|-------------------------------------------------------------|
-| LZ77-001 | `MALFORMED_HEADER`     | fewer than 4 bytes: no header can be read                   |
-| LZ77-002 | `TRUNCATED_INPUT`      | the header declares more tokens than are present            |
-| LZ77-003 | `OFFSET_OUT_OF_RANGE`  | a copy with offset 0, or reaching before the first byte     |
-| LZ77-004 | `OFFSET_BEYOND_WINDOW` | any token, literal or copy, with an offset above 4096       |
-| LZ77-005 | `TRAILING_BYTES`       | bytes after the last declared token                         |
-| LZ77-006 | `LENGTH_OUT_OF_RANGE`  | a length above 255 (only where the token type can hold one) |
-| LZ77-007 | `INVALID_PARAMETER`    | an encoder parameter above its limit                        |
+| Code     | Name                    | When                                                        |
+|----------|-------------------------|-------------------------------------------------------------|
+| LZ77-001 | `MALFORMED_HEADER`      | fewer than 4 bytes: no header can be read                   |
+| LZ77-002 | `TRUNCATED_INPUT`       | the header declares more tokens than are present            |
+| LZ77-003 | `OFFSET_OUT_OF_RANGE`   | a copy with offset 0 or reaching before the first byte; a literal with a non-zero offset; any offset above 4096 |
+| LZ77-004 | `TRAILING_BYTES`        | bytes after the last declared token                         |
+| LZ77-005 | `INVALID_TOKEN`         | a token field that is not an integer, is negative, or a length or next_char above 255 |
+| LZ77-006 | `INVALID_PARAMETER`     | an encoder parameter or budget outside its range            |
+| LZ77-007 | `OUTPUT_LIMIT_EXCEEDED` | seed plus output would exceed `max_output_bytes`            |
+| LZ77-008 | `TOKEN_LIMIT_EXCEEDED`  | the header declares more than `max_tokens`                  |
+| LZ77-009 | `INPUT_LIMIT_EXCEEDED`  | the data to encode is longer than `max_input_bytes`         |
 
-The whole frame is judged first (001, 002, 005), then the tokens in order; for one token 006,
-then 004, then 003.
+Decoding a stream checks 001, then 008, 002 and 004; then the seed against the output budget,
+then the tokens in order, and for one token 005, then 003, then 007. Encoding checks the
+parameters, then the input budget.
 
-An error carries no message, byte, offset, length or count taken from the input (CWE-209), and
+An error has a fixed message per code and carries no byte, offset, length or count taken from the input (CWE-209), and
 no operation returns part of the output with or instead of an error.
 
 ---
@@ -491,18 +514,18 @@ no operation returns part of the output with or instead of an error.
 
 | Function      | Signature                                                                                          | Description |
 |---------------|----------------------------------------------------------------------------------------------------|-------------|
-| `encode`      | `(data: bytes, window_size: int = 4096, max_match: int = 255, min_match: int = 3) -> list[Token]` | Tokenise input into LZ77 token stream. |
-| `decode`      | `(tokens: list[Token], initial_buffer: bytes = b"") -> bytes`                                      | Reconstruct bytes from token stream. `initial_buffer` seeds the search buffer (useful for streaming). |
-| `compress`    | `(data: bytes, window_size: int = 4096, max_match: int = 255, min_match: int = 3) -> bytes`       | Encode then serialise tokens to bytes. |
-| `decompress`  | `(data: bytes) -> bytes`                                                                           | Deserialise and decode back to original bytes. |
+| `encode`      | `(data: bytes, window_size: int = 4096, max_match: int = 255, min_match: int = 3, max_input_bytes: int = 4194304) -> list[Token]` | Tokenise input into LZ77 token stream. |
+| `decode`      | `(tokens: list[Token], initial_buffer: bytes = b"", max_output_bytes: int = 67108864) -> bytes`                                      | Reconstruct bytes from token stream. `initial_buffer` seeds the search buffer (useful for streaming). |
+| `compress`    | `(data: bytes, window_size: int = 4096, max_match: int = 255, min_match: int = 3, max_input_bytes: int = 4194304) -> bytes`       | Encode then serialise tokens to bytes. |
+| `decompress`  | `(data: bytes, max_output_bytes: int = 67108864, max_tokens: int = 4194304) -> bytes`                                                                           | Deserialise and decode back to original bytes. |
 
-`decode` and `decompress` fail with one of the errors above, and `encode` and `compress` fail
-with `INVALID_PARAMETER`, in the language's usual way (a result type or a typed exception).
+All four fail with the errors above, in the language's usual way (a result type or a typed
+exception).
 
 ### Invariants
 
-1. `decode(encode(data)) == data` for all `data`.
-2. `decompress(compress(data)) == data` for all `data`.
+1. `decode(encode(data)) == data` for all `data` within the default input budget.
+2. `decompress(compress(data)) == data` for all `data` within the default input budget.
 3. In `encode` output, a token with `length > 0` has `1 ≤ offset ≤ window_size`; a literal
    token (`length == 0`) has `offset == 0`.
 4. All lengths satisfy `0 ≤ length ≤ max_match`.
