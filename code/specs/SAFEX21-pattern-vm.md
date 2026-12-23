@@ -697,6 +697,83 @@ team gets that for the regexes it already has. Moving to SafeX source then
 adds SafeX's readability. Like every claim here, the resource contract
 carries the evidence status in §12.
 
+### 7.5 The `rust-regex` and `ecmascript` allowlists (M7, `safex-regex`)
+
+This section is the version 1 allowlist of the first two dialect front ends.
+It lives in the crate `safex-regex`, which depends only on `safex-vm`.
+
+**Policies.** `leftmost-first`, `ambiguity: report`, `scope: api`, captures in
+repetition and lazy repetition forbidden. The host states the API mode:
+`search`, `at-start` or `full-match`.
+
+**Input.** A pattern is a Unicode scalar string, and so is every text it is run
+on. `ecmascript` requires the `u` flag (`SFX-DIA-002`); `v`, `g` and `y` are
+rejected.
+
+**Accepted, with the dialect's meaning:**
+
+| Construct | `rust-regex` | `ecmascript` (`u`) |
+|---|---|---|
+| Literals; escapes of syntax characters, `\n \r \t \f \v`, hexadecimal and Unicode escapes | yes (`\a`, any ASCII punctuation) | yes (`\cX`, `\0`, surrogate pairs) |
+| `[...]`, ranges, negation | yes, and POSIX `[[:name:]]` | yes; `[^]` matches any scalar |
+| `.` | all but LF (`s`: all; `R`: not CR either) | all but LF, CR, U+2028, U+2029 (`s`: all) |
+| `\d \w \s` and negations | Unicode; ASCII under `(?-u)` | `\d`, `\w` ASCII; `\s` is the ECMAScript whitespace set |
+| `\p{L}`, `\p{Lu}`, `\p{Ll}`, `\p{Nd}`, `\p{White_Space}` | yes | yes |
+| alternation; `(...)`, `(?:...)`, `(?<name>...)` | yes, and `(?P<name>...)` | yes |
+| `* + ?`, `{m}`, `{m,}`, `{m,n}`, greedy | yes | yes |
+| `^ $` without `m` | start and end of text | the same |
+| `^ $` with `m` | LF lines; CR LF, LF, CR lines with `R` | LF, CR, U+2028, U+2029, each on its own |
+| `\A \z` | yes | no |
+| `\b \B` | the Unicode word set; ASCII under `(?-u)` | the ASCII word set, plus U+017F and U+212A under `i` |
+| flags | `i m s R u`, inline or set by the host | `i m s u d`, set by the host |
+
+**Mappings that are not one node.** LF and ECMAScript line anchors become
+windows: `^` is "not after any character except a terminator", `$` the mirror
+image. A Unicode `\b` is a choice of two window pairs. A literal or set under
+`i` becomes the set of its case variants, including U+017F for `s` and U+212A
+for `k`. Under `i`, a non-ASCII character that simple case folding pairs with
+another is rejected, as is any `\p{...}` (`SFX-DIA-016`).
+
+**Rejected.** Everything else, each with a diagnostic (§9). Beyond §7.1:
+
+- a lazy quantifier, unless its bounds are equal (`SFX-DIA-012`): the VM has
+  no lazy repetition;
+- a capture inside a quantifier that can match more than once
+  (`SFX-DIA-013`). A caller that needs no captures may ask for them to be
+  discarded, and then the group is accepted;
+- in `ecmascript`, a quantifier with optional rounds over an item that can
+  match nothing (`SFX-DIA-014`): ECMAScript discards an empty round and
+  backtracks, which priority order does not do;
+- stacked quantifiers (`SFX-DIA-019`), which in the other dialects would read
+  as possessive (`SFX-DIA-008`), and a quantified assertion (`SFX-DIA-020`);
+- anything that could match other than a whole scalar (`SFX-DIA-021`).
+
+**Iteration.** `find all` follows the `regex` crate, which the VM reproduces:
+an empty match where the previous match ended is skipped. ECMAScript's
+`matchAll` keeps such a match, so `safex-regex` refuses `find all` for an
+`ecmascript` pattern that can match the empty string. `split` and `replace`
+are not offered by the front end.
+
+**Leftmost-first is kept, not translated away.** A dialect pattern compiles
+under `leftmost-first`. `explain` separately runs the SAFEX20 §7 check on the
+same structure and, where it can, shows a text on which `leftmost-longest`
+(what SafeX source would do) finds a different match.
+
+**Budgets of the front end** (before the core's):
+
+| Limit | Default | Error |
+|---|---|---|
+| pattern bytes | 65,536 | `SFX-LIM-001` |
+| group depth | 64 | `SFX-LIM-002` |
+| syntax nodes | 16,384 | `SFX-LIM-002` |
+| capture groups | 255 | `SFX-LIM-002` |
+| items in one class | 4,096 | `SFX-LIM-002` |
+| class ranges, summed over the pattern | 65,536 | `SFX-LIM-002` |
+| repetition count | 10,000 | `SFX-LIM-003` |
+
+Errors are never capped in number; the pattern's size bounds them. A limit
+stops the parse. `explain` caps its findings (not errors) at 64.
+
 ## 8. Other front ends
 
 A front end may be written in any language and may define any syntax. It
@@ -735,6 +812,28 @@ All front ends share the same IDs. This spec adds:
 | `SFX-OP-001` | An operation the pattern's allowed-operations set excludes |
 | `SFX-DIA-001` | A dialect construct, flag or escape not on the allowlist |
 | `SFX-DIA-002` | ECMAScript without `u` or `v` |
+| `SFX-DIA-003` | Malformed pattern |
+| `SFX-DIA-004` | Backreference |
+| `SFX-DIA-005` | Lookahead |
+| `SFX-DIA-006` | Lookbehind |
+| `SFX-DIA-007` | Atomic group |
+| `SFX-DIA-008` | Possessive quantifier |
+| `SFX-DIA-009` | Unsupported or stateful flag |
+| `SFX-DIA-010` | Recursion or subroutine call |
+| `SFX-DIA-011` | Conditional |
+| `SFX-DIA-012` | Lazy quantifier |
+| `SFX-DIA-013` | Capture inside a repetition |
+| `SFX-DIA-014` | Repetition over a possibly empty item (ECMAScript) |
+| `SFX-DIA-015` | Unsupported word boundary form |
+| `SFX-DIA-016` | Case-insensitive matching beyond the supported folding |
+| `SFX-DIA-017` | Class set operation or nested class |
+| `SFX-DIA-018` | Unicode property not on the allowlist |
+| `SFX-DIA-019` | Stacked quantifier |
+| `SFX-DIA-020` | Quantified assertion |
+| `SFX-DIA-021` | A match that need not be whole Unicode scalars |
+| `SFX-DIA-022` | A class that matches nothing |
+| `SFX-DIA-023` | Control verb or callout |
+| `SFX-DIA-024` | Pattern bytes that are not UTF-8 |
 
 ## 10. Acceptance evidence
 
