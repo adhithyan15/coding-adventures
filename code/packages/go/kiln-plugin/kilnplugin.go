@@ -1,0 +1,223 @@
+// Package kilnplugin is the boundary between Kiln's core and a language pack
+// (KILN22 section 3, the smallest slice of KILN17's plugin API).
+//
+// # The split
+//
+//	core (kiln)                          pack (for example a package manager)
+//	-----------------------------        ------------------------------------
+//	tracked files, content hashes        what a manifest and lockfile mean
+//	replay of the change log             which argv a rule name means
+//	staging, running argv, judging loop  tool pins, probes and environment
+//	the report                           how to read a test runner's output
+//
+// The core only ever handles paths, bytes, argv, environment pairs and
+// digests.  Everything that knows a language lives behind [Pack].  That is why
+// nothing in this package names a language, a tool or a file format: the
+// neutral words are "tools", "tool roots" and "dependency roots".
+//
+// # Purity
+//
+// Every Pack method receives all of its input as values and returns values.
+// A pack never opens a file, starts a process or reads the environment.  It
+// asks: "which directory is my candidate?" through a [Reader] the core
+// controls, and it says what should run through [Action] values that the core
+// executes.  Think of a pack as a translator: it turns a short declaration
+// ("unit: a test run over these files") into an exact recipe, and it later
+// turns the recipe's raw output into a verdict.
+//
+// # Mapping onto KILN17's hooks
+//
+//	Pack.Describe    registration (name, version, rule names)
+//	Pack.Claim       the claim hook: exactly one pack per directory
+//	Pack.Expand      the expand hook: rules become actions
+//	Pack.Judge       the evidence of each exec step
+package kilnplugin
+
+// Description identifies a pack and the rule names it can expand.
+type Description struct {
+	Name    string
+	Version string
+	Rules   []string
+}
+
+// Reader gives a pack read access to the candidate package, and nothing else.
+// Paths are relative to the package directory and use "/".  A path that leaves
+// the directory with "../" is served only when the core has declared it as an
+// input.
+type Reader interface {
+	// ReadFile returns the bytes of one tracked file.
+	ReadFile(path string) ([]byte, error)
+	// Glob returns the tracked files matching a pattern, sorted.
+	Glob(pattern string) ([]string, error)
+}
+
+// FileList is the tracked files under a candidate directory, relative to it,
+// sorted bytewise.
+type FileList []string
+
+// Contains reports whether the list holds path.
+func (f FileList) Contains(path string) bool {
+	for _, p := range f {
+		if p == path {
+			return true
+		}
+	}
+	return false
+}
+
+// Claim is a pack saying "this directory is mine".
+type Claim struct {
+	// Package is the pack's own name for what it claimed, for the report.
+	Package string
+}
+
+// Declared is one action as the package's change log declares it.  It names a
+// rule and facts about the package; the pack turns it into argv.
+type Declared struct {
+	Name         string   // "install", "build", "unit", "dep:pbt", ...
+	Rule         string   // the pack rule that expands it
+	Inputs       []string // paths or patterns, relative to the package
+	Uses         []string // actions whose outputs this one needs
+	Outputs      []string // patterns this action may create
+	Tests        []string // expected test names, "suite > test"
+	RemovedTests []string // names deliberately dropped, listed in review
+	Why          string   // why the action exists
+}
+
+// Declaration is every declared action of one package.
+type Declaration struct {
+	Actions []Declared
+}
+
+// Tool is a program the pack needs, with the exact version it was pinned to.
+//
+// Locate, when set, is an argv whose single output line is the path of the
+// tool, so that argv elsewhere may refer to it as "{name}".  It exists for
+// tools that are scripts run by another tool and whose location differs
+// between operating systems.
+type Tool struct {
+	Name    string
+	Version string
+	Locate  []string
+	Probe   []string // prints the version
+}
+
+// Root is a host directory the tools may read.  A pure pack cannot know where
+// a tool is installed, so it gives an argv that prints the directory.
+type Root struct {
+	Name  string
+	Probe []string
+}
+
+// Kind says how the core treats an action.
+type Kind string
+
+const (
+	// Fetch may use the network and fills dependency roots.  It is never a
+	// verdict about the package's own sources.
+	Fetch Kind = "fetch"
+	// Exec runs with no network and is judged.
+	Exec Kind = "exec"
+)
+
+// Env is one environment pair a rule adds to the empty environment.
+type Env struct {
+	Name, Value string
+}
+
+// Action is a fully expanded recipe.  All paths are relative to the package
+// directory.
+type Action struct {
+	Name        string
+	Rule        string
+	RuleVersion string
+	Kind        Kind
+	// Dir is where the argv run, relative to the package ("." or a sibling).
+	Dir string
+	// Argv is run in order without a shell; the first failure stops it.  The
+	// first word of each is a Tool name, resolved by the core.
+	Argv [][]string
+	Env  []Env
+	// PassEnv names host variables forwarded to a fetch action only, such as
+	// a proxy certificate bundle.
+	PassEnv []string
+	Inputs  []string
+	// Absent are paths a tool is known to probe that must not exist.
+	Absent  []string
+	Uses    []string
+	Outputs []string
+	Network bool
+	// Tests are the declared test names; non-nil marks a test action.
+	Tests []string
+	// TestFiles are the compiled test files handed to the runner.  A runner
+	// result named after one of them is a file with no tests of its own.
+	TestFiles []string
+	// Measured are source files that must appear in the coverage table.
+	Measured []string
+}
+
+// Fragment is what one package expands to.
+type Fragment struct {
+	Tools           []Tool
+	ToolRoots       []Root
+	DependencyRoots []string
+	Actions         []Action
+}
+
+// StepResult is what one argv did.
+type StepResult struct {
+	ExitCode  int
+	Stdout    []byte
+	Stderr    []byte
+	Truncated bool // output exceeded the core's capture limit
+}
+
+// Result is what an action's argv did, in order.  A short Steps means a step
+// failed and the rest did not run.
+type Result struct {
+	Steps []StepResult
+}
+
+// Test is one leaf test result, named "suite > test".
+type Test struct {
+	Name   string
+	Passed bool
+}
+
+// Coverage is one measured file, in hundredths of a percent so that no
+// floating point decides a gate.
+type Coverage struct {
+	File   string
+	Line   int
+	Branch int
+}
+
+// Failure is one reason an action did not pass.
+type Failure struct {
+	Code   string
+	Detail string
+}
+
+// Verdict is the judgement on one action.  Passed is true only when Failures
+// is empty.
+type Verdict struct {
+	Passed   bool
+	Tests    []Test
+	Failures []Failure
+	Coverage []Coverage
+}
+
+// Fail records a failure and clears Passed.
+func (v *Verdict) Fail(code, detail string) {
+	v.Passed = false
+	v.Failures = append(v.Failures, Failure{Code: code, Detail: detail})
+}
+
+// Pack is a language pack.  Plugins are compiled in and assembled explicitly by
+// the program; there is no registry and no init-time registration.
+type Pack interface {
+	Describe() Description
+	Claim(files FileList, read Reader) (Claim, bool)
+	Expand(decl Declaration, read Reader) (Fragment, error)
+	Judge(action Action, result Result) (Verdict, error)
+}
