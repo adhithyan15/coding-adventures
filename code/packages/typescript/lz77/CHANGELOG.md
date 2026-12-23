@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Tests now import `describe`, `it` and `expect` from our own `@coding-adventures/test-bootstrap` (a new in-repo dev dependency) instead of `node:test` and `node:assert`. The same 39 tests run, with every assertion kept. `BUILD` builds test-bootstrap first.
+- The coverage gate is raised from 80% of lines to at least 95% of lines and 95% of branches. The new `tests/coverage_gate.mjs` also fails when a source file is missing from the coverage report, so an empty measurement cannot pass as 100%.
+- `tsconfig.test.json` emits source maps, so coverage is reported against `src/lz77.ts`.
+
 ### Security
 
 - Hardening (CWE-789): deserialiseTokens clamps the untrusted header count to the complete tokens present instead of looping over the claimed count (no preallocation existed, so not a crash, but iteration no longer depends on the claim). decode stops at an invalid (zero or too-large) offset instead of pushing undefined bytes.

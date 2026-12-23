@@ -63,10 +63,22 @@ interface Token {
 
 ## Development
 
+Tests run on our own
+[`@coding-adventures/test-bootstrap`](../test-bootstrap/), so build that sibling
+first (the `BUILD` file does exactly this):
+
 ```bash
-npm install
-npx vitest run
-npx vitest run --coverage
+npm ci --prefix ../test-bootstrap
+npm run build --prefix ../test-bootstrap
+npm ci
+npm test                 # tests only
+npm run test:coverage    # tests plus the coverage gate
 ```
 
-Coverage target: 95%+ (currently passing all 33 tests).
+### Coverage gate
+
+`test:coverage` requires at least **95% of lines and 95% of branches**, measured
+by Node's built-in coverage. `tests/coverage_gate.mjs` passes Node the two
+thresholds and then also fails if any file in `src/` (other than the re-export
+only `index.ts`) is missing from the report, or is below 95% by itself. Node's
+flags alone would report an empty measurement as 100%.
