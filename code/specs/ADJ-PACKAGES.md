@@ -69,7 +69,8 @@ A directory with a manifest, `adj-package.json`, and the files the manifest list
 | `reexports` | `{"package": "...", "names": ["f/2"]}` |
 | `annotations` | opaque author data (ADJ-ANNOTATIONS) |
 
-Unknown fields and duplicate JSON keys are errors.
+Unknown fields and duplicate JSON keys are errors. `adj-package.json` must not appear in its
+own `files`.
 
 **Why JSON and not TOML.** The repo's capability manifests, `cli-builder` specs and the
 ADJ coverage manifest are JSON, and `bounded-json` is a small, depth-bounded,
@@ -119,6 +120,14 @@ import "sha256:9f2c...64hex"                            % a package by exact con
 - A string beginning `sha256:` must be exactly 64 lowercase hex digits after the prefix.
   Anything else is an error, never treated as a file name.
 - `as` sets the local qualifier. The default is the last name segment (`anatomy`).
+  Binding two different packages to one qualifier is an error; use `as`.
+- Qualifiers and unqualified names see only the imports written by the current package or
+  program tree, never what a dependency imports.
+- **A program-tree relative import may not reach into a package root.** A file found under
+  any `--package-root` is loaded only as a package, or it is an error. A package file's
+  identity is `(package name, path)`, never a filesystem path, and imports inside a package
+  are served only from that package's verified bytes.
+- A `sha256:` import written inside a package must still resolve to a declared dependency.
 
 ## 5. Resolution
 
@@ -129,16 +138,19 @@ import "sha256:9f2c...64hex"                            % a package by exact con
 
 ```rust
 pub trait PackageProvider {
-    /// Read the manifest and every listed file, once, within `limits`.
-    /// Returns the bytes. The provider grants nothing else.
-    fn fetch(&self, name: &PackageName, limits: &Limits) -> Result<PackageBytes, ProviderError>;
-    fn find_by_hash(&self, hash: &ContentHash, limits: &Limits)
-        -> Result<PackageBytes, ProviderError>;
+    /// Read one package's manifest, at most `cap` bytes.
+    fn read_manifest(&self, name: &PackageName, cap: u64) -> Result<Vec<u8>, ProviderError>;
+    /// Read one file the library has already validated, at most `cap` bytes.
+    fn read_file(&self, name: &PackageName, path: &PackagePath, cap: u64)
+        -> Result<Vec<u8>, ProviderError>;
 }
 ```
 
-The library, not the provider, computes the hash, checks the version and the lock, and
-parses **the same in-memory bytes it hashed**.
+The library drives every read. It alone parses the manifest, validates each path before
+asking for it, and passes as `cap` the smaller of the per-file limit and the program's
+remaining byte budget. It reads each package once per compilation, computes the hash,
+checks the version and the lock, and parses **the same in-memory bytes it hashed**. No
+file outside `files` is ever requested or importable.
 
 The CLI builds a filesystem provider only from explicit flags:
 
@@ -150,8 +162,8 @@ adj-lang-cli case.adj --package-root ./code/packages/adj --lock adj-lock.json
   `DIR/facts/anatomy/`. No directory listing is needed to resolve a name.
 - If two roots contain the same name, that is an error. There is no precedence order.
 - No default root, environment variable, home directory, cache or network.
-- `find_by_hash` needs an index. In v1 it uses the lockfile to map hash to name; a hash
-  that the lockfile does not name is an error.
+- A `sha256:` import needs an index. In v1 the library uses the lockfile to map hash to
+  name; a hash that the lockfile does not name is an error.
 - Each root is its own read grant. `required_capabilities.json` says: read the program
   tree, the named package roots, and the named lockfile. No writes.
 
@@ -174,6 +186,20 @@ already has authority over).
 
 Any program with a package import needs a lockfile that pins the whole transitive set.
 Only `adj-pack lock` writes it. The evaluating CLI never does.
+
+The lockfile is untrusted input too. Unknown fields, duplicate keys and duplicate package
+names are errors; it is capped at 1 MiB, must be a regular file and not a symlink, and each
+entry's `dependencies` must equal that package's manifest. `adj-pack lock` refuses to write
+through a symlink or onto a non-regular file, writes an exclusively created temporary file
+and renames it into place, prints every hash that changed, and needs `--update` to replace
+an existing pin. `adj-pack` reads packages through the same provider and library code as the
+CLI.
+
+### 5.4 `adj-verify`
+
+`adj-verify` recompiles the program, so it takes the same `--package-root` and `--lock`
+flags and resolves through the same library code. A proof step or citation whose recorded
+package name, version or hash differs from what it resolved is a verification failure.
 
 ### 5.3 Fail closed
 
@@ -220,11 +246,29 @@ data and mean the same everywhere. Context names are atoms.
   predicate by writing the qualified head (`observe`, `contributes`, `rule`). A
   dependency package may not.
 - `context_order` and `functional` declared inside a package apply to that package's
-  predicates. Two orders that together form a cycle are an error.
+  predicates. Naming another package's predicate is an error. Two orders that together form
+  a cycle are an error.
 - `use <dictionary>` accepts a qualified dictionary name.
 
+**What a package file may contain.** The rule is an allow list, applied to every statement
+the parser can produce; anything not listed is rejected, including statement kinds added
+later.
+
+| Statement | In a package |
+|---|---|
+| `relate`, `rule`, `prior`, `contributes`, `interacts`, `uncertain`, `observe` | allowed; every predicate or conclusion it defines or changes must be owned by this package |
+| `functional`, `context_order` | allowed, for this package's predicates only |
+| `define`, `dictionary`, `rulebook`, `formulabook`, `table`, `statemachine`, `argument` | allowed, namespaced to this package; the same ownership rule applies to what they contain |
+| `use`, `import` | allowed, within the rules of §4 |
+| `?` query, range lookup, `let`, `symbol`, `constrain`, `solve`, `check`, `minimize`, `maximize` | **rejected**: these are the root program's business, and a package must not add output, bind root names or constrain the root's variables |
+
+A package owns a predicate when it defines it and does not import it. A package with a
+rejected statement fails to load.
+
 Every citation and proof step from a package carries
-`"package": {"name", "version", "hash"}`. This is identity, not a rating.
+`"package": {"name", "version", "hash"}`, taken from the file that defines the clause. A
+clause the root program adds to an imported predicate carries none. This is identity, not a
+rating.
 [ADJ-CONSENSUS](ADJ-CONSENSUS.md) relies on these names and hashes to keep rulebooks
 isolated and to refuse counting one twice.
 
@@ -304,7 +348,9 @@ do not bump versions.
 `medical-shorthand` is an application with its own runtime, not a package.
 
 **Move PRs are move-only.** `git mv` with no content edits in `.adj` files, so history
-follows and rename detection stays exact. The same PR adds the manifest and updates:
+follows and rename detection stays exact. The one exception: an `import "../..."` that
+would leave its new package is rewritten to `import package`. Containment is never relaxed
+to make a move pass. The same PR adds the manifest and updates:
 
 - path constants in `adj-lang-cli/tests` (362 files name `adj-facts-stdlib`, 129 name
   `adj-formula-stdlib`): add one shared helper first, in its own PR;
@@ -334,13 +380,13 @@ good".
 | Risk | CWE | Control | Test |
 |---|---|---|---|
 | Path traversal in manifest or import | 22, 23 | path grammar in §3.1 applied before joining; names validated by the same grammar | `..`, absolute, `\`, NUL, `%2e`, overlong, mixed case |
-| Symlinks and special files | 59 | refuse a symlink in any component under the root; regular files only; no blocking open on FIFOs | symlinked file, symlinked directory, FIFO, device |
+| Symlinks and special files | 59 | refuse a symlink in any component under the root; open without following links and without blocking, then require a regular file by checking the opened handle | symlinked file, symlinked directory, FIFO, device |
 | Check/use race | 367 | open once, read once, hash and parse the same buffer; check the opened handle, not the path. `std` has no `openat`, so a parent-directory swap stays possible; the hash pin means swapped content is rejected | provider that returns different bytes on a second call |
 | Tampered content | 345, 494 | hash from the lockfile covers every file and the manifest | flip one byte; add, remove or rename a listed file |
 | Dependency confusion | 427 | explicit roots, no precedence, ambiguity is an error, no network, lock names every transitive package | same name in two roots |
-| Resource exhaustion | 400, 674, 776 | limits below; all checked while reading (`take(cap+1)`), not from `stat` | one over each limit |
-| Name hijack across packages | 349 | §6: no silent shadowing; dependencies cannot extend others' predicates | dependency defines a root predicate |
-| Output injection | 116, 117 | package text and annotations pass through the existing JSON escaper and `cite_text` | quotes and newlines in name-adjacent strings |
+| Resource exhaustion | 400, 674, 776 | limits below; all checked while reading (`take(cap+1)`), not from `stat` | one over each limit, including the program-wide byte budget |
+| Name hijack across packages | 349 | §6: no silent shadowing; the statement allow list; dependencies cannot extend others' predicates | dependency defines a root predicate |
+| Output injection | 116, 117 | package text and annotations in JSON use the existing escaper; in `--explain` output and error messages they go through `cite_text`, which also neutralises bidirectional controls | quotes and newlines in name-adjacent strings |
 
 Default limits, all host-configurable downward: manifest 1 MiB; file 4 MiB; 1024 files per
 package; 64 MiB and 128 packages per program; JSON depth 16; the existing import depth
@@ -348,6 +394,9 @@ package; 64 MiB and 128 packages per program; JSON depth 16; the existing import
 
 Today's `FsProvider::load` reads with no size cap and no regular-file check. The planned
 bounded-import fix should put the capped read in one function that both providers use.
+
+The parser already bounds nesting depth (`MAX_RULE_DEPTH` in `adj-lang`); package files go
+through the same parser, and a deeply nested package file is one of the tests.
 
 `quote ... snapshot` pins still resolve through `--snapshots`. Packages do not ship page
 snapshots in v1.
