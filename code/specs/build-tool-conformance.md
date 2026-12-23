@@ -1181,9 +1181,14 @@ section 7.1). Two things differ from every other bucket.
 - **Identity is the whole path below `code/packages/adj`.**
   `code/packages/adj/facts/physics` is `adj/facts/physics`. Basename identity
   would give `adj/physics` to both `facts/physics` and `formulas/physics` and
-  stop discovery with `DUPLICATE_PACKAGE_IDENTITY`. The `packages/adj` boundary
-  decides the bucket, even when a namespace or name below it spells another
-  language. `code/programs/adj` keeps the ordinary program identity.
+  stop discovery with `DUPLICATE_PACKAGE_IDENTITY`. A namespace or name that
+  spells another language does not change the bucket. `code/programs/adj`
+  keeps the ordinary program identity. One known gap: a segment below `adj`
+  that is literally `packages` or `programs` is itself read as a bucket
+  boundary by some ports, so `adj-pack verify` must refuse those two segments.
+  It must also refuse segments that discovery skips (such as `build`, `dist`,
+  `target`, `vendor` or `specs`) and a package nested inside another package,
+  because discovery does not report either.
 - **Its inputs are `*.adj`, `adj-package.json` and `adj-lock.json` at any
   depth**, plus the universal BUILD fronts and root
   `required_capabilities.json`. README, changelog and other files do not change
