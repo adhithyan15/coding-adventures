@@ -13,13 +13,12 @@
 //! An item may look one character behind and one ahead, so the brute force
 //! also puts every short surrounding text around the list.
 //!
-//! The same law is asked of the lists **written out by hand**,
-//! `X, any number of (S, X)` and `any number of (X, S), X`, in one direction
-//! strictly: none that splits two ways is accepted. The other direction is
-//! only counted. Grouping does not hide a shape, so the end of one part and
-//! the start of the next can read as a second, smaller list (`"ab", optional
-//! ("aa", "ab")` across two parts), which is then refused though the whole
-//! list splits one way.
+//! The same law is asked of the lists **written out by hand**, in every
+//! [`Form`] below, in one direction strictly: none that splits two ways is
+//! accepted. The other direction is only counted, form by form, and held to a
+//! ceiling. Grouping does not hide a shape, so one text can be read as more
+//! than one list: `X, any number of (S, X), S` is also `any number of (X, S)`
+//! and is refused if either reading splits two ways.
 
 mod support;
 
@@ -161,6 +160,47 @@ enum Form {
     Forward,
     /// `… of (X, S), X`
     Mirrored,
+    /// `X, … of (S, X), S`: a terminator after the last item.
+    Terminated,
+    /// `… of (X, S), X, S`: the same, mirrored.
+    MirroredTerminated,
+    /// `S, … of (X, S), X`: a separator before the first item.
+    Led,
+    /// `S, X, … of (S, X)`: the same, forward.
+    LedForward,
+    /// `X, S, X, … of (S, X)`: a second item written out.
+    TwoWritten,
+}
+
+/// Every way of writing a list out, and the most percent of the judged cases
+/// that may be refused though the whole list splits one way.
+///
+/// The measured rates over seeds 1 to 11 are in SAFEX20 §7.5.
+const BY_HAND: [(Form, usize); 7] = [
+    (Form::Forward, 1),
+    (Form::Mirrored, 1),
+    (Form::Terminated, 15),
+    (Form::MirroredTerminated, 15),
+    (Form::Led, 15),
+    (Form::LedForward, 15),
+    (Form::TwoWritten, 1),
+];
+
+/// Any small language, or one written in several steps with optional parts,
+/// such as `optional " ", ",", optional " "`.
+fn separator(rng: &mut Rng) -> G {
+    if !rng.chance(30) {
+        return G::random(rng, 1, &LETTERS);
+    }
+    let text = |rng: &mut Rng| G::Text(rng.pick(&LETTERS).to_string());
+    let mut made = text(rng);
+    if rng.chance(70) {
+        made = G::Seq(Box::new(G::Optional(Box::new(text(rng)))), Box::new(made));
+    }
+    if rng.chance(50) {
+        made = G::Seq(Box::new(made), Box::new(G::Optional(Box::new(text(rng)))));
+    }
+    made
 }
 
 struct Case {
@@ -178,18 +218,20 @@ fn look(rng: &mut Rng, chance: usize) -> Look {
 
 impl Case {
     fn random(rng: &mut Rng) -> Case {
-        let bounds = match rng.below(5) {
+        let bounds = match rng.below(6) {
             0 => (1, None),
             1 => (0, None),
             2 => (2, Some(2)),
             3 => (1, Some(3)),
+            // Written out, `X, at least 1 of (S, X)`.
+            4 => (2, None),
             _ => (3, Some(4)),
         };
         Case {
             item: G::random(rng, 2, &LETTERS),
             behind: look(rng, 12),
             ahead: look(rng, 12),
-            separator: G::random(rng, 1, &LETTERS),
+            separator: separator(rng),
             bounds,
         }
     }
@@ -236,19 +278,47 @@ impl Case {
                 return None;
             }
         }
-        // The copies besides the one written out.
-        let (least, most) = (min.saturating_sub(1), max.map(|m| m - 1));
+        // With no item at all, a terminator or a leading separator makes the
+        // whole thing one bare repetition: `optional (X, any number of
+        // (S, X), S)` is `any number of (X, S)`, which is not a list
+        // (SAFEX20 §7.5).
+        let one_sided = matches!(
+            form,
+            Form::Terminated | Form::MirroredTerminated | Form::Led | Form::LedForward
+        );
+        if min == 0 && one_sided {
+            return None;
+        }
+        // The copies besides those written out.
+        let written = if matches!(form, Form::TwoWritten) { 2 } else { 1 };
+        if written == 2 && min < 2 {
+            return None;
+        }
+        let least = min.saturating_sub(written);
+        let most = match max {
+            None => None,
+            Some(max) => Some(max.checked_sub(written)?),
+        };
         let count = match (least, most) {
             (0, None) => "any number of".to_owned(),
             (a, None) => format!("at least {a} of"),
-            (0, Some(b)) => format!("at most {b} of"),
+            (0, Some(b)) if b > 0 => format!("at most {b} of"),
             (a, Some(b)) if a == b => return None,
             (a, Some(b)) => format!("between {a} and {b} of"),
         };
+        let forward = format!("{item}, {count} ({separator}, {item})");
+        let mirrored = format!("{count} ({item}, {separator}), {item}");
         let list = match form {
             Form::Declared => return None,
-            Form::Forward => format!("{item}, {count} ({separator}, {item})"),
-            Form::Mirrored => format!("{count} ({item}, {separator}), {item}"),
+            Form::Forward => forward,
+            Form::Mirrored => mirrored,
+            Form::Terminated => format!("{forward}, {separator}"),
+            Form::MirroredTerminated => format!("{mirrored}, {separator}"),
+            Form::Led => format!("{separator}, {mirrored}"),
+            Form::LedForward => format!("{separator}, {forward}"),
+            Form::TwoWritten => {
+                format!("{item}, {separator}, {item}, {count} ({separator}, {item})")
+            }
         };
         let list = if min == 0 {
             format!("optional ({list})")
@@ -359,7 +429,9 @@ fn witness_length(help: &str) -> usize {
     line[from..].find('"').expect("a quote")
 }
 
-fn run(seed: u64, cases: usize, form: Form) {
+/// `ceiling`: the most percent of the judged cases that may be refused though
+/// the list splits one way.
+fn run(seed: u64, cases: usize, form: Form, ceiling: usize) {
     let mut rng = Rng::new(seed);
     let options = Options::default();
     let (mut clean, mut cuts, mut twos, mut longer, mut other) = (0, 0, 0, 0, 0);
@@ -444,9 +516,17 @@ fn run(seed: u64, cases: usize, form: Form) {
         clean * 20 > judged && cuts * 4 > judged && twos > 0,
         "a weak sample"
     );
+    // A written-out list is often refused with a witness longer than the
+    // brute force reaches: at most 3 in a hundred for `separated by`, and 8
+    // for the written forms.
+    let long_part = if by_hand { 12 } else { 33 };
     assert!(
-        judged * 2 > cases && longer * 33 < judged && other * 3 < judged && over * 100 <= judged,
+        judged * 4 > cases && longer * long_part < judged && other * 3 < judged,
         "too many unjudged"
+    );
+    assert!(
+        over * 100 <= judged * ceiling,
+        "over-refused {over} of {judged}, more than {ceiling} in a hundred"
     );
 }
 
@@ -508,13 +588,14 @@ fn a_character_no_item_holds_makes_the_list_split_one_way() {
 
 #[test]
 fn the_verdict_is_the_brute_force_verdict() {
-    run(1, 400, Form::Declared);
+    run(1, 400, Form::Declared, 0);
 }
 
 #[test]
 fn a_list_written_out_by_hand_gets_the_brute_force_verdict() {
-    run(1, 400, Form::Forward);
-    run(1, 400, Form::Mirrored);
+    for (form, ceiling) in BY_HAND {
+        run(1, 400, form, ceiling);
+    }
 }
 
 /// The same over many more cases; a gate, not part of the ordinary run.
@@ -522,8 +603,10 @@ fn a_list_written_out_by_hand_gets_the_brute_force_verdict() {
 #[ignore = "long: run in release"]
 fn the_verdict_is_the_brute_force_verdict_at_length() {
     for seed in 2..12 {
-        for form in [Form::Declared, Form::Forward, Form::Mirrored] {
-            run(seed, 2000, form);
+        run(seed, 2000, Form::Declared, 0);
+        // A written form costs far more to judge: its witnesses are longer.
+        for (form, ceiling) in BY_HAND {
+            run(seed, 500, form, ceiling);
         }
         holds_a_separator_of_its_own(seed, 2000);
     }

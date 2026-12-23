@@ -38,10 +38,26 @@
 //!
 //! ## Which part is the item
 //!
-//! `H` is the **longest** run that the body shares with its neighbour, with at
-//! least one element left over for `S`, and `S` must be more than copies of
-//! `H`. In `"a=", x, any number of
-//! ("&a=", x)` that makes the item `a=x` and the separator `&`.
+//! A body `S H` does not say where `S` ends and `H` starts, and grouping,
+//! which would say, is gone in the IR. `H` can be any run that the body
+//! shares with its neighbour, with at least one element left over for `S`,
+//! and `S` must be more than copies of `H`. So:
+//!
+//! - Both sides are looked at, forward and mirrored.
+//! - Whole copies of the body are first taken off a side. If what is left is
+//!   **exactly** the run, as in `H (S H)*`, the run is the item.
+//! - Otherwise something else stands beyond the run, and the run may have
+//!   taken the end of `S` with it (`S H (S H)*` is the plain case). Then
+//!   **every** shorter run is judged too.
+//!
+//! All of them must split one way. So a list is refused if **any** of these
+//! readings splits two ways, though the reading meant may not: `H (S H)* S`
+//! is also `(H S)+`. In `"a=", x, any number of ("&a=", x)` the longest run
+//! makes the item `a=x` and the separator `&`.
+//!
+//! The reading the diagnostic names as *the* list is the one whose separator
+//! looks most like one: punctuation before other fixed text, fixed text
+//! before anything else.
 //!
 //! What is not recognized is listed in SAFEX20 §7.5.
 
@@ -106,6 +122,9 @@ pub(crate) struct Found {
     pub span: Span,
     pub item_span: Span,
     pub separator_span: Span,
+    /// Set if this is **another** reading of a repetition than the one named
+    /// as the list: the item and separator of that one.
+    pub named: Option<(Span, Span)>,
 }
 
 /// Deeper than any IR the VM accepts.
@@ -421,10 +440,12 @@ impl Reader<'_> {
             separator_span: hull(separator),
             item: self.build(item)?,
             separator: self.build(separator)?,
+            named: None,
         })
     }
 
-    /// Is the repetition at `seq[i]` the tail of a list?
+    /// Is the repetition at `seq[i]` the tail of a list? Every reading of
+    /// it as one is added to `found`, the one to name first.
     fn around(
         &mut self,
         seq: &[El],
@@ -435,38 +456,75 @@ impl Reader<'_> {
         let Kind::Repeat { body, .. } = &seq[i].kind else {
             return Ok(());
         };
+        let (n, cost) = (body.len(), size(body));
         // At least one element of the body is left for the separator.
-        let most = body.len() - 1;
-        self.budget.step(2 * size(body))?;
-        let mut forward = body
-            .iter()
-            .rev()
-            .zip(seq[..i].iter().rev())
-            .take(most)
-            .take_while(|(a, b)| a == b)
-            .count();
-        let mut mirrored = body
-            .iter()
-            .zip(&seq[i + 1..])
-            .take(most)
-            .take_while(|(a, b)| a == b)
-            .count();
-        // An item reads something. And a "separator" that is only more of
-        // the item is no separator: `digit, optional (digit, digit)` is one
-        // digit or three.
-        let (s, x) = body.split_at(body.len() - forward);
-        if !reads(x) || copies(s, x) {
-            forward = 0;
+        let most = n - 1;
+        // Where the whole copies of the body beside the repetition end.
+        let mut before = i;
+        while before >= n && seq[before - n..before] == body[..] {
+            self.budget.step(cost)?;
+            before -= n;
         }
-        let (x, s) = body.split_at(mirrored);
-        if !reads(x) || copies(s, x) {
-            mirrored = 0;
+        let mut after = i + 1;
+        while seq.get(after..after + n) == Some(&body[..]) {
+            self.budget.step(cost)?;
+            after += n;
         }
-        if forward > 0 && forward >= mirrored {
-            self.list(seq, i, forward, false, counted, found)?;
+        self.budget.step(4 * cost)?;
+        let forward = |upto: usize| {
+            body.iter()
+                .rev()
+                .zip(seq[..upto].iter().rev())
+                .take(most)
+                .take_while(|(a, b)| a == b)
+                .count()
+        };
+        let mirrored = |from: usize| {
+            body.iter()
+                .zip(&seq[from..])
+                .take(most)
+                .take_while(|(a, b)| a == b)
+                .count()
+        };
+        // The runs to judge on one side: `left` elements stand there once
+        // the copies are off, and the longest run is judged first.
+        let runs = |peeled: usize, left: usize, whole: usize| {
+            if peeled > 0 && peeled == left {
+                (peeled..=peeled).rev()
+            } else {
+                (1..=peeled.max(whole)).rev()
+            }
+        };
+        let forwards = runs(forward(before), before, forward(i));
+        let mirrors = runs(mirrored(after), seq.len() - after, mirrored(i + 1));
+
+        // (how much the separator looks like one, mirrored, run)
+        let mut readings = Vec::new();
+        for (flip, k) in forwards
+            .map(|k| (false, k))
+            .chain(mirrors.map(|k| (true, k)))
+        {
+            self.budget.step(2 * cost)?;
+            let (item, separator) = split_body(body, k, flip);
+            // An item reads something. And a "separator" that is only more
+            // of the item is no separator: `digit, optional (digit, digit)`
+            // is one digit or three.
+            if reads(item) && !copies(separator, item) {
+                let likeness = i16::from(separator_like(separator)) - i16::from(separator_like(item));
+                readings.push((likeness, flip, k));
+            }
         }
-        if mirrored > 0 && mirrored >= forward {
-            self.list(seq, i, mirrored, true, counted, found)?;
+        // Stable: among equals, forward before mirrored, long before short.
+        readings.sort_by_key(|r| -r.0);
+        let mut named = None;
+        for (_, flip, k) in readings {
+            self.list(seq, i, k, flip, counted, found)?;
+            if let Some(last) = found.last_mut() {
+                match named {
+                    None => named = Some((last.item_span, last.separator_span)),
+                    Some(spans) => last.named = Some(spans),
+                }
+            }
         }
         Ok(())
     }
@@ -486,12 +544,7 @@ impl Reader<'_> {
             return Ok(());
         };
         let (n, cost) = (body.len(), size(body));
-        let (item, separator) = if mirrored {
-            body.split_at(h)
-        } else {
-            let (s, x) = body.split_at(n - h);
-            (x, s)
-        };
+        let (item, separator) = split_body(body, h, mirrored);
         // The item beside the repetition, and the repetition itself.
         let (mut min, mut max) = (min.saturating_add(1), max.map(|m| m.saturating_add(1)));
         // More of the same: a copy written out counts one, another
@@ -665,6 +718,65 @@ fn size(seq: &[El]) -> usize {
             }
         })
         .sum()
+}
+
+/// The item and the separator of `body`, the item being the `h` elements at
+/// its end, or (`mirrored`) at its start.
+fn split_body(body: &[El], h: usize, mirrored: bool) -> (&[El], &[El]) {
+    if mirrored {
+        body.split_at(h)
+    } else {
+        let (s, x) = body.split_at(body.len() - h);
+        (x, s)
+    }
+}
+
+/// How much `seq` looks like a separator. It only chooses which reading a
+/// diagnostic names.
+///
+/// | 3 | punctuation and spaces only |
+/// | 2 | bounded text from small sets, some of it punctuation or space |
+/// | 1 | other bounded text from small sets |
+/// | 0 | anything else |
+fn separator_like(seq: &[El]) -> u8 {
+    /// A set of more characters than this is not punctuation.
+    const FEW: u32 = 64;
+    let mark = |c: char| !c.is_alphanumeric();
+    let text_like = |all: bool, any: bool| 1 + u8::from(any) + u8::from(all);
+    let each: Vec<u8> = seq
+        .iter()
+        .map(|el| match &el.kind {
+            Kind::Set(ranges) => {
+                if ranges.iter().map(|&(a, b)| b - a + 1).sum::<u32>() > FEW {
+                    0
+                } else {
+                    let marks = |&(a, b): &(u32, u32)| {
+                        (a..=b).all(|c| char::from_u32(c).is_some_and(mark))
+                    };
+                    let all = ranges.iter().all(marks);
+                    text_like(all, all)
+                }
+            }
+            Kind::Text(text) => text_like(text.chars().all(mark), text.chars().any(mark)),
+            Kind::Choice(branches) => branches.iter().map(|b| separator_like(b)).min().unwrap_or(0),
+            Kind::Repeat { max, body, .. } => {
+                let inner = separator_like(body);
+                if max.is_none() && inner < 3 {
+                    0
+                } else {
+                    inner
+                }
+            }
+            Kind::Position(_) | Kind::Context { .. } => 3,
+            Kind::List { .. } | Kind::Scan { .. } => 0,
+        })
+        .collect();
+    match (each.iter().min(), each.iter().max()) {
+        (Some(3), _) | (None, _) => 3,
+        (Some(0), _) => 0,
+        (_, Some(&most)) => most.min(2),
+        _ => 0,
+    }
 }
 
 /// Is `seq` nothing but copies of `of`?
