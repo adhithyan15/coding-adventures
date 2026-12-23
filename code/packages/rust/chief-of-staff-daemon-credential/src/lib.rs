@@ -34,6 +34,13 @@ pub enum CredentialFileError {
     InsecurePermissions,
     /// The existing file was not exactly one canonical 64-byte lowercase-hex credential.
     InvalidCredential,
+    /// The file at the final name has mode `000`: a previous creator stopped before finishing;
+    /// remove the file and restart.
+    ///
+    /// Only older versions of this adapter created the final name before it was complete, so this
+    /// is a leftover on disk and waiting cannot repair it. The adapter never removes or
+    /// overwrites a file at the final name, which leaves that decision to the operator.
+    IncompletePublication,
     /// The operating-system random source could not generate a fresh credential.
     RandomnessUnavailable,
 }
@@ -48,6 +55,9 @@ impl Display for CredentialFileError {
             Self::InsecureOwner => "chief credential: insecure owner",
             Self::InsecurePermissions => "chief credential: insecure permissions",
             Self::InvalidCredential => "chief credential: invalid credential",
+            Self::IncompletePublication => {
+                "chief credential: incomplete publication; remove the credential file and restart"
+            }
             Self::RandomnessUnavailable => "chief credential: randomness unavailable",
         })
     }
@@ -55,12 +65,16 @@ impl Display for CredentialFileError {
 
 impl std::error::Error for CredentialFileError {}
 
-/// Load one existing owner-only credential, or atomically claim an absent file name and create it.
+/// Load one existing owner-only credential, or create one under an absent file name.
 ///
 /// The path must be absolute and its parent directory must already exist. The adapter never
 /// overwrites an existing file. It rejects links and non-regular objects, validates existing
 /// ownership and access controls before reading, caps the read at 65 bytes, and returns secret
 /// material in a zeroizing allocation.
+///
+/// On Unix a new credential is finished in a temporary file beside the final name and then
+/// hard-linked into place, so the final name never holds a partial file. The parent's filesystem
+/// must therefore support hard links.
 pub fn load_or_create_credential(path: &Path) -> Result<Zeroizing<String>, CredentialFileError> {
     #[cfg(unix)]
     {
