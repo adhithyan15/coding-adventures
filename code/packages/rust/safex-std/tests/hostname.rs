@@ -146,8 +146,9 @@ fn hostile_inputs_stay_linear() {
 }
 
 /// The figures the README gives for a search over a long run of name
-/// characters: about 1,270 metered steps a byte, so 147,456 bytes complete
-/// under the default budgets and 163,840 do not.
+/// characters: about 1,274 metered steps a byte, so about 157,000 bytes
+/// complete under the default budgets. Here 147,456 bytes do and 163,840 do
+/// not; `tests/costs.rs` pins the boundary more closely.
 #[test]
 fn the_cost_of_a_search_over_a_long_run() {
     let pattern = search("host_name");

@@ -153,16 +153,26 @@ fn which_built_ins_fit_in_a_window() {
 }
 
 /// The exported snippets of the modules are the built-ins and no others:
-/// every other snippet is private.
+/// every other snippet is private. The exports are read from each module as
+/// `safex-lang` parses it, and counted, so that a test which finds none fails.
 #[test]
 fn every_exported_snippet_is_a_built_in() {
+    let mut exported = Vec::new();
     for (module, text) in safex_std::MODULES {
-        for name in text.lines().filter_map(|l| l.strip_prefix("snippet ")) {
-            let name = name.trim_end_matches(':');
+        let file =
+            safex_lang::parse(text, &Default::default()).unwrap_or_else(|e| panic!("{module}: {e}"));
+        for snippet in file.snippets.iter().filter(|s| !s.private) {
+            let name = snippet.name.text.as_str();
             let found = BuiltIn::named(name).map(BuiltIn::module);
             assert_eq!(found, Some(*module), "{module} exports {name}");
+            exported.push(name.to_owned());
         }
     }
+    exported.sort_unstable();
+    let mut built_ins: Vec<&str> = BUILT_INS.iter().map(BuiltIn::name).collect();
+    built_ins.sort_unstable();
+    assert!(!exported.is_empty());
+    assert_eq!(exported, built_ins);
 }
 
 /// A split that appears only where two pieces meet is found (SAFEX23 §5).

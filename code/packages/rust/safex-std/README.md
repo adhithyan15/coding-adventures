@@ -218,15 +218,15 @@ wrote.
 
 | Variant | Safe to split on | **Not** safe (examples) |
 |---|---|---|
-| `email_address_text`, `dot_atom_email_address_text` | `,` `;` space, tab, line break | `\|` `/` `.` `-` `@` |
-| `full_date_text` | `,` `;` space, tab, line break, `\|` `/` `:` | `-` |
-| `full_time_text` | `,` `;` space, tab, line break, `\|` `/` | `:` `.` `+` `-` |
-| `date_time_text` | `,` `;` space, tab, line break, `\|` `/` | `:` `.` `+` `-` `T` |
-| `semantic_version_text` | `,` `;` space, tab, line break, `\|` `/` `:` | `.` `-` `+` |
-| `http_url_text` | space, tab, line break, `\|` | `,` `;` `.` `-` `:` `/` |
-| `mime_type_text` | **a line break only** | `,` `;` space, tab, `\|` `.` `-` `:` `/` |
+| `email_address_text`, `dot_atom_email_address_text` | `,` `;` space, tab, LF or CR | `\|` `/` `.` `-` `@` |
+| `full_date_text` | `,` `;` space, tab, LF or CR, `\|` `/` `:` | `-` |
+| `full_time_text` | `,` `;` space, tab, LF or CR, `\|` `/` | `:` `.` `+` `-` |
+| `date_time_text` | `,` `;` space, tab, LF or CR, `\|` `/` | `:` `.` `+` `-` `T` |
+| `semantic_version_text` | `,` `;` space, tab, LF or CR, `\|` `/` `:` | `.` `-` `+` |
+| `http_url_text` | space, tab, LF or CR, `\|` | `,` `;` `.` `-` `:` `/` |
+| `mime_type_text` | **LF or CR only** | `,` `;` space, tab, `\|` `.` `-` `:` `/` |
 
-The exact rule, for any separator: it is safe if it holds, exactly once, a
+A sufficient rule, for any separator: it is safe if it holds, exactly once, a
 character no item can hold (so `, ` is safe between URLs). SAFEX22 §5.1 gives
 each variant's full alphabet; `tests/separators.rs` checks it over every
 Unicode scalar value.
