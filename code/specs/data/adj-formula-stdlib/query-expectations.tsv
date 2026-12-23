@@ -255,8 +255,9 @@ mathematics/geometry-formulas.query.adj	derived square_perimeter	20/1 scalar
 mathematics/geometry-formulas.query.adj	derived triangle_area	15/1 scalar
 mathematics/volume-formulas.query.adj	derived cube_volume	27/1 scalar
 mathematics/volume-formulas.query.adj	derived rectangular_prism_volume	24/1 scalar
+metrology/temperature-body.query.adj	derived fahrenheit	493/5 scalar
 metrology/temperature.query.adj	derived celsius	0/1 scalar
-metrology/temperature.query.adj	derived fahrenheit	493/5 scalar
+metrology/temperature.query.adj	derived fahrenheit	212/1 scalar
 metrology/temperature.query.adj	derived kelvin	5463/20 scalar
 number-sequence.query.adj	derived next	6/1 scalar
 number-sequence.query.adj	derived previous	4/1 scalar

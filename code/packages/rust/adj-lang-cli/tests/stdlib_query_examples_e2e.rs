@@ -2,8 +2,8 @@
 //! through the built CLI and compared with a pinned expectation.
 //!
 //! A worked example is a small program that imports one library and asks it
-//! questions. Nothing used to run them, so a library could change its answers
-//! while its own example went on describing the old ones.
+//! questions. Most of them were run by nothing, so a library could change its
+//! answers while its own example went on describing the old ones.
 //!
 //! ```text
 //! <root>/**/*.query.adj  --run CLI-->  one line per result  --==-->  <root>/query-expectations.tsv
@@ -23,7 +23,8 @@
 //! * a query file has no expectation, or an expectation has no query file;
 //! * an outcome differs, appears or disappears;
 //! * the CLI fails on a file (an error is never something to pin);
-//! * a file asks more questions than the CLI reports results for;
+//! * a `?` or `lookup` statement has no result of its own name (which is also
+//!   what happens when a program applies one formula twice, issue #22612);
 //! * the CLI prints a result section this test does not understand.
 //!
 //! To regenerate after an intended change, run with
@@ -94,9 +95,9 @@ fn answered(entry: &Value) -> String {
     rows.join(" | ")
 }
 
-/// Reduce one CLI result to its lines. Returns the lines and how many of them
-/// answer a question (the decision and conflict lines do not).
-fn summarise(out: &Value) -> (Vec<Line>, usize) {
+/// Reduce one CLI result to its lines. The second list is the subset that
+/// answers a question (the decision and conflict lines do not).
+fn summarise(out: &Value) -> (Vec<Line>, Vec<String>) {
     let mut lines = Vec::new();
     let mut extra = Vec::new();
     for (section, body) in out.as_object().expect("the CLI prints an object") {
@@ -142,7 +143,10 @@ fn summarise(out: &Value) -> (Vec<Line>, usize) {
             // `governing` restates `recall`; only a conflict adds information.
             "governing" => {
                 for g in list(body) {
-                    if g["has_conflict"] != Value::Bool(false) {
+                    let settled = list(&g["answers"])
+                        .iter()
+                        .all(|a| a["status"] == "governing");
+                    if !settled || g["has_conflict"] != Value::Bool(false) {
                         extra.push((format!("conflict {}", text(&g["query"])), g.to_string()));
                     }
                 }
@@ -157,19 +161,79 @@ fn summarise(out: &Value) -> (Vec<Line>, usize) {
             other => panic!("unknown result section {other:?}: teach this test to read it"),
         }
     }
-    let answering = lines.len();
+    let answering = lines.iter().map(|(query, _)| query.clone()).collect();
     lines.extend(extra);
     lines.sort();
     (lines, answering)
 }
 
-/// How many questions the program asks: its `?` and `lookup` statements.
-fn asked(source: &str) -> usize {
-    source
-        .lines()
-        .map(str::trim_start)
-        .filter(|l| l.starts_with("? ") || l.starts_with("lookup "))
-        .count()
+/// The source without its `%` comments. A `%` inside a string is text.
+fn code_only(source: &str) -> String {
+    let mut out = String::new();
+    for line in source.lines() {
+        let (mut quoted, mut escaped) = (false, false);
+        for c in line.chars() {
+            if c == '%' && !quoted {
+                break;
+            }
+            quoted ^= c == '"' && !escaped;
+            escaped = c == '\\' && !escaped;
+            out.push(c);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// The name each `?` or `lookup` statement asks about, wherever on a line it is.
+fn asked(source: &str) -> Vec<String> {
+    let code = code_only(source);
+    let mut words = code.split_whitespace();
+    let mut names = Vec::new();
+    let mut quoted = false;
+    while let Some(word) = words.next() {
+        if !quoted && (word == "?" || word == "lookup") {
+            let mut term = words.next().unwrap_or("");
+            // `? lookup table ...` asks about the table.
+            if word == "?" && term == "lookup" {
+                term = words.next().unwrap_or("");
+            }
+            names.push(head(term));
+        }
+        quoted ^= word.matches('"').count() % 2 == 1;
+    }
+    names
+}
+
+/// The leading identifier of a term: `name(...)` gives `name`.
+fn head(term: &str) -> String {
+    term.chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect()
+}
+
+/// The names asked more often than they were answered. A result line's query
+/// is `name(...)`, `lookup table ...` or `<section> name`.
+fn unanswered(asked: &[String], answering: &[String]) -> Vec<String> {
+    let mut have: BTreeMap<String, usize> = BTreeMap::new();
+    for query in answering {
+        let rest = ["lookup ", "derived ", "formula ", "ranked "]
+            .iter()
+            .find_map(|prefix| query.strip_prefix(prefix))
+            .unwrap_or(query);
+        *have.entry(head(rest)).or_default() += 1;
+    }
+    asked
+        .iter()
+        .filter(|name| match have.get_mut(*name) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                false
+            }
+            _ => true,
+        })
+        .cloned()
+        .collect()
 }
 
 /// Run one example. Any problem is returned as text, never pinned.
@@ -187,11 +251,9 @@ fn run_one(path: &Path) -> Result<Vec<Line>, String> {
     let json: Value = serde_json::from_str(&stdout).map_err(|e| format!("not JSON: {e}"))?;
     let (lines, answering) = summarise(&json);
     let source = std::fs::read_to_string(path).map_err(|e| format!("read: {e}"))?;
-    if answering == 0 || answering < asked(&source) {
-        return Err(format!(
-            "{} questions but {answering} results",
-            asked(&source)
-        ));
+    let missing = unanswered(&asked(&source), &answering);
+    if answering.is_empty() || !missing.is_empty() {
+        return Err(format!("questions without a result: {missing:?}"));
     }
     Ok(lines)
 }
@@ -303,12 +365,14 @@ fn every_stdlib_query_example_gives_its_pinned_answer() {
     for relative in STDLIB_ROOTS {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
         let (actual, errors) = run_root(&root);
+        // A file that errored has no lines, so never rewrite from a partial run.
+        let complete = errors.is_empty();
         problems.extend(errors);
         assert!(!actual.is_empty(), "no query examples ran under {root:?}");
         let file = root.join(EXPECTATIONS);
         let tsv = std::fs::read_to_string(&file).unwrap_or_default();
         let pinned = parse(&tsv).unwrap_or_else(|e| panic!("{file:?}: {e}"));
-        if update {
+        if update && complete {
             std::fs::write(&file, render(&actual, &pinned.known)).expect("write expectations");
         } else {
             problems.extend(differences(&actual, &pinned.results));
@@ -344,4 +408,17 @@ fn a_changed_missing_or_orphaned_expectation_is_a_failure() {
     );
     assert_eq!(differences(&Results::new(), &right).len(), 1, "orphan");
     assert!(parse("a\tb\tc\tignore-me\n").is_err(), "unmarked column");
+}
+
+/// Negative control: a second question about one name needs its own result,
+/// wherever on a line it is written, and comments ask nothing.
+#[test]
+fn every_question_needs_its_own_result() {
+    let source = "% ? ignored(x)\nobserve a(1) ? f(a)\nobserve a(2) ? f(a) % ? no\n";
+    assert_eq!(asked(source), ["f", "f"]);
+    let one = vec!["derived f".to_string()];
+    assert_eq!(unanswered(&asked(source), &one), ["f"]);
+    let both = vec!["f(1, X)".to_string(), "lookup f k = 1".to_string()];
+    assert_eq!(asked("? lookup t k = 1\n"), ["t"]);
+    assert!(unanswered(&asked(source), &both).is_empty());
 }
