@@ -176,7 +176,8 @@ fn has_support(ranked: &RankedHypothesis, kb: &KnowledgeBase) -> bool {
 /// compared under their VOI bands to decide [`DifferentialDecision`].
 ///
 /// **Complexity**: `O(H · (C + J·E))` — one linear LR aggregation per
-/// hypothesis. No enumeration, no model calls.
+/// hypothesis, plus one SLD search for each top-tied hypothesis that no LR
+/// clause backs. No model calls.
 pub fn differential(hypotheses: &[Term], kb: &KnowledgeBase) -> Differential {
     if hypotheses.is_empty() {
         return Differential {

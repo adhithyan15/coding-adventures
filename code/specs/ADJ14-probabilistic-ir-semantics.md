@@ -399,7 +399,10 @@ A hypothesis **has support** when at least one of these holds:
 - it is an observed fact, or the rules prove it.
 
 A declared contribution whose evidence was never observed is not support, and
-neither is an `uncertain` marker. Without support the posterior is the uniform
+neither is an `uncertain` marker. A proof through probabilistic facts or rules
+counts as support even though LR aggregation does not move the posterior by it.
+A search that hit a resolution limit found no proof, so it also reports
+`no_support`. Without support the posterior is the uniform
 default `0.5`, which records that nothing is known. Reporting it as a decision
 would make a misspelled query (`? flu` where nothing concludes `flu`) look like
 an answer. The same rule covers an unsupported `0.5` that would out-rank a
