@@ -146,7 +146,7 @@ impl HostRasterizer {
             match item.command {
                 DrawCommand::Clear { color_rgba } => {
                     let [r, g, b, a] = color_rgba.to_be_bytes();
-                    for chunk in self.fb.data.chunks_exact_mut(4) {
+                    for chunk in self.fb.data.chunks_mut(4) {
                         chunk.copy_from_slice(&[r, g, b, a]);
                     }
                 }
@@ -248,8 +248,8 @@ fn intersect_rect(a: IntRect, b: IntRect) -> IntRect {
     let by1 = b.y.saturating_add(i32::from(b.height));
     let x1 = ax1.min(bx1);
     let y1 = ay1.min(by1);
-    let w = (x1 - x0).max(0) as u16;
-    let h = (y1 - y0).max(0) as u16;
+    let w = x1.saturating_sub(x0).clamp(0, i32::from(u16::MAX)) as u16;
+    let h = y1.saturating_sub(y0).clamp(0, i32::from(u16::MAX)) as u16;
     IntRect::new(x0, y0, w, h)
 }
 

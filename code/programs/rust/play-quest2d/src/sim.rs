@@ -531,8 +531,7 @@ impl QuestWorld {
         let mut count = 0usize;
         lights[count] = LightSource::new(hx as i32, hy as i32, 7, 220, 26);
         count += 1;
-        for i in 0..layout.torch_count.min(4) {
-            let (tx, ty) = layout.torches[i];
+        for &(tx, ty) in layout.torches.iter().take(layout.torch_count.min(4)) {
             lights[count] = LightSource::new(tx as i32, ty as i32, 6, 200, 28);
             count += 1;
         }
@@ -1050,8 +1049,7 @@ impl QuestWorld {
         }
 
         // 2. Torches
-        for i in 0..layout.torch_count {
-            let (tx, ty) = layout.torches[i];
+        for &(tx, ty) in layout.torches.iter().take(layout.torch_count) {
             let sx = (tx as i32) * (TILE_PX as i32) - cam_x;
             let sy = (ty as i32) * (TILE_PX as i32) - cam_y;
             let frame = if (self.sim_tick / 10).is_multiple_of(2) {
@@ -1337,9 +1335,14 @@ impl QuestWorld {
             bytes[actors_end + 2],
             bytes[actors_end + 3],
         ]) as usize;
-        if bytes.len() != actors_end + 4 + gdq_len {
+        let expected_len = actors_end
+            .checked_add(4)
+            .and_then(|v| v.checked_add(gdq_len))
+            .ok_or(QuestSimError::InvalidSnapshot("QST1 length overflow"))?;
+        if bytes.len() != expected_len {
             return Err(QuestSimError::InvalidSnapshot("truncated GDQ1 payload"));
         }
+        let _ = self.assets.region(region_id)?;
         let mut tmp_graph = dialogue_quest_vm::DialogueGraph::new();
         let mut tmp_quest = QuestState::new();
         dialogue_quest_vm::decode(&bytes[actors_end + 4..], &mut tmp_graph, &mut tmp_quest)?;
