@@ -242,7 +242,8 @@ pub const MAX_INPUT: usize = 2 << 20;
 /// could name a device that never ends or a file outside the directory, and a
 /// corpus may come from somewhere else (CWE-59, CWE-400). Anything else in the
 /// directory is an error, not skipped, so that a replay never silently runs
-/// less than it was given.
+/// less than it was given. The directory itself may be reached through links;
+/// see [`open_regular`] for what holds if an entry is swapped while this runs.
 pub fn files(directory: &Path) -> Result<Vec<Vec<u8>>, String> {
     let failed = |e: std::io::Error| format!("the directory cannot be read: {e}");
     let mut paths: Vec<PathBuf> = std::fs::read_dir(directory)
@@ -257,13 +258,12 @@ pub fn files(directory: &Path) -> Result<Vec<Vec<u8>>, String> {
 fn input(path: &Path) -> Result<Vec<u8>, String> {
     let shown = path.display();
     let failed = |e: std::io::Error| format!("{shown}: {e}");
-    // The name itself is asked: a link is not followed.
+    // The name itself is asked first: a link is not followed.
     if !std::fs::symlink_metadata(path).map_err(failed)?.is_file() {
         return Err(format!("{shown} is not a regular file"));
     }
     let mut data = Vec::new();
-    std::fs::File::open(path)
-        .map_err(failed)?
+    open_regular(path)?
         .take(MAX_INPUT as u64 + 1)
         .read_to_end(&mut data)
         .map_err(failed)?;
@@ -272,3 +272,74 @@ fn input(path: &Path) -> Result<Vec<u8>, String> {
     }
     Ok(data)
 }
+
+/// Open `path` for reading, and refuse what was opened if it is not a regular
+/// file. It is what was **opened** that is asked, so a name swapped after
+/// [`input`] looked at it changes nothing (CWE-367).
+pub fn open_regular(path: &Path) -> Result<std::fs::File, String> {
+    let shown = path.display();
+    let failed = |e: std::io::Error| format!("{shown}: {e}");
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    guard(&mut options);
+    let file = options.open(path).map_err(failed)?;
+    if !file.metadata().map_err(failed)?.is_file() {
+        return Err(format!("{shown} is not a regular file"));
+    }
+    Ok(file)
+}
+
+/// `O_NOFOLLOW | O_NONBLOCK`: the open fails on a link, and returns at once
+/// on a pipe with no writer. The numbers are each system's own; `std` has no
+/// name for them, and `libc` is not a dependency of this crate.
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    all(
+        any(target_os = "linux", target_os = "android"),
+        any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "riscv64",
+            target_arch = "arm",
+            target_arch = "aarch64"
+        )
+    )
+))]
+fn guard(options: &mut std::fs::OpenOptions) {
+    use std::os::unix::fs::OpenOptionsExt;
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+    const FLAGS: i32 = 0x0100 | 0x0004;
+    #[cfg(all(
+        any(target_os = "linux", target_os = "android"),
+        any(target_arch = "x86", target_arch = "x86_64", target_arch = "riscv64")
+    ))]
+    const FLAGS: i32 = 0o400_000 | 0o4_000;
+    #[cfg(all(
+        any(target_os = "linux", target_os = "android"),
+        any(target_arch = "arm", target_arch = "aarch64")
+    ))]
+    const FLAGS: i32 = 0o100_000 | 0o4_000;
+    options.custom_flags(FLAGS);
+}
+
+/// Elsewhere, Windows included, the open is a plain one. [`input`] has still
+/// refused a link by name, so only a swap made between that look and this
+/// open gets through: a link is then followed, and the read cap is what holds.
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    all(
+        any(target_os = "linux", target_os = "android"),
+        any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "riscv64",
+            target_arch = "arm",
+            target_arch = "aarch64"
+        )
+    )
+)))]
+fn guard(_: &mut std::fs::OpenOptions) {}

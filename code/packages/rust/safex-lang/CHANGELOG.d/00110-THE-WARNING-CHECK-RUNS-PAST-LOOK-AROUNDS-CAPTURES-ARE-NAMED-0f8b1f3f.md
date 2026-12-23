@@ -5,5 +5,8 @@
   harmless-split check, and a split found that way is said to be one that
   **may** be there.
 - `SFX-CAP-002` names the capture, so two findings are never the same line.
-- The `replay_corpus` example reads only regular files of at most 2 MiB, never
-  follows a link, and exits with status 2 on anything else.
+- The `replay_corpus` example reads only regular files of at most 2 MiB, and
+  exits with status 2 on anything else, a link included. On Linux (x86, ARM,
+  RISC-V), macOS, iOS and FreeBSD the open itself refuses a link and does not
+  wait on a pipe, so a name swapped mid-run changes nothing; elsewhere,
+  Windows included, such a swap can still be followed.

@@ -380,3 +380,36 @@ fn a_replay_reads_only_small_regular_files() {
     assert!(files(&directory).is_err(), "too much was read");
     std::fs::remove_dir_all(&directory).expect("cleaned up");
 }
+
+/// The name is asked before it is opened, and may be swapped in between
+/// (CWE-367). So the open itself refuses a link, and never waits for the
+/// writer of a pipe.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_swapped_name_is_refused_by_the_open_itself() {
+    let directory = std::env::temp_dir().join(format!("safex-swap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir(&directory).expect("a scratch directory");
+    let good = directory.join("good");
+    std::fs::write(&good, "pattern p:").expect("an input");
+    assert!(targets::open_regular(&good).is_ok());
+
+    let link = directory.join("link");
+    std::os::unix::fs::symlink("good", &link).expect("a link");
+    let followed = targets::open_regular(&link).is_ok();
+
+    let pipe = directory.join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.expect("mkfifo runs").success());
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tell.send(targets::open_regular(&pipe).is_err()));
+    let pipe_refused = told.recv_timeout(Duration::from_secs(20));
+
+    std::fs::remove_dir_all(&directory).expect("cleaned up");
+    assert!(!followed, "a link was followed");
+    assert_eq!(
+        pipe_refused,
+        Ok(true),
+        "the open waited, or accepted a pipe"
+    );
+}
