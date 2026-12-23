@@ -50,15 +50,17 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME two USGS sentences
 % `rock-type.adj`'s own header already quotes in full for its sedimentary
-% and metamorphic rows — no new WebFetch, only a different schema decoding
-% each listed component as its own row instead of folding the whole clause
-% into one compound `formation_process` atom. An ADJ `table` carries ONE
-% provenance envelope, so `source`/`locator`/`trust` below hold the
-% sedimentary span (matching `rock-type.adj`'s own convention of listing
-% each row's distinct USGS page in prose); the metamorphic row's own span
-% and locator are listed above for independent auditability. `trust
-% authoritative` — the same tier `rock-type.adj` already carries (USGS, a
-% primary U.S. government science resource).
+% and metamorphic rows — copied and not re-checked against the page at
+% authoring; only the schema differs, decoding each listed component as its own
+% row instead of folding the whole clause into one compound `formation_process`
+% atom. An ADJ `table` has one envelope `source`; further sentences belong in
+% `cites` clauses, and a row may carry its own `{ … }` block (ADJ-TABLES
+% RS-5e). Here, `source`/`locator`/`trust` below hold the sedimentary span
+% (matching `rock-type.adj`'s own convention of listing each row's distinct
+% USGS page in prose); the metamorphic row's own span and locator are listed
+% above for independent auditability. `trust authoritative` — the same tier
+% `rock-type.adj` already carries (USGS, a primary U.S. government science
+% resource).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

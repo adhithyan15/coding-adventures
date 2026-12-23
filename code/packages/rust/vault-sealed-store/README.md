@@ -107,7 +107,9 @@ See the spec for the full argument. In short:
     `SealedStore::with_anchor` closes that (F11). It keeps each namespace's
     highest index epoch outside the storage directory, so an older index, or
     a deleted one, is `Tamper`. `FileFreshnessAnchor` is a ready-made anchor
-    in an owner-only directory.
+    in an owner-only directory. On Unix it refuses a directory or anchor file
+    that is a symlink, belongs to another user, or is writable by group or
+    others. Keep its parent directory private too: it is not checked here.
 - **Vault identity (F12).** Every vault has a random 16-byte id, carried in
   every KEK id (`kek-<n>.<hex>`). The KEK id is part of every wrap AAD, so
   the files of another vault never open in this one, even when both use

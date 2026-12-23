@@ -132,14 +132,26 @@ mod tests {
     };
     use chief_of_staff_tool_api::PrivilegeTier;
     use coding_adventures_ed25519::generate_keypair;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const SKILL: &str = "---\nagent: weather-reporter\ndescription: Reports friendly forecasts for requested cities.\nprivilege_tier: 0\nreads: [weather-requests]\nwrites: [weather-reports]\nmessage_schema_versions: [weather-requests=1, weather-reports=1]\n---\n# Weather Reporter\n\nReport a brief forecast for the requested city.\n\n## Capabilities needed\n- none\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n";
 
+    /// A per-process counter for temporary names. Tests run in parallel, and
+    /// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+    /// of them can read the same time: process id and clock alone can name one
+    /// path twice. The counter makes every name in this process distinct; the
+    /// time keeps names distinct across runs that reuse a pid.
+    fn unique_suffix() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+
     fn package_dir(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "chief-skill-package-{label}-{}-{}",
+            "chief-skill-package-{label}-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
