@@ -614,8 +614,8 @@ func TestProductionLanguageSourceInputRegistryExactlyMatchesNeutralRegistry(t *t
 	if got := hex.EncodeToString(digest.Sum(nil)); got != languageSourceInputRegistryDigest {
 		t.Fatalf("registry digest mismatch: got %s, want %s", got, languageSourceInputRegistryDigest)
 	}
-	if len(checked.Languages) != 23 {
-		t.Fatalf("expected 23 languages, got %d", len(checked.Languages))
+	if len(checked.Languages) != 24 {
+		t.Fatalf("expected 24 languages, got %d", len(checked.Languages))
 	}
 	seen := make(map[string]bool, len(checked.Languages))
 	for _, language := range checked.Languages {

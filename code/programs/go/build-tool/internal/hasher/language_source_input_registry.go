@@ -118,7 +118,7 @@ func decodeLanguageSourceInputRegistry(data []byte) (languageSourceInputRegistry
 }
 
 func validateLanguageSourceInputRegistry(registry languageSourceInputRegistryDocument) error {
-	if registry.SchemaVersion != 1 || len(registry.Languages) < 23 || len(registry.Languages) > 32 ||
+	if registry.SchemaVersion != 1 || len(registry.Languages) < 24 || len(registry.Languages) > 32 ||
 		len(registry.UniversalInputs.BuildFilenames) > 256 ||
 		len(registry.UniversalInputs.GeneratedDirectoryComponents) > 256 ||
 		len(registry.UniversalInputs.RootExactBasenames) > 256 {
