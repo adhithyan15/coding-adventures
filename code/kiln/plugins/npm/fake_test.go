@@ -163,7 +163,7 @@ func good() []leaf {
 // rec writes one coverage record.
 func rec(file string, lf, lh, brf, brh int) string {
 	n := strconv.Itoa
-	return "SF:" + file + "\nDA:1,1\nBRF:" + n(brf) + "\nBRH:" + n(brh) + "\nLH:" + n(lh) + "\nLF:" + n(lf) + "\nend_of_record\n"
+	return "SF:" + file + "\nDA:1,1\nBRF:" + n(brf) + "\nBRH:" + n(brh) + "\nLH:" + n(lh) + "\nLF:" + n(lf) + "\nFNF:0\nFNH:0\nend_of_record\n"
 }
 
 var goodRecords = "TN:\n" + rec("src/lz77.ts", 314, 314, 32, 31)

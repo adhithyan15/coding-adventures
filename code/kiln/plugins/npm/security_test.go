@@ -203,7 +203,7 @@ func TestInstallTakesOnlyTheLockedRegistry(t *testing.T) {
 // one can write lines of its own.  The runner prints the name twice, in its FN
 // line and again in its FNDA line.  Whatever it writes must not read as a pass.
 func TestForgedCoverageRecordsFailClosed(t *testing.T) {
-	const full = "LF:1\nLH:1\nBRF:1\nBRH:1"
+	const full = "LF:1\nLH:1\nBRF:1\nBRH:1\nFNF:1\nFNH:1"
 	for name, method := range map[string]string{
 		"a whole record":   "x\nend_of_record\n" + rec("src/lz77.ts", 1, 1, 1, 1),
 		"a new file":       "x\nSF:src/lz77.ts",
@@ -213,7 +213,7 @@ func TestForgedCoverageRecordsFailClosed(t *testing.T) {
 		"into the barrel":  "x\n" + full + "\nend_of_record\nSF:src/index.ts",
 		"a type-only file": "x\n" + full + "\nend_of_record\nSF:src/types.ts",
 	} {
-		records := "SF:src/lz77.ts\nFN:1," + method + "\nFNDA:1," + method + "\nBRF:32\nBRH:0\nLH:0\nLF:314\nend_of_record\n"
+		records := "SF:src/lz77.ts\nFN:1," + method + "\nFNDA:1," + method + "\nFNF:1\nFNH:1\nBRF:32\nBRH:0\nLH:0\nLF:314\nend_of_record\n"
 		if v := judge(t, newHost(), tapOf(good()), records, nil); v.Passed {
 			t.Error("passed with " + name)
 		}
@@ -495,5 +495,48 @@ func TestEscapedNamesAreRefused(t *testing.T) {
 	h.files["src/lz77.ts"] += "const s = \"\\u00e9\\u{1F600}\\u002e\";\n"
 	if v := judge(t, h, tapOf(good()), goodRecords, nil); !v.Passed {
 		t.Error(v.Failures)
+	}
+}
+
+// A function on one line that nothing calls costs no line and adds no branch,
+// so every function must also have been called.
+func TestEveryFunctionIsCalled(t *testing.T) {
+	// One source's record with the function lines the runner writes.
+	with := func(functions string) string {
+		return "TN:\nSF:src/lz77.ts\n" + functions + "BRF:32\nBRH:32\nLH:314\nLF:314\nend_of_record\n"
+	}
+	const called = "FN:1,compress\nFN:9,neverRan\nFNDA:3,compress\nFNDA:1,neverRan\nFNF:2\nFNH:2\n"
+	if v := judge(t, newHost(), tapOf(good()), with(called), nil); !v.Passed {
+		t.Fatal(v.Failures)
+	}
+	uncalled := strings.Replace(strings.Replace(called, "FNDA:1,", "FNDA:0,", 1), "FNH:2", "FNH:1", 1)
+	v := judge(t, newHost(), tapOf(good()), with(uncalled), nil)
+	refused(t, v, "function-coverage")
+	if !strings.Contains(v.Failures[0].Detail, "src/lz77.ts: never called: neverRan") {
+		t.Error(v.Failures)
+	}
+	// The barrel is measured by nothing else, but what it reports counts.
+	barrelRecord := strings.Replace(with(uncalled), "src/lz77.ts", "src/index.ts", 1)
+	refused(t, judge(t, newHost(), tapOf(good()), with(called)+strings.TrimPrefix(barrelRecord, "TN:\n"), nil), "function-coverage")
+
+	for name, functions := range map[string]string{
+		"no function counts":          "",
+		"no found count":              "FNH:0\n",
+		"no hit count":                "FNF:0\n",
+		"two found counts":            "FNF:0\nFNF:0\nFNH:0\n",
+		"a count that is no number":   "FNF:x\nFNH:0\n",
+		"more hit than found":         "FNF:0\nFNH:1\n",
+		"an uncalled one counted hit": strings.Replace(called, "FNDA:1,", "FNDA:0,", 1),
+		"a function with no count":    strings.Replace(called, "FNDA:1,neverRan\n", "", 1),
+		"a count with no function":    strings.Replace(called, "FN:9,neverRan\n", "", 1),
+		"counts for other names":      strings.Replace(called, "FNDA:1,neverRan", "FNDA:1,other", 1),
+		"a name with no line":         strings.Replace(called, "FN:9,", "FN:", 1),
+		"a count that is not one":     strings.Replace(called, "FNDA:1,", "FNDA:-1,", 1),
+		"fewer than found":            strings.Replace(called, "FNF:2\nFNH:2", "FNF:3\nFNH:2", 1),
+		"a line of no known kind":     called + "rest of a name\n",
+	} {
+		if v := judge(t, newHost(), tapOf(good()), with(functions), nil); v.Passed {
+			t.Error("passed with " + name)
+		}
 	}
 }

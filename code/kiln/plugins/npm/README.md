@@ -39,12 +39,19 @@ A `ts-node-test` action passes only if all of this holds:
 - every `src/**/*.ts` except `src/index.ts` has its own coverage record with at
   least 95% of lines and 95% of branches; an empty, duplicated or malformed
   report fails;
+- every function in a source's record was called (`function-coverage`); a
+  record without consistent `FN`, `FNDA`, `FNF` and `FNH` lines fails;
 - `src/` holds only directories and regular `.ts` files;
 - no source says `node:coverage`, `@ts-nocheck`, `@ts-ignore` or
   `@ts-expect-error`;
 - `src/index.ts` holds only comments and `export ... from` statements;
 - the `*.test.ts` files under `tests/` are exactly the declared ones, and none
   uses `.skip` or `.todo` or asks which mode it is in.
+
+The 95/95 gate counts lines, branches and functions as Node reports them (every
+function must be called), so it catches missing tests but not code deliberately
+hidden on a line inside a called function; a range-based judge using raw V8
+coverage is tracked as follow-up work.
 
 `controls_test.go` plants each fault; `../../../programs/go/kiln/pilotcmd_test.go`
 plants the main ones against the real runtime.

@@ -197,7 +197,7 @@ func TestRecordParser(t *testing.T) {
 		}
 	}
 	got, err := parseRecords(strings.ReplaceAll(rec(`src\a.ts`, 2, 1, 1, 1), "\n", "\r\n"))
-	if err != nil || got["src/a.ts"] != (record{2, 1, 1, 1}) {
+	if err != nil || got["src/a.ts"] != (record{linesFound: 2, linesHit: 1, branchesFound: 1, branchesHit: 1}) {
 		t.Fatal(got, err)
 	}
 	if enough(94, 100) || !enough(95, 100) || enough(0, 0) || hundredths(1, 0) != 0 {
