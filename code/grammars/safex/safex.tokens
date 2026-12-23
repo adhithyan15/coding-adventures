@@ -1,0 +1,107 @@
+# Token definitions for SafeX v1 (SAFEX20 §3)
+# @version 1
+#
+# Layering rule (SafeX plan, "strict layering"): every pattern here is simple
+# and linear -- character classes and at most one star over a choice whose
+# branches start differently -- so layer 1 can build it without safex-lang.
+# There are no nested quantifiers. `safex-lang/tests/grammar.rs` checks that.
+#
+# `escapes: none`: the lexer keeps string literals raw. safex-lang decodes the
+# five escapes itself, because SAFEX20 rejects every other backslash sequence
+# and the shared lexer's decoder accepts them all. The literal token is called
+# TEXT, not STRING, so the lexer leaves its quotes on and source spans stay
+# exact.
+
+mode: indentation
+escapes: none
+
+skip:
+  COMMENT    = /#[^\n]*/
+  WHITESPACE = /[ \t]+/
+
+TEXT    = /"([^"\\\r\n]|\\[^\r\n])*"/
+NUMBER  = /[0-9]+/
+# The one capitalised word, as in `ignoring case (Unicode)`.
+UNICODE = "Unicode"
+NAME    = /[a-z][a-z0-9_]*/
+COLON   = ":"
+COMMA   = ","
+LPAREN  = "("
+RPAREN  = ")"
+
+keywords:
+  a
+  after
+  all
+  and
+  any
+  anywhere
+  are
+  as
+  ascii
+  at
+  before
+  between
+  break
+  breaks
+  by
+  capture
+  case
+  character
+  characters
+  containing
+  count
+  deep
+  digit
+  digits
+  each
+  either
+  end
+  exactly
+  except
+  from
+  hex
+  ignoring
+  in
+  including
+  least
+  letter
+  letters
+  line
+  long
+  lowercase
+  many
+  most
+  nested
+  not
+  number
+  of
+  one
+  optional
+  optionally
+  or
+  parameter
+  pattern
+  repeated
+  rest
+  run
+  same
+  separated
+  space
+  spaces
+  start
+  starting
+  tab
+  text
+  the
+  to
+  trimmed
+  unicode
+  up
+  uppercase
+  where
+  whitespace
+  whole
+  with
+  word
+  wrapped

@@ -1,0 +1,550 @@
+//! # The language's rules (SAFEX20 §4 and §7.3)
+//!
+//! Syntax is the grammar's job. These are the rules a grammar cannot state:
+//! a scope must be there, capture names are unique, a capture cannot sit in a
+//! repetition, `text up to X` must be followed by `X`, and the restrictions on
+//! comparing text with an earlier capture.
+//!
+//! Every problem found is reported, not only the first. The walk recurses over
+//! the tree, whose depth [`crate::front::MAX_NESTING`] bounds.
+
+use crate::ast::*;
+use crate::diag::{quoted, Code, Diagnostic};
+use crate::lexsafe;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The longest text a compared capture may hold (SAFEX20 §7.3).
+pub const DEFAULT_MAX_SAME_TEXT_LENGTH: u32 = 256;
+
+/// Where the walk is.
+#[derive(Clone, Copy)]
+struct At<'a> {
+    /// Inside something that can match more than once.
+    repeated: bool,
+    /// Inside the `, except Y` part, where Y may be a list of words.
+    excepted: bool,
+    /// The step that comes after this one, if it is the only thing that can.
+    follow: Option<&'a Step>,
+}
+
+/// What is known about a capture.
+struct Seen {
+    trimmed: bool,
+    max_chars: Option<u64>,
+}
+
+struct Checker<'a> {
+    scope: Option<Scope>,
+    parameters: BTreeSet<&'a str>,
+    captures: BTreeMap<String, Seen>,
+    /// Captures certainly present where the walk is.
+    present: BTreeSet<String>,
+    max_same_text_length: u32,
+    found: Vec<Diagnostic>,
+}
+
+/// The most diagnostics one pattern reports.
+const MAX_FOUND: usize = 64;
+
+/// Check one pattern.
+pub(crate) fn check(
+    pattern: &PatternDecl,
+    parameters: &[Name],
+    max_same_text_length: u32,
+) -> Vec<Diagnostic> {
+    let mut checker = Checker {
+        scope: pattern.scope,
+        parameters: parameters.iter().map(|p| p.text.as_str()).collect(),
+        captures: BTreeMap::new(),
+        present: BTreeSet::new(),
+        max_same_text_length,
+        found: Vec::new(),
+    };
+    if pattern.scope.is_none() {
+        checker.report(
+            Diagnostic::new(
+                Code::ScopeMissing,
+                pattern.name.span,
+                format!(
+                    "pattern {} does not say where it applies",
+                    quoted(&pattern.name.text)
+                ),
+            )
+            .with_help(
+                "start the body with `whole text`, `anywhere in the text`, \
+                 `at the start of the text` or `each line`",
+            ),
+        );
+    }
+    let at = At {
+        repeated: false,
+        excepted: false,
+        follow: None,
+    };
+    checker.sequence(&pattern.steps, at);
+    checker.found
+}
+
+/// The most characters a step can match, or `None` if there is no bound.
+/// Captures named by it are not followed.
+pub(crate) fn max_chars(step: &Step) -> Option<u64> {
+    let times = |step: &Step, n: Option<u32>| Some(max_chars(step)?.saturating_mul(n?.into()));
+    match &step.kind {
+        StepKind::Text(t, _) => Some(t.chars().count() as u64),
+        StepKind::Set(_) => Some(1),
+        StepKind::Optional(x) => max_chars(x),
+        StepKind::Repeat {
+            count,
+            item,
+            separator,
+        } => {
+            let n = count.bounds().1;
+            let items = times(item, n)?;
+            match separator {
+                Some(s) => Some(items.saturating_add(times(s, n.map(|n| n.saturating_sub(1)))?)),
+                None => Some(items),
+            }
+        }
+        StepKind::InlineEither(b) => b.iter().try_fold(0, |m, s| Some(m.max(max_chars(s)?))),
+        StepKind::BlockEither(b) => b.iter().try_fold(0, |m, s| Some(m.max(max_all(s)?))),
+        StepKind::Group(s) => max_all(s),
+        StepKind::Capture {
+            body, count: false, ..
+        } => max_chars(body),
+        StepKind::Wrapped { open, close, item } => Some(
+            max_chars(item)?.saturating_add((open.chars().count() + close.chars().count()) as u64),
+        ),
+        StepKind::WholeWord { item, .. } | StepKind::Except { item, .. } => max_chars(item),
+        StepKind::LineBreak { .. } => Some(2),
+        StepKind::Position(_) | StepKind::Context { .. } => Some(0),
+        _ => None,
+    }
+}
+
+fn max_all(steps: &[Step]) -> Option<u64> {
+    steps
+        .iter()
+        .try_fold(0_u64, |sum, s| Some(sum.saturating_add(max_chars(s)?)))
+}
+
+impl<'a> Checker<'a> {
+    fn report(&mut self, d: Diagnostic) {
+        if self.found.len() < MAX_FOUND {
+            self.found.push(d);
+        }
+    }
+
+    fn sequence(&mut self, steps: &'a [Step], at: At<'a>) {
+        for (i, step) in steps.iter().enumerate() {
+            let follow = steps.get(i + 1).or(at.follow);
+            self.step(step, At { follow, ..at });
+        }
+    }
+
+    fn literal(&mut self, text: &str, span: Span) {
+        if text.is_empty() {
+            self.report(Diagnostic::new(
+                Code::SetOperand,
+                span,
+                "a literal cannot be empty",
+            ));
+        }
+        if let Some(why) = lexsafe::confusable(text) {
+            self.report(
+                Diagnostic::new(
+                    Code::LexConfusable,
+                    span,
+                    format!("the literal {} {why}", quoted(text)),
+                )
+                .with_help("write the look-alike as \\u{…} if it is meant"),
+            );
+        }
+    }
+
+    fn one_char(&mut self, text: &str, span: Span) {
+        if text.chars().count() != 1 {
+            self.report(Diagnostic::new(
+                Code::SetOperand,
+                span,
+                format!(
+                    "{} is not a single character, so it cannot be part of a set",
+                    quoted(text)
+                ),
+            ));
+        }
+        if let Some(why) = lexsafe::confusable(text) {
+            self.report(Diagnostic::new(
+                Code::LexConfusable,
+                span,
+                format!("the character {} {why}", quoted(text)),
+            ));
+        }
+    }
+
+    fn atom(&mut self, atom: &SetAtom, excepted: bool) {
+        match &atom.kind {
+            AtomKind::Named(_) => {}
+            AtomKind::Char(c, case) => {
+                self.one_char(c, atom.span);
+                if *case != Case::Exact {
+                    self.report(Diagnostic::new(
+                        Code::SetOperand,
+                        atom.span,
+                        "`ignoring case` cannot be used inside `or` or `except`; list both cases",
+                    ));
+                }
+            }
+            AtomKind::OneOf(list) => {
+                for c in list {
+                    // `X, except one of "if", "for"` is a list of words.
+                    if excepted && c.chars().count() > 1 {
+                        continue;
+                    }
+                    self.one_char(c, atom.span);
+                }
+            }
+            AtomKind::Range(from, to) => {
+                self.one_char(from, atom.span);
+                self.one_char(to, atom.span);
+                if from.chars().next() > to.chars().next() {
+                    self.report(Diagnostic::new(
+                        Code::SetOperand,
+                        atom.span,
+                        format!(
+                            "the range from {} to {} is backwards",
+                            quoted(from),
+                            quoted(to)
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+
+    fn set(&mut self, set: &SetExpr, excepted: bool) {
+        self.atom(&set.first, excepted);
+        for (_, atom) in &set.rest {
+            self.atom(atom, excepted);
+        }
+    }
+
+    fn count(&mut self, count: Count, span: Span) {
+        if let Count::Between(m, n) = count {
+            if m > n {
+                self.report(Diagnostic::new(
+                    Code::Bound,
+                    span,
+                    format!("between {m} and {n}: the first number is larger"),
+                ));
+            }
+        }
+    }
+
+    fn stops(&mut self, stops: &Stops, span: Span) {
+        let list: &[String] = match stops {
+            Stops::One(s) | Stops::LineStartingWith(s) => std::slice::from_ref(s),
+            Stops::OneOf(l) => l,
+        };
+        for s in list {
+            self.literal(s, span);
+        }
+        if list.iter().any(|s| s.is_empty()) {
+            return;
+        }
+        // Sorted, a prefix sits just before what it prefixes; the infix test
+        // is pairwise, so the list is capped first.
+        if list.len() > 256 {
+            self.report(Diagnostic::new(
+                Code::CompileLimit,
+                span,
+                "`text up to` accepts at most 256 stops",
+            ));
+            return;
+        }
+        for (i, a) in list.iter().enumerate() {
+            for (j, b) in list.iter().enumerate() {
+                if i != j && b.contains(a.as_str()) && (a != b || i < j) {
+                    self.report(Diagnostic::new(
+                        Code::OverlappingStops,
+                        span,
+                        format!(
+                            "the stop {} occurs inside the stop {}",
+                            quoted(a),
+                            quoted(b)
+                        ),
+                    ));
+                    return;
+                }
+            }
+        }
+    }
+
+    /// An equality may only refer to a raw capture that is surely there.
+    fn reference(&mut self, name: &Name) -> Option<Option<u64>> {
+        let Some(seen) = self.captures.get(&name.text) else {
+            self.report(Diagnostic::new(
+                Code::SameTextAbsent,
+                name.span,
+                format!("no capture named {} comes before this", quoted(&name.text)),
+            ));
+            return None;
+        };
+        let (trimmed, max) = (seen.trimmed, seen.max_chars);
+        if !self.present.contains(&name.text) {
+            self.report(Diagnostic::new(
+                Code::SameTextAbsent,
+                name.span,
+                format!(
+                    "the capture {} is not present on every path",
+                    quoted(&name.text)
+                ),
+            ));
+        }
+        if trimmed {
+            self.report(Diagnostic::new(
+                Code::SameTextTrimmed,
+                name.span,
+                format!(
+                    "{} is `trimmed`; an equality needs the raw text",
+                    quoted(&name.text)
+                ),
+            ));
+        }
+        Some(max)
+    }
+
+    /// `text up to X` must be followed by `X` (SAFEX20 §4.7).
+    fn followed(&mut self, stops: &Stops, follow: Option<&Step>, span: Span) {
+        let wanted: Vec<&str> = match stops {
+            Stops::One(s) | Stops::LineStartingWith(s) => vec![s],
+            Stops::OneOf(l) => l.iter().map(String::as_str).collect(),
+        };
+        if follow.is_some_and(|f| matches_stops(f, &wanted)) {
+            return;
+        }
+        self.report(
+            Diagnostic::new(
+                Code::UpToNotFollowed,
+                span,
+                "`text up to` stops before its text, so the next step must be that text",
+            )
+            .with_help("add the text as the next step, or use `text up to and including`"),
+        );
+    }
+
+    fn step(&mut self, step: &'a Step, at: At<'a>) {
+        let span = step.span;
+        let inside = At { follow: None, ..at };
+        let repeated = At {
+            repeated: true,
+            follow: None,
+            ..at
+        };
+        match &step.kind {
+            StepKind::Text(t, _) => self.literal(t, span),
+            StepKind::Param(name) => {
+                if !self.parameters.contains(name.text.as_str()) {
+                    self.report(Diagnostic::new(
+                        Code::UnknownName,
+                        name.span,
+                        format!("no `parameter {}` is declared", name.text),
+                    ));
+                }
+            }
+            StepKind::Set(set) => self.set(set, at.excepted),
+            StepKind::Plural(_)
+            | StepKind::RestOfLine
+            | StepKind::RestOfText
+            | StepKind::LineBreak { .. }
+            | StepKind::Position(_)
+            | StepKind::RunSame(_) => {}
+            StepKind::Optional(x) => {
+                let before = self.present.clone();
+                self.step(x, inside);
+                self.present = before;
+            }
+            StepKind::Repeat {
+                count,
+                item,
+                separator,
+            } => {
+                self.count(*count, span);
+                let (min, max) = count.bounds();
+                let inner = if max.is_none_or(|m| m > 1) {
+                    repeated
+                } else {
+                    inside
+                };
+                let before = self.present.clone();
+                self.step(item, inner);
+                if let Some(s) = separator {
+                    self.step(s, inner);
+                }
+                if min == 0 {
+                    self.present = before;
+                }
+            }
+            StepKind::Separated { item, separator } => {
+                self.step(item, repeated);
+                self.step(separator, repeated);
+            }
+            StepKind::InlineEither(branches) => {
+                self.branches(branches.iter().map(std::slice::from_ref), at);
+            }
+            StepKind::BlockEither(branches) => {
+                self.branches(branches.iter().map(Vec::as_slice), at);
+            }
+            StepKind::AllOf(branches) => {
+                for b in branches {
+                    self.step(b, inside);
+                }
+            }
+            StepKind::Group(steps) => self.sequence(steps, at),
+            StepKind::Capture {
+                name,
+                count,
+                body,
+                trimmed,
+            } => {
+                if self.captures.contains_key(&name.text) {
+                    self.report(Diagnostic::new(
+                        Code::CaptureDuplicate,
+                        name.span,
+                        format!("the capture {} is named twice", quoted(&name.text)),
+                    ));
+                }
+                if at.repeated {
+                    self.report(
+                        Diagnostic::new(
+                            Code::CaptureInRepetition,
+                            name.span,
+                            "a capture cannot sit inside something that matches more than once",
+                        )
+                        .with_help("describe one item as its own pattern and use `find all`"),
+                    );
+                }
+                // A count capture repeats its body.
+                self.step(body, if *count { repeated } else { at });
+                self.captures.insert(
+                    name.text.clone(),
+                    Seen {
+                        trimmed: *trimmed,
+                        max_chars: if *count { None } else { max_chars(body) },
+                    },
+                );
+                self.present.insert(name.text.clone());
+            }
+            StepKind::Context { child, .. } => self.step(child, inside),
+            StepKind::UpTo { include, stops } => {
+                self.stops(stops, span);
+                if !include {
+                    self.followed(stops, at.follow, span);
+                }
+            }
+            StepKind::WholeWord { item, word } => {
+                self.step(item, at);
+                if let Some(word) = word {
+                    self.set(word, false);
+                }
+            }
+            StepKind::Except { item, except } => {
+                self.step(item, inside);
+                self.step(
+                    except,
+                    At {
+                        excepted: true,
+                        ..inside
+                    },
+                );
+            }
+            StepKind::SameName(name) => {
+                self.reference(name);
+            }
+            StepKind::SameText(name) => {
+                if self.scope == Some(Scope::Anywhere) {
+                    self.report(Diagnostic::new(
+                        Code::SameTextInSearch,
+                        span,
+                        "`the same text as` cannot be used with `anywhere in the text`",
+                    ));
+                }
+                if let Some(max) = self.reference(name) {
+                    if max.is_none_or(|m| m > u64::from(self.max_same_text_length)) {
+                        self.report(
+                            Diagnostic::new(
+                                Code::SameTextUnbounded,
+                                name.span,
+                                format!(
+                                    "the capture {} may be longer than {} characters",
+                                    quoted(&name.text),
+                                    self.max_same_text_length
+                                ),
+                            )
+                            .with_help("bound it, for example `between 1 and 64 of letter`"),
+                        );
+                    }
+                }
+            }
+            StepKind::SameCount { counted, name, .. } => {
+                self.step(counted, repeated);
+                self.reference(name);
+            }
+            StepKind::Nested {
+                open, close, inner, ..
+            } => {
+                self.literal(open, span);
+                self.literal(close, span);
+                self.step(inner, repeated);
+            }
+            StepKind::Wrapped { open, close, item } => {
+                self.literal(open, span);
+                self.literal(close, span);
+                self.step(item, inside);
+            }
+        }
+    }
+
+    /// Each branch starts from the same captures; afterwards only those in
+    /// every branch are surely present.
+    fn branches(&mut self, branches: impl Iterator<Item = &'a [Step]>, at: At<'a>) {
+        let before = self.present.clone();
+        let mut common: Option<BTreeSet<String>> = None;
+        for branch in branches {
+            self.present = before.clone();
+            self.sequence(branch, at);
+            common = Some(match common {
+                None => self.present.clone(),
+                Some(c) => c.intersection(&self.present).cloned().collect(),
+            });
+        }
+        self.present = common.unwrap_or(before);
+    }
+}
+
+/// Does `step` begin by matching exactly one of the stops?
+fn matches_stops(step: &Step, wanted: &[&str]) -> bool {
+    match &step.kind {
+        StepKind::Text(t, Case::Exact) => wanted == [t.as_str()],
+        StepKind::Set(SetExpr { first, rest }) if rest.is_empty() => match &first.kind {
+            AtomKind::OneOf(list) => {
+                let mut a: Vec<&str> = list.iter().map(String::as_str).collect();
+                let mut b = wanted.to_vec();
+                a.sort_unstable();
+                b.sort_unstable();
+                a == b
+            }
+            _ => false,
+        },
+        StepKind::InlineEither(branches) => {
+            branches.len() == wanted.len()
+                && wanted.iter().all(|w| {
+                    branches
+                        .iter()
+                        .any(|b| matches!(&b.kind, StepKind::Text(t, Case::Exact) if t == w))
+                })
+        }
+        StepKind::Group(steps) => steps.first().is_some_and(|s| matches_stops(s, wanted)),
+        StepKind::Capture { body, .. } => matches_stops(body, wanted),
+        _ => false,
+    }
+}

@@ -1,0 +1,6 @@
+pattern p:
+    anywhere in the text
+    not after one of "a", "b", (optional "x" ignoring case, from "a" to "z")
+    nested "(" and ")", at most 3 deep, containing digits
+    optionally wrapped in "<" and ">": text up to and including one of ">", "\u{a}"
+    letters, repeated, separated by ","
