@@ -38,22 +38,23 @@ file with more than one name (a hard link) is refused unless you opt out with
 `allowing_hard_links`. What is checked: after the open, the name must still mean
 the same device and inode as the open handle, and that file must have exactly
 one name (`nlink == 1`) at load time. Nothing is said about names the file had
-before the load. A module replaced while it is being opened is refused.
+before the load. A module replaced while it is being opened is refused, but
+only without `allowing_hard_links`: that option drops the second look at the
+name, and with it this refusal.
 
 ## What it does not cover
 
 - Whoever can write in the directory chooses what is loaded. Use a
   `safex_lang::Lock`.
-The hard-link check does not close every way for an outside file to appear.
-Among the others:
-
-- A file system mounted under the root, bind mounts included, is followed.
-- An outside file whose original name is later removed or replaced becomes
-  loadable through a link made earlier. While both names exist the load is
-  `HardLinked`. Once the owner saves the file atomically (writes a new file and
-  renames it over the old one), deletes it, or log rotation does either, the
-  link under the root is the old file's only name, and it loads with the old
-  contents. No race is needed, and the loader cannot detect it.
+- The hard-link check does not close every way for an outside file to appear.
+  Among the others:
+  - A file system mounted under the root, bind mounts included, is followed.
+  - An outside file whose original name is later removed or replaced becomes
+    loadable through a link made earlier. While any other name outside the
+    root exists the load is `HardLinked`. Once the **last** such name is gone
+    (the file is saved atomically, deleted or rotated away), the link under
+    the root is the old file's only name, and it loads with the old contents.
+    No race is needed, and the loader cannot detect it.
 - On a case-insensitive file system, `a` also opens `A.safex`.
 - The root path you pass is followed as given.
 - No timeout: a hung network file system hangs the compilation.

@@ -31,11 +31,10 @@ constructs exist) belongs to this language. SafeX's declared policies are in
 SAFEX21 §4.2: leftmost-longest matching, rejecting ambiguity, a required scope,
 no captures in repetition and no lazy repetition.
 
-**Standard library (planned, SAFEX22).** The named sets in §4.4 are a
-minimum. A data-driven standard library of primitives (numbers, identifiers,
-dates, versions, addresses and other patterns people rewrite by hand) will
-be specified in SAFEX22 from published corpora of real-world regexes, not
-from guesses.
+**Standard library: SAFEX22 (standard built-ins).** The named sets in §4.4
+are a minimum. Primitives that people rewrite by hand (numbers, identifiers,
+dates, versions, addresses and others) are specified in
+[SAFEX22](SAFEX22-standard-built-ins.md).
 
 **Evidence status.** Parts of this spec are implemented (§15). Every
 guarantee in it is still a design requirement, and its evidence status is tracked
@@ -238,6 +237,9 @@ A set used as a step matches exactly one character.
 | `any number of X` | X zero or more times |
 | `X, repeated, separated by S` | One or more X with S between consecutive items, never before the first or after the last. May be bounded: `between 1 and 10 of X, separated by S` |
 
+**A separated list must split one way only** (§7.5). An item that can hold a
+text matching S is a compile error.
+
 Plural conveniences are defined exactly:
 - `digits` means `at least 1 of digit`.
 - `letters` means `at least 1 of letter`.
@@ -330,7 +332,8 @@ capture = "capture" , name , ":" , step , [ "," , "trimmed" ] ;
   `optional` capture is allowed: it is either present or absent. Regexes
   silently return only the last occurrence, which is a classic surprise. The diagnostic suggests the fix: describe one item as its own
   pattern and use the `find all` operation (§11), which returns every
-  occurrence within the iteration budget.
+  occurrence within the iteration budget. It is reported once for each
+  capture, and names the capture.
 
 ### 4.9 Job primitives: what the hard regex features are used for
 
@@ -534,6 +537,9 @@ unclear.
 | `SFX-AMBIG-003` | A repeated step can split its own text in more than one way | `any number of (optional "a")`; `at least 1 of (digits)` |
 | `SFX-AMBIG-004` | A separator can also occur inside an item | `letters, repeated, separated by optional "-"` |
 
+**Separated lists are stricter** than this table: §7.5 makes a list that can
+be split two ways an error even when both readings return the same result.
+
 ### 7.3 `the same text as`: restrictions and open proof obligation
 
 Equality is the one primitive that is not a regular construction, so v1
@@ -605,6 +611,67 @@ points of §7 exact, or falls short of them:
   5,000 keywords are checked within the defaults. Large lists of branches that
   are not literals can exceed them.
 
+### 7.5 A separated list splits one way only
+
+`X, repeated, separated by S`, with or without bounds, is read by the engine
+as `X (S X)*`. The text is often read again by someone who **cuts it at S**:
+a second parser, a `split` call, a log consumer. If the two cuts can differ,
+an item can smuggle another item past the first reader (CWE-436, CWE-20).
+Comparing captures (§7.1) cannot see this, since a capture cannot sit inside
+a repetition.
+
+**The rule.** A list is *split-ambiguous* when some list text T has a reading R
+(its items and separators) such that either:
+- **cut:** a non-empty piece of T that matches S holds at least one character
+  of an item of R; or
+- **readings:** T has a second reading whose items are elsewhere in T.
+
+**A sufficient condition.** A separator that is one literal holding, exactly
+once, a character no item can hold is safe: every match of it is a separator
+of the list. One case lies outside this: where the list may hold no item
+(`any number of`, `at most`) and an item may be empty, the empty text is no
+item or one empty item, and that is two readings.
+
+A match of S that lies wholly inside a separator does not count: in
+`letters, repeated, separated by (either "," or ", ")`, the `,` inside `, `
+reaches into no item.
+
+A split-ambiguous list is error `SFX-AMBIG-004`, whether or not any captured
+result differs. **There is no opt-out in v1**: no setting and no syntax turns
+it into a warning. The diagnostic points at the item and the separator and
+shows a shortest such text with its two splits:
+
+```text
+error[SFX-AMBIG-004]: this separated list can be split in more than one way: …
+   help: the text "0000-00-00" splits two ways:
+      as the list reads it: "0000-00-00"
+      cut at the separator: "0000" | "00" | "00"
+```
+
+**Judged by itself.** The list is judged alone, inside any surrounding text:
+characters may stand before it (for `after`) and after it (for `before`). The
+steps around the list might rule such text out, so this can refuse a list that
+is harmless where it stands; it cannot accept one that is not. Lists inside an
+item, and lists written by snippet expansion, are each judged. A list written
+out by hand as `X, any number of (S, X)` is **not** a separated list and is
+judged by §7.1 only.
+
+**Method.** X and S are lowered to the IR. The list is written out, with its
+bounds, as a nondeterministic automaton that marks where each item begins and
+ends. Two readers run over the same characters, breadth first: for *cut*, the
+list and S alone, started anywhere; for *readings*, the list twice, with
+different marks. Look-arounds are exact: a look-behind is a set of states
+carried forward, a look-ahead an obligation carried until the text settles it.
+When neither X nor S can match the empty text, *readings* implies *cut*, so
+the second search runs only when one of them can. With n states in the written
+list and m in S, *cut* visits O(n·m) states and *readings* O(n²), each times
+the distinct look-around sets met.
+
+**Budgets.** All the lists of one pattern share `max_ambiguity_check_steps`
+and `max_ambiguity_check_bytes` (a budget of their own, not what §7.1 left),
+and the written list may have at most 131,072 states. A check that does not
+finish is error `SFX-LIM-007`, never silence and never a warning.
+
 ## 8. What the compiler reports: `explain`
 
 `safex explain` (and the corresponding Rust API) takes **either** a SafeX
@@ -662,7 +729,7 @@ All SAFEX00 budgets apply unchanged. v1 adds:
 
 | Budget | Counts | Error |
 |---|---|---|
-| `max_ambiguity_check_steps` | Work in the §7 product construction | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
+| `max_ambiguity_check_steps` | Work in the §7 product construction, and again for the §7.5 list check | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
 | `max_ambiguity_check_bytes` | Bytes the §7 check may keep | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
 | `max_determinization_states` | States built for `except` and `all of` | `CompileLimit` |
 | `max_choice_expansion` | **Cumulative** branches created by `the same NAME`, `optionally wrapped in` and counter expansion, across the whole pattern, including nested uses that multiply. It is charged in advance, before anything is materialized | `CompileLimit` |
@@ -819,6 +886,7 @@ proved**. No claim is live.
   `optionally wrapped in` without captures; parameters.
 - The language's own rules: `SFX-SCOPE-001`, `CAP-001`, `CAP-002`, `SET-001`,
   `BOUND-001`, `PRIM-003` to `PRIM-009`, `PARAM-001` to `PARAM-003`, `OP-001`.
+- The split check of separated lists (§7.5), in `safex-lang`.
 - The `-W` forms of `AMBIG-001`, `003` and `004`, found by running the VM's
   check a second time with a capture added around every step.
 - `explain` for SafeX source. The foreign-regex side of §8 is not here.
@@ -855,6 +923,16 @@ Modules (SAFEX23) are not part of this milestone.
   out of budget). `SFX-AMBIG-002-W` does not exist: overlapping branches are
   always an error.
 - **`text up to`** takes at most 256 stops.
+- **The `-W` check and look-arounds.** The VM cannot confirm a split that
+  needs a window to pass, so where the check cannot finish on a pattern with
+  `after`, `before` or `as a whole word`, it is run again with them taken out.
+  That only adds readings: a clean answer stands, and a split found is
+  reported as one that **may** be there. `SFX-LIM-007-W` is left for budgets
+  and the limit of 16 round probes. It concerns harmless splits only; the
+  §7.5 check never degrades to a warning.
+- **Changed by §7.5.** Lists that used to compile with `SFX-AMBIG-004-W`, or
+  with nothing, because no capture could show the difference, are now errors:
+  for example `letters, repeated, separated by optional "-"`.
 - **`separated by` needs a count that can reach 2** (`SFX-BOUND-001`). With at
   most one item the separator could never be used, and would not be judged.
 - **A `one of` list holding a word** is allowed only as the whole of

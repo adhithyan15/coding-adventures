@@ -25,7 +25,7 @@ This spec defines three things:
 2. **Composition:** how a snippet is used inside another snippet or pattern,
    including snippets that take other snippets as arguments.
 3. **Modules and imports:** how snippets are shared between files and
-   packages, and how the standard library (SAFEX22, planned) is delivered.
+   packages, and how the standard library, SAFEX22 (standard built-ins), is delivered.
 
 ## 1. Commitments
 
@@ -335,16 +335,19 @@ ModuleLoader.load(module_id, max_bytes)
     handle's count alone can be raced by a writer in the directory, so the
     name is asked too, after the handle. What is checked is that the name has
     the same device and inode as the open handle, and that `st_nlink == 1`,
-    at load time. A host may opt out;
+    at load time. A module replaced while it is being opened is then refused,
+    because the name no longer means the open file. A host may opt out, and
+    then neither refusal is made;
   - **What it does not cover.** These checks describe the file at the moment
     of the load, not its history, so at least these remain:
     - a file system mounted under the root, bind mounts included, is followed
       into;
     - an outside file whose original name is later removed or replaced becomes
       loadable through a link made earlier. An atomic save (a new file renamed
-      over the old one), a deletion or log rotation leaves the link under the
-      root as the old file's only name, and it then loads with the old
-      contents. No race is needed, and the loader cannot detect it
+      over the old one), a deletion or log rotation that removes the **last**
+      name outside the root leaves the link as the old file's only name, and
+      it then loads with the old contents. While any outside name remains, it
+      is still refused. No race is needed, and the loader cannot detect it
       (CWE-62, CWE-200);
   - map an ID to `<root>/<id>.safex` and nothing else.
 - **The reference in-memory loader** serves tests and bindings that embed

@@ -50,6 +50,24 @@ explains a pattern and runs it once.
 Outside text enters a pattern only through a `parameter`, and is always
 matched literally.
 
+## Separated lists split one way
+
+`X, repeated, separated by S` is refused (`SFX-AMBIG-004`) when a text that
+matches `S` can reach into an item, or when one text has two readings, even if
+no captured value changes (SAFEX20 §7.5). A consumer that cuts at `S` would
+otherwise be handed an item the pattern never saw:
+
+```rust
+use safex_lang::{compile, Code, Options, Parameters};
+
+let dates = "pattern p:\n    whole text\n    \
+    (exactly 4 of digit, \"-\", exactly 2 of digit), repeated, separated by \"-\"\n";
+let refused = compile(dates, None, &Parameters::new(), &Options::default()).unwrap_err();
+assert_eq!(refused.codes(), [Code::AmbiguousSeparator]);
+```
+
+There is no switch that turns this into a warning.
+
 ## Snippets and modules (SAFEX23)
 
 ```rust
@@ -154,7 +172,8 @@ SAFEX_FUZZ_SECONDS=600 cargo test --release -p safex-lang --test fuzz_targets \
 Fuzzing uses the repository's own engine (VER06,
 `coding_adventures_test_bootstrap::fuzz`), on stable Rust. The two targets,
 `parse_source` and `parse_modules`, and the seeds in `tests/fuzz_seeds/` are
-in `tests/fuzz_targets.rs`. A short campaign of each runs with the tests.
+in `tests/fuzz_support/targets.rs`; the campaigns that drive them are in
+`tests/fuzz_targets.rs`. A short campaign of each runs with the tests.
 
 To re-run an input, or count what a directory of inputs reaches, use the
 `replay_corpus` example. It is not a test: without both settings it exits with
@@ -165,7 +184,8 @@ SAFEX_FUZZ_REPLAY=DIR SAFEX_FUZZ_TARGET=parse_source \
     cargo run --release -p safex-lang --example replay_corpus
 ```
 
-The `observe` feature, which only the crate's own tests turn on, reports what
+The `observe` feature, which only the crate's own tests and examples turn on
+(through its dev-dependency on itself), reports what
 the front end did with an input; that is the engine's coverage signal.
 
 The generated tables in `src/_tokens.rs` and `src/_grammar.rs` follow the

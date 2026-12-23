@@ -30,7 +30,9 @@
 //! only if the name has the same device and inode as the open handle and the
 //! file has `nlink == 1` at load time (CWE-62). That is a statement about the
 //! moment of the load, not about the file's history (see below). A module
-//! replaced while it is being opened is refused. Every symbolic link below the
+//! replaced while it is being opened is refused; that holds only without
+//! [`DirectoryLoader::allowing_hard_links`], which drops the second look at the
+//! name. Every symbolic link below the
 //! root is refused, wherever it points (CWE-59), and so is a file with more
 //! than one name: a **hard link** to a file elsewhere is otherwise an ordinary
 //! file, whose first line a diagnostic would show (CWE-209). Names cannot climb out
@@ -46,10 +48,10 @@
 //!   into, so files from elsewhere can appear there, hard-link count and all;
 //! - an **outside file whose original name is later removed or replaced**
 //!   becomes loadable through a link made earlier. While both names exist the
-//!   load is [`LoadError::HardLinked`]; after the owner saves the file
-//!   atomically (new file, renamed over the old), deletes it, or log rotation
-//!   does, the link below the root is the old file's only name and it loads,
-//!   old contents and all. No race is involved and the loader cannot detect it
+//!   load is [`LoadError::HardLinked`]; once the **last** outside name is gone
+//!   (the owner saves the file atomically, deletes it, or log rotation does),
+//!   the link below the root is the old file's only name and it loads, old
+//!   contents and all. No race is involved and the loader cannot detect it
 //!   (CWE-62, CWE-200);
 //! - on a **case-insensitive** file system the name `a` also opens `A.safex`
 //!   (two module names still never mean one file, since names are lowercase);
