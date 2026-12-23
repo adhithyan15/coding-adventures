@@ -220,3 +220,24 @@ fn a_wide_clause_head_unifies_in_linear_time() {
     src.push_str("? top\n");
     run_within("gt_wide_head", &src, 20);
 }
+
+/// Repeating one variable across a wide head binds it into a long chain, and
+/// every later use follows the chain again.
+#[test]
+fn following_long_binding_chains_is_charged() {
+    let n = 2_000;
+    let hs: Vec<String> = (0..n).map(|i| format!("$H{i}")).collect();
+    let hs = hs.join(", ");
+    let xs = vec!["$X"; n].join(", ");
+    let ones = vec!["a"; n].join(", ");
+    let mut src = format!("observe base({ones})\n");
+    for i in 0..100 {
+        src.push_str(&format!("observe t(x{i})\n"));
+    }
+    src.push_str(&format!(
+        "rule {{ head: r({hs}) when: base({hs}) }}\n\
+         rule {{ head: q when: t($K), r({xs}), never(k) }}\n? q\n"
+    ));
+    let out = run_within("gt_chain", &src, 30);
+    assert!(out.contains("\"truncated_queries\":[\"q\"]"), "{out}");
+}

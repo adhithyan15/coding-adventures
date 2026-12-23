@@ -213,12 +213,15 @@ pub enum Term {
 
 impl Term {
     /// What copying this node alone costs, in units of about one small node:
-    /// text counts by its length, so a budget cannot be passed by one huge atom.
+    /// names, text and digits count by their length, so a budget cannot be
+    /// passed by one huge atom, variable name or number.
     pub fn node_weight(&self) -> usize {
         let text = match self {
             Term::Atom(s) | Term::Str(s) => s.len(),
             Term::Compound { functor, .. } => functor.len(),
-            Term::Num(_) | Term::Var(_) => 0,
+            Term::Var(v) => v.display_name.as_ref().map_or(0, String::len),
+            Term::Num(Number::Exact(d)) => d.mantissa().num_limbs() * 4,
+            Term::Num(_) => 0,
         };
         1 + text / 64
     }
@@ -360,6 +363,27 @@ impl Substitution {
         current
     }
 
+    /// [`resolve_ref`](Self::resolve_ref) that pays one unit of `work` per
+    /// binding followed. Variables can be bound in long chains, and following
+    /// one again for each use costs far more than the terms involved suggest.
+    pub fn resolve_within<'a>(
+        &'a self,
+        term: &'a Term,
+        work: &mut u64,
+    ) -> Result<&'a Term, UnifyBudgetExceeded> {
+        let mut current = term;
+        while let Term::Var(v) = current {
+            match self.bindings.get(&v.id) {
+                Some(bound) => {
+                    *work = work.checked_sub(1).ok_or(UnifyBudgetExceeded)?;
+                    current = bound;
+                }
+                None => break,
+            }
+        }
+        Ok(current)
+    }
+
     /// How many term nodes the bindings hold, which is what copying this
     /// substitution costs. Counting stops once it passes `limit`.
     pub fn term_nodes(&self, limit: usize) -> usize {
@@ -457,7 +481,7 @@ impl Metered<'_> {
         if !matches!(term, Term::Var(_)) {
             return Ok(Cow::Borrowed(term));
         }
-        let value = self.subst.resolve_ref(term).clone();
+        let value = self.subst.resolve_within(term, self.work)?.clone();
         self.pay_for_copy(&value)?;
         Ok(Cow::Owned(value))
     }
@@ -732,6 +756,28 @@ mod tests {
         let x = Term::Var(var("X"));
         assert!(unify(&x, &deep, &Substitution::empty()).is_some());
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
+    fn long_names_and_numbers_weigh_by_their_size() {
+        let long = "v".repeat(6_400);
+        assert!(Term::Var(var(&long)).node_weight() > 100);
+        let digits: bignum_core::BigDecimal = "7".repeat(3_000).parse().unwrap();
+        assert!(Term::Num(Number::Exact(digits)).node_weight() > 10);
+    }
+
+    #[test]
+    fn following_a_binding_chain_is_paid_per_link() {
+        let vars: Vec<LogicVar> = (0..11).map(|_| var("X")).collect();
+        let mut subst = Substitution::empty();
+        for pair in vars.windows(2) {
+            subst = subst.extend(pair[0].id, Term::Var(pair[1].clone()));
+        }
+        let first = Term::Var(vars[0].clone());
+        let mut work = 10;
+        assert!(subst.resolve_within(&first, &mut work).is_ok());
+        assert_eq!(work, 0);
+        assert!(subst.resolve_within(&first, &mut work).is_err());
     }
 
     #[test]

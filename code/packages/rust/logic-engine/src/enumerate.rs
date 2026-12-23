@@ -283,9 +283,15 @@ impl SearchBudget {
         let mut stack = vec![term];
         let (mut nodes, mut weight) = (0usize, 0usize);
         while let Some(term) = stack.pop() {
-            let term = subst.resolve_ref(term);
+            // Paid as it goes: following bindings can cost more than the term.
+            let term = subst.resolve_within(term, &mut self.work).map_err(|_| {
+                self.work = 0;
+                ResolutionLimitExceeded
+            })?;
+            let node = term.node_weight();
+            self.spend(node)?;
             nodes += 1;
-            weight += term.node_weight();
+            weight += node;
             if let Term::Compound { args, .. } = term {
                 stack.extend(args);
             }
@@ -293,7 +299,6 @@ impl SearchBudget {
                 return Err(ResolutionLimitExceeded);
             }
         }
-        self.spend(weight)?;
         Ok(weight)
     }
 }
@@ -366,8 +371,9 @@ fn solve(
     if depth >= MAX_SLD_DEPTH || frames >= MAX_RESOLVER_FRAMES {
         return Err(ResolutionLimitExceeded);
     }
+    // Measured first, so the walk below is already paid for.
+    let goal_size = budget.measure(goal, subst)?;
     let resolved = subst.walk(goal);
-    let goal_size = budget.measure(&resolved, subst)?;
     let bindings = budget.size_of(subst);
     // Sizing the bindings walks them, whether or not any clause then matches.
     budget.spend(bindings)?;
