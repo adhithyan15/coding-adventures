@@ -428,6 +428,32 @@ class BooksRequiredGateTests(unittest.TestCase):
             ),
         )
 
+    def test_macos_bash_half_runs_daily_with_the_required_jobs_steps(self) -> None:
+        # The macOS half of the compile-driver check moved out of the required
+        # pull-request gate into a daily workflow. Its steps must be the gate's
+        # steps, byte for byte, so the two halves test the same thing.
+        daily = (
+            SCRIPTS_DIR.parents[1] / ".github/workflows/human-languages-books-macos.yml"
+        ).read_text(encoding="utf-8")
+        job = book_job(daily, "bash_compat_macos")
+        self.assertEqual(book_field(job, "runs-on", 4), "macos-latest")
+        def steps(block: str) -> str:
+            # The step list ends at the first line that is not indented as a
+            # step (a blank line or the next job's leading comment).
+            body = block.split("    steps:\n", 1)[1].splitlines()
+            kept = list(itertools.takewhile(lambda line: line.startswith("      "), body))
+            self.assertTrue(kept)
+            return "\n".join(kept)
+
+        self.assertEqual(steps(job), steps(book_job(self.source, "bash_compat")))
+        # Daily and on demand only: never on a pull request or a push.
+        on = daily.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(
+            on, "  schedule:\n    - cron: '41 4 * * *'\n  workflow_dispatch:"
+        )
+        for trigger in ("pull_request", "push:"):
+            self.assertNotIn(trigger, on)
+
     def test_worker_selection_and_test_module_stay_selected(self) -> None:
         for name in ("build", "bash_compat", "windows_shard_boundary"):
             worker = book_job(self.source, name)
@@ -448,7 +474,10 @@ class BooksRequiredGateTests(unittest.TestCase):
             "windows-latest",
         )
         bash = book_job(self.source, "bash_compat")
-        self.assertIn("        os: [ubuntu-latest, macos-latest]", bash)
+        # The required gate never waits on a hosted macOS runner; the macOS
+        # half runs daily in its own workflow (checked below).
+        self.assertIn("        os: [ubuntu-latest]\n", bash)
+        self.assertNotIn("macos", bash.split("    steps:\n", 1)[0])
         self.assertIn("      fail-fast: false", bash)
         # Keep the already-selected file in both detector path lists and its
         # actual build unittest invocation, without another discovery registry.
