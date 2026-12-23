@@ -462,9 +462,9 @@ far lower for most built-ins, and no promise about a text nobody tried.
   step budget.
 
 **Guidance.** Validate with `whole text`. To search large untrusted input for
-host names or timestamps, cut it into pieces first (lines, fields), or set budgets for the
-size you accept. A budget running out is an error, never "no match": treat it
-as a refusal.
+host names or timestamps, cut it into pieces first (lines, fields), or set
+budgets for the size you accept. A budget running out is an error, never "no
+match": treat it as a refusal.
 
 ## 7. Versioning
 
