@@ -48,13 +48,15 @@
 % Provenance: reproduces, byte-for-byte, the SAME three NASA sentences
 % already quoted inside `heat-transfer.adj`'s own header, from the SAME
 % NASA Next Gen STEM "Thermal Energy Transfer" Educator Notes that table
-% already cites — no new WebFetch, only a different schema decoding the
-% example half of each already-verified quote. An ADJ `table` carries ONE
-% provenance envelope (per `heat-transfer.adj`'s own convention), so
-% `source`/`locator`/`trust` below hold the conduction span; the other two
-% rows' own spans are listed above for independent auditability. `trust
-% authoritative` — the same tier `heat-transfer.adj` already carries (a
-% primary U.S. government NASA education page).
+% already cites — copied and not re-checked against the page at authoring; only
+% the schema differs, decoding the example half of each already-verified quote.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here
+% (per `heat-transfer.adj`'s own convention), `source`/`locator`/`trust` below
+% hold the conduction span; the other two rows' own spans are listed above for
+% independent auditability. `trust authoritative` — the same tier
+% `heat-transfer.adj` already carries (a primary U.S. government NASA education
+% page).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

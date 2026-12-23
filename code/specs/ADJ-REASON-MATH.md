@@ -763,7 +763,7 @@ one per underlying trace step, in a single canonical document order:
    with any nested `evidence_proof`, `FromNegation`, table `lookup`, solver certificate),
    each naming the clause that fired and what it concluded.
 4. **Adjudication** — the ranked hypotheses, the leader, and the decision (`determinate`
-   / `kickback` / `empty`) with its margin; for a governed answer, what defeated what and
+   / `kickback` / `indeterminate` / `empty`, ADJ14 "The decision") with its margin; for a governed answer, what defeated what and
    on what ground (context vs tier).
 5. **Abstention**, when it occurred — the typed `AbstentionReason` (§E.4) and its
    explanation, rendered as a first-class step, never a silent gap.

@@ -63,7 +63,9 @@ pub use conversion::{add_or_sub, convert_value, ConvError, Conversion, Conversio
 pub use datetime::{
     after, before, date_add, date_ordinal, days_between, read_date, read_duration_days,
 };
-pub use differential::{differential, Differential, DifferentialDecision, RankedHypothesis};
+pub use differential::{
+    differential, Differential, DifferentialDecision, RankedHypothesis, NO_SUPPORT_REASON,
+};
 pub use dimension::{dimensioned_value, DimError, DimOp, Dimension, Dimensioned};
 pub use enumerate::{
     enumerate_all, enumerate_within, ResolutionLimitExceeded, SearchBudget, MAX_RESOLVER_FRAMES,
