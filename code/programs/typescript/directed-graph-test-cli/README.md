@@ -25,6 +25,9 @@ npm test   # after the installs in BUILD
 The run fails unless the package's own `src/` reaches 95 % line **and** 95 %
 branch coverage.
 
+The same run writes `lcov.info`. A release of the package runs this
+program's `BUILD` in `publish.yml` and passes that file to the release gate.
+
 ## How it fits together
 
 | File | What it does |
