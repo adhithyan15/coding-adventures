@@ -1,0 +1,33 @@
+# Warrant binding manifest (VER04 section 6, VER04j section 4.6) for
+# code/specs/audio-waveform-peaks.warrant.
+#
+# Each Warrant operation binds to a real public export of `audio_waveform_peaks`
+# (`src/lib.rs`), mapping every `PeaksError` variant to its corresponding
+# Warrant `PeaksError` case via `errors=`.
+#
+# proofs_not_live=frontend-refuses-lib: the Rust-subset WIR front end refuses
+# `src/lib.rs` (attributes, `pub mod` submodules, `f32`/`f64`, `String`, `Vec`),
+# so every `steps-bound` obligation is recorded `not-live` (VER04h section 9,
+# check 18).
+package audio_waveform_peaks
+revision 0.1.0
+spec code/specs/audio-waveform-peaks.warrant
+output code/packages/rust/audio-waveform-peaks/tests/generated/warrant_evidence.rs
+seed 0x4155_4430_375f_5750
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct FrameTotal path=audio_waveform_peaks::FrameTotal fields=frames:u64
+struct MipChoice path=audio_waveform_peaks::MipChoice fields=level:u64,stride:u64
+struct TileCount path=audio_waveform_peaks::TileCount fields=tiles:u64
+struct BudgetRemaining path=audio_waveform_peaks::BudgetRemaining fields=remaining:u64
+
+op validate_frame_range_u64 export=validate_frame_range_u64 ret=(u64,u64) errors=audio_waveform_peaks::PeaksError/InvalidParameter=INVALID_PARAMETER,ZeroDivision=ZERO_DIVISION,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED,StftFailure=STFT_FAILURE,PcmFailure=PCM_FAILURE faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op validate_chunk_bounds_u64 export=validate_chunk_bounds_u64 errors=audio_waveform_peaks::PeaksError/InvalidParameter=INVALID_PARAMETER,ZeroDivision=ZERO_DIVISION,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED,StftFailure=STFT_FAILURE,PcmFailure=PCM_FAILURE faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op select_mip_level_u64 export=select_mip_level_u64 errors=audio_waveform_peaks::PeaksError/InvalidParameter=INVALID_PARAMETER,ZeroDivision=ZERO_DIVISION,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED,StftFailure=STFT_FAILURE,PcmFailure=PCM_FAILURE faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op compute_bucket_span_u64 export=compute_bucket_span_u64 ret=(u64,u64) errors=audio_waveform_peaks::PeaksError/InvalidParameter=INVALID_PARAMETER,ZeroDivision=ZERO_DIVISION,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED,StftFailure=STFT_FAILURE,PcmFailure=PCM_FAILURE faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op validate_tile_budget_u64 export=validate_tile_budget_u64 errors=audio_waveform_peaks::PeaksError/InvalidParameter=INVALID_PARAMETER,ZeroDivision=ZERO_DIVISION,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED,StftFailure=STFT_FAILURE,PcmFailure=PCM_FAILURE faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_work_budget_u64 export=validate_work_budget_u64 errors=audio_waveform_peaks::PeaksError/InvalidParameter=INVALID_PARAMETER,ZeroDivision=ZERO_DIVISION,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED,StftFailure=STFT_FAILURE,PcmFailure=PCM_FAILURE faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op dirty_stft_frame_bounds_u64 export=dirty_stft_frame_bounds_u64 ret=(u64,u64) errors=audio_waveform_peaks::PeaksError/InvalidParameter=INVALID_PARAMETER,ZeroDivision=ZERO_DIVISION,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,OutOfBounds=OUT_OF_BOUNDS,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED,StftFailure=STFT_FAILURE,PcmFailure=PCM_FAILURE faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib

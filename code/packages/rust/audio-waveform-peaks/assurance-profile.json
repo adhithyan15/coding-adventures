@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "audio-waveform-peaks",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are multi-channel audio sample amplitudes, mipmap peak summaries, 2D STFT spectrogram tiles, frame indices, and work budget counters only"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure headless audio waveform peak pyramid and 2D STFT spectrogram LOD tile transform: no cipher, hash, MAC, or cryptographic operation"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: Warrant-bound operations (validate_frame_range_u64, validate_chunk_bounds_u64, select_mip_level_u64, compute_bucket_span_u64, validate_tile_budget_u64, validate_work_budget_u64, dirty_stft_frame_bounds_u64) execute in O(1) constant time, and WaveformPyramid/SpectrogramCache enforce MAX_LEVELS = 20, MAX_CHANNELS = 16, MAX_SOURCE_FRAMES = 268435456, MAX_CHUNK_FRAMES = 1048576, MAX_TILES = 65536, MAX_QUERY_BINS = 16384, and WorkBudget <= MAX_WORK_BUDGET = 268435456 upfront and inside every inner loop, with zero recursion and zero regexes"
+    }
+  }
+}

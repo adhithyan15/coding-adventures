@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/audio-waveform-peaks",
+  "source_digest": "9fbafe42fdcb360526c58c398cbda1698885301071019b0388e7a0c919c21662",
+  "manifest_digest": "6c076faba181b11539e920feb941af3fc03df4e713dc3088dfee4ce81a3c089c",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

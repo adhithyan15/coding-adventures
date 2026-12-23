@@ -1,0 +1,308 @@
+-- AUD07 / VER04h / VER04r -- Headless waveform mipmap peak pyramid and
+-- 2D STFT spectrogram LOD tile cache: checked frame ranges, chunk bounds,
+-- mip level selection, exact bucket partitioning, tile budget bounds,
+-- work budget accounting, and dirty STFT frame range bounds.
+--
+-- Warrant v1 specification for rust/audio-waveform-peaks, bound to the real
+-- public crate exports via evidence.bindings and verified against both the
+-- generated Rust evidence harness and the independent Warrant oracle.
+
+warrant audio_waveform_peaks v1
+  error PeaksError = INVALID_PARAMETER | ZERO_DIVISION | ARITHMETIC_OVERFLOW | LIMIT_EXCEEDED | OUT_OF_BOUNDS | WORK_BUDGET_EXHAUSTED | STFT_FAILURE | PCM_FAILURE
+
+  record FrameTotal(frames: U64)
+  record MipChoice(level: U64, stride: U64)
+  record TileCount(tiles: U64)
+  record BudgetRemaining(remaining: U64)
+
+  -- ---- domain constants ----------------------------------------------------
+  model u64_max_int() -> Int = to_nat(18446744073709551615u64)
+  model max_levels() -> U64 = 20u64
+  model max_source_frames() -> U64 = 268435456u64
+  model max_chunk_frames() -> U64 = 1048576u64
+  model max_tiles() -> U64 = 65536u64
+  model max_query_bins() -> U64 = 16384u64
+  model max_work_budget() -> U64 = 268435456u64
+
+  -- ---- 1. validate_frame_range_u64 -----------------------------------------
+  model validate_frame_range_model(start_frame: U64, end_frame: U64, total_frames: U64) -> Result<(U64, U64), PeaksError> = if total_frames > max_source_frames() then Err(PeaksError.LIMIT_EXCEEDED) else (if start_frame >= end_frame then Err(PeaksError.INVALID_PARAMETER) else (if end_frame > total_frames then Err(PeaksError.OUT_OF_BOUNDS) else Ok((start_frame, end_frame))))
+
+  -- ---- 2. validate_chunk_bounds_u64 ----------------------------------------
+  model chunk_sum_int(current_frames: U64, chunk_frames: U64) -> Int = to_nat(current_frames) + to_nat(chunk_frames)
+  model validate_chunk_bounds_model(current_frames: U64, chunk_frames: U64) -> Result<FrameTotal, PeaksError> = if chunk_frames == 0u64 then Err(PeaksError.INVALID_PARAMETER) else (if chunk_frames > max_chunk_frames() then Err(PeaksError.LIMIT_EXCEEDED) else (if chunk_sum_int(current_frames, chunk_frames) > u64_max_int() then Err(PeaksError.ARITHMETIC_OVERFLOW) else (if chunk_sum_int(current_frames, chunk_frames) > to_nat(max_source_frames()) then Err(PeaksError.LIMIT_EXCEEDED) else Ok(FrameTotal(wrap<U64>(chunk_sum_int(current_frames, chunk_frames)))))))
+
+  -- ---- 3. select_mip_level_u64 ---------------------------------------------
+  model raw_mip_15_19(bf: U64) -> U64 = if bf >= 524288u64 then 19u64 else (if bf >= 262144u64 then 18u64 else (if bf >= 131072u64 then 17u64 else (if bf >= 65536u64 then 16u64 else 15u64)))
+  model raw_mip_10_14(bf: U64) -> U64 = if bf >= 16384u64 then 14u64 else (if bf >= 8192u64 then 13u64 else (if bf >= 4096u64 then 12u64 else (if bf >= 2048u64 then 11u64 else 10u64)))
+  model raw_mip_5_9(bf: U64) -> U64 = if bf >= 512u64 then 9u64 else (if bf >= 256u64 then 8u64 else (if bf >= 128u64 then 7u64 else (if bf >= 64u64 then 6u64 else 5u64)))
+  model raw_mip_0_4(bf: U64) -> U64 = if bf >= 16u64 then 4u64 else (if bf >= 8u64 then 3u64 else (if bf >= 4u64 then 2u64 else (if bf >= 2u64 then 1u64 else 0u64)))
+  model raw_mip_level(bf: U64) -> U64 = if bf >= 32768u64 then raw_mip_15_19(bf) else (if bf >= 1024u64 then raw_mip_10_14(bf) else (if bf >= 32u64 then raw_mip_5_9(bf) else raw_mip_0_4(bf)))
+  model pow2_15_19(lvl: U64) -> U64 = if lvl == 19u64 then 524288u64 else (if lvl == 18u64 then 262144u64 else (if lvl == 17u64 then 131072u64 else (if lvl == 16u64 then 65536u64 else 32768u64)))
+  model pow2_10_14(lvl: U64) -> U64 = if lvl == 14u64 then 16384u64 else (if lvl == 13u64 then 8192u64 else (if lvl == 12u64 then 4096u64 else (if lvl == 11u64 then 2048u64 else 1024u64)))
+  model pow2_5_9(lvl: U64) -> U64 = if lvl == 9u64 then 512u64 else (if lvl == 8u64 then 256u64 else (if lvl == 7u64 then 128u64 else (if lvl == 6u64 then 64u64 else 32u64)))
+  model pow2_0_4(lvl: U64) -> U64 = if lvl == 4u64 then 16u64 else (if lvl == 3u64 then 8u64 else (if lvl == 2u64 then 4u64 else (if lvl == 1u64 then 2u64 else 1u64)))
+  model pow2_level(lvl: U64) -> U64 = if lvl >= 15u64 then pow2_15_19(lvl) else (if lvl >= 10u64 then pow2_10_14(lvl) else (if lvl >= 5u64 then pow2_5_9(lvl) else pow2_0_4(lvl)))
+  model clamp_level(raw: U64, max_lvl: U64) -> U64 = if raw < max_lvl then raw else wrap<U64>(to_nat(max_lvl) - 1)
+  model select_mip_model(bucket_frames: U64, max_lvl: U64) -> Result<MipChoice, PeaksError> = if bucket_frames == 0u64 then Err(PeaksError.ZERO_DIVISION) else (if max_lvl == 0u64 then Err(PeaksError.INVALID_PARAMETER) else (if max_lvl > max_levels() then Err(PeaksError.LIMIT_EXCEEDED) else Ok(MipChoice(clamp_level(raw_mip_level(bucket_frames), max_lvl), pow2_level(clamp_level(raw_mip_level(bucket_frames), max_lvl))))))
+
+  -- ---- 4. compute_bucket_span_u64 ------------------------------------------
+  model bucket_span_frames(start_frame: U64, end_frame: U64) -> Int = to_nat(end_frame) - to_nat(start_frame)
+  model bucket_start_int(start_frame: U64, end_frame: U64, num_buckets: U64, bucket_idx: U64) -> Int = to_nat(start_frame) + unwrap_or(div(to_nat(bucket_idx) * bucket_span_frames(start_frame, end_frame), to_nat(num_buckets)), 0)
+  model bucket_end_int(start_frame: U64, end_frame: U64, num_buckets: U64, bucket_idx: U64) -> Int = if bucket_span_frames(start_frame, end_frame) < to_nat(num_buckets) then bucket_start_int(start_frame, end_frame, num_buckets, bucket_idx) + 1 else to_nat(start_frame) + unwrap_or(div((to_nat(bucket_idx) + 1) * bucket_span_frames(start_frame, end_frame), to_nat(num_buckets)), 0)
+  model compute_bucket_span_model(start_frame: U64, end_frame: U64, num_buckets: U64, bucket_idx: U64) -> Result<(U64, U64), PeaksError> = if num_buckets == 0u64 then Err(PeaksError.ZERO_DIVISION) else (if num_buckets > max_query_bins() then Err(PeaksError.LIMIT_EXCEEDED) else (if end_frame > max_source_frames() then Err(PeaksError.LIMIT_EXCEEDED) else (if start_frame >= end_frame then Err(PeaksError.INVALID_PARAMETER) else (if bucket_idx >= num_buckets then Err(PeaksError.OUT_OF_BOUNDS) else Ok((wrap<U64>(bucket_start_int(start_frame, end_frame, num_buckets, bucket_idx)), wrap<U64>(bucket_end_int(start_frame, end_frame, num_buckets, bucket_idx))))))))
+
+  -- ---- 5. validate_tile_budget_u64 -----------------------------------------
+  model tiles_overflows_u64(tiles_x: U64, tiles_y: U64) -> Bool = to_nat(tiles_x) > unwrap_or(div(u64_max_int(), to_nat(tiles_y)), 0)
+  model tiles_prod_int(tiles_x: U64, tiles_y: U64) -> Int = to_nat(tiles_x) * to_nat(tiles_y)
+  model tiles_total_int(tiles_x: U64, tiles_y: U64, existing_tiles: U64) -> Int = to_nat(existing_tiles) + tiles_prod_int(tiles_x, tiles_y)
+  model validate_tile_budget_model(tiles_x: U64, tiles_y: U64, existing_tiles: U64) -> Result<TileCount, PeaksError> = if tiles_x == 0u64 or tiles_y == 0u64 then Err(PeaksError.ZERO_DIVISION) else (if tiles_overflows_u64(tiles_x, tiles_y) then Err(PeaksError.ARITHMETIC_OVERFLOW) else (if tiles_total_int(tiles_x, tiles_y, existing_tiles) > u64_max_int() then Err(PeaksError.ARITHMETIC_OVERFLOW) else (if tiles_total_int(tiles_x, tiles_y, existing_tiles) > to_nat(max_tiles()) then Err(PeaksError.LIMIT_EXCEEDED) else Ok(TileCount(wrap<U64>(tiles_total_int(tiles_x, tiles_y, existing_tiles)))))))
+
+  -- ---- 6. validate_work_budget_u64 -----------------------------------------
+  model validate_work_budget_model(remaining: U64, requested: U64) -> Result<BudgetRemaining, PeaksError> = if remaining > max_work_budget() then Err(PeaksError.LIMIT_EXCEEDED) else (if requested > remaining then Err(PeaksError.WORK_BUDGET_EXHAUSTED) else Ok(BudgetRemaining(wrap<U64>(to_nat(remaining) - to_nat(requested)))))
+
+  -- ---- 7. dirty_stft_frame_bounds_u64 --------------------------------------
+  model dirty_first_stft(dirty_start: U64, n_fft: U64, hop_length: U64) -> Int = if dirty_start < n_fft then 0 else unwrap_or(div(to_nat(dirty_start) - to_nat(n_fft), to_nat(hop_length)), 0) + 1
+  model dirty_last_raw(dirty_end: U64, hop_length: U64) -> Int = unwrap_or(div(to_nat(dirty_end) + to_nat(hop_length) - 1, to_nat(hop_length)), 0)
+  model dirty_first_clamped(dirty_start: U64, n_fft: U64, hop_length: U64, total_stft_frames: U64) -> Int = if dirty_first_stft(dirty_start, n_fft, hop_length) < to_nat(total_stft_frames) then dirty_first_stft(dirty_start, n_fft, hop_length) else to_nat(total_stft_frames)
+  model dirty_last_clamped(dirty_end: U64, hop_length: U64, total_stft_frames: U64) -> Int = if dirty_last_raw(dirty_end, hop_length) < to_nat(total_stft_frames) then dirty_last_raw(dirty_end, hop_length) else to_nat(total_stft_frames)
+  model dirty_stft_bounds_model(dirty_start: U64, dirty_end: U64, n_fft: U64, hop_length: U64, total_stft_frames: U64) -> Result<(U64, U64), PeaksError> = if n_fft == 0u64 or hop_length == 0u64 then Err(PeaksError.ZERO_DIVISION) else (if dirty_end > max_source_frames() or total_stft_frames > max_source_frames() then Err(PeaksError.LIMIT_EXCEEDED) else (if dirty_start >= dirty_end then Err(PeaksError.INVALID_PARAMETER) else Ok((wrap<U64>(dirty_first_clamped(dirty_start, n_fft, hop_length, total_stft_frames)), wrap<U64>(if dirty_last_clamped(dirty_end, hop_length, total_stft_frames) > dirty_first_clamped(dirty_start, n_fft, hop_length, total_stft_frames) then dirty_last_clamped(dirty_end, hop_length, total_stft_frames) else dirty_first_clamped(dirty_start, n_fft, hop_length, total_stft_frames))))))
+
+  -- ---- Operations ----------------------------------------------------------
+  op validate_frame_range_u64(start_frame: U64, end_frame: U64, total_frames: U64) -> Result<(U64, U64), PeaksError>
+  op validate_chunk_bounds_u64(current_frames: U64, chunk_frames: U64) -> Result<FrameTotal, PeaksError>
+  op select_mip_level_u64(bucket_frames: U64, max_levels: U64) -> Result<MipChoice, PeaksError>
+  op compute_bucket_span_u64(start_frame: U64, end_frame: U64, num_buckets: U64, bucket_idx: U64) -> Result<(U64, U64), PeaksError>
+  op validate_tile_budget_u64(tiles_x: U64, tiles_y: U64, existing_tiles: U64) -> Result<TileCount, PeaksError>
+  op validate_work_budget_u64(remaining: U64, requested: U64) -> Result<BudgetRemaining, PeaksError>
+  op dirty_stft_frame_bounds_u64(dirty_start: U64, dirty_end: U64, n_fft: U64, hop_length: U64, total_stft_frames: U64) -> Result<(U64, U64), PeaksError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_frame_range_u64:
+    start_frame public
+    end_frame public
+    total_frames public
+  labels validate_chunk_bounds_u64:
+    current_frames public
+    chunk_frames public
+  labels select_mip_level_u64:
+    bucket_frames public
+    max_levels public
+  labels compute_bucket_span_u64:
+    start_frame public
+    end_frame public
+    num_buckets public
+    bucket_idx public
+  labels validate_tile_budget_u64:
+    tiles_x public
+    tiles_y public
+    existing_tiles public
+  labels validate_work_budget_u64:
+    remaining public
+    requested public
+  labels dirty_stft_frame_bounds_u64:
+    dirty_start public
+    dirty_end public
+    n_fft public
+    hop_length public
+    total_stft_frames public
+
+  input validate_frame_range_u64.start_frame:
+    hostile
+    ensures no_panic, terminates
+  input validate_frame_range_u64.end_frame:
+    hostile
+    ensures no_panic, terminates
+  input validate_frame_range_u64.total_frames:
+    hostile
+    rejects total_frames > 268435456u64 with PeaksError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_chunk_bounds_u64.current_frames:
+    hostile
+    ensures no_panic, terminates
+  input validate_chunk_bounds_u64.chunk_frames:
+    hostile
+    rejects chunk_frames == 0u64 with PeaksError.INVALID_PARAMETER
+    rejects chunk_frames > 1048576u64 with PeaksError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input select_mip_level_u64.bucket_frames:
+    hostile
+    rejects bucket_frames == 0u64 with PeaksError.ZERO_DIVISION
+    ensures no_panic, terminates
+  input select_mip_level_u64.max_levels:
+    hostile
+    rejects max_levels == 0u64 with PeaksError.INVALID_PARAMETER
+    rejects max_levels > 20u64 with PeaksError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input compute_bucket_span_u64.start_frame:
+    hostile
+    ensures no_panic, terminates
+  input compute_bucket_span_u64.end_frame:
+    hostile
+    ensures no_panic, terminates
+  input compute_bucket_span_u64.num_buckets:
+    hostile
+    rejects num_buckets == 0u64 with PeaksError.ZERO_DIVISION
+    rejects num_buckets > 16384u64 with PeaksError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input compute_bucket_span_u64.bucket_idx:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_tile_budget_u64.tiles_x:
+    hostile
+    rejects tiles_x == 0u64 with PeaksError.ZERO_DIVISION
+    ensures no_panic, terminates
+  input validate_tile_budget_u64.tiles_y:
+    hostile
+    rejects tiles_y == 0u64 with PeaksError.ZERO_DIVISION
+    ensures no_panic, terminates
+  input validate_tile_budget_u64.existing_tiles:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_work_budget_u64.remaining:
+    hostile
+    rejects remaining > 268435456u64 with PeaksError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input validate_work_budget_u64.requested:
+    hostile
+    ensures no_panic, terminates
+
+  input dirty_stft_frame_bounds_u64.dirty_start:
+    hostile
+    ensures no_panic, terminates
+  input dirty_stft_frame_bounds_u64.dirty_end:
+    hostile
+    ensures no_panic, terminates
+  input dirty_stft_frame_bounds_u64.n_fft:
+    hostile
+    rejects n_fft == 0u64 with PeaksError.ZERO_DIVISION
+    ensures no_panic, terminates
+  input dirty_stft_frame_bounds_u64.hop_length:
+    hostile
+    rejects hop_length == 0u64 with PeaksError.ZERO_DIVISION
+    ensures no_panic, terminates
+  input dirty_stft_frame_bounds_u64.total_stft_frames:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_frame_range_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_chunk_bounds_u64:
+    steps <= 64
+    depth <= 4
+  bound select_mip_level_u64:
+    steps <= 128
+    depth <= 4
+  bound compute_bucket_span_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_tile_budget_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_work_budget_u64:
+    steps <= 64
+    depth <= 4
+  bound dirty_stft_frame_bounds_u64:
+    steps <= 64
+    depth <= 4
+
+  -- ---- Known examples -----------------------------------------------------
+  example frame_range_valid:
+    validate_frame_range_u64(100u64, 500u64, 1000u64) == Ok((100u64, 500u64))
+  example frame_range_empty_rejected:
+    validate_frame_range_u64(500u64, 500u64, 1000u64) == Err(PeaksError.INVALID_PARAMETER)
+  example frame_range_oob_rejected:
+    validate_frame_range_u64(500u64, 1001u64, 1000u64) == Err(PeaksError.OUT_OF_BOUNDS)
+  example frame_range_limit_rejected:
+    validate_frame_range_u64(0u64, 1u64, 268435457u64) == Err(PeaksError.LIMIT_EXCEEDED)
+
+  example chunk_bounds_valid:
+    validate_chunk_bounds_u64(1024u64, 512u64) == Ok(FrameTotal(1536u64))
+  example chunk_bounds_zero_rejected:
+    validate_chunk_bounds_u64(1024u64, 0u64) == Err(PeaksError.INVALID_PARAMETER)
+  example chunk_bounds_over_chunk_cap:
+    validate_chunk_bounds_u64(0u64, 1048577u64) == Err(PeaksError.LIMIT_EXCEEDED)
+  example chunk_bounds_overflow:
+    validate_chunk_bounds_u64(18446744073709551615u64, 1u64) == Err(PeaksError.ARITHMETIC_OVERFLOW)
+
+  example mip_level_one:
+    select_mip_level_u64(1u64, 20u64) == Ok(MipChoice(0u64, 1u64))
+  example mip_level_ten:
+    select_mip_level_u64(10u64, 20u64) == Ok(MipChoice(3u64, 8u64))
+  example mip_level_clamped_by_max:
+    select_mip_level_u64(1024u64, 5u64) == Ok(MipChoice(4u64, 16u64))
+  example mip_level_zero_divisor:
+    select_mip_level_u64(0u64, 20u64) == Err(PeaksError.ZERO_DIVISION)
+
+  example bucket_span_valid:
+    compute_bucket_span_u64(100u64, 200u64, 10u64, 3u64) == Ok((130u64, 140u64))
+  example bucket_span_zoomed_in:
+    compute_bucket_span_u64(10u64, 13u64, 10u64, 5u64) == Ok((11u64, 12u64))
+  example bucket_span_zero_buckets:
+    compute_bucket_span_u64(0u64, 100u64, 0u64, 0u64) == Err(PeaksError.ZERO_DIVISION)
+  example bucket_span_oob_idx:
+    compute_bucket_span_u64(0u64, 100u64, 10u64, 10u64) == Err(PeaksError.OUT_OF_BOUNDS)
+
+  example tile_budget_valid:
+    validate_tile_budget_u64(8u64, 4u64, 100u64) == Ok(TileCount(132u64))
+  example tile_budget_zero_divisor:
+    validate_tile_budget_u64(0u64, 4u64, 0u64) == Err(PeaksError.ZERO_DIVISION)
+  example tile_budget_over_cap:
+    validate_tile_budget_u64(256u64, 257u64, 0u64) == Err(PeaksError.LIMIT_EXCEEDED)
+
+  example work_budget_valid:
+    validate_work_budget_u64(1000u64, 250u64) == Ok(BudgetRemaining(750u64))
+  example work_budget_exhausted:
+    validate_work_budget_u64(100u64, 101u64) == Err(PeaksError.WORK_BUDGET_EXHAUSTED)
+
+  example dirty_stft_valid:
+    dirty_stft_frame_bounds_u64(256u64, 512u64, 256u64, 128u64, 10u64) == Ok((1u64, 4u64))
+  example dirty_stft_zero_hop:
+    dirty_stft_frame_bounds_u64(0u64, 256u64, 256u64, 0u64, 10u64) == Err(PeaksError.ZERO_DIVISION)
+
+  -- ---- Claims --------------------------------------------------------------
+  claim validate_frame_range_matches_model:
+    forall s: U64, e: U64. validate_frame_range_u64(s, e, 1000000u64) == validate_frame_range_model(s, e, 1000000u64)
+  claim validate_frame_range_rejects_over_cap:
+    forall s: U64, e: U64. validate_frame_range_u64(s, e, 268435457u64) == Err(PeaksError.LIMIT_EXCEEDED)
+
+  claim validate_chunk_bounds_matches_model:
+    forall cur: U64, chunk: U64. validate_chunk_bounds_u64(cur, chunk) == validate_chunk_bounds_model(cur, chunk)
+  claim validate_chunk_bounds_rejects_zero:
+    forall cur: U64. validate_chunk_bounds_u64(cur, 0u64) == Err(PeaksError.INVALID_PARAMETER)
+
+  claim select_mip_matches_model:
+    forall bf: U64, ml: Nat | ml <= 20. select_mip_level_u64(bf, wrap<U64>(ml)) == select_mip_model(bf, wrap<U64>(ml))
+  claim select_mip_rejects_zero_divisor:
+    forall ml: Nat | ml <= 20. select_mip_level_u64(0u64, wrap<U64>(ml)) == Err(PeaksError.ZERO_DIVISION)
+  claim select_mip_stride_within_bucket:
+    forall bf: Nat, ml: Nat | bf <= 256 and ml <= 20. match select_mip_level_u64(wrap<U64>(bf), wrap<U64>(ml)) with Ok(mc) -> mc.level < wrap<U64>(ml) and mc.stride >= 1u64 and mc.stride <= wrap<U64>(bf) | Err(_) -> bf == 0 or ml == 0
+
+  claim compute_bucket_span_matches_model:
+    forall nb: Nat, idx: Nat | nb <= 64 and idx <= 64. compute_bucket_span_u64(100u64, 500u64, wrap<U64>(nb), wrap<U64>(idx)) == compute_bucket_span_model(100u64, 500u64, wrap<U64>(nb), wrap<U64>(idx))
+  claim compute_bucket_span_rejects_zero_buckets:
+    forall s: U64, e: U64. compute_bucket_span_u64(s, e, 0u64, 0u64) == Err(PeaksError.ZERO_DIVISION)
+
+  claim validate_tile_budget_matches_model:
+    forall tx: U64, ty: U64. validate_tile_budget_u64(tx, ty, 1000u64) == validate_tile_budget_model(tx, ty, 1000u64)
+  claim validate_tile_budget_rejects_zero:
+    forall tx: U64, ex: U64. validate_tile_budget_u64(tx, 0u64, ex) == Err(PeaksError.ZERO_DIVISION)
+
+  claim validate_work_budget_matches_model:
+    forall avail: U64, req: U64. validate_work_budget_u64(avail, req) == validate_work_budget_model(avail, req)
+  claim validate_work_budget_rejects_excess:
+    forall avail: Nat, req: Nat | avail <= 256 and req <= 300. match validate_work_budget_u64(wrap<U64>(avail), wrap<U64>(req)) with Ok(br) -> br.remaining <= wrap<U64>(avail) | Err(_) -> req > avail
+
+  claim dirty_stft_bounds_matches_model:
+    forall ds: Nat, de: Nat | ds <= 256 and de <= 256. dirty_stft_frame_bounds_u64(wrap<U64>(ds), wrap<U64>(de), 64u64, 32u64, 32u64) == dirty_stft_bounds_model(wrap<U64>(ds), wrap<U64>(de), 64u64, 32u64, 32u64)
+  claim dirty_stft_rejects_zero_hop:
+    forall ds: U64, de: U64. dirty_stft_frame_bounds_u64(ds, de, 64u64, 0u64, 16u64) == Err(PeaksError.ZERO_DIVISION)
