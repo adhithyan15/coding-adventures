@@ -25,6 +25,7 @@ touches the host.
 | H3 | "I want to eventually retire required_capabilities.json but for historical reasons we need it here. But in the future, you would import file::env into Warrant or have Warrant files specifically for that so that the interface you get injected for accessing the file system and others is very narrow and you cannot do anything outside of that." (D19) | §4, §7 |
 | H4 | "test/bootstrap should not be talking to things like console directly. Instead, we can use a wrapper interfaces to call into them. And you can add interfaces for it through Warrant" | §9.3, §9.4 |
 | H5 | "make sure you are using CLI builder to build the test/bootstrap CLI. And move things like calling unit test to be plugins. If no source code changes, we shouldn't be running unit tests. All of these should be Kiln plugins or something like that." (P23) | §9.2, §9.4 |
+| H6 | P26, answering this draft's questions: "No factory" (should host ports have a factory port?), "Keep the JSON until a check exists" (what stops a pull request widening a grant?), and "Empty environment everywhere" (should test files see the user's environment?) | §3.3, §7.2, §9.4 |
 
 P23 also settles, as the coordinator recorded it: the CLI is rebuilt on `typescript/cli-builder` in
 a separate composition package `typescript/test-bootstrap-cli`; running and judging unit tests is a
@@ -105,7 +106,7 @@ contract.
 | W3714 | An `attenuates` operation returns the same port and cannot name anything outside the parent's grant. |
 | W3715 | No result contains a grant's target (a native path, a descriptor, a program). |
 | W3716 | An operation over a `fixed_program` grant takes no `Text`. |
-| W3717 | A `host port` needs no factory port (an exception to W3708, see Q1): a factory would have to accept native paths, which is the authority the contract withholds. |
+| W3717 | A `host port` has **no** factory port (H6, an exception to W3708); declaring one is refused. A factory would have to accept native paths, which is the authority the contract withholds. Each adapter has a `bind` function, and only a host file calls it. |
 | W3718 | Error variants carry no fields (stricter than W3703). |
 
 ### 3.4 What is checkable today
@@ -283,13 +284,20 @@ Negative controls: add an unused `fs:write` row; wire a reader with no `fs:read`
 
 ### 7.2 Retiring the file
 
+**The precondition (H6).** `required_capabilities.json` stays until a **required check, built from
+the base commit** (as KILN22 §5.1 builds its judge), refuses any grant wider than base's: a
+category, action or target of the head that base's grants do not cover. A pull request can then
+neither widen a grant nor edit the check that would notice. The file is retired only after that
+check is required. How a deliberate widening is admitted belongs to that check's design, which is
+not in this spec.
+
 1. **Both (now).** Hand-written rows, hand-written mirrors, two-way check.
 2. **Generated ports.** G5 emits interfaces and scoped wrappers, and cross-checks `needs` rows
    against the manifest, as VER04z G5 already plans.
 3. **Declared bindings.** A host file's grants become data (a binding declaration per composer:
    port, keys, targets). The manifest is generated from the bindings, committed and drift-checked.
-4. **Removal.** The analyzer, the runtime guards and Spec 13's signed approval read the bindings;
-   the file is deleted. Approval of a widened target has to move first (Q4).
+4. **Removal.** Only once the check above is required and compares bindings with base's: the
+   analyzer and the runtime guards read the bindings, and the file is deleted.
 
 ## 8. Enforcement, in layers
 
@@ -401,17 +409,40 @@ Three files: `cli.ts` (core: `plan(argv) → Plan`, `execute(plan, ports) → st
 | 70, 114–116 | `path.resolve`, `process.cwd()` | none: building grants | yes |
 | 72, 118 | `existsSync` | `TestRunner.run` / `TextReader.read` answer `NOT_FOUND` | no |
 | 80 | preload URL for never-pass | `TestRunner.run(…, sabotage)` | the adapter adds `--import` |
-| 88–99 | copies the whole environment, `process.execPath`, `spawnSync` | `TestRunner.run(files, seed, sabotage)` | the adapter: program, flags, cwd, environment, limits |
+| 88–99 | copies the whole environment, `process.execPath`, `spawnSync` | `TestRunner.run(files, seed, sabotage)` | the adapter: program, flags, cwd, an empty environment, limits |
 | 101, 104 | child output to stdout and stderr | none: the runner adapter is built to echo | the echo |
 | 110–115 | `__dirname`, `process.env.TF_CORPUS`, candidate paths | `TextReader` with up to four keys, tried in order | reads `TF_CORPUS` to build the grant |
 | 125 | `readFileSync` of the corpus | `TextReader.read` | no |
 | 129–137 | `suite.run` with inline report | `TapOut`, `Reporter` | the two adapters |
 | 142–144 | fatal error handler | `Reporter.problem` | the handler |
 
-Messages keep their text but gain the reporter's prefix. The runner's environment stays the user's,
-as now, chosen visibly by the host file; narrowing it is Q5. Node's `--test` expands globs in its
+Messages keep their text but gain the reporter's prefix. Node's `--test` expands globs in its
 arguments, so the adapter refuses a granted path containing `* ? [ {` and passes absolute paths,
 which also cannot be read as flags.
+
+**The test files' environment is empty (H6),** in interactive runs as in the Kiln action. The
+adapter builds it from nothing and copies no variable of the user's. There is **no way to opt back
+in**: no flag, variable, configuration file or port parameter adds one, and a test that needs a
+value receives it by injection, not from the environment.
+
+- **Node needs no variable to start** on Linux. The adapter starts it by the absolute path fixed at
+  composition (`process.execPath`), so `PATH` is not needed. Observed with Node 22.23.5 under
+  `env -i`: `node --experimental-strip-types --test` runs, and the test process sees only
+  `NODE_TEST_CONTEXT`, which Node itself sets for its children. `os.tmpdir()` falls back to `/tmp`
+  and `os.homedir()` to the password database. So a test that spawns a program by bare name fails.
+- **The Kiln action** gets the same: nothing inherited. It may hold the fixed values KILN00 §9.3
+  and the rule define (KILN22 §4), which Kiln writes itself.
+- **Windows is different, and unverified here.** libuv, under Node's `spawn`, copies certain
+  system and user variables (`PATH`, `SYSTEMROOT`, `TEMP`, `USERNAME`, `USERPROFILE` and others)
+  from the parent when the given environment lacks them. The adapter MUST therefore set each one
+  itself: the operating system's own directories for `SYSTEMDRIVE`, `SYSTEMROOT` and `WINDIR`, the
+  run's scratch directory or an empty value for the rest. A Windows test MUST show the result.
+  macOS is also unverified.
+- `--seed` and sabotage do not travel by environment. Today's `TF_SEED` is read by nothing and is
+  dropped; a mode a test file needs arrives by `--import` preload, as never-pass does.
+
+**Control:** put a marker variable in the parent environment; a test that lists `process.env` must
+not see it.
 
 ### 9.5 `cli-builder`
 
@@ -429,11 +460,12 @@ uses it.
 | S1 | This spec and the five contracts | the five files parse and check | — |
 | S2 | TypeScript mirrors, drift check, §7.1 check | required CI step passes | a renamed operation, a changed constant and a prose-only contract edit each fail |
 | S3 | `test-bootstrap` takes `TapOut` and `Reporter`; `pbt` takes `isCi` | TAP byte-identical on the corpus | a hostile test id forges nothing |
-| S4 | `test-bootstrap-cli` on `cli-builder` | parity with today's CLI tests | each §9.4 refusal |
+| S4 | `test-bootstrap-cli` on `cli-builder` | parity with today's CLI tests, except the empty environment | each §9.4 refusal; a marker variable is not seen |
 | S5 | Source scan and `types: []` | clean on the above | §8's fixtures |
 | S6 | Go mirrors, Judge ports and moved checks (KILN22 slices 1–2) | every row of §9.2 | a planted case per row |
 | S7 | G4 grammar with W3709–W3718; uncomment the ports | both front ends agree on fixtures | one failing fixture per code |
 | S8 | Generated interfaces replace mirrors | drift is byte comparison | a hand edit fails |
+| S9 | Base-built required check on grants (§7.2), then retire the manifest | required on every pull request | a widened target and an edited check each fail |
 
 ## 11. Limits
 
@@ -447,13 +479,12 @@ uses it.
 
 ## 12. Open questions for the owner
 
+Q1, Q4 and Q5 are answered (H6); the other numbers are kept.
+
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | D4 says "factories always have their own interfaces". Should a host port have a factory port? | No. A factory would take native paths. Each adapter package (or host file) has its own `bind` function. |
 | Q2 | D16 lets only `*-composition` import `*-implementation`, and P23 names the CLI package `test-bootstrap-cli`. Where do adapters live? | In host files for now. When two programs need the same one, move it to `host-<name>-node-implementation` and rename the importers `*-composition`. |
 | Q3 | Should `node:test` and `node:async_hooks` get Warrant ports? | No. They are the test framework's backend, not a resource to narrow. Keep them in host files. |
-| Q4 | Spec 13 requires hardware-key approval for a non-empty capability, and P8 says pull requests self-merge. What approves a widened grant once the manifest is gone? | Keep the manifest until a required check can refuse widening without an approval; decide the signer then. |
-| Q5 | Should test files run by the CLI get the user's whole environment, as now? | Not in the Kiln action (empty, KILN22 §4). Keep it for the interactive CLI and state it in the README. |
 | Q6 | Is it acceptable that lz77 has only Node's thresholds until the shadow job is required? | P23 says yes; keep the window short by making S6 the next Kiln work. |
 
 ### Where existing specs differ
@@ -461,7 +492,7 @@ uses it.
 Nothing here edits them.
 
 - **VER37 W3709** refuses capability parameters in contracts: narrowed by §3.3. **W3708** requires
-  factories: W3717 excepts host ports.
+  factories: W3717 excepts host ports (H6).
 - **KILN22** §3.2 `Judge` has no reader; §4.2 uses `TF_SABOTAGE`; §10 has lz77 gates that P23
   moves into the Judge.
 - **TF01b** specifies the CLI inside `test-bootstrap` with zero dependencies: superseded by P23.

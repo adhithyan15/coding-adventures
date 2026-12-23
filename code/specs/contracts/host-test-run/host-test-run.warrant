@@ -18,6 +18,11 @@
 --|     attenuates tests
 --|     errors NOT_GRANTED
 --
+-- ENVIRONMENT.  The test files get an EMPTY environment: nothing is inherited from the caller or
+-- the user, interactively or in CI, and nothing can turn inheritance back on.  Node is started by
+-- an absolute path, so it needs no PATH.  The seed and the sabotage mode never travel as
+-- variables.  Platform details are in VER38 section 9.4.
+--
 -- RESULT.  `status` is the runner's exit status.  A failing test is NOT an error: it is a
 -- non-zero status with its TAP.  `tap` is the runner's TAP report.  `lcov` is absent when
 -- coverage was not asked for at composition.  Neither is trusted: both can hold anything a
