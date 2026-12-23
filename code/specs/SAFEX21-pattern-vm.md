@@ -254,8 +254,9 @@ Each `CheckedPattern` records the set of operations it permits.
 
 The core can also work out inputs from a checked pattern. The API describes
 **what a pattern does**, for authors, migrations and evaluations. It is not
-evidence about the engine: its inputs come from the same program the VM runs,
-so engine tests derive structured inputs from the tree with separate code.
+evidence about the engine: every text it reports is judged by the same program
+the VM runs, so a text the program wrongly refuses is silently dropped. Engine
+tests therefore derive structured inputs from the tree with separate code.
 
 | Call | Returns | Guarantee |
 |---|---|---|

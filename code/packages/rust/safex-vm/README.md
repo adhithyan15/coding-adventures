@@ -110,7 +110,7 @@ assert_eq!(found.only_second, None);
 Every call has finite budgets (`GenerationLimits`) and fails with a typed
 error. No randomness lives in the crate: a caller passes a `Rng`. These
 describe what a pattern does; they cannot show that the engine is right,
-because they are built from the program it runs. `UpToLength(n)` is never
+because each text is judged by the program it runs. `UpToLength(n)` is never
 "equivalent".
 
 ## The ambiguity check
