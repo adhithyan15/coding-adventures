@@ -33,10 +33,21 @@ type cachedRunner struct {
 	cache string
 	// rewrite, when set, changes what a test step printed.
 	rewrite func(pilot.Command, pilot.Output) pilot.Output
+	// drop, when set, is an argument removed from every command.
+	drop string
 }
 
 func (r cachedRunner) Run(ctx context.Context, c pilot.Command) (pilot.Output, error) {
 	c.Env = append(c.Env, "npm_config_cache="+r.cache)
+	if r.drop != "" {
+		var argv []string
+		for _, a := range c.Argv {
+			if a != r.drop {
+				argv = append(argv, a)
+			}
+		}
+		c.Argv = argv
+	}
 	out, err := r.Runner.Run(ctx, c)
 	if r.rewrite != nil {
 		out = r.rewrite(c, out)
@@ -45,7 +56,7 @@ func (r cachedRunner) Run(ctx context.Context, c pilot.Command) (pilot.Output, e
 }
 
 // leafTests are the names the fixture declares.
-var leafTests = []string{"leaf › knows the sign", "leaf › adds a list"}
+var leafTests = []string{"leaf > knows the sign", "leaf > adds a list"}
 
 func leafActions(tests []string) map[string]map[string]any {
 	manifest := []string{"package.json", "package-lock.json"}
@@ -356,5 +367,19 @@ func TestPilotUsageAndRefusals(t *testing.T) {
 	var out bytes.Buffer
 	if code := run([]string{"pilot", "run", "../escape", "--no-skip"}, &out, &out); code != 1 {
 		t.Errorf("exit %d\n%s", code, out.String())
+	}
+}
+
+// Either include pattern alone gives an empty coverage report that the runtime
+// passes at 100%.  Removing one must be refused.
+func TestPilotEitherIncludeRemovedFails(t *testing.T) {
+	for _, include := range []string{"--test-coverage-include=dist-unit/src/**", "--test-coverage-include=src/**/*.ts"} {
+		l := newLeaf(t)
+		var out bytes.Buffer
+		runner := cachedRunner{Runner: pilothost.NewRunner(), cache: sharedCache(t), drop: include}
+		code := runPilotWith([]string{"run", leafPackage, "--no-skip", "--root", l.root}, &out, &out, pilotPacks(), runner)
+		if code == 0 || !strings.Contains(out.String(), "unparseable-coverage") {
+			t.Errorf("without %s: exit %d\n%s", include, code, out.String())
+		}
 	}
 }

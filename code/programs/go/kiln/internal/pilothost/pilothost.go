@@ -118,6 +118,24 @@ func (d dir) Read(rel string) (data []byte, err error) {
 	return data, err
 }
 
+// ReadTmp returns a regular file of the scratch directory; a link or an
+// absent file is nil.
+func (d dir) ReadTmp(name string) ([]byte, error) {
+	root, err := os.OpenRoot(d.tmp)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return root.ReadFile(name)
+}
+
 // Link makes a symbolic link.  The caller has checked that it stays inside.
 func (d dir) Link(rel, target string) error {
 	return d.with(rel, func(root *os.Root, name string) error {

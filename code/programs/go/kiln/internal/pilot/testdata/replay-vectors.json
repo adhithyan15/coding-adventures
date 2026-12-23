@@ -1,0 +1,610 @@
+[
+ {
+  "forks": false,
+  "name": "nothing",
+  "package": "x/y",
+  "shards": {},
+  "state": {
+   "heads": {},
+   "history": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "values": {}
+  }
+ },
+ {
+  "forks": false,
+  "name": "one action",
+  "package": "x/y",
+  "shards": {
+   "kiln-40373578047a1f9ac70a9fcc0a4132f1688289188370fe80927249365e6d8682.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": {
+   "heads": {
+    "@actions:action:unit": [
+     "08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8"
+    ]
+   },
+   "history": "c530113c6668e97ecdfde62685fe988ce0b10a8e5303f6520f518737bcbcf64c",
+   "values": {
+    "@actions:action:unit": {
+     "inputs": [
+      "src/**",
+      "../x/f"
+     ],
+     "outputs": [
+      "out/**"
+     ],
+     "removed_tests": [],
+     "rule": "r",
+     "tests": [
+      "suite > caf\u00e9 \"q\" \\ \u2028 \ud83d\ude00"
+     ],
+     "uses": [
+      "install",
+      "dep:pbt"
+     ],
+     "why": "because"
+    }
+   }
+  }
+ },
+ {
+  "forks": false,
+  "name": "a removed action",
+  "package": "x/y",
+  "shards": {
+   "kiln-2afad683244baaf68b5064125755dd87e39b42537452060f9e2f8b4ee125fcac.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [\n    \"08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8\"\n   ],\n   \"value\": null\n  }\n ]\n}",
+   "kiln-40373578047a1f9ac70a9fcc0a4132f1688289188370fe80927249365e6d8682.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": {
+   "heads": {
+    "@actions:action:unit": [
+     "493f327d9297b89dfa16b500b6d1d2e0b420bad64f6b1be387d04de1397abf15"
+    ]
+   },
+   "history": "8c603d2aaeaf2044a9ae76137e50217016f791b70e2f09e57ee81e636459ded6",
+   "values": {
+    "@actions:action:unit": null
+   }
+  }
+ },
+ {
+  "forks": false,
+  "name": "a settled fork",
+  "package": "x/y",
+  "shards": {
+   "kiln-0a7c370a76715e18211d63dffc30e15dd3d0cddd06719e47f54d457dd77da5e2.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [\n    \"36b08dac990a12819c8e58a12cbc1fed32671bcbe9b9473717000d6fe333f589\",\n    \"c15a526985b536cc07f69620c6c8eb0e99a6f4e6af2fd27114550dafdc97f673\"\n   ],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"both\"\n   }\n  }\n ]\n}",
+   "kiln-2bf392092f9356df7d044ca5a99c8574498b0bedcc3878b67dd9ef58a3926c54.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [\n    \"08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8\"\n   ],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"left\"\n   }\n  }\n ]\n}",
+   "kiln-40373578047a1f9ac70a9fcc0a4132f1688289188370fe80927249365e6d8682.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}",
+   "kiln-bc53437cc3fc4d33dd32e5a91cc03247a0d51fccfdf73f46a73578cb4a0138af.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [\n    \"08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8\"\n   ],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"right\"\n   }\n  }\n ]\n}"
+  },
+  "state": {
+   "heads": {
+    "@actions:action:unit": [
+     "c728d1face56095ddafb2d5b6facbb73f34f4fec4db3fe0b2ae3e18a08adc161"
+    ]
+   },
+   "history": "d9af69a325f22a0d9e392bd4c433f8ace3afe7856aa116451fcad7e0de093dda",
+   "values": {
+    "@actions:action:unit": {
+     "inputs": [
+      "src/**",
+      "../x/f"
+     ],
+     "outputs": [
+      "out/**"
+     ],
+     "removed_tests": [],
+     "rule": "r",
+     "tests": [
+      "suite > caf\u00e9 \"q\" \\ \u2028 \ud83d\ude00"
+     ],
+     "uses": [
+      "install",
+      "dep:pbt"
+     ],
+     "why": "both"
+    }
+   }
+  }
+ },
+ {
+  "forks": false,
+  "name": "a file and a recipe",
+  "package": "x/y",
+  "shards": {
+   "kiln-704685b4e90a5b397a7e3319447216d546e615df532272a8f2de057e17f31692.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"a.go\",\n   \"previous\": [],\n   \"value\": {\n    \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"mode\": 420\n   }\n  },\n  {\n   \"key\": \"@recipe\",\n   \"previous\": [],\n   \"value\": {\n    \"inputs\": [\n     \"*.go\"\n    ],\n    \"outputs\": [\n     \"a\"\n    ],\n    \"tools\": [\n     \"go\"\n    ],\n    \"build\": [\n     [\n      \"go\",\n      \"x\"\n     ]\n    ],\n    \"test\": [\n     [\n      \"go\",\n      \"y\"\n     ]\n    ]\n   }\n  }\n ]\n}"
+  },
+  "state": {
+   "heads": {
+    "@recipe": [
+     "bffc9fe60cb69b1aec049d9e425d5753362b929070ddac5873567f668e500c1d"
+    ],
+    "a.go": [
+     "fca95ef139e7163ca377c6ec2c9d3487684ed7863da1ebc2e0b66be6cbba0303"
+    ]
+   },
+   "history": "0106ef3b8575bc23dfee641936c8f3a4f516fb4978259ec56f7de61099c5cc92",
+   "values": {
+    "@recipe": {
+     "build": [
+      [
+       "go",
+       "x"
+      ]
+     ],
+     "inputs": [
+      "*.go"
+     ],
+     "outputs": [
+      "a"
+     ],
+     "test": [
+      [
+       "go",
+       "y"
+      ]
+     ],
+     "tools": [
+      "go"
+     ]
+    },
+    "a.go": {
+     "mode": 420,
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   }
+  }
+ },
+ {
+  "forks": false,
+  "name": "records are ignored",
+  "package": "x/y",
+  "shards": {
+   "kiln-40373578047a1f9ac70a9fcc0a4132f1688289188370fe80927249365e6d8682.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}",
+   "pilot/run-1.json": "not json"
+  },
+  "state": {
+   "heads": {
+    "@actions:action:unit": [
+     "08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8"
+    ]
+   },
+   "history": "c530113c6668e97ecdfde62685fe988ce0b10a8e5303f6520f518737bcbcf64c",
+   "values": {
+    "@actions:action:unit": {
+     "inputs": [
+      "src/**",
+      "../x/f"
+     ],
+     "outputs": [
+      "out/**"
+     ],
+     "removed_tests": [],
+     "rule": "r",
+     "tests": [
+      "suite > caf\u00e9 \"q\" \\ \u2028 \ud83d\ude00"
+     ],
+     "uses": [
+      "install",
+      "dep:pbt"
+     ],
+     "why": "because"
+    }
+   }
+  }
+ },
+ {
+  "forks": false,
+  "name": "other names are ignored",
+  "package": "x/y",
+  "shards": {
+   "_meta.md": "# x",
+   "kiln-40373578047a1f9ac70a9fcc0a4132f1688289188370fe80927249365e6d8682.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": {
+   "heads": {
+    "@actions:action:unit": [
+     "08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8"
+    ]
+   },
+   "history": "c530113c6668e97ecdfde62685fe988ce0b10a8e5303f6520f518737bcbcf64c",
+   "values": {
+    "@actions:action:unit": {
+     "inputs": [
+      "src/**",
+      "../x/f"
+     ],
+     "outputs": [
+      "out/**"
+     ],
+     "removed_tests": [],
+     "rule": "r",
+     "tests": [
+      "suite > caf\u00e9 \"q\" \\ \u2028 \ud83d\ude00"
+     ],
+     "uses": [
+      "install",
+      "dep:pbt"
+     ],
+     "why": "because"
+    }
+   }
+  }
+ },
+ {
+  "forks": false,
+  "name": "unsettled fork",
+  "package": "x/y",
+  "shards": {
+   "kiln-2bf392092f9356df7d044ca5a99c8574498b0bedcc3878b67dd9ef58a3926c54.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [\n    \"08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8\"\n   ],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"left\"\n   }\n  }\n ]\n}",
+   "kiln-40373578047a1f9ac70a9fcc0a4132f1688289188370fe80927249365e6d8682.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}",
+   "kiln-bc53437cc3fc4d33dd32e5a91cc03247a0d51fccfdf73f46a73578cb4a0138af.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [\n    \"08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8\"\n   ],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"right\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "missing predecessor",
+  "package": "x/y",
+  "shards": {
+   "kiln-2bf392092f9356df7d044ca5a99c8574498b0bedcc3878b67dd9ef58a3926c54.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [\n    \"08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8\"\n   ],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"left\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "wrong name",
+  "package": "x/y",
+  "shards": {
+   "kiln-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "other package",
+  "package": "x/y",
+  "shards": {
+   "kiln-667b173eee66a24953b1f04e8fd9f64ca70b849cf761cfc932ea883d8b0d34c5.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/z\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "other schema",
+  "package": "x/y",
+  "shards": {
+   "kiln-7aa2ab13aac9925099dcae485b940583a8fb155bb7219a8ede2d56eab1eddf26.json": "{\n \"schema\": \"kiln-change/2\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "blank note",
+  "package": "x/y",
+  "shards": {
+   "kiln-89a11a969bf2697dabc8601501dc96523d21ce230a48fd5341a701d91f9a3deb.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \" \u3000 \",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "no changes",
+  "package": "x/y",
+  "shards": {
+   "kiln-b361a596c5162f4fd3d3ba4f6028e0d2c55ee9f7e1f9e1f9d25a3732d5696b3a.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": []\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "same key twice",
+  "package": "x/y",
+  "shards": {
+   "kiln-ce06ef0b5ee4f293b3940764bcb24b2d126100fefca9623671eed5de111cbcc7.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  },\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": null\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "unknown field",
+  "package": "x/y",
+  "shards": {
+   "kiln-139fb452e7a9b5b05d470cd8c759cc55dd8005a083fc5c5a4865b704188bc953.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\",\n    \"extra\": 1\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "no why",
+  "package": "x/y",
+  "shards": {
+   "kiln-8e822e42546ec3d5bc4c25f4c7e7205dbd109a0de08e4e6fbda228c77fa3aa07.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \" \"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "bad rule",
+  "package": "x/y",
+  "shards": {
+   "kiln-c2d0191884bc2bf0d3e1c525fb773deb4bfe59a2c57f232d5a8ad1314c05c74c.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"a b\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "no inputs",
+  "package": "x/y",
+  "shards": {
+   "kiln-b8bfa1ae00842007d925a523bcd5ded78d2d241dbcf52f920b3524310c1c6988.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "absolute input",
+  "package": "x/y",
+  "shards": {
+   "kiln-203e8462a135903ce45e8d7c84a4cd08653202d81d0888eae41167ea7b0d1d13.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"/etc\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "dot dot inside",
+  "package": "x/y",
+  "shards": {
+   "kiln-422c4d88cc7428837c3bcd9ca7c02100737292ea53e797b6ca51f5ae9a09d828.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"a/../b\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "repeated test",
+  "package": "x/y",
+  "shards": {
+   "kiln-65937b6efc78934bcfc97f0bc2918f1d71916d1197cf6b6f37ffc10e955ccace.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"t\",\n     \"t\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "newline in a test",
+  "package": "x/y",
+  "shards": {
+   "kiln-159ffc067071b7877b386e5e35c4727c0b078570aaeeee790a09dfdfc96ed2fb.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"a\\nb\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "bad use",
+  "package": "x/y",
+  "shards": {
+   "kiln-8856f6304840e6d6e929e36ba4c3be62bbdefa0ddae000124621073ba37931dc.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"a:b:c\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "bad action name",
+  "package": "x/y",
+  "shards": {
+   "kiln-26ece4dde071134983e03b9cec7392ce9eab6668ff86f013602f618baf82a999.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:a/b\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "other at key",
+  "package": "x/y",
+  "shards": {
+   "kiln-55bfd4b5b8f5474a971df47f742219b09fb7769d5517235c8e64d4588c66b920.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@tests\",\n   \"previous\": [],\n   \"value\": null\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "path key",
+  "package": "x/y",
+  "shards": {
+   "kiln-4fa86945f618aff734021de99181c67bcd2183b7e950594a725cceba685b65f6.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"a/b\",\n   \"previous\": [],\n   \"value\": null\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "file mode",
+  "package": "x/y",
+  "shards": {
+   "kiln-affa18bfdbb607ccec48106963b6ef6ca94a516de2c5af1b0d47081594a99df9.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"a.go\",\n   \"previous\": [],\n   \"value\": {\n    \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"mode\": 493\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "mode as float",
+  "package": "x/y",
+  "shards": {
+   "kiln-7a781d6381348a82b96ae27ba6a83536500196c66b25cebd69d0d15b14968c66.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"a.go\",\n   \"previous\": [],\n   \"value\": {\n    \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"mode\": 420.0\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "recipe without tools",
+  "package": "x/y",
+  "shards": {
+   "kiln-3a3930f07b4948a6513bc1bcdb0c1b9986b0b55e25dd498e9785ec5fdc7ea055.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@recipe\",\n   \"previous\": [],\n   \"value\": {\n    \"inputs\": [\n     \"*.go\"\n    ],\n    \"outputs\": [\n     \"a\"\n    ],\n    \"tools\": [],\n    \"build\": [\n     [\n      \"go\",\n      \"x\"\n     ]\n    ],\n    \"test\": [\n     [\n      \"go\",\n      \"y\"\n     ]\n    ]\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "recipe unknown tool",
+  "package": "x/y",
+  "shards": {
+   "kiln-5fc3b3c788dccbe4729cda501a21fe639ac7a022a2178c9f207211f764f6ca6e.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@recipe\",\n   \"previous\": [],\n   \"value\": {\n    \"inputs\": [\n     \"*.go\"\n    ],\n    \"outputs\": [\n     \"a\"\n    ],\n    \"tools\": [\n     \"go\"\n    ],\n    \"build\": [\n     [\n      \"sh\"\n     ]\n    ],\n    \"test\": [\n     [\n      \"go\",\n      \"y\"\n     ]\n    ]\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "recipe recursive glob",
+  "package": "x/y",
+  "shards": {
+   "kiln-2c59684d974731e8d48d97cf17c3320257162c8bb6c97d664eb66df8801f6a90.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@recipe\",\n   \"previous\": [],\n   \"value\": {\n    \"inputs\": [\n     \"**\"\n    ],\n    \"outputs\": [\n     \"a\"\n    ],\n    \"tools\": [\n     \"go\"\n    ],\n    \"build\": [\n     [\n      \"go\",\n      \"x\"\n     ]\n    ],\n    \"test\": [\n     [\n      \"go\",\n      \"y\"\n     ]\n    ]\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "duplicate field",
+  "package": "x/y",
+  "shards": {
+   "kiln-e9a0fbfc05e25803368029a0573af5db91b43b593f98f1177228787449cad92f.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\", \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "trailing data",
+  "package": "x/y",
+  "shards": {
+   "kiln-5f322871a52f393c5ab1014e53d3201f26c1e7734e6c9d0762dc0a1347b277e8.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}{}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "not UTF-8",
+  "package": "x/y",
+  "shards": {
+   "kiln-8ac674017ea8519a22cab1bc6950b8f553a922e4f6edfe24372c7cc65bc36a3a.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"\udcff\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "lone surrogate",
+  "package": "x/y",
+  "shards": {
+   "kiln-c7bacbecb1573346119c336fc4812b65ade7f91e6ef9fad7690b9d1e536b1a59.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"\\ud800\"\n   }\n  }\n ]\n}"
+  },
+  "state": null
+ },
+ {
+  "forks": false,
+  "name": "not an object",
+  "package": "x/y",
+  "shards": {
+   "kiln-4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945.json": "[]"
+  },
+  "state": null
+ },
+ {
+  "forks": true,
+  "name": "fork allowed",
+  "package": "x/y",
+  "shards": {
+   "kiln-2bf392092f9356df7d044ca5a99c8574498b0bedcc3878b67dd9ef58a3926c54.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [\n    \"08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8\"\n   ],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"left\"\n   }\n  }\n ]\n}",
+   "kiln-40373578047a1f9ac70a9fcc0a4132f1688289188370fe80927249365e6d8682.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"because\"\n   }\n  }\n ]\n}",
+   "kiln-bc53437cc3fc4d33dd32e5a91cc03247a0d51fccfdf73f46a73578cb4a0138af.json": "{\n \"schema\": \"kiln-change/1\",\n \"package\": \"x/y\",\n \"note\": \"n\",\n \"changes\": [\n  {\n   \"key\": \"@actions:action:unit\",\n   \"previous\": [\n    \"08eab1c5b26aad76c642250bce70c279f25a06393c214ecb82002d8ae98045e8\"\n   ],\n   \"value\": {\n    \"rule\": \"r\",\n    \"inputs\": [\n     \"src/**\",\n     \"../x/f\"\n    ],\n    \"uses\": [\n     \"install\",\n     \"dep:pbt\"\n    ],\n    \"outputs\": [\n     \"out/**\"\n    ],\n    \"tests\": [\n     \"suite > caf\u00e9 \\\"q\\\" \\\\ \u2028 \ud83d\ude00\"\n    ],\n    \"removed_tests\": [],\n    \"why\": \"right\"\n   }\n  }\n ]\n}"
+  },
+  "state": {
+   "heads": {
+    "@actions:action:unit": [
+     "36b08dac990a12819c8e58a12cbc1fed32671bcbe9b9473717000d6fe333f589",
+     "c15a526985b536cc07f69620c6c8eb0e99a6f4e6af2fd27114550dafdc97f673"
+    ]
+   },
+   "history": "45c767bc115a4d444dfee5b1c9ff9fb4f57bd10afd2ae59ea286ac905dbb963a",
+   "values": {}
+  }
+ },
+ {
+  "forks": false,
+  "name": "go/bitset",
+  "package": "go/bitset",
+  "shards": {
+   "kiln-ad4c4ee5db670ac3e0dc3a52a782738b9e0326dd817af3f0fe8f3e37f78a9eda.json": "{\n  \"schema\": \"kiln-change/1\",\n  \"package\": \"go/bitset\",\n  \"note\": \"Declare bitset source and metadata inputs, build an instrumented test executable, and run all tests through native Kiln. This JSON change shard is authoritative; BUILD and CAS graph files are generated outside the checkout.\",\n  \"changes\": [\n    {\n      \"key\": \"@recipe\",\n      \"previous\": [],\n      \"value\": {\n        \"inputs\": [\n          \"*.go\",\n          \"go.mod\",\n          \"required_capabilities.json\"\n        ],\n        \"outputs\": [\n          \"bitset.test\"\n        ],\n        \"tools\": [\n          \"pilot-go\",\n          \"go\",\n          \"asm\",\n          \"compile\",\n          \"cover\",\n          \"link\",\n          \"vet\"\n        ],\n        \"build\": [\n          [\n            \"pilot-go\",\n            \"build\"\n          ]\n        ],\n        \"test\": [\n          [\n            \"pilot-go\",\n            \"test\"\n          ]\n        ]\n      }\n    },\n    {\n      \"key\": \"bitset.go\",\n      \"previous\": [],\n      \"value\": {\n        \"sha256\": \"b90062652197d1ae140e5a5bfef12d3cde7fe05ed83fd7c59d75d81034b0918c\",\n        \"mode\": 420\n      }\n    },\n    {\n      \"key\": \"bitset_test.go\",\n      \"previous\": [],\n      \"value\": {\n        \"sha256\": \"f234c715cf357d49be5c94f4a8ef3a61be4f45bb3c3cc62c00c777c2c5ff634f\",\n        \"mode\": 420\n      }\n    },\n    {\n      \"key\": \"gen_capabilities.go\",\n      \"previous\": [],\n      \"value\": {\n        \"sha256\": \"9976e9686f8b1e8e54799468d2693888a7e6785d0b5c54a1cb63e0e68bdf2b3e\",\n        \"mode\": 420\n      }\n    },\n    {\n      \"key\": \"go.mod\",\n      \"previous\": [],\n      \"value\": {\n        \"sha256\": \"19bce50cc0a58087d5f181f9c6a60e4254a15c39fa07d5e747e448f2cf87f0a3\",\n        \"mode\": 420\n      }\n    },\n    {\n      \"key\": \"required_capabilities.json\",\n      \"previous\": [],\n      \"value\": {\n        \"sha256\": \"e804b830ff3fdd459c3fe31543379b9c93271b730c258722a1c5aae2db4aa205\",\n        \"mode\": 420\n      }\n    }\n  ]\n}\n"
+  },
+  "state": {
+   "heads": {
+    "@recipe": [
+     "b2e2037f9fb92d61d2a29447132577a896220e739036f084a84112f1b0ddbfeb"
+    ],
+    "bitset.go": [
+     "5975a91bffeee49a8b76749f437bcdb7c67ff10ca308d130bde773b0e40d60e0"
+    ],
+    "bitset_test.go": [
+     "a0915d187d5f0c90a7d2ae03e421e24c3f7ce58c25864999829c48cab825ec3f"
+    ],
+    "gen_capabilities.go": [
+     "b180d7e39b3fc0d714a6c35bd6b79c632b3dafed400f01ab3c03af7e80cd4727"
+    ],
+    "go.mod": [
+     "03763d815c711161c1e2900d452d9ab2db61c3ce1a515ca296c29f696f461b8f"
+    ],
+    "required_capabilities.json": [
+     "8e38f631a5dfabab59efc4cf481dd09d9edb96b08771c82b6bfd92cef67125ba"
+    ]
+   },
+   "history": "6c9167b043bdb3bfaa5122ab39f8918e26c0d3957355c1b08605e829dec22b80",
+   "values": {
+    "@recipe": {
+     "build": [
+      [
+       "pilot-go",
+       "build"
+      ]
+     ],
+     "inputs": [
+      "*.go",
+      "go.mod",
+      "required_capabilities.json"
+     ],
+     "outputs": [
+      "bitset.test"
+     ],
+     "test": [
+      [
+       "pilot-go",
+       "test"
+      ]
+     ],
+     "tools": [
+      "pilot-go",
+      "go",
+      "asm",
+      "compile",
+      "cover",
+      "link",
+      "vet"
+     ]
+    },
+    "bitset.go": {
+     "mode": 420,
+     "sha256": "b90062652197d1ae140e5a5bfef12d3cde7fe05ed83fd7c59d75d81034b0918c"
+    },
+    "bitset_test.go": {
+     "mode": 420,
+     "sha256": "f234c715cf357d49be5c94f4a8ef3a61be4f45bb3c3cc62c00c777c2c5ff634f"
+    },
+    "gen_capabilities.go": {
+     "mode": 420,
+     "sha256": "9976e9686f8b1e8e54799468d2693888a7e6785d0b5c54a1cb63e0e68bdf2b3e"
+    },
+    "go.mod": {
+     "mode": 420,
+     "sha256": "19bce50cc0a58087d5f181f9c6a60e4254a15c39fa07d5e747e448f2cf87f0a3"
+    },
+    "required_capabilities.json": {
+     "mode": 420,
+     "sha256": "e804b830ff3fdd459c3fe31543379b9c93271b730c258722a1c5aae2db4aa205"
+    }
+   }
+  }
+ }
+]

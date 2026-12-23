@@ -346,19 +346,20 @@ func test(a *kp.Action, d kp.Declared, dir string, read kp.Reader) error {
 	if cfg.CompilerOptions.OutDir != out || cfg.CompilerOptions.RootDir != "." {
 		return errors.New(config + ` must set rootDir "." and outDir "` + out + `"`)
 	}
-	// The coverage records go to a file the runner writes after the tests end.
-	// Excluding is used rather than including: the runtime applies an include
-	// pattern to both the compiled and the mapped path, and a pattern that
-	// matches only one gives an empty report that reads as 100%.
-	records := out + "/lcov.info"
-	a.Reports = []string{records}
-	run := []string{"node", "--enable-source-maps", "--test",
-		"--test-reporter=tap", "--test-reporter-destination=stdout",
-		"--test-reporter=lcov", "--test-reporter-destination=" + records,
-		"--experimental-test-coverage",
+	// Both include patterns are needed: with source maps the runtime applies
+	// them to the compiled path and to the mapped one, and either alone gives
+	// an empty report that passes at 100%.  The coverage records go to a file
+	// in the run's scratch directory, written after the tests end.
+	const records = "lcov.info"
+	a.CoverageFile = records
+	run := []string{"node", "--enable-source-maps", "--experimental-test-coverage",
 		"--test-coverage-lines=95", "--test-coverage-branches=95",
+		"--test-coverage-include=" + out + "/src/**", "--test-coverage-include=src/**/*.ts",
 		"--test-coverage-exclude=../**", "--test-coverage-exclude=tests/**",
-		"--test-coverage-exclude=" + out + "/tests/**"}
+		"--test-coverage-exclude=" + out + "/tests/**",
+		"--test-reporter=tap", "--test-reporter-destination=stdout",
+		"--test-reporter=lcov", "--test-reporter-destination={tmp}/" + records,
+		"--test"}
 	for _, f := range files {
 		js := out + "/" + strings.TrimSuffix(f, ".ts") + ".js"
 		a.TestFiles = append(a.TestFiles, js)

@@ -35,7 +35,7 @@ const (
 // unescape undoes the reporter's escaping in one left-to-right pass.
 var unescape = strings.NewReplacer(`\\`, `\`, `\#`, "#")
 
-// judgeNeverPass requires every expected name ("suite › test") to have failed
+// judgeNeverPass requires every expected name ("suite > test") to have failed
 // by its own assertion.
 func judgeNeverPass(v *kp.Verdict, out string, want []string) {
 	asserted := map[string]bool{}
@@ -51,8 +51,18 @@ func judgeNeverPass(v *kp.Verdict, out string, want []string) {
 			v.Fail("bad-marker", "a never-pass marker cannot be read: "+clip(rest))
 			continue
 		}
+		// A test can print a marker itself, so anything beyond exactly one
+		// per expected name is taken as forgery.
 		if marked[name] {
 			v.Fail("bad-marker", "two markers for "+clip(name))
+		}
+		// A test can print a marker itself, so anything beyond exactly one per
+		// expected name is taken as forgery.
+		if !contains(want, name) {
+			v.Fail("unexpected-marker", "a marker names no expected test: "+clip(name))
+		}
+		if !contains(want, name) {
+			v.Fail("unexpected-marker", "a marker names no expected test: "+clip(name))
 		}
 		marked[name] = true
 		if kind == "asserted" {
@@ -86,8 +96,7 @@ func judgeNeverPass(v *kp.Verdict, out string, want []string) {
 				v.Fail("failed-for-another-reason", name)
 			}
 		}
-		// Markers name a test with " > " between the levels.
-		if !asserted[strings.ReplaceAll(name, nameJoin, " > ")] {
+		if !asserted[name] {
 			v.Fail("no-asserted-marker", name)
 		}
 	})

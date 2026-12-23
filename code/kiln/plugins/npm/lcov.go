@@ -82,17 +82,12 @@ func enough(hit, found int) bool { return found > 0 && hit*100 >= found*minPerce
 
 // judgeCoverage requires every source file but the barrel to have a record at
 // or above both floors.
-func judgeCoverage(v *kp.Verdict, a kp.Action, r kp.Result, read kp.Reader) {
-	if len(a.Reports) != 1 {
-		v.Fail("unparseable-coverage", "no coverage report was asked for")
-		return
-	}
-	data, ok := r.Reports[a.Reports[0]]
-	if !ok {
+func judgeCoverage(v *kp.Verdict, r kp.TestRunResult, read kp.Reader) {
+	if r.LCOV == nil {
 		v.Fail("unparseable-coverage", "the coverage report was not written")
 		return
 	}
-	records, err := parseRecords(string(data))
+	records, err := parseRecords(string(r.LCOV))
 	if err != nil {
 		v.Fail("unparseable-coverage", err.Error())
 		return

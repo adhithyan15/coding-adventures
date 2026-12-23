@@ -32,7 +32,7 @@ type planned struct {
 	packName string
 	fragment kp.Fragment
 	actions  map[string]kp.Action
-	view     kp.Reader
+	view     *reader
 }
 
 // packageDir turns "<language>/<name>" into a repository path.

@@ -1,0 +1,112 @@
+{
+  "schema": "kiln-change/1",
+  "package": "typescript/lz77",
+  "note": "Declare lz77's install, build and unit actions (KILN22 slice 1). Test names are those of the node:test files at this commit.",
+  "changes": [
+    {
+      "key": "@actions:action:install",
+      "previous": [],
+      "value": {
+        "rule": "npm-ci",
+        "inputs": [
+          "package.json",
+          "package-lock.json"
+        ],
+        "uses": [],
+        "outputs": [
+          "node_modules/**"
+        ],
+        "tests": [],
+        "removed_tests": [],
+        "why": "Fetch the locked dev dependencies, without lifecycle scripts."
+      }
+    },
+    {
+      "key": "@actions:action:build",
+      "previous": [],
+      "value": {
+        "rule": "ts-build",
+        "inputs": [
+          "src/**/*.ts",
+          "tsconfig.json",
+          "package.json",
+          "package-lock.json"
+        ],
+        "uses": [
+          "install"
+        ],
+        "outputs": [
+          "dist/**"
+        ],
+        "tests": [],
+        "removed_tests": [],
+        "why": "Compile and type-check the published sources."
+      }
+    },
+    {
+      "key": "@actions:action:unit",
+      "previous": [],
+      "value": {
+        "rule": "ts-node-test",
+        "inputs": [
+          "src/**/*.ts",
+          "tests/hostile_headers.test.ts",
+          "tests/lz77.test.ts",
+          "tsconfig.json",
+          "tsconfig.unit.json",
+          "package.json",
+          "package-lock.json"
+        ],
+        "uses": [
+          "install"
+        ],
+        "outputs": [
+          "dist-unit/**"
+        ],
+        "tests": [
+          "lz77 hostile headers > max count header only",
+          "lz77 hostile headers > count larger than remaining bytes yields the present tokens",
+          "lz77 hostile headers > count smaller than remaining bytes stops at the count",
+          "lz77 hostile headers > invalid offsets do not read undefined bytes",
+          "lz77 round trips > round-trips every input of length <= 2",
+          "lz77 round trips > round-trips a seeded random sample",
+          "SpecVectors > empty input produces no tokens",
+          "SpecVectors > no repetition → all literal tokens",
+          "SpecVectors > all identical bytes exploit overlap mechanism",
+          "SpecVectors > repeated pair uses backreference",
+          "SpecVectors > AABCBBABC with min_match=3 → all literals",
+          "SpecVectors > AABCBBABC with min_match=2 → round-trip holds",
+          "RoundTrip > empty",
+          "RoundTrip > single bytes",
+          "RoundTrip > round-trip: \"hello world\"",
+          "RoundTrip > round-trip: \"the quick brown fox\"",
+          "RoundTrip > round-trip: \"ababababab\"",
+          "RoundTrip > round-trip: \"aaaaaaaaaa\"",
+          "RoundTrip > null bytes round-trip",
+          "RoundTrip > 0xFF bytes round-trip",
+          "RoundTrip > all 256 byte values round-trip",
+          "RoundTrip > compress/decompress round-trip",
+          "Parameters > offsets never exceed windowSize",
+          "Parameters > lengths never exceed maxMatch",
+          "Parameters > lengths below minMatch are not emitted as backreferences",
+          "EdgeCases > single byte encodes as literal",
+          "EdgeCases > exact window boundary match",
+          "EdgeCases > overlapping match decoded byte-by-byte",
+          "EdgeCases > binary data with nulls",
+          "EdgeCases > very long input round-trips correctly",
+          "EdgeCases > long run of identical bytes compresses well",
+          "EdgeCases > initial buffer seed is used in decode",
+          "Serialisation > serialised format is 4 + N*4 bytes",
+          "Serialisation > serialise/deserialise is a no-op",
+          "Serialisation > empty data deserialises to empty array",
+          "Serialisation > compress/decompress all spec vectors",
+          "Behaviour > incompressible data does not expand beyond 4N+10 bytes",
+          "Behaviour > repetitive data compresses significantly",
+          "Behaviour > compression is deterministic"
+        ],
+        "removed_tests": [],
+        "why": "Unit tests with the 95% line and branch gate."
+      }
+    }
+  ]
+}

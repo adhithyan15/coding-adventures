@@ -4,12 +4,14 @@
 // replaced by generated interfaces.
 //
 //	port here        planned contract   the grant behind it
-//	HostEntryList    HostEntryList      one directory, no symlink following
-//	HostTextRead     HostTextRead       a fixed set of files
-//	HostReport       HostReport         lines of information and problems
+//	HostEntryList    host-entry-list    the tracked files, no link following
+//	HostTextRead     host-text-read     a fixed set of files
+//	HostReport       host-report        lines of information and problems
 //	Runner, Trees    (local to Kiln)    run argv; stage, link and hash trees
 //
-// Runner is deliberately not called HostTestRun: it runs whatever argv a pack
+// The pack's Reader and Lister (kiln-plugin) are the Judge's host-text-read
+// and host-entry-list, and kiln-plugin's TestRunResult is what host-test-run
+// returns.  Runner is deliberately not called HostTestRun: it runs whatever argv a pack
 // declares (fetch and compile as well as tests), which is more than a fixed
 // test runner over a granted file list.
 
@@ -61,6 +63,8 @@ type Dir interface {
 	Tmp() string
 	// Write creates a new file; it never overwrites one.
 	Write(rel string, data []byte, executable bool) error
+	// ReadTmp returns a regular file in Tmp, or nil if there is none.
+	ReadTmp(name string) ([]byte, error)
 	Read(rel string) ([]byte, error)
 	Link(rel, target string) error
 	// MkdirAll makes an empty directory, so a command can start there.

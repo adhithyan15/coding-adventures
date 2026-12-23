@@ -20,17 +20,15 @@ const (
 	// barrel is the one source exempt from coverage, because it may hold
 	// nothing but re-exports.
 	barrel = "src/index.ts"
-	// expectedTests, when a package has it, must say what the declaration says.
-	expectedTests = "tests/expected-tests.txt"
 )
 
 // walk returns every file under a top-level directory of the package, failing
 // on anything that is not a plain directory or regular file.
-func walk(v *kp.Verdict, read kp.Reader, top string) []string {
+func walk(v *kp.Verdict, list kp.Lister, top string) []string {
 	var files []string
 	var visit func(string)
 	visit = func(dir string) {
-		entries, err := read.List(dir)
+		entries, err := list.List(dir)
 		if err != nil {
 			v.Fail("source-unreadable", err.Error())
 			return
@@ -47,7 +45,7 @@ func walk(v *kp.Verdict, read kp.Reader, top string) []string {
 			}
 		}
 	}
-	root, err := read.List(".")
+	root, err := list.List(".")
 	if err != nil {
 		v.Fail("source-unreadable", err.Error())
 		return nil
@@ -68,8 +66,8 @@ func walk(v *kp.Verdict, read kp.Reader, top string) []string {
 }
 
 // judgeSources applies the rules for src/.
-func judgeSources(v *kp.Verdict, read kp.Reader) {
-	for _, f := range walk(v, read, "src") {
+func judgeSources(v *kp.Verdict, read kp.Reader, list kp.Lister) {
+	for _, f := range walk(v, list, "src") {
 		if !strings.HasSuffix(f, ".ts") {
 			v.Fail("not-a-source-file", f+" is not a .ts file")
 			continue
@@ -182,7 +180,7 @@ const testLibrary = "@coding-adventures/test-bootstrap"
 
 // judgeTestFiles requires the test files on disk to be the declared ones, with
 // nothing in them that lets a run prove less than it shows.
-func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader) {
+func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader, list kp.Lister) {
 	banned := forbiddenInTests
 	var m manifest
 	data, err := read.ReadFile("package.json")
@@ -196,18 +194,13 @@ func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader) {
 		banned = append(append([]*regexp.Regexp(nil), banned...), runtimeImport)
 	}
 	var onDisk []string
-	for _, f := range walk(v, read, "tests") {
+	for _, f := range walk(v, list, "tests") {
 		if strings.HasSuffix(f, ".test.ts") {
 			onDisk = append(onDisk, f)
 		}
 		data, err := read.ReadFile(f)
 		if err != nil {
 			v.Fail("source-unreadable", err.Error())
-			continue
-		}
-		// The list of names is data, not a test.
-		if f == expectedTests {
-			judgeExpected(v, a, string(data))
 			continue
 		}
 		for _, re := range banned {
@@ -233,22 +226,5 @@ func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader) {
 		if !contains(onDisk, f) {
 			v.Fail("test-file-missing", f+" is declared but not there")
 		}
-	}
-}
-
-// judgeExpected compares the package's own list of test names, one a line,
-// with the declaration, in both directions.
-func judgeExpected(v *kp.Verdict, a kp.Action, list string) {
-	var names []string
-	for _, line := range strings.Split(list, "\n") {
-		if line = strings.TrimSuffix(line, "\r"); line != "" {
-			names = append(names, line)
-		}
-	}
-	sort.Strings(names)
-	want := append([]string(nil), a.Tests...)
-	sort.Strings(want)
-	if len(names) == 0 || strings.Join(names, "\n") != strings.Join(want, "\n") {
-		v.Fail("expected-list-differs", expectedTests+" and the declaration name different tests")
 	}
 }

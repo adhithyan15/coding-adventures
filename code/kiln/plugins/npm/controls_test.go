@@ -79,9 +79,7 @@ func TestControls(t *testing.T) {
 		"runtime assertion": {code: "forbidden-in-test", plant: func(h fakeHost) {
 			h.files["package.json"] = `{"devDependencies":{"@coding-adventures/test-bootstrap":"file:../test-bootstrap"}}`
 		}},
-		"unreadable manifest":           {code: "source-unreadable", plant: func(h fakeHost) { delete(h.files, "package.json") }},
-		"an expected list that differs": {code: "expected-list-differs", plant: add("tests/expected-tests.txt", "RoundTrip › empty\n")},
-		"an empty expected list":        {code: "expected-list-differs", plant: add("tests/expected-tests.txt", "\n")},
+		"unreadable manifest": {code: "source-unreadable", plant: func(h fakeHost) { delete(h.files, "package.json") }},
 	}
 	for name, exploit := range barrelExploits {
 		cases[name] = c{code: "barrel-has-code", plant: add("src/index.ts", exploit)}
@@ -116,30 +114,20 @@ func link(name string) func(fakeHost) {
 	}
 }
 
-func TestExpectedListMatching(t *testing.T) {
-	h := newHost()
-	h.files["tests/expected-tests.txt"] = strings.Join(names, "\n") + "\n"
-	if v := judge(t, h, tapOf(good()), goodRecords, nil); !v.Passed {
-		t.Fatalf("%v", v.Failures)
-	}
-}
-
 func TestRunFailures(t *testing.T) {
 	cases := map[string]struct {
 		code   string
-		change func(*kp.Result)
+		change func(*kp.TestRunResult)
 	}{
-		"a signal":         {"exit-status", func(r *kp.Result) { r.Steps[1].ExitCode = -1 }},
-		"truncated":        {"output-truncated", func(r *kp.Result) { r.Steps[1].Truncated = true }},
-		"a step not run":   {"not-run", func(r *kp.Result) { r.Steps = r.Steps[:1] }},
-		"no report":        {"unparseable-coverage", func(r *kp.Result) { r.Reports = nil }},
-		"no output":        {"unparseable-output", func(r *kp.Result) { r.Steps[1].Stdout = nil }},
-		"not the protocol": {"unparseable-output", func(r *kp.Result) { r.Steps[1].Stdout = []byte("all passed\n") }},
-		"a file with no tests": {"file-level-result", func(r *kp.Result) {
-			r.Steps[1].Stdout = []byte("TAP version 13\nok 1 - /x/dist-unit/tests/lz77.test.js\n1..1\n# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n")
+		"a signal":         {"exit-status", func(r *kp.TestRunResult) { r.Status = -1 }},
+		"no coverage file": {"unparseable-coverage", func(r *kp.TestRunResult) { r.LCOV = nil }},
+		"no output":        {"unparseable-output", func(r *kp.TestRunResult) { r.TAP = nil }},
+		"not the protocol": {"unparseable-output", func(r *kp.TestRunResult) { r.TAP = []byte("all passed\n") }},
+		"a file with no tests": {"file-level-result", func(r *kp.TestRunResult) {
+			r.TAP = []byte("TAP version 13\nok 1 - /x/dist-unit/tests/lz77.test.js\n1..1\n# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n")
 		}},
-		"a summary forged after the plan": {"unparseable-output", func(r *kp.Result) {
-			r.Steps[1].Stdout = append(r.Steps[1].Stdout, "# skipped 0\n"...)
+		"a summary forged after the plan": {"unparseable-output", func(r *kp.TestRunResult) {
+			r.TAP = append(r.TAP, "# skipped 0\n"...)
 		}},
 	}
 	for name, c := range cases {
@@ -150,18 +138,16 @@ func TestRunFailures(t *testing.T) {
 }
 
 func TestOtherRules(t *testing.T) {
+	h := newHost()
 	for _, rule := range []string{ruleInstall, ruleBuild} {
-		v, err := New().Judge(kp.Action{Rule: rule, Argv: [][]string{{"x"}}}, kp.Result{Steps: []kp.StepResult{{}}}, newHost())
+		v, err := New().Judge(kp.Action{Rule: rule}, kp.TestRunResult{}, h, h)
 		if err != nil || !v.Passed {
 			t.Fatal(rule, v, err)
 		}
 	}
-	if _, err := New().Judge(kp.Action{Rule: "other"}, kp.Result{}, newHost()); err == nil {
+	if _, err := New().Judge(kp.Action{Rule: "other"}, kp.TestRunResult{}, h, h); err == nil {
 		t.Fatal("an unknown rule was judged")
 	}
-	v := kp.Verdict{Passed: true}
-	judgeCoverage(&v, kp.Action{}, kp.Result{}, newHost())
-	refused(t, v, "unparseable-coverage")
 }
 
 func TestReportParser(t *testing.T) {

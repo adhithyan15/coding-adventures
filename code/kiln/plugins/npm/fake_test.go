@@ -70,7 +70,7 @@ func (f fakeHost) List(dir string) ([]kp.Entry, error) {
 
 const barrelText = "/** The package.\n * Not code: console.log(1)\n */\n\n// re-export\nexport {\n  type Token,\n  compress,\n} from \"./lz77.js\";\n"
 
-var names = []string{"RoundTrip › empty", "RoundTrip › single bytes"}
+var names = []string{"RoundTrip > empty", "RoundTrip > single bytes"}
 
 func newHost() fakeHost {
 	return fakeHost{kinds: map[string]kp.EntryKind{}, files: map[string]string{
@@ -165,15 +165,14 @@ func rec(file string, lf, lh, brf, brh int) string {
 var goodRecords = "TN:\n" + rec("src/lz77.ts", 314, 314, 32, 31)
 
 // judge runs the verdict on a run of the unit action.
-func judge(t *testing.T, host fakeHost, tap, records string, change func(*kp.Result)) kp.Verdict {
+func judge(t *testing.T, host fakeHost, tap, records string, change func(*kp.TestRunResult)) kp.Verdict {
 	t.Helper()
 	a := unit(t)
-	r := kp.Result{Steps: []kp.StepResult{{}, {Stdout: []byte(tap)}},
-		Reports: map[string][]byte{"dist-unit/lcov.info": []byte(records)}}
+	r := kp.TestRunResult{TAP: []byte(tap), LCOV: []byte(records)}
 	if change != nil {
 		change(&r)
 	}
-	v, err := New().Judge(a, r, host)
+	v, err := New().Judge(a, r, host, host)
 	if err != nil {
 		t.Fatal(err)
 	}

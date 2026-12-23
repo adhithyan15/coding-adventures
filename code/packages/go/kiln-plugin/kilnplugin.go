@@ -57,19 +57,26 @@ type Entry struct {
 	Kind EntryKind
 }
 
-// Reader gives a pack read access to the candidate package, and nothing else.
+// Reader gives a pack the text of the candidate package, and nothing else.
 // Paths are relative to the package directory and use "/".  A path that leaves
 // the directory with "../" is served only when the core has declared it as an
 // input.
 //
-// hand-written mirror of the planned VER38 Warrant host contracts
-// (host-text-read for ReadFile, host-entry-list for List); to be replaced by
-// generated interfaces.
+// hand-written mirror of the planned VER38 Warrant host contract
+// host-text-read; to be replaced by a generated interface.
 type Reader interface {
 	// ReadFile returns the bytes of one tracked file.
 	ReadFile(path string) ([]byte, error)
 	// Glob returns the tracked files matching a pattern, sorted.
 	Glob(pattern string) ([]string, error)
+}
+
+// Lister names what is in a directory of the candidate package, without
+// following links.
+//
+// hand-written mirror of the planned VER38 Warrant host contract
+// host-entry-list; to be replaced by a generated interface.
+type Lister interface {
 	// List returns the tracked entries directly under a directory of the
 	// package ("." for the package itself), sorted by name.  A directory with
 	// nothing tracked under it is empty.
@@ -177,9 +184,9 @@ type Action struct {
 	// TestFiles are the compiled test files handed to the runner.  A runner
 	// result named after one of them is a file with no tests of its own.
 	TestFiles []string
-	// Reports are files the argv write, under an output, that the core hands
-	// to Judge.  None may exist before the run.
-	Reports []string
+	// CoverageFile names the file the argv write in the run's private scratch
+	// directory, which argv spell "{tmp}".  The core reads it for Judge.
+	CoverageFile string
 }
 
 // Fragment is what one package expands to.
@@ -190,23 +197,18 @@ type Fragment struct {
 	Actions         []Action
 }
 
-// StepResult is what one argv did.
-type StepResult struct {
-	ExitCode  int
-	Stdout    []byte
-	Stderr    []byte
-	Truncated bool // output exceeded the core's capture limit
-}
-
-// Result is what an action's argv did, in order.  A short Steps means a step
-// failed and the rest did not run.
+// TestRunResult is what running an action's argv produced.
 //
-// Together with the last step's exit status and standard output, Reports is
-// the planned host-test-run result {status, tap, lcov}.
-type Result struct {
-	Steps []StepResult
-	// Reports holds each of Action.Reports that was written as a regular file.
-	Reports map[string][]byte
+// hand-written mirror of the result of the planned VER38 Warrant host contract
+// host-test-run {status, tap, lcov}; to be replaced by a generated type.
+// Neither byte field is trusted: both can hold anything a test printed.
+type TestRunResult struct {
+	// Status is the exit status of the last argv that ran; -1 for a signal.
+	Status int
+	// TAP is that argv's standard output.
+	TAP []byte
+	// LCOV is the coverage file, or nil if none was asked for or written.
+	LCOV []byte
 }
 
 // Test is one leaf test result, named "suite > test".
@@ -250,6 +252,7 @@ type Pack interface {
 	Describe() Description
 	Claim(files FileList, read Reader) (Claim, bool)
 	Expand(decl Declaration, read Reader) (Fragment, error)
-	// Judge reads the same view of the sources Claim and Expand do.
-	Judge(action Action, result Result, read Reader) (Verdict, error)
+	// Judge turns a run of an action that did run to the end, and the sources,
+	// into a verdict.  The core separately requires every argv to exit 0.
+	Judge(action Action, result TestRunResult, read Reader, list Lister) (Verdict, error)
 }

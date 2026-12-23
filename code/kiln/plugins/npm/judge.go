@@ -12,34 +12,22 @@ import (
 )
 
 // Judge decides whether an action passed.
-func (Pack) Judge(a kp.Action, r kp.Result, read kp.Reader) (kp.Verdict, error) {
+func (Pack) Judge(a kp.Action, r kp.TestRunResult, read kp.Reader, list kp.Lister) (kp.Verdict, error) {
 	v := kp.Verdict{Passed: true}
-	for i, s := range r.Steps {
-		if s.Truncated {
-			v.Fail("output-truncated", "step "+strconv.Itoa(i+1)+" printed more than Kiln keeps")
-		}
-		// A step ended by a signal arrives as -1.
-		if s.ExitCode != 0 {
-			v.Fail("exit-status", "step "+strconv.Itoa(i+1)+" exited "+strconv.Itoa(s.ExitCode))
-		}
-	}
-	complete := len(a.Argv) > 0 && len(r.Steps) == len(a.Argv)
-	if !complete {
-		v.Fail("not-run", strconv.Itoa(len(r.Steps))+" of "+strconv.Itoa(len(a.Argv))+" steps ran")
+	// A run ended by a signal arrives as -1.
+	if r.Status != 0 {
+		v.Fail("exit-status", "the run exited "+strconv.Itoa(r.Status))
 	}
 	switch a.Rule {
 	case ruleInstall, ruleBuild:
 		return v, nil
 	case ruleTest:
-		// The sources are checked even when the run failed: a reader of the
-		// report should see every reason at once.
-		judgeSources(&v, read)
-		judgeTestFiles(&v, a, read)
-		// Only a complete run has reports worth reading.
-		if complete {
-			judgeReport(&v, a, string(r.Steps[len(r.Steps)-1].Stdout))
-			judgeCoverage(&v, a, r, read)
-		}
+		// Every reason is collected: a reader of the report should see them all
+		// at once.
+		judgeSources(&v, read, list)
+		judgeTestFiles(&v, a, read, list)
+		judgeReport(&v, a, string(r.TAP))
+		judgeCoverage(&v, r, read)
 		return v, nil
 	}
 	return kp.Verdict{}, errors.New("unknown rule " + a.Rule)

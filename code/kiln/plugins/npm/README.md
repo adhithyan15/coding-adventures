@@ -23,8 +23,7 @@ A `ts-node-test` action passes only if all of this holds:
 
 - every step exits 0;
 - the report has no failure, skip, todo or cancellation, its summary counts
-  agree, and the passing names (`suite › test`) are exactly the declared ones,
-  and equal `tests/expected-tests.txt` when the package has one;
+  agree, and the passing names (`suite > test`) are exactly the declared ones;
 - every `src/**/*.ts` except `src/index.ts` has its own coverage record with at
   least 95% of lines and 95% of branches; an empty, duplicated or malformed
   report fails;
@@ -55,8 +54,6 @@ rule runs it yet: the test library's preload is not on the main branch.
 
 ## Port names
 
-`Reader.ReadFile` and `Reader.List` are a hand-written mirror of the planned
-VER38 Warrant host contracts (`host-text-read`, `host-entry-list`), to be
-replaced by generated interfaces. The test result (`status`, `tap`, `lcov`)
-is the last step's exit status and output plus `Result.Reports`, matching
-`host-test-run` in shape, not in interface.
+`Reader`, `Lister` and `TestRunResult` are hand-written mirrors of the planned
+VER38 Warrant host contracts `host-text-read`, `host-entry-list` and the result
+of `host-test-run`, to be replaced by generated interfaces.

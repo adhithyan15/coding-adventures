@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
@@ -166,7 +167,7 @@ type stagedRun struct {
 	after   map[string]Entry
 	outputs []string // repository-relative patterns
 	inputs  map[string]string
-	result  kp.Result
+	steps   []Output
 	verdict kp.Verdict
 }
 
@@ -347,16 +348,15 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 			return run, errors.New(absent + " is declared absent but was staged")
 		}
 	}
-	var reports []string
-	for _, report := range a.Reports {
-		full, err := within(p.dir, report)
-		if err != nil {
-			return run, err
+	// Output directories exist before the action runs, so that a tool does
+	// not fail to create a file, make the directory and retry (which a tracer
+	// cannot follow).
+	for _, o := range run.outputs {
+		if prefix, ok := strings.CutSuffix(o, "/**"); ok {
+			if err := dir.MkdirAll(prefix); err != nil {
+				return run, err
+			}
 		}
-		if _, there := before[full]; there || !matchesAny(run.outputs, full) {
-			return run, errors.New("a report must be a new file under an output, not " + report)
-		}
-		reports = append(reports, full)
 	}
 	env := environment(c, t, dir.Tmp(), a)
 	for _, argv := range a.Argv {
@@ -364,13 +364,15 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 		if err != nil {
 			return run, err
 		}
+		for i := range full {
+			full[i] = strings.ReplaceAll(full[i], "{tmp}", dir.Tmp())
+		}
 		out, err := c.Runner.Run(ctx, Command{Action: a.Name, Argv: full, Dir: dir.Path(cwd), Env: env,
 			Network: a.Network, ToolRoots: t.roots})
 		if err != nil {
 			return run, err
 		}
-		run.result.Steps = append(run.result.Steps, kp.StepResult{ExitCode: out.ExitCode, Stdout: out.Stdout,
-			Stderr: out.Stderr, Truncated: out.Truncated})
+		run.steps = append(run.steps, out)
 		if out.ExitCode != 0 {
 			break
 		}
@@ -378,28 +380,34 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 	if run.after, err = dir.Entries(); err != nil {
 		return run, err
 	}
-	run.result.Reports = map[string][]byte{}
-	for i, full := range reports {
-		if run.after[full].Kind != RegularFile {
-			continue // the pack fails a report that was not written
-		}
-		if run.result.Reports[a.Reports[i]], err = dir.Read(full); err != nil {
+	var result kp.TestRunResult
+	if n := len(run.steps); n > 0 {
+		result.Status, result.TAP = run.steps[n-1].ExitCode, run.steps[n-1].Stdout
+	}
+	if a.CoverageFile != "" {
+		if result.LCOV, err = dir.ReadTmp(a.CoverageFile); err != nil {
 			return run, err
 		}
 	}
-	if run.verdict, err = p.pack.Judge(a, run.result, p.view); err != nil {
+	view := p.view
+	if run.verdict, err = p.pack.Judge(a, result, view, view); err != nil {
 		return run, err
 	}
 	for _, f := range changed(before, run.after, run.outputs) {
 		run.verdict.Fail(f.Code, f.Detail)
 	}
-	// The core's own floor, whatever the pack says: every step ran and exited 0.
-	clean := len(run.result.Steps) == len(a.Argv)
-	for _, s := range run.result.Steps {
-		clean = clean && s.ExitCode == 0
+	// The core's own floor, whatever the pack says: every argv ran, exited 0
+	// and printed no more than is kept.
+	if len(run.steps) != len(a.Argv) {
+		run.verdict.Fail("not-run", strconv.Itoa(len(run.steps))+" of "+strconv.Itoa(len(a.Argv))+" steps ran")
 	}
-	if !clean && run.verdict.Passed {
-		run.verdict.Fail("exit-status", "a step failed")
+	for i, s := range run.steps {
+		if s.Truncated {
+			run.verdict.Fail("output-truncated", "step "+strconv.Itoa(i+1)+" printed more than Kiln keeps")
+		}
+		if s.ExitCode != 0 {
+			run.verdict.Fail("exit-status", "step "+strconv.Itoa(i+1)+" exited "+strconv.Itoa(s.ExitCode))
+		}
 	}
 	return run, nil
 }

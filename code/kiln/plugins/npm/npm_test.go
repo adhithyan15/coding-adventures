@@ -41,12 +41,14 @@ func TestExpand(t *testing.T) {
 		}
 	}
 	run := strings.Join(test.Argv[1], " ")
-	for _, want := range []string{"--test-coverage-lines=95", "--test-coverage-branches=95", "--test-reporter-destination=dist-unit/lcov.info"} {
+	for _, want := range []string{"--test-coverage-lines=95", "--test-coverage-branches=95",
+		"--test-coverage-include=dist-unit/src/**", "--test-coverage-include=src/**/*.ts",
+		"--test-reporter-destination={tmp}/lcov.info"} {
 		if !strings.Contains(run, want) {
 			t.Error(want)
 		}
 	}
-	if !reflect.DeepEqual(test.Reports, []string{"dist-unit/lcov.info"}) || len(test.TestFiles) != 2 {
+	if test.CoverageFile != "lcov.info" || len(test.TestFiles) != 2 {
 		t.Fatalf("%+v", test)
 	}
 }

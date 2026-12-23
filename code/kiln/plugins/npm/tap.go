@@ -28,7 +28,7 @@ import (
 )
 
 // nameJoin separates a suite from what it holds in a full test name.
-const nameJoin = " › "
+const nameJoin = " > "
 
 // node is one result line, with the results nested under it.
 type node struct {

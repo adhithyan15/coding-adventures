@@ -95,7 +95,7 @@ func Run(ctx context.Context, c Config) (Report, error) {
 			if run.verdict.Passed && len(run.verdict.Failures) == 0 {
 				ar.Status = Passed
 			}
-			tell(c.Report, ar, run.result)
+			tell(c.Report, ar, run.steps)
 		} else {
 			_ = c.Report.Problem("action " + name + ": not run")
 		}
@@ -109,7 +109,7 @@ func Run(ctx context.Context, c Config) (Report, error) {
 // tell reports one action: its counts and coverage, and on failure why, with
 // the end of what the last step printed.  A line that cannot be written is
 // dropped: the verdict is a value and never travels through the report.
-func tell(r HostReport, a ActionReport, result kp.Result) {
+func tell(r HostReport, a ActionReport, steps []Output) {
 	_ = r.Info("action " + a.Name + ": " + a.Status + " (" + strconv.Itoa(len(a.Tests)) + " tests)")
 	for _, c := range a.Coverage {
 		_ = r.Info("  coverage " + c.File + ": line " + percent(c.Line) + " branch " + percent(c.Branch))
@@ -120,10 +120,10 @@ func tell(r HostReport, a ActionReport, result kp.Result) {
 	for _, f := range a.Failures {
 		_ = r.Problem("  FAIL " + f.Code + ": " + f.Detail)
 	}
-	if len(result.Steps) == 0 {
+	if len(steps) == 0 {
 		return
 	}
-	last := result.Steps[len(result.Steps)-1]
+	last := steps[len(steps)-1]
 	for _, out := range [][]byte{last.Stdout, last.Stderr} {
 		if len(out) > logTail {
 			out = out[len(out)-logTail:]
