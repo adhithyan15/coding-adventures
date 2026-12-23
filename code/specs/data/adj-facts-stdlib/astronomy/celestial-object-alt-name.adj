@@ -50,12 +50,19 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% The asteroid row has its own `source` and `locator` (#15349): the moons page
+% the envelope cites does not call asteroids minor planets. The sentence was
+% read from the asteroids page on 2026-12-22.
+% ============================================================================
 
 table celestial_object_alt_name {
     columns object, alt_name
 
     row (moon, planetary_satellites)
-    row (asteroid, minor_planets)
+    row (asteroid, minor_planets) {
+        source "Asteroids, sometimes called minor planets, are rocky, airless remnants left over from the early formation of our solar system about 4.6 billion years ago."
+        locator "https://science.nasa.gov/solar-system/asteroids/"
+    }
 
     source "Naturally-formed bodies that orbit planets are called moons, or planetary satellites."
     locator "https://science.nasa.gov/solar-system/moons/"
