@@ -1,0 +1,15 @@
+[package]
+name = "audio-mastering-fx"
+version = "0.1.0"
+edition = "2021"
+description = "AUD05: 4-band LR4 Multiband Compressor/Limiter, 31-band ISO Graphic EQ + Match EQ, Mid-Side Stereo Imager, Sidechain Auto-Duck, and Uniformly Partitioned FFT Overlap-Save Convolution Reverb"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+dsp-fft = { path = "../dsp-fft" }
+daw-mixer = { path = "../daw-mixer" }
+daw-eq-dynamics = { path = "../daw-eq-dynamics" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

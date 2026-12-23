@@ -722,6 +722,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-mastering-fx"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "daw-eq-dynamics",
+ "daw-mixer",
+ "dsp-fft",
+]
+
+[[package]]
 name = "audio-mixer-realtime"
 version = "0.1.0"
 dependencies = [
