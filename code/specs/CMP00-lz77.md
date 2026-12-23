@@ -1,5 +1,17 @@
 # CMP00 — LZ77
 
+**Revision r2.** Decoding is strict: malformed streams are numbered errors (see "Errors"). The
+normative machine-readable contract is
+[`contracts/lz77/lz77.warrant`](contracts/lz77/lz77.warrant).
+
+## Machine-Readable Contract
+
+[`code/specs/contracts/lz77/lz77.warrant`](contracts/lz77/lz77.warrant) is normative: it states
+the types, operations, errors, examples, claims and resource bounds every implementation is
+checked against. This document explains the algorithm. If the two disagree, that is a defect;
+fix both in one change. [Its README](contracts/lz77/README.md) records the owner decisions and
+the open questions.
+
 ## Overview
 
 LZ77 is the foundational lossless compression algorithm, published in 1977 by Abraham Lempel and
@@ -115,9 +127,12 @@ sliding-window model.
 
 | Parameter     | Default | Meaning                                                     |
 |---------------|---------|-------------------------------------------------------------|
-| `window_size` | 4096    | Maximum offset. Larger = better compression, more memory.  |
+| `window_size` | 4096    | Maximum offset. At most 4096: a decoder refuses anything further back. |
 | `max_match`   | 255     | Maximum match length. Bounded by how many bits store length.|
 | `min_match`   | 3       | Minimum length before a backreference is worth using. A token `(offset, length, next_char)` costs the same whether `length` is 0 or 1; a length-2 match saves nothing over two literals (each also emits a next_char); length ≥ 3 is the break-even point. |
+
+A `window_size` above 4096 or a `max_match` above 255 is the error `INVALID_PARAMETER`: the
+encoder must never write a stream the decoder would refuse, or truncate a number to fit a field.
 
 ---
 
@@ -375,13 +390,21 @@ repeating pattern. This is the power of the sliding window.
 
 ## Decoding Algorithm
 
+There is one decoder and it has no lenient mode. It either returns the whole output or an error.
+
 ### Pseudocode
 
 ```
 function decode(tokens, initial_buffer=b""):
     output = list(initial_buffer)
     for (offset, length, next_char) in tokens:
+        if length > 255:                     # only if the type can hold it
+            error LENGTH_OUT_OF_RANGE
+        if offset > 4096:                    # literals too
+            error OFFSET_BEYOND_WINDOW
         if length > 0:
+            if offset == 0 or offset > len(output):
+                error OFFSET_OUT_OF_RANGE
             start = len(output) - offset
             # Copy byte by byte — DO NOT use bulk copy.
             # The match may overlap the region being written.
@@ -415,7 +438,7 @@ The `encode` / `decode` functions above operate on a list of `Token` structs in 
 
 **Simple fixed-width format (used in this package):**
 
-Each token is 6 bytes:
+A 4-byte big-endian token count, then one 4-byte token each:
 
 ```
 ┌──────────────┬──────────────┬──────────────┐
@@ -423,17 +446,36 @@ Each token is 6 bytes:
 │  (2 bytes,   │  (1 byte,    │  (1 byte)    │
 │  big-endian) │  uint8)      │              │
 └──────────────┴──────────────┴──────────────┘
-```
 
-Wait — that is 4 bytes. Prefixed with a 4-byte big-endian token count:
-
-```
 [4 bytes: token count][N × 4 bytes: tokens]
 ```
+
+The stream is exactly `4 + 4 × count` bytes. Arithmetic on the count must not overflow, and
+nothing may be allocated from the count before it has been checked against the bytes present.
 
 > **Note:** This is a teaching format, not an industry format. Production LZ77 descendants
 > use variable-width bit-packing (see LZSS, CMP02) to avoid spending 2 bytes on an offset
 > even when `length=0`. The fixed-width format here prioritises readability over efficiency.
+
+---
+
+## Errors
+
+| Code     | Name                   | When                                                        |
+|----------|------------------------|-------------------------------------------------------------|
+| LZ77-001 | `MALFORMED_HEADER`     | fewer than 4 bytes: no header can be read                   |
+| LZ77-002 | `TRUNCATED_INPUT`      | the header declares more tokens than are present            |
+| LZ77-003 | `OFFSET_OUT_OF_RANGE`  | a copy with offset 0, or reaching before the first byte     |
+| LZ77-004 | `OFFSET_BEYOND_WINDOW` | any token, literal or copy, with an offset above 4096       |
+| LZ77-005 | `TRAILING_BYTES`       | bytes after the last declared token                         |
+| LZ77-006 | `LENGTH_OUT_OF_RANGE`  | a length above 255 (only where the token type can hold one) |
+| LZ77-007 | `INVALID_PARAMETER`    | an encoder parameter above its limit                        |
+
+The whole frame is judged first (001, 002, 005), then the tokens in order; for one token 006,
+then 004, then 003.
+
+An error carries no message, byte, offset, length or count taken from the input (CWE-209), and
+no operation returns part of the output with or instead of an error.
 
 ---
 
@@ -454,11 +496,15 @@ Wait — that is 4 bytes. Prefixed with a 4-byte big-endian token count:
 | `compress`    | `(data: bytes, window_size: int = 4096, max_match: int = 255, min_match: int = 3) -> bytes`       | Encode then serialise tokens to bytes. |
 | `decompress`  | `(data: bytes) -> bytes`                                                                           | Deserialise and decode back to original bytes. |
 
+`decode` and `decompress` fail with one of the errors above, and `encode` and `compress` fail
+with `INVALID_PARAMETER`, in the language's usual way (a result type or a typed exception).
+
 ### Invariants
 
 1. `decode(encode(data)) == data` for all `data`.
 2. `decompress(compress(data)) == data` for all `data`.
-3. All offsets in `encode` output satisfy `1 ≤ offset ≤ window_size`.
+3. In `encode` output, a token with `length > 0` has `1 ≤ offset ≤ window_size`; a literal
+   token (`length == 0`) has `offset == 0`.
 4. All lengths satisfy `0 ≤ length ≤ max_match`.
 5. All `next_char` values are valid byte values (0–255).
 6. `encode(b"") == []`, `decode([]) == b""`.
@@ -535,13 +581,14 @@ Output : b"AABCBBABC"
 
 ```
 Input     : b"AABCBBABC"  with  min_match=2
-Tokens    : [(0,0,'A'), (1,1,'B'), (0,0,'C'), (2,1,'B'),
-             (1,1,'A'), (5,2,'C')]
+Tokens    : [(0,0,'A'), (0,0,'A'), (0,0,'B'), (0,0,'C'),
+             (0,0,'B'), (0,0,'B'), (5,2,'C')]
 Output    : b"AABCBBABC"
 ```
 
-With `min_match=2`, matches of length ≥ 2 are used. The last token `(5,2,'C')` encodes `AB`
-starting at offset=5 from cursor=6 (position 1 in the output buffer), then appends `C`.
+The first six tokens are literals: every match before position 6 is one byte long, below
+`min_match=2`. The last token `(5,2,'C')` copies `AB`, starting 5 back from position 6
+(position 1 of the output), then appends `C`.
 
 ### Vector 6 — Edge Cases
 
@@ -554,7 +601,7 @@ decode([])         == b""
 
 ### Round-Trip Property
 
-For all of the above vectors:
+For all of the above vectors (the error vectors are in the `.warrant`):
 ```
 decode(encode(input)) == input
 decompress(compress(input)) == input
