@@ -12,7 +12,7 @@ local function token_grammar()
   g.definitions = {
         {
           name="ML_BASIC_STRING",
-          pattern="\"\"\"([^\\\\]|\\\\(.|\\n)|\\n)*?\"\"\"",
+          pattern="\"\"\"([^\\\\\\n]|\\\\(.|\\n)|\\n)*?\"\"\"",
           is_regex=true,
           line_number=60,
           alias="",

@@ -14,7 +14,7 @@ sub token_grammar {
         definitions => [
             bless({
                 name => 'ML_BASIC_STRING',
-                pattern => '"""([^\\\\]|\\\\(.|\\n)|\\n)*?"""',
+                pattern => '"""([^\\\\\\n]|\\\\(.|\\n)|\\n)*?"""',
                 is_regex => 1,
                 line_number => 60,
                 alias => '',

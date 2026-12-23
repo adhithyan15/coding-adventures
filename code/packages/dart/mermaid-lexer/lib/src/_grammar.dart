@@ -3662,7 +3662,7 @@ final tokenGrammarRequirement = TokenGrammar(
     TokenDefinition(
         name: "CLASSDEF",
         pattern:
-            "(?:[cC][lL][aA][sS][sS][dD][eE][fF])[ \\t]+[^\\r\\n;]+[ \\t]+[A-Za-z-]+[ \\t]*:[^\\r\\n;]+;?",
+            "(?:[cC][lL][aA][sS][sS][dD][eE][fF])[ \\t][^\\r\\n;]+[ \\t][A-Za-z-]+[ \\t]*:[^\\r\\n;]+;?",
         isRegex: true,
         lineNumber: 15,
         alias: null),
@@ -3676,21 +3676,21 @@ final tokenGrammarRequirement = TokenGrammar(
     TokenDefinition(
         name: "STYLE",
         pattern:
-            "(?:[sS][tT][yY][lL][eE])[ \\t]+[^\\r\\n;]+[ \\t]+[A-Za-z-]+[ \\t]*:[^\\r\\n;]+;?",
+            "(?:[sS][tT][yY][lL][eE])[ \\t][^\\r\\n;]+[ \\t][A-Za-z-]+[ \\t]*:[^\\r\\n;]+;?",
         isRegex: true,
         lineNumber: 17,
         alias: null),
     TokenDefinition(
         name: "REQUIREMENT_START",
         pattern:
-            "(?:[fF][uU][nN][cC][tT][iI][oO][nN][aA][lL][rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT]|[iI][nN][tT][eE][rR][fF][aA][cC][eE][rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT]|[pP][eE][rR][fF][oO][rR][mM][aA][nN][cC][eE][rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT]|[pP][hH][yY][sS][iI][cC][aA][lL][rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT]|[dD][eE][sS][iI][gG][nN][cC][oO][nN][sS][tT][rR][aA][iI][nN][tT]|[rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT])[ \\t]+(?:\"[^\"]+\"|[^:{\\r\\n]+?)(?:[:][:][:][^\\s{]+)?[ \\t]*\\{",
+            "(?:[fF][uU][nN][cC][tT][iI][oO][nN][aA][lL][rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT]|[iI][nN][tT][eE][rR][fF][aA][cC][eE][rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT]|[pP][eE][rR][fF][oO][rR][mM][aA][nN][cC][eE][rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT]|[pP][hH][yY][sS][iI][cC][aA][lL][rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT]|[dD][eE][sS][iI][gG][nN][cC][oO][nN][sS][tT][rR][aA][iI][nN][tT]|[rR][eE][qQ][uU][iI][rR][eE][mM][eE][nN][tT])(?:[ \\t]+\"[^\"]+\"(?:[:][:][:][^\\s{]+)?[ \\t]*|[ \\t][^:{\\r\\n]+(?:[:][:][:][^\\s{]+[ \\t]*)?)\\{",
         isRegex: true,
         lineNumber: 18,
         alias: null),
     TokenDefinition(
         name: "ELEMENT_START",
         pattern:
-            "(?:[eE][lL][eE][mM][eE][nN][tT])[ \\t]+(?:\"[^\"]+\"|[^:{\\r\\n]+?)(?:[:][:][:][^\\s{]+)?[ \\t]*\\{",
+            "(?:[eE][lL][eE][mM][eE][nN][tT])(?:[ \\t]+\"[^\"]+\"(?:[:][:][:][^\\s{]+)?[ \\t]*|[ \\t][^:{\\r\\n]+(?:[:][:][:][^\\s{]+[ \\t]*)?)\\{",
         isRegex: true,
         lineNumber: 19,
         alias: null),

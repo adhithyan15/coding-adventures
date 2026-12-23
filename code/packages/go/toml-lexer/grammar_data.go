@@ -16,7 +16,7 @@ var TokenGrammarData = &gt.TokenGrammar{
 	CaseInsensitive: false,
 	CaseSensitive:   true,
 	Definitions: []gt.TokenDefinition{
-		gt.TokenDefinition{Name: `ML_BASIC_STRING`, Pattern: `"""([^\\]|\\(.|\n)|\n)*?"""`, IsRegex: true, LineNumber: 60, Alias: ``},
+		gt.TokenDefinition{Name: `ML_BASIC_STRING`, Pattern: `"""([^\\\n]|\\(.|\n)|\n)*?"""`, IsRegex: true, LineNumber: 60, Alias: ``},
 		gt.TokenDefinition{Name: `ML_LITERAL_STRING`, Pattern: `'''[\s\S]*?'''`, IsRegex: true, LineNumber: 61, Alias: ``},
 		gt.TokenDefinition{Name: `BASIC_STRING`, Pattern: `"([^"\\\n]|\\.)*"`, IsRegex: true, LineNumber: 70, Alias: ``},
 		gt.TokenDefinition{Name: `LITERAL_STRING`, Pattern: `'[^'\n]*'`, IsRegex: true, LineNumber: 71, Alias: ``},

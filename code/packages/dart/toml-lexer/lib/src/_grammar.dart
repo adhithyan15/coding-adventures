@@ -9,7 +9,7 @@ final tokenGrammar = TokenGrammar(
   definitions: [
     TokenDefinition(
         name: "ML_BASIC_STRING",
-        pattern: "\"\"\"([^\\\\]|\\\\(.|\\n)|\\n)*?\"\"\"",
+        pattern: "\"\"\"([^\\\\\\n]|\\\\(.|\\n)|\\n)*?\"\"\"",
         isRegex: true,
         lineNumber: 60,
         alias: null),

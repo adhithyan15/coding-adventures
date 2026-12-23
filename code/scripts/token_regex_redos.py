@@ -35,14 +35,27 @@ universe. That gap is why the check does not flake: the budget measures CPU
 time (not wall time, so a busy runner cannot spend it) and sits far above the
 slowest honest pattern.
 
-This is a detector, not a proof. It catches the exponential shapes its openers
-and pumps can reach; it does not try to catch polynomial backtracking, which
-is slow only for much longer inputs.
+A fixed list of openers cannot guess every literal prefix, so each pattern also
+gets attacks *derived from itself*: for every repeat in the parsed regex, the
+text leading up to it becomes the opener and pieces of its body become pumps.
+
+Shipped copies
+==============
+
+Lexer packages check in generated copies of the grammars, and those can go
+stale: a fixed ``.tokens`` file does not fix a copy nobody regenerated. So the
+string literals of every grammar-looking source file in a backtracking-engine
+language are tested too. (Rust ``regex``, Go RE2 and Haskell ``regex-tdfa`` do
+not backtrack exponentially, so their copies are skipped.)
+
+This is a detector, not a proof. It catches the exponential shapes its attacks
+can reach; it does not try to catch polynomial backtracking, which is slow only
+for much longer inputs.
 
 Usage
 =====
 
-    python3 code/scripts/token_regex_redos.py [--grammar-dir DIR]
+    python3 code/scripts/token_regex_redos.py [--grammar-dir DIR] [--packages-dir DIR]
 
 Exit status is 0 when clean, 1 on findings, 2 when the check cannot run.
 """
@@ -106,6 +119,111 @@ TAILS = ("", "\x01", "\n\x01")
 OPENERS = tuple(_openers())
 
 
+#: Characters tried as members of a character class, besides its own literals.
+_POOL = "a0_ \t\n\r\"'\\{}[]()<>-.:;/*+=?!@#$%&|,~`^é"
+_CATEGORIES = {
+    "CATEGORY_DIGIT": r"\d", "CATEGORY_NOT_DIGIT": r"\D",
+    "CATEGORY_SPACE": r"\s", "CATEGORY_NOT_SPACE": r"\S",
+    "CATEGORY_WORD": r"\w", "CATEGORY_NOT_WORD": r"\W",
+}  # fmt: skip
+_REPEATS = ("MAX_REPEAT", "MIN_REPEAT")
+
+
+def _members(items: list) -> list[str]:
+    """A few characters matched by the parsed character class ``items``."""
+
+    negated = bool(items) and str(items[0][0]) == "NEGATE"
+    own, tests = [], []
+    for op, value in items:
+        kind = str(op)
+        if kind == "LITERAL":
+            own.append(chr(value))
+            tests.append(lambda c, v=value: ord(c) == v)
+        elif kind == "RANGE":
+            own += [chr(value[0]), chr(value[1])]
+            tests.append(lambda c, v=value: v[0] <= ord(c) <= v[1])
+        elif kind == "CATEGORY":
+            shorthand = _CATEGORIES.get(str(value))
+            if shorthand:
+                tests.append(lambda c, x=shorthand: re.match(x, c) is not None)
+    candidates = dict.fromkeys(own + list(_POOL))
+    return [c for c in candidates if any(t(c) for t in tests) != negated]
+
+
+def _sample(items: object) -> str:
+    """A short string that the parsed sequence ``items`` can consume."""
+
+    out = []
+    for op, value in items:
+        kind = str(op)
+        if kind == "LITERAL":
+            out.append(chr(value))
+        elif kind in ("ANY", "NOT_LITERAL"):
+            out.append("b" if kind == "NOT_LITERAL" and value == ord("a") else "a")
+        elif kind == "IN":
+            out.append(_members(value)[:1] and _members(value)[0] or "")
+        elif kind == "BRANCH":
+            out.append(_sample(value[1][0]))
+        elif kind == "SUBPATTERN":
+            out.append(_sample(value[3]))
+        elif kind in _REPEATS:
+            out.append(_sample(value[2]) * min(value[0], 8))
+    return "".join(out)
+
+
+def _pieces(items: object) -> Iterator[str]:
+    """Every class member, literal and alternative found inside ``items``."""
+
+    for op, value in items:
+        kind = str(op)
+        if kind == "LITERAL":
+            yield chr(value)
+        elif kind == "IN":
+            yield from _members(value)[:6]
+        elif kind == "ANY":
+            yield from ("a", " ")
+        elif kind == "BRANCH":
+            for alternative in value[1]:
+                yield _sample(alternative)
+                yield from _pieces(alternative)
+        elif kind == "SUBPATTERN":
+            yield from _pieces(value[3])
+        elif kind in _REPEATS:
+            yield from _pieces(value[2])
+
+
+def _attacks(items: object, prefix: str) -> Iterator[tuple[str, list[str]]]:
+    """(opener, pumps) for every repeat in the parsed sequence ``items``."""
+
+    for op, value in items:
+        kind = str(op)
+        if kind == "BRANCH":
+            for alternative in value[1]:
+                yield from _attacks(alternative, prefix)
+        elif kind == "SUBPATTERN":
+            yield from _attacks(value[3], prefix)
+        elif kind in _REPEATS:
+            body = value[2]
+            if value[1] > 8:
+                pumps = dict.fromkeys([_sample(body), *_pieces(body)])
+                yield prefix, [p for p in pumps if p][:24]
+            yield from _attacks(body, prefix)
+        prefix += _sample([(op, value)])
+
+
+def derived_inputs(pattern: str) -> list[str]:
+    """Hostile inputs built from the structure of ``pattern`` itself."""
+
+    inputs: dict[str, None] = {}
+    # ``re._parser`` is private; it is the only way to see the pattern's tree.
+    for opener, pumps in _attacks(re._parser.parse(pattern), ""):
+        mixed = pumps + [a + b for a in pumps[:6] for b in pumps[:6] if a != b]
+        for pump in mixed:
+            for tail in TAILS:
+                inputs[opener + pump * REPEAT + tail] = None
+    return list(inputs)
+
+
 def hostile_inputs() -> Iterator[str]:
     """Every opener, followed by every repeated pump, followed by every tail."""
 
@@ -142,6 +260,7 @@ def slow_input(
     alarm interrupts even a match that would never return.
     """
 
+    inputs = [*derived_inputs(compiled.pattern), *inputs]
     previous = signal.signal(signal.SIGVTALRM, _alarm)
     current = ""
     try:
@@ -207,6 +326,70 @@ def definitions(path: Path) -> Iterator[tuple[str, int, str, bool]]:
             yield found[1], number, rest[1:end], case_sensitive
 
 
+#: Source files that look like a checked-in copy of a grammar.
+_COPY_NAME = re.compile(
+    r"(?:(?:_grammar|_Grammar|grammar_data|TokenGrammar)[^/]*"
+    r"|[^/]*[Gg]rammar[^/]*|/grammar/[^/]*)"
+    r"\.(?:py|rb|ts|tsx|js|ex|lua|pm|dart|swift|java|kt|cs)$"
+)
+_SKIPPED_PARTS = {"node_modules", "vendor", "_build", "deps", "target", "dist",
+                  "build", ".build", ".dart_tool", "test", "tests"}  # fmt: skip
+_LITERAL = re.compile(
+    r"""`([^`\n]*)`|\br"((?:\\.|[^"\\\n])*)"|\br'((?:\\.|[^'\\\n])*)'"""
+    r"""|"((?:\\.|[^"\\\n])*)"|'((?:\\.|[^'\\\n])*)'"""
+)
+
+
+def copied_patterns(path: Path) -> Iterator[tuple[int, str]]:
+    """Yield (line, pattern) for regex-looking string literals in a source file."""
+
+    for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+        for found in _LITERAL.finditer(line):
+            group = found.lastindex or 0
+            text = found[group]
+            if group > 3:  # an ordinary literal: undo the source-level escaping
+                text = re.sub(
+                    r"\\(.)",
+                    lambda m: m[1] if m[1] in "\\\"'$/" else m[0],
+                    text,
+                )
+            # Only a repeat applied near a group or class can blow up.
+            if re.search(r"[*+]|\{\d*,", text) and ("(" in text or "[" in text):
+                yield number, text
+
+
+def check_copies(
+    packages_dir: Path, budget: float = BUDGET_SECONDS
+) -> tuple[int, list[str]]:
+    """Like :func:`check`, for the grammar copies checked into packages."""
+
+    inputs = list(hostile_inputs())
+    verdicts: dict[str, str | None] = {}
+    findings: list[str] = []
+    for path in sorted(packages_dir.rglob("*")):
+        relative = path.relative_to(packages_dir).as_posix()
+        if (
+            _SKIPPED_PARTS.intersection(relative.split("/"))
+            or not _COPY_NAME.search("/" + relative)
+            or not path.is_file()
+        ):
+            continue
+        for line, pattern in copied_patterns(path):
+            if pattern not in verdicts:
+                try:
+                    compiled = compile_like_a_lexer(pattern, True)
+                except (re.error, OverflowError):
+                    continue  # not a regex after all
+                verdicts[pattern] = slow_input(compiled, inputs, budget)
+            culprit = verdicts[pattern]
+            if culprit is not None:
+                findings.append(
+                    f"{relative}:{line}: exceeded {budget:g}s of CPU on "
+                    f"{culprit[:40]!r}... ; pattern {pattern!r}"
+                )
+    return len(verdicts), findings
+
+
 def check(
     grammar_dir: Path,
     budget: float = BUDGET_SECONDS,
@@ -247,6 +430,7 @@ def check(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Detect ReDoS in .tokens files.")
     parser.add_argument("--grammar-dir", type=Path, default=REPO_ROOT / "code/grammars")
+    parser.add_argument("--packages-dir", type=Path, default=REPO_ROOT / "code/packages")
     options = parser.parse_args(argv)
     if not hasattr(signal, "setitimer"):
         print("token_regex_redos: needs signal.setitimer (POSIX)", file=sys.stderr)
@@ -255,9 +439,14 @@ def main(argv: list[str] | None = None) -> int:
     if tested == 0:
         print("token_regex_redos: no patterns found", file=sys.stderr)
         return 2
+    copies, stale = check_copies(options.packages_dir)
+    if copies == 0:
+        print("token_regex_redos: no shipped copies found", file=sys.stderr)
+        return 2
+    findings += stale
     for finding in findings:
         print(f"token_regex_redos: {finding}", file=sys.stderr)
-    print(f"token_regex_redos: {tested} patterns, {len(findings)} finding(s)")
+    print(f"token_regex_redos: {tested} patterns, {copies} copied literals, {len(findings)} finding(s)")
     return 1 if findings else 0
 
 

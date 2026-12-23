@@ -11,7 +11,7 @@ tokenGrammarData =
         { tokenGrammarVersion = 1
         , tokenGrammarCaseInsensitive = False
         , tokenGrammarDefinitions = [
-        TokenDefinition "ML_BASIC_STRING" "\"\"\"([^\\\\]|\\\\(.|\\n)|\\n)*?\"\"\"" True 60 (Nothing),
+        TokenDefinition "ML_BASIC_STRING" "\"\"\"([^\\\\\\n]|\\\\(.|\\n)|\\n)*?\"\"\"" True 60 (Nothing),
         TokenDefinition "ML_LITERAL_STRING" "'''[\\s\\S]*?'''" True 61 (Nothing),
         TokenDefinition "BASIC_STRING" "\"([^\"\\\\\\n]|\\\\.)*\"" True 70 (Nothing),
         TokenDefinition "LITERAL_STRING" "'[^'\\n]*'" True 71 (Nothing),

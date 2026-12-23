@@ -18,7 +18,7 @@ TOKEN_GRAMMAR = TokenGrammar(
     definitions=[
         TokenDefinition(
             name='ML_BASIC_STRING',
-            pattern='"""([^\\\\]|\\\\(.|\\n)|\\n)*?"""',
+            pattern='"""([^\\\\\\n]|\\\\(.|\\n)|\\n)*?"""',
             is_regex=True,
             line_number=60,
             alias=None,
