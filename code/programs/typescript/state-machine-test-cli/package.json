@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "node node_modules/typescript/bin/tsc",
-    "test": "node --experimental-transform-types --import ./hooks/resolve-ts.mjs --import ./hooks/load-package.mjs --experimental-test-coverage --test-coverage-include=../../../packages/typescript/state-machine/src/**/*.ts --test-coverage-lines=95 --test-coverage-branches=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./hooks/coverage-guard.mjs --test-reporter-destination=stdout --test tests/*.test.ts"
+    "test": "node --experimental-transform-types --import ./hooks/resolve-ts.mjs --import ./hooks/load-package.mjs --experimental-test-coverage --test-coverage-include=../../../packages/typescript/state-machine/src/**/*.ts --test-coverage-lines=95 --test-coverage-branches=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./hooks/coverage-guard.mjs --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info --test tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
