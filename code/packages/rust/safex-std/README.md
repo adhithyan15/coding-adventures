@@ -127,11 +127,21 @@ RFC 1123 §2.1 <https://www.rfc-editor.org/rfc/rfc1123#section-2.1>: labels of
 ASCII letters, digits and inner hyphens, **each at most 63**, the whole name
 **at most 253** (RFC 1035 §2.3.4). Both limits are in the pattern; the second
 is a look-ahead from the start of the name. No trailing dot, `_` or non-ASCII.
-`1.2.3.4` is a valid name by this grammar. The look-ahead makes the cost
-factor large: a search costs up to about 1,300 metered steps a byte on long
-runs of name characters, and at the default budgets `find_all` over 512 KiB of
-such text ends in a typed budget error (64 KiB completes). Validating a whole
-text looks ahead once.
+
+**An IP address is not a host name.** RFC 1123 §2.1 says "a valid host name
+can never have the dotted-decimal form #.#.#.#", since the last label is
+alphabetic. So the last label must **start with a letter**, as in `http_url`.
+`127.0.0.1`, `999`, `2130706433`, `010.010.010.010`, `0x7f.0.0.1` and
+`0x7f000001` are all refused; a WHATWG URL parser reads several of them as an
+address. A search can still find a name *inside* such a text (`x7f` in
+`0x7f.0.0.1`), so validate with `whole text`.
+
+The look-ahead makes the cost factor large. Over long runs of name characters
+`find_all` costs about 1,270 metered steps a byte (`explain` bounds it at
+`326138 x (N + 1)`), so under the default budgets it completes up to 157,103
+bytes (about 153 KiB; 147,456 B completes) and beyond that ends in a typed
+budget error. Text with breaks in it is far cheaper (about 30 steps a byte for
+`example.com ` repeated). Validating a whole text looks ahead once.
 
 ### `http_url` (`safex-std/url`)
 
@@ -140,7 +150,12 @@ A **subset** of the WHATWG URL Standard's writing grammar
 with an IPv4 or ASCII-domain host, an optional port to 65535, path, query and
 fragment. Left out: other schemes, relative URLs, IPv6, internationalized and
 `xn--` domains, a domain whose last label starts with a digit, a trailing dot,
-credentials. A browser's parser accepts much more than this; and an accepted
+credentials.
+
+In the domain: **every label with `--` as its third and fourth characters is
+refused** (the URL Standard's CheckHyphens rule), not only `xn--` labels, so
+`ab--c.com` is refused; a label is at most **63** characters and the domain at
+most **253**; `_` is refused. A browser's parser accepts much more than this; and an accepted
 URL can still point at a private host (CWE-918 is **not** addressed).
 
 Captures `scheme`, `host`, `port`, `path`, `query`, `fragment`.
@@ -163,6 +178,10 @@ parameter names and IANA registration are not checked.
 - A snippet has no scope. In a search it finds the form wherever it starts,
   including inside a longer run: a search for an IPv4 address finds
   `56.1.1.1` inside `256.1.1.1`. To validate a value, use `whole text`.
+- **The 253-character limit of `host_name` (and of the domain in `http_url`)
+  counts name characters after the name too.** It is a look-ahead over ASCII
+  letters, digits, `-` and `.`: in a whole-text pattern `host_name ".z"`, the
+  name may be at most 251 characters.
 - A snippet with `before` or `after` in it cannot itself be put inside
   `before` or `after` (SAFEX21 §3.4).
 - **A built-in with captures cannot be repeated** (`SFX-CAP-002`): the email,
@@ -193,12 +212,12 @@ been shown. Nothing here is proved.
 | the four number forms | 20, 185, 186 | Accepts exactly the parts of the RFC 8259 grammar | Vectors; all strings to 7 characters over `01-+.e`; differential with controls; accepted texts parse as `f64` (one way) | Modelled |
 | the four number forms | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain` finds no issue | Modelled |
 | the four number forms | 190, 197 | **Not addressed**: the size of a number is unbounded | none | `not-live` |
-| `host_name` | 20, 185, 1286 | RFC 1123 labels and both length limits | Label lengths 1 to 130; name lengths 1 to 600; all strings to 9 characters over `a-._`; differential with a control | Modelled |
-| `host_name` | 1333, 400 | Work is linear in the input, with a factor near 254 | Metered steps; budget errors are typed; `explain` finds no issue | Modelled |
+| `host_name` | 20, 185, 1286, 918 | RFC 1123 labels, both length limits, and no IP-address form is a name (not a claim about where a name resolves) | Label lengths 1 to 130; name lengths 1 to 600; address forms as negative vectors; all strings to 9 characters over `a1-._` and over `07xf.`; differential with two controls | Modelled |
+| `host_name` | 1333, 400 | Work is linear in the input, about 1,270 steps a byte in a search of a long run | Metered steps, the per-byte figure pinned; budget errors are typed; `explain` finds no issue | Modelled |
 | `http_url` | 20, 185, 186 | Every accepted text has the form of the stated subset | Vectors; every port to 99,999; every scalar value in a path and a query; differential with a control | Modelled |
 | `http_url` | 1333, 400 | Work is linear in the input, with a large factor in a search | Metered steps; budget errors are typed; harmless-split warnings are not analysed | Modelled |
 | `http_url` | 601, 918 | **Not addressed**: a well-formed URL may lead anywhere | none | `not-live` |
-| `mime_type` | 20, 185, 186 | Accepts exactly RFC 9110 `media-type` | Vectors; all strings to 8 characters over `a/;= "`; differential with a control | Modelled |
+| `mime_type` | 20, 185, 186 | Accepts exactly RFC 9110 `media-type` over characters: quoted strings accept U+0080 to U+00FF (`obs-text`), C1 controls included, and nothing above | Vectors; all strings to 8 characters over `a/;= "`; differential with a control | Modelled |
 | `mime_type` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, long blank and quoted runs included; `explain` finds no issue | Modelled |
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The built-ins together | 185 | Composing them does not weaken a check: seams are judged, the lock refuses altered text | `tests/compose.rs` | Modelled |

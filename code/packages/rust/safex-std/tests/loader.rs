@@ -33,12 +33,13 @@ fn every_module_name_is_valid_and_served_and_pinned() {
 
 #[test]
 fn built_in_names_are_unique_and_their_modules_exist() {
-    let mut names: Vec<_> = BUILT_INS.iter().map(|b| b.name).collect();
+    let mut names: Vec<_> = BUILT_INS.iter().map(|b| b.name()).collect();
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), BUILT_INS.len());
     for b in BUILT_INS {
-        assert!(safex_std::source(b.module).is_some(), "{}", b.name);
+        assert!(safex_std::source(b.module()).is_some(), "{}", b.name());
+        assert!(!b.accepts().is_empty());
     }
 }
 

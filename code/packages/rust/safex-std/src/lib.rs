@@ -107,106 +107,129 @@ modules![
 ];
 
 /// One thing this library can validate: a public snippet of a module.
+///
+/// Only this crate makes them, and they are read through accessors, so that a
+/// later version can record more about one without breaking a caller:
+///
+/// ```compile_fail
+/// let _ = safex_std::BuiltIn {
+///     name: "mine",
+///     module: "safex-std/ipv4",
+///     accepts: "anything",
+/// };
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BuiltIn {
-    /// The snippet's name, unique across the library.
-    pub name: &'static str,
-    /// The module that exports it.
-    pub module: &'static str,
-    /// What it accepts, in a few words.
-    pub accepts: &'static str,
+    name: &'static str,
+    module: &'static str,
+    accepts: &'static str,
 }
 
 /// Every built-in.
 pub const BUILT_INS: &[BuiltIn] = &[
-    BuiltIn {
-        name: "ipv4_address",
-        module: "safex-std/ipv4",
-        accepts: "IPv4 in dotted decimal (RFC 3986 dec-octet)",
-    },
-    BuiltIn {
-        name: "uuid",
-        module: "safex-std/uuid",
-        accepts: "the RFC 9562 textual form, any version",
-    },
-    BuiltIn {
-        name: "versioned_uuid",
-        module: "safex-std/uuid",
-        accepts: "RFC 9562 variant, versions 1 to 8",
-    },
-    BuiltIn {
-        name: "hex_colour",
-        module: "safex-std/colour",
-        accepts: "CSS hex colour: #rgb, #rgba, #rrggbb or #rrggbbaa",
-    },
-    BuiltIn {
-        name: "email_address",
-        module: "safex-std/email",
-        accepts: "the WHATWG HTML valid email address",
-    },
-    BuiltIn {
-        name: "dot_atom_email_address",
-        module: "safex-std/email",
-        accepts: "the same, with an RFC 5322 dot-atom local part",
-    },
-    BuiltIn {
-        name: "full_date",
-        module: "safex-std/rfc3339",
-        accepts: "an RFC 3339 full-date that is on the calendar",
-    },
-    BuiltIn {
-        name: "full_time",
-        module: "safex-std/rfc3339",
-        accepts: "an RFC 3339 full-time",
-    },
-    BuiltIn {
-        name: "date_time",
-        module: "safex-std/rfc3339",
-        accepts: "an RFC 3339 date-time",
-    },
-    BuiltIn {
-        name: "semantic_version",
-        module: "safex-std/semver",
-        accepts: "a SemVer 2.0.0 version",
-    },
-    BuiltIn {
-        name: "unsigned_integer",
-        module: "safex-std/number",
-        accepts: "0 or a number with no leading zero",
-    },
-    BuiltIn {
-        name: "integer",
-        module: "safex-std/number",
-        accepts: "an optionally negative integer",
-    },
-    BuiltIn {
-        name: "decimal_number",
-        module: "safex-std/number",
-        accepts: "an integer, a point and digits",
-    },
-    BuiltIn {
-        name: "json_number",
-        module: "safex-std/number",
-        accepts: "a JSON number",
-    },
-    BuiltIn {
-        name: "host_name",
-        module: "safex-std/hostname",
-        accepts: "an RFC 1123 host name of at most 253 characters",
-    },
-    BuiltIn {
-        name: "http_url",
-        module: "safex-std/url",
-        accepts: "an absolute http or https URL (a stated subset of the URL Standard)",
-    },
-    BuiltIn {
-        name: "mime_type",
-        module: "safex-std/mime",
-        accepts: "a valid MIME type string (HTTP media-type)",
-    },
+    BuiltIn::new(
+        "ipv4_address",
+        "safex-std/ipv4",
+        "IPv4 in dotted decimal (RFC 3986 dec-octet)",
+    ),
+    BuiltIn::new(
+        "uuid",
+        "safex-std/uuid",
+        "the RFC 9562 textual form, any version",
+    ),
+    BuiltIn::new(
+        "versioned_uuid",
+        "safex-std/uuid",
+        "RFC 9562 variant, versions 1 to 8",
+    ),
+    BuiltIn::new(
+        "hex_colour",
+        "safex-std/colour",
+        "CSS hex colour: #rgb, #rgba, #rrggbb or #rrggbbaa",
+    ),
+    BuiltIn::new(
+        "email_address",
+        "safex-std/email",
+        "the WHATWG HTML valid email address",
+    ),
+    BuiltIn::new(
+        "dot_atom_email_address",
+        "safex-std/email",
+        "the same, with an RFC 5322 dot-atom local part",
+    ),
+    BuiltIn::new(
+        "full_date",
+        "safex-std/rfc3339",
+        "an RFC 3339 full-date that is on the calendar",
+    ),
+    BuiltIn::new("full_time", "safex-std/rfc3339", "an RFC 3339 full-time"),
+    BuiltIn::new("date_time", "safex-std/rfc3339", "an RFC 3339 date-time"),
+    BuiltIn::new(
+        "semantic_version",
+        "safex-std/semver",
+        "a SemVer 2.0.0 version",
+    ),
+    BuiltIn::new(
+        "unsigned_integer",
+        "safex-std/number",
+        "0 or a number with no leading zero",
+    ),
+    BuiltIn::new(
+        "integer",
+        "safex-std/number",
+        "an optionally negative integer",
+    ),
+    BuiltIn::new(
+        "decimal_number",
+        "safex-std/number",
+        "an integer, a point and digits",
+    ),
+    BuiltIn::new("json_number", "safex-std/number", "a JSON number"),
+    BuiltIn::new(
+        "host_name",
+        "safex-std/hostname",
+        "an RFC 1123 host name, not an address, of at most 253 characters",
+    ),
+    BuiltIn::new(
+        "http_url",
+        "safex-std/url",
+        "an absolute http or https URL (a stated subset of the URL Standard)",
+    ),
+    BuiltIn::new(
+        "mime_type",
+        "safex-std/mime",
+        "a valid MIME type string (HTTP media-type)",
+    ),
 ];
 
 impl BuiltIn {
+    const fn new(name: &'static str, module: &'static str, accepts: &'static str) -> Self {
+        BuiltIn {
+            name,
+            module,
+            accepts,
+        }
+    }
+
+    /// The snippet's name, unique across the library.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The module that exports it.
+    #[must_use]
+    pub const fn module(&self) -> &'static str {
+        self.module
+    }
+
+    /// What it accepts, in a few words.
+    #[must_use]
+    pub const fn accepts(&self) -> &'static str {
+        self.accepts
+    }
+
     /// The built-in of this name.
     #[must_use]
     pub fn named(name: &str) -> Option<&'static BuiltIn> {

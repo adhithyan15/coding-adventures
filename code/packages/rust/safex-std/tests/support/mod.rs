@@ -218,7 +218,7 @@ fn explains(name: &str, expected: &[&str]) {
         "{report}"
     );
     assert!(report.contains("linear"), "{report}");
-    let source = safex_std::source(built_in.module).unwrap_or_default();
+    let source = safex_std::source(built_in.module()).unwrap_or_default();
     let checked = check_snippet(source, name, &Parameters::new(), &options, &modules)
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     let found: Vec<&str> = checked.warnings.iter().map(|d| d.code.as_str()).collect();

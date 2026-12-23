@@ -189,9 +189,14 @@ pub fn json_number(s: &str) -> bool {
         && (integer(mantissa) || decimal_number(mantissa))
 }
 
-/// RFC 1123 §2.1 labels, and at most 253 characters in all.
+/// RFC 1123 §2.1 labels, at most 253 characters in all, and a last label that
+/// starts with a letter, so that no address form is a name.
 pub fn host_name(s: &str) -> bool {
-    s.len() <= 253 && s.split('.').all(label)
+    s.len() <= 253
+        && s.split('.').all(label)
+        && s.rsplit('.')
+            .next()
+            .is_some_and(|last| last.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
 /// The URL Standard's "URL code points".
@@ -220,14 +225,10 @@ fn url_units(s: &str) -> bool {
     true
 }
 
-/// The domain of the subset: a host name whose last label starts with a
-/// letter, with no `--` third and fourth in any label.
+/// The domain of the subset: a host name with no `--` third and fourth in any
+/// label.
 fn url_domain(s: &str) -> bool {
-    host_name(s)
-        && s.split('.').all(|l| l.as_bytes().get(2..4) != Some(b"--"))
-        && s.rsplit('.')
-            .next()
-            .is_some_and(|last| last.starts_with(|c: char| c.is_ascii_alphabetic()))
+    host_name(s) && s.split('.').all(|l| l.as_bytes().get(2..4) != Some(b"--"))
 }
 
 /// The subset of the URL Standard that `http_url` states, read the way a

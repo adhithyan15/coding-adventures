@@ -22,6 +22,9 @@ const ACCEPT: &[&str] = &[
     "a/b;x=\"\"",
     "a/b;x=\"; \\\" \\\\ é\"",
     "a/b;x=\"y\";z=1",
+    // `obs-text` as code points: the C1 controls are inside it.
+    "a/b;x=\"\u{80}\u{85}\u{9F}\u{FF}\"",
+    "a/b;x=\"\\\u{85}\"",
 ];
 const REJECT: &[&str] = &[
     "",

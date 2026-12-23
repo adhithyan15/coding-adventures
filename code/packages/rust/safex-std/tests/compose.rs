@@ -12,7 +12,7 @@ fn compile_from(
     let mut source = String::new();
     for name in uses {
         let b = safex_std::BuiltIn::named(name).unwrap();
-        source.push_str(&format!("use {name} from \"{}\"\n", b.module));
+        source.push_str(&format!("use {name} from \"{}\"\n", b.module()));
     }
     source.push_str(&format!("\npattern p:\n    whole text\n{steps}"));
     let lock = lock();
@@ -37,7 +37,7 @@ fn codes(uses: &[&str], steps: &str) -> Vec<&'static str> {
 /// Every built-in in one pattern, within the default budgets.
 #[test]
 fn all_of_them_at_once() {
-    let names: Vec<&str> = BUILT_INS.iter().map(|b| b.name).collect();
+    let names: Vec<&str> = BUILT_INS.iter().map(|b| b.name()).collect();
     let steps: String = names
         .iter()
         .enumerate()
@@ -53,14 +53,14 @@ fn all_of_them_at_once() {
 fn only_built_ins_without_captures_repeat() {
     let mut refused = Vec::new();
     for b in BUILT_INS {
-        let steps = format!("    {}, repeated, separated by \" \"\n", b.name);
-        if let Err(e) = compile(&[b.name], &steps) {
+        let steps = format!("    {}, repeated, separated by \" \"\n", b.name());
+        if let Err(e) = compile(&[b.name()], &steps) {
             assert!(
                 e.0.iter().all(|d| d.code.as_str() == "SFX-CAP-002"),
                 "{}: {e}",
-                b.name
+                b.name()
             );
-            refused.push(b.name);
+            refused.push(b.name());
         }
     }
     assert_eq!(

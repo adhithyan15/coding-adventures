@@ -95,6 +95,24 @@ fn agrees_with_the_oracle() {
     differential("http_url", oracle, any_port, &seeds, PIECES);
 }
 
+/// The limits of the domain, and what the subset refuses in a label.
+#[test]
+fn the_domain_limits_and_refused_labels() {
+    let pattern = whole("http_url");
+    let label = |n: usize| "a".repeat(n);
+    assert!(accepts(&pattern, &format!("http://{}.com", label(63))));
+    assert!(!accepts(&pattern, &format!("http://{}.com", label(64))));
+    let l = label(63);
+    let longest = format!("{l}.{l}.{l}.{}", label(61));
+    assert_eq!(longest.len(), 253);
+    assert!(accepts(&pattern, &format!("http://{longest}:80/x")));
+    assert!(!accepts(&pattern, &format!("http://a{longest}")));
+    // CheckHyphens: any label with "--" third and fourth, not only "xn--".
+    for host in ["ab--c.com", "a.r3--x.com", "xn--a.com", "a_b.com", "a.b_c"] {
+        assert!(!accepts(&pattern, &format!("http://{host}/")), "{host}");
+    }
+}
+
 #[test]
 fn every_port() {
     let pattern = whole("http_url");
