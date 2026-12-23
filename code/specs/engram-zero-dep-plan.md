@@ -158,6 +158,35 @@ DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
   Compile time must be bounded too: a repeated body is compiled once and its
   instructions duplicated, so a repetition of something that emits nothing,
   such as `(?:(?:){100000}){100000}`, cannot spin.
+- **Match-time limits (regex-engine 0.9.0, #22639).** The compile limits bound
+  the program, not the matching. A Pike VM does up to (program size x text
+  length) work, so a 16-byte pattern such as `(?:a?){60000}b` costs hundreds of
+  millions of steps on a 2,000-character text, and engram runs user patterns
+  against every card.
+  - **Linear iteration.** `find_iter`, `captures_iter` and `replace_all` make one
+    pass over the text. While a higher-priority thread is still alive, the next
+    match is searched for at the same time and discarded if the current match
+    grows; one program counter is still occupied by one thread. So finding all
+    matches costs O(program size x text length), also for `a*b|a`, which used to
+    rescan the rest of the text after every match. Group boundaries are then read
+    by a second run limited to each match's own span. Results are unchanged.
+  - **Budget.** The fallible methods `try_is_match`, `try_find`, `try_find_iter`
+    and `try_captures` return `MatchBudgetExceeded` instead of running on. A
+    *work unit* is one instruction visited by one thread at one position (a
+    *thread step*); in addition each call is charged one unit per compiled
+    instruction and one per byte of text, and copying a capture-slot vector is
+    charged four units per slot. The limit per call is
+    `RegexBuilder::match_limit`, default 100,000,000. A limit of 0 refuses every
+    search; there is no "unlimited" value. A `MatchBudget` can also be shared by
+    many calls (`try_is_match_with`). The older methods are unchanged and
+    unbounded.
+  - **Engram search.** One search shares one budget across all its cards and all
+    its user patterns (`re:`, whole-word and `*`/`_` wildcards): 50,000,000
+    units, plus 128 for every byte of text a pattern is offered, so ordinary
+    patterns do not run out as a collection grows. A pattern that is refused at
+    compile time or exceeds the budget makes the search return a `SearchError`
+    saying so, never an empty or partial result. The card browser shows that
+    message in its result summary.
 - **Escape rules (regex-engine 0.7.0, #22557; extended in 0.8.0).** These are
   the legacy `Regex`/`RegexBuilder` rules; the checked profile accepts none of
   the 0.8.0 additions. Inside a bracket class a shorthand or property escape
