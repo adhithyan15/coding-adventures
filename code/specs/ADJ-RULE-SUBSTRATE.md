@@ -237,3 +237,30 @@ classification state machine, FL-6 synonym resolution, MLE apex.
   renders a trace that `adj-verify` re-checks offline with the model absent.
 - **Zero LLM arithmetic / reasoning-in-the-framework:** the model decomposes and binds; the
   engine recalls, computes, branches, loops, and explains.
+
+## 9. Static checks on rules
+
+Lowering rejects two shapes of `rule` for which negation-as-failure has no
+meaning. Both are decided without running the program.
+
+**Range restriction** (`LowerError::UnsafeVariable`). Every variable in a rule
+head appears in some positive body literal. Every variable in a negated literal
+appears in a positive body literal **written before it**. Order matters: the
+engine proves a body left to right, so in `not b($X), c($X)` the variable is
+still free when `not` is tried and the literal asks "is there no `b` at all?".
+
+**Stratification** (`LowerError::NegationCycle`). Over the graph with one node
+per predicate (name and arity) and an edge from each rule head to each body
+predicate, no cycle may pass through a negated edge. Constant arguments do not
+split a node: a rulebook that needs two meanings uses two predicate names.
+
+### 9.1 A search that gave up
+
+A ground query is decided by likelihood aggregation, which reads evidence whose
+search hit the resolver's limit as not observed. When the search for a ground
+query, or for any evidence its clauses name, did not finish, `adj-lang-cli`
+adds `"truncated_queries":[…]` to its output, and a `determinate` or
+`indeterminate` decision is reported as `indeterminate` with reason
+`search_limit_exceeded` (a `kickback` keeps its shape and takes that reason).
+The exit status stays 0, as for a recall query that abstains with
+`search_limit_exceeded`. Output without truncation is unchanged.

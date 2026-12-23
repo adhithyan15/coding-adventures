@@ -1113,7 +1113,25 @@ fn main() -> ExitCode {
         lowered.kb.add_fact(Fact::certain(atom(*status)));
     }
 
-    let diff = decide(&lowered);
+    let mut diff = decide(&lowered);
+
+    // A ground query whose search gave up: its evidence, or the query itself,
+    // was read as "not there" when nobody finished looking. No decision that
+    // rests on that reads as settled.
+    let truncated_queries: Vec<String> = lowered
+        .queries
+        .iter()
+        .filter(|query| ground_search_gave_up(query, &lowered.kb))
+        .map(|query| format!("\"{}\"", query_echo(&format!("{query}"))))
+        .collect();
+    if !truncated_queries.is_empty() {
+        diff.decision = as_search_limit_exceeded(diff.decision);
+    }
+    let truncated_section = if truncated_queries.is_empty() {
+        String::new()
+    } else {
+        format!(",\"truncated_queries\":[{}]", truncated_queries.join(","))
+    };
 
     // ADJ-STATEMACHINE RS-3c: run every `statemachine` the program declared. Each
     // run is deterministic and TOTAL — it returns one typed outcome (Halted /
@@ -1344,7 +1362,7 @@ fn main() -> ExitCode {
     }
 
     println!(
-        "{{\"queries\":[{}],\"ranked\":[{}],\"decision\":{}{}{}{}{}{}{}{}{}{}}}",
+        "{{\"queries\":[{}],\"ranked\":[{}],\"decision\":{}{}{}{}{}{}{}{}{}{}{}}}",
         queries.join(","),
         ranked.join(","),
         decision,
@@ -1356,9 +1374,63 @@ fn main() -> ExitCode {
         lookup_section,
         derived_section,
         formula_abstentions_section,
-        state_machines_section
+        state_machines_section,
+        truncated_section
     );
     ExitCode::SUCCESS
+}
+
+/// Whether a search that a ground query's decision rests on gave up: the search
+/// for the query itself, or for any evidence its likelihood clauses name. A
+/// term asserted outright as a certain fact needs no search.
+fn ground_search_gave_up(query: &Term, kb: &KnowledgeBase) -> bool {
+    let mut terms: Vec<&Term> = vec![query];
+    terms.extend(kb.contributions_for(query).iter().map(|c| &c.evidence_term));
+    for joint in kb.joint_contributions_for(query) {
+        terms.extend(joint.evidence_set.iter());
+    }
+    for marker in kb.uncertainty_markers_for(query) {
+        terms.extend(marker.domain.iter());
+    }
+    terms.into_iter().any(|term| {
+        // A directly observed term answers without a search; a search that
+        // gave up returns nothing.
+        kb.observed_evidence(term).is_none() && enumerate_all(term, kb).truncated
+    })
+}
+
+/// Downgrade a decision reached without a finished search. `Empty` has nothing
+/// to downgrade.
+fn as_search_limit_exceeded(decision: DifferentialDecision) -> DifferentialDecision {
+    let reason = "search_limit_exceeded".to_string();
+    match decision {
+        DifferentialDecision::Empty => DifferentialDecision::Empty,
+        DifferentialDecision::Determinate {
+            leader, posterior, ..
+        }
+        | DifferentialDecision::Indeterminate {
+            leader, posterior, ..
+        } => DifferentialDecision::Indeterminate {
+            leader,
+            posterior,
+            reason,
+        },
+        DifferentialDecision::Kickback {
+            leader,
+            runner_up,
+            margin_posterior,
+            margin_logit,
+            recommended_resolutions,
+            ..
+        } => DifferentialDecision::Kickback {
+            leader,
+            runner_up,
+            margin_posterior,
+            margin_logit,
+            recommended_resolutions,
+            reason,
+        },
+    }
 }
 
 /// Render one state-machine run (ADJ-STATEMACHINE RS-3c) as JSON: the machine's

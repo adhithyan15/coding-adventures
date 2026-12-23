@@ -6,12 +6,15 @@
 //!
 //! ## 1. Range restriction (safety)
 //!
-//! Every variable in a rule **head** or in a **negated** literal must also
-//! appear in some positive body literal.
+//! Every variable in a rule **head** must appear in some positive body
+//! literal, and every variable in a **negated** literal must appear in a
+//! positive literal written **before** it: the engine proves a body left to
+//! right, so a later binder comes too late.
 //!
 //! ```text
 //!   h($X) :- a, not b($X).     unsafe: nothing gives $X a value
 //!   h($X) :- c($X), not b($X). safe: c($X) binds $X
+//!   h($X) :- not b($X), c($X). unsafe: $X is still free under `not`
 //! ```
 //!
 //! An unbound variable under `not` asks "is there NO b at all?" rather than
@@ -66,31 +69,30 @@ fn variables<'a>(term: &'a Term, out: &mut Vec<&'a Term>) {
 }
 
 fn check_range_restriction(head: &Term, body: &[BodyLiteral]) -> Result<(), LowerError> {
-    let mut bound = Vec::new();
-    for literal in body {
-        if let BodyLiteral::Pos(term) = literal {
-            variables(term, &mut bound);
-        }
-    }
-    let require = |term: &Term, position: &'static str| {
+    let unsafe_variable = |term: &Term, bound: &[&Term], position: &'static str| {
         let mut used = Vec::new();
         variables(term, &mut used);
-        match used.into_iter().find(|v| !bound.contains(v)) {
-            Some(free) => Err(LowerError::UnsafeVariable {
+        used.into_iter()
+            .find(|v| !bound.contains(v))
+            .map(|free| LowerError::UnsafeVariable {
                 variable: free.to_string(),
                 position,
                 rule_head: head.to_string(),
-            }),
-            None => Ok(()),
-        }
+            })
     };
-    require(head, "head")?;
+    // Walk the body in proof order, so `bound` is what is known at each `not`.
+    let mut bound = Vec::new();
     for literal in body {
-        if let BodyLiteral::Neg(term) = literal {
-            require(term, "negated literal")?;
+        match literal {
+            BodyLiteral::Pos(term) => variables(term, &mut bound),
+            BodyLiteral::Neg(term) => {
+                if let Some(error) = unsafe_variable(term, &bound, "negated literal") {
+                    return Err(error);
+                }
+            }
         }
     }
-    Ok(())
+    unsafe_variable(head, &bound, "head").map_or(Ok(()), Err)
 }
 
 /// The predicate a term belongs to: its name and arity. A term that is not an
