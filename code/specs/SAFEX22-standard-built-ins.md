@@ -36,7 +36,9 @@ judgement. Choosing further built-ins from a corpus remains open.
 - **SFX-S2: the accepted language is stated.** Each built-in names its
   normative source and, where it takes less than that source allows, says what
   it leaves out. Where it takes less, it is a **subset**: it never accepts
-  text the stated source refuses.
+  text the stated source refuses, **except where §4 lists it under Not
+  checked**. §4.6 is the case today: a second of `60` is accepted in any
+  minute, although RFC 3339 §5.7 allows it only at a real leap second.
 - **SFX-S3: form, not existence.** A built-in decides whether text has a
   form. It does not say that an address is reachable, a mailbox exists, a name
   resolves or a URL is safe to fetch.
@@ -277,9 +279,17 @@ may surround it, and validate with `whole text`.
 and a neighbouring step, can be ambiguous together although each is not alone.
 That is `SFX-AMBIG-001`.
 
-**Windows.** A built-in whose body looks ahead or behind (`host_name`,
-`full_date`, `date_time`, `http_url` and their variants) cannot itself be put
-inside `before` or `after` (`SFX-IR-003`, SAFEX21 §3.4).
+**Windows** (`after`, `before` and their negations) are narrow (SAFEX21
+§3.4).
+
+| Inside a window | Built-ins |
+|---|---|
+| Accepted | `ipv4_address`, `uuid`, `versioned_uuid`, `hex_colour` |
+| Refused, `SFX-IR-003`: it captures | **every capturing built-in**: `email_address`, `dot_atom_email_address`, `full_date`, `full_time`, `date_time`, `semantic_version`, `http_url`, `mime_type` |
+| Refused, `SFX-IR-003`: it looks ahead or behind | `full_date_text`, `date_time_text`, `host_name`, `http_url_text`, `mime_type_text` (both MIME built-ins look behind, `after ";"`) |
+| Refused, `SFX-LIM-003`: no bound on its length | `email_address_text`, `dot_atom_email_address_text`, `full_time_text`, `semantic_version_text`, `unsigned_integer`, `integer`, `decimal_number`, `json_number` |
+
+`tests/compose.rs` pins the four rows.
 
 ### 5.1 Capture-free variants
 
@@ -307,30 +317,103 @@ pattern recipients:
     email_address_text, repeated, separated by ", "
 ```
 
-To read the parts, split the accepted list at its separator and give each
-item to the capturing built-in. The separator must be one that cannot be taken
-for part of an item: a URL may contain `,`, so URLs are separated by a space
-or a line end. Where it could be, `safex-lang` reports an ambiguity.
+#### Splitting a list
+
+To read the parts, a caller splits the accepted text at the separator and
+gives each piece to the capturing built-in. **This is safe only when no item
+can hold the separator. The compiler does not guarantee to detect that one
+can.** Its ambiguity check asks whether the *list* can be read two ways, which
+is a different question, and on some lists it does not run at all:
+
+| List | What the compiler says | What splitting does |
+|---|---|---|
+| `mime_type_text separated by ", "` | only `SFX-LIM-007-W`: **the check did not run.** It is not a pass | `text/plain;x=", text/html, a/b;y="` is one type; splitting it yields `text/html`, which nobody wrote |
+| `http_url_text separated by ","` | only `SFX-AMBIG-004-W`, about splits that change nothing | `http://a.com/?u=,http://evil.example` is one URL; it splits into two |
+| `full_date_text separated by "-"` | only `SFX-LIM-007-W` | one date splits into three pieces |
+| `full_time_text separated by ":"` | nothing: the list has one reading | one time splits into three pieces |
+
+**When a separator is safe.** Call the characters some item can consume the
+variant's *alphabet*. A separator that holds, **exactly once**, a character
+outside the alphabet is safe: that character then occurs in the text only
+inside separators, at one offset, so every occurrence of the separator is one
+that the list put there. So any single character outside the alphabet is
+safe, and so is `, ` between URLs, for its space.
+
+The alphabets are read off the grammar (a character is consumed only by a
+literal or a set outside a look-ahead or look-behind). `tests/separators.rs`
+puts **every Unicode scalar value** to each, and shows for each character in
+an alphabet an accepted item that holds it.
+
+| Variant | An item can hold: **not** safe to split on | `,` | `;` | space | tab | LF | `\|` |
+|---|---|---|---|---|---|---|---|
+| `email_address_text`, `dot_atom_email_address_text` | letters, digits, ``!#$%&'*+-./=?@^_`{\|}~`` | safe | safe | safe | safe | safe | **no** |
+| `full_date_text` | digits, `-` | safe | safe | safe | safe | safe | safe |
+| `full_time_text` | digits, `:.+-`, `Z`, `z` | safe | safe | safe | safe | safe | safe |
+| `date_time_text` | the above and `T`, `t` | safe | safe | safe | safe | safe | safe |
+| `semantic_version_text` | letters, digits, `.-+` | safe | safe | safe | safe | safe | safe |
+| `http_url_text` | letters, digits, ``!$&'()*+,-./:;=?@_~%#``, and U+00A0 to U+10FFFD but for noncharacters | **no** | **no** | safe | safe | safe | safe |
+| `mime_type_text` | tab, U+0020 to U+007E (space, `,`, `;` and `\|` among them), U+0080 to U+00FF | **no** | **no** | **no** | **no** | safe | **no** |
+
+Letters and digits are ASCII. Of these six, **only a line break is safe for
+MIME types**, and only a space, tab, line break or `|` for URLs. `-` does not
+separate dates, times or versions: `1.0.0-2.0.0` is one version that splits
+into two.
+
+- **Split at the separator itself.** A "split into lines" or "split on white
+  space" function breaks at more: URLs can hold U+00A0, U+2028 and U+3000, and
+  a quoted MIME value can hold U+00A0 and U+0085.
+- **Lists of MIME types in HTTP style** (`text/html, text/plain;q=0.9`) need a
+  real parser that understands quoted strings. No split is safe on them.
+- The same argument covers a list of a built-in that does not capture.
 
 ## 6. Performance and budgets
 
 Work is linear in the input for every built-in, with very different factors.
-These figures are measured metered steps (SAFEX21), not bounds, and are not
-proved. Budgets are the VM's defaults: 200,000,000 iteration steps and 100,000
-matches per call, and 1 MiB of input.
+Budgets are the VM's defaults: 200,000,000 iteration steps and 100,000 matches
+per call, and 1 MiB of input.
 
-- **Validating a whole text** that has to be read to its end costs, on the
-  shapes measured, up to about 30 steps a byte, and more for `mime_type`
-  (about 46) and `http_url` (about 71). A text that cannot match is often
-  refused at once.
-- **Searching** costs from about 8 to about 125 steps a byte on the hostile
-  shapes measured, for every built-in but `host_name`.
+**Metered steps a byte** (SAFEX21) on the worst text found for each built-in.
+They are measurements, **not bounds**, and are not proved. A text is a prefix,
+a unit repeated to 64 KiB, and a suffix; `tests/costs.rs` holds each shape and
+pins each figure to within one step. "Bounded" means the format has a longest
+text, so validating costs no more for a longer input.
+
+| Built-in | Validating a whole text | Searching |
+|---|---:|---:|
+| `ipv4_address` | bounded | 25 |
+| `uuid`, `versioned_uuid` | bounded | 36 |
+| `hex_colour` | bounded | 23 |
+| `email_address` | 26 | 42 |
+| `email_address_text` | 16 | 24 |
+| `dot_atom_email_address` | 26 | 59 |
+| `dot_atom_email_address_text` | 16 | 41 |
+| `full_date` | bounded | 36 |
+| `full_date_text` | bounded | 12 |
+| `full_time` | 22 | 63 |
+| `full_time_text` | 11 | 22 |
+| `date_time` | 32 | 125 |
+| `date_time_text` | 11 | 23 |
+| `semantic_version` | 45 | 67 |
+| `semantic_version_text` | 22 | 22 |
+| `unsigned_integer` | 8 | 12 |
+| `integer` | 8 | 14 |
+| `decimal_number` | 8 | 15 |
+| `json_number` | 14 | 20 |
+| `host_name` | bounded | **1,274** |
+| `http_url` | 84 | 84 |
+| `http_url_text` | 45 | 45 |
+| `mime_type` | 58 | 75 |
+| `mime_type_text` | 33 | 42 |
+
 - **`host_name` in a search is the expensive one:** its 254-character
-  look-ahead at every start costs about **1,270 steps a byte** over a long run
-  of name characters. `explain` bounds it at `326138 x (N + 1)`. Under the
-  default budgets `find_all` completes up to **157,103 bytes** (about 153 KiB)
-  of such text and beyond that returns a typed budget error. Ordinary text,
-  with spaces between names, costs about 30.
+  look-ahead at every start costs that over a long run of name characters.
+  Under the default budgets `find_all` completes up to **about 157,000 bytes**
+  (about 153 KiB) of such text, **depending on the text** (157,108 bytes of `a`
+  complete; 157,103 of `.` do not), and beyond that returns a typed budget
+  error. Ordinary text, with spaces between names, costs about 30.
+- `explain` bounds a `host_name` pattern at `326138 x (N + 1)` for a whole
+  text or each line, `326136` anywhere in the text and `326137` at the start of
+  the text (with the built-in captured).
 - `http_url` has the same look-ahead, so `explain` gives it a bound of the
   same size. It only runs after `://`, and nothing measured comes near it.
 - **A search with many small matches** can reach the match budget before the
@@ -371,9 +454,10 @@ standard can pass both.
 | Each built-in accepts exactly the language of §4 | Hand-checked vectors; differential against a Rust recognizer written from the standard, on random text and near misses, with a wrong recognizer it must catch; exhaustive sweeps over small alphabets for some | `modelled` |
 | Each `_text` variant has the language of its built-in | Equal lowered IR once capture nodes are removed; differential against the built-in and the recognizer | `modelled` |
 | Work is linear in the input | Metered steps to 512 KiB on hostile shapes; `explain` | `modelled`; no `bound` proof |
-| The §6 figures | The `host_name` per-byte figure is pinned by a test; the rest are one machine's measurements | `modelled` for `host_name`; otherwise `not-live` |
+| The §6 figures | `tests/costs.rs` pins every row and the `host_name` cut-off and bounds; the worst shapes came from a search over short repeated units, which is not a maximum | `modelled` |
 | A budget breach is a typed error | Tests of the built-ins under default budgets; the VM's own claim (SAFEX21 §12) | `not-live` |
 | Composing built-ins weakens no check | Tests of seams, windows, repetition and lists | `modelled` |
+| The §5.1 separator table | Every scalar value against each variant's lowered pattern, a witness item for each character held, split round trips for safe separators and counterexamples for unsafe ones | `modelled` |
 | The `safex-std` prefix never reaches a fallback loader, and the lock refuses altered text | Unit tests | `modelled` |
 | No panic on any input | A fuzz target for each built-in: byte mutation, no code coverage, short campaigns in the build | `modelled`; weak |
 | The library does no host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |
@@ -386,6 +470,7 @@ standard can pass both.
 | 185, 186 wrong or over-narrow regex | No hand-written expression; structure in named snippets; both accept and reject vectors | As above | A misread standard |
 | 1286 improper syntax validation | Calendar, label, port and address-form rules are in the pattern | Edge tests for each limit | Leap seconds |
 | 190, 197 numeric overflow | **Not addressed**: numbers and versions have no size limit | none | The caller's parser must check |
+| 436 interpretation conflict | **Not prevented**: §5.1 states which separators a list may be split at; the compiler does not check it | `tests/separators.rs` | A caller who splits at another one |
 | 248 uncaught exception | The crate denies `unwrap`, `expect` and `panic` outside tests and forbids `unsafe` | Fuzz targets | Dependencies are not covered by those lints |
 | 400, 1333 resource use | Linear VM; budgets; typed errors | Work-against-length tests | §6: large factor for `host_name` searches |
 | 601, 918 redirect and request forgery | **Not addressed**. `host_name` refuses address forms, which closes one bypass of a name check, and no more | Negative vectors | Names that resolve to private addresses; DNS rebinding; `http_url` accepts address hosts by design |
