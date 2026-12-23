@@ -88,6 +88,14 @@ func withoutArgs(t *testing.T, c gitadapter.Command, setting string) gitadapter.
 // can show git's stderr.
 func onlyY(t *testing.T, label string, c gitadapter.Command) {
 	t.Helper()
+	if got := controlOutput(t, label, c); got != "A\x00y.txt\x00" {
+		t.Fatalf("%s: negative control was not fooled, so this test proves nothing: %q", label, got)
+	}
+}
+
+// controlOutput runs the negative control c and returns its stdout.
+func controlOutput(t *testing.T, label string, c gitadapter.Command) string {
+	t.Helper()
 	cmd := exec.Command(c.Program, c.Args...)
 	cmd.Dir, cmd.Env = c.Dir, c.Env
 	var stdout, stderr bytes.Buffer
@@ -95,8 +103,23 @@ func onlyY(t *testing.T, label string, c gitadapter.Command) {
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("%s: negative control failed to run (%v): %s", label, err, stderr.String())
 	}
-	if stdout.String() != "A\x00y.txt\x00" {
-		t.Fatalf("%s: negative control was not fooled, so this test proves nothing: %q", label, stdout.String())
+	return stdout.String()
+}
+
+// controlFooled runs the negative control c, for a trap that a git build
+// may or may not apply, and reports whether the trap fooled it: true for
+// only y.txt, false for both files (the honest answer: this git did not
+// apply the trap to c). Any other answer fails the test.
+func controlFooled(t *testing.T, label string, c gitadapter.Command) bool {
+	t.Helper()
+	switch got := controlOutput(t, label, c); got {
+	case "A\x00y.txt\x00":
+		return true
+	case "A\x00x.txt\x00A\x00y.txt\x00":
+		return false
+	default:
+		t.Fatalf("%s: negative control gave neither the fooled nor the honest answer: %q", label, got)
+		return false
 	}
 }
 
@@ -141,18 +164,18 @@ func TestRealGitGraftsCannotHideACommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Grafts are deprecated, and some builds of git no longer read
-	// .git/info/grafts at all (the macOS runner's git 2.56.1 does not; the
-	// Linux runner's 2.56.1 and Ubuntu's 2.43 do). Ask git, outside the
-	// adapter, which parents it now sees for base. Only when the graft
-	// took is there an attack to show, so only then is the negative
-	// control required to be fooled. The decision rests on what git did,
-	// never on a version string or a message.
-	parents := graftedParents(t, git, repo, base)
-	trapSet := parents == base+" "+x
-	if trapSet {
-		onlyY(t, "without GIT_GRAFT_FILE", withoutEnv(cmd, "GIT_GRAFT_FILE"))
-	}
+	// Grafts are deprecated, and git does not apply them the same way
+	// everywhere: the Linux runner's 2.56.1 and Ubuntu's 2.43 do; the macOS
+	// runner's 2.56.1 has been seen to ignore them, and also to apply them
+	// to `rev-list --parents` while the adapter's own command, minus
+	// GIT_GRAFT_FILE, still reported both files; one macOS job passed this
+	// test in one `go test` run and failed it in the next (#22505). So whether the trap took is decided by
+	// the very command the attack is about: the adapter's command minus
+	// GIT_GRAFT_FILE. Fooled (only y.txt) is the attack shown; both files
+	// means this git did not apply the graft to that command; anything else
+	// fails. The decision rests on what git did, never on a version string
+	// or a message. `rev-list --parents` is kept for the SKIP message only.
+	trapSet := controlFooled(t, "without GIT_GRAFT_FILE", withoutEnv(cmd, "GIT_GRAFT_FILE"))
 	set, err := adapter.Changes(context.Background(), q(t, base, head))
 	if err != nil || !reflect.DeepEqual(set.Changes(), bothFiles) {
 		t.Fatalf("changes = %v, %v; want x.txt and y.txt", set.Changes(), err)
@@ -160,7 +183,8 @@ func TestRealGitGraftsCannotHideACommit(t *testing.T) {
 	if !trapSet {
 		// Visible as SKIP, after the adapter's answer was checked: on this
 		// git the trap could not be set, so the test showed no attack.
-		t.Skipf("this git did not apply a well-formed .git/info/grafts (base's parents: %q); the adapter's answer was checked, but no attack could be shown", parents)
+		parents := graftedParents(t, git, repo, base)
+		t.Skipf("this git did not apply a well-formed .git/info/grafts to the adapter's command (rev-list sees base's parents as %q); the adapter's answer was checked, but no attack could be shown", parents)
 	}
 }
 
