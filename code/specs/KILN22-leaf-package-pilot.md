@@ -2,6 +2,9 @@
 
 Status: **draft r2 for owner review.** Specification only; no code lands with it.
 The trust rule (§7.2) and the judge rule (§5) are confirmed by the owner.
+Revision r4: owner decisions P20-P26 and the derived P27 (the "CI gate" as the
+required check, Warrant host ports, one Go `Judge`, the test runner's own
+dependencies), the KILN04 tracer spike (§4.4), and `never-pass` as a preload.
 Revision r3: owner decisions P17-P19 (a check outside the pull request before
 any skip; our test tooling is part of the judge; `never-pass`).
 Revision r2: owner decisions P6-P16; review findings on change shards, vacuous
@@ -68,6 +71,14 @@ described as "observed" was run on Node 22.23.5, Linux, on 2026-12-23.
 | P17 | "Check defined outside PR": before anything is skipped, a required check the pull request cannot edit must be in place (§5.5) |
 | P18 | `test-bootstrap`, `pbt` and `fuzz` are part of the judge (§5.1) |
 | P19 | `test-bootstrap` gets a `never-pass` mode in which every `expect` fails; the gate runs lz77's suite under it and requires failure (§4.2) |
+| P20 | The required check is the existing "CI gate", which the §5.5 guard feeds. No new repository setting |
+| P21 | In lz77, a literal (length 0) with a non-zero offset is `OFFSET_OUT_OF_RANGE` |
+| P22 | Host services are Warrant host-capability contracts; code receives narrow interfaces and only the entry wires real ones. The specification is VER38 (draft, PR #22599) |
+| P23 | Running and judging unit tests is an npm-plugin action with one Go `Judge`; lz77's hand-written `coverage_gate.mjs` is retired. The test-bootstrap CLI is rebuilt on `cli-builder` |
+| P24 | `test-bootstrap` is a library with no dependencies; `test-bootstrap-cli` is a separate composition package; the CLI's runtime closure is tested from outside it |
+| P25 | Those test programs are `code/programs/typescript/<pkg>-test-cli`; `state-machine`, `directed-graph` and `cli-builder` get Warrant contracts and climb the VER ladder |
+| P26 | No factory for host ports; `required_capabilities.json` stays until a base-built check refuses wider grants; test files get an empty environment everywhere |
+| P27 | Derived from P24 by the coordinator: the test runner's dependency closure never depends on a `*-contracts` package; it keeps in-package mirrors, checked for drift |
 
 ### 1.3 The constraint that outranks the rest
 
@@ -147,7 +158,7 @@ type Pack interface {
     Describe() Description                        // name, version, rule names
     Claim(files FileList, read Reader) (Claim, bool) // is this directory mine?
     Expand(decl Declaration, read Reader) (Fragment, error)
-    Judge(action Action, result Result) (Verdict, error)
+    Judge(action Action, result TestRunResult, read Reader, list Lister) (Verdict, error)
 }
 ```
 
@@ -157,12 +168,29 @@ type Pack interface {
   (host directories the tools may read), `dependency_roots` (directories a
   fetch fills) and `actions`: `{name, rule, kind: fetch|exec, argv, env,
   inputs, absent, uses, outputs, network}`.
-- `Judge` turns an exit status and captured output into
-  `{passed, tests, failures, line_coverage, branch_coverage}`. Parsing output
-  is language-specific, so it lives in the plugin. An output it cannot parse
-  is a failure, never a pass.
+- `Judge` turns a `TestRunResult` `{status, tap, lcov}` and the package's
+  sources into `{passed, tests, failures, line_coverage, branch_coverage}`.
+  Parsing output is language-specific, so it lives in the plugin. It is the one
+  canonical judge (P23). An output it cannot parse is a failure, never a pass.
 - The core runs every argv without a shell. `tsc` and `npm` are started as
   `node <script.js>`, which works on Windows without `.cmd` shims.
+
+**Host ports (P22).** The `Judge`'s host side is three VER38 contracts, and it
+gets no other host access:
+
+| Contract | Gives | Bound by the core to |
+|---|---|---|
+| `host-text-read` | the text of files fixed in advance | the action's staged sources and declared test files, by key |
+| `host-entry-list` | names and kinds, links not followed | the staged `src/` and `tests/` |
+| `host-test-run` | `TestRunResult {status, tap, lcov}` | the runner and test files the plugin's fragment names, with an empty environment |
+
+`Reader` is `host-text-read` and `Lister` is `host-entry-list`. The plugin stays
+pure: the core runs the tests through its `host-test-run` adapter, under the
+tracer, and hands the result to `Judge`. Every Node flag, the `never-pass`
+preload included, comes from the plugin's fragment, so §3.1 still holds. There
+are no factory ports (P26). Until Warrant emits code, the Go interfaces are
+hand-written mirrors under `code/packages/go/host-*-contracts`, tied to the
+`.warrant` files by VER38's drift check.
 
 ### 3.3 Mapping onto KILN17's hooks
 
@@ -223,8 +251,8 @@ prefix. They live in `CHANGELOG.d/pilot/` (§7.1), which both reducers ignore.
 | `install` | fetch | `npm ci --ignore-scripts` | each `file:` dependency's `package.json` | | 1 |
 | `dep:test-bootstrap` | exec | `tsc`, from base's sources (§5.1) | its `tsconfig.json`, `../tsconfig.base.json`, `src/**` | its fetch | 1 |
 | `build` | exec | `tsc` | `src/**`, `tsconfig.json` | `install` | 1 |
-| `unit` | exec | `tsc`, then `node --test` with coverage | `src/**`, the two unit test files, `tsconfig*.json` for unit, the Warrant file | `install`, `dep:test-bootstrap` | 1 |
-| `sabotage` | exec | the `unit` tests with every assertion failing | as `unit` | as `unit` | 1 |
+| `unit` | exec | `node …/tsc`, then `node --test` with coverage | `src/**`, the two unit test files, `tsconfig*.json` for unit, the Warrant file | `install`, `dep:test-bootstrap` | 1 |
+| `sabotage` | exec | the `unit` tests under the `never-pass` preload (§4.2) | as `unit` | as `unit` | 1 |
 | `dep:pbt`, `dep:fuzz` | exec | `tsc`, from base's sources (§5.1) | each one's `tsconfig.json`, `../tsconfig.base.json`, `src/**` | its fetch | 4 |
 | `dep:analyzer` | exec | `tsc` of `ca-capability-analyzer` | its `tsconfig.json`, `src/**` | its fetch | 4 |
 | `dep:rank-statistics`, `dep:microbenchmark` | exec | `tsc` | each one's `tsconfig.json`, base config, `src/**` | its fetch; microbenchmark uses rank-statistics | 4 |
@@ -256,6 +284,7 @@ prefix. They live in `CHANGELOG.d/pilot/` (§7.1), which both reducers ignore.
    The record's hashes are these **staged bytes**, so what is recorded is what
    ran, whatever `.gitattributes` does to a checkout.
 3. **Environment.** Empty except what KILN00 §9.3 allows, plus the rule's pairs.
+   Nothing is inherited from the caller, in interactive runs as in CI (P26).
 4. **Tools.** The plugin's probes must equal the pins, or the run fails. The
    repository pins Node `22.23.5` in `mise.toml:25` and `ci.yml`.
 5. **Trace (Linux amd64).** Every `exec` action runs under the KILN04 tracer.
@@ -270,14 +299,32 @@ host tools:
 |---|---|
 | the work root: a declared input, a declared-absent path, a dependency root, a `uses` output, the action's own outputs and tmp | declared |
 | the Node installation directory | a `tool` root, identified by the pinned version |
-| `/usr`, `/etc`, `/lib*`, and KILN04's ephemeral `/proc` and `/sys` entries | an `image` root: the runner image |
+| `/usr`, `/etc`, `/lib*`, and the `ephemeral` entries of `host-roots.json` (`/dev/null`, `/proc`, `/sys`) | an `image` root: the runner image |
 | anything else | `KILN_UNDECLARED_READ`, the action fails |
 
-A probe for a missing file is an observation too. Node and `tsc` look for
-`package.json`, `tsconfig.json` and `node_modules` in parent directories; the
-rule lists those as `absent` inputs. A probe for any other undeclared
-repository path is an error. A network call in an `exec` action, an incomplete
-trace, or a write outside the outputs and tmp fails the action.
+A lookup of a missing path is an observation too. Node and `tsc` make some out
+of habit. None reads content, and only these shapes are allowed:
+
+| Lookup (observed by the spike, §4.4) | Rule |
+|---|---|
+| `package.json`, `node_modules`, `node_modules/@types` in a repository directory above the package; `tests/package.json` | the plugin lists each exact path as `absent` |
+| `<package>/<option text>`: Node stats an option such as `--test-coverage-exclude=tests/**` as a path | the plugin lists one `absent` path per option in the argv |
+| the same three names in a directory above the work root, and a stat of that directory itself | allowed only when the answer is "not found" (or, for the directory, it is an ancestor of the work root). Anything found there fails |
+| TypeScript's case probe: an upper-cased spelling of the path to its `_tsc.js` | that one computed path, only when "not found" |
+
+An `absent` path is recorded as `null` in `files` (§7.1), and an action fails if
+one exists. So creating `code/packages/package.json`, which could change how
+Node reads every module below it, changes the digest.
+
+**Why not the KILN04 classifier's rules.** The classifier accepts all these
+lookups, because in KILN04 an absent in-repository path is covered by the digest
+of the package tree around it. A pilot record has no such digest: a lookup that
+is not listed is in no key, and a file appearing there would be skipped over.
+The closed list is stricter and still works, since the set is small and the
+plugin can compute it. A new shape fails the action until the plugin names it.
+
+A network call in an `exec` action, an incomplete trace, or a write outside the
+outputs and tmp fails the action.
 
 This gives **verified declarations, not hermeticity**. The shared libraries of
 the runner image are not part of any key. The level claimed is at most
@@ -290,22 +337,39 @@ Test files import `describe`, `it` and `expect` from
 import no `node:` module. Properties use `typescript/pbt` and fuzzing uses
 `typescript/fuzz`.
 
-**What test-bootstrap does today** (observed). `describe` and `it` are thin
-wrappers over `node:test`, so a test file's report is Node's TAP (version 13
-when piped). Its CLI, given test files, runs `node --test` on them and ignores
-`--reporter`, `--filter` and `--bail`; it exports `--seed` and `--sabotage` as
-`TF_SEED` and `TF_SABOTAGE`, which nothing reads. So `--sabotage always-pass`
-exits 0 on lz77's tests, and `--filter zzz` still runs them all. Sabotage works
-only for the Level 0 `Suite` harness (TAP 14, plan first). The CLI also cannot
-pass coverage flags. So:
+**What test-bootstrap does on `main`** (observed at `dd583163548`). `describe`
+and `it` are thin wrappers over `node:test`, so a test file's report is Node's
+TAP (version 13 when piped). Its CLI, given test files, runs `node --test` on
+them and ignores `--sabotage`, `--reporter`, `--filter` and `--bail`, so
+`--sabotage always-pass` exits 0 on lz77's tests. The CLI also cannot pass
+coverage flags. So the actions run `node --test` directly, not through the CLI.
 
-- `unit` runs `node --enable-source-maps --test --test-reporter=tap` with the
-  coverage flags directly, not through the CLI.
-- Slice 1 adds one thing to test-bootstrap: under `TF_SABOTAGE=never-pass`
-  (already a CLI value), **every `expect` matcher fails**, negated or not
-  (P19). The `sabotage` action runs the unit tests that way and passes only if every
-  expected test name reports `not ok`. A test that still passes made no
-  assertion, or swallowed one.
+**`never-pass` is a preload (P19).** Slice 1 adds it to test-bootstrap. The
+`sabotage` action runs
+
+```text
+node --import @coding-adventures/test-bootstrap/never-pass --test …
+```
+
+and every test-bootstrap assertion then fails, negated or not. The mode is not
+read from the environment and can be set only once. The preload and the tests
+**must resolve to the same copy** of the library: both resolve it from the
+package's `node_modules` in one staged tree. With two copies the tests pass, and
+the action fails.
+
+A nonzero exit is not enough, since one real assertion causes it. `Judge`
+passes `sabotage` only if the reported names equal the declared `tests` and
+**each one**:
+
+1. is `not ok`;
+2. has no `# TODO`, no `# SKIP` and was not cancelled;
+3. carries `# tf-never-pass: asserted "<name>"`, which says the test's own body
+   reached an assertion (grammar: TF01a §6.1). A missing marker never counts.
+
+`<name>` is node's full name, suites joined by ` > `, and declarations spell
+names the same way. A broken hook also makes an empty test `not ok`; rule 3
+rejects that. TODO and SKIP are rejected in the `unit` run too, because a
+`t.todo()` placed after an assertion is never reached under sabotage.
 
 **`Judge` fails a test action unless all of these hold.** Observed on Node
 22.23.5, each of the first four otherwise exits 0:
@@ -313,29 +377,79 @@ pass coverage flags. So:
 | Case | What Node reports | Rule |
 |---|---|---|
 | a file with no tests | `tests 1, pass 1`, the file's own name | a result that exists only at file level fails |
-| only `skip` or `todo` tests | exit 0 | any `# SKIP` or `# TODO` fails |
+| only `skip` or `todo` tests | exit 0 | any `# SKIP`, `# TODO` or cancelled test fails |
 | `process.exit(0)` in the first test | the file passes; later tests never appear | the reported names must **equal** the declared `tests` |
-| no measured file loaded | 100% line and branch | `src/lz77.ts` must appear in the coverage table, at or above both thresholds |
+| no measured file loaded | 100% line and branch | the report must meet §4.3; an empty one fails |
 | a plan that does not match | | the TAP plan must be present and match the result count |
+
+**The rules of the retired `coverage_gate.mjs` belong to `Judge` (P23).** Its
+ports (§3.2) let it check, with a fast negative control each on fake ports:
+
+- `src/` holds only directories and regular `.ts` files, no links;
+- no `node:coverage` or `@ts-` comment in `src/`, in any letter case;
+- `src/index.ts` holds only comments and re-exports;
+- the `*.test.ts` files under `tests/` are exactly the declared ones;
+- the passing test names equal the declared names, both ways;
+- per-file coverage (§4.3).
+
+**The interim gap.** Until slice 2's shadow job is required, lz77's `BUILD` runs
+only Node's total 95/95 thresholds. Those do not check each file, and do not
+notice a skipped test or `process.exit(0)`. The pull request that removes the
+hand-written gate says so.
 
 ### 4.3 Coverage (P11)
 
 ```text
 node --enable-source-maps --experimental-test-coverage
      --test-coverage-lines=95 --test-coverage-branches=95
+     --test-coverage-include=dist-unit/src/** --test-coverage-include=src/**/*.ts
      --test-coverage-exclude=../** --test-coverage-exclude=tests/**
-     --test-coverage-exclude=dist-unit/tests/** --test ...
+     --test-coverage-exclude=dist-unit/tests/**
+     --test-reporter=tap --test-reporter-destination=stdout
+     --test-reporter=lcov --test-reporter-destination=<tmp>/lcov.info
+     --test ...
 ```
 
 - The two 95s are constants in the plugin. A declaration may raise them, not
   lower them.
+- **Both includes are required.** With source maps, Node applies
+  `--test-coverage-include` to the compiled path **and** to the source-mapped
+  path. Either pattern alone gives an empty report that passes at 100%.
+- **`Judge` rejects an empty report.** It reads `lcov`, not the printed table:
+  every `.ts` file under `src/` except the re-export-only `index.ts` has exactly
+  one record, each at least 95% line and 95% branch. No record, a missing file
+  or a duplicate record fails.
 - Observed: without `--test-coverage-exclude=../**`, test-bootstrap's own
-  sources enter the table and "all files" drops to 28%. With a
-  `--test-coverage-include` that matches nothing, the table is empty and the
-  run passes at 100%. So `Judge` reads the `src/lz77.ts` row, not the total.
+  sources enter the table and "all files" drops to 28%.
 - Observed: a `/* node:coverage disable */` comment hides an untested function
   at unchanged percentages. Any `node:coverage` comment in `src/**` fails.
-- Source maps make the table name `src/lz77.ts` rather than compiled output.
+- Source maps make the report name `src/lz77.ts` rather than compiled output.
+- This exact combination of flags has not been run. Slice 1 runs it, with a
+  control for each include removed.
+
+### 4.4 What the tracer spike showed
+
+**The KILN04 tracer completes on Node** 22.23.5 and 24.22.3 (Linux amd64,
+strace 6.8), after one fix, `-e verbose=!io_uring_setup`, which is a separate
+pull request. Without it 12 of 30 `unit` runs were refused as unparsable,
+because strace split that call's parameter block across threads. With it, 15 of
+15 `build` and 15 of 15 `unit` runs classified cleanly on Node 22, and 8 of 8
+of each on Node 24. No file outside §4.1's roots was read for content.
+
+It holds only under three conditions, which the core must meet:
+
+1. **Output directories are created before the action runs.** Otherwise `tsc`
+   fails to create a file, makes the directory and retries, and the trace is
+   refused as an unstable path.
+2. **The classifier's tree is the staged work root**: the inputs, the staged
+   `node_modules`, the `uses` outputs and the empty output directories. The
+   KILN04 recorder's git tree would refuse every read under `node_modules`, so
+   the pilot supplies its own tree.
+3. **Run `node …/tsc` and `node --test` directly, never `npm run`.** npm opens
+   sockets; `tsc` and `node --test` opened none.
+
+Not traced: test-bootstrap, the `never-pass` preload, and §4.3's include and
+`lcov` flags. Slice 1's traced run covers them.
 
 ## 5. Who judges a pull request (P13)
 
@@ -363,6 +477,9 @@ requests: the tool first.
   `directed-graph`, `state-machine`, `strace-lexer`, `strace-parser`;
 - `code/packages/typescript/{test-bootstrap,pbt,fuzz}/**` and the
   `tsconfig.base.json` they extend;
+- `code/specs/contracts/host-*/`,
+  `code/packages/{typescript,go}/host-*/`, VER38's drift check and scan
+  scripts, and `code/packages/typescript/test-bootstrap-cli/**`;
 - `.github/**`.
 
 **A pull request that changes a gate path** skips nothing and may not add
@@ -379,8 +496,8 @@ records it.
 
 Every action digest includes `engine`: the SHA-256 over the sorted
 `(path, content hash)` list of the engine sources (Kiln, the plugin SDK and
-plugin, the Go modules above, `test-bootstrap`, `pbt`, `fuzz`, the gate script
-and the pilot's workflow file),
+plugin, the Go modules above, `test-bootstrap`, `pbt`, `fuzz`, the host
+contracts and their mirrors, the gate script and the pilot's workflow file),
 plus the pinned Go version. Markdown and changelogs are left out. An engine
 change therefore invalidates every earlier record.
 
@@ -394,7 +511,8 @@ judge from matching at all.
 
 - `npm ci --ignore-scripts` everywhere.
 - Permissions stay `contents: read`, and checkout uses
-  `persist-credentials: false`.
+  `persist-credentials: false`. The "CI gate" job also needs `checks: read`
+  once it reads the guard's result (§5.5).
 - The judge is built and its decisions (digests, skips) are computed before
   any head code runs.
 - Staged bytes are hashed before and after each action (§4).
@@ -409,6 +527,8 @@ Say this plainly, because every pull request self-merges:
   self-merged pull request from having weakened the workflow or the guard on
   `main`. No required check can protect the branch that defines it when
   nothing but checks approves a change.
+- **The "CI gate" job lives in `ci.yml`** (P20). A pull request can edit that
+  job so that it no longer reads the guard of §5.5, and then merge.
 - **Until §5.5 is in place** (slices 1-5), a pull request can edit `ci.yml`
   and remove the base-build step, the job or the gate. Nothing is skipped in
   that period, but a check can be silently lost.
@@ -418,29 +538,32 @@ Say this plainly, because every pull request self-merges:
 - **Tests can be weakened in place.** A pull request can keep every name and
   assert less. The sabotage run finds tests that assert nothing, not tests that
   assert too little.
+- **A hostile test can forge a sabotage marker** by printing a look-alike line.
+  The markers catch mistakes.
 
-### 5.5 A check the pull request cannot edit (P17)
+### 5.5 A check outside the pull request (P17, P20)
 
 GitHub runs a `pull_request` workflow from the merge commit, so the workflow
 that calls the base-built judge is head content. **Before slice 6 enables any
-skip or record, a required check defined outside the pull request is in
-place.** It takes one of two forms:
+skip or record, the guard below is on `main` and the existing required "CI gate"
+reads it.** No repository setting changes.
 
-1. **A ruleset "required workflow" pinned to `main`.** The skip and record
-   gate is then run from `main`'s definition. GitHub offers this through
-   organisation and enterprise rulesets; whether this repository can use it
-   has not been verified.
-2. **A `pull_request_target` job** (`kiln-pilot-guard`), otherwise. It is
-   defined and run from the base branch, **never checks out or runs pull
-   request code**, reads head files only as data, holds `contents: read` and no
-   secrets. It fails if:
-   - the pull request changes anything under `.github/**` **and** also changes
-     a pilot package's inputs or adds a record or revocation (split it in two);
-   - the head's calling job breaks rule 6 of §8.2;
-   - any head workflow declares another job named `kiln-pilot-guard`.
+The guard is a `pull_request_target` job, `kiln-pilot-guard`. It is defined and
+run from the base branch, **never checks out or runs pull request code**, reads
+head files only as data, holds `contents: read` and no secrets. It fails if:
 
-Either form needs **one repository-settings change by the owner**: making the
-check required. Until that is done, slice 6 does not enable skipping.
+- the pull request changes anything under `.github/**` **and** also changes a
+  pilot package's inputs or adds a record or revocation (split it in two);
+- the head's calling job breaks rule 6 of §8.2;
+- any head workflow declares another job named `kiln-pilot-guard`.
+
+"CI gate" fails unless the guard's run from that base-branch workflow succeeded
+for the head commit; missing or unfinished is failure. That a
+`pull_request_target` result can be read this way has not been verified; slice 6
+verifies it on the real repository first.
+
+**Residual risk, accepted (P20):** a pull request can edit the gate job in
+`ci.yml` itself. The guard then reports a failure that nothing requires.
 
 ## 6. When an action may be skipped (P3, P6)
 
@@ -449,7 +572,7 @@ skip(a)  =  event is pull_request
         and no ci-full-build label
         and host is Linux amd64 and the tracer's self-test passed in this job
         and the diff touches no gate path
-        and the required check of §5.5 is in place
+        and the guard of §5.5 is on base and read by "CI gate"
         and digest_head(a) == digest_base(a)
         and pilot/run-<digest_head(a)>.json exists on base
         and digest_head(a) is not revoked at the current base tip
@@ -737,7 +860,8 @@ hostile input.
   parameter, output budget, input budget) are fixed by the Warrant file.
 - Truncation at any byte, a count larger than the tokens present, and bytes
   after the last declared token are errors (P7, P16). An offset of 0 with a
-  length, before the start of output, or above 4096 is `OFFSET_OUT_OF_RANGE`.
+  length, before the start of output, or above 4096 is `OFFSET_OUT_OF_RANGE`,
+  and so is a literal (length 0) with a non-zero offset (P21).
   There is one decoder and no lenient mode.
 - `windowSize` is an integer 1..4096 (an encoder that could emit a larger
   offset would write streams the decoder refuses), `maxMatch` 0..255,
@@ -824,6 +948,24 @@ record means the same run.
 The initial numbers may be raised by a declaration, not lowered. Fuzz counts
 are kept by the target itself, since the engine does not report them.
 
+### 10.7 The test runner's own dependencies (P24, P25, P27)
+
+Outside this pilot's slices, and tracked separately:
+
+- `typescript/test-bootstrap` stays a library with no dependencies. Its CLI
+  moves to a composition package, `typescript/test-bootstrap-cli`, on
+  `cli-builder`.
+- The CLI's runtime closure, `cli-builder`, `directed-graph` and
+  `state-machine`, is tested from outside by
+  `code/programs/typescript/<pkg>-test-cli`. Those programs depend on neither
+  `cli-builder` nor `test-bootstrap-cli`, so the runner never tests itself.
+- Each of the three gets a committed Warrant contract under
+  `code/specs/contracts/<pkg>/` and climbs the VER00 §3 ladder, with a CWE
+  matrix, bounds, benchmarks and at least 95% line and branch.
+- Nothing in that closure, nor `test-bootstrap`, `pbt` or `fuzz`, depends on a
+  `*-contracts` package, because contract test kits run on test-bootstrap. They
+  keep in-package mirrors of host interfaces, checked for drift.
+
 ## 11. Slices
 
 Every slice is one pull request unless it says otherwise, with `BUILD` or Kiln,
@@ -839,8 +981,10 @@ run, trace, judge, report); **the reducer extension of §3.4** in
 `ci/change_shards.py` and Go; lz77 `CHANGELOG.d/` and `tsconfig.unit.json`;
 lz77's tests moved to `test-bootstrap` (**new dev dependency**
 `file:../test-bootstrap`, lockfile, `BUILD` install lines);
-`test-bootstrap`'s `never-pass` mode; `BUILD` and `package.json` at 95% line
-and branch. Each new Go package gets `BUILD`, `README.md` and a changelog.
+`test-bootstrap`'s `never-pass` preload; `BUILD` and `package.json` at 95% line
+and branch with Node's thresholds and both includes (§4.3), and no hand-written
+gate (§4.2, interim gap); the VER38 host contracts of §3.2, their Go mirrors and
+adapters, and the drift check. Each new Go package gets `BUILD`, `README.md` and a changelog.
 
 **Accept:** `kiln pilot run typescript/lz77 --no-skip` passes on all three
 systems; replay vectors match Python, and `go/bitset` output is unchanged; the
@@ -850,16 +994,20 @@ core string check of §3.1 passes; on Linux a traced run has no undeclared read.
 
 - a failing test; a type error;
 - line coverage planted below 95%; branch coverage planted below 95%;
-  `src/lz77.ts` missing from the coverage table;
+  `src/lz77.ts` missing from the report; an empty report; either include
+  removed;
+- each `Judge` source rule of §4.2 broken, as a Go test on fake ports;
 - a test file with no tests; only skip and todo tests; `process.exit(0)` in
   the first test; no measured file loaded;
 - a `node:coverage` comment in `src`;
-- a test with no `expect` passes `sabotage`'s run, so `sabotage` fails;
+- under `never-pass`: a test with no `expect`; one that catches its assertion's
+  error; `TODO` or `SKIP`; a missing `asserted` marker; two copies of the
+  library. Each fails `sabotage`;
 - a test that reads `README.md`; unparseable output; a second claiming pack;
 - a test that modifies a staged input.
 
-The first task is to show the KILN04 tracer completes on Node. If it does not,
-slices 1-5 still land and slice 6 does not (Q8).
+The tracer fix of §4.4 is its own pull request and merges first. The traced run
+here already meets §4.4's three conditions and §4.1's lookup list.
 
 `never-pass` (P19) lands here, before slice 2 starts building the judge from
 base.
@@ -932,9 +1080,14 @@ fails `kiln-pilot-history`; a release of a retired package is refused.
 
 ### Slice 6: records, then skips
 
-**Precondition (P17):** the check of §5.5 is merged, the owner has made it
-required in the repository settings, and its negative controls below have been
-run against the real repository.
+**Precondition (P17, P20):** the guard of §5.5 is merged, "CI gate" reads it,
+and its negative controls below have been run against the real repository.
+
+**Conditions from the spike (§4.4),** checked again before any skip: output
+directories are created first; the classifier's tree includes the staged
+`node_modules` and `uses` outputs; actions run `node …/tsc` and `node --test`,
+never `npm run`. Negative controls: each condition removed gives a refused
+trace, never a record.
 
 Two pull requests change the engine (record checking, then skipping), so
 neither carries records. The first lz77 records arrive with a later pull
@@ -974,11 +1127,12 @@ macOS and Windows every row runs all actions.
 | a revert of `src` to an older recorded state | runs |
 | a gate path changed, including a Go module in Kiln's graph | nothing skipped; a record added there fails |
 | `ci-full-build` label | nothing skipped |
-| the pull request edits the calling workflow to force a skip, and changes lz77 | the §5.5 check fails; it cannot merge |
-| the pull request edits the calling workflow and adds a record | the §5.5 check fails; it cannot merge |
-| the pull request adds its own always-green job named like the guard | it cannot merge |
+| the pull request edits the calling job to force a skip, and changes lz77 | the guard fails, so "CI gate" fails |
+| the pull request edits the calling job and adds a record | the guard fails, so "CI gate" fails |
+| the pull request adds its own always-green job named like the guard | the guard fails, so "CI gate" fails |
 | `test-bootstrap`, `pbt` or `fuzz` changed, for example a matcher that always passes | lz77 is judged by base's copy; nothing skipped, no record added |
-| the required check is not configured | nothing is skipped |
+| the guard has no successful run for the head commit | "CI gate" fails |
+| `code/packages/package.json` added | the action runs and fails: a declared-absent path exists |
 | a report that says `skipped` on macOS or on `push` | fail |
 | a test that reads `README.md` or an absolute repository path | `KILN_UNDECLARED_READ` or a failed read, never a pass |
 
@@ -1010,7 +1164,8 @@ this one package.
 
 - No hermeticity: the runner image is trusted and unkeyed.
 - No proof about lz77 for all inputs.
-- No protection against a weakened workflow already merged to `main` (§5.4).
+- No protection against a weakened workflow already merged to `main`, or a
+  pull request that edits the "CI gate" job itself (§5.4).
 - No assurance that tests assert enough.
 - No time saving worth the machinery on lz77 alone. The point is to show the
   mechanism with its failure cases.
@@ -1018,7 +1173,8 @@ this one package.
 
 ## 14. Open questions
 
-Q1-Q3 of r2 are answered (P17-P19); the other numbers are kept.
+Q1-Q3 of r2 are answered (P17-P19), and Q8 by the spike (§4.4); the other
+numbers are kept.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -1026,7 +1182,6 @@ Q1-Q3 of r2 are answered (P17-P19); the other numbers are kept.
 | Q5 | A runner image update does not invalidate records | Accept; `main` and the daily full build cover it |
 | Q6 | Does a public-export test satisfy E2 for a package with no capabilities? | Say so in a VER00 amendment; until then do not report E2 passed |
 | Q7 | Can the TypeScript Warrant compiler express lz77's claims? | Try in slice 4. If not, hand-write and report as not Warrant-derived |
-| Q8 | Does the KILN04 tracer complete on Node 22 (threads, JIT, libuv)? | Spike first. If not, ship without skipping or records rather than weaken the trace rule |
 | Q9 | A change to the analyzer makes lz77's records stale, so that author must re-record lz77. A change to `test-bootstrap`, `pbt` or `fuzz` leaves lz77 unrecorded until a later pull request records it (§5.1) | Accept for one package; before scaling, key on published artifact digests (VER37 §8.3) |
 | Q10 | Which rungs can be declared live, and where is that policy? | None until VER01's policy data exists |
 | Q11 | Open PR #22552 moves per-change macOS jobs to the daily build. Does `kiln-pilot` follow? | Keep all three per change until the flip is done |
