@@ -51,7 +51,10 @@ fn every_row_cites_its_family_list_and_its_definition() {
                     r#"Potential energy is stored energy, or the energy of position. It consists of the following forms:"#,
                     "https://www.ndstudies.gov/energy/level2/node/32",
                 ),
-                (r#"Chemical energy is energy stored in the bonds between atoms in molecules."#, "https://www.ndstudies.gov/energy/level2/node/32"),
+                (
+                    r#"Chemical energy is energy stored in the bonds between atoms in molecules."#,
+                    "https://www.ndstudies.gov/energy/level2/node/32",
+                ),
             ],
         ),
         (
