@@ -976,6 +976,8 @@ fn a_response_the_worker_cannot_deliver_ends_its_host() {
         thread::sleep(Duration::from_millis(10));
     };
     assert_eq!(error, ProcessSupervisorError::Control);
+    // The host was ready before it sent a request: not a launch failure.
+    assert!(!supervisor.launch_failed(registration.host_name()));
     assert!(matches!(
         supervisor.inspect(&registration).unwrap(),
         SupervisorObservation::Instance(instance)
@@ -1144,6 +1146,7 @@ fn a_host_that_never_becomes_ready_is_ended() {
         }
     };
     assert_eq!(error, ProcessSupervisorError::BootstrapTimeout);
+    assert!(supervisor.launch_failed(registration.host_name()));
     // Killed. On Unix a killed process has a signal, not an exit code; on
     // Windows `Child::kill` is `TerminateProcess(handle, 1)`, so the code is
     // the 1 it was ended with. A host cannot exit 1 by itself here: it never
@@ -1299,6 +1302,7 @@ fn bootstrap_timeout_and_oversized_record_are_cleaned_up() {
         // exit code, as a failed launch.
         supervisor.start(&registration).unwrap();
         assert_eq!(await_error(&mut supervisor, &registration), expected);
+        assert!(supervisor.launch_failed(registration.host_name()));
         let exited = await_phase(
             &mut supervisor,
             &registration,
@@ -1353,6 +1357,7 @@ fn wrong_ready_and_exit_before_ready_fail_closed() {
         loop {
             if let Err(error) = supervisor.inspect(&registration) {
                 assert_eq!(error, expected);
+                assert!(supervisor.launch_failed(registration.host_name()));
                 break;
             }
             assert!(Instant::now() < deadline, "failure was not observed");

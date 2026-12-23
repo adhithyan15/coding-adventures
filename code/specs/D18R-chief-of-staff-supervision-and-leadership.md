@@ -315,8 +315,10 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
     pump does the secure bootstrap: it sends the offer, reads the hello, and
     sends package trust and launch bindings. A host that has not said Ready by
     the bootstrap timeout, measured from the spawn, is ended by the next
-    `refresh`, which reports why. A bootstrap failure is therefore a failed
-    `inspect`, not a failed `start`. A host that ended before the bootstrap
+    `refresh`, which reports why. A launch failure is therefore returned by
+    `inspect`, not `start`. The supervisor says it is one (the host was ended
+    before it was ever Ready), and it is still classed `start`: reported as
+    such, and, as R2c (3) says, never backed off. A host that ended before the bootstrap
     finished is recorded with no exit code, so restart policy treats it as a
     failed launch, and the relaunch is charged to the restart window as usual.
   - `stop` sends Terminate and returns with the instance `Stopping`. A later

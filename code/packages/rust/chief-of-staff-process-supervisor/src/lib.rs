@@ -978,6 +978,9 @@ struct OwnedInstance {
     handshake: Option<Handshake>,
     /// When a host still `Stopping` is killed. Set by `stop`.
     stop_deadline: Option<Instant>,
+    /// The host ended while its launch was still under way: it never said it
+    /// was ready, and nobody had asked it to stop.
+    ended_before_ready: bool,
     /// When a host still `Starting` is ended: it has had the bootstrap
     /// timeout to say it is ready (review round 9).
     ready_deadline: Instant,
@@ -1051,6 +1054,15 @@ impl OwnedInstance {
         if let Some(worker) = self.worker.as_mut() {
             worker.close();
         }
+        // The pump, now stopped, may have seen Ready since the last refresh.
+        let said_ready = self.pump.as_ref().is_some_and(|pump| {
+            pump.shared
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .ready
+        });
+        self.ended_before_ready = self.phase == InstancePhase::Starting && !said_ready;
         let failed_launch = self.phase == InstancePhase::Starting && !bootstrapped;
         self.phase = InstancePhase::Exited {
             exit_code: status.code().filter(|_| !failed_launch),
@@ -1763,6 +1775,7 @@ impl ProcessHostSupervisor {
                 deadline: ready_deadline,
             }),
             stop_deadline: None,
+            ended_before_ready: false,
             ready_deadline,
         })
     }
@@ -1891,6 +1904,12 @@ impl HostSupervisor for ProcessHostSupervisor {
             return Ok(());
         }
         instance.begin_stop(self.config.graceful_stop_timeout)
+    }
+
+    fn launch_failed(&self, host_name: &HostName) -> bool {
+        self.instances
+            .get(host_name.as_str())
+            .is_some_and(|instance| instance.ended_before_ready)
     }
 }
 
@@ -2329,6 +2348,7 @@ mod tests {
             requests: None,
             handshake: None,
             stop_deadline: None,
+            ended_before_ready: false,
             ready_deadline: Instant::now(),
         }
     }

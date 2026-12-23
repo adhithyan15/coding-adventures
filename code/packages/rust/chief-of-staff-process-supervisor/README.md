@@ -34,7 +34,8 @@ It is never queued or dispatched. `with_request_budget` sets the budget, and
 
 Neither `start` nor `stop` waits for a host, because the daemon calls them
 while holding its control-plane lock (issue 22138). `start` returns with the
-host `Starting`; its pump does the secure bootstrap. `stop` returns with it
+host `Starting`; its pump does the secure bootstrap, and a launch that fails
+is returned by `inspect` (`launch_failed` then says so). `stop` returns with it
 `Stopping`; a later `inspect` reaps it, or kills it once the graceful-stop
 timeout has passed. So keep calling `inspect` (the reconcile tick does) until
 the host is `Running` or `Exited`. Dropping the supervisor kills and reaps
