@@ -23,6 +23,7 @@
 //! fired, so the audit trail is reconstructable without re-running the model.
 //! Argument parsing is declarative via `cli-builder`.
 
+use std::collections::HashMap;
 use std::fs;
 use std::process::ExitCode;
 
@@ -40,9 +41,9 @@ use adj_lang_cli::{contains_var, esc, payload, query_echo, sensitive_input, FsPr
 use logic_core::{atom, compound, var, LogicVar, Term};
 use logic_engine::govern::Standing;
 use logic_engine::{
-    enumerate_all, enumerate_governing, enumerate_within, numeric_exact_magnitude,
-    DerivationOrigin, DifferentialDecision, Fact, GovernStatus, GovernedResult, KnowledgeBase,
-    LRAggregateResult, LrAggregateWarning, Probability, Proof, Provenance, SearchBudget, TrustTier,
+    enumerate_all, enumerate_governing, numeric_exact_magnitude, DerivationOrigin,
+    DifferentialDecision, Fact, GovernStatus, GovernedResult, KnowledgeBase, LRAggregateResult,
+    LrAggregateWarning, Proof, Provenance, SearchBudget, TrustTier,
 };
 
 mod explain;
@@ -1118,10 +1119,11 @@ fn main() -> ExitCode {
     // A ground query whose search gave up: its evidence, or the query itself,
     // was read as "not there" when nobody finished looking. No decision that
     // rests on that reads as settled.
+    let mut probe = TruncationProbe::new(&lowered.kb);
     let truncated_queries: Vec<String> = lowered
         .queries
         .iter()
-        .filter(|query| ground_search_gave_up(query, &lowered.kb))
+        .filter(|query| probe.gave_up(query))
         .map(|query| format!("\"{}\"", query_echo(&format!("{query}"))))
         .collect();
     if !truncated_queries.is_empty() {
@@ -1388,65 +1390,123 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Whether a search that a ground query's decision rests on gave up: a search
-/// for any evidence its likelihood clauses name, or, when it has no such
-/// clauses, the search for the query itself. A term asserted outright as a
-/// certain fact needs no search.
-fn ground_search_gave_up(query: &Term, kb: &KnowledgeBase) -> bool {
-    // A directly observed term answers without a search; a search that gave up
-    // returns nothing.
-    let gave_up =
-        |term: &Term| kb.observed_evidence(term).is_none() && enumerate_all(term, kb).truncated;
-    // A query with likelihood clauses is decided by aggregating its evidence;
-    // whether SLD could also prove it has no bearing, and finding out can cost
-    // far more than the program's own answer.
-    let aggregated = kb.prior_for(query).is_some()
-        || !kb.contributions_for(query).is_empty()
-        || !kb.joint_contributions_for(query).is_empty()
-        || !kb.predicate_contributions_for(query).is_empty();
-    if !aggregated && own_search_gave_up(query, kb) {
-        return true;
+/// Finds the ground queries whose decision rests on a search that gave up.
+struct TruncationProbe<'kb> {
+    kb: &'kb KnowledgeBase,
+    /// What each evidence term came to, so no term is searched twice.
+    evidence: HashMap<String, Evidence>,
+    /// What each plain query's own search came to.
+    own: HashMap<String, bool>,
+    /// What is left of [`PROBE_WORK`] for every query's own search together.
+    work: u64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Evidence {
+    Observed,
+    Absent,
+    GaveUp,
+}
+
+impl<'kb> TruncationProbe<'kb> {
+    fn new(kb: &'kb KnowledgeBase) -> Self {
+        Self {
+            kb,
+            evidence: HashMap::new(),
+            own: HashMap::new(),
+            work: PROBE_WORK,
+        }
     }
-    let mut terms: Vec<&Term> = Vec::new();
-    terms.extend(kb.contributions_for(query).iter().map(|c| &c.evidence_term));
-    for marker in kb.uncertainty_markers_for(query) {
-        terms.extend(marker.domain.iter());
+
+    /// Aggregation has already run this search, so it is not bounded here.
+    fn evidence(&mut self, term: &Term) -> Evidence {
+        let kb = self.kb;
+        *self.evidence.entry(format!("{term:?}")).or_insert_with(|| {
+            if kb.observed_evidence(term).is_some() {
+                Evidence::Observed
+            } else if enumerate_all(term, kb).truncated {
+                Evidence::GaveUp
+            } else {
+                Evidence::Absent
+            }
+        })
     }
-    if terms.into_iter().any(gave_up) {
-        return true;
+
+    /// The query's own search. This is extra work, so it is bounded however the
+    /// rules multiply and however many queries ask.
+    fn own_search(&mut self, query: &Term) -> bool {
+        let (kb, work) = (self.kb, &mut self.work);
+        *self.own.entry(format!("{query:?}")).or_insert_with(|| {
+            let mut budget = SearchBudget {
+                work: *work,
+                kept: PROBE_KEPT,
+                max_term_nodes: PROBE_TERM_NODES,
+            };
+            // Answers a directly observed term without searching.
+            let truncated = kb.evidence_search_truncated(query, &mut budget);
+            *work = budget.work;
+            truncated
+        })
     }
-    // Aggregation stops a joint set at its first unobserved member, so members
-    // after it are never searched and cannot have bearing on the decision.
-    kb.joint_contributions_for(query).iter().any(|joint| {
-        for term in &joint.evidence_set {
-            if kb.observed_evidence(term).is_none() {
-                return enumerate_all(term, kb).truncated;
+
+    /// Whether a search that the decision for `query` rests on gave up: one for
+    /// evidence aggregation looked for, or, when the query has no likelihood
+    /// clauses, the search for the query itself.
+    fn gave_up(&mut self, query: &Term) -> bool {
+        let kb = self.kb;
+        // Whether SLD could also prove an aggregated query has no bearing on
+        // its decision, and finding out can cost far more than the answer did.
+        let aggregated = kb.prior_for(query).is_some()
+            || !kb.contributions_for(query).is_empty()
+            || !kb.joint_contributions_for(query).is_empty()
+            || !kb.predicate_contributions_for(query).is_empty();
+        if !aggregated && self.own_search(query) {
+            return true;
+        }
+        for contribution in kb.contributions_for(query) {
+            if self.evidence(&contribution.evidence_term) == Evidence::GaveUp {
+                return true;
+            }
+        }
+        // Aggregation leaves a joint set at its first unobserved member.
+        for joint in kb.joint_contributions_for(query) {
+            for term in &joint.evidence_set {
+                match self.evidence(term) {
+                    Evidence::Observed => {}
+                    Evidence::Absent => break,
+                    Evidence::GaveUp => return true,
+                }
+            }
+        }
+        // It leaves an uncertainty domain at its first observed member, which
+        // settles the marker whatever came before it.
+        for marker in kb.uncertainty_markers_for(query) {
+            let mut unfinished = false;
+            let mut observed = false;
+            for term in &marker.domain {
+                match self.evidence(term) {
+                    Evidence::Observed => {
+                        observed = true;
+                        break;
+                    }
+                    Evidence::GaveUp => unfinished = true,
+                    Evidence::Absent => {}
+                }
+            }
+            if unfinished && !observed {
+                return true;
             }
         }
         false
-    })
+    }
 }
 
-/// The query's own search, bounded: this probe is extra work, so it must not
-/// cost more than a fixed amount however the rules multiply.
-fn own_search_gave_up(query: &Term, kb: &KnowledgeBase) -> bool {
-    let observed = kb
-        .all_facts()
-        .iter()
-        .any(|fact| fact.probability == Probability::Certain && &fact.term == query);
-    let mut budget = SearchBudget {
-        work: PROBE_WORK,
-        kept: PROBE_KEPT,
-        max_term_nodes: PROBE_TERM_NODES,
-    };
-    !observed && enumerate_within(query, kb, &mut budget).truncated
-}
-
-/// Clause attempts and term nodes one probe may examine.
-const PROBE_WORK: u64 = 5_000_000;
-/// Proof steps and bound term nodes one probe may hold.
+/// Clause attempts and term nodes the queries' own searches may examine
+/// between them.
+const PROBE_WORK: u64 = 20_000_000;
+/// Proof steps and term nodes one such search may hold.
 const PROBE_KEPT: u64 = 2_000_000;
-/// Largest goal or answer a probe follows.
+/// Largest goal or answer such a search follows.
 const PROBE_TERM_NODES: usize = 10_000;
 
 /// Downgrade a decision reached without a finished search. `Empty` has nothing

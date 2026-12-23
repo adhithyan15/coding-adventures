@@ -7,3 +7,6 @@
 - The extra search that looks for a truncated ground query is bounded, and runs
   only for queries with no prior or contribution clauses.
 
+- Those searches share one budget, uncertainty domains are probed as
+  aggregation reads them, and each term is searched once.
+

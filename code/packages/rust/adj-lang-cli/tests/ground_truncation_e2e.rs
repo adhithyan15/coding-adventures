@@ -111,3 +111,32 @@ fn a_runaway_join_behind_a_plain_query_is_flagged_not_exhausted() {
     assert_eq!(code, 0, "{}", &out[..out.len().min(400)]);
     assert!(out.contains("\"truncated_queries\":[\"h\"]"), "{out}");
 }
+
+/// An observed member settles an uncertainty marker, so a search behind another
+/// member of its domain has no bearing.
+#[test]
+fn an_observed_member_settles_an_uncertainty_domain() {
+    let (code, out) = run(
+        "gt_marker",
+        "observe seen\nrule { head: loop when: loop }\nprior 0.9 for d\n\
+         contributes 3.0 from seen to d\nuncertain { seen, loop } for d\n? d\n",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("truncated_queries"), "{out}");
+}
+
+/// The queries share one allowance for their own searches.
+#[test]
+fn plain_queries_share_one_search_budget() {
+    let mut src = String::new();
+    for i in 0..300 {
+        src.push_str(&format!("relate d(x{i})\n"));
+    }
+    src.push_str(
+        "rule { head: h when: d($a), d($b), d($c), nope($a, $b, $c) }\n\
+         rule { head: k when: d($a), nope($a, $a, $a) }\n? h\n? k\n",
+    );
+    let (code, out) = run("gt_shared", &src);
+    assert_eq!(code, 0, "{}", &out[..out.len().min(400)]);
+    assert!(out.contains("\"truncated_queries\":[\"h\",\"k\"]"), "{out}");
+}

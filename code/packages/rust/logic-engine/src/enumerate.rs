@@ -164,11 +164,18 @@ impl SearchBudget {
     }
 
     pub(crate) fn spend(&mut self, work: usize) -> Result<(), ResolutionLimitExceeded> {
-        self.work = self
-            .work
-            .checked_sub(work as u64)
-            .ok_or(ResolutionLimitExceeded)?;
-        Ok(())
+        match self.work.checked_sub(work as u64) {
+            Some(left) => {
+                self.work = left;
+                Ok(())
+            }
+            None => {
+                // Spent for good: a shared budget must not let every later
+                // search walk up to what was left over before failing too.
+                self.work = 0;
+                Err(ResolutionLimitExceeded)
+            }
+        }
     }
 
     fn limited(&self) -> bool {
@@ -207,16 +214,44 @@ impl SearchBudget {
     }
 
     /// Charge for holding one more result.
-    fn keep(&mut self, steps: usize, subst: &Substitution) -> Result<(), ResolutionLimitExceeded> {
+    fn keep(
+        &mut self,
+        steps: &[ProofStep],
+        subst: &Substitution,
+    ) -> Result<(), ResolutionLimitExceeded> {
         if !self.limited() {
             return Ok(());
         }
-        let held = steps + subst.term_nodes(usize::try_from(self.kept).unwrap_or(usize::MAX));
-        self.kept = self
-            .kept
-            .checked_sub(held as u64)
-            .ok_or(ResolutionLimitExceeded)?;
-        Ok(())
+        let limit = usize::try_from(self.kept).unwrap_or(usize::MAX);
+        let mut held = steps.len() + subst.term_nodes(limit);
+        // Every step owns a copy of its goal, however large.
+        let mut stack: Vec<&Term> = Vec::new();
+        for step in steps {
+            stack.push(&step.goal);
+            if let DerivationOrigin::FromNegation { goal } = &step.origin {
+                stack.push(goal);
+            }
+            while let Some(term) = stack.pop() {
+                held += 1;
+                if let Term::Compound { args, .. } = term {
+                    stack.extend(args);
+                }
+            }
+            if held > limit {
+                break;
+            }
+        }
+        match self.kept.checked_sub(held as u64) {
+            Some(left) => {
+                self.kept = left;
+                Ok(())
+            }
+            None => {
+                self.kept = 0;
+                self.work = 0;
+                Err(ResolutionLimitExceeded)
+            }
+        }
     }
 
     /// Charge for `term` as it reads under `subst`. Bindings can share
@@ -331,7 +366,7 @@ fn solve(
                 origin: DerivationOrigin::FromFact(fact.id),
                 depth,
             };
-            budget.keep(1, &s)?;
+            budget.keep(std::slice::from_ref(&step), &s)?;
             results.push((s, vec![step]));
         }
     }
@@ -364,7 +399,7 @@ fn solve(
                     depth,
                 });
                 steps.extend(body_steps);
-                budget.keep(steps.len(), &body_subst)?;
+                budget.keep(&steps, &body_subst)?;
                 results.push((body_subst, steps));
             }
         }
@@ -407,7 +442,7 @@ fn solve_body(
                     let mut all_steps = Vec::with_capacity(steps_first.len() + steps_rest.len());
                     all_steps.extend(steps_first.iter().cloned());
                     all_steps.extend(steps_rest);
-                    budget.keep(all_steps.len(), &after_rest)?;
+                    budget.keep(&all_steps, &after_rest)?;
                     results.push((after_rest, all_steps));
                 }
             }
@@ -447,7 +482,7 @@ fn solve_body(
                         depth,
                     });
                     all_steps.extend(steps_rest);
-                    budget.keep(all_steps.len(), &after_rest)?;
+                    budget.keep(&all_steps, &after_rest)?;
                     results.push((after_rest, all_steps));
                 }
             }
@@ -621,5 +656,24 @@ mod tests {
         };
         let goal = Term::Atom("nothing".to_string());
         assert!(solve(&goal, &KnowledgeBase::new(), &subst, 0, 0, &mut budget).is_err());
+    }
+
+    /// A result owns its goals, so their size is charged even when nothing is
+    /// bound.
+    #[test]
+    fn kept_results_are_charged_for_their_goals() {
+        let wide = Term::Compound {
+            functor: "f".to_string(),
+            args: (0..500).map(|i| Term::Atom(format!("a{i}"))).collect(),
+        };
+        let mut kb = KnowledgeBase::new();
+        kb.add_fact(Fact::certain(wide.clone()));
+        let mut budget = SearchBudget {
+            work: 1_000_000,
+            kept: 100,
+            max_term_nodes: 10_000,
+        };
+        assert!(enumerate_within(&wide, &kb, &mut budget).truncated);
+        assert_eq!(budget.work, 0, "an exhausted budget stays exhausted");
     }
 }

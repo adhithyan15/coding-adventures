@@ -266,8 +266,9 @@ everything, so a positive literal matching it would "bind" nothing.
 A ground query is decided by likelihood aggregation, which reads evidence whose
 search hit the resolver's limit as not observed. When the search for any
 evidence a ground query's clauses name did not finish, or, for a query with no
-prior or contribution clauses, the search for the query itself (bounded at
-5,000,000 units of work) did not, `adj-lang-cli`
+prior or contribution clauses, the search for the query itself did not (those
+searches share 20,000,000 units of work; once spent, the rest report as not
+finished), `adj-lang-cli`
 adds `"truncated_queries":[…]` to its output, and a `determinate` or
 `indeterminate` decision is reported as `indeterminate` with reason
 `search_limit_exceeded` (a `kickback` keeps its shape and takes that reason).

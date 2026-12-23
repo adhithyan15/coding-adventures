@@ -26,3 +26,6 @@
 - Repeated context edges are walked once, and a goal nothing matches is still
   charged for its bindings.
 
+- A search budget charges the goals its results own, and stays spent once
+  exhausted.
+
