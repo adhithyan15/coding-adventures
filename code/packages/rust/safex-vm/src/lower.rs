@@ -658,9 +658,20 @@ fn lower_form(
             } => {
                 let each = size(child.0)?;
                 let end = start.checked_add(size(index)?)?;
-                next.extend((0..*min).map(|_| Task::Node(child.0, reversed, copy)));
                 let mandatory = each.checked_mul(usize::try_from(*min).ok()?)?;
                 let mut at = start.checked_add(mandatory)?;
+                // The rounds are the caller's number, so they are listed only
+                // if they write something. A child that lowers to nothing has
+                // no copies: listing them would take memory no budget sees.
+                // Otherwise every copy is at least an instruction of this
+                // node, whose size the validator held to `max_instructions`
+                // before any of this.
+                if at > end {
+                    return None;
+                }
+                let writes = each > 0;
+                let rounds = if writes { *min } else { 0 };
+                next.extend((0..rounds).map(|_| Task::Node(child.0, reversed, copy)));
                 match max {
                     None if first && *min > 0 => {
                         let last = at.checked_sub(each)?;
@@ -681,7 +692,10 @@ fn lower_form(
                         for _ in *min..*max {
                             let body = at.checked_add(1)?;
                             next.push(Task::Emit(Inst::Split(body, end), index, end));
-                            next.push(Task::Node(child.0, reversed, copy));
+                            // As above: the `Split` is this round's code.
+                            if writes {
+                                next.push(Task::Node(child.0, reversed, copy));
+                            }
                             at = body.checked_add(each)?;
                         }
                     }
@@ -819,8 +833,8 @@ fn lower_form(
         if let Inst::Look(i) = program.insts[pc] {
             let look = *program.looks.get(i)?;
             let cost = program.look_cost(pc, look.exit, look.chars);
-            // A cost past `u64` is refused by the program validator, which
-            // runs next.
+            // A cost past `u64` is refused (`SFX-LIM-004`) by the program
+            // validator, which runs next and computes it again.
             program.looks[i].cost = cost.unwrap_or(u64::MAX);
         }
     }

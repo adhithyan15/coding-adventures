@@ -36,7 +36,9 @@
 mod oracle;
 
 use oracle::{all_matches, Policy};
-use safex_vm::generate::{compare, GenerateError, GenerationLimits, Generator, Rng, Work};
+use safex_vm::generate::{
+    compare, GenerateError, GenerateResource, GenerationLimits, Generator, Rng, Work,
+};
 use safex_vm::ir::{
     AmbiguityPolicy, CaseMode, LazyRepetition, LineFamily, MatchPolicy, NotInM1, PositionKind,
     ValueModifier,
@@ -2888,4 +2890,37 @@ fn many_stops_and_many_empty_lines() {
         &text,
     );
     assert_eq!(found, Ok(false));
+}
+
+// --- Allocations no budget sees ------------------------------------------------
+
+/// A repetition of nothing lowers to nothing, so lowering must not list its
+/// rounds: at 2^28 rounds that list alone was over 12 GB. The smaller size
+/// runs first, so a regression fails there instead of exhausting memory.
+#[test]
+fn repeating_nothing_lists_no_rounds() {
+    for n in [1_u32 << 20, 1 << 28] {
+        for (name, min, max) in [
+            ("{n,n}", n, Some(n)),
+            ("{n,}", n, None),
+            ("{n,n+3}", n, Some(n + 3)),
+        ] {
+            let empty = pattern(Extent::Search, |ir| {
+                let nothing = ir.seq(&[]);
+                ir.repeat(nothing, min, max)
+            });
+            let limits = Limits {
+                max_repeat: n + 3,
+                // Two steps a round, and a little for the nodes.
+                max_compile_steps: 2 * u64::from(n) + 16,
+                ..Limits::default()
+            };
+            let name = format!("nothing{name}, n = {n}");
+            case(&name, MIB, || {
+                let result = CheckedPattern::compile(&empty, limits);
+                assert!(result.is_ok(), "{}", show_compile(&result));
+                (show_compile(&result), ())
+            });
+        }
+    }
 }
