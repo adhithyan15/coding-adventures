@@ -76,28 +76,65 @@ private snippet common_year:
     or:
         not_multiple_of_four, "00"
 
-# The day is read as 01 to 31, then the two checks look back and refuse the
-# days that month or year does not have. They look at most ten characters.
+private snippet year_number:
+    exactly 4 of digit
+
+# The day is read as 01 to 31, then these look back and refuse the days that
+# month or year does not have. They look at most ten characters.
+private snippet on_the_calendar:
+    not after ("02-", either "30" or "31")
+    not after (either "04" or "06" or "09" or "11", "-31")
+    not after (common_year, "-02-29")
+
+private snippet second_number:
+    either sixty or "60"
+
+private snippet offset_text:
+    either one of "Z", "z" or (one of "+", "-", hour_number, ":", sixty)
+
 snippet full_date:
-    capture year: exactly 4 of digit
+    capture year: year_number
     "-"
     capture month: month_number
     "-"
     capture day: day_number
-    not after ("02-", either "30" or "31")
-    not after (either "04" or "06" or "09" or "11", "-31")
-    not after (common_year, "-02-29")
+    on_the_calendar
 
 snippet full_time:
     capture hour: hour_number
     ":"
     capture minute: sixty
     ":"
-    capture second: either sixty or "60"
+    capture second: second_number
     optional (".", at least 1 of digit)
-    capture offset: either one of "Z", "z" or (one of "+", "-", hour_number, ":", sixty)
+    capture offset: offset_text
 
 snippet date_time:
     capture date: full_date
     one of "T", "t"
     capture time: full_time
+
+# `NAME_text` is `NAME` without its captures, so that it can be repeated
+# (`SFX-CAP-002` forbids that of a capturing snippet). Both are built from the
+# same parts and recognise exactly the same texts.
+snippet full_date_text:
+    year_number
+    "-"
+    month_number
+    "-"
+    day_number
+    on_the_calendar
+
+snippet full_time_text:
+    hour_number
+    ":"
+    sixty
+    ":"
+    second_number
+    optional (".", at least 1 of digit)
+    offset_text
+
+snippet date_time_text:
+    full_date_text
+    one of "T", "t"
+    full_time_text

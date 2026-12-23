@@ -60,7 +60,9 @@ const PIECES: &[&str] = &[
 
 #[test]
 fn conformance() {
-    vectors("semantic_version", oracle, ACCEPT, REJECT);
+    for name in ["semantic_version", "semantic_version_text"] {
+        vectors(name, oracle, ACCEPT, REJECT);
+    }
 }
 
 #[test]

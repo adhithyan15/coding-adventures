@@ -4,7 +4,7 @@
 //!
 //! Each answers "has this whole text the form?".
 
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 /// All ASCII digits, and at least one.
 fn digits(s: &str) -> bool {
@@ -312,3 +312,14 @@ pub fn mime_type(s: &str) -> bool {
     }
     true
 }
+
+// The capture-free variants have the language of the built-in they are named
+// after, so its recognizer is theirs.
+pub use date_time as date_time_text;
+pub use dot_atom_email_address as dot_atom_email_address_text;
+pub use email_address as email_address_text;
+pub use full_date as full_date_text;
+pub use full_time as full_time_text;
+pub use http_url as http_url_text;
+pub use mime_type as mime_type_text;
+pub use semantic_version as semantic_version_text;

@@ -48,7 +48,7 @@ fn all_of_them_at_once() {
 }
 
 /// A built-in with captures cannot be repeated (`SFX-CAP-002`, SAFEX23 §4);
-/// one without can.
+/// one without can, each `NAME_text` variant included.
 #[test]
 fn only_built_ins_without_captures_repeat() {
     let mut refused = Vec::new();

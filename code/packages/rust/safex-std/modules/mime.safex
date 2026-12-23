@@ -51,3 +51,12 @@ snippet mime_type:
     "/"
     capture subtype: token
     capture parameters: parameter_list
+
+# `mime_type` without its captures, so that it can be repeated (`SFX-CAP-002`
+# forbids that of a capturing snippet). Both are built from the same parts and
+# recognise exactly the same texts.
+snippet mime_type_text:
+    token
+    "/"
+    token
+    parameter_list

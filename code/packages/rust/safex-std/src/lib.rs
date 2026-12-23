@@ -52,6 +52,35 @@
 //! assert!(!pattern.is_match("192.0.2.256:443").unwrap());
 //! ```
 //!
+//! ## Lists
+//!
+//! A built-in that captures cannot be repeated (`SFX-CAP-002`). Each has a
+//! variant without captures, `NAME_text`, that recognises the same texts:
+//!
+//! ```
+//! use safex_lang::{compile_with, Modules, Options, Parameters};
+//! use safex_std::StdLoader;
+//!
+//! let source = "\
+//! use email_address_text from \"safex-std/email\"
+//!
+//! pattern recipients:
+//!     whole text
+//!     email_address_text, repeated, separated by \", \"
+//! ";
+//! let library = StdLoader::new();
+//! let pattern = compile_with(
+//!     source,
+//!     None,
+//!     &Parameters::new(),
+//!     &Options::default(),
+//!     &Modules::from_loader(&library),
+//! )
+//! .unwrap();
+//! assert!(pattern.is_match("a@example.org, b@example.org").unwrap());
+//! assert!(!pattern.is_match("a@example.org, ").unwrap());
+//! ```
+//!
 //! ## What a built-in checks, and what it does not
 //!
 //! Each one decides whether text **has the form** its standard gives. It does
@@ -127,6 +156,10 @@ pub struct BuiltIn {
 }
 
 /// Every built-in.
+///
+/// Each one that captures, `NAME`, is followed by `NAME_text`: the same
+/// language without the captures. A capturing snippet cannot be repeated
+/// (`SFX-CAP-002`), so a list is written with `NAME_text`.
 pub const BUILT_INS: &[BuiltIn] = &[
     BuiltIn::new(
         "ipv4_address",
@@ -154,21 +187,51 @@ pub const BUILT_INS: &[BuiltIn] = &[
         "the WHATWG HTML valid email address",
     ),
     BuiltIn::new(
+        "email_address_text",
+        "safex-std/email",
+        "email_address without captures, so it repeats",
+    ),
+    BuiltIn::new(
         "dot_atom_email_address",
         "safex-std/email",
         "the same, with an RFC 5322 dot-atom local part",
+    ),
+    BuiltIn::new(
+        "dot_atom_email_address_text",
+        "safex-std/email",
+        "dot_atom_email_address without captures, so it repeats",
     ),
     BuiltIn::new(
         "full_date",
         "safex-std/rfc3339",
         "an RFC 3339 full-date that is on the calendar",
     ),
+    BuiltIn::new(
+        "full_date_text",
+        "safex-std/rfc3339",
+        "full_date without captures, so it repeats",
+    ),
     BuiltIn::new("full_time", "safex-std/rfc3339", "an RFC 3339 full-time"),
+    BuiltIn::new(
+        "full_time_text",
+        "safex-std/rfc3339",
+        "full_time without captures, so it repeats",
+    ),
     BuiltIn::new("date_time", "safex-std/rfc3339", "an RFC 3339 date-time"),
+    BuiltIn::new(
+        "date_time_text",
+        "safex-std/rfc3339",
+        "date_time without captures, so it repeats",
+    ),
     BuiltIn::new(
         "semantic_version",
         "safex-std/semver",
         "a SemVer 2.0.0 version",
+    ),
+    BuiltIn::new(
+        "semantic_version_text",
+        "safex-std/semver",
+        "semantic_version without captures, so it repeats",
     ),
     BuiltIn::new(
         "unsigned_integer",
@@ -197,9 +260,19 @@ pub const BUILT_INS: &[BuiltIn] = &[
         "an absolute http or https URL (a stated subset of the URL Standard)",
     ),
     BuiltIn::new(
+        "http_url_text",
+        "safex-std/url",
+        "http_url without captures, so it repeats",
+    ),
+    BuiltIn::new(
         "mime_type",
         "safex-std/mime",
         "a valid MIME type string (HTTP media-type)",
+    ),
+    BuiltIn::new(
+        "mime_type_text",
+        "safex-std/mime",
+        "mime_type without captures, so it repeats",
     ),
 ];
 

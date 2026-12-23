@@ -59,25 +59,33 @@ const PIECES: &[&str] = &[
 
 #[test]
 fn conformance() {
-    vectors("date_time", oracles::date_time, ACCEPT, REJECT);
-    vectors(
-        "full_date",
-        oracles::full_date,
-        &["1985-04-12", "2000-02-29", "0004-02-29", "2023-12-31"],
-        &[
-            "2023-02-29",
-            "2100-02-29",
-            "2024-02-31",
-            "2024-13-01",
-            "2024-01-01Z",
-        ],
-    );
-    vectors(
-        "full_time",
-        oracles::full_time,
-        &["23:20:50.52Z", "00:00:00+00:00", "23:59:60-23:59"],
-        &["24:00:00Z", "00:00:00+24:00", "00:00:00", "00:00Z"],
-    );
+    // Each built-in and its capture-free variant: the same vectors.
+    for suffix in ["", "_text"] {
+        vectors(
+            &format!("date_time{suffix}"),
+            oracles::date_time,
+            ACCEPT,
+            REJECT,
+        );
+        vectors(
+            &format!("full_date{suffix}"),
+            oracles::full_date,
+            &["1985-04-12", "2000-02-29", "0004-02-29", "2023-12-31"],
+            &[
+                "2023-02-29",
+                "2100-02-29",
+                "2024-02-31",
+                "2024-13-01",
+                "2024-01-01Z",
+            ],
+        );
+        vectors(
+            &format!("full_time{suffix}"),
+            oracles::full_time,
+            &["23:20:50.52Z", "00:00:00+00:00", "23:59:60-23:59"],
+            &["24:00:00Z", "00:00:00+24:00", "00:00:00", "00:00Z"],
+        );
+    }
 }
 
 /// Every date of every four-digit year from day 27 to day 32, and every month

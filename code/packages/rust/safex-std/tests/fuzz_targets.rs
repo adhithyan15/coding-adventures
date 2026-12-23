@@ -183,10 +183,12 @@ impl Campaign {
     }
 }
 
+/// A capture-free variant starts from the seeds of the built-in it is named
+/// after.
 fn seeds(name: &str) -> Vec<Vec<u8>> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fuzz_seeds")
-        .join(name);
+        .join(name.strip_suffix("_text").unwrap_or(name));
     let mut paths: Vec<_> = std::fs::read_dir(&directory)
         .expect("a directory of seeds")
         .map(|e| e.expect("an entry").path())
@@ -286,4 +288,12 @@ targets! {
     short_host_name, long_host_name: host_name;
     short_http_url, long_http_url: http_url;
     short_mime_type, long_mime_type: mime_type;
+    short_email_address_text, long_email_address_text: email_address_text;
+    short_dot_atom_email_address_text, long_dot_atom_email_address_text: dot_atom_email_address_text;
+    short_full_date_text, long_full_date_text: full_date_text;
+    short_full_time_text, long_full_time_text: full_time_text;
+    short_date_time_text, long_date_time_text: date_time_text;
+    short_semantic_version_text, long_semantic_version_text: semantic_version_text;
+    short_http_url_text, long_http_url_text: http_url_text;
+    short_mime_type_text, long_mime_type_text: mime_type_text;
 }

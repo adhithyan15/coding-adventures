@@ -77,11 +77,39 @@ private snippet query_character:
 private snippet percent_encoded_byte:
     "%", exactly 2 of hex digit
 
+private snippet url_scheme:
+    either "http" ignoring case or "https" ignoring case
+
+private snippet url_host:
+    either ipv4_address or domain
+
+private snippet url_port:
+    any number of "0", optional port_number
+
+private snippet url_path:
+    any number of ("/", any number of (either segment_character or percent_encoded_byte))
+
+private snippet query_or_fragment:
+    any number of (either query_character or percent_encoded_byte)
+
 snippet http_url:
-    capture scheme: either "http" ignoring case or "https" ignoring case
+    capture scheme: url_scheme
     "://"
-    capture host: either ipv4_address or domain
-    optional (":", capture port: (any number of "0", optional port_number))
-    capture path: (any number of ("/", any number of (either segment_character or percent_encoded_byte)))
-    optional ("?", capture query: (any number of (either query_character or percent_encoded_byte)))
-    optional ("#", capture fragment: (any number of (either query_character or percent_encoded_byte)))
+    capture host: url_host
+    optional (":", capture port: url_port)
+    capture path: url_path
+    optional ("?", capture query: query_or_fragment)
+    optional ("#", capture fragment: query_or_fragment)
+
+# `http_url` without its captures, so that it can be repeated (`SFX-CAP-002`
+# forbids that of a capturing snippet). Both are built from the same parts and
+# recognise exactly the same texts. A list of URLs needs a separator that
+# cannot be inside one, such as a space or a line end: "," can.
+snippet http_url_text:
+    url_scheme
+    "://"
+    url_host
+    optional (":", url_port)
+    url_path
+    optional ("?", query_or_fragment)
+    optional ("#", query_or_fragment)

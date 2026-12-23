@@ -27,15 +27,37 @@ private snippet local_character:
 private snippet atom_character:
     ascii letter or digit or one of "!", "#", "$", "%", "&", "'", "*", "+", "/", "=", "?", "^", "_", "`", "{", "|", "}", "~", "-"
 
+private snippet local_part:
+    at least 1 of local_character
+
+private snippet dot_atom_local_part:
+    at least 1 of atom_character, any number of (".", at least 1 of atom_character)
+
+private snippet domain_name:
+    domain_label, any number of (".", domain_label)
+
 snippet email_address:
-    capture local: at least 1 of local_character
+    capture local: local_part
     "@"
-    capture domain: (domain_label, any number of (".", domain_label))
+    capture domain: domain_name
 
 # The same, with the local part an RFC 5322 `dot-atom-text` (section 3.2.3,
 # https://www.rfc-editor.org/rfc/rfc5322#section-3.2.3): runs of atext with
 # single dots between them.
 snippet dot_atom_email_address:
-    capture local: (at least 1 of atom_character, any number of (".", at least 1 of atom_character))
+    capture local: dot_atom_local_part
     "@"
-    capture domain: (domain_label, any number of (".", domain_label))
+    capture domain: domain_name
+
+# `NAME_text` is `NAME` without its captures, so that it can be repeated
+# (`SFX-CAP-002` forbids that of a capturing snippet). Both are built from the
+# same parts and recognise exactly the same texts.
+snippet email_address_text:
+    local_part
+    "@"
+    domain_name
+
+snippet dot_atom_email_address_text:
+    dot_atom_local_part
+    "@"
+    domain_name

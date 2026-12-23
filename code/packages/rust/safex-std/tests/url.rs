@@ -79,7 +79,9 @@ const PIECES: &[&str] = &[
 
 #[test]
 fn conformance() {
-    vectors("http_url", oracle, ACCEPT, REJECT);
+    for name in ["http_url", "http_url_text"] {
+        vectors(name, oracle, ACCEPT, REJECT);
+    }
 }
 
 #[test]

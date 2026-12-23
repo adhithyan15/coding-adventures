@@ -29,11 +29,29 @@ private snippet prerelease_identifier:
         ascii letter or "-"
         any number of identifier_character
 
+private snippet prerelease_list:
+    prerelease_identifier, any number of (".", prerelease_identifier)
+
+private snippet build_list:
+    at least 1 of identifier_character, any number of (".", at least 1 of identifier_character)
+
 snippet semantic_version:
     capture major: number_identifier
     "."
     capture minor: number_identifier
     "."
     capture patch: number_identifier
-    optional ("-", capture prerelease: (prerelease_identifier, any number of (".", prerelease_identifier)))
-    optional ("+", capture build: (at least 1 of identifier_character, any number of (".", at least 1 of identifier_character)))
+    optional ("-", capture prerelease: prerelease_list)
+    optional ("+", capture build: build_list)
+
+# `semantic_version` without its captures, so that it can be repeated
+# (`SFX-CAP-002` forbids that of a capturing snippet). Both are built from the
+# same parts and recognise exactly the same texts.
+snippet semantic_version_text:
+    number_identifier
+    "."
+    number_identifier
+    "."
+    number_identifier
+    optional ("-", prerelease_list)
+    optional ("+", build_list)

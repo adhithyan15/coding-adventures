@@ -90,6 +90,19 @@ fn conformance() {
         &borrowed(&yes),
         &without,
     );
+    // The capture-free variants: the same vectors.
+    vectors(
+        "email_address_text",
+        oracles::email_address,
+        &with_dots,
+        &borrowed(&no),
+    );
+    vectors(
+        "dot_atom_email_address_text",
+        oracles::dot_atom_email_address,
+        &borrowed(&yes),
+        &without,
+    );
 }
 
 #[test]

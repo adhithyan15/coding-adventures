@@ -172,6 +172,41 @@ The WHATWG "valid MIME type string"
 `subtype` and `parameters` (as one text: a capture cannot repeat). Duplicate
 parameter names and IANA registration are not checked.
 
+### Capture-free variants: `NAME_text`
+
+`email_address_text`, `dot_atom_email_address_text`, `full_date_text`,
+`full_time_text`, `date_time_text`, `semantic_version_text`, `http_url_text`
+and `mime_type_text`, each in the module of the built-in it is named after. A
+built-in that captures cannot be repeated (`SFX-CAP-002`); its `_text` variant
+can, and recognises **exactly the same texts**:
+
+```rust
+use safex_lang::{compile_with, Modules, Options, Parameters};
+use safex_std::StdLoader;
+
+let source = "\
+use semantic_version_text from \"safex-std/semver\"
+
+pattern versions:
+    whole text
+    semantic_version_text, repeated, separated by \", \"
+";
+let library = StdLoader::new();
+let pattern = compile_with(
+    source,
+    None,
+    &Parameters::new(),
+    &Options::default(),
+    &Modules::from_loader(&library),
+)
+.unwrap();
+assert!(pattern.is_match("1.0.0, 2.0.0-rc.1").unwrap());
+```
+
+To read the parts, find each item and parse it with the capturing built-in.
+The separator must be one an item cannot hold, or `safex-lang` reports an
+ambiguity: a URL can contain `,`, so separate URLs with a space or line end.
+
 ## Read this before using one
 
 - A built-in decides the **form** of a text, not whether the thing exists.
@@ -185,8 +220,8 @@ parameter names and IANA registration are not checked.
 - A snippet with `before` or `after` in it cannot itself be put inside
   `before` or `after` (SAFEX21 §3.4).
 - **A built-in with captures cannot be repeated** (`SFX-CAP-002`): the email,
-  date and time, version, URL and MIME built-ins. To take a list apart, split
-  it first. The others repeat.
+  date and time, version, URL and MIME built-ins. Use the `_text` variant for
+  a list. The others repeat.
 
 ## Evidence
 
@@ -219,6 +254,8 @@ been shown. Nothing here is proved.
 | `http_url` | 601, 918 | **Not addressed**: a well-formed URL may lead anywhere | none | `not-live` |
 | `mime_type` | 20, 185, 186 | Accepts exactly RFC 9110 `media-type` over characters: quoted strings accept U+0080 to U+00FF (`obs-text`), C1 controls included, and nothing above | Vectors; all strings to 8 characters over `a/;= "`; differential with a control | Modelled |
 | `mime_type` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, long blank and quoted runs included; `explain` finds no issue | Modelled |
+| the eight `_text` variants | 185 | Each recognises exactly the language of the built-in it is named after | `tests/capture_free.rs`: equal lowered trees once capture nodes are removed; differential against that built-in and its oracle; exhaustive sweeps; vectors | Modelled |
+| the eight `_text` variants | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain`, as for the built-in | Modelled |
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The built-ins together | 185 | Composing them does not weaken a check: seams are judged, the lock refuses altered text | `tests/compose.rs` | Modelled |
 | The fuzz targets | 20, 185 | No panic, difference from the oracle or budget error on mutated inputs | Short campaigns in `BUILD`, with a sabotage control; byte mutation and no code coverage, so weak | Modelled |

@@ -60,7 +60,9 @@ const PIECES: &[&str] = &[
 
 #[test]
 fn conformance() {
-    vectors("mime_type", oracle, ACCEPT, REJECT);
+    for name in ["mime_type", "mime_type_text"] {
+        vectors(name, oracle, ACCEPT, REJECT);
+    }
 }
 
 #[test]
