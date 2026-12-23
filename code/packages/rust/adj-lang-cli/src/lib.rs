@@ -147,6 +147,11 @@ pub fn payload(v: &str) -> String {
     esc(v)
 }
 
+/// Largest `.adj` file, root or imported, that [`FsProvider`] will read. The
+/// largest program in this repository is about 50 KB; 8 MiB leaves generous
+/// room while keeping a hostile import from exhausting memory.
+pub const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
+
 pub struct FsProvider {
     /// The sandbox root: canonicalized directory of the top-level program. No
     /// import may resolve outside this subtree.
@@ -186,6 +191,12 @@ impl ImportProvider for FsProvider {
     fn load(&self, canonical: &str) -> Result<String, String> {
         // `canonical` came from `resolve`/the root, already inside `root`; read
         // it. (Re-checking would re-canonicalize an already-canonical path.)
-        fs::read_to_string(canonical).map_err(|e| format!("{canonical}: {e}"))
+        //
+        // The read is bounded: `bounded_source_file` refuses a FIFO, device or
+        // directory without blocking, checks the type and size of the handle it
+        // opened, and buffers at most one byte past the cap. It does follow a
+        // symlink swapped in after `resolve`; that local race is not closed.
+        bounded_source_file::read_to_string(Path::new(canonical), MAX_IMPORT_BYTES)
+            .map_err(|e| format!("{canonical}: {e}"))
     }
 }
