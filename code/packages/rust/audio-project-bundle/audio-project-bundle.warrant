@@ -1,0 +1,311 @@
+-- AUD10 / VER04h / VER15 -- Audio project bundle invariants:
+-- manifest byte bounds, asset/journal count bounds, monotonic sequence &
+-- checksum chain verification, canonical path segment bounds, WorkBudget &
+-- allocation bounds, and CMX 3600 EDL / Audacity label count bounds.
+--
+-- Warrant v1 specification for rust/audio-project-bundle, bound to the real
+-- public crate exports via evidence.bindings and verified against both the
+-- generated Rust evidence harness and the independent Warrant oracle.
+
+warrant audio_project_bundle v1
+  error BundleError = INVALID_INPUT | ARITHMETIC_OVERFLOW | LIMIT_EXCEEDED | PATH_VIOLATION | DUPLICATE_KEY | MALFORMED_JSON | CHECKSUM_MISMATCH | SEQUENCE_ERROR | MALFORMED_EXCHANGE | WORK_BUDGET_EXHAUSTED
+
+  record ManifestByteCount(bytes: U64)
+  record AssetCount(assets: U64)
+  record JournalStep(count_after: U64, next_seq: U64)
+  record ChainStep(next_seq: U64)
+  record PathBounds(path_bytes: U64, segments: U64)
+  record BudgetStep(used_after: U64, remaining: U64)
+
+  -- ---- domain constants ----------------------------------------------------
+  model u64_max_int() -> Int = to_nat(18446744073709551615u64)
+  model max_manifest_bytes() -> U64 = 16777216u64
+  model max_assets() -> U64 = 16384u64
+  model max_journal_entries() -> U64 = 65536u64
+  model max_path_bytes() -> U64 = 512u64
+  model max_path_segments() -> U64 = 32u64
+  model max_segment_bytes() -> U64 = 128u64
+  model max_work_budget() -> U64 = 268435456u64
+  model max_alloc_bytes() -> U64 = 67108864u64
+  model max_edl_events() -> U64 = 16384u64
+  model max_labels() -> U64 = 65536u64
+
+  -- ---- 1. validate_manifest_bytes_u64 --------------------------------------
+  model validate_manifest_bytes_model(len_bytes: U64) -> Result<ManifestByteCount, BundleError> = if len_bytes == 0u64 then Err(BundleError.INVALID_INPUT) else (if len_bytes > max_manifest_bytes() then Err(BundleError.LIMIT_EXCEEDED) else Ok(ManifestByteCount(len_bytes)))
+
+  -- ---- 2. validate_asset_budget_u64 ----------------------------------------
+  model asset_sum_int(cur: U64, delta: U64) -> Int = to_nat(cur) + to_nat(delta)
+  model validate_asset_budget_model(cur: U64, delta: U64) -> Result<AssetCount, BundleError> = if asset_sum_int(cur, delta) > u64_max_int() then Err(BundleError.ARITHMETIC_OVERFLOW) else (if asset_sum_int(cur, delta) > to_nat(max_assets()) then Err(BundleError.LIMIT_EXCEEDED) else Ok(AssetCount(wrap<U64>(asset_sum_int(cur, delta)))))
+
+  -- ---- 3. validate_journal_step_u64 ----------------------------------------
+  model validate_journal_step_model(cur_count: U64, expected_seq: U64, entry_seq: U64) -> Result<JournalStep, BundleError> = if cur_count >= max_journal_entries() then Err(BundleError.LIMIT_EXCEEDED) else (if entry_seq != expected_seq then Err(BundleError.SEQUENCE_ERROR) else (if to_nat(expected_seq) + 1 > u64_max_int() then Err(BundleError.ARITHMETIC_OVERFLOW) else Ok(JournalStep(wrap<U64>(to_nat(cur_count) + 1), wrap<U64>(to_nat(expected_seq) + 1)))))
+
+  -- ---- 4. verify_chain_step_u64 --------------------------------------------
+  model verify_chain_step_model(prev_tag: U64, expected_tag: U64, seq: U64, expected_seq: U64) -> Result<ChainStep, BundleError> = if seq != expected_seq then Err(BundleError.SEQUENCE_ERROR) else (if prev_tag != expected_tag then Err(BundleError.CHECKSUM_MISMATCH) else (if seq >= max_journal_entries() then Err(BundleError.LIMIT_EXCEEDED) else Ok(ChainStep(wrap<U64>(to_nat(seq) + 1)))))
+
+  -- ---- 5. validate_path_bounds_u64 -----------------------------------------
+  model min_path_for_segs(segments: U64) -> Int = 2 * to_nat(segments) - 1
+  model validate_path_bounds_model(path_bytes: U64, segments: U64, max_seg_bytes: U64) -> Result<PathBounds, BundleError> = if path_bytes == 0u64 or segments == 0u64 or max_seg_bytes == 0u64 then Err(BundleError.INVALID_INPUT) else (if path_bytes > max_path_bytes() or segments > max_path_segments() or max_seg_bytes > max_segment_bytes() then Err(BundleError.LIMIT_EXCEEDED) else (if to_nat(path_bytes) < min_path_for_segs(segments) or max_seg_bytes > path_bytes then Err(BundleError.INVALID_INPUT) else Ok(PathBounds(path_bytes, segments))))
+
+  -- ---- 6. validate_work_budget_u64 -----------------------------------------
+  model work_sum_int(spent: U64, charge: U64) -> Int = to_nat(spent) + to_nat(charge)
+  model validate_work_budget_model(spent: U64, charge: U64, max_work: U64) -> Result<BudgetStep, BundleError> = if max_work > max_work_budget() then Err(BundleError.LIMIT_EXCEEDED) else (if spent > max_work then Err(BundleError.WORK_BUDGET_EXHAUSTED) else (if work_sum_int(spent, charge) > u64_max_int() then Err(BundleError.ARITHMETIC_OVERFLOW) else (if work_sum_int(spent, charge) > to_nat(max_work) then Err(BundleError.WORK_BUDGET_EXHAUSTED) else Ok(BudgetStep(wrap<U64>(work_sum_int(spent, charge)), wrap<U64>(to_nat(max_work) - work_sum_int(spent, charge)))))))
+
+  -- ---- 7. validate_alloc_budget_u64 ----------------------------------------
+  model alloc_sum_int(used: U64, charge: U64) -> Int = to_nat(used) + to_nat(charge)
+  model validate_alloc_budget_model(used: U64, charge: U64, max_alloc: U64) -> Result<BudgetStep, BundleError> = if max_alloc > max_alloc_bytes() then Err(BundleError.LIMIT_EXCEEDED) else (if used > max_alloc then Err(BundleError.LIMIT_EXCEEDED) else (if alloc_sum_int(used, charge) > u64_max_int() then Err(BundleError.ARITHMETIC_OVERFLOW) else (if alloc_sum_int(used, charge) > to_nat(max_alloc) then Err(BundleError.LIMIT_EXCEEDED) else Ok(BudgetStep(wrap<U64>(alloc_sum_int(used, charge)), wrap<U64>(to_nat(max_alloc) - alloc_sum_int(used, charge)))))))
+
+  -- ---- 8. validate_edl_label_bounds_u64 ------------------------------------
+  model validate_edl_label_model(edl_events: U64, label_count: U64) -> Result<(U64, U64), BundleError> = if edl_events > max_edl_events() or label_count > max_labels() then Err(BundleError.LIMIT_EXCEEDED) else Ok((edl_events, label_count))
+
+  -- ---- Operations ----------------------------------------------------------
+  op validate_manifest_bytes_u64(len_bytes: U64) -> Result<ManifestByteCount, BundleError>
+  op validate_asset_budget_u64(current_assets: U64, delta_assets: U64) -> Result<AssetCount, BundleError>
+  op validate_journal_step_u64(current_count: U64, expected_seq: U64, entry_seq: U64) -> Result<JournalStep, BundleError>
+  op verify_chain_step_u64(prev_tag: U64, expected_tag: U64, seq: U64, expected_seq: U64) -> Result<ChainStep, BundleError>
+  op validate_path_bounds_u64(path_bytes: U64, segments: U64, max_seg_bytes: U64) -> Result<PathBounds, BundleError>
+  op validate_work_budget_u64(spent_work: U64, charge_work: U64, max_work: U64) -> Result<BudgetStep, BundleError>
+  op validate_alloc_budget_u64(used_bytes: U64, charge_bytes: U64, max_alloc_bytes: U64) -> Result<BudgetStep, BundleError>
+  op validate_edl_label_bounds_u64(edl_events: U64, label_count: U64) -> Result<(U64, U64), BundleError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_manifest_bytes_u64:
+    len_bytes public
+  labels validate_asset_budget_u64:
+    current_assets public
+    delta_assets public
+  labels validate_journal_step_u64:
+    current_count public
+    expected_seq public
+    entry_seq public
+  labels verify_chain_step_u64:
+    prev_tag public
+    expected_tag public
+    seq public
+    expected_seq public
+  labels validate_path_bounds_u64:
+    path_bytes public
+    segments public
+    max_seg_bytes public
+  labels validate_work_budget_u64:
+    spent_work public
+    charge_work public
+    max_work public
+  labels validate_alloc_budget_u64:
+    used_bytes public
+    charge_bytes public
+    max_alloc_bytes public
+  labels validate_edl_label_bounds_u64:
+    edl_events public
+    label_count public
+
+  input validate_manifest_bytes_u64.len_bytes:
+    hostile
+    rejects len_bytes == 0u64 with BundleError.INVALID_INPUT
+    rejects len_bytes > 16777216u64 with BundleError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_asset_budget_u64.current_assets:
+    hostile
+    ensures no_panic, terminates
+  input validate_asset_budget_u64.delta_assets:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_journal_step_u64.current_count:
+    hostile
+    rejects current_count >= 65536u64 with BundleError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input validate_journal_step_u64.expected_seq:
+    hostile
+    ensures no_panic, terminates
+  input validate_journal_step_u64.entry_seq:
+    hostile
+    ensures no_panic, terminates
+
+  input verify_chain_step_u64.prev_tag:
+    hostile
+    ensures no_panic, terminates
+  input verify_chain_step_u64.expected_tag:
+    hostile
+    ensures no_panic, terminates
+  input verify_chain_step_u64.seq:
+    hostile
+    ensures no_panic, terminates
+  input verify_chain_step_u64.expected_seq:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_path_bounds_u64.path_bytes:
+    hostile
+    rejects path_bytes == 0u64 with BundleError.INVALID_INPUT
+    rejects path_bytes > 512u64 with BundleError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input validate_path_bounds_u64.segments:
+    hostile
+    rejects segments == 0u64 with BundleError.INVALID_INPUT
+    ensures no_panic, terminates
+  input validate_path_bounds_u64.max_seg_bytes:
+    hostile
+    rejects max_seg_bytes == 0u64 with BundleError.INVALID_INPUT
+    ensures no_panic, terminates
+
+  input validate_work_budget_u64.spent_work:
+    hostile
+    ensures no_panic, terminates
+  input validate_work_budget_u64.charge_work:
+    hostile
+    ensures no_panic, terminates
+  input validate_work_budget_u64.max_work:
+    hostile
+    rejects max_work > 268435456u64 with BundleError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_alloc_budget_u64.used_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_alloc_budget_u64.charge_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_alloc_budget_u64.max_alloc_bytes:
+    hostile
+    rejects max_alloc_bytes > 67108864u64 with BundleError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_edl_label_bounds_u64.edl_events:
+    hostile
+    rejects edl_events > 16384u64 with BundleError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input validate_edl_label_bounds_u64.label_count:
+    hostile
+    rejects label_count > 65536u64 with BundleError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  bound validate_manifest_bytes_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_asset_budget_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_journal_step_u64:
+    steps <= 64
+    depth <= 4
+  bound verify_chain_step_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_path_bounds_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_work_budget_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_alloc_budget_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_edl_label_bounds_u64:
+    steps <= 64
+    depth <= 4
+
+  -- ---- Known examples -----------------------------------------------------
+  example manifest_valid:
+    validate_manifest_bytes_u64(4096u64) == Ok(ManifestByteCount(4096u64))
+  example manifest_zero_rejected:
+    validate_manifest_bytes_u64(0u64) == Err(BundleError.INVALID_INPUT)
+  example manifest_over_cap_rejected:
+    validate_manifest_bytes_u64(16777217u64) == Err(BundleError.LIMIT_EXCEEDED)
+
+  example asset_budget_valid:
+    validate_asset_budget_u64(100u64, 5u64) == Ok(AssetCount(105u64))
+  example asset_budget_over_cap_rejected:
+    validate_asset_budget_u64(16384u64, 1u64) == Err(BundleError.LIMIT_EXCEEDED)
+  example asset_budget_overflow_rejected:
+    validate_asset_budget_u64(18446744073709551615u64, 1u64) == Err(BundleError.ARITHMETIC_OVERFLOW)
+
+  example journal_step_valid:
+    validate_journal_step_u64(10u64, 10u64, 10u64) == Ok(JournalStep(11u64, 11u64))
+  example journal_step_seq_mismatch_rejected:
+    validate_journal_step_u64(10u64, 10u64, 12u64) == Err(BundleError.SEQUENCE_ERROR)
+  example journal_step_over_cap_rejected:
+    validate_journal_step_u64(65536u64, 65536u64, 65536u64) == Err(BundleError.LIMIT_EXCEEDED)
+
+  example chain_step_valid:
+    verify_chain_step_u64(12345u64, 12345u64, 7u64, 7u64) == Ok(ChainStep(8u64))
+  example chain_step_checksum_mismatch:
+    verify_chain_step_u64(12345u64, 99999u64, 7u64, 7u64) == Err(BundleError.CHECKSUM_MISMATCH)
+  example chain_step_seq_error:
+    verify_chain_step_u64(12345u64, 12345u64, 8u64, 7u64) == Err(BundleError.SEQUENCE_ERROR)
+
+  example path_bounds_valid:
+    validate_path_bounds_u64(12u64, 2u64, 8u64) == Ok(PathBounds(12u64, 2u64))
+  example path_bounds_zero_rejected:
+    validate_path_bounds_u64(0u64, 1u64, 1u64) == Err(BundleError.INVALID_INPUT)
+  example path_bounds_over_cap_rejected:
+    validate_path_bounds_u64(513u64, 2u64, 16u64) == Err(BundleError.LIMIT_EXCEEDED)
+
+  example work_budget_valid:
+    validate_work_budget_u64(100u64, 50u64, 1000u64) == Ok(BudgetStep(150u64, 850u64))
+  example work_budget_exhausted:
+    validate_work_budget_u64(900u64, 101u64, 1000u64) == Err(BundleError.WORK_BUDGET_EXHAUSTED)
+
+  example alloc_budget_valid:
+    validate_alloc_budget_u64(1024u64, 512u64, 4096u64) == Ok(BudgetStep(1536u64, 2560u64))
+  example alloc_budget_exceeded:
+    validate_alloc_budget_u64(4000u64, 100u64, 4096u64) == Err(BundleError.LIMIT_EXCEEDED)
+
+  example edl_label_valid:
+    validate_edl_label_bounds_u64(100u64, 200u64) == Ok((100u64, 200u64))
+  example edl_over_cap_rejected:
+    validate_edl_label_bounds_u64(16385u64, 0u64) == Err(BundleError.LIMIT_EXCEEDED)
+
+  -- ---- Claims --------------------------------------------------------------
+  claim validate_manifest_bytes_matches_model:
+    forall n: U64. validate_manifest_bytes_u64(n) == validate_manifest_bytes_model(n)
+  claim validate_manifest_bytes_bounded_when_ok:
+    forall n: Nat | n <= 16777216. match validate_manifest_bytes_u64(wrap<U64>(n)) with Ok(mc) -> mc.bytes >= 1u64 and mc.bytes <= 16777216u64 | Err(_) -> n == 0
+
+  claim validate_asset_budget_matches_model:
+    forall cur: U64, delta: U64. validate_asset_budget_u64(cur, delta) == validate_asset_budget_model(cur, delta)
+  claim validate_asset_budget_bounded_when_ok:
+    forall cur: Nat, delta: Nat | cur <= 16384 and delta <= 64. match validate_asset_budget_u64(wrap<U64>(cur), wrap<U64>(delta)) with Ok(ac) -> ac.assets <= 16384u64 | Err(_) -> cur + delta > 16384
+
+  claim validate_journal_step_matches_model:
+    forall cur: U64, ent_seq: U64. validate_journal_step_u64(cur, cur, ent_seq) == validate_journal_step_model(cur, cur, ent_seq)
+  claim validate_journal_step_monotonic:
+    forall s: Nat | s <= 65535. match validate_journal_step_u64(wrap<U64>(s), wrap<U64>(s), wrap<U64>(s)) with Ok(js) -> js.count_after == wrap<U64>(s) + 1u64 and js.next_seq == wrap<U64>(s) + 1u64 | Err(_) -> false
+
+  claim verify_chain_step_matches_model:
+    forall ptag: U64, etag: U64. verify_chain_step_u64(ptag, etag, 7u64, 7u64) == verify_chain_step_model(ptag, etag, 7u64, 7u64)
+  claim verify_chain_step_seq_matches_model:
+    forall seq: U64, eseq: U64. verify_chain_step_u64(12345u64, 12345u64, seq, eseq) == verify_chain_step_model(12345u64, 12345u64, seq, eseq)
+  claim verify_chain_step_detects_mismatch:
+    forall tag: U64, seq: Nat | seq <= 65535. verify_chain_step_u64(tag, bit_xor(tag, 1u64), wrap<U64>(seq), wrap<U64>(seq)) == Err(BundleError.CHECKSUM_MISMATCH)
+
+  claim validate_path_bounds_matches_model:
+    forall pb: U64, segs: U64. validate_path_bounds_u64(pb, segs, 1u64) == validate_path_bounds_model(pb, segs, 1u64)
+  claim validate_path_bounds_seg_len_matches_model:
+    forall pb: U64, msb: U64. validate_path_bounds_u64(pb, 1u64, msb) == validate_path_bounds_model(pb, 1u64, msb)
+  claim validate_path_bounds_rejects_zero:
+    forall segs: U64, msb: U64. validate_path_bounds_u64(0u64, segs, msb) == Err(BundleError.INVALID_INPUT)
+
+  claim validate_work_budget_matches_model:
+    forall spent: U64, charge: U64. validate_work_budget_u64(spent, charge, 1000000u64) == validate_work_budget_model(spent, charge, 1000000u64)
+  claim validate_work_budget_cap_matches_model:
+    forall spent: U64, max_w: U64. validate_work_budget_u64(spent, 100u64, max_w) == validate_work_budget_model(spent, 100u64, max_w)
+  claim validate_work_budget_non_negative_rem:
+    forall spent: Nat, charge: Nat | spent <= 1000 and charge <= 1000. match validate_work_budget_u64(wrap<U64>(spent), wrap<U64>(charge), 1000u64) with Ok(bs) -> bs.used_after + bs.remaining == 1000u64 | Err(_) -> spent + charge > 1000
+
+  claim validate_alloc_budget_matches_model:
+    forall used: U64, charge: U64. validate_alloc_budget_u64(used, charge, 1048576u64) == validate_alloc_budget_model(used, charge, 1048576u64)
+  claim validate_alloc_budget_cap_matches_model:
+    forall used: U64, max_a: U64. validate_alloc_budget_u64(used, 1024u64, max_a) == validate_alloc_budget_model(used, 1024u64, max_a)
+  claim validate_alloc_budget_non_negative_rem:
+    forall used: Nat, charge: Nat | used <= 4096 and charge <= 4096. match validate_alloc_budget_u64(wrap<U64>(used), wrap<U64>(charge), 4096u64) with Ok(bs) -> bs.used_after + bs.remaining == 4096u64 | Err(_) -> used + charge > 4096
+
+  claim validate_edl_label_matches_model:
+    forall edl: U64, lbl: U64. validate_edl_label_bounds_u64(edl, lbl) == validate_edl_label_model(edl, lbl)
+  claim validate_edl_label_bounded_when_ok:
+    forall edl: Nat, lbl: Nat | edl <= 16384 and lbl <= 65536. match validate_edl_label_bounds_u64(wrap<U64>(edl), wrap<U64>(lbl)) with Ok((e, l)) -> e <= 16384u64 and l <= 65536u64 | Err(_) -> false

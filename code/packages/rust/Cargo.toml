@@ -1675,6 +1675,7 @@ members = [
   "audio-waveform-peaks",
   "audio-routing-graph",
   "audio-midi-editing",
+  "audio-project-bundle",
   "game-render-list",
   "game-asset-pack",
   "lighting2d-visibility",

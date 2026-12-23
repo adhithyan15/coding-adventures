@@ -764,6 +764,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-project-bundle"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "audio-restoration"
 version = "0.1.0"
 dependencies = [

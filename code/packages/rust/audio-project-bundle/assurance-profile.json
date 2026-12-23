@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "audio-project-bundle",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no encryption keys, symmetric ciphers, or key-exchange material; pure-Rust FIPS 180-4 SHA-256 and Castagnoli CRC32C are used solely for unkeyed content-addressed clip digests and recovery journal chaining"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure in-memory project bundle transform with SHA-256 and CRC32C integrity: package implements canonical JSON manifest validation, strict CWE-22 path containment, checksummed autosave recovery journaling, and CMX 3600 EDL / Audacity label interchange with no cipher, MAC, or legacy broken hash"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: all 8 Warrant-bound operations execute in O(1) constant time, and all parsing, hashing, recovery, and interchange calls require direct &mut WorkBudget charging with upfront check_available, MAX_MANIFEST_BYTES = 16 MiB, MAX_ASSETS = 16384, MAX_JSON_DEPTH = 32 iterative parsing, MAX_JOURNAL_ENTRIES = 65536, MAX_EDL_EVENTS = 16384, MAX_LABELS = 65536, and zero regexes"
+    }
+  }
+}

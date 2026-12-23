@@ -1,0 +1,36 @@
+# Warrant binding manifest (VER04 section 6, VER04j section 4.6) for
+# code/specs/audio-project-bundle.warrant.
+#
+# Each Warrant operation binds to a real public export of `audio_project_bundle`
+# (`src/lib.rs`), mapping every `BundleError` variant to its corresponding
+# Warrant `BundleError` case via `errors=`.
+#
+# proofs_not_live=frontend-refuses-lib: the Rust-subset WIR front end refuses
+# `src/lib.rs` (attributes, `pub mod` submodules, `f64`, `String`, `Vec`),
+# so every `steps-bound` obligation is recorded `not-live` (VER04h section 9,
+# check 18).
+package audio_project_bundle
+revision 0.1.0
+spec code/specs/audio-project-bundle.warrant
+output code/packages/rust/audio-project-bundle/tests/generated/warrant_evidence.rs
+seed 0x4155_4431_305f_424e
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct ManifestByteCount path=audio_project_bundle::ManifestByteCount fields=bytes:u64
+struct AssetCount path=audio_project_bundle::AssetCount fields=assets:u64
+struct JournalStep path=audio_project_bundle::JournalStep fields=count_after:u64,next_seq:u64
+struct ChainStep path=audio_project_bundle::ChainStep fields=next_seq:u64
+struct PathBounds path=audio_project_bundle::PathBounds fields=path_bytes:u64,segments:u64
+struct BudgetStep path=audio_project_bundle::BudgetStep fields=used_after:u64,remaining:u64
+
+op validate_manifest_bytes_u64 export=validate_manifest_bytes_u64 errors=audio_project_bundle::BundleError/InvalidInput=INVALID_INPUT,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,PathViolation=PATH_VIOLATION,DuplicateKey=DUPLICATE_KEY,MalformedJson=MALFORMED_JSON,ChecksumMismatch=CHECKSUM_MISMATCH,SequenceError=SEQUENCE_ERROR,MalformedExchange=MALFORMED_EXCHANGE,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_asset_budget_u64 export=validate_asset_budget_u64 errors=audio_project_bundle::BundleError/InvalidInput=INVALID_INPUT,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,PathViolation=PATH_VIOLATION,DuplicateKey=DUPLICATE_KEY,MalformedJson=MALFORMED_JSON,ChecksumMismatch=CHECKSUM_MISMATCH,SequenceError=SEQUENCE_ERROR,MalformedExchange=MALFORMED_EXCHANGE,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_journal_step_u64 export=validate_journal_step_u64 errors=audio_project_bundle::BundleError/InvalidInput=INVALID_INPUT,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,PathViolation=PATH_VIOLATION,DuplicateKey=DUPLICATE_KEY,MalformedJson=MALFORMED_JSON,ChecksumMismatch=CHECKSUM_MISMATCH,SequenceError=SEQUENCE_ERROR,MalformedExchange=MALFORMED_EXCHANGE,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op verify_chain_step_u64 export=verify_chain_step_u64 errors=audio_project_bundle::BundleError/InvalidInput=INVALID_INPUT,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,PathViolation=PATH_VIOLATION,DuplicateKey=DUPLICATE_KEY,MalformedJson=MALFORMED_JSON,ChecksumMismatch=CHECKSUM_MISMATCH,SequenceError=SEQUENCE_ERROR,MalformedExchange=MALFORMED_EXCHANGE,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_path_bounds_u64 export=validate_path_bounds_u64 errors=audio_project_bundle::BundleError/InvalidInput=INVALID_INPUT,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,PathViolation=PATH_VIOLATION,DuplicateKey=DUPLICATE_KEY,MalformedJson=MALFORMED_JSON,ChecksumMismatch=CHECKSUM_MISMATCH,SequenceError=SEQUENCE_ERROR,MalformedExchange=MALFORMED_EXCHANGE,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_work_budget_u64 export=validate_work_budget_u64 errors=audio_project_bundle::BundleError/InvalidInput=INVALID_INPUT,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,PathViolation=PATH_VIOLATION,DuplicateKey=DUPLICATE_KEY,MalformedJson=MALFORMED_JSON,ChecksumMismatch=CHECKSUM_MISMATCH,SequenceError=SEQUENCE_ERROR,MalformedExchange=MALFORMED_EXCHANGE,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_alloc_budget_u64 export=validate_alloc_budget_u64 errors=audio_project_bundle::BundleError/InvalidInput=INVALID_INPUT,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,PathViolation=PATH_VIOLATION,DuplicateKey=DUPLICATE_KEY,MalformedJson=MALFORMED_JSON,ChecksumMismatch=CHECKSUM_MISMATCH,SequenceError=SEQUENCE_ERROR,MalformedExchange=MALFORMED_EXCHANGE,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op validate_edl_label_bounds_u64 export=validate_edl_label_bounds_u64 ret=(u64,u64) errors=audio_project_bundle::BundleError/InvalidInput=INVALID_INPUT,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,PathViolation=PATH_VIOLATION,DuplicateKey=DUPLICATE_KEY,MalformedJson=MALFORMED_JSON,ChecksumMismatch=CHECKSUM_MISMATCH,SequenceError=SEQUENCE_ERROR,MalformedExchange=MALFORMED_EXCHANGE,WorkBudgetExhausted=WORK_BUDGET_EXHAUSTED faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib

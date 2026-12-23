@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/audio-project-bundle",
+  "source_digest": "dde4244130cb3f831b1668efe78df62cee0a577151432853e745dc2f53a43e82",
+  "manifest_digest": "eb413e7b8efef9eda8e5471e1d2d0da12adbfd7660167160254e72e95bf8b293",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
