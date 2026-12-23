@@ -64,9 +64,8 @@
 % heading reading "The exact sentences"; measured, the repaired form occurs
 % ZERO times on the page, and so does the plain-"used" form. A repaired
 % citation is a paraphrase wearing quotation marks, so the row takes the
-% page's own wording. Same discipline as `earth-science/cloud-types.adj`,
-% which reproduces its page's singular slip ("The two main type of mid-level
-% clouds") rather than correcting it.
+% page's own wording. A source's
+% own slip is reproduced, not corrected.
 %
 % Measured 2026-09-15 on the raw page (HTTP 200; a nonsense path on the same
 % host returns 404 and holds none of these spans), tags removed without a

@@ -101,7 +101,8 @@
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
 % SOURCES REPLACED (#15199). The cementum sentence now comes from an Arizona State
-% University page; the NCBI page answered automated access with a browser check.
+% University page; the NCBI page answered automated access with a browser check. This note supersedes what the header says about that
+% sentence's page.
 
 table tooth_part_role {
     columns part, role

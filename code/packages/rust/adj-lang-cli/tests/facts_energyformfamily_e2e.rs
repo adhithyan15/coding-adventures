@@ -1,9 +1,9 @@
 //! `adj-facts-stdlib/physics/energy-form-family.adj` through the built CLI.
 //!
-//! Every row is asked on its own and its whole citation object is pinned:
-//! source, locator, trust and an empty corroboration list, closed by `]`, so
-//! neither a changed span nor an added `cites` can pass unnoticed. Rows that
-//! lost their source (issue #15199) must abstain.
+//! Every row is asked on its own and its whole citation object is pinned: the
+//! two-family envelope as `source`, then exactly two corroborations (the
+//! sentence opening the family's list and the form's definition), closed by
+//! `]`, so neither a changed span nor an added `cites` can pass unnoticed.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -51,10 +51,7 @@ fn every_row_cites_its_family_list_and_its_definition() {
                     r#"Potential energy is stored energy, or the energy of position. It consists of the following forms:"#,
                     "https://www.ndstudies.gov/energy/level2/node/32",
                 ),
-                (
-                    r#"Chemical energy is a form of potential energy stored in the bonds that hold atoms together inside molecules."#,
-                    "https://courses.ems.psu.edu/egee102/book/export/html/2324",
-                ),
+                (r#"Chemical energy is energy stored in the bonds between atoms in molecules."#, "https://www.ndstudies.gov/energy/level2/node/32"),
             ],
         ),
         (

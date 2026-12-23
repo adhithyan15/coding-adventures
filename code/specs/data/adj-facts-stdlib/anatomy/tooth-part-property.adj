@@ -1,13 +1,13 @@
 % ============================================================================
 % tooth-part-property — a descriptive PROPERTY a source states for a tooth
 % part, decoded from clauses already sitting unused inside `tooth-parts.adj`'s
-% own already-quoted MedlinePlus/StatPearls source sentences
+% own MedlinePlus/StatPearls header sentences
 % (adj-facts-stdlib, ANATOMY).
 % ============================================================================
 % A sibling to the already-shipped `tooth-parts.adj`
 % (`tooth_part_role(part, role)`, dentin → beneath_enamel,
 % cementum → covers_roots): that table maps each part to WHERE it sits or
-% what it IS, but two of that table's own already-quoted spans ALSO state a
+% what it IS, but two of the sentences that table's header records ALSO state a
 % descriptive PROPERTY of the part -- a fact the part/role schema had no room
 % for:
 %
@@ -44,8 +44,10 @@
 % spans never supply a second, descriptive property beyond the role itself.
 %
 % Provenance: reproduces, byte-for-byte, the SAME two sentences already
-% quoted inside `tooth-parts.adj`'s own header, from the SAME MedlinePlus and
-% StatPearls pages that table already cites -- no new WebFetch, only a
+% quoted inside `tooth-parts.adj`'s own header, from the MedlinePlus and
+% StatPearls pages; since #15199 that table takes its cementum citation from
+% another page, and this table still cites StatPearls, which answers automated
+% access with a browser check -- no new WebFetch, only a
 % different schema decoding a different clause of each already-verified
 % quote. `trust authoritative` -- the same tier the parent table already
 % carries (MedlinePlus and StatPearls are both primary U.S. government

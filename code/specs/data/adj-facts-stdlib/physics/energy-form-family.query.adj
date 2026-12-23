@@ -17,4 +17,4 @@ import "energy-form-family.adj"
 
 ? energy_form_family(chemical, $Family)   % expect potential
 ? energy_form_family($Form, kinetic)      % reverse bind — expect one of: radiant, thermal, motion, electrical
-? energy_form_family(sound, $Family)      % expect abstain — sound energy is not one of energy-forms.adj's eight tabled forms
+? energy_form_family(sound, $Family)      % expect abstain — sound energy is not one of energy-form-family.adj's eight tabled forms

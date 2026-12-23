@@ -159,7 +159,7 @@ table band_use {
     % (An earlier wording called this "unusual in this cascade". IT IS
     % NOT, and the claim was made without looking. Surveying the
     % converted files: eleven others already have all-distinct spans, and
-    % `biology/plant-tropisms.adj`, `physics/energy-forms.adj` and
+    % `biology/plant-tropisms.adj` and
     % `science/scientific-method-step.adj` also have zero cross-naming.
     % The contrast with `eye-parts` is real; the rarity was not. Note too
     % that `earth-science/water-cycle.adj` is NOT a

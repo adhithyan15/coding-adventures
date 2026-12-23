@@ -8,9 +8,8 @@
 % something else?" (reverse binding on the middle column) — it states no
 % fact of its own, it only `import`s the grounded table and asks binding
 % queries. The final query demonstrates honest abstention: `toaster` is a
-% real everyday energy-conversion device, but this table's own header names
-% only the FOUR processes citably stated across the two EIA pages it
-% grounds, so recalling `toaster` abstains rather than inventing a
+% real everyday energy-conversion device, but the table has a row for
+% only the processes a cited sentence states, so recalling `toaster` abstains rather than inventing a
 % conversion.
 % ============================================================================
 

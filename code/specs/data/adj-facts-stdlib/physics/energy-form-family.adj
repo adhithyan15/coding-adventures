@@ -125,8 +125,8 @@
 % SOURCES REPLACED (#15199). This note supersedes what the header above says
 % about sources, spans and rows. The old pages refused automated access, so the
 % table's sentences were re-taken from pages that allow it. `trust` is unchanged.
-% HOW THE FAMILY IS GROUNDED. No definition of a form (except the chemical
-% one) names its family. Each row therefore CITES two things, neither as its
+% HOW THE FAMILY IS GROUNDED. The definitions do not name their family.
+% Each row therefore CITES two things, neither as its
 % `source`: the sentence that opens the page's potential or kinetic list, and
 % the definition of the form that appears in that list. The link between them
 % is the page's list structure, not either span by itself.
@@ -136,7 +136,7 @@ table energy_form_family {
 
     row (chemical, potential) {
         cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
-        cites "Chemical energy is a form of potential energy stored in the bonds that hold atoms together inside molecules." locator "https://courses.ems.psu.edu/egee102/book/export/html/2324"
+        cites "Chemical energy is energy stored in the bonds between atoms in molecules." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (mechanical, potential) {
         cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
