@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 725,
+    "tracked-follow-up": 723,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1569,13 +1569,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/audio-device-sink/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/rust/audio-mixer-realtime/tests/runtime_capability.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -1944,13 +1937,6 @@
       "count": 5,
       "category": "tracked-follow-up",
       "reason": "CS1 seed (CI-S16 phase 1): runtime patching or process-wide .NET state; inject the collaborator instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/note-frequency/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
       "reference": "unfiled"
     },
     {

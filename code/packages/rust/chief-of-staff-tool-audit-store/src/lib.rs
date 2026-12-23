@@ -56755,6 +56755,7 @@ mod tests {
     use chief_of_staff_tool_api::{InMemoryToolAuditSink, ToolAuditRecordSort};
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
     use storage_core::InMemoryStorageBackend;
     use storage_local_folder::LocalFolderStorageBackend;
@@ -56973,14 +56974,25 @@ mod tests {
         }
     }
 
+    /// A per-process counter for temporary names. Tests run in parallel, and
+    /// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+    /// of them can read the same time: process id and clock alone can name one
+    /// path twice. The counter makes every name in this process distinct; the
+    /// time keeps names distinct across runs that reuse a pid.
+    fn unique_suffix() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+
     fn temp_root(name: &str) -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("test clock should be after unix epoch")
             .as_nanos();
         std::env::temp_dir().join(format!(
-            "chief-tool-audit-store-{name}-{}-{nanos}",
-            std::process::id()
+            "chief-tool-audit-store-{name}-{}-{}-{nanos}",
+            std::process::id(),
+            unique_suffix()
         ))
     }
 

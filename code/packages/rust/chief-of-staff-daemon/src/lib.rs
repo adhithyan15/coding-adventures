@@ -4,6 +4,9 @@
 #![deny(missing_docs)]
 
 mod agent_tools;
+mod reconcile_log;
+
+pub use reconcile_log::LineReconcileObserver;
 
 use actor::{ActorError, ActorSystem};
 use chief_of_staff_broker_launcher::{
@@ -34,7 +37,9 @@ use chief_of_staff_daemon_policy::{
 use chief_of_staff_daemon_runtime::{ChiefDaemonRuntime, DaemonRuntimeError, ReconcileSchedule};
 #[cfg(unix)]
 use chief_of_staff_daemon_secret_file::open_public_material;
-use chief_of_staff_daemon_secret_file::{read_owner_only_secret, SecretFileError};
+use chief_of_staff_daemon_secret_file::{
+    check_owner_only_directory, read_owner_only_secret, SecretFileError,
+};
 use chief_of_staff_host_control_protocol::{
     DataPlaneFailure, ModelToolCall, ModelToolDefinition, ModelToolResult,
 };
@@ -44,7 +49,9 @@ use chief_of_staff_host_data_plane::{
     ModelToolDispatcher, UnavailableHostDataPlaneService,
 };
 use chief_of_staff_host_runtime::PackageKeyring;
-use chief_of_staff_net_fetch::{Fetcher, NetFetch, Resolver, Transport};
+use chief_of_staff_net_fetch::{
+    Fetcher, MonotonicClock as FetchMonotonicClock, NetFetch, Resolver, Transport,
+};
 use chief_of_staff_orchestrator_core::OrchestratorCore;
 use chief_of_staff_pipeline_bindings::PipelineId;
 use chief_of_staff_process_supervisor::{
@@ -321,6 +328,10 @@ pub enum ChiefDaemonError {
     SmartHomeSynologyPairingWorkerPanicked,
     /// The configured Chief vault KEK file could not be loaded safely.
     ChiefVaultSecret(SecretFileError),
+    /// The directory holding a vault KEK (the Chief vault's or a pairing
+    /// vault's) is not private to this user, so someone else could replace
+    /// the KEK or its freshness anchor.
+    ChiefVaultKekDirectory(SecretFileError),
     /// The Chief vault could not initialize or unseal.
     ChiefVault(SealedStoreError),
     /// A sealed secret record could not be loaded into the vault runtime
@@ -516,6 +527,9 @@ impl Display for ChiefDaemonError {
                 "chief daemon: Synology pairing worker panicked"
             }
             Self::ChiefVaultSecret(_) => "chief daemon: vault KEK file failed",
+            Self::ChiefVaultKekDirectory(_) => {
+                "chief daemon: the directory holding the vault KEK must be mode 0700, owned by the daemon's user, with no symlinks on its path"
+            }
             Self::ChiefVault(_) => "chief daemon: vault failed to open",
             Self::ChiefVaultLoad(_) => "chief daemon: vault secrets failed to load",
             Self::ChiefVaultAnchor(_) => "chief daemon: vault freshness anchor failed",
@@ -566,6 +580,7 @@ impl std::error::Error for ChiefDaemonError {
         match self {
             Self::Config(error) => Some(error),
             Self::ChiefVaultSecret(error) => Some(error),
+            Self::ChiefVaultKekDirectory(error) => Some(error),
             Self::ChiefVault(error) => Some(error),
             Self::ChiefVaultLoad(error) => Some(error),
             Self::ChiefVaultAnchor(error) => Some(error),
@@ -593,6 +608,10 @@ impl std::error::Error for ChiefDaemonError {
 /// manifest. So when a pairing KEK and `[vault] kek_path` are both
 /// configured they must name the same key, or this fails with
 /// `SealedStoreError::InvalidKek` (D18U, "Shared storage root").
+///
+/// The directory holding the KEK must be owned by this user and closed to
+/// group and others (mode 0700), or this fails with
+/// [`ChiefDaemonError::ChiefVaultKekDirectory`].
 pub fn open_chief_vault(
     config: &ChiefConfig,
     home: &Path,
@@ -606,6 +625,9 @@ pub fn open_chief_vault(
         .storage_path()
         .resolve(home)
         .map_err(ChiefDaemonError::Config)?;
+    // Checked before the KEK is read. `open_anchored_vault` checks again for
+    // every opener; this one is early so nothing is done before refusing.
+    check_kek_directory(&kek_path)?;
     // Read the key before touching the store, so a bad KEK file leaves no
     // trace on disk.
     let kek = read_owner_only_secret(&kek_path, SMART_HOME_PAIRING_KEK_BYTES)
@@ -631,6 +653,22 @@ pub fn open_chief_vault(
     Ok(Some(vault))
 }
 
+/// Require the directory holding `kek_path` to be this user's alone.
+///
+/// It also holds the freshness anchor (VLT01 F11), which is trusted only
+/// because of where it is: whoever can write this directory can swap the KEK,
+/// or rename the anchor away so an empty one is created. The KEK reader
+/// checks the file, not the directory around it. Directories further up are
+/// not checked; they must not be writable by others either.
+fn check_kek_directory(kek_path: &Path) -> Result<(), ChiefDaemonError> {
+    let directory = kek_path
+        .parent()
+        .ok_or(ChiefDaemonError::ChiefVaultKekDirectory(
+            SecretFileError::InvalidPath,
+        ))?;
+    check_owner_only_directory(directory).map_err(ChiefDaemonError::ChiefVaultKekDirectory)
+}
+
 /// Open the sealed store in `vault_dir` under its freshness anchor (VLT01 F11).
 ///
 /// Every vault the daemon opens comes through here: the Chief vault and the
@@ -639,9 +677,9 @@ pub fn open_chief_vault(
 /// pairing namespaces open to F10 (an old index restored together with the
 /// old record it pins) even though the Chief namespaces were anchored.
 ///
-/// The anchor lives next to the KEK, in `<kek_path>.freshness/`. That is
-/// the directory whose owner-only-ness the KEK check already relies on, and
-/// it is outside the storage directory it protects. An index older than the
+/// The anchor lives next to the KEK, in `<kek_path>.freshness/`. The KEK's
+/// directory must be owner-only, which is checked here so that no opener can
+/// skip it, and it is outside the storage directory it protects. An index older than the
 /// anchor, or a missing index the anchor remembers, is then `Tamper` even
 /// across restarts.
 ///
@@ -663,6 +701,8 @@ fn open_anchored_vault(vault_dir: &Path, kek_path: &Path) -> Result<SealedStore,
     if anchor_dir.starts_with(vault_dir) || vault_dir.starts_with(&anchor_dir) {
         return Err(ChiefDaemonError::ChiefVaultAnchorInsideStorage);
     }
+    // Before the store or the anchor is created.
+    check_kek_directory(kek_path)?;
     let backend: Arc<dyn StorageBackend> = Arc::new(FsStorageBackend::new(vault_dir));
     backend.initialize().map_err(ChiefDaemonError::Storage)?;
     // The spellings can differ while the places are the same: a symlinked
@@ -749,6 +789,22 @@ struct AgentToolInputs {
     keyring: Arc<PackageKeyring>,
     vault: Option<Arc<ChiefVaultRuntime>>,
     fetcher: Arc<dyn Fetcher>,
+}
+
+/// The daemon's monotonic process clock, as `net.fetch` reads it (D18V V-R5).
+///
+/// `net.fetch` ships no clock of its own. Reading time is this binary's
+/// authority (`time:read`), and this adapter is how it is lent to the fetch.
+struct FetchClock(Arc<dyn MonotonicClock>);
+
+impl FetchMonotonicClock for FetchClock {
+    fn now(&self) -> std::time::Duration {
+        std::time::Duration::from_nanos(self.0.now_ns())
+    }
+}
+
+fn fetch_clock(clock: Arc<dyn MonotonicClock>) -> Arc<dyn FetchMonotonicClock> {
+    Arc::new(FetchClock(clock))
 }
 
 /// Where the composition gets its [`AgentToolInputs`].
@@ -929,11 +985,13 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
 
     let keyring =
         Arc::new(load_package_keyring(config.keyring(), home).map_err(ChiefDaemonError::Keyring)?);
+    // One process clock: restart windows and `net.fetch` deadlines read it.
+    let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
     // V-D1: before anything serves. A vault that fails to load stops startup.
     let agent_tools = AgentToolInputs {
         keyring: Arc::clone(&keyring),
         vault: load_chief_vault_runtime(&config, home)?,
-        fetcher: Arc::new(NetFetch::production()),
+        fetcher: Arc::new(NetFetch::production(fetch_clock(Arc::clone(&clock)))),
     };
     let credential =
         load_or_create_credential(&credential_path).map_err(ChiefDaemonError::Credential)?;
@@ -985,7 +1043,6 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
     })
     .map_err(ChiefDaemonError::Reconciliation)?;
     let schedule = ReconcileSchedule::new(interval).map_err(ChiefDaemonError::Runtime)?;
-    let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
     let launch_bindings = Arc::new(DurableHostLaunchBindings::new(Arc::clone(&backend)));
     let needs_smart_home_controller = config.smart_home().is_some()
         || !config.data_plane().ollama_models().is_empty()
@@ -1311,7 +1368,8 @@ pub fn compose_host_data_plane(
     home: &Path,
     backend: Arc<dyn StorageBackend>,
 ) -> Result<Arc<dyn HostDataPlaneDispatcher>, ChiefDaemonError> {
-    compose_host_data_plane_with_fetcher(config, home, backend, NetFetch::production())
+    let clock = fetch_clock(Arc::new(SystemMonotonicClock::new()));
+    compose_host_data_plane_with_fetcher(config, home, backend, NetFetch::production(clock))
 }
 
 /// [`compose_host_data_plane`] with the `net.fetch` resolver and transport
@@ -1404,7 +1462,9 @@ fn compose_data_plane_service(
         home,
         controller,
         Arc::new(SystemUnixTimeClock),
-        AgentToolSource::FromConfig(Arc::new(NetFetch::production())),
+        AgentToolSource::FromConfig(Arc::new(NetFetch::production(fetch_clock(Arc::new(
+            SystemMonotonicClock::new(),
+        ))))),
     )
 }
 
@@ -3454,6 +3514,8 @@ where
         WebSocketServerOptions::default(),
         Arc::clone(&api),
         schedule,
+        // The one place the reconcile sink is chosen.
+        Arc::new(LineReconcileObserver::new(std::io::stderr())),
     )
     .map_err(ChiefDaemonError::Runtime)?;
     let (

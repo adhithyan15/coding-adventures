@@ -41,11 +41,11 @@
 %     ? spectral_class_order($Class, 1)   % o  (rank 1 is the hottest class)
 %
 % Provenance: reproduces, byte-for-byte, the SAME NASA sentence
-% `spectral-classes.adj`'s own header already quotes — no new WebFetch, only
-% a different schema decoding the ORDER half of the already-verified quote
-% instead of the color half. `trust authoritative` — the same tier
-% `spectral-classes.adj` already carries (NASA Science, a primary U.S.
-% government resource).
+% `spectral-classes.adj`'s own header already quotes — copied and not
+% re-checked against the page at authoring; only the schema differs, decoding
+% the ORDER half of the already-verified quote instead of the color half.
+% `trust authoritative` — the same tier `spectral-classes.adj` already carries
+% (NASA Science, a primary U.S. government resource).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

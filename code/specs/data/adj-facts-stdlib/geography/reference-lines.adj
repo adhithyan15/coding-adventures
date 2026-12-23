@@ -14,12 +14,14 @@
 %     ? reference_line(equator, $Marks)     % zero_degrees_latitude
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground relation
-% `reference_line(line, marks)` carrying the table's provenance, so the lookup
-% above is the ordinary SLD binding query — the engine returns the marked
-% property WITH its source, on the CPU, with zero model calls, and abstains on
-% anything that is not one of the six named lines (e.g. `international_date_line`
-% is a real line but is NOT grounded in a row here, so it is deliberately left
-% out and the engine abstains rather than inventing an answer).
+% `reference_line(line, marks)` carrying the provenance that row states in its
+% own `{ … }` block, and the envelope's for whatever the row does not state, so
+% the lookup above is the ordinary SLD binding query — the engine returns the
+% marked property WITH its source, on the CPU, with zero model calls, and
+% abstains on anything that is not one of the six named lines (e.g.
+% `international_date_line` is a real line but is NOT grounded in a row here,
+% so it is deliberately left out and the engine abstains rather than inventing
+% an answer).
 %
 % ----------------------------------------------------------------------------
 % Truth table (the six rows, each an atom → atom fact):
