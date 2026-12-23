@@ -10,9 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Tests now import `describe`, `it` and `expect` from our own `@coding-adventures/test-bootstrap` (a new in-repo dev dependency) instead of `node:test` and `node:assert`. The same 39 tests run, with every assertion kept. `BUILD` builds test-bootstrap first.
-- The coverage gate is raised from 80% of lines to at least 95% of lines and 95% of branches. The new `tests/coverage_gate.mjs` also fails when a source file is missing from the coverage report, so an empty measurement cannot pass as 100%.
-- The gate also rejects `node:coverage` comments in `src/`, anything but comments and re-exports in the unmeasured `src/index.ts`, and a set of `tests/**/*.test.ts` files that differs from the gate's list. `npm test` now runs the gate.
-- After the tests, the gate reads a TAP report and requires no failed, cancelled, skipped or todo test, and passing test names equal to the new `tests/expected-tests.txt`. An early `process.exit(0)` no longer passes.\n- The gate also rejects symlinks and non-`.ts` files in `src/`, `@ts-ignore`, `@ts-nocheck` and `@ts-expect-error` there (in any letter case, as TypeScript reads them), quotes inside `src/index.ts` export braces, and duplicate coverage records.\n- `tsconfig.test.json` emits source maps, so coverage is reported against `src/lz77.ts`.
+- The coverage requirement is raised from 80% of lines to at least 95% of lines and 95% of branches, measured over `src/` by Node's built-in coverage. `npm test` runs it.
+- `tsconfig.test.json` emits source maps, so coverage is reported against `src/lz77.ts`.
+- New `tests/expected-tests.txt`, the declared list of test names, an input to the Kiln npm plugin's Judge.
+- **Temporary gap:** the per-file gate, test-name matching and the source rules belong to the Kiln plugin's Judge (KILN22 slice 1d). Until the shadow job is required (slice 2), lz77 has only Node's total 95/95 thresholds.
 
 ### Security
 
