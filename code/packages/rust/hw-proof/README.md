@@ -463,6 +463,29 @@ state its own invariant (`Machine::has_inv`, `Machine::inv`), which is obligatio
 `tests/system_toy.rs` is a hand-built system that comes out `checked`, with sabotages found
 as W0818-shaped counterexamples.
 
+## The CNF encoding, checked without the solver (VER18 6.7; slice A3, #22226)
+
+The DRAT checker shows a CNF is unsatisfiable. It cannot show the CNF is the *right* CNF, and every CNF in this
+crate comes out of one function, `Tseitin::lit`. `tests/cnf_encoding.rs` tries **every assignment of every variable**
+(the auxiliary gate variables included) of the CNF of each of the 19 cell kinds (1 to 4 pins), each of the four
+flip-flop kinds (state variable, next-state variable, reset priority), each AND operand and root inversion, the
+constant and input nodes, and, by unit propagation where the circuit is too wide to enumerate, the bit-vector
+operations `and or xor add sub eq ult ite` at widths 1 to 4. The satisfying assignments, projected onto the ports,
+are exactly the truth table, one per row (so the aux variables are defined, not merely allowed). The truth tables
+are written in the test from VER18 3.3 and 3.5. The word is `exhaustive`; the judge is tested against a missing, a
+wrong, an extra and an OR-for-AND clause. (Mutating three clauses of the real encoder, one at a time, and seeing the
+suite fail was a manual check made when the test was written; no committed test does that.)
+
+```rust
+// the AIG an obligation's CNF is the Tseitin encoding of (and the edges it asserts, in order)
+let obligations = hw_proof::obligation_aigs(&claim, &net, &Limits::default())?;
+for ob in &obligations { /* ob.id, ob.aig, ob.roots */ }
+```
+
+`obligation_aigs` is the same builder as `prove` (a comb or step claim: `<claim>/miter`; reset, invariant, bmc: one
+per row), so a test (`ingot4-proofs/tests/cnf_composition.rs`) and an outside tool (`ingot4-abc-votes`) can look at
+the graph the CNF was made from. It narrows `tcb.bitblast.encoding-correct`; it does not discharge it.
+
 ## Pending
 
 - k-induction with k > 1, and the case split (11.2) for `refine`.
