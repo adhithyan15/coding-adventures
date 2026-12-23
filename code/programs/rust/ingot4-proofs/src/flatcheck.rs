@@ -1,7 +1,8 @@
 //! # `check-flatten`: every flat netlist the proofs cite is the flattening of its source
 //!
 //! The receipts say which netlist each claim ran on, by identity (`netlist hnlf-sha256:<hex>`,
-//! `module-sha hnlf-sha256:<hex>`).  Those flat netlists are built in memory, from the
+//! `module-sha hnlf-sha256:<hex>`), and the mutation audit's receipts say which netlist each
+//! `mutation` line mutated (`netlist hnlf-sha256:<hex>`).  Those flat netlists are built in memory, from the
 //! hierarchical HNL of `ingot4-netlist`, by `hnl_flat::from_netlist`: there is no committed
 //! `.hnlf` file.  VER18 section 3.2 puts that converter in the trusted base
 //! (`tcb.hnl.from-netlist-correct`).  This module takes the trust back, for these netlists:
@@ -12,7 +13,7 @@
 //!                    |        hnl_flat_check::check  <------+                     |
 //!                    +------> (own elaboration, own numbering)                    |
 //!                                                                                  v
-//!   receipts/blocks.txt, receipts/cpu.txt:  netlist hnlf-sha256:<hex>  <-- must be one of these
+//!   receipts/*.txt ([`RECEIPTS`]):          netlist hnlf-sha256:<hex>  <-- must be one of these
 //! ```
 //!
 //! Two things are established, and the second is what makes the first about *the proofs*:
@@ -47,6 +48,18 @@ use hnl_flat_check::{check, Checked};
 use crate::blocks::{self, Blocks};
 use crate::cpu::{self, Cpus};
 use crate::cpu_dbg::dbg_cut;
+
+/// Every committed receipt that cites a flat netlist.  This is wider than
+/// [`crate::evidence::RECEIPTS`] (the two that become claim rows): the frame claims and the two
+/// mutation receipts name netlists too.  `tests/flatten.rs` fails if a file in `receipts/` is
+/// missing here.
+pub const RECEIPTS: [&str; 5] = [
+    "receipts/blocks.txt",
+    "receipts/cpu.txt",
+    "receipts/cpu-frame.txt",
+    "receipts/mutation.txt",
+    "receipts/mutation-sample.txt",
+];
 
 /// The suffix of the module name of a netlist that is derived from another, not flattened.
 pub const DERIVED_SUFFIX: &str = "_dbg_cut";
@@ -183,14 +196,24 @@ pub fn check_items(items: &[Item]) -> Result<Vec<Row>, String> {
 }
 
 /// Every `(identity, module)` a receipt cites, in a `netlist` or `module-sha` field of a `claim`
-/// line.  A line that cites two identities for one module is read as two citations.
+/// line, and in the `netlist` field of a `mutation` line (which has no `module-sha`).  A line
+/// that cites two identities for one module is read as two citations.  An identity on any other
+/// kind of line is refused, so a new row type cannot cite a netlist unnoticed.
 pub fn citations(receipt: &str) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for (n, line) in receipt.lines().enumerate() {
         let toks: Vec<&str> = line.split_whitespace().collect();
-        if toks.first() != Some(&"claim") {
-            continue;
-        }
+        let keys: &[&str] = match toks.first() {
+            Some(&"claim") => &["netlist", "module-sha"],
+            Some(&"mutation") => &["netlist"],
+            _ if line.contains("hnlf-sha256:") => {
+                return Err(format!(
+                    "line {}: a netlist identity on a line that is neither a claim nor a mutation",
+                    n + 1
+                ))
+            }
+            _ => continue,
+        };
         // A key must appear exactly once: with two `netlist` fields, which one the reader of the
         // line means would be a matter of which it looks at first.
         let after = |key: &str| -> Result<&str, String> {
@@ -200,12 +223,12 @@ pub fn citations(receipt: &str) -> Result<Vec<(String, String)>, String> {
                     .get(i + 1)
                     .copied()
                     .ok_or_else(|| format!("line {}: `{key}` has no value", n + 1)),
-                [] => Err(format!("line {}: a claim with no {key}", n + 1)),
+                [] => Err(format!("line {}: a citing line with no {key}", n + 1)),
                 _ => Err(format!("line {}: `{key}` appears more than once", n + 1)),
             }
         };
         let module = after("module")?;
-        for key in ["netlist", "module-sha"] {
+        for &key in keys {
             let id = after(key)?;
             if !id.starts_with("hnlf-sha256:") {
                 return Err(format!(

@@ -134,7 +134,8 @@ contain CR, LF or NUL, so headers cannot be smuggled in.
 | Handshake timeout | 10 s |
 | Read and write timeouts | 15 s each |
 | Response head | 32 KiB |
-| Response body | 256 KiB; beyond that, `truncated: true` |
+| Response body read | 256 KiB; beyond that, `truncated: true` |
+| Response body returned | What fits V-R5a, never more than the 256 KiB read; beyond that, `truncated: true` |
 
 The body is decoded from `Content-Length`, chunked, or read until EOF. A chunk
 size is the server's word and the server is not trusted. Every size is checked
@@ -143,6 +144,40 @@ body budget before any slice is taken, and a chunk-size line longer than 128
 bytes is a protocol error. Without this, a size near `usize::MAX` would wrap
 `size + 2` and panic the daemon. A
 compressed body cannot occur, because `accept-encoding: identity` is forced.
+
+**V-R5a — the returned body is bounded by the tool-result codec.** The whole
+tool output object is one JSON value on the host data plane, and the codec
+caps one such value at `MAX_MODEL_TOOL_JSON_BYTES` (64 KiB; host-control-protocol).
+A body that the fetch accepts but the codec then refuses would spend the
+lease and the request and still hand the model nothing, so `net.fetch` bounds
+the *encoded* output itself:
+
+```text
+body_budget = MAX_MODEL_TOOL_JSON_BYTES
+              - RESULT_ENVELOPE_RESERVE_BYTES     (128: keys, status, flag, braces)
+              - encoded_len(headers)
+
+returned body = the longest UTF-8 prefix whose JSON-escaped length
+                (serde_json escaping: `"` and `\` and \b \f \n \r \t cost 2,
+                 any other control character costs 6, everything else its
+                 UTF-8 length) is at most body_budget
+```
+
+The budget is measured on the escaped body, not the raw bytes, because
+escaping expands a control character six-fold; a raw 256 KiB bound, or a raw
+bound divided by six, would be respectively unsafe or needlessly small. When
+the body is cut, `truncated` is `true`. Headers are bounded so the budget can
+never reach zero: a value longer than 1 KiB or containing a control character
+other than tab is dropped, and of the rest only the first acceptable
+occurrence of each of the eight allowlisted names is kept. A kept value
+escapes to at most twice its length, so the headers cost at most about
+16.5 KiB encoded in the worst case. A test pins `MODEL_TOOL_RESULT_JSON_BYTES` to the
+codec constant so the two cannot drift apart.
+
+Any other tool whose result still exceeds the codec bound is answered by the
+host data-plane service with a structured, bounded `is_error` result of kind
+`result_too_large` (`details.reason` is `result_too_large`), never with a
+data-plane failure; see the Level 1 host spec.
 
 **V-R6 — response headers are allowlisted.** `content-type`, `content-length`,
 `location`, `retry-after`, `date`, `etag`, `last-modified`, `cache-control`.
@@ -277,9 +312,27 @@ Tool-specific conditions apply on top:
 If any step fails, this source offers that binding nothing, and executing
 one of its tools is `Unauthorized`. Other sources, such as smart home, do their
 own authorization and are not affected: this source can only add tools to a
-surface, so failing closed here means adding none. The supervisor refuses to
-spawn a package that fails these checks, so a failure here means the package
-changed on disk after registration.
+surface, so failing closed here means adding none.
+
+**V-D2a: spawn admission.** The process supervisor runs steps 1 to 3 itself,
+after the signature and digest checks and before it launches a broker or a
+host, and refuses the package with a typed error: the signed manifest must
+parse and derive a `HostProfile`, and its `privilege_tier` must not be above
+the signing key's `maximum_tier`. The Level 1 host repeats the check when it
+builds its launch plan, so a host started some other way refuses too. Both use
+one function, `check_package_manifest` in `chief-of-staff-host-runtime`.
+
+One refusal from `HostProfile` derivation is not a spawn failure: an empty
+tool catalogue. An agent with no tools is a valid agent (v1 and v2 manifests,
+and a skill with "Tools needed: none"). It is admitted and offered nothing.
+The tier ceiling still applies to it.
+
+Step 4 and the tool-specific conditions below are decided per tool, not at
+spawn. A malformed `net` target (V-A1) is one of them: it withholds this
+source's tools but does not stop the spawn.
+
+An earlier version of this section said the supervisor already refused such
+packages. It checked only the signature and the digest (#22147).
 
 The result is cached under the host name, package path and package hash, at
 most 256 entries. A cached entry was computed from bytes whose digest is that

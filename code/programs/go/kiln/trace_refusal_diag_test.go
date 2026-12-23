@@ -115,7 +115,7 @@ func logTraceFile(t testing.TB, p string) {
 		note = " (read truncated at 8 MiB)"
 	}
 	// The traces of `prepare`'s probes and of `step` are both helper traces.
-	t.Logf("trace diagnostic for %q%s (KILN_TRACE_DIFF=%q):\n%s", name, note, os.Getenv("KILN_TRACE_DIFF"), trace.Diagnose(data, true))
+	t.Logf("trace diagnostic for %q%s (KILN_TRACE_DIFF=%q):\n%s", name, note, os.Getenv("KILN_TRACE_DIFF"), trace.Diagnose(data, true, crossCheckEnabled()))
 }
 
 // logStepTraces diagnoses every trace file of one action's steps

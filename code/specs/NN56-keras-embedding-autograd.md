@@ -84,3 +84,49 @@ property, fuzz, finite-difference, and negative-control results are
 implementation evidence, not a source proof. No CWE-400 resource bound,
 concurrency guarantee, native-memory claim, or broader CWE claim follows from
 this contract.
+
+## Reproducible bounded model runner (21306 local prerequisite)
+
+The package-local development command is `node tools/validate_embedding_model.mjs
+<compiler-dist/index.js>`, run from this package directory. The explicit compiler
+module is a trusted qualification input, not executable untrusted model data.
+The CLI alone reads this package's exact Warrant file, imports that explicitly
+selected compiler and prints one JSON report after every check is admitted.
+A pure helper receives text and parser/evaluator functions; it acquires no host
+services. Python BUILD and BUILD_windows remain independent of Node.
+
+The deterministic policy is seed **20261213**, **128 samples** per claim. This
+new committed policy does not reconstruct the seed of historical manual runs.
+Admission requires exactly these six examples, independent of result order:
+`selected_row_receives_gradient`, `unselected_row_receives_zero`,
+`negative_upstream_is_preserved`, `zero_upstream_stays_zero`,
+`repeated_lookup_contributions_sum`, `empty_lookup_has_no_contribution`; and
+the claim `contribution_matches_model`. Names and example/claim kinds must both
+match. Empty, missing, extra, duplicate, renamed, downgraded or malformed checks,
+contradictory verdicts, and any correct-host failure are rejected. Each actual
+evaluator invocation receives the fixed policy; an observer test detects drift.
+
+An independent host accumulates one upstream event into one of two row buckets
+and then reads the requested bucket. A separately supplied all-zero host is the
+actual faulty control. Its four required semantic failures are the selected-row,
+negative-upstream and repeated-contribution examples, plus the contribution
+claim. The remaining examples must pass. Example failures use
+`example-mismatch`, claim failures use `claim-counterexample`; unrelated errors,
+parser/import/evaluator exceptions, wrong failure identities and escaped or
+unapplied controls cannot substitute for those failures. No report is printed
+if the control is not rejected in that way.
+
+Tests invoke the real CLI/compiler on genuine model edits and use narrow
+forwarding evaluators for malformed transcript controls. Tests first pre-parse
+model fixtures where needed so invalid syntax cannot masquerade as admission
+rejection. Scoped Node coverage measures only the pure helper; it does not
+establish CLI filesystem/process, compiler dependency or whole-package coverage.
+The development CLI/tests use manually selected host bindings; generated
+capability interfaces, whole-dependency effect analysis and OS confinement are
+not yet provided for these development tools. There are no new runtime grants.
+
+NN64 specifies issue21306's registry, Go selector, shared Node model job and
+required metadata/roll-up adoption as the next layer over this model contract.
+The admitted scalar integer model remains separate from
+Python Function, shape/index validation, snapshots, optimizer behavior, binary64,
+SAT/typechecking, native safety and any class-wide CWE claim.

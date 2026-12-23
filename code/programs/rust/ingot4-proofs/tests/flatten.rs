@@ -7,15 +7,17 @@
 
 use gate_netlist_format::Netlist;
 use ingot4_proofs::cli::{main_with, parse, run, run_flatten, Cmd};
-use ingot4_proofs::evidence::RECEIPTS;
 use ingot4_proofs::flatcheck::{
-    bind, check_items, citations, items, report, Item, Origin, DERIVED_SUFFIX,
+    bind, check_items, citations, items, report, Item, Origin, DERIVED_SUFFIX, RECEIPTS,
 };
 use std::fs;
 use std::path::PathBuf;
 
 const BLOCKS: &str = include_str!("../receipts/blocks.txt");
 const CPU: &str = include_str!("../receipts/cpu.txt");
+const CPU_FRAME: &str = include_str!("../receipts/cpu-frame.txt");
+const MUTATION: &str = include_str!("../receipts/mutation.txt");
+const MUTATION_SAMPLE: &str = include_str!("../receipts/mutation-sample.txt");
 
 fn receipts() -> Vec<PathBuf> {
     RECEIPTS.iter().map(PathBuf::from).collect()
@@ -63,8 +65,12 @@ fn every_cited_netlist_is_the_flattening_of_its_source() {
 #[test]
 fn the_committed_receipts_cite_only_checked_netlists() {
     let rows = check_items(&items().unwrap()).unwrap();
-    let mut cited = citations(BLOCKS).unwrap();
-    cited.extend(citations(CPU).unwrap());
+    let mut cited = Vec::new();
+    for text in [BLOCKS, CPU, CPU_FRAME, MUTATION, MUTATION_SAMPLE] {
+        let c = citations(text).unwrap();
+        assert!(!c.is_empty());
+        cited.extend(c);
+    }
     let b = bind(&rows, &cited).unwrap();
     assert_eq!(b.bound + b.derived, cited.len());
     // Only the two dbg cuts are outside the check, and each is cited by `netlist` and `module-sha`
@@ -108,6 +114,31 @@ fn the_committed_receipts_cite_only_checked_netlists() {
         "{}",
         lines[13]
     );
+}
+
+#[test]
+fn every_committed_receipt_is_read_by_the_command() {
+    let mut on_disk: Vec<String> = fs::read_dir("receipts")
+        .unwrap()
+        .map(|e| format!("receipts/{}", e.unwrap().file_name().to_string_lossy()))
+        .collect();
+    on_disk.sort();
+    let mut listed: Vec<String> = RECEIPTS.iter().map(|p| p.to_string()).collect();
+    listed.sort();
+    assert_eq!(on_disk, listed);
+}
+
+#[test]
+fn a_mutation_line_is_a_citation_and_no_other_line_may_cite() {
+    let c = citations("mutation t module m netlist hnlf-sha256:aa cells 1\n").unwrap();
+    assert_eq!(c, [("hnlf-sha256:aa".to_string(), "m".to_string())]);
+    let rows = check_items(&items().unwrap()).unwrap();
+    let e = bind(&rows, &c).unwrap_err();
+    assert!(e.contains("no netlist that passed"), "{e}");
+    let e = citations("mutation t module m cells 1\n").unwrap_err();
+    assert!(e.contains("with no netlist"), "{e}");
+    let e = citations("kill t netlist hnlf-sha256:aa\n").unwrap_err();
+    assert!(e.contains("neither a claim nor a mutation"), "{e}");
 }
 
 #[test]

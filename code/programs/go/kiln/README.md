@@ -62,8 +62,10 @@ whole tree and `**/*.log` ignores logs at any depth. `.git` is always skipped.
 It uses the Go standard library plus in-repo modules (wired with `replace`);
 it never depends on third-party modules. The in-repo modules are the shared
 grammar lexer and parser, which Kiln uses instead of hand-written scanners,
-and the pure action-key protocol brick
-(KILN04 section 4.9). Those modules may themselves depend only on the standard
+the pure action-key protocol brick
+(KILN04 section 4.9), and [`diagnostics`](../../../packages/go/diagnostics/README.md),
+the shared problem, catalog and recorder shape that packages moving off `fmt`
+adopt (KILN20). Those modules may themselves depend only on the standard
 library or other in-repo modules. A CI check (`TestNoThirdPartyDependencies`, in `deps_test.go`)
 enforces it: `go list -deps` filtered to non-standard, non-repo paths must be
 empty, every `require` names a repo module, and every `replace` target is a
@@ -718,6 +720,14 @@ if res.Emitted { /* res.Manifests and res.Passes go to the ledger */ }
 `FuzzMerge` (`go test -fuzz FuzzMerge ./internal/recmerge`) compares `Merge`
 with an independent brute-force oracle; its seed corpus runs in a normal
 `go test`.
+
+`internal/recmerge` does not use `fmt` (KILN18 §3.5.1). The words of every void
+cause are constants in its `messages.go`, and `causes.go` joins them with the
+values using `strconv`. The causes are part of the verdict (`Result.RunVoid` is
+sorted, capped and counted by their bytes), so they are exactly the bytes the
+old `fmt` format strings gave, and `TestCauseBytesMatchFmt` holds every builder
+to its old format string. The worded manifest reasons are tokens in
+`tokens.go`.
 
 ## The shard recorder, first part (`internal/record`, KILN04 stage 4a)
 

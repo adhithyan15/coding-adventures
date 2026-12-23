@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../logic-gates -e ../arithmetic -e ../clock -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/arithmetic,python/clock,python/logic-gates
+PYTHONPATH="src:../test-bootstrap/src:../logic-gates/src:../arithmetic/src:../clock/src" python3 tests/run_tests.py

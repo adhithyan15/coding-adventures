@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt, or receipts/cpu.txt for check-cpu); gen-evidence and check-evidence read both committed receipts and (check-evidence) the claim manifest evidence/hw-claims.json; check-flatten reads both committed receipts and nothing else. Each is a regular file, never a symlink, at most 1 MiB. A path containing .. is refused; any other path, absolute ones included, is the caller's choice (no directory confinement)."
+      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt, or receipts/cpu.txt for check-cpu); gen-evidence and check-evidence read both committed receipts and (check-evidence) the claim manifest evidence/hw-claims.json; check-flatten reads the five committed receipts and nothing else. Each is a regular file, never a symlink, at most 1 MiB. A path containing .. is refused; any other path, absolute ones included, is the caller's choice (no directory confinement)."
     },
     {
       "category": "fs",

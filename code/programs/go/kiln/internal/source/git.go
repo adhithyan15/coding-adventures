@@ -3,7 +3,7 @@ package source
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -105,9 +105,9 @@ func (g *Git) run(args ...string) ([]byte, error) {
 	cmd.Stdout, cmd.Stderr = out, errb
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			err = fmt.Errorf("timed out after %v: %w", timeout, err)
+			err = wrapTimedOut(timeout, err)
 		}
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(errb.String()))
+		return nil, wrapGit(args[0], err, strings.TrimSpace(errb.String()))
 	}
 	return out.b.Bytes(), nil
 }
@@ -140,7 +140,7 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 		return l.b.Write(p)
 	}
 	if l.strict {
-		return 0, fmt.Errorf("git printed more than %d bytes", l.max)
+		return 0, errGitPrintedMore(l.max)
 	}
 	l.b.Write(p[:room])
 	l.cut = true
@@ -269,17 +269,17 @@ func (g *Git) Revision() (string, error) {
 // a flag); ".." would let a caller smuggle a range.
 func validRevisionText(s string) error {
 	if s == "" {
-		return fmt.Errorf("empty revision")
+		return errors.New(msgEmptyRevision)
 	}
 	if s[0] == '-' {
-		return fmt.Errorf("revision %q looks like an option", s)
+		return errRevisionOption(s)
 	}
 	if strings.Contains(s, "..") {
-		return fmt.Errorf("revision %q contains a range", s)
+		return errRevisionRange(s)
 	}
 	for _, r := range s {
 		if r < 0x20 || r == 0x7f || r == ' ' {
-			return fmt.Errorf("revision %q contains a control or space character", s)
+			return errRevisionControl(s)
 		}
 	}
 	return nil
@@ -338,7 +338,7 @@ func openRegularIn(root *os.Root, path string) (*os.File, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: not a regular file (symlinks are not followed)", short(path))
+		return nil, errNotRegularNoLink(path)
 	}
 	f, err := root.Open(name)
 	if err != nil {
@@ -347,7 +347,7 @@ func openRegularIn(root *os.Root, path string) (*os.File, error) {
 	hi, err := f.Stat()
 	if err != nil || !hi.Mode().IsRegular() {
 		f.Close()
-		return nil, fmt.Errorf("%s: not a regular file", short(path))
+		return nil, errNotRegularFile(path)
 	}
 	return f, nil
 }

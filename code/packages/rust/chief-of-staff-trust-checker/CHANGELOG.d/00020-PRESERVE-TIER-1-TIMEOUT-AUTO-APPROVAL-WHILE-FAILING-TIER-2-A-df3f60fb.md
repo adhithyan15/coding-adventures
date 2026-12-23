@@ -1,0 +1,1 @@
+- Preserve Tier 1 timeout auto-approval while failing Tier 2 and Tier 3 timeouts closed.
