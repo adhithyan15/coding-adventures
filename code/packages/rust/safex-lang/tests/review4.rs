@@ -156,3 +156,82 @@ fn low4_a_stop_list_is_checked_once_however_often_it_is_used() {
         "{few:?} then {many:?}"
     );
 }
+
+/// LOW-A: two steps that each run at most once, written without parentheses.
+#[test]
+fn a_two_ways_through_steps_that_run_at_most_once_are_not_clean() {
+    for source in [
+        whole("optional optional \"b\""),
+        whole("at most 1 of at most 1 of \"b\""),
+        whole("optional any number of \"b\""),
+        whole("optional before \"-\"\n    \"-\""),
+        "snippet m:\n    optional \"b\"\npattern p:\n    whole text\n    optional m\n".to_owned(),
+    ] {
+        assert!(!warnings(&source).is_empty(), "no warning:\n{source}");
+        let out = explained(&source);
+        assert!(!out.contains("issues: none found"), "{out}");
+    }
+}
+
+/// LOW-C: wherever the limit falls, nothing goes missing without a word.
+#[test]
+fn c_no_limit_drops_text_silently() {
+    let source: String = (0..3)
+        .map(|i| format!("pattern p{i}:\n    whole text\n    optional \"a\"\n    optional \"a\"\n"))
+        .collect();
+    let with = |limit: usize| {
+        let mut options = Options::default();
+        options.explain.max_report_bytes = limit;
+        explain(&source, &Parameters::new(), &options).expect("explains")
+    };
+    let full = with(1 << 20);
+    assert!(full.contains("warning["), "{full}");
+    let silent: Vec<usize> = (0..=full.len() + 1)
+        .filter(|&limit| {
+            let out = with(limit);
+            out != full && !out.contains("NOT SHOWN")
+        })
+        .collect();
+    assert!(silent.is_empty(), "silently cut at {silent:?}");
+}
+
+/// INFO-1: only `1`, wherever on the line it is written.
+#[test]
+fn d_only_version_one_is_accepted_wherever_it_stands() {
+    use safex_lang::{parse, SourceLimits};
+    let body = "pattern p:\n    whole text\n    \"a\"\n";
+    for gap in [1, 100, 1000] {
+        let gap = " ".repeat(gap);
+        let ok = format!("safex{gap}1\n{body}");
+        assert!(parse(&ok, &SourceLimits::default()).is_ok(), "{ok}");
+        for version in ["01", "001", "2", "10", "99999999999999999999"] {
+            for rest in [body, "this is not version one syntax ((\n"] {
+                let source = format!("safex{gap}{version}\n{rest}");
+                let e = parse(&source, &SourceLimits::default()).expect_err(&source);
+                assert_eq!(e.codes(), [Code::LanguageVersion], "{source}");
+            }
+        }
+    }
+}
+
+/// INFO-2: names cut at the same place are still told apart.
+#[test]
+fn e_cut_capture_names_stay_distinct() {
+    let stem = "n".repeat(90);
+    let source = whole(&format!(
+        "capture {stem}b: digits\n    \"-\"\n    capture {stem}c: digits"
+    ));
+    let out = explained(&source);
+    let line = out
+        .lines()
+        .find(|l| l.trim_start().starts_with("captures: "))
+        .expect("captures");
+    let names: Vec<&str> = line
+        .trim_start()
+        .trim_start_matches("captures: ")
+        .split("; ")
+        .map(|entry| entry.split(" (").next().unwrap_or(""))
+        .collect();
+    assert_eq!(names.len(), 2, "{line}");
+    assert_ne!(names[0], names[1], "{line}");
+}

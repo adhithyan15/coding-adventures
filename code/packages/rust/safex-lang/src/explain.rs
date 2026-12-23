@@ -15,6 +15,7 @@ use crate::diag::{Code, Diagnostic, Diagnostics};
 use crate::link::{hidden, Library};
 use crate::loader::Modules;
 use crate::print::{self, literal};
+use std::collections::BTreeMap;
 
 fn case(c: Case) -> &'static str {
     match c {
@@ -227,8 +228,10 @@ const MAX_LISTED_NAME: usize = 80;
 /// The captures line: the first names, then how many more there are. Only the
 /// listed ones are ever built.
 fn captures(steps: &[Step]) -> Option<String> {
-    let mut listed = Vec::new();
+    let mut listed: Vec<(&str, String)> = Vec::new();
     let mut more = 0_usize;
+    // The full names behind each cut form, in the order met.
+    let mut cut: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for s in every_step(steps) {
         let StepKind::Capture { name, body, .. } = &s.kind else {
             continue;
@@ -244,12 +247,30 @@ fn captures(steps: &[Step]) -> Option<String> {
             || "no length bound".to_owned(),
             |n| format!("at most {n} characters"),
         );
-        let shown = match name.text.char_indices().nth(MAX_LISTED_NAME) {
-            Some((end, _)) => format!("{}…", &name.text[..end]),
-            None => name.text.clone(),
-        };
-        listed.push(format!("{shown} ({bound})"));
+        let full = name.text.as_str();
+        if let Some((end, _)) = full.char_indices().nth(MAX_LISTED_NAME) {
+            let same = cut.entry(&full[..end]).or_default();
+            if !same.contains(&full) {
+                same.push(full);
+            }
+        }
+        listed.push((full, bound));
     }
+    let listed: Vec<String> = listed
+        .into_iter()
+        .map(|(full, bound)| {
+            let Some((end, _)) = full.char_indices().nth(MAX_LISTED_NAME) else {
+                return format!("{full} ({bound})");
+            };
+            let shown = &full[..end];
+            // Names that would read the same are numbered.
+            let same = cut.get(shown).map_or(&[][..], Vec::as_slice);
+            match same.iter().position(|&other| other == full) {
+                Some(at) if same.len() > 1 => format!("{shown}…~{} ({bound})", at + 1),
+                _ => format!("{shown}… ({bound})"),
+            }
+        })
+        .collect();
     if listed.is_empty() {
         return None;
     }
@@ -287,6 +308,8 @@ struct Report<'a> {
     source: &'a str,
     /// [`crate::ExplainLimits::max_report_bytes`].
     limit: usize,
+    /// Something was left out because the report was full.
+    dropped: bool,
     left: usize,
     out: String,
 }
@@ -297,7 +320,9 @@ impl Report<'_> {
         self.left -= shown;
         for d in &found[..shown] {
             if self.out.len() >= self.limit {
-                // `cut` says that the rest is missing.
+                // The report may be exactly `limit` long, so its length alone
+                // does not show that something is missing.
+                self.dropped = true;
                 return;
             }
             self.out.push_str(&d.render(self.source));
@@ -376,6 +401,7 @@ pub fn explain_with(
         source,
         left: limits.max_diagnostics,
         limit: limits.max_report_bytes,
+        dropped: false,
         out: String::new(),
     };
     report.diagnostics(&file_issues);
@@ -516,16 +542,16 @@ pub fn explain_with(
             report.out.push_str("  issues: none found\n");
         }
     }
-    Ok(cut(report.out, limits.max_report_bytes))
+    Ok(cut(report.out, limits.max_report_bytes, report.dropped))
 }
 
 /// The report, no longer than `limit` and the notice. A report that was cut
 /// says so: a pattern whose issues were cut off must not read as clean.
-fn cut(mut report: String, limit: usize) -> String {
-    if report.len() <= limit {
+fn cut(mut report: String, limit: usize, dropped: bool) -> String {
+    if report.len() <= limit && !dropped {
         return report;
     }
-    let mut end = limit;
+    let mut end = limit.min(report.len());
     while !report.is_char_boundary(end) {
         end -= 1;
     }

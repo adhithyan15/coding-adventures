@@ -354,7 +354,11 @@ impl<'a> Lowerer<'a> {
             let child = if many {
                 self.closed(item)?
             } else {
-                self.step(item)?
+                // At most one round. Which of two nested such steps matched
+                // nothing is a difference a probe must see: `optional
+                // optional x` has the two ways `optional (optional x)` has.
+                let child = self.step(item)?;
+                self.probed(child, item.span)?
             };
             self.repeat(child, min, max, span)?
         } else {

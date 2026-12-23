@@ -15,7 +15,9 @@
 //! `day.year` as `day_x_year`; the comparison spells the linked path the same.
 //! A negative control runs broken inliners and requires each to be caught.
 
-use safex_lang::{compile, compile_with, lower_ir, MemoryLoader, Modules, Options, Parameters};
+use safex_lang::{
+    compile, compile_with, lower_ir, CompiledPattern, MemoryLoader, Modules, Options, Parameters,
+};
 use safex_vm::ir::{NodeId, NodeKind, Pattern};
 use std::collections::BTreeSet;
 
@@ -235,11 +237,22 @@ impl Program {
         }
     }
 
-    fn print(&self, g: &G, from: usize, sequence: bool) -> String {
-        let item = |x: &G| self.print(x, from, false);
+    /// `grouped` puts parentheses round an item that begins with a prefix of
+    /// its own, which changes nothing but how the step was written.
+    fn print_as(&self, g: &G, from: usize, sequence: bool, grouped: bool) -> String {
+        let item = |x: &G| {
+            let text = self.print_as(x, from, false, grouped);
+            let prefixed = matches!(x, G::Optional(_) | G::Count(..) | G::Wrapped(_))
+                || matches!(x, G::Atom(a) if !a.starts_with('"') && a.contains(' '));
+            if grouped && prefixed {
+                format!("({text})")
+            } else {
+                text
+            }
+        };
         let list = |b: &[G]| {
             b.iter()
-                .map(|x| self.print(x, from, true))
+                .map(|x| self.print_as(x, from, true, grouped))
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -277,6 +290,10 @@ impl Program {
             }
             G::Formal(f) => format!("x{f}"),
         }
+    }
+
+    fn print(&self, g: &G, from: usize, sequence: bool) -> String {
+        self.print_as(g, from, sequence, false)
     }
 
     fn imports(&self, from: usize) -> String {
@@ -457,6 +474,10 @@ impl Program {
     }
 
     fn by_hand(&self, broken: Broken) -> String {
+        self.written_out(broken, false)
+    }
+
+    fn written_out(&self, broken: Broken, grouped: bool) -> String {
         let env = Env {
             naming: Some(String::new()),
             arguments: &[],
@@ -464,7 +485,7 @@ impl Program {
         let mut out = String::from("pattern p:\n    anywhere in the text\n");
         for g in &self.pattern {
             for step in self.inline(g, &env, broken) {
-                out.push_str(&format!("    {}\n", self.print(&step, 0, true)));
+                out.push_str(&format!("    {}\n", self.print_as(&step, 0, true, grouped)));
             }
         }
         out
@@ -531,6 +552,20 @@ fn normal(ir: &Pattern) -> String {
     out
 }
 
+/// The kinds of warning. The three ambiguity codes count as one: which of
+/// them is given depends on where the VM saw the split, and a snippet's
+/// hidden capture can move that without changing whether there is one.
+fn warned(pattern: &CompiledPattern) -> BTreeSet<&'static str> {
+    pattern
+        .warnings
+        .iter()
+        .map(|d| match d.code.as_str() {
+            "SFX-AMBIG-001-W" | "SFX-AMBIG-003-W" | "SFX-AMBIG-004-W" => "SFX-AMBIG",
+            other => other,
+        })
+        .collect()
+}
+
 #[derive(Default)]
 struct Tally {
     equal: usize,
@@ -540,6 +575,8 @@ struct Tally {
     captured: usize,
     /// Refused for a capture under `except` or `wrapped`.
     windowed: usize,
+    /// Compiled with a warning, the same both ways.
+    warned: usize,
 }
 
 fn check(seed: u64, broken: Broken, tally: &mut Tally) -> Result<(), String> {
@@ -586,6 +623,27 @@ fn check(seed: u64, broken: Broken, tally: &mut Tally) -> Result<(), String> {
             let other = compile(&flat, None, &none, &options);
             match (one, other) {
                 (Ok(one), Ok(other)) => {
+                    let (mine, theirs) = (warned(&one), warned(&other));
+                    if mine != theirs {
+                        return Err(format!(
+                            "warnings {mine:?}, by hand {theirs:?}\n{}",
+                            context()
+                        ));
+                    }
+                    tally.warned += usize::from(!mine.is_empty());
+                    // A warning must not hang on parentheses that change
+                    // nothing: `optional optional x` has the two ways that
+                    // `optional (optional x)` has.
+                    let grouped = program.written_out(broken, true);
+                    let grouped_form = compile(&grouped, None, &none, &options)
+                        .map_err(|e| format!("{e}\n{grouped}{}", context()))?;
+                    let parenthesized = warned(&grouped_form);
+                    if mine != parenthesized {
+                        return Err(format!(
+                            "warnings {mine:?}, parenthesized {parenthesized:?}\n{grouped}{}",
+                            context()
+                        ));
+                    }
                     for input in ["", "a", "ab-1 x", "pqq a-b 12", "zz  aa--99x"] {
                         let text = input.repeat(2);
                         assert_eq!(
@@ -635,6 +693,8 @@ fn linking_is_inlining_by_hand() {
     assert!(tally.used_modules > 1000, "{}", tally.used_modules);
     assert!(tally.captured > 500, "{}", tally.captured);
     assert!(tally.ran > 2000, "{}", tally.ran);
+    println!("{} compiled with warnings", tally.warned);
+    assert!(tally.warned > 200, "{}", tally.warned);
 }
 
 #[test]

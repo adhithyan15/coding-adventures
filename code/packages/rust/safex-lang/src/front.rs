@@ -179,12 +179,15 @@ pub(crate) fn parse_counted(
     Ok((file, count))
 }
 
-/// The bytes of a line the version check lexes: `safex` and a number.
-const VERSION_PREFIX: usize = 64;
+/// The most bytes of each of the first two words the version check lexes:
+/// enough for `safex` and for any number that could be `1`.
+const VERSION_WORD: usize = 16;
 
 /// A module of a later language version is refused before the rest of it is
 /// read, since its syntax may be unknown here (SAFEX23 §7.1). Only the first
-/// line that says something is lexed, by the shared lexer.
+/// two words of the first line that says something are lexed, by the shared
+/// lexer, so the answer does not depend on how far apart they stand, and
+/// lexing a long line never comes before the token budget (LOW-5).
 fn version_line(source: &str, positions: &Positions<'_>) -> Result<(), Diagnostics> {
     let mut start = 0;
     for line in source.split_inclusive('\n') {
@@ -193,14 +196,14 @@ fn version_line(source: &str, positions: &Positions<'_>) -> Result<(), Diagnosti
             start += line.len();
             continue;
         }
-        // Only the start of the line: lexing all of it would come before the
-        // token budget is counted (LOW-5).
-        let mut cut = line.len().min(VERSION_PREFIX);
-        while !line.is_char_boundary(cut) {
-            cut -= 1;
-        }
+        let head: Vec<&str> = text
+            .split_ascii_whitespace()
+            .take(2)
+            .map(cut_word)
+            .collect();
+        let head = head.join(" ");
         let grammar = _tokens::token_grammar();
-        let Ok(tokens) = GrammarLexer::new(&line[..cut], &grammar).tokenize() else {
+        let Ok(tokens) = GrammarLexer::new(&head, &grammar).tokenize() else {
             return Ok(());
         };
         let mut words = tokens.iter().filter(|t| t.type_ != TokenType::Indent);
@@ -223,6 +226,14 @@ fn version_line(source: &str, positions: &Positions<'_>) -> Result<(), Diagnosti
         }
     }
     Ok(())
+}
+
+fn cut_word(word: &str) -> &str {
+    let mut at = word.len().min(VERSION_WORD);
+    while !word.is_char_boundary(at) {
+        at -= 1;
+    }
+    &word[..at]
 }
 
 /// Byte offsets for the lexer's (line, column) pairs, in constant time each.
@@ -609,9 +620,9 @@ impl Converter<'_, '_> {
         let mut file = File::default();
         for declaration in nodes(root) {
             if declaration.rule_name == "version_line" {
-                let version = self.number(declaration, 0)?;
-                // `version_line` looks only at the start of the line.
-                if version != 1 {
+                // The text, not its value: `01` is not a version.
+                let number = words(declaration).find(|t| t.type_ == TokenType::Number);
+                if number.map(|t| t.value.as_str()) != Some("1") {
                     return Err(Diagnostic::new(
                         Code::LanguageVersion,
                         self.span(declaration),
@@ -619,7 +630,7 @@ impl Converter<'_, '_> {
                     )
                     .into());
                 }
-                file.version = Some(version);
+                file.version = Some(1);
                 continue;
             }
             let d = self.only(declaration)?;
