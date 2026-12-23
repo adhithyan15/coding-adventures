@@ -230,7 +230,7 @@ Each `CheckedPattern` records the set of operations it permits.
 
 ### 5.1 Instruction set, version 1
 
-v1 keeps SAFEX18's v0 opcodes, extends `Assert`, and adds four opcodes.
+v1 keeps SAFEX18's v0 opcodes, extends `Assert`, and adds five opcodes.
 
 | Opcode | Behaviour | Weight in `P` | Factor in `K` |
 |---|---|---|---|
@@ -242,7 +242,16 @@ v1 keeps SAFEX18's v0 opcodes, extends `Assert`, and adds four opcodes.
 | **`Scan`** | Zero-width if an occurrence of its literal set begins here; otherwise consume one scalar and stay at this instruction (§5.3) | Its automaton's worst-case step cost, plus its size | 1 |
 | **`Look`** | Zero-width test of a window of at most `L` scalars before or after the position (§5.3) | Its sub-automaton's worst-case step cost, plus its size | `L` (the window is evaluated once per position, at most `L` steps) |
 | **`EqualText`** | Consume exactly the text recorded between a `Save` pair, compared scalar by scalar | 1 | The derived length bound |
+| **`Switch`** | Consume one scalar and go where its table sends that scalar; with no entry, the thread dies | 1, plus the bits of the table's length (a binary search) | 1 |
 | **`SamePrev`** | Consume one scalar equal to the one just before the position. Fails at offset 0, and at the start of a line under `each-line` | 1 | 1 |
+
+**Keyword tries.** The core may lower the literal branches of one choice as a
+trie that shares their prefixes, using `Switch`, `Char`, `Split` and `Jmp`.
+Literals save nothing, so texts and captures are unchanged; thread order within
+one start only chooses between captures, of which an accepted pattern never has
+two. The ambiguity check reads the unshared program, and the shared program is
+never longer than it. Without this, a search over a list of `k` words costs
+about `2k` steps at every position.
 
 **The closed assertion set:**
 - `start-of-text`, `end-of-text`;
@@ -390,6 +399,8 @@ SAFEX18's validator is extended, not replaced:
     equality instructions;
   - `EqualText`: a valid `Save` slot pair, and a bound of at most
     `max_same_text_length`;
+  - `Switch`: an existing table, non-empty, strictly ascending by scalar, with
+    every target inside the program;
   - `SamePrev`: no payload.
 - **Counts and work.** As in SAFEX18, every count is checked in both
   directions, and validation work is charged to `max_compile_steps`.

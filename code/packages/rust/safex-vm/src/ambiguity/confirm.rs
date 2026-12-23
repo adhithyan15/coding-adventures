@@ -162,6 +162,8 @@ fn walk(
             };
             match program.insts[reader.pc] {
                 Inst::Char(_) | Inst::Class(_) => blocked.push(reader),
+                // Not in the unshared program; a reader here simply dies.
+                Inst::Switch(_) => {}
                 Inst::Match => {
                     let done = force.is_none() || reader.phase == 2;
                     if next.is_none() && done && accepted.len() < 2 {

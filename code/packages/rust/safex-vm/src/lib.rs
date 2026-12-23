@@ -40,6 +40,9 @@ mod memo;
 #[cfg(test)]
 mod memo_tests;
 mod program;
+mod trie;
+#[cfg(test)]
+mod trie_tests;
 mod validate;
 mod vm;
 

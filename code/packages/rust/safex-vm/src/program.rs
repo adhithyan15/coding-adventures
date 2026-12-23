@@ -1,7 +1,7 @@
 //! # Instructions, and the program validator (SAFEX21 §5.1, §6)
 //!
 //! A program is a flat list. A *thread* is a position in that list plus what
-//! it remembers. Only `Char` and `Class` consume input; everything else is
+//! it remembers. Only `Char`, `Class` and `Switch` consume input; everything else is
 //! done "between characters".
 //!
 //! | Instruction | Meaning | Weight in `P` |
@@ -12,6 +12,7 @@
 //! | `Save s` | remember the current offset in slot `s` | 1 + slot count |
 //! | `Split a b` | become two threads; `a` has priority | 1 |
 //! | `Jmp t` | go to `t` | 1 |
+//! | `Switch i` | consume one scalar and go where table `i` sends it, or die | 1 + the bits of the table's length (a binary search) |
 //! | `Match` | this thread has matched | 1 |
 //!
 //! For example, `a(b|c)*` searched for anywhere lowers to:
@@ -59,6 +60,8 @@ pub(crate) enum Inst {
     Save(usize),
     Split(usize, usize),
     Jmp(usize),
+    /// The multiway branch of a keyword trie ([`crate::trie`]).
+    Switch(usize),
     Match,
 }
 
@@ -71,6 +74,8 @@ pub(crate) struct Program {
     pub policies: Policies,
     pub insts: Vec<Inst>,
     pub classes: Vec<Box<[(u32, u32)]>>,
+    /// For each `Switch`: (scalar, target), by scalar.
+    pub tables: Vec<Box<[(char, u32)]>>,
     pub slot_count: usize,
 }
 
@@ -80,6 +85,10 @@ impl Program {
         match inst {
             Inst::Class(i) => 1 + self.classes.get(i).map_or(0, |c| c.len() as u64),
             Inst::Save(_) => 1 + self.slot_count as u64,
+            Inst::Switch(i) => {
+                let entries = self.tables.get(i).map_or(0, |t| t.len());
+                1 + u64::from(usize::BITS - entries.leading_zeros())
+            }
             _ => 1,
         }
     }
@@ -99,7 +108,12 @@ impl Program {
             .iter()
             .map(|c| std::mem::size_of_val(&**c) + std::mem::size_of::<Box<[(u32, u32)]>>())
             .sum();
-        (insts + classes) as u64
+        let tables: usize = self
+            .tables
+            .iter()
+            .map(|t| std::mem::size_of_val(&**t) + std::mem::size_of::<Box<[(char, u32)]>>())
+            .sum();
+        (insts + classes + tables) as u64
     }
 
     /// Check version, counts, targets, slots, payloads and the extent anchors.
@@ -116,8 +130,14 @@ impl Program {
         if len as u64 > limits.max_instructions {
             return limit("too many instructions");
         }
-        // One unit per instruction and per class range, plus the header.
-        let ranges: u64 = self.classes.iter().map(|c| c.len() as u64).sum();
+        // One unit per instruction, class range and table entry, plus the
+        // header.
+        let ranges: u64 = self
+            .classes
+            .iter()
+            .map(|c| c.len() as u64)
+            .chain(self.tables.iter().map(|t| t.len() as u64))
+            .sum();
         if (len as u64).saturating_add(ranges).saturating_add(1) > limits.max_compile_steps {
             return limit("program validation exceeds the compile budget");
         }
@@ -130,6 +150,14 @@ impl Program {
         if !self.classes.iter().all(|c| canonical_ranges(c)) {
             return bad("a class table is not canonical");
         }
+        let sorted = |t: &[(char, u32)]| {
+            !t.is_empty()
+                && t.windows(2).all(|w| w[0].0 < w[1].0)
+                && t.iter().all(|&(_, to)| (to as usize) < len)
+        };
+        if !self.tables.iter().all(|t| sorted(t)) {
+            return bad("a switch table is empty, unsorted or leads outside");
+        }
         if self.insts.last() != Some(&Inst::Match) {
             return bad("the program does not end in Match");
         }
@@ -138,6 +166,7 @@ impl Program {
             match inst {
                 Inst::Split(a, b) if a >= len || b >= len => return bad("split target outside"),
                 Inst::Jmp(t) if t >= len => return bad("jump target outside"),
+                Inst::Switch(i) if i >= self.tables.len() => return bad("no such switch table"),
                 Inst::Class(i) if i >= self.classes.len() => return bad("no such class"),
                 Inst::Save(s) => match saved.get_mut(s) {
                     Some(flag) => *flag = true,
@@ -185,6 +214,7 @@ mod tests {
             policies: Policies::default(),
             insts,
             classes: Vec::new(),
+            tables: Vec::new(),
             slot_count: 0,
         }
     }
@@ -219,6 +249,17 @@ mod tests {
         invalid(program(vec![Inst::Split(9, 0), Inst::Match]));
         invalid(program(vec![Inst::Class(0), Inst::Match]));
         invalid(program(vec![Inst::Save(0), Inst::Match]));
+        invalid(program(vec![Inst::Switch(0), Inst::Match]));
+        for table in [
+            vec![],
+            vec![('a', 9)],
+            vec![('b', 1), ('a', 1)],
+            vec![('a', 1), ('a', 1)],
+        ] {
+            let mut bad = program(vec![Inst::Switch(0), Inst::Match]);
+            bad.tables = vec![table.into_boxed_slice()];
+            invalid(bad);
+        }
 
         let mut odd = program(vec![Inst::Match]);
         odd.slot_count = 1;
@@ -270,6 +311,17 @@ mod tests {
             },
         ] {
             assert_eq!(id_of(&p, limits), DiagnosticId::CompileLimit);
+        }
+    }
+
+    #[test]
+    fn a_switch_weighs_its_binary_search() {
+        for (entries, weight) in [(2, 3), (3, 3), (4, 4), (26, 6)] {
+            let mut p = program(vec![Inst::Switch(0), Inst::Match]);
+            let table: Vec<(char, u32)> = ('a'..='z').take(entries).map(|c| (c, 1)).collect();
+            p.tables = vec![table.into_boxed_slice()];
+            assert_eq!(p.weight(Inst::Switch(0)), weight, "{entries}");
+            p.validate(&Limits::default()).unwrap();
         }
     }
 

@@ -187,3 +187,71 @@ fn a_two_level_list_of_twenty_six_by_two_hundred() {
         .collect();
     gate("26 x 200 flat", &flat);
 }
+
+/// `length` lower-case letters in which none of `words` occurs, as near as a
+/// greedy choice can make it: the worst text for a search, since every letter
+/// keeps some prefix alive and the search never stops early. A position where
+/// every letter would end a word gets a space.
+fn text_without(words: &[String], length: usize) -> String {
+    let set: BTreeSet<&str> = words.iter().map(String::as_str).collect();
+    let mut rng = SplitMix64::new(SEED ^ 0x7EA7);
+    let mut text = String::with_capacity(length);
+    while text.len() < length {
+        let next = (0..100).find_map(|_| {
+            let c = char::from(b'a' + rng.bounded(26) as u8);
+            text.push(c);
+            let ends_a_word =
+                (3..=12.min(text.len())).any(|n| set.contains(&text[text.len() - n..]));
+            text.pop();
+            (!ends_a_word).then_some(c)
+        });
+        text.push(next.unwrap_or(' '));
+    }
+    text
+}
+
+/// The gate for M1b's trie: 5,000 keywords, searched for anywhere in 1 MB,
+/// within the **default** budgets. Unshared they cost about 10,000 steps a
+/// character and stopped after about 10,000 characters.
+#[test]
+fn five_thousand_keywords_over_a_megabyte() {
+    let words = keywords(5_000, 3, 12);
+    let checked = CheckedPattern::compile(&list(&words, Extent::Search), Limits::default())
+        .expect("compiles");
+    let text = text_without(&words, 1_000_000);
+    let spaces = text.matches(' ').count();
+    let started = Instant::now();
+    let (found, usage) = checked.find_with_usage(&text).expect("within budget");
+    assert_eq!(found, None);
+    println!(
+        "KEYWORDS | 5000 keywords over 1 MB, no match | {} steps | {} per character | {spaces} spaces | {} ms",
+        usage.steps,
+        usage.steps / 1_000_000,
+        started.elapsed().as_millis()
+    );
+    // And with a match at the very end.
+    let mut at_end = text.clone();
+    at_end.truncate(999_000);
+    at_end.push_str("   ");
+    at_end.push_str(&words[0]);
+    let found = checked
+        .find(&at_end)
+        .expect("within budget")
+        .expect("found");
+    assert_eq!(&at_end[found.span], words[0]);
+    // Every match, in random text that has many.
+    let mut rng = SplitMix64::new(SEED ^ 1);
+    let random: String = (0..200_000)
+        .map(|_| char::from(b'a' + rng.bounded(26) as u8))
+        .collect();
+    let started = Instant::now();
+    let (all, usage) = checked.find_all_with_usage(&random).expect("within budget");
+    assert!(all.len() > 1_000);
+    println!(
+        "KEYWORDS | 5000 keywords, find_all on 200 kB | {} matches | {} steps | {} memo bytes | {} ms",
+        all.len(),
+        usage.steps,
+        usage.memo_bytes,
+        started.elapsed().as_millis()
+    );
+}

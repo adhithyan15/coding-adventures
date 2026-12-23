@@ -51,10 +51,11 @@ Known limits:
   the default budgets; other branches are tried only against branches that can
   start with the same character. A list of a few hundred branches that are not
   plain literals (a keyword followed by a set, say) can still run out.
-- **Large keyword lists are slow to match.** The VM does not share prefixes:
-  a 5,000-keyword pattern costs about 10,000 steps per input character, so
-  the default `max_match_steps` stops an unanchored search after about 10,000
-  characters.
+- **Keyword lists share their prefixes when matching.** A choice's literal
+  branches are lowered as a trie: a search for 5,000 keywords of 3 to 12
+  letters costs about 16 steps per character (it was about 10,000), measured
+  over 1 MB of lower-case text. Only literal branches are shared; a branch
+  that is a keyword followed by something else still costs its own steps.
 - **Work** is `O(P²)` states but up to `O(P⁴)` steps in the worst case (long
   runs of optional steps). The budget is what is enforced.
 
@@ -150,8 +151,13 @@ cargo test -p safex-vm
   check and by brute force over every string up to six or seven characters,
   20,000 more about `one of` lists, and five deliberately broken checkers that
   the comparison must catch.
-- `tests/keywords.rs`: 400 and 5,000 keywords compile under the default
-  budgets, and are refused when one keyword appears twice.
+- `tests/keywords.rs`: 400, 1,000, 5,000 and 5,200 keywords compile under the
+  default budgets, are refused when one keyword appears twice, and 5,000 are
+  searched for over 1 MB.
+- `src/trie_tests.rs`: the shared keyword trie against the unshared program
+  and the oracle, with a broken trie that must be caught.
+- `src/memo_tests.rs`: iteration with and without the memo of dead states,
+  with broken memos that must be caught.
 - `tests/properties.rs`: 30,000 seeded random cases, and a negative control
   showing the comparison catches a wrong match rule.
 - `tests/regex_crosscheck.rs`: yes/no agreement with the `regex` crate.

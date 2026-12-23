@@ -23,17 +23,103 @@
 //! | search | body, `Match` |
 //! | each line | `Assert start-of-line`, body, `Assert end-of-line`, `Match` |
 //!
+//! The program the VM runs also shares the literal branches of a choice in a
+//! [`crate::trie`].
+//!
 //! For `each line` the VM additionally runs once per line, and never consumes
 //! past the line's end; inside one line, those two assertions hold only at
 //! its two ends.
 
 use crate::ir::{Extent, NodeKind, Pattern, PositionKind};
 use crate::program::{Assertion, Inst, Program, ISA_VERSION};
+use crate::trie::{partition, Sharing, Trie};
 use crate::validate::Validated;
+
+/// The size of each node when literal branches share a trie, and the tries.
+///
+/// The validator's sizes are of the unshared program. Children come before
+/// parents in the arena, so one pass in order fills the table. A node under
+/// `{0,0}` is never emitted and no trie is built for it, so the words that are
+/// built into tries fit in the program, which the validator bounded.
+fn shared_sizes(
+    pattern: &Pattern,
+    facts: &Validated,
+    sharing: Sharing,
+) -> Option<(Vec<u64>, Vec<Option<Trie>>)> {
+    let count = pattern.nodes.len();
+    let mut sizes = facts.size.clone();
+    let mut tries: Vec<Option<Trie>> = Vec::new();
+    tries.resize_with(count, || None);
+    if sharing == Sharing::Off {
+        return Some((sizes, tries));
+    }
+    // Parents come after children, so walking backwards sees a parent first.
+    let mut emitted = vec![false; count];
+    *emitted.get_mut(pattern.root.0)? = true;
+    for (index, node) in pattern.nodes.iter().enumerate().rev() {
+        let dropped = matches!(node.kind, NodeKind::Repeat { max: Some(0), .. });
+        if emitted[index] && !dropped {
+            for child in crate::validate::children(&node.kind) {
+                emitted[child.0] = true;
+            }
+        }
+    }
+    for (index, node) in pattern.nodes.iter().enumerate() {
+        if !emitted[index] {
+            continue;
+        }
+        // A child that was never emitted keeps the validator's size; only a
+        // `{0,0}` parent has one, and it multiplies it by nothing.
+        let of = |c: usize| sizes.get(c).copied();
+        let size = match &node.kind {
+            NodeKind::Seq(children) => children
+                .iter()
+                .try_fold(0_u64, |sum, c| sum.checked_add(of(c.0)?))?,
+            NodeKind::Choice(children) => {
+                let (branches, trie_size) = match partition(pattern, children) {
+                    Some((words, others)) => {
+                        let trie = Trie::new(&words, sharing);
+                        let size = trie.len() as u64;
+                        tries[index] = Some(trie);
+                        (others, Some(size))
+                    }
+                    None => (children.clone(), None),
+                };
+                let options = branches.len() as u64 + u64::from(trie_size.is_some());
+                let jumps = 2 * options.checked_sub(1)?;
+                branches
+                    .iter()
+                    .try_fold(jumps, |sum, c| sum.checked_add(of(c.0)?))?
+                    .checked_add(trie_size.unwrap_or(0))?
+            }
+            NodeKind::Capture { .. } => {
+                let child = crate::validate::children(&node.kind).first()?;
+                of(child.0)?.checked_add(2)?
+            }
+            NodeKind::Repeat {
+                child, min, max, ..
+            } => {
+                let (each, min) = (of(child.0)?, u64::from(*min));
+                let extra = match max {
+                    None => each.checked_add(2)?,
+                    Some(max) => each
+                        .checked_add(1)?
+                        .checked_mul(u64::from(*max).checked_sub(min)?)?,
+                };
+                each.checked_mul(min)?.checked_add(extra)?
+            }
+            _ => continue,
+        };
+        sizes[index] = size;
+    }
+    Some((sizes, tries))
+}
 
 /// What remains to be emitted.
 enum Task {
     Node(usize),
+    /// The trie of a choice, whose code ends at `usize`.
+    Trie(usize, usize),
     /// An instruction that belongs to a node whose code ends at `usize`.
     Emit(Inst, usize, usize),
 }
@@ -64,7 +150,17 @@ pub(crate) struct Layout {
 
 /// Lower a validated pattern. Returns `None` only if the validator and this
 /// function disagree, which the caller reports as `SFX-INT-001`.
-pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<(Program, Layout)> {
+///
+/// With [`Sharing::Trie`] the literal branches of each choice share a trie.
+/// The [`Layout`] is only meaningful with [`Sharing::Off`]: the ambiguity
+/// check reads that program.
+pub(crate) fn lower(
+    pattern: &Pattern,
+    facts: &Validated,
+    sharing: Sharing,
+) -> Option<(Program, Layout)> {
+    let (sizes, tries) = shared_sizes(pattern, facts, sharing)?;
+    let mut tables: Vec<Box<[(char, u32)]>> = Vec::new();
     let mut insts = Vec::new();
     let mut layout = Layout::default();
     let mut classes: Vec<Box<[(u32, u32)]>> = Vec::new();
@@ -85,6 +181,13 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<(Program, La
     let mut stack = vec![Task::Node(pattern.root.0)];
     while let Some(task) = stack.pop() {
         let index = match task {
+            Task::Trie(node, end) => {
+                let trie = tries.get(node)?.as_ref()?;
+                let after = insts.len().checked_add(trie.len())?;
+                trie.emit(&mut insts, &mut tables, after)?;
+                layout.origin.resize(insts.len(), (node, end));
+                continue;
+            }
             Task::Emit(inst, node, end) => {
                 insts.push(inst);
                 layout.origin.push((node, end));
@@ -93,7 +196,7 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<(Program, La
             Task::Node(index) => index,
         };
         let start = insts.len();
-        let size = |node: usize| usize::try_from(facts.size[node]).ok();
+        let size = |node: usize| usize::try_from(sizes[node]).ok();
         // Tasks in emission order; pushed reversed.
         let mut next = Vec::new();
         match &pattern.nodes.get(index)?.kind {
@@ -108,20 +211,38 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<(Program, La
             NodeKind::Seq(children) => next.extend(children.iter().map(|c| Task::Node(c.0))),
             NodeKind::Choice(children) => {
                 let end = start.checked_add(size(index)?)?;
+                // A branch is a child, or (`None`) the trie of the literals.
+                let branches: Vec<Option<usize>> =
+                    match (&tries[index], partition(pattern, children)) {
+                        (Some(_), Some((_, others))) => std::iter::once(None)
+                            .chain(others.into_iter().map(|c| Some(c.0)))
+                            .collect(),
+                        _ => children.iter().map(|c| Some(c.0)).collect(),
+                    };
                 let mut at = start;
-                let mut entries = Vec::with_capacity(children.len());
-                let (last, rest) = children.split_last()?;
-                for child in rest {
+                let mut entries = Vec::with_capacity(branches.len());
+                let (last, rest) = branches.split_last()?;
+                // The trie's end is where its code falls through to: the next
+                // instruction, `Jmp end` or `end` itself.
+                let code = |branch: &Option<usize>| match branch {
+                    Some(child) => Task::Node(*child),
+                    None => Task::Trie(index, end),
+                };
+                for branch in rest {
                     let entry = at.checked_add(1)?;
+                    let length = match branch {
+                        Some(child) => size(*child)?,
+                        None => tries[index].as_ref()?.len(),
+                    };
                     // Split, the branch, then the jump over the others.
-                    let after = at.checked_add(size(child.0)?)?.checked_add(2)?;
+                    let after = at.checked_add(length)?.checked_add(2)?;
                     next.push(Task::Emit(Inst::Split(entry, after), index, end));
-                    next.push(Task::Node(child.0));
+                    next.push(code(branch));
                     next.push(Task::Emit(Inst::Jmp(end), index, end));
                     entries.push(entry);
                     at = after;
                 }
-                next.push(Task::Node(last.0));
+                next.push(code(last));
                 entries.push(at);
                 if entries.len() > 1 {
                     layout.sites.push(Site {
@@ -188,6 +309,7 @@ pub(crate) fn lower(pattern: &Pattern, facts: &Validated) -> Option<(Program, La
         policies: pattern.policies,
         insts,
         classes,
+        tables,
         slot_count: facts.capture_names.len().checked_mul(2)?,
     };
     Some((program, layout))
@@ -211,7 +333,7 @@ mod tests {
         let k = ir.capture("x", s);
         let pattern = ir.finish(k, Extent::WholeText);
         let facts = validate(&pattern, &Limits::default()).unwrap();
-        let (program, layout) = lower(&pattern, &facts).unwrap();
+        let (program, layout) = lower(&pattern, &facts, Sharing::Off).unwrap();
         assert_eq!(layout.origin.len(), program.insts.len());
         assert_eq!(program.insts.len() as u64, facts.size[k.0] + 3);
         assert_eq!(program.classes.len(), 1, "copies share one class table");
@@ -234,7 +356,10 @@ mod tests {
         for pattern in [choice, repeat] {
             let mut facts = validate(&pattern, &Limits::default()).unwrap();
             facts.size[0] = usize::MAX as u64;
-            assert!(lower(&pattern, &facts).is_none(), "{pattern:?}");
+            assert!(
+                lower(&pattern, &facts, Sharing::Off).is_none(),
+                "{pattern:?}"
+            );
         }
     }
 }

@@ -1,0 +1,204 @@
+//! # Keyword lists as a trie of instructions
+//!
+//! A `one of` list lowered branch by branch is a chain of `Split`s, and a
+//! search that starts anywhere walks all of it at every position: 5,000
+//! keywords cost 10,000 steps per character. The program the VM runs shares
+//! the prefixes of a choice's **literal** branches instead:
+//!
+//! ```text
+//! either "car", "cat", "do", "dog"
+//!
+//!   0: Switch { c -> 1, d -> 4 }     one step chooses among the first letters
+//!   1: Char 'a'
+//!   2: Switch { r -> end, t -> end }
+//!   3: (nothing: both lead straight out)
+//!   4: Char 'o'
+//!   5: Split end 6                   "do" is a word, and also a prefix
+//!   6: Char 'g'                      then fall through to `end`
+//! ```
+//!
+//! ## Why results cannot change
+//!
+//! A literal branch matches one text and saves nothing, so every path through
+//! the trie stands for a branch and every branch has its path: the same texts,
+//! the same captures. Only the *order* of threads inside one start position
+//! could differ, and order only chooses between captures, which a pattern that
+//! passed the ambiguity check never has two of (under `ambiguity: report` it
+//! has none). The ambiguity check itself runs on the unshared program.
+//!
+//! ## Size
+//!
+//! The code is never longer than the unshared branches: an edge of the trie is
+//! either one `Char` or one table entry, and each word adds at most a `Switch`
+//! or `Split` and a `Jmp`, where the unshared list has a `Split` and a `Jmp`
+//! per branch. So every compile budget that admitted the unshared program
+//! admits this one.
+
+use crate::ir::{NodeId, NodeKind, Pattern};
+use crate::program::Inst;
+
+/// A target that means "leave the choice".
+const EXIT: usize = usize::MAX;
+
+/// The code of one trie, with targets counted from its first instruction.
+/// Falling off the end leaves the choice.
+pub(crate) struct Trie {
+    insts: Vec<Inst>,
+    tables: Vec<Vec<(char, usize)>>,
+}
+
+/// How lowering treats keyword lists. The VM's program is [`Sharing::Trie`];
+/// the other values are the unshared program the ambiguity check reads and
+/// that tests compare against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sharing {
+    /// Each branch on its own.
+    Off,
+    /// Literal branches share a trie.
+    Trie,
+    /// Broken on purpose: a word that is a prefix of another is lost.
+    #[cfg(test)]
+    ForgetPrefixWords,
+}
+
+/// Split the branches of a choice into the literal words and the others, if
+/// there are at least two words to share.
+pub(crate) fn partition<'p>(
+    pattern: &'p Pattern,
+    children: &[NodeId],
+) -> Option<(Vec<&'p str>, Vec<NodeId>)> {
+    let mut words = Vec::new();
+    let mut others = Vec::new();
+    for &child in children {
+        match &pattern.nodes.get(child.0)?.kind {
+            NodeKind::Literal { text, .. } => words.push(text.as_str()),
+            _ => others.push(child),
+        }
+    }
+    (words.len() >= 2).then_some((words, others))
+}
+
+impl Trie {
+    /// Lay out the trie of `words`, none of them empty.
+    ///
+    /// No tree is built: in the sorted list, the words below one trie node are
+    /// a contiguous run that shares its first `depth` bytes, so a node is just
+    /// `(run, depth)`. An explicit stack holds the runs still to write; words
+    /// can be long.
+    pub(crate) fn new(words: &[&str], sharing: Sharing) -> Self {
+        let mut words = words.to_vec();
+        words.sort_unstable();
+        words.dedup();
+        #[cfg(not(test))]
+        let _ = sharing;
+        let next = |word: &str, depth: usize| word.get(depth..).and_then(|s| s.chars().next());
+
+        let mut trie = Self {
+            insts: Vec::new(),
+            tables: Vec::new(),
+        };
+        // A run still to write, and the table entry that must point to it.
+        type Run = (usize, usize, usize, Option<(usize, usize)>);
+        let mut pending: Vec<Run> = vec![(0, words.len(), 0, None)];
+        while let Some((mut low, high, mut depth, patch)) = pending.pop() {
+            if let Some((table, entry)) = patch {
+                trie.tables[table][entry].1 = trie.insts.len();
+            }
+            loop {
+                // A word that ends here sorts first, and is there only once.
+                let ends = words.get(low).is_some_and(|w| w.len() == depth);
+                low += usize::from(ends);
+                if low >= high {
+                    trie.insts.push(Inst::Jmp(EXIT));
+                    break;
+                }
+                let keep = ends;
+                #[cfg(test)]
+                let keep = keep && sharing != Sharing::ForgetPrefixWords;
+                if keep {
+                    let on = trie.insts.len() + 1;
+                    trie.insts.push(Inst::Split(EXIT, on));
+                }
+                let (first, last) = (next(words[low], depth), next(words[high - 1], depth));
+                let Some(first) = first else {
+                    break;
+                };
+                if Some(first) == last {
+                    // Sorted, so every word between has it too.
+                    trie.insts.push(Inst::Char(first));
+                    depth += first.len_utf8();
+                    continue;
+                }
+                let table = trie.tables.len();
+                trie.insts.push(Inst::Switch(table));
+                let mut entries = Vec::new();
+                let mut children: Vec<Run> = Vec::new();
+                let mut from = low;
+                while from < high {
+                    let Some(c) = next(words[from], depth) else {
+                        break;
+                    };
+                    let to =
+                        from + words[from..high].partition_point(|w| next(w, depth) == Some(c));
+                    let below = depth + c.len_utf8();
+                    // A child with nothing after it needs no code: the table
+                    // leads straight out.
+                    if to - from > 1 || words[from].len() > below {
+                        children.push((from, to, below, Some((table, entries.len()))));
+                    }
+                    entries.push((c, EXIT));
+                    from = to;
+                }
+                // Pushed last first, so that they are written in order.
+                pending.extend(children.into_iter().rev());
+                trie.tables.push(entries);
+                break;
+            }
+        }
+        // The last jump out is the same as falling through.
+        if trie.insts.last() == Some(&Inst::Jmp(EXIT)) {
+            trie.insts.pop();
+        }
+        trie
+    }
+
+    /// The number of instructions.
+    pub(crate) fn len(&self) -> usize {
+        self.insts.len()
+    }
+
+    /// Append the code to `insts`, with `exit` as the first instruction after
+    /// the choice.
+    pub(crate) fn emit(
+        &self,
+        insts: &mut Vec<Inst>,
+        tables: &mut Vec<Box<[(char, u32)]>>,
+        exit: usize,
+    ) -> Option<()> {
+        let start = insts.len();
+        let to = |target: usize| {
+            if target == EXIT {
+                Some(exit)
+            } else {
+                start.checked_add(target)
+            }
+        };
+        let first_table = tables.len();
+        for &inst in &self.insts {
+            insts.push(match inst {
+                Inst::Jmp(t) => Inst::Jmp(to(t)?),
+                Inst::Split(a, b) => Inst::Split(to(a)?, to(b)?),
+                Inst::Switch(t) => Inst::Switch(first_table.checked_add(t)?),
+                other => other,
+            });
+        }
+        for table in &self.tables {
+            let table: Option<Vec<(char, u32)>> = table
+                .iter()
+                .map(|&(c, t)| Some((c, u32::try_from(to(t)?).ok()?)))
+                .collect();
+            tables.push(table?.into_boxed_slice());
+        }
+        Some(())
+    }
+}

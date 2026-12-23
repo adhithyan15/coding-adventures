@@ -304,7 +304,7 @@ impl<'a> Vm<'a> {
             }
             let inst = self.program.insts[pc];
             match inst {
-                Inst::Char(_) | Inst::Class(_) => {
+                Inst::Char(_) | Inst::Class(_) | Inst::Switch(_) => {
                     // Charged when it is tested against a character.
                     if self.next.len() >= self.max_threads {
                         return Err(exceeded(
@@ -354,7 +354,7 @@ impl<'a> Vm<'a> {
                         });
                     }
                 }
-                Inst::Char(_) | Inst::Class(_) => {}
+                Inst::Char(_) | Inst::Class(_) | Inst::Switch(_) => {}
             }
         }
         Ok(())
@@ -405,15 +405,24 @@ impl<'a> Vm<'a> {
                 }
                 let inst = self.program.insts[thread.pc];
                 meters.charge(self.program.weight(inst))?;
-                let consumes = match inst {
-                    Inst::Char(expected) => c == expected,
+                // Where a thread that consumes `c` goes on.
+                let on = match inst {
+                    Inst::Char(expected) => (c == expected).then_some(thread.pc + 1),
                     Inst::Class(class) => self.program.classes[class]
                         .iter()
-                        .any(|&(low, high)| (low..=high).contains(&u32::from(c))),
-                    _ => false,
+                        .any(|&(low, high)| (low..=high).contains(&u32::from(c)))
+                        .then_some(thread.pc + 1),
+                    Inst::Switch(table) => {
+                        let table = &self.program.tables[table];
+                        table
+                            .binary_search_by_key(&c, |&(c, _)| c)
+                            .ok()
+                            .map(|i| table[i].1 as usize)
+                    }
+                    _ => None,
                 };
-                if consumes {
-                    self.add(meters, thread.pc + 1, thread.start, thread.slots, after)?;
+                if let Some(pc) = on {
+                    self.add(meters, pc, thread.start, thread.slots, after)?;
                 }
             }
             self.current = threads;
@@ -441,6 +450,7 @@ mod tests {
     use super::*;
     use crate::ir::{Extent, Ir};
     use crate::lower::lower;
+    use crate::trie::Sharing;
     use crate::validate::validate;
 
     /// A thread that has not reached a `Save` must own no slot vector:
@@ -455,7 +465,7 @@ mod tests {
         let pattern = ir.finish(root, Extent::Search);
         let limits = Limits::default();
         let facts = validate(&pattern, &limits).unwrap();
-        let (program, _) = lower(&pattern, &facts).unwrap();
+        let (program, _) = lower(&pattern, &facts, Sharing::Off).unwrap();
         let mut meters = Meters::new(&limits, false);
         let mut vm = Vm::new(&program, "ab", &limits, &mut meters).unwrap();
 

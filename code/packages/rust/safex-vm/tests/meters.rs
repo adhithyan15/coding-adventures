@@ -24,10 +24,10 @@ fn checked(extent: Extent, limits: Limits, f: impl FnOnce(&mut Ir) -> NodeId) ->
     CheckedPattern::compile(&ir.finish(root, extent), limits).expect("unambiguous")
 }
 
-/// `(a|a)*`
+/// `(a|a)*`, the second `a` as a set so that the two keep separate threads.
 fn a_or_a_star(ir: &mut Ir) -> NodeId {
     let x = ir.literal("a");
-    let y = ir.literal("a");
+    let y = ir.set(&[('a', 'a')]);
     let c = ir.choice(&[x, y]);
     ir.repeat(c, 0, None)
 }

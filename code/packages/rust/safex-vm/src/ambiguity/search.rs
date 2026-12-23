@@ -502,6 +502,9 @@ impl<'a> Search<'a> {
             }
             match self.graph.insts[pc] {
                 Inst::Char(_) | Inst::Class(_) => out.leaves.push((Leaf::Consume(pc), saved)),
+                // Only the program the VM runs has these, never the one
+                // checked. Fail closed if one ever appears.
+                Inst::Switch(_) => return Err(Exhausted),
                 Inst::Match => out.leaves.push((Leaf::Match, saved)),
                 Inst::Jmp(target) => stack.push((target, saved)),
                 Inst::Split(first, second) => {
@@ -1045,6 +1048,7 @@ impl<'a> Search<'a> {
                     Inst::Split(first, second) => stack.extend([second, first]),
                     Inst::Assert(_) | Inst::Save(_) => stack.push(pc + 1),
                     Inst::Match => {}
+                    Inst::Switch(_) => return Err(Exhausted),
                 }
             }
             if nullable {

@@ -15,6 +15,7 @@ use crate::ir::{AmbiguityPolicy, LineFamily, PositionKind};
 use crate::lower::lower;
 use crate::program::Assertion;
 use crate::support;
+use crate::trie::Sharing;
 use crate::validate::validate;
 use crate::{CheckedPattern, Extent, Ir};
 use support::generate::Gen;
@@ -22,7 +23,7 @@ use support::oracle::{conflict, whole_parses};
 
 fn parts(pattern: &Pattern) -> (Program, Layout) {
     let facts = validate(pattern, &Limits::default()).expect("valid");
-    lower(pattern, &facts).expect("lowers")
+    lower(pattern, &facts, Sharing::Off).expect("lowers")
 }
 
 fn pattern(extent: Extent, f: impl FnOnce(&mut Ir) -> NodeId) -> Pattern {

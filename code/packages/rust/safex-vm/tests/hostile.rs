@@ -357,9 +357,15 @@ fn a_hundred_thousand_branches() {
     // call is refused at compile time.
     let branches = |limits: Limits, name: &str| {
         let mut ir = Ir::new();
-        let branches: Vec<NodeId> = (0..n).map(|_| ir.literal("a")).collect();
+        // Sets, not literals: equal literals would share one trie path, and
+        // so one thread.
+        let branches: Vec<NodeId> = (0..n).map(|_| ir.set(&[('a', 'a')])).collect();
         let root = ir.choice(&branches);
         let p = reporting(ir.finish(root, Extent::Search));
+        let limits = Limits {
+            max_class_ranges: n,
+            ..limits
+        };
         compiled(name, &p, limits)
     };
     let tight = Limits {

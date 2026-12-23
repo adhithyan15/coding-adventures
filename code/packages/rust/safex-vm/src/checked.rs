@@ -41,6 +41,7 @@ use crate::limits::Limits;
 use crate::lower::lower;
 use crate::memo::Rule;
 use crate::program::Program;
+use crate::trie::Sharing;
 use crate::validate::validate;
 use crate::vm::{workspace_bytes, Found, Meters, Usage, Vm, Window};
 use std::borrow::Cow;
@@ -125,11 +126,27 @@ impl CheckedPattern {
     /// of budget is `SFX-LIM-007`. Under `report` the outcome is only
     /// recorded.
     pub fn compile(pattern: &Pattern, limits: Limits) -> Result<Self, CompileError> {
+        Self::compile_sharing(pattern, limits, Sharing::Trie)
+    }
+
+    /// [`Self::compile`] with the VM's treatment of keyword lists chosen by
+    /// the caller; only tests choose anything but `Trie`.
+    pub(crate) fn compile_sharing(
+        pattern: &Pattern,
+        limits: Limits,
+        sharing: Sharing,
+    ) -> Result<Self, CompileError> {
         let facts = validate(pattern, &limits)?;
-        let (program, layout) = lower(pattern, &facts).ok_or_else(|| {
-            CompileError::global(DiagnosticId::CompilerInvariant, "lowering failed")
-        })?;
-        program.validate(&limits)?;
+        let lowered = |sharing| {
+            let (program, layout) = lower(pattern, &facts, sharing).ok_or_else(|| {
+                CompileError::global(DiagnosticId::CompilerInvariant, "lowering failed")
+            })?;
+            program.validate(&limits)?;
+            Ok::<_, CompileError>((program, layout))
+        };
+        // The check reads the branches as written; the VM runs them shared.
+        let (checked, layout) = lowered(Sharing::Off)?;
+        let (program, _) = lowered(sharing)?;
         // A pattern whose every call would fail on workspace is refused now,
         // not at each call. The VM checks the same number again before it
         // allocates.
@@ -139,7 +156,7 @@ impl CheckedPattern {
                 "matching this program would exceed max_vm_workspace_bytes",
             ));
         }
-        let ambiguity = ambiguity::analyse(pattern, &program, &layout, &limits)?;
+        let ambiguity = ambiguity::analyse(pattern, &checked, &layout, &limits)?;
         // Exhaustive on purpose: a new policy must say what it does with an
         // ambiguous pattern before this compiles. It cannot fail open.
         match pattern.policies.ambiguity {
