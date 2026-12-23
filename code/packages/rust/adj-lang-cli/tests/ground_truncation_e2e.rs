@@ -132,11 +132,35 @@ fn plain_queries_share_one_search_budget() {
     for i in 0..300 {
         src.push_str(&format!("relate d(x{i})\n"));
     }
+    for i in 0..3_000 {
+        src.push_str(&format!("relate e(z{i}, m)\n"));
+    }
     src.push_str(
-        "rule { head: h when: d($a), d($b), d($c), nope($a, $b, $c) }\n\
+        "rule { head: h when: d($a), d($b), e($a, k) }\n\
          rule { head: k when: d($a), nope($a, $a, $a) }\n? h\n? k\n",
     );
     let (code, out) = run("gt_shared", &src);
     assert_eq!(code, 0, "{}", &out[..out.len().min(400)]);
     assert!(out.contains("\"truncated_queries\":[\"h\",\"k\"]"), "{out}");
+}
+
+/// Every clause tried against a goal copies the goal, so a large one is paid
+/// for each time.
+#[test]
+fn a_large_goal_is_charged_on_every_attempt() {
+    let args: Vec<String> = (0..2_000).map(|i| format!("a{i}")).collect();
+    let mut src = String::new();
+    for i in 0..16 {
+        src.push_str(&format!("relate n(c{i})\n"));
+    }
+    for i in 0..500 {
+        src.push_str(&format!("relate h(z{i}, m)\n"));
+    }
+    src.push_str(&format!(
+        "rule {{ head: q when: n($i), n($j), h(f({}), k) }}\n? q\n",
+        args.join(", ")
+    ));
+    let (code, out) = run("gt_wide", &src);
+    assert_eq!(code, 0, "{}", &out[..out.len().min(400)]);
+    assert!(out.contains("\"truncated_queries\":[\"q\"]"), "{out}");
 }

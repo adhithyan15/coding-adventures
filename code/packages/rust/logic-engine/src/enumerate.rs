@@ -204,7 +204,7 @@ impl SearchBudget {
         for term in clause {
             let mut stack = vec![term];
             while let Some(term) = stack.pop() {
-                self.spend(1)?;
+                self.spend(term.node_weight())?;
                 if let Term::Compound { args, .. } = term {
                     stack.extend(args);
                 }
@@ -232,7 +232,7 @@ impl SearchBudget {
                 stack.push(goal);
             }
             while let Some(term) = stack.pop() {
-                held += 1;
+                held += term.node_weight();
                 if let Term::Compound { args, .. } = term {
                     stack.extend(args);
                 }
@@ -248,7 +248,6 @@ impl SearchBudget {
             }
             None => {
                 self.kept = 0;
-                self.work = 0;
                 Err(ResolutionLimitExceeded)
             }
         }
@@ -261,22 +260,25 @@ impl SearchBudget {
         &mut self,
         term: &Term,
         subst: &Substitution,
-    ) -> Result<(), ResolutionLimitExceeded> {
+    ) -> Result<usize, ResolutionLimitExceeded> {
         if !self.limited() {
-            return Ok(());
+            return Ok(0);
         }
         let mut stack = vec![term];
-        let mut nodes = 0usize;
+        let (mut nodes, mut weight) = (0usize, 0usize);
         while let Some(term) = stack.pop() {
+            let term = subst.resolve_ref(term);
             nodes += 1;
-            if let Term::Compound { args, .. } = subst.resolve_ref(term) {
+            weight += term.node_weight();
+            if let Term::Compound { args, .. } = term {
                 stack.extend(args);
             }
             if nodes + stack.len() > self.max_term_nodes {
                 return Err(ResolutionLimitExceeded);
             }
         }
-        self.spend(nodes)
+        self.spend(weight)?;
+        Ok(weight)
     }
 }
 
@@ -349,10 +351,12 @@ fn solve(
         return Err(ResolutionLimitExceeded);
     }
     let resolved = subst.walk(goal);
-    budget.measure(&resolved, subst)?;
+    let goal_size = budget.measure(&resolved, subst)?;
     let bindings = budget.size_of(subst);
     // Sizing the bindings walks them, whether or not any clause then matches.
     budget.spend(bindings)?;
+    // Each attempt below copies the goal as well as the bindings.
+    let bindings = bindings + goal_size;
     let mut results: Vec<(Substitution, Vec<ProofStep>)> = Vec::new();
 
     // Try every matching Fact.
@@ -674,6 +678,21 @@ mod tests {
             max_term_nodes: 10_000,
         };
         assert!(enumerate_within(&wide, &kb, &mut budget).truncated);
-        assert_eq!(budget.work, 0, "an exhausted budget stays exhausted");
+        assert!(
+            budget.work > 0,
+            "one oversized search leaves the rest their work"
+        );
+    }
+
+    #[test]
+    fn a_long_atom_is_charged_by_its_length() {
+        let goal = Term::Atom("a".repeat(64_000));
+        let mut budget = SearchBudget {
+            work: 100,
+            kept: 100,
+            max_term_nodes: 100,
+        };
+        assert!(enumerate_within(&goal, &KnowledgeBase::new(), &mut budget).truncated);
+        assert_eq!(budget.work, 0, "spent work stays spent");
     }
 }

@@ -210,6 +210,19 @@ pub enum Term {
     Compound { functor: String, args: Vec<Term> },
 }
 
+impl Term {
+    /// What copying this node alone costs, in units of about one small node:
+    /// text counts by its length, so a budget cannot be passed by one huge atom.
+    pub fn node_weight(&self) -> usize {
+        let text = match self {
+            Term::Atom(s) | Term::Str(s) => s.len(),
+            Term::Compound { functor, .. } => functor.len(),
+            Term::Num(_) | Term::Var(_) => 0,
+        };
+        1 + text / 64
+    }
+}
+
 impl fmt::Display for Term {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -354,7 +367,7 @@ impl Substitution {
         for bound in self.bindings.values() {
             stack.push(bound);
             while let Some(term) = stack.pop() {
-                nodes += 1;
+                nodes += term.node_weight();
                 if let Term::Compound { args, .. } = term {
                     stack.extend(args);
                 }
@@ -375,7 +388,8 @@ impl Substitution {
     /// walking through bindings. Used by [`unify`] to implement the
     /// occurs-check.
     fn occurs(&self, var_id: u64, term: &Term) -> bool {
-        match self.walk(term) {
+        // By reference: `walk` would copy the whole subterm at every level.
+        match self.resolve_ref(term) {
             Term::Var(v) => v.id == var_id,
             Term::Compound { args, .. } => args.iter().any(|a| self.occurs(var_id, a)),
             _ => false,
@@ -577,6 +591,19 @@ mod tests {
     #[test]
     fn unify_int_and_float_does_not_succeed() {
         assert!(unify(&int(1), &float(1.0), &Substitution::empty()).is_none());
+    }
+
+    #[test]
+    fn occurs_check_on_a_deep_term_does_not_copy_it_per_level() {
+        let heavy = "a".repeat(500_000);
+        let mut deep = atom("end");
+        for _ in 0..400 {
+            deep = compound("f", vec![atom(&heavy), deep]);
+        }
+        let started = std::time::Instant::now();
+        let x = Term::Var(var("X"));
+        assert!(unify(&x, &deep, &Substitution::empty()).is_some());
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

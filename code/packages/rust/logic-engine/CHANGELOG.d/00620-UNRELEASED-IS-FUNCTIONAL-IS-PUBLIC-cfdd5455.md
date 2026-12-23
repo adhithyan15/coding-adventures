@@ -29,3 +29,6 @@
 - A search budget charges the goals its results own, and stays spent once
   exhausted.
 
+- Budgeted searches charge the goal on every clause attempt and count long text
+  by its length; one oversized result no longer spends the whole work budget.
+
