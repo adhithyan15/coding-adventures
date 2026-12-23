@@ -275,4 +275,7 @@ targets! {
     short_hex_colour, long_hex_colour: hex_colour;
     short_email_address, long_email_address: email_address;
     short_dot_atom_email_address, long_dot_atom_email_address: dot_atom_email_address;
+    short_full_date, long_full_date: full_date;
+    short_full_time, long_full_time: full_time;
+    short_date_time, long_date_time: date_time;
 }

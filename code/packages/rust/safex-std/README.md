@@ -91,6 +91,21 @@ does. `dot_atom_email_address` refuses them (RFC 5322 §3.2.3 `dot-atom-text`
 for the local part). Both refuse a dot at either end of the domain, or two
 together.
 
+### `full_date`, `full_time`, `date_time` (`safex-std/rfc3339`)
+
+RFC 3339 §5.6 and §5.7
+<https://www.rfc-editor.org/rfc/rfc3339#section-5.6>.
+
+- **The calendar is checked**, leap years included, as a finite table in the
+  pattern (two look-backs of at most ten characters).
+- **Leap seconds are not**: `:60` is accepted in any minute. Which instants had
+  one is a table that changes by announcement.
+- `T` and `Z` in either case; a space instead of `T` is refused.
+- Offsets to `±23:59`; `-00:00` is accepted. A fraction has no length limit.
+
+Captures: `year`, `month`, `day`; `hour`, `minute`, `second`, `offset`; under
+`date` and `time` in `date_time`.
+
 <!-- built-ins -->
 
 ## Read this before using one
@@ -118,6 +133,9 @@ been shown. Nothing here is proved.
 | `hex_colour` | 20, 185, 186, 1333 | Accepts exactly the four forms; linear | Vectors; all strings to 10 characters over `#a1g`; differential with a control; metered steps; `explain` | Modelled |
 | `email_address`, `dot_atom_email_address` | 20, 185, 186 | Accepts exactly the stated grammar, including its loose local part | Vectors; all strings to 9 characters over `a.-@`; label lengths 1 to 130; differential with controls | Modelled |
 | `email_address`, `dot_atom_email_address` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain` finds no issue | Modelled |
+| `full_date` | 20, 185, 1286 | Only dates on the proleptic Gregorian calendar, years 0000 to 9999 | Every month end of every year (2,425 leap days accepted), against arithmetic | Modelled |
+| `full_time`, `date_time` | 20, 185, 186 | RFC 3339 fields and offsets; leap seconds not checked | §5.8 examples; every two-digit value of each clock field; differential with a control | Modelled |
+| the three | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain` finds no issue | Modelled |
 <!-- evidence -->
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The crate | 22 | No host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |

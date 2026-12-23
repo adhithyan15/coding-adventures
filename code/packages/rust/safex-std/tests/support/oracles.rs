@@ -74,3 +74,64 @@ pub fn dot_atom_email_address(s: &str) -> bool {
         && s.split_once('@')
             .is_some_and(|(local, _)| local.split('.').all(|atom| !atom.is_empty()))
 }
+
+/// Exactly `n` ASCII digits, as a number.
+fn number(s: &str, n: usize) -> Option<u32> {
+    (s.len() == n && digits(s))
+        .then(|| s.parse().ok())
+        .flatten()
+}
+
+/// RFC 3339 §5.6 `full-date`, with §5.7's limit on the day worked out by
+/// arithmetic (appendix C), not by table.
+pub fn full_date(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    let &[year, month, day] = parts.as_slice() else {
+        return false;
+    };
+    let (Some(y), Some(m), Some(d)) = (number(year, 4), number(month, 2), number(day, 2)) else {
+        return false;
+    };
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let days = match m {
+        2 => 28 + u32::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return false,
+    };
+    (1..=days).contains(&d)
+}
+
+/// `HH:MM`, to 23:59.
+fn hour_minute(s: &str) -> bool {
+    s.split_once(':').is_some_and(|(h, m)| {
+        number(h, 2).is_some_and(|h| h < 24) && number(m, 2).is_some_and(|m| m < 60)
+    })
+}
+
+/// `partial-time time-offset`.
+pub fn full_time(s: &str) -> bool {
+    let Some(at) = s.find(['Z', 'z', '+', '-']) else {
+        return false;
+    };
+    let (time, offset) = s.split_at(at);
+    let offset_ok =
+        matches!(offset, "Z" | "z") || offset.strip_prefix(['+', '-']).is_some_and(hour_minute);
+    let (whole, fraction) = match time.split_once('.') {
+        Some((w, f)) => (w, Some(f)),
+        None => (time, None),
+    };
+    let parts: Vec<&str> = whole.rsplitn(2, ':').collect();
+    let &[second, rest] = parts.as_slice() else {
+        return false;
+    };
+    offset_ok
+        && fraction.is_none_or(digits)
+        && hour_minute(rest)
+        && number(second, 2).is_some_and(|s| s <= 60)
+}
+
+pub fn date_time(s: &str) -> bool {
+    s.find(['T', 't'])
+        .is_some_and(|at| full_date(&s[..at]) && full_time(&s[at + 1..]))
+}

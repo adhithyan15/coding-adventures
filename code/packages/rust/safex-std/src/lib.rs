@@ -101,7 +101,7 @@ macro_rules! modules {
     };
 }
 
-modules!["ipv4", "uuid", "colour", "email"];
+modules!["ipv4", "uuid", "colour", "email", "rfc3339"];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +145,21 @@ pub const BUILT_INS: &[BuiltIn] = &[
         name: "dot_atom_email_address",
         module: "safex-std/email",
         accepts: "the same, with an RFC 5322 dot-atom local part",
+    },
+    BuiltIn {
+        name: "full_date",
+        module: "safex-std/rfc3339",
+        accepts: "an RFC 3339 full-date that is on the calendar",
+    },
+    BuiltIn {
+        name: "full_time",
+        module: "safex-std/rfc3339",
+        accepts: "an RFC 3339 full-time",
+    },
+    BuiltIn {
+        name: "date_time",
+        module: "safex-std/rfc3339",
+        accepts: "an RFC 3339 date-time",
     },
 ];
 
