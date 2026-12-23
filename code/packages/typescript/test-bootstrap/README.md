@@ -14,12 +14,13 @@ Zero-dependency TypeScript/JavaScript Level 0 bootstrap harness, TFV v1 parser, 
 ## Sabotage: proving a suite can fail (`never-pass`)
 
 A suite that passes proves little until it has been seen to fail. Run it with
-`TF_SABOTAGE=never-pass` and every assertion fails: each `expect` matcher
+the `never-pass` preload and every assertion fails: each `expect` matcher
 (negated or not, `.resolves`/`.rejects` too), `expect.fail`,
 `expectCallOrder`, `assertProperty`, `Ctx.deepEqual` and `Ctx.errorIs`.
 
 ```sh
-TF_SABOTAGE=never-pass node --experimental-strip-types --test --test-reporter=tap tests/*.test.ts
+node --experimental-strip-types --import @coding-adventures/test-bootstrap/never-pass \
+     --test --test-reporter=tap tests/*.test.ts
 ```
 
 **The run must fail, but a non-zero exit is not enough.** One real assertion
@@ -38,12 +39,14 @@ subtest hooks do not count for the parent body.
 
 Rules:
 
-- The switch is an environment variable, read **once at import**, because a test
-  runner is plain `node --test` and each test file runs in its own process. The
-  CLI's `--sabotage never-pass FILES` sets it for you (the flag decides: without
-  it the CLI sets `none`). Any other `--sabotage` mode with test files is a
-  usage error (exit 2); it used to be accepted and ignored.
-- Any value other than exactly `never-pass` means normal mode.
+- The mode is injected, not read from the environment. The preload runs before
+  any test module (in the runner and in each test file's process) and the mode
+  can be set only once, so a test cannot change it. The CLI's
+  `--sabotage never-pass FILES` adds the preload for you. Any other `--sabotage`
+  mode with test files is a usage error (exit 2); it used to be accepted and
+  ignored.
+- The preload and the tests must resolve to the same copy of this package. With
+  two copies the run passes, which a judge rejects.
 - Assertions in hooks and directly in `describe` bodies keep their real
   verdict. Otherwise one `expect` in a `beforeEach` would make every empty test
   in the suite look checked.
@@ -52,7 +55,7 @@ Rules:
 - Assertions made by `node:assert`, or by another package's own helpers, are not
   affected, so tests using only those get no asserted diagnostic.
 - The diagnostics catch mistakes, not a hostile test. A test can read the
-  environment variable, print a look-alike line with `console.log`, or call
+  process arguments, print a look-alike line with `console.log`, or call
   `t.todo` through the prototype. A judge needs its own source rules for that.
   A `t.todo()`/`t.skip()` placed after an assertion never runs under sabotage, so
   a judge must reject `TODO` and `SKIP` in the normal run too.

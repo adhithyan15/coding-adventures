@@ -125,10 +125,14 @@ Every harness must prove it detects failures. Running with `--sabotage` intentio
 ### 6.1 `never-pass` for real test files
 
 The corpus sabotage above says nothing about a package's own test files. For
-those, `TF_SABOTAGE=never-pass`, read once at import, makes every assertion
-helper of this package fail (KILN22 §4.2, decision P19). The CLI passes
-`--sabotage never-pass` to test files and rejects every other mode there (exit
-2). Assertions in this package's hooks and in `describe` bodies keep their real
+those, the preload
+`node --import @coding-adventures/test-bootstrap/never-pass --test ...` makes
+every assertion helper of this package fail (KILN22 §4.2, decision P19). The
+library reads no environment variable: the preload injects the mode, which can
+be set only once and not after the first test definition or assertion. This
+replaces the `TF_SABOTAGE` variable KILN22 §4.2 names. The CLI adds the preload
+for `--sabotage never-pass` with test files and rejects every other mode there
+(exit 2). Assertions in this package's hooks and in `describe` bodies keep their real
 verdict.
 
 Each test defined with this package's `it`/`test` reports whether its own body

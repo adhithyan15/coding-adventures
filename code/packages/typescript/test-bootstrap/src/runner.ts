@@ -15,7 +15,7 @@
 import nodeTest from "node:test";
 import { formatTitle, templateRows } from "./each.js";
 import { fn, spyOn, vi } from "./mock.js";
-import { guardDescribeBody, guardHookBody, guardTestBody, NEVER_PASS } from "./sabotage.js";
+import { guardDescribeBody, guardHookBody, guardTestBody, neverPass } from "./sabotage.js";
 
 export { fn, spyOn, vi };
 export type { Mock, MockFn, MockState, MockResult, AnyFunction } from "./mock.js";
@@ -44,7 +44,7 @@ type Kind = "suite" | "test";
 
 /** In normal mode the body is untouched; under `never-pass` see sabotage.ts. */
 function guard(kind: Kind, body: Body | undefined, optedOut: boolean): Body | undefined {
-  if (!NEVER_PASS) return body;
+  if (!neverPass()) return body;
   if (kind === "suite") return body && (guardDescribeBody(body, optedOut) as Body);
   // A test without a body passes in node:test; give it one so it gets reported.
   return guardTestBody(body ?? (() => {}), optedOut) as Body;
@@ -111,12 +111,13 @@ function wrap(kind: Kind, node: Base & { skip: Base; only: Base; todo: Base }): 
 export const describe: Definer = wrap("suite", nodeTest.describe as unknown as Parameters<typeof wrap>[1]);
 export const it: Definer = wrap("test", nodeTest.it as unknown as Parameters<typeof wrap>[1]);
 export const test: Definer = wrap("test", nodeTest.test as unknown as Parameters<typeof wrap>[1]);
-// Hooks are node's own in normal mode.  Under `never-pass` they are wrapped so
-// that an assertion used as a setup check does not fail every test beside it.
+// Hooks go straight to node:test in normal mode.  Under `never-pass` the body is
+// wrapped so that an assertion used as a setup check does not fail every test
+// beside it.  The mode is asked at registration, not at import.
 function hook<H extends (fn: () => void | Promise<void>) => void>(register: H): H {
-  if (!NEVER_PASS) return register;
+  const registerWith = register as unknown as (...args: unknown[]) => void;
   const wrapped = (body: Body, ...rest: unknown[]): void =>
-    (register as unknown as (...args: unknown[]) => void)(guardHookBody(body), ...rest);
+    registerWith(neverPass() ? guardHookBody(body) : body, ...rest);
   return wrapped as unknown as H;
 }
 

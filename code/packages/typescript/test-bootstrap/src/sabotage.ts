@@ -3,7 +3,8 @@
  *
  * A test suite that passes proves little until you have seen it fail.  Think of
  * a smoke alarm: you do not trust its silence until you have held a match under
- * it.  `never-pass` is that match.  Run a suite with `TF_SABOTAGE=never-pass`
+ * it.  `never-pass` is that match.  Run a suite with
+ * `node --import @coding-adventures/test-bootstrap/never-pass --test ...`
  * and every assertion this package offers fails, whatever the values are:
  *
  *   | test body                        | normal run | never-pass run          |
@@ -25,10 +26,11 @@
  * subtests and their hooks is not the body's own.  A `todo` or `skip` test is
  * never reported as asserted.
  *
- * The switch is read ONCE, when this module is first imported, so a test cannot
- * turn it off half way through a run.  Anything other than the exact string
- * `never-pass` leaves the harness in normal mode: a mistyped sabotage run then
- * passes, which a judge (who expects failure) rejects.
+ * The mode is INJECTED, not read from the host: this module looks at no
+ * environment variable.  The preload entry (never-pass.ts) calls `armSabotage`
+ * before any test module is loaded, and the mode can be set only once, so a
+ * test cannot turn it off.  A run that forgets the preload passes, which a judge
+ * (who expects failure) rejects.
  *
  * Where an assertion does NOT fail: inside a hook (`before`, `beforeEach`, ...)
  * or directly inside a `describe` body.  Those are setup, not evidence.  If an
@@ -36,10 +38,36 @@
  * would make empty tests look as if they checked something.
  */
 import { AsyncLocalStorage, createHook, executionAsyncId } from "node:async_hooks";
-import process from "node:process";
 
-/** True when this process runs under `TF_SABOTAGE=never-pass`. */
-export const NEVER_PASS: boolean = process.env.TF_SABOTAGE === "never-pass";
+export type SabotageMode = "none" | "never-pass";
+
+// One-shot state.  `fixed` turns true on the first `armSabotage` call, or the
+// first time anything asks which mode is in force (the first test definition,
+// hook or assertion), whichever comes first.
+let armed = false;
+let fixed = false;
+
+/**
+ * Choose the mode, once.  Internal to the package: `index.ts` does not export it
+ * and the `./sabotage` subpath is closed.
+ */
+export function armSabotage(mode: SabotageMode): void {
+  if (mode !== "none" && mode !== "never-pass") {
+    throw new TypeError("armSabotage: the mode is none or never-pass");
+  }
+  if (fixed) {
+    throw new Error("armSabotage: the sabotage mode is already fixed");
+  }
+  fixed = true;
+  armed = mode === "never-pass";
+  if (armed) trackSubtestWork();
+}
+
+/** Which mode is in force.  Asking fixes it. */
+export function neverPass(): boolean {
+  fixed = true;
+  return armed;
+}
 
 /** Prefix of the TAP diagnostic for a test whose own body reached an assertion. */
 export const ASSERTED_MARKER = "tf-never-pass: asserted";
@@ -48,7 +76,7 @@ export const ASSERTED_MARKER = "tf-never-pass: asserted";
 export const NO_ASSERTION_MARKER = "tf-never-pass: no-assertion";
 
 /** Message of every failure that sabotage causes. */
-export const NEVER_PASS_MESSAGE = "TF_SABOTAGE=never-pass: every assertion fails";
+export const NEVER_PASS_MESSAGE = "sabotage never-pass: every assertion fails";
 
 // `AsyncLocalStorage` attributes an assertion to the test (or hook) whose async
 // chain made it.  A plain global counter would let a promise left over from one
@@ -68,7 +96,7 @@ const optedOutSuite = new AsyncLocalStorage<boolean>();
 // node:test runs each of them as an async resource of type "Test".  Remember
 // every such resource created inside a test, and everything it starts.
 const subtestWork = new Set<number>();
-if (NEVER_PASS) {
+function trackSubtestWork(): void {
   createHook({
     init(id: number, type: string): void {
       if (subtestWork.has(executionAsyncId()) || (type === "Test" && scopes.getStore()?.isTest)) {
@@ -87,7 +115,7 @@ let describeDepth = 0;
  * In normal mode it is a constant `false`.
  */
 export function assertionMustFail(): boolean {
-  if (!NEVER_PASS) return false;
+  if (!neverPass()) return false;
   const scope = scopes.getStore();
   if (scope === undefined) return describeDepth === 0;
   if (!scope.isTest) return false;

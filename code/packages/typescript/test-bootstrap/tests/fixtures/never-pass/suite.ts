@@ -1,6 +1,6 @@
 /**
  * Specimen suite for tests/never-pass.test.ts, which runs it in a child process
- * both normally and under TF_SABOTAGE=never-pass.  The name prefix says what
+ * both normally and with the never-pass preload.  The name prefix says what
  * each test must report:
  *
  *   asserts:  ok normally, not ok under sabotage

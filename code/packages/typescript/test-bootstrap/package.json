@@ -14,6 +14,10 @@
       "import": "./dist/index.js"
     },
     "./sabotage": null,
+    "./never-pass": {
+      "types": "./dist/never-pass.d.ts",
+      "import": "./dist/never-pass.js"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "import": "./dist/*.js"

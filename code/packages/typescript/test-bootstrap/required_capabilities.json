@@ -2,13 +2,6 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/test-bootstrap",
-  "capabilities": [
-    {
-      "category": "env",
-      "action": "read",
-      "target": "TF_SABOTAGE",
-      "justification": "The never-pass sabotage switch (src/sabotage.ts) is read once at import; node --test offers no other way to reach test files."
-    }
-  ],
-  "justification": "Unsigned proposal, covering the library (src/) only: it evaluates in memory and its single ambient read is the TF_SABOTAGE switch. The CLI (bin/cli.mjs) also reads the environment (including TF_CORPUS), reads files and spawns processes; those are out of scope here and not declared."
+  "capabilities": [],
+  "justification": "Pure computation. The library (src/) evaluates in memory and takes its sabotage mode by injection. The CLI (bin/cli.mjs) reads the environment (including TF_CORPUS), reads files and spawns processes; those are out of scope here and not declared."
 }

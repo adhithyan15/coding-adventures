@@ -9,7 +9,7 @@ exported the mode as `TF_SABOTAGE` and nothing read it, so the "negative
 control" ran the suite unchanged. The self-corpus sabotage check kept passing,
 which hid it, because it takes a different code path.
 
-Fix: `never-pass` is read by the assertion helpers themselves, other modes with
+Fix: `never-pass` is injected by a preload that the assertion helpers obey, other modes with
 test files are a usage error, and the self-test mutates the built package to
 prove it notices a switch that does nothing.
 

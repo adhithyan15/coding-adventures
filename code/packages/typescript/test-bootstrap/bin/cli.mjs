@@ -75,8 +75,12 @@ async function main() {
       }
     }
 
+    // `never-pass` reaches test files through this package's preload entry.
+    const preload =
+      sabotage === "never-pass" ? ["--import", new URL("../dist/never-pass.js", import.meta.url).href] : [];
     const nodeArgs = [
       "--experimental-strip-types",
+      ...preload,
       "--test",
       ...resolvedFiles,
     ];
@@ -90,7 +94,6 @@ async function main() {
       env: {
         ...cleanEnv,
         TF_SEED: String(seed),
-        TF_SABOTAGE: sabotage,
       },
     });
 

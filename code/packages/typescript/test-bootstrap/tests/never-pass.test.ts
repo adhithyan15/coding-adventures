@@ -1,7 +1,7 @@
 /**
- * Self-test of `TF_SABOTAGE=never-pass` (src/sabotage.ts).
+ * Self-test of the `never-pass` sabotage mode (src/sabotage.ts).
  *
- * The mode is read once per process, so every check runs a specimen suite in a
+ * The mode is fixed once per process, so every check runs a specimen suite in a
  * child `node --test` and reads its TAP.  The last two cases are negative
  * controls: they break a copy of the built package and require the same checks
  * to notice.
@@ -31,12 +31,16 @@ interface Run {
   stderr: string;
 }
 
-function run(command: string[], sabotage?: string): Run {
-  const env: Record<string, string | undefined> = { ...process.env };
+const moduleUrl = (root: string, name: string): string => pathToFileURL(path.join(root, "dist", name)).href;
+
+function node(command: string[], extraEnv: Record<string, string> = {}) {
+  const env: Record<string, string | undefined> = { ...process.env, ...extraEnv };
   delete env.NODE_TEST_CONTEXT;
-  delete env.TF_SABOTAGE;
-  if (sabotage !== undefined) env.TF_SABOTAGE = sabotage;
-  const child = spawnSync(process.execPath, command, { encoding: "utf-8", env });
+  return spawnSync(process.execPath, command, { encoding: "utf-8", env, cwd: PACKAGE });
+}
+
+function run(command: string[], extraEnv: Record<string, string> = {}): Run {
+  const child = node(command, extraEnv);
 
   const results = new Map<string, "ok" | "not ok">();
   const asserted: string[] = [];
@@ -61,22 +65,26 @@ function run(command: string[], sabotage?: string): Run {
   return { status: child.status, results, asserted, unasserted, markerLines, stderr: String(child.stderr) };
 }
 
-function specimen(root: string, file: string, sabotage?: string): Run {
+/** Run a specimen file; `preload` is what `--import` names, if anything. */
+function specimen(root: string, file: string, preload?: string, extraEnv: Record<string, string> = {}): Run {
   const target = path.join(root, "tests", "fixtures", "never-pass", file);
-  return run(["--experimental-strip-types", "--test", "--test-reporter=tap", target], sabotage);
+  const imported = preload === undefined ? [] : ["--import", preload];
+  return run(["--experimental-strip-types", ...imported, "--test", "--test-reporter=tap", target], extraEnv);
 }
+
+const sabotaged = (root: string, file: string): Run => specimen(root, file, moduleUrl(root, "never-pass.js"));
 
 /** What a judge would hold against a `never-pass` run of the specimens. */
 function problems(root: string): string[] {
   const found: string[] = [];
   for (const file of ["suite.ts", "matchers.ts"]) {
-    const sabotaged = specimen(root, file, "never-pass");
-    if (sabotaged.status === 0) found.push(`${file}: exit 0`);
-    if (sabotaged.results.size === 0) found.push(`${file}: no results`);
-    for (const [name, result] of sabotaged.results) {
+    const outcome = sabotaged(root, file);
+    if (outcome.status === 0) found.push(`${file}: exit 0`);
+    if (outcome.results.size === 0) found.push(`${file}: no results`);
+    for (const [name, result] of outcome.results) {
       const wanted = name.startsWith("asserts:") ? "not ok" : "ok";
       if (result !== wanted) found.push(`${file}: ${name} reported ${result}`);
-      const marked = sabotaged.asserted.some((full) => full.endsWith(name));
+      const marked = outcome.asserted.some((full) => full.endsWith(name));
       if (marked === name.startsWith("empty:")) found.push(`${file}: ${name} asserted=${marked}`);
     }
   }
@@ -106,9 +114,12 @@ function mutant(module: string, from: string, to: string): string {
 describe("never-pass sabotage mode (P19)", () => {
   it("normal mode: every specimen passes and nothing is reported", () => {
     for (const file of ["suite.ts", "matchers.ts"]) {
-      for (const sabotage of [undefined, "none", "never_pass"]) {
-        const normal = specimen(PACKAGE, file, sabotage);
+      // No preload means normal mode, whatever the environment says: the
+      // library reads none.
+      for (const env of [{}, { TF_SABOTAGE: "never-pass" }]) {
+        const normal = specimen(PACKAGE, file, undefined, env);
         expect(normal.status).toBe(0);
+        expect(normal.asserted).toEqual([]);
         expect(normal.unasserted).toEqual([]);
         expect([...normal.results.values()]).not.toContain("not ok");
         expect(normal.results.size).toBeGreaterThan(10);
@@ -116,14 +127,21 @@ describe("never-pass sabotage mode (P19)", () => {
     }
   });
 
+  it("the preload is reachable by its package subpath", () => {
+    const outcome = specimen(PACKAGE, "suite.ts", "@coding-adventures/test-bootstrap/never-pass");
+    expect(outcome.status).toBe(1);
+    expect(outcome.results.get("asserts: equality")).toBe("not ok");
+    expect(outcome.asserted).toContain("specimens > asserts: equality");
+  });
+
   it("every asserting test fails, and only those", () => {
     expect(problems(PACKAGE)).toEqual([]);
   });
 
   it("names exactly the tests that reached no assertion", () => {
-    const sabotaged = specimen(PACKAGE, "suite.ts", "never-pass");
-    expect([...sabotaged.unasserted].sort()).toEqual(UNASSERTED);
-    expect(specimen(PACKAGE, "matchers.ts", "never-pass").unasserted).toEqual([]);
+    const outcome = sabotaged(PACKAGE, "suite.ts");
+    expect([...outcome.unasserted].sort()).toEqual(UNASSERTED);
+    expect(sabotaged(PACKAGE, "matchers.ts").unasserted).toEqual([]);
   });
 
   // Each control keeps one witness that MUST be reported as asserted, so none of
@@ -135,23 +153,23 @@ describe("never-pass sabotage mode (P19)", () => {
     ["todo-skip.ts", "todo and skip"],
   ]) {
     it(`no asserted marker from ${what}`, () => {
-      const sabotaged = specimen(PACKAGE, file, "never-pass");
-      expect(sabotaged.asserted).toEqual(["asserts: witness"]);
+      const outcome = sabotaged(PACKAGE, file);
+      expect(outcome.asserted).toEqual(["asserts: witness"]);
     });
   }
 
   it("subtests and subtest hooks do not count for the parent body", () => {
-    const sabotaged = specimen(PACKAGE, "subtests.ts", "never-pass");
-    expect([...sabotaged.asserted].sort()).toEqual([
+    const outcome = sabotaged(PACKAGE, "subtests.ts");
+    expect([...outcome.asserted].sort()).toEqual([
       "asserts: itself as well as in a subtest",
       "asserts: witness",
     ]);
   });
 
   it("callback style, replaced context methods and odd names are reported exactly", () => {
-    const sabotaged = specimen(PACKAGE, "markers.ts", "never-pass");
+    const outcome = sabotaged(PACKAGE, "markers.ts");
     const odd = "asserts: odd # name \\ \u2028 and \u2029 end";
-    expect([...sabotaged.asserted].sort()).toEqual(
+    expect([...outcome.asserted].sort()).toEqual(
       [
         "asserts: callback assertion before done",
         "asserts: odd # name \\ \u2028 and \u2029 end",
@@ -159,9 +177,9 @@ describe("never-pass sabotage mode (P19)", () => {
         "asserts: witness",
       ].sort(),
     );
-    expect(sabotaged.unasserted).toEqual(["empty: callback throws before done"]);
-    const line = sabotaged.markerLines.find((l) => l.includes("odd"));
-    expect(sabotaged.asserted).toContain(odd);
+    expect(outcome.unasserted).toEqual(["empty: callback throws before done"]);
+    const line = outcome.markerLines.find((l) => l.includes("odd"));
+    expect(outcome.asserted).toContain(odd);
     expect(line).toBe(`# ${ASSERTED_MARKER} "asserts: odd \\# name \\\\\\\\ \\\\u2028 and \\\\u2029 end"`);
   });
 
@@ -184,7 +202,7 @@ describe("never-pass sabotage mode (P19)", () => {
   });
 
   it("negative control: a never-pass that does nothing is caught", () => {
-    const root = mutant("sabotage.js", '=== "never-pass"', '=== "disabled"');
+    const root = mutant("never-pass.js", 'armSabotage("never-pass")', 'armSabotage("none")');
     try {
       const found = problems(root);
       expect(found).toContain("suite.ts: exit 0");
@@ -203,30 +221,51 @@ describe("never-pass sabotage mode (P19)", () => {
     }
   });
 
-  it("the Level 0 Ctx checks are untouched in this (normal) process", () => {
-    const ctx = new Ctx(0n, false);
-    expect(ctx.errorIs("x", "x").status).toBe("pass");
+  /** Run a snippet with the built modules; `preload` arms it first. */
+  const snippet = (body: string, preload: boolean): string => {
+    const imports = `
+      const { armSabotage } = await import(${JSON.stringify(moduleUrl(PACKAGE, "sabotage.js"))});
+      const api = await import(${JSON.stringify(moduleUrl(PACKAGE, "index.js"))});
+      const attempt = (action) => { try { action(); return "accepted"; } catch { return "refused"; } };
+    `;
+    const armed = preload ? ["--import", moduleUrl(PACKAGE, "never-pass.js")] : [];
+    return String(node([...armed, "--input-type=module", "-e", imports + body]).stdout).trim();
+  };
+
+  it("after the preload, the mode cannot be changed", () => {
+    const body = `console.log(attempt(() => armSabotage("none")), attempt(() => api.expect(1).toBe(1)));`;
+    // "refused refused": the re-arm was rejected AND assertions still fail.
+    expect(snippet(body, true)).toBe("refused refused");
   });
 
-  it("Level 0 Ctx checks fail under never-pass", () => {
-    const script = `
-      import { Ctx } from ${JSON.stringify(pathToFileURL(path.join(PACKAGE, "dist", "harness.js")).href)};
-      const ctx = new Ctx(0n, false);
+  it("the mode can be armed only once, and not after it has been used", () => {
+    const twice = `console.log(attempt(() => armSabotage("none")), attempt(() => armSabotage("never-pass")));`;
+    expect(snippet(twice, false)).toBe("accepted refused");
+    const afterAssert = `api.expect(1).toBe(1); console.log(attempt(() => armSabotage("never-pass")));`;
+    expect(snippet(afterAssert, false)).toBe("refused");
+    const afterTest = `api.it("t", () => {}); console.log(attempt(() => armSabotage("never-pass")));`;
+    expect(snippet(afterTest, false).split("\n")).toContain("refused");
+    const unknown = `console.log(attempt(() => armSabotage("never_pass")), attempt(() => armSabotage("never-pass")));`;
+    expect(snippet(unknown, false)).toBe("refused accepted");
+  });
+
+  it("Level 0 Ctx checks pass normally and fail under never-pass", () => {
+    const body = `
+      const ctx = new api.Ctx(0n, false);
       const one = { kind: "int", text: "1" };
       console.log(ctx.deepEqual(one, one).status, ctx.errorIs("x", "x").status);
     `;
-    const env = { ...process.env, TF_SABOTAGE: "never-pass" };
-    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf-8", env });
-    expect(String(child.stdout).trim()).toBe("fail fail");
+    expect(snippet(body, false)).toBe("pass pass");
+    expect(snippet(body, true)).toBe("fail fail");
   });
 
   it("CLI: --sabotage never-pass applies to test files, other modes are refused", () => {
     const cli = path.join(PACKAGE, "bin", "cli.mjs");
     const file = path.join(PACKAGE, "tests", "fixtures", "never-pass", "suite.ts");
     expect(run([cli, file]).status).toBe(0);
-    const sabotaged = run([cli, "--sabotage", "never-pass", file]);
-    expect(sabotaged.status).toBe(1);
-    expect(sabotaged.unasserted.length).toBe(UNASSERTED.length);
+    const outcome = run([cli, "--sabotage", "never-pass", file]);
+    expect(outcome.status).toBe(1);
+    expect(outcome.unasserted.length).toBe(UNASSERTED.length);
     for (const mode of ["always-pass", "invert", "timeout", "crash"]) {
       const refused = run([cli, "--sabotage", mode, file]);
       expect(refused.status).toBe(2);
