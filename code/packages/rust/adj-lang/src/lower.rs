@@ -1707,9 +1707,10 @@ pub(crate) fn lower_with_binding_origins(
                             .actions
                             .iter()
                             .map(|a| match a {
-                                SmAction::Assert(t) => LoweredAction::Assert(lower_term(t)),
+                                SmAction::Assert(t) => check_ground_fact(t)
+                                    .map(|()| LoweredAction::Assert(lower_term(t))),
                             })
-                            .collect();
+                            .collect::<Result<Vec<_>, LowerError>>()?;
                         lowered_trs.push(LoweredTransition {
                             guard: lower_sm_guard(&tr.guard, &formulas)?,
                             target: tr.target.clone(),
@@ -1783,6 +1784,7 @@ pub(crate) fn lower_with_binding_origins(
                             element: p.name.clone(),
                         });
                     }
+                    check_ground_fact(&p.claim)?;
                     kb.add_fact(Fact::certain(lower_term(&p.claim)).with_provenance(prov));
                     bound.insert(p.name.as_str(), &p.claim);
                 }

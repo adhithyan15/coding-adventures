@@ -90,3 +90,18 @@ fn a_truncated_state_machine_guard_does_not_halt() {
     assert_eq!(run.outcome.type_tag(), "search_limit_exceeded", "{run:?}");
     assert!(run.steps.is_empty(), "no transition may fire past it");
 }
+
+/// Premises and `assert` actions add facts too.
+#[test]
+fn a_premise_or_asserted_fact_with_a_variable_is_rejected() {
+    rejected_with(
+        "argument a { premise p1: extracted anything($Z) source \"s\" }\n",
+        "UnsafeVariable",
+    );
+    rejected_with(
+        "observe go\nstatemachine m {\n    initial s0\n    state s0 {\n        \
+         transition on go to s1 do assert flag($Z)\n    }\n    state s1 { }\n    \
+         budget 3 steps\n    source \"example\"\n    trust authoritative\n}\n",
+        "UnsafeVariable",
+    );
+}
