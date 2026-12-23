@@ -4,65 +4,78 @@
 //! author of a regex that also runs elsewhere: could that engine take
 //! exponential or polynomial time on some input?
 //!
-//! The question is about **ambiguity of paths** in the regex's automaton
-//! (Weber and Seidl, 1991):
-//!
-//! - **exponential**: some state has two different loops reading the same
-//!   text, as in `(a|a)*` or `(a+)+`. After k rounds there are 2^k paths, and
-//!   a failing match tries them all.
-//! - **polynomial**: two loops follow one another and can read the same text,
-//!   as in `a*a*`. There are about n ways to split n characters between them.
-//! - **rescanning**: an unanchored search retries at every start, so even one
-//!   loop that fails at the end costs n^2, as in `\s+$`.
-//!
-//! The automaton is the position (Glushkov) automaton: one state per
-//! character or class in the pattern, no empty moves. Where two different
-//! operators add the same move (`(a*)*`: the inner and the outer star both
-//! add `a -> a`), that is two paths, so moves are counted.
-//!
-//! ## Failing closed
-//!
-//! [`Exposure::NoneFound`] is returned only when the structure was analysed
-//! **exactly**, or through a model that can only have more paths than the
-//! regex. Everything else is a flag or [`Exposure::NotAnalysed`]:
+//! A backtracking engine that fails has tried every **path** of the pattern's
+//! NFA over the text it read. So the question is how fast the number of paths
+//! can grow, which is the **degree of ambiguity** of the NFA (Weber and
+//! Seidl, "On the degree of ambiguity of finite automata", 1991). It is
+//! decided exactly by the standard criteria, as given for this use by
+//! Weideman, van der Merwe, Berglund and Watson, "Analyzing Matching Time
+//! Behavior of Backtracking Regular Expression Matchers by Using Ambiguity of
+//! NFA" (CIAA 2016); Allauzen, Mohri and Rastogi, "General Algorithms for
+//! Testing the Ambiguity of Finite Automata" (DLT 2008), give the product
+//! constructions.
 //!
 //! ```text
-//! x{3}, a{0,200}       written out copy by copy
-//! (a|a){30}            large count of a part with choices: modelled as a loop,
-//!                      and cut to 3 copies; only what the copies show too is
-//!                      stated, the rest is "possible"
-//! (?:b?|c?)*           two ways to match nothing, in a loop: exponential
-//! (?:|||){13}          the ways to match nothing multiply: not analysed
-//! a?a?a?...a?          no loop, but too many ways to walk: not analysed
+//! EDA   some state q has two different paths q -> q over one word w
+//!       => 2^k paths on w^k: exponential                  (a|a)*, (a+)+
+//! IDA   states p != q have paths p -> p, p -> q and q -> q over one word
+//!       => about k paths on w^k: one more degree          a*a*
 //! ```
+//!
+//! - **EDA** is found in the product of the automaton with itself: a strongly
+//!   connected component holding both a pair `(p, p)` and a pair `(p, q)`
+//!   with `p != q`, or an edge inside a loop that can be taken two ways.
+//! - **IDA** is a path `(p, p, q) -> (p, q, q)` in the product of three. The
+//!   longest chain of such links `d`, each reachable from the one before,
+//!   makes the paths over n characters grow like n^d, and a failing attempt,
+//!   which takes them all over every prefix, like n^(d+1). That `d + 1` is the
+//!   degree reported: `a*` is 1 (linear), `a*a*` is 2.
+//!
+//! The automaton is the position automaton of [`crate::nfa`]. **Every state
+//! counts as accepting**: a path that goes on to fail costs the engine as much
+//! as one that succeeds, so no path is pruned for having no way to the end.
+//!
+//! ## Search
+//!
+//! An unanchored search retries at every start. That is an extra state `s`
+//! before the pattern, looping on every character (a lazy `.*?` prefix), and
+//! IDA links from `s` are tested like any other. One exception is exact: an
+//! attempt that reaches a state from which the end can be reached without any
+//! test **will succeed**, so no later start is tried. A link from `s` may not
+//! pass through such a state (this is why `a+` as a search is linear and
+//! `a+b` is not).
 //!
 //! ## Constant factors
 //!
-//! "Nothing found" means no growth was found **and** the fixed number of ways
-//! times the length of each is small, more so for a search, which pays it at
-//! every start. It does not mean fast: a host engine can still be slow by a
-//! constant factor on a long text.
+//! Without growth an attempt can still cost a great deal: `(a|a){30}` has no
+//! loop and 2^30 paths. So a pattern is called clean only if the number of
+//! ways through it, times its **length**, is small. The length is the number
+//! of nodes of the compiled program (characters, branches, assertions, groups
+//! and empty branches alike), or the longest walk between two characters if
+//! that is more, plus 100 if it has a loop. A single walk over the cap is
+//! enough by itself.
 //!
-//! ## What it is not
+//! ## Failing closed
 //!
-//! It reads structure only. Whether a suffix actually makes the engine fail
-//! is not decided, and engines optimise some shapes away. So a report means
-//! "this structure can blow up", and no report means **nothing was found**,
-//! never "safe".
+//! [`Exposure::NoneFound`] is returned only if the program was built, both
+//! criteria ran to the end inside their budgets and the constant factor is
+//! under its cap. It is then a statement about **this NFA model** under the
+//! dialect's semantics as described in [`crate::nfa`], not a safety verdict:
+//! an engine may differ from the model, and may be slow by a constant factor
+//! on a long text. Refused constructs are not in the model at all; the caller
+//! of this module never turns their absence into `NoneFound`.
+//!
+//! When the exact program is too large or too costly, the pattern is read once
+//! more with large counts turned into loops. That model is **not** the regex,
+//! so a growth found in it alone is reported as "possible", with no degree.
 
-use crate::ast::{children, Assertion, Ast, Kind};
-use crate::ranges::{self, Ranges};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use crate::ast::Ast;
+use crate::nfa::{self, Budget, Closure, Out, Program};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
-/// Positions beyond this are not analysed.
-const MAX_POSITIONS: usize = 256;
-/// Elementary steps over the whole analysis.
-const MAX_WORK: u64 = 2_000_000;
-/// Counts up to this are small: always written out.
-const COPIES: u32 = 3;
-/// More ways than this to walk the loop-free part of a pattern is not called
-/// clean. Node needs tens of milliseconds from about a million.
+/// More ways than this through the loop-free part is not called clean. Node
+/// needs tens of milliseconds from about a million.
 const MAX_PATHS: u64 = 10_000;
 /// Ways times length for one attempt, when the pattern is tied to the start.
 const MAX_ATTEMPT_WORK: u64 = 100_000;
@@ -70,6 +83,11 @@ const MAX_ATTEMPT_WORK: u64 = 100_000;
 const MAX_SEARCH_ATTEMPT_WORK: u64 = 2_000;
 /// What a loop adds to the length of a way: it reads on through the text.
 const LOOP_LENGTH: u64 = 100;
+/// Distinct kinds of character the sets may split Unicode into.
+const MAX_ATOMS: usize = 4_096;
+/// Extra budget charged for each product state or edge that is **kept**, so
+/// that the budget bounds memory as well as time.
+const KEPT: usize = 7;
 
 /// The worst behaviour found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,11 +97,12 @@ pub enum Exposure {
         /// Bytes of the pattern.
         span: Range<usize>,
     },
-    /// Loops in sequence over the same text: about n^degree paths.
+    /// Loops in sequence over the same text: about n^degree steps.
     Polynomial {
         /// At least 2.
         degree: u32,
-        /// A count was cut short to read it: the true degree may be higher.
+        /// The budget ran out before every pair of loops was tried: the true
+        /// degree may be higher.
         at_least: bool,
         /// Bytes of the pattern.
         span: Range<usize>,
@@ -93,308 +112,111 @@ pub enum Exposure {
         /// Bytes of the pattern.
         span: Range<usize>,
     },
-    /// A blow-up shows only in the model of a count too large to write out:
-    /// no degree and no certainty.
+    /// The counts as written are too large to analyse, or too costly, and
+    /// with loops in their place there is a blow-up: no degree and no
+    /// certainty.
     Possible {
         /// Bytes of the pattern.
         span: Range<usize>,
     },
     /// Nothing found. This is **not** a safety verdict.
     NoneFound,
-    /// Too large for the analysis budget. Not the same as nothing found.
+    /// Too large or too costly for the analysis to decide. Not the same as
+    /// nothing found.
     NotAnalysed,
 }
 
-struct Out;
+/// A set of atoms: kinds of character no set of the pattern tells apart.
+type Atoms = Vec<u64>;
 
-#[derive(Default)]
+fn meet(a: &[u64], b: &[u64]) -> bool {
+    a.iter().zip(b).any(|(x, y)| x & y != 0)
+}
+
+fn meet3(a: &[u64], b: &[u64], c: &[u64]) -> bool {
+    a.iter().zip(b).zip(c).any(|((x, y), z)| x & y & z != 0)
+}
+
+/// Split the characters into atoms and write each position's set as the atoms
+/// it holds. A sweep over the range boundaries.
+fn atoms(program: &Program<'_>, budget: &mut Budget) -> Result<(Vec<Atoms>, usize), Out> {
+    let mut classes: Vec<&[(u32, u32)]> = Vec::new();
+    let mut class_of = Vec::with_capacity(program.sets.len());
+    for set in &program.sets {
+        budget.charge(classes.len() + 1)?;
+        let set: &[(u32, u32)] = set;
+        let found = classes.iter().position(|&c| c == set);
+        class_of.push(found.unwrap_or_else(|| {
+            classes.push(set);
+            classes.len() - 1
+        }));
+    }
+    let words = classes.len().div_ceil(64);
+    // (boundary, class): the class starts or stops holding characters there.
+    let mut turns: Vec<(u32, usize)> = Vec::new();
+    for (class, set) in classes.iter().enumerate() {
+        budget.charge(set.len())?;
+        for &(low, high) in *set {
+            turns.push((low, class));
+            turns.push((high.saturating_add(1), class));
+        }
+    }
+    turns.sort_unstable();
+    let mut inside: Atoms = vec![0; words];
+    let mut kinds: HashMap<Atoms, usize> = HashMap::new();
+    let mut i = 0;
+    while i < turns.len() {
+        let at = turns[i].0;
+        while i < turns.len() && turns[i].0 == at {
+            let class = turns[i].1;
+            inside[class / 64] ^= 1 << (class % 64);
+            i += 1;
+        }
+        budget.charge(words)?;
+        if inside.iter().any(|&w| w != 0) {
+            let next = kinds.len();
+            kinds.entry(inside.clone()).or_insert(next);
+            if kinds.len() > MAX_ATOMS {
+                return Err(Out);
+            }
+        }
+    }
+    let atoms = kinds.len();
+    budget.charge(atoms.saturating_mul(classes.len()))?;
+    let mut held: Vec<Atoms> = vec![vec![0; atoms.div_ceil(64).max(1)]; classes.len()];
+    for (kind, atom) in kinds {
+        for (class, set) in held.iter_mut().enumerate() {
+            if kind[class / 64] >> (class % 64) & 1 == 1 {
+                set[atom / 64] |= 1 << (atom % 64);
+            }
+        }
+    }
+    budget.charge(class_of.len() * atoms.div_ceil(64).max(1))?;
+    Ok((class_of.iter().map(|&c| held[c].clone()).collect(), atoms))
+}
+
+/// The position automaton, only what the start reaches.
 struct Automaton {
-    /// The class of each position.
-    class: Vec<usize>,
-    span: Vec<Range<usize>>,
-    classes: Vec<Ranges>,
-    /// `follow[p]`: (q, how many ways), ways capped at 2.
-    follow: Vec<Vec<(usize, u8)>>,
-    work: u64,
-    /// A position in a loop that has two ways to read nothing.
-    ambiguous_empty: Option<usize>,
-    /// The product, over alternations, of their branches that can match
-    /// nothing; saturating.
-    empty_ways: u64,
-    /// Some count was modelled by a loop or cut short.
-    approximated: bool,
-}
-
-struct Fragment {
-    nullable: bool,
-    /// Ways to match the empty string, capped at 2.
-    empties: u8,
-    /// Something inside has two of them.
-    multi: bool,
-    first: Vec<usize>,
-    last: Vec<usize>,
-}
-
-impl Fragment {
-    /// The empty string, matched one way.
-    fn empty() -> Self {
-        Self {
-            nullable: true,
-            empties: 1,
-            multi: false,
-            first: Vec::new(),
-            last: Vec::new(),
-        }
-    }
-
-    /// `x?` or `x*`: skipping is a way of matching nothing. An engine rejects
-    /// a round that reads nothing, so only the body's own ambiguity adds.
-    fn skippable(mut self) -> Self {
-        self.nullable = true;
-        self.empties = self.empties.max(1);
-        self
-    }
-}
-
-impl Automaton {
-    fn charge(&mut self, n: usize) -> Result<(), Out> {
-        self.work = self.work.saturating_add(n as u64);
-        if self.work > MAX_WORK {
-            Err(Out)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn position(&mut self, set: &[(u32, u32)], span: &Range<usize>) -> Result<Fragment, Out> {
-        let p = self.class.len();
-        if p >= MAX_POSITIONS {
-            return Err(Out);
-        }
-        self.charge(self.classes.len() + 1)?;
-        let class = match self.classes.iter().position(|c| c == set) {
-            Some(found) => found,
-            None => {
-                self.classes.push(set.to_vec());
-                self.classes.len() - 1
-            }
-        };
-        self.class.push(class);
-        self.span.push(span.clone());
-        self.follow.push(Vec::new());
-        Ok(Fragment {
-            nullable: false,
-            empties: 0,
-            multi: false,
-            first: vec![p],
-            last: vec![p],
-        })
-    }
-
-    fn link(&mut self, from: &[usize], to: &[usize]) -> Result<(), Out> {
-        self.charge(from.len().saturating_mul(to.len()).saturating_add(1))?;
-        for &p in from {
-            for &q in to {
-                match self.follow[p].iter_mut().find(|(t, _)| *t == q) {
-                    Some((_, ways)) => *ways = 2,
-                    None => self.follow[p].push((q, 1)),
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn then(&mut self, mut a: Fragment, b: Fragment) -> Result<Fragment, Out> {
-        self.link(&a.last, &b.first)?;
-        if a.nullable {
-            a.first.extend(&b.first);
-        }
-        let mut last = b.last;
-        if b.nullable {
-            last.extend(a.last);
-        }
-        let empties = (a.empties * b.empties).min(2);
-        Ok(Fragment {
-            nullable: a.nullable && b.nullable,
-            empties,
-            multi: a.multi || b.multi || empties > 1,
-            first: a.first,
-            last,
-        })
-    }
-
-    fn looped(&mut self, x: Fragment, at_least_once: bool) -> Result<Fragment, Out> {
-        self.link(&x.last, &x.first)?;
-        if x.multi {
-            self.ambiguous_empty = self.ambiguous_empty.or(x.first.first().copied());
-        }
-        Ok(if at_least_once { x } else { x.skippable() })
-    }
-}
-
-enum Task {
-    Enter(usize),
-    /// Join the last `n` fragments in sequence.
-    Join(usize),
-    Either(usize),
-    /// Loop the last fragment.
-    Loop(bool),
-    Optional,
-}
-
-/// What is known about each node, children before parents.
-struct Facts {
-    /// One path only: no branches and no variable counts.
-    simple: Vec<bool>,
-}
-
-fn facts(ast: &Ast) -> Facts {
-    let mut simple: Vec<bool> = Vec::with_capacity(ast.nodes.len());
-    for node in &ast.nodes {
-        let own = match &node.kind {
-            Kind::Alt(_) => false,
-            Kind::Repeat { min, max, .. } => *max == Some(*min),
-            _ => true,
-        };
-        simple.push(own && children(&node.kind).iter().all(|&c| simple[c]));
-    }
-    Facts { simple }
-}
-
-/// How large counts of a part with choices are modelled.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Model {
-    /// As a loop, which has every path the count has.
-    Over,
-    /// Cut to a few copies, which has only paths the count has.
-    Under,
-}
-
-/// Build the position automaton with an explicit stack. A counted repetition
-/// is written out: `x{2,4}` as `x x (x (x)?)?`, `x{2,}` as `x x+`.
-fn build(
-    ast: &Ast,
-    root: usize,
-    model: Model,
-    facts: &Facts,
-    automaton: &mut Automaton,
-) -> Result<Fragment, Out> {
-    let mut done: Vec<Fragment> = Vec::new();
-    let mut tasks = vec![Task::Enter(root)];
-    while let Some(task) = tasks.pop() {
-        automaton.charge(1)?;
-        match task {
-            Task::Enter(index) => {
-                let node = &ast.nodes[index];
-                match &node.kind {
-                    Kind::Char(c) => {
-                        let c = u32::from(*c);
-                        done.push(automaton.position(&[(c, c)], &node.span)?);
-                    }
-                    Kind::Class(set) => done.push(automaton.position(set, &node.span)?),
-                    Kind::Assert(_) => done.push(Fragment::empty()),
-                    Kind::Capture { child, .. } => tasks.push(Task::Enter(*child)),
-                    Kind::Concat(items) => {
-                        automaton.charge(items.len())?;
-                        tasks.push(Task::Join(items.len()));
-                        tasks.extend(items.iter().rev().map(|&c| Task::Enter(c)));
-                    }
-                    Kind::Alt(branches) => {
-                        automaton.charge(branches.len())?;
-                        tasks.push(Task::Either(branches.len()));
-                        tasks.extend(branches.iter().rev().map(|&c| Task::Enter(c)));
-                    }
-                    Kind::Repeat { child, min, max } => {
-                        let (child, min, mut max) = (*child, *min, *max);
-                        let large = max.map_or(min, |m| (m - min).max(min)) > COPIES;
-                        // A nullable part in a loop would lose the choice of
-                        // which round reads, so it is always written out.
-                        let exact = !large || facts.simple[child] || ast.nodes[child].nullable;
-                        let mut fixed = min;
-                        if !exact {
-                            automaton.approximated = true;
-                            fixed = min.min(COPIES);
-                            max = match max {
-                                Some(m) if model == Model::Under => {
-                                    Some(fixed + (m - min).min(COPIES))
-                                }
-                                _ => None,
-                            };
-                        }
-                        let optional = max.map_or(0, |m| m - fixed);
-                        automaton.charge(fixed as usize + optional as usize)?;
-                        // Tasks are a stack, so they are pushed last first.
-                        if max.is_none() {
-                            let copies = fixed.max(1);
-                            tasks.push(Task::Join(copies as usize));
-                            tasks.push(Task::Loop(min > 0));
-                            for _ in 0..copies {
-                                tasks.push(Task::Enter(child));
-                            }
-                        } else {
-                            tasks.push(Task::Join(fixed as usize + usize::from(optional > 0)));
-                            // Innermost first: (x (x)?)?
-                            if optional > 0 {
-                                tasks.push(Task::Optional);
-                                for _ in 1..optional {
-                                    tasks.push(Task::Join(2));
-                                    tasks.push(Task::Optional);
-                                }
-                                for _ in 0..optional {
-                                    tasks.push(Task::Enter(child));
-                                }
-                            }
-                            for _ in 0..fixed {
-                                tasks.push(Task::Enter(child));
-                            }
-                        }
-                    }
-                }
-            }
-            Task::Join(n) => {
-                let parts = done.split_off(done.len().saturating_sub(n));
-                let mut joined = Fragment::empty();
-                for part in parts {
-                    joined = automaton.then(joined, part)?;
-                }
-                done.push(joined);
-            }
-            Task::Either(n) => {
-                let parts = done.split_off(done.len().saturating_sub(n));
-                let mut either = Fragment {
-                    nullable: false,
-                    empties: 0,
-                    multi: false,
-                    first: Vec::new(),
-                    last: Vec::new(),
-                };
-                let mut nullable_branches = 0_u64;
-                for part in parts {
-                    automaton.charge(part.first.len() + part.last.len())?;
-                    either.nullable |= part.nullable;
-                    nullable_branches += u64::from(part.nullable);
-                    either.empties = (either.empties + part.empties).min(2);
-                    either.multi |= part.multi;
-                    either.first.extend(part.first);
-                    either.last.extend(part.last);
-                }
-                either.multi |= either.empties > 1;
-                if nullable_branches > 1 {
-                    automaton.empty_ways = automaton.empty_ways.saturating_mul(nullable_branches);
-                }
-                done.push(either);
-            }
-            Task::Loop(at_least_once) => {
-                let x = done.pop().ok_or(Out)?;
-                done.push(automaton.looped(x, at_least_once)?);
-            }
-            Task::Optional => {
-                let x = done.pop().ok_or(Out)?;
-                done.push(x.skippable());
-            }
-        }
-    }
-    done.pop().ok_or(Out)
+    reads: Vec<Atoms>,
+    atoms: usize,
+    /// `next[p]`: (q, how many ways).
+    next: Vec<Vec<(usize, u64)>>,
+    /// Ways into each first position, from offset 0.
+    start: Vec<(usize, u64)>,
+    /// The same for a later start of a search.
+    retry: Closure,
+    /// From here the match is certain.
+    sure: Vec<bool>,
+    /// A match is certain before anything is read.
+    sure_start: bool,
+    /// Strongly connected component of each position. A component's successors
+    /// have lower numbers.
+    component: Vec<usize>,
+    members: Vec<Vec<usize>>,
+    /// Is the component a loop?
+    cyclic: Vec<bool>,
+    /// The most a closure walks.
+    walked: u64,
 }
 
 /// Strongly connected components, iteratively (Tarjan). Returns each node's
@@ -445,59 +267,66 @@ fn components(next: &[Vec<usize>]) -> Vec<usize> {
     component
 }
 
-struct Loops {
-    /// Targets only, without multiplicity.
-    next: Vec<Vec<usize>>,
-    component: Vec<usize>,
-    /// Is the position on a cycle?
-    cyclic: Vec<bool>,
-}
-
-fn loops(automaton: &Automaton) -> Loops {
-    let next: Vec<Vec<usize>> = automaton
-        .follow
+fn automaton(
+    program: &Program<'_>,
+    ecmascript: bool,
+    budget: &mut Budget,
+) -> Result<Automaton, Out> {
+    let n = program.sets.len();
+    let (reads, atoms) = atoms(program, budget)?;
+    let start = program.closure(None, true, ecmascript, budget)?;
+    let retry = program.closure(None, false, ecmascript, budget)?;
+    let mut walked = start.walked.max(retry.walked);
+    let mut next: Vec<Vec<(usize, u64)>> = vec![Vec::new(); n];
+    let mut sure = vec![false; n];
+    let mut seen = vec![false; n];
+    let mut open: Vec<usize> = start.reads.iter().map(|&(p, _)| p).collect();
+    while let Some(p) = open.pop() {
+        if std::mem::replace(&mut seen[p], true) {
+            continue;
+        }
+        let closure = program.closure(Some(p), false, ecmascript, budget)?;
+        walked = walked.max(closure.walked);
+        sure[p] = closure.sure;
+        open.extend(closure.reads.iter().map(|&(q, _)| q));
+        next[p] = closure.reads;
+    }
+    let targets: Vec<Vec<usize>> = next
         .iter()
         .map(|f| f.iter().map(|&(q, _)| q).collect())
         .collect();
-    let component = components(&next);
-    let mut size = vec![0_usize; next.len()];
-    for &c in &component {
-        size[c] += 1;
+    let component = components(&targets);
+    let mut members: Vec<Vec<usize>> =
+        vec![Vec::new(); component.iter().max().map_or(0, |&c| c + 1)];
+    for p in 0..n {
+        members[component[p]].push(p);
     }
-    let cyclic = (0..next.len())
-        .map(|p| size[component[p]] > 1 || next[p].contains(&p))
+    let cyclic = members
+        .iter()
+        .map(|m| m.len() > 1 || m.iter().any(|&p| targets[p].contains(&p)))
         .collect();
-    Loops {
+    Ok(Automaton {
+        reads,
+        atoms,
         next,
+        start: start.reads,
+        retry,
+        sure,
+        sure_start: start.sure,
         component,
+        members,
         cyclic,
-    }
+        walked,
+    })
 }
 
-/// `meets[a * n + b]`: can classes `a` and `b` read the same character?
-fn meets(automaton: &mut Automaton) -> Result<Vec<bool>, Out> {
-    let classes = automaton.classes.len();
-    let mut meet = vec![false; classes * classes];
-    for a in 0..classes {
-        for b in 0..classes {
-            automaton.charge(automaton.classes[a].len() + automaton.classes[b].len())?;
-            meet[a * classes + b] = ranges::overlaps(&automaton.classes[a], &automaton.classes[b]);
-        }
-    }
-    Ok(meet)
-}
-
-/// Two different loops over the same text?
-fn exponential(
-    automaton: &mut Automaton,
-    loops: &Loops,
-    meet: &[bool],
-) -> Result<Option<usize>, Out> {
-    let n = loops.next.len();
-    // A move added twice, inside a loop.
-    for (p, follow) in automaton.follow.iter().enumerate() {
+/// Exponential degree of ambiguity: a position in the loop, if there is one.
+fn exponential(a: &Automaton, budget: &mut Budget) -> Result<Option<usize>, Out> {
+    let n = a.next.len();
+    // Two ways to take one move, inside a loop.
+    for (p, follow) in a.next.iter().enumerate() {
         for &(q, ways) in follow {
-            if ways > 1 && loops.component[p] == loops.component[q] {
+            if ways > 1 && a.component[p] == a.component[q] {
                 return Ok(Some(q));
             }
         }
@@ -505,33 +334,29 @@ fn exponential(
     // Pairs of positions reading the same text in step, from each position
     // with itself. A cycle through a diagonal pair and an off-diagonal one
     // means two different loops.
-    let classes = automaton.classes.len();
-    let mut ids: HashMap<(usize, usize), usize> = HashMap::new();
+    budget.charge(n)?;
+    let mut ids: HashMap<(usize, usize), usize> = (0..n).map(|p| ((p, p), p)).collect();
     let mut pairs: Vec<(usize, usize)> = (0..n).map(|p| (p, p)).collect();
-    for (i, &pair) in pairs.iter().enumerate() {
-        ids.insert(pair, i);
-    }
     let mut next: Vec<Vec<usize>> = Vec::new();
     let mut i = 0;
     while i < pairs.len() {
         let (p, q) = pairs[i];
         let mut out = Vec::new();
-        automaton.charge(loops.next[p].len() * loops.next[q].len() + 1)?;
-        for &a in &loops.next[p] {
+        budget.charge(a.next[p].len() * a.next[q].len() + 1)?;
+        for &(x, _) in &a.next[p] {
             // Only inside one loop can it matter.
-            if loops.component[a] != loops.component[p] {
+            if a.component[x] != a.component[p] {
                 continue;
             }
-            for &b in &loops.next[q] {
-                if loops.component[b] != loops.component[q]
-                    || !meet[automaton.class[a] * classes + automaton.class[b]]
-                {
+            for &(y, _) in &a.next[q] {
+                if a.component[y] != a.component[q] || !meet(&a.reads[x], &a.reads[y]) {
                     continue;
                 }
-                let id = *ids.entry((a, b)).or_insert_with(|| {
-                    pairs.push((a, b));
+                let id = *ids.entry((x, y)).or_insert_with(|| {
+                    pairs.push((x, y));
                     pairs.len() - 1
                 });
+                budget.charge(KEPT)?;
                 out.push(id);
             }
         }
@@ -552,305 +377,337 @@ fn exponential(
         .and_then(|(id, _)| diagonal[component[id]]))
 }
 
-/// The longest chain of loops that can share text: `a*a*a*` is 3.
-fn polynomial(automaton: &mut Automaton, loops: &Loops) -> Result<Option<(u32, usize)>, Out> {
-    let n = loops.next.len();
-    // One representative position per loop component is not enough (the loops
-    // may differ), so pairs of positions are tried, component by component.
-    let mut links: BTreeSet<(usize, usize)> = BTreeSet::new();
-    let mut at: HashMap<usize, usize> = HashMap::new();
-    let cyclic: Vec<usize> = (0..n).filter(|&p| loops.cyclic[p]).collect();
-    for &p in &cyclic {
-        for &q in &cyclic {
-            let (from, to) = (loops.component[p], loops.component[q]);
-            if from == to || links.contains(&(from, to)) {
-                continue;
-            }
-            // Three readers of one text: the first stays in p's loop, the
-            // third in q's, the middle one goes from p to q.
-            let start = (p, p, q);
-            let goal = (p, q, q);
-            let mut seen = BTreeSet::from([start]);
-            let mut queue = vec![start];
-            let mut head = 0;
-            while head < queue.len() && !seen.contains(&goal) {
-                let (a, b, c) = queue[head];
-                head += 1;
-                for &x in &loops.next[a] {
-                    if loops.component[x] != from {
-                        continue;
-                    }
-                    for &z in &loops.next[c] {
-                        if loops.component[z] != to {
-                            continue;
-                        }
-                        let (xs, zs) = (
-                            &automaton.classes[automaton.class[x]],
-                            &automaton.classes[automaton.class[z]],
-                        );
-                        let cost = xs.len() + zs.len() + loops.next[b].len() + 1;
-                        let both = ranges::intersect(xs, zs);
-                        automaton.charge(cost)?;
-                        if both.is_empty() {
-                            continue;
-                        }
-                        let automaton = &*automaton;
-                        for &y in &loops.next[b] {
-                            if ranges::overlaps(&both, &automaton.classes[automaton.class[y]])
-                                && seen.insert((x, y, z))
-                            {
-                                queue.push((x, y, z));
-                            }
-                        }
+/// `reaches[c]`: the components reachable from component `c`, itself included.
+fn reaches(a: &Automaton, budget: &mut Budget) -> Result<Vec<Vec<u64>>, Out> {
+    let count = a.members.len();
+    let words = count.div_ceil(64);
+    let mut reaches: Vec<Vec<u64>> = Vec::with_capacity(count);
+    for c in 0..count {
+        let mut set = vec![0_u64; words];
+        set[c / 64] |= 1 << (c % 64);
+        for &p in &a.members[c] {
+            budget.charge(a.next[p].len() * words + 1)?;
+            for &(q, _) in &a.next[p] {
+                let to = a.component[q];
+                if to != c {
+                    for (word, other) in set.iter_mut().zip(&reaches[to]) {
+                        *word |= other;
                     }
                 }
             }
-            if seen.contains(&goal) {
-                links.insert((from, to));
-                at.entry(from).or_insert(p);
-            }
         }
+        reaches.push(set);
     }
-    // Longest path over the links. Component numbers are reverse topological,
-    // so a link goes from a higher number to a lower one.
-    let mut depth: HashMap<usize, u32> = HashMap::new();
-    let mut best = None;
-    for &(from, to) in &links {
-        let longer = depth.get(&to).copied().unwrap_or(1) + 1;
-        let entry = depth.entry(from).or_insert(1);
-        *entry = (*entry).max(longer);
-        if best.is_none_or(|(d, _)| *entry > d) {
-            best = Some((*entry, at[&from]));
-        }
-    }
-    Ok(best)
+    Ok(reaches)
 }
 
-/// The ways to walk the automaton with its loops taken once: an upper bound
-/// on what a backtracking engine tries at one start, loops aside.
-fn paths(
-    automaton: &mut Automaton,
-    loops: &Loops,
-    meet: &[bool],
-    first: &[usize],
-) -> Result<u64, Out> {
-    let n = loops.next.len();
-    let classes = automaton.classes.len();
-    let mut members: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for p in 0..n {
-        members[loops.component[p]].push(p);
-    }
-    // Component numbers are reverse topological: exits are already known.
-    let mut value = vec![1_u64; n];
-    let at = |automaton: &mut Automaton, value: &[u64], exits: &[usize]| {
-        automaton.charge(exits.len() * exits.len() + 1)?;
-        let class = &automaton.class;
-        let most = exits.iter().map(|&q| {
-            exits
-                .iter()
-                .filter(|&&r| meet[class[q] * classes + class[r]])
-                .fold(0_u64, |sum, &r| {
-                    sum.saturating_add(value[loops.component[r]])
-                })
-        });
-        Ok::<u64, Out>(most.max().unwrap_or(1).max(1))
-    };
-    for component in 0..n {
-        let mut exits = BTreeSet::new();
-        for &p in &members[component] {
-            automaton.charge(loops.next[p].len())?;
-            exits.extend(
-                loops.next[p]
-                    .iter()
-                    .filter(|&&q| loops.component[q] != component),
-            );
-        }
-        let exits: Vec<usize> = exits.into_iter().collect();
-        value[component] = at(automaton, &value, &exits)?;
-    }
-    let first: Vec<usize> = first
-        .iter()
-        .copied()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    at(automaton, &value, &first)
+fn has(set: &[u64], c: usize) -> bool {
+    set[c / 64] >> (c % 64) & 1 == 1
 }
 
-/// A loop that a search can enter from many starts and then fail in.
-///
-/// A start reaches the loop through a prefix. If some character of every
-/// prefix cannot be read by the loop, the run one start reads ends before the
-/// next start's begins, and the whole search is linear.
-fn rescan(
-    automaton: &mut Automaton,
-    loops: &Loops,
-    meet: &[bool],
-    whole: &Fragment,
-    can_fail: bool,
-) -> Result<Option<usize>, Out> {
-    let n = loops.next.len();
-    let classes = automaton.classes.len();
-    let accepts: BTreeSet<usize> = whole.last.iter().copied().collect();
-    let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for p in (0..n).filter(|&p| loops.cyclic[p]) {
-        members.entry(loops.component[p]).or_default().push(p);
-    }
-    for (component, inside) in members {
-        // Once a match is certain, a search does not go on to another start.
-        if !can_fail && inside.iter().all(|p| accepts.contains(p)) {
-            continue;
-        }
-        let mut alphabet = vec![false; classes];
-        automaton.charge(inside.len() * classes + n)?;
-        for &p in &inside {
-            for (c, read) in alphabet.iter_mut().enumerate() {
-                *read |= meet[automaton.class[p] * classes + c];
-            }
-        }
-        let mut seen = vec![false; n];
-        let mut queue: Vec<usize> = whole.first.clone();
-        while let Some(p) = queue.pop() {
-            automaton.charge(loops.next[p].len() + 1)?;
-            if !alphabet[automaton.class[p]] || std::mem::replace(&mut seen[p], true) {
+/// Is there a word taking `(p, p, q)` to `(p, q, q)`, for `p` in the loop
+/// `from` and `q` in the loop `to`?
+fn linked(
+    a: &Automaton,
+    reaches: &[Vec<u64>],
+    (p, q): (usize, usize),
+    budget: &mut Budget,
+) -> Result<bool, Out> {
+    let (from, to) = (a.component[p], a.component[q]);
+    let start = (p, p, q);
+    let goal = (p, q, q);
+    let mut seen = HashSet::from([start]);
+    let mut open = vec![start];
+    while let Some((x, y, z)) = open.pop() {
+        budget.charge(a.next[x].len() + 1)?;
+        for &(x2, _) in &a.next[x] {
+            if a.component[x2] != from {
                 continue;
             }
-            if loops.component[p] == component {
-                return Ok(Some(p));
+            budget.charge(a.next[z].len())?;
+            for &(z2, _) in &a.next[z] {
+                if a.component[z2] != to || !meet(&a.reads[x2], &a.reads[z2]) {
+                    continue;
+                }
+                budget.charge(a.next[y].len())?;
+                for &(y2, _) in &a.next[y] {
+                    // The middle one must still be able to get to `to`.
+                    if has(&reaches[a.component[y2]], to)
+                        && meet3(&a.reads[x2], &a.reads[y2], &a.reads[z2])
+                        && seen.insert((x2, y2, z2))
+                    {
+                        if (x2, y2, z2) == goal {
+                            return Ok(true);
+                        }
+                        budget.charge(KEPT)?;
+                        open.push((x2, y2, z2));
+                    }
+                }
             }
-            queue.extend(&loops.next[p]);
         }
     }
-    Ok(None)
+    Ok(false)
 }
 
-/// Is every match tied to the start of the text?
-fn anchored(ast: &Ast, root: usize) -> bool {
-    let mut open = vec![root];
-    while let Some(node) = open.pop() {
-        match &ast.nodes[node].kind {
-            Kind::Assert(Assertion::TextStart) => {}
-            Kind::Concat(items) if !items.is_empty() => open.push(items[0]),
-            Kind::Capture { child, .. } => open.push(*child),
-            Kind::Alt(branches) => open.extend(branches),
-            _ => return false,
+/// The same from the search's retry state `s`, which loops on everything:
+/// `(s, s, q)` to `(s, q, q)`. The attempt's two paths avoid sure states.
+fn linked_from_search(a: &Automaton, q: usize, budget: &mut Budget) -> Result<bool, Out> {
+    let to = a.component[q];
+    // `None` is the retry state in the middle.
+    let start: (Option<usize>, usize) = (None, q);
+    let goal = (Some(q), q);
+    let mut seen = HashSet::from([start]);
+    let mut open = vec![start];
+    while let Some((y, z)) = open.pop() {
+        budget.charge(a.next[z].len() + 1)?;
+        for &(z2, _) in &a.next[z] {
+            if a.component[z2] != to || a.sure[z2] {
+                continue;
+            }
+            // From `s`: stay in `s`, or begin the attempt.
+            let from: &[(usize, u64)] = match y {
+                Some(y) => a.next[y].as_slice(),
+                None => a.retry.reads.as_slice(),
+            };
+            budget.charge(from.len() + 1)?;
+            let stay = y.is_none().then_some(None);
+            let moves = from
+                .iter()
+                .filter(|&&(y2, _)| !a.sure[y2] && meet(&a.reads[y2], &a.reads[z2]))
+                .map(|&(y2, _)| Some(y2));
+            for state in stay.into_iter().chain(moves).map(|y2| (y2, z2)) {
+                if state == goal {
+                    return Ok(true);
+                }
+                if seen.insert(state) {
+                    budget.charge(KEPT)?;
+                    open.push(state);
+                }
+            }
         }
     }
-    true
+    Ok(false)
 }
 
-/// Is there a test, other than a line start at the very front, that can stop
-/// a match?
-fn has_test(ast: &Ast, root: usize) -> bool {
-    let mut front = root;
-    loop {
-        match &ast.nodes[front].kind {
-            Kind::Concat(items) if !items.is_empty() => front = items[0],
-            Kind::Capture { child, .. } => front = *child,
-            _ => break,
-        }
-    }
-    let mut open = vec![root];
-    while let Some(node) = open.pop() {
-        let kind = &ast.nodes[node].kind;
-        let leading = node == front
-            && matches!(
-                kind,
-                Kind::Assert(Assertion::LineStart { .. } | Assertion::LineStartCrlf)
-            );
-        if matches!(kind, Kind::Assert(_)) && !leading {
-            return true;
-        }
-        open.extend(children(kind));
-    }
-    false
+/// The chains of IDA links.
+#[derive(Default)]
+struct Chains {
+    /// (from, to).
+    links: BTreeSet<(usize, usize)>,
+    /// Loops the search's retry links to.
+    retried: BTreeSet<usize>,
+    /// A position to show for each linked loop.
+    at: HashMap<usize, usize>,
 }
 
-/// One model's answer, and whether any count was modelled.
-fn analyse_model(
-    ast: &Ast,
-    root: usize,
+fn chains(a: &Automaton, search: bool, budget: &mut Budget, found: &mut Chains) -> Result<(), Out> {
+    let reaches = reaches(a, budget)?;
+    let loops: Vec<usize> = (0..a.members.len()).filter(|&c| a.cyclic[c]).collect();
+    // Retries first: they are cheap, and each alone is already a finding.
+    if search {
+        for &to in &loops {
+            for &q in &a.members[to] {
+                if !a.sure[q] && linked_from_search(a, q, budget)? {
+                    found.retried.insert(to);
+                    found.at.entry(to).or_insert(q);
+                    break;
+                }
+            }
+        }
+    }
+    let words = a.atoms.div_ceil(64).max(1);
+    let alphabets: Vec<Atoms> = a
+        .members
+        .iter()
+        .map(|members| {
+            let mut all = vec![0; words];
+            for &p in members {
+                for (word, other) in all.iter_mut().zip(&a.reads[p]) {
+                    *word |= other;
+                }
+            }
+            all
+        })
+        .collect();
+    for &from in &loops {
+        for &to in &loops {
+            budget.charge(words)?;
+            if from == to || !has(&reaches[from], to) || !meet(&alphabets[from], &alphabets[to]) {
+                continue;
+            }
+            'pair: for &p in &a.members[from] {
+                for &q in &a.members[to] {
+                    budget.charge(1)?;
+                    if linked(a, &reaches, (p, q), budget)? {
+                        found.links.insert((from, to));
+                        found.at.entry(to).or_insert(q);
+                        break 'pair;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The longest chain of links, and whether it is only the search's retry.
+/// Links need not be adjacent: a loop reached by a link need only lead to the
+/// start of the next.
+fn longest(a: &Automaton, found: &Chains) -> Option<(u32, bool, usize)> {
+    let mut best: Vec<(u32, usize)> = Vec::with_capacity(a.members.len());
+    // Successors have lower numbers, so they are done first.
+    for (c, members) in a.members.iter().enumerate() {
+        let mut here = (0, 0);
+        for &p in members {
+            for &(q, _) in &a.next[p] {
+                let to = a.component[q];
+                if to != c && best[to].0 > here.0 {
+                    here = best[to];
+                }
+            }
+        }
+        for &(_, to) in found.links.range((c, 0)..(c + 1, 0)) {
+            if best[to].0 + 1 > here.0 {
+                here = (best[to].0 + 1, found.at[&to]);
+            }
+        }
+        best.push(here);
+    }
+    let attempt = best.iter().copied().max_by_key(|b| b.0).unwrap_or((0, 0));
+    let retry = found
+        .retried
+        .iter()
+        .map(|&to| (best[to].0 + 1, found.at[&to]))
+        .max_by_key(|b| b.0);
+    match retry {
+        Some((length, at)) if length > attempt.0 => Some((length, attempt.0 == 0, at)),
+        _ => (attempt.0 > 0).then_some((attempt.0, false, attempt.1)),
+    }
+}
+
+/// The most ways to read one character after another, loops taken once: the
+/// best single step inside each loop, then every way out of it.
+fn ways(a: &Automaton, budget: &mut Budget) -> Result<u64, Out> {
+    let words = a.atoms.div_ceil(64).max(1);
+    let mut value: Vec<u64> = Vec::with_capacity(a.members.len());
+    // The best, over characters, of the ways on from these moves.
+    let on = |moves: &[(usize, u64)], inside: usize, value: &[u64], budget: &mut Budget| {
+        let mut sums = vec![0_u64; a.atoms];
+        for &(q, ways) in moves {
+            let to = a.component[q];
+            if to == inside {
+                continue;
+            }
+            budget.charge(words)?;
+            let each = ways.saturating_mul(value[to]);
+            for (word, &bits) in a.reads[q].iter().enumerate() {
+                let mut bits = bits;
+                while bits != 0 {
+                    budget.charge(1)?;
+                    let atom = word * 64 + bits.trailing_zeros() as usize;
+                    sums[atom] = sums[atom].saturating_add(each);
+                    bits &= bits - 1;
+                }
+            }
+        }
+        budget.charge(sums.len())?;
+        Ok::<u64, Out>(sums.into_iter().max().unwrap_or(0).max(1))
+    };
+    for (c, members) in a.members.iter().enumerate() {
+        let mut most = 1;
+        for &p in members {
+            most = most.max(on(&a.next[p], c, &value, budget)?);
+        }
+        value.push(most);
+    }
+    on(&a.start, usize::MAX, &value, budget)
+}
+
+/// One reading of the tree: its verdict, and whether a count was replaced.
+fn read(ast: &Ast, root: usize, search: bool, ecmascript: bool, loops: bool) -> (Exposure, bool) {
+    let mut budget = Budget::new();
+    let Ok(program) = nfa::compile(ast, root, loops, &mut budget) else {
+        return (Exposure::NotAnalysed, false);
+    };
+    let found = decide(&program, search, ecmascript, &mut budget);
+    (found.unwrap_or(Exposure::NotAnalysed), program.approximated)
+}
+
+fn decide(
+    program: &Program<'_>,
     search: bool,
-    model: Model,
-    facts: &Facts,
-) -> Result<(Exposure, bool), Out> {
-    let mut automaton = Automaton {
-        empty_ways: 1,
-        ..Automaton::default()
-    };
-    let whole = build(ast, root, model, facts, &mut automaton)?;
-    let approximated = automaton.approximated;
-    let loops = loops(&automaton);
-    let meet = meets(&mut automaton)?;
-    let exposed = match exponential(&mut automaton, &loops, &meet)? {
-        Some(p) => Some(p),
-        None => automaton.ambiguous_empty,
-    };
-    if let Some(p) = exposed {
-        let span = automaton.span[p].clone();
-        return Ok((Exposure::Exponential { span }, approximated));
+    ecmascript: bool,
+    budget: &mut Budget,
+) -> Result<Exposure, Out> {
+    let a = automaton(program, ecmascript, budget)?;
+    if let Some(p) = exponential(&a, budget)? {
+        let span = program.spans[p].clone();
+        return Ok(Exposure::Exponential { span });
     }
-    if let Some((degree, p)) = polynomial(&mut automaton, &loops)? {
-        let span = automaton.span[p].clone();
-        let found = Exposure::Polynomial {
-            degree,
-            at_least: false,
-            span,
-        };
-        return Ok((found, approximated));
+    // A later start is tried only if an attempt can fail to succeed at once.
+    let retries = search && (!a.retry.reads.is_empty() || a.retry.accepts);
+    let mut found = Chains::default();
+    let complete = chains(
+        &a,
+        retries && !a.sure_start && !a.retry.sure,
+        budget,
+        &mut found,
+    );
+    // What was found before the budget ran out still stands.
+    if let Some((length, rescan, p)) = longest(&a, &found) {
+        let span = program.spans[p].clone();
+        return Ok(if rescan && length == 1 {
+            Exposure::Rescan { span }
+        } else {
+            Exposure::Polynomial {
+                degree: length.saturating_add(1),
+                at_least: complete.is_err(),
+                span,
+            }
+        });
     }
-    let retried = search && !anchored(ast, root);
-    if retried {
-        let can_fail = approximated || has_test(ast, root);
-        if let Some(p) = rescan(&mut automaton, &loops, &meet, &whole, can_fail)? {
-            let span = automaton.span[p].clone();
-            return Ok((Exposure::Rescan { span }, approximated));
-        }
-    }
-    // No growth found. What is left is the constant factor.
-    let ways =
-        paths(&mut automaton, &loops, &meet, &whole.first)?.saturating_mul(automaton.empty_ways);
-    let looping = loops.cyclic.iter().any(|&c| c);
-    let length = automaton.class.len() as u64 + if looping { LOOP_LENGTH } else { 0 };
+    complete?;
+    // No growth. What is left is the constant factor.
+    let ways = ways(&a, budget)?;
+    let retried = retries && !a.sure_start;
     let cap = if retried {
         MAX_SEARCH_ATTEMPT_WORK
     } else {
         MAX_ATTEMPT_WORK
     };
-    // With one way, an attempt is no more than its length.
-    let costly = ways > 1 && ways.saturating_mul(length) > cap;
-    if ways > MAX_PATHS || costly {
-        return Ok((Exposure::NotAnalysed, approximated));
+    let looping = a.cyclic.iter().any(|&c| c);
+    // A way is as long as the program, or as the longest walk between two
+    // characters if that is longer: then most ways die without reading.
+    let length = (program.len() as u64)
+        .max(a.walked)
+        .saturating_add(if looping { LOOP_LENGTH } else { 0 });
+    let costly = ways > MAX_PATHS
+        // One walk between two characters is already too long.
+        || a.walked > cap
+        // A search that only fails still walks to the failure at every start.
+        || (search && a.retry.walked > MAX_SEARCH_ATTEMPT_WORK)
+        // With one way, an attempt is no more than its length.
+        || (ways > 1 && ways.saturating_mul(length) > cap);
+    if costly {
+        return Ok(Exposure::NotAnalysed);
     }
-    Ok((Exposure::NoneFound, approximated))
+    Ok(Exposure::NoneFound)
 }
 
-/// Analyse the tree under `root`, used as a search or anchored at the start.
-pub(crate) fn analyse(ast: &Ast, root: usize, search: bool) -> Exposure {
-    let facts = facts(ast);
-    let run = |model| analyse_model(ast, root, search, model, &facts);
-    let Ok((over, approximated)) = run(Model::Over) else {
-        return Exposure::NotAnalysed;
-    };
-    if !approximated {
-        return over;
+/// Analyse the tree under `root`, used as a search or anchored at the start,
+/// under ECMAScript's empty-iteration rule or the backtracking one.
+pub(crate) fn analyse(ast: &Ast, root: usize, search: bool, ecmascript: bool) -> Exposure {
+    let (exact, _) = read(ast, root, search, ecmascript, false);
+    if exact != Exposure::NotAnalysed {
+        return exact;
     }
-    let span = match &over {
-        Exposure::Exponential { span }
-        | Exposure::Polynomial { span, .. }
-        | Exposure::Rescan { span } => span.clone(),
-        _ => return over,
-    };
-    // The model has more paths than the regex. State only what the copies,
-    // which have fewer, show as well.
-    match (run(Model::Under), over) {
-        (Ok((found @ Exposure::Exponential { .. }, _)), _) => found,
-        (Ok((Exposure::Polynomial { degree, span, .. }, _)), _) => Exposure::Polynomial {
-            degree,
-            at_least: true,
-            span,
-        },
-        (Ok((found @ Exposure::Rescan { .. }, _)), Exposure::Rescan { .. }) => found,
-        _ => Exposure::Possible { span },
+    match read(ast, root, search, ecmascript, true) {
+        (
+            Exposure::Exponential { span }
+            | Exposure::Polynomial { span, .. }
+            | Exposure::Rescan { span },
+            true,
+        ) => Exposure::Possible { span },
+        _ => Exposure::NotAnalysed,
     }
 }

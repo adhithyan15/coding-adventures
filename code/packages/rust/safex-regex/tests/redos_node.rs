@@ -2,9 +2,15 @@
 //!
 //! Random patterns built from the shapes that blow up (nested and counted
 //! repetition, overlapping and empty branches, lookaround, counted runs of
-//! empty alternatives) are run by Node's
+//! empty alternatives, `+` and `{1,}` over parts that can match nothing, a
+//! count against a single character inside a loop) are run by Node's
 //! backtracking engine on attack texts of at most 30 characters. Each one
-//! that takes more than 50 ms must not be `NoneFound`.
+//! that takes more than 50 ms must not be `NoneFound`. Three seeds.
+//!
+//! A second, separate set is shaped like the validators and tokenisers found
+//! in published JavaScript packages (written here from pieces; no corpus is
+//! read or stored). It measures the other failure: how often the analysis
+//! gives up on an ordinary pattern.
 //!
 //! ```sh
 //! cargo test --release -p safex-regex --test redos_node -- --ignored --nocapture
@@ -24,6 +30,8 @@ use std::time::Duration;
 use support::Seeded;
 
 const CASES: u64 = 8_000;
+const SEEDS: [u64; 3] = [0x05AF_ED05, 0x1CEB_00DA, 0x7A11_5EED];
+const ORDINARY: u64 = 4_000;
 
 /// A worker: one hex pattern per input line, one word back: `slow`, `fast`
 /// or `bad`.
@@ -126,6 +134,12 @@ fn atom(g: &mut Seeded, depth: u32) -> String {
     if g.0.bounded(100) < 7 {
         return empty_choices(g);
     }
+    if g.0.bounded(100) < 6 {
+        return plus_over_nothing(g);
+    }
+    if g.0.bounded(100) < 6 {
+        return count_against_one(g);
+    }
     let open = g.pick(&["(?:", "(?:", "(?:", "(", "(?=", "(?!"]);
     let mut body = sequence(g, depth + 1);
     while g.0.bounded(100) < 35 {
@@ -154,13 +168,48 @@ fn empty_choices(g: &mut Seeded) -> String {
     }
 }
 
+/// `+` and `{1,}` over a body that can match nothing: the second round is a
+/// second way to read what the first could have.
+fn plus_over_nothing(g: &mut Seeded) -> String {
+    let y = g.pick(&["a", "a", "b", " ", r"\w", "[ab]", ";? ?"]);
+    let body = match g.0.bounded(4) {
+        0 => format!("(?:(?:{y})?)"),
+        1 => format!("(?:(?:{y})|)"),
+        2 => format!("(?:(?:{y})?(?:b)?)"),
+        _ => format!("(?:(?:(?:{y})?)?)"),
+    };
+    let plus = g.pick(&["+", "+", "{1,}", "{2,}"]);
+    let after = g.pick(&["", "b", "x", ","]);
+    let around = g.pick(&["*", "*", "+", "{24}", "{1,30}", ""]);
+    format!("(?:{body}{plus}{after}){around}")
+}
+
+/// An alternation of a count and a single character, or of two counts, inside
+/// a loop: the branches can agree for a while and then part.
+fn count_against_one(g: &mut Seeded) -> String {
+    let x = g.pick(&["a", "a", r"\w", "[ab]"]);
+    let y = g.pick(&["a", "b", "x", "-"]);
+    let (m, n) = (1 + g.0.bounded(6), 1 + g.0.bounded(6));
+    let end = g.pick(&["", "c", r"\.", "b"]);
+    let body = match g.0.bounded(3) {
+        0 => format!("(?:(?:{x}|{y}){{{m}}}{end}|{x}{{{n}}}{end})"),
+        1 => format!("(?:{x}{{{m}}}|{x}){end}"),
+        _ => format!("(?:{x}{{1,{m}}}{end}|{y}{end})"),
+    };
+    let around = g.pick(&["*", "*", "+", "{1,}", "{12}"]);
+    format!("{body}{around}")
+}
+
 fn sequence(g: &mut Seeded, depth: u32) -> String {
     let mut out = String::new();
     for _ in 0..=g.0.bounded(3) {
         let item = atom(g, depth);
         // Lookarounds take no quantifier here, and a run of copies has its
         // own count already.
-        let looks = item.starts_with("(?=") || item.starts_with("(?!") || item.contains("||");
+        let looks = item.starts_with("(?=")
+            || item.starts_with("(?!")
+            || item.contains("||")
+            || item.ends_with(['*', '+', '}']);
         out.push_str(&item);
         if !looks && g.0.bounded(100) < 45 {
             out.push_str(g.pick(&[
@@ -182,31 +231,113 @@ fn pattern(g: &mut Seeded) -> String {
 #[test]
 #[ignore = "needs node; run locally"]
 fn whatever_node_is_slow_on_is_not_called_clean() {
-    let patterns: Vec<String> = (0..CASES)
-        .map(|case| pattern(&mut Seeded::new(0x05AF_ED05 + case)))
-        .collect();
-    let (slow, bad) = ask_node(&patterns);
-    let (mut flagged, mut not_analysed, mut missed) = (0, 0, Vec::new());
-    for &i in &slow {
-        match explain(&patterns[i], &Options::ecmascript("u")).backtracking {
-            Exposure::NoneFound => missed.push(&patterns[i]),
-            Exposure::NotAnalysed => not_analysed += 1,
-            _ => flagged += 1,
+    let options = Options::ecmascript("u");
+    for seed in SEEDS {
+        let patterns: Vec<String> = (0..CASES)
+            .map(|case| pattern(&mut Seeded::new(seed.wrapping_add(case))))
+            .collect();
+        let (slow, bad) = ask_node(&patterns);
+        let verdicts: Vec<Exposure> = patterns
+            .iter()
+            .map(|p| explain(p, &options).backtracking)
+            .collect();
+        let (mut flagged, mut possible, mut not_analysed, mut missed) = (0, 0, 0, Vec::new());
+        for &i in &slow {
+            match verdicts[i] {
+                Exposure::NoneFound => missed.push(&patterns[i]),
+                Exposure::NotAnalysed => not_analysed += 1,
+                Exposure::Possible { .. } => possible += 1,
+                _ => flagged += 1,
+            }
         }
+        let clean = verdicts
+            .iter()
+            .filter(|&v| *v == Exposure::NoneFound)
+            .count();
+        println!(
+            "REDOS-NODE | seed {seed:#x}: {CASES} patterns ({bad} Node refuses), {} slow in Node: \
+             {flagged} flagged, {possible} possible, {not_analysed} not analysed, \
+             {} called clean; {clean} clean overall",
+            slow.len(),
+            missed.len()
+        );
+        for p in missed.iter().take(20) {
+            println!("MISSED | {p}");
+        }
+        assert!(missed.is_empty());
+        assert!(slow.len() > 100, "too few slow patterns to mean anything");
     }
-    let clean = patterns
-        .iter()
-        .filter(|p| explain(p, &Options::ecmascript("u")).backtracking == Exposure::NoneFound)
-        .count();
-    println!(
-        "REDOS-NODE | {CASES} patterns ({bad} Node refuses), {} slow in Node: \
-         {flagged} flagged, {not_analysed} not analysed, {} called clean; {clean} clean overall",
-        slow.len(),
-        missed.len()
-    );
-    for p in missed.iter().take(20) {
-        println!("MISSED | {p}");
+}
+
+/// A character set as validators write them.
+fn word(g: &mut Seeded) -> &'static str {
+    const SETS: &[&str] = &[
+        "[a-z]",
+        "[a-zA-Z0-9]",
+        "[a-zA-Z0-9_-]",
+        r"\d",
+        r"\w",
+        r"[\w-]",
+        r"[\w.+-]",
+        "[0-9a-fA-F]",
+        "[^/]",
+        "[^\\s\"'<>]",
+        r"\s",
+        "[^,]",
+        ".",
+    ];
+    SETS[g.0.bounded(SETS.len() as u64) as usize]
+}
+
+/// One piece of a validator or tokeniser.
+fn piece(g: &mut Seeded) -> String {
+    let set = word(g);
+    let literal = g.pick(&["-", r"\.", "@", ":", "/", "_", " ", "#", "=", "v", "://"]);
+    match g.0.bounded(14) {
+        0 => literal.to_owned(),
+        1 => format!("{set}+"),
+        2 => format!("{set}*"),
+        3 => format!("{set}{{{}}}", 1 + g.0.bounded(8)),
+        4 => format!("{set}{{{},{}}}", 1 + g.0.bounded(3), 4 + g.0.bounded(60)),
+        5 => format!("(?:{literal}{set}+)*"),
+        6 => format!("(?:{literal}{set}+)?"),
+        7 => format!("({set}+)"),
+        8 => g
+            .pick(&[
+                "(?:https?|ftp)",
+                "(?:jpg|jpeg|png|gif)",
+                "(?:true|false|null)",
+            ])
+            .to_owned(),
+        9 => r"\s*".to_owned(),
+        10 => format!("{literal}?"),
+        11 => r"(?:\d{1,3}\.){3}\d{1,3}".to_owned(),
+        12 => format!(r"\b{set}+\b"),
+        _ => format!("(?:{set}|{literal})*"),
     }
-    assert!(missed.is_empty());
-    assert!(slow.len() > 100, "too few slow patterns to mean anything");
+}
+
+#[test]
+#[ignore = "a measurement; run with --nocapture"]
+fn how_often_an_ordinary_pattern_is_decided() {
+    for seed in SEEDS {
+        let mut shares = std::collections::BTreeMap::new();
+        for case in 0..ORDINARY {
+            let g = &mut Seeded::new(seed.wrapping_add(case));
+            let head = g.pick(&["^", "^", "^", ""]);
+            let body: String = (0..1 + g.0.bounded(5)).map(|_| piece(g)).collect();
+            let tail = g.pick(&["$", "$", "$", ""]);
+            let pattern = format!("{head}{body}{tail}");
+            let kind = match explain(&pattern, &Options::ecmascript("u")).backtracking {
+                Exposure::NoneFound => "none found",
+                Exposure::NotAnalysed => "not analysed",
+                Exposure::Possible { .. } => "possible",
+                Exposure::Rescan { .. } => "rescan",
+                Exposure::Polynomial { .. } => "polynomial",
+                Exposure::Exponential { .. } => "exponential",
+            };
+            *shares.entry(kind).or_insert(0_u32) += 1;
+        }
+        println!("ORDINARY | seed {seed:#x}: {ORDINARY} patterns: {shares:?}");
+    }
 }

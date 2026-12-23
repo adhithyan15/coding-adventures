@@ -19,7 +19,7 @@ use crate::ast::{Assertion, Ast, Kind};
 use crate::backtracking::{self, Exposure};
 use crate::diag::{Code, Rejection};
 use crate::lower::{self, Translation};
-use crate::options::{ApiMode, CaptureMode, Options};
+use crate::options::{ApiMode, CaptureMode, Dialect, Options};
 use crate::{parser, source};
 use safex_vm::generate::{GenerationLimits, Generator, Rng};
 use safex_vm::ir::{AmbiguityPolicy, MatchPolicy, NodeKind};
@@ -101,8 +101,8 @@ impl FindingKind {
             }
             Self::PartialAnchor => "an anchor binds one branch only, not the whole alternation",
             Self::Possible => {
-                "a large count was modelled as a loop, and the model can blow up; \
-                 the regex itself may or may not"
+                "the counts are too large or too costly to analyse, and with loops in their \
+                 place the pattern blows up; the regex itself may or may not"
             }
             Self::UnicodeVersion => {
                 "Unicode classes and case folding here are those of Unicode 16.0; \
@@ -227,8 +227,8 @@ impl fmt::Display for Explanation {
             }
             Exposure::Possible { .. } => writeln!(
                 f,
-                "backtracking engines: a blow-up is possible; it depends on a large count \
-                 that was only modelled"
+                "backtracking engines: a blow-up is possible; it depends on large counts \
+                 that were only modelled"
             )?,
         }
         match &self.overlap {
@@ -418,8 +418,8 @@ const MAX_REFUSED: usize = 8;
 /// The backtracking verdict. With `exact` false, something of the regex is
 /// not in the tree: a flag still counts, silence does not. The bodies of
 /// refused groups are then looked at on their own.
-fn exposure(ast: &Ast, search: bool, exact: bool) -> Exposure {
-    let found = backtracking::analyse(ast, ast.root, search);
+fn exposure(ast: &Ast, search: bool, ecmascript: bool, exact: bool) -> Exposure {
+    let found = backtracking::analyse(ast, ast.root, search, ecmascript);
     if exact
         || matches!(
             found,
@@ -432,7 +432,7 @@ fn exposure(ast: &Ast, search: bool, exact: bool) -> Exposure {
         .refused
         .iter()
         .take(MAX_REFUSED)
-        .map(|&body| backtracking::analyse(ast, body, false))
+        .map(|&body| backtracking::analyse(ast, body, false, ecmascript))
         .find(|e| {
             matches!(
                 e,
@@ -512,7 +512,9 @@ pub fn explain(pattern: &str, options: &Options<'_>) -> Explanation {
             .any(|d| d.code == Code::Syntax);
     if whole {
         let ast = &parsed.ast;
-        explanation.backtracking = exposure(ast, options.api == ApiMode::Search, exact);
+        let search = options.api == ApiMode::Search;
+        let ecmascript = options.dialect == Dialect::EcmaScript;
+        explanation.backtracking = exposure(ast, search, ecmascript, exact);
         match explanation.backtracking.clone() {
             Exposure::Exponential { span } => explanation.find(FindingKind::Exponential, span),
             Exposure::Polynomial { span, .. } => explanation.find(FindingKind::Polynomial, span),

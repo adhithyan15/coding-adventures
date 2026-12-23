@@ -73,16 +73,46 @@ It reports, without running the regex on any host engine:
 
 - the refusals;
 - whether a **backtracking** engine could take exponential or polynomial time
-  on it. This fails closed: "no blow-up found" is said only when the whole
-  structure was analysed; a refused part or a budget gives "not analysed".
-  It is still a structural check, not a safety verdict. A finding that shows
-  only in the model of a large count says "possible", with no degree. "No
-  blow-up" is about growth and a small fixed number of ways: a host engine can
-  still be slow by a constant factor on a long text;
+  on it (below);
 - whether two parts can read the same text (SafeX's ambiguity check);
 - a text on which leftmost-longest, SafeX's rule, finds something else;
 - a SafeX source rendering, where one exists (not compiled here);
 - anchor and dialect pitfalls.
+
+## The backtracking analysis
+
+The pattern is compiled, branch order and all, into the NFA a backtracking
+engine walks, and that NFA is tested for **ambiguity**: how many paths can
+read one text.
+
+| Verdict | Criterion |
+|---|---|
+| exponential | two different paths from a state back to itself over one word |
+| about `n^(d+1)` | a chain of `d` pairs of loops `p`, `q` with paths `p->p`, `p->q`, `q->q` over one word |
+| rescan, `n^2` | an unanchored search links its retry to a loop that can still fail |
+| possible | the counts as written are too large; with loops in their place it blows up |
+| not analysed | a budget, a refused construct, or too large a constant factor |
+| no blow-up found | none of the above, and the analysis ran to the end |
+
+The method is that of Weber and Seidl (1991), as applied to regexes by
+Weideman, van der Merwe, Berglund and Watson (CIAA 2016); see also Allauzen,
+Mohri and Rastogi on testing ambiguity (DLT 2008).
+
+**Modelled:** alternation, greedy (and, for this question, lazy) repetition,
+counts written out, each dialect's rule for a round that reads nothing, `^`
+and `$` without `m` exactly, and every other assertion as able to pass.
+
+**Not analysed:** more than 512 characters and classes once counts are written
+out, a program over 32,768 nodes, over 4,000,000 steps of work, anything
+refused (lookaround, backreferences and so on), or a constant factor over the
+cap: more than 10,000 ways, or ways times length over 100,000 anchored and
+2,000 for a search. *Length* counts every node an attempt walks, assertions
+and empty groups too.
+
+**What "no blow-up found" claims:** that this NFA model, under the dialect
+semantics above, has no growing ambiguity and a small constant factor. It is
+not a safety verdict: a host engine may differ from the model, and can be slow
+by a constant factor on a long text. The full statement is SAFEX21 §7.5.
 
 ## Things to know
 
@@ -121,7 +151,8 @@ cargo test -p safex-regex
 # Local differentials against real engines (node, pcre2test):
 cargo test -p safex-regex --test node_differential -- --ignored --nocapture
 cargo test -p safex-regex --test pcre2_differential -- --ignored --nocapture
-# What Node is slow on must not be called clean (a few minutes):
+# What Node is slow on must not be called clean, and how often ordinary
+# patterns are decided (a few minutes):
 cargo test --release -p safex-regex --test redos_node -- --ignored --nocapture
 # Ten-minute fuzz campaigns (the bounded ones run with `cargo test`):
 cargo test --release -p safex-regex --test fuzz_targets -- --ignored --nocapture

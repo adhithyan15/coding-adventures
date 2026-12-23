@@ -76,11 +76,17 @@ fn counted_repetitions_are_not_cut_short() {
     }
 }
 
+/// The counts are written out, so the degree is exact. (It was once read
+/// from three copies and given as "at least".)
 #[test]
-fn a_degree_read_from_a_shortened_count_is_a_lower_bound() {
-    for pattern in [r"^(a+){10}$", r"^(?:\d+){10}$", r"^(a+b?){12}$"] {
+fn a_degree_over_a_count_is_read_from_every_copy() {
+    for (pattern, degree) in [
+        (r"^(a+){10}$", "about n^10 "),
+        (r"^(?:\d+){10}$", "about n^10 "),
+        (r"^(a+b?){12}$", "about n^12 "),
+    ] {
         let report = explain(pattern, &Options::rust()).to_string();
-        assert!(report.contains("at least n^"), "{pattern}: {report}");
+        assert!(report.contains(degree), "{pattern}: {report}");
     }
     let exact = explain("^a*a*$", &Options::rust()).to_string();
     assert!(

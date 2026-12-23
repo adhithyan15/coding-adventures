@@ -48,6 +48,7 @@ mod backtracking;
 mod diag;
 mod explain;
 mod lower;
+mod nfa;
 mod options;
 mod parser;
 mod ranges;

@@ -75,24 +75,6 @@ pub(crate) fn overlaps(a: &[(u32, u32)], b: &[(u32, u32)]) -> bool {
     false
 }
 
-/// The scalars in both canonical sets.
-pub(crate) fn intersect(a: &[(u32, u32)], b: &[(u32, u32)]) -> Ranges {
-    let (mut i, mut j) = (0, 0);
-    let mut out = Vec::new();
-    while i < a.len() && j < b.len() {
-        let (low, high) = (a[i].0.max(b[j].0), a[i].1.min(b[j].1));
-        if low <= high {
-            out.push((low, high));
-        }
-        if a[i].1 < b[j].1 {
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-    out
-}
-
 /// Does the set hold a non-ASCII character that has another case?
 pub(crate) fn has_cased_non_ascii(ranges: &[(u32, u32)]) -> bool {
     overlaps(&canonical(ranges.to_vec()), CASED_NON_ASCII)

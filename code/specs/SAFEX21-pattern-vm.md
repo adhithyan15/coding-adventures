@@ -781,26 +781,56 @@ same tree, a generated text on which `leftmost-longest` finds a different
 match, and these findings: `SFX-RX-EXPONENTIAL`, `-POLYNOMIAL`, `-RESCAN`,
 `-OVERLAP`, `-UNANCHORED`, `-PARTIAL-ANCHOR`, `-SHORTHAND`, `-END-ANCHOR` and
 `-POLICY`.
-- The backtracking analysis looks for two loops over one text, or two ways to
-  match nothing inside a loop (exponential), chained loops over shared text
-  (polynomial) and an unanchored retried loop (quadratic) on the position
-  automaton. It has its own budget. Finding nothing is **not** a safety
-  verdict.
+- **Backtracking analysis.** A backtracking engine that fails has tried every
+  path of the pattern's NFA over the text it read, so the question is the
+  degree of ambiguity of that NFA. It is decided with the standard criteria
+  (Weber and Seidl 1991; Weideman, van der Merwe, Berglund and Watson, CIAA
+  2016; product constructions as in Allauzen, Mohri and Rastogi, DLT 2008):
+  - *exponential*: some state has two different paths back to itself over one
+    word (found in the pair product);
+  - *polynomial*: states `p != q` have paths `p -> p`, `p -> q` and `q -> q`
+    over one word (found in the triple product). A chain of `d` such pairs,
+    each reachable from the one before, gives degree `d + 1` ("about n^2" for
+    `a*a*`);
+  - *rescan*: the same test from an added retry state that loops on every
+    character, which models an unanchored search. Such a link may not pass
+    through a state from which the end is reachable with no test, because an
+    attempt that gets there succeeds and no later start is tried.
+- **What is modelled.** The NFA is a Thompson program with branches in
+  priority order, counts written out copy by copy, and one state per character
+  or class; an edge carries the number of different empty paths behind it.
+  Every state counts as accepting, since a path that later fails still costs
+  the engine. The empty-iteration rule applies to optional rounds only: in
+  `ecmascript` a round that read nothing fails; `rust-regex` does not
+  backtrack, so its syntax is read with the rule of Perl-like backtrackers (an
+  empty round leaves the loop), which has every ECMAScript path and more.
+  `^` without `m` is passed only before the first character, and nothing is
+  read after `$` without `m`. Every other assertion is assumed able to pass,
+  which can only add warnings. Lazy quantifiers and captures in repetitions
+  (refused by the front end) do not change the set of paths and are analysed.
+- **Constant factors.** With no growth, the report is "not analysed" when the
+  ways through the pattern exceed 10,000; when ways times length exceeds
+  100,000 (anchored) or 2,000 (a search); or when one walk between two
+  characters exceeds that cap by itself. *Length* is the number of nodes of
+  the compiled program, assertions, groups and empty branches included, or
+  the longest walk between two characters if that is more, plus 100 if there
+  is a loop. A single way is never costly by its length alone.
+- **Budgets.** 512 positions, 32,768 program nodes, 4,096 kinds of character
+  and 4,000,000 elementary steps (a kept product state or edge costs 8, which
+  also bounds memory). Over any of them the report is "not analysed", except
+  that pairs already found stand, with the degree as "at least".
+- **Counts that do not fit.** Then, and when the constant factor is over its
+  cap, the pattern is read once more with every count over 3 turned into a
+  loop. A growth found only there is reported as "possible"
+  (`SFX-RX-POSSIBLE`), with no degree.
 - **It fails closed.** "Nothing found" is reported only when every part of the
-  regex is in the analysed structure, written out exactly or through a loop
-  that has at least the same paths. Otherwise the report is a finding or "not
-  analysed": a refused construct (its body is still looked into) or a budget.
-- **Modelled counts.** A large count of a part with choices is modelled as a
-  loop. A growth is stated ("exponential", "about n^d") only if it does not
-  depend on that model. If it also shows in three copies of the part, which
-  have fewer paths than the regex, it is stated, with the degree as "at
-  least". Otherwise the report is "possible" (`SFX-RX-POSSIBLE`).
-- **Constant factors.** With no growth, the report is still "not analysed"
-  when the fixed number of ways to walk the pattern exceeds 10,000, or when
-  ways times length exceeds 100,000 for an anchored pattern and 2,000 for a
-  search (a loop adds 100 to the length). Empty alternatives count: the ways
-  to match nothing multiply. "Nothing found" therefore does **not** mean fast:
-  a host engine can still be slow by a constant factor on a long text.
+  regex is in the NFA, both criteria ran to the end and the constant factor is
+  under its cap. A refused construct (lookaround, backreference, atomic group,
+  a count over the limit and so on) gives a finding or "not analysed", and its
+  body is still looked into. "Nothing found" is a statement about this NFA
+  model under the semantics above. It is not a safety verdict, and it does not
+  mean fast: an engine may differ from the model, and may be slow by a
+  constant factor on a long text.
 - **Differs from SAFEX20 §8:** the SafeX source rendering is offered only when
   the ambiguity check passes and every construct has a spelling, and it is
   **not** compiled by this crate, which does not depend on the SafeX front
