@@ -21,4 +21,5 @@
 - `enumerate_governing` no longer crowns an answer when the derived context
   order was cut short: rivals are reported as conflict peers, the result as
   truncated, and `conflict_status` as `Unknown`.
+- `ContextOrder` caches the derived context order; `SnapshotStore::get_text` shares validated snapshot text.
 

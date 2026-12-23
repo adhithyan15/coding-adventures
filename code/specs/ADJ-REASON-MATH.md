@@ -675,6 +675,10 @@ whose quote could not be checked, and any such fact withholds `fully_verified`.
 
 Evidence searches are budgeted like the precedence search and follow
 aggregation's own early stops.
+The formulas applied on a predicate gate's right-hand side set its threshold, so
+their quotes are audited the same way (`first_failure.pass` = `formula_quote`).
+The context order is derived once per run and every walk of it is charged to the
+precedence budget.
 
 **A missing pin is visible, not fatal.** An `unverified` quote does not fail a
 run. `totals.quotes_unverified` counts them and `fully_verified` stays `false`

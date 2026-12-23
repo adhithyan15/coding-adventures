@@ -163,7 +163,7 @@ impl SearchBudget {
         }
     }
 
-    fn spend(&mut self, work: usize) -> Result<(), ResolutionLimitExceeded> {
+    pub(crate) fn spend(&mut self, work: usize) -> Result<(), ResolutionLimitExceeded> {
         self.work = self
             .work
             .checked_sub(work as u64)

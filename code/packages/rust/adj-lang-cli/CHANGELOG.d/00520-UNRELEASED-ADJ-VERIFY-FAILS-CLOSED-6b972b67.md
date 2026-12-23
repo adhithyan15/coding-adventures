@@ -26,4 +26,7 @@
 - Every observed fact's quote is audited, so a fabricated input to a symbolic
   solve, gate threshold or formula guard fails; `totals.facts_unconfirmed` is
   new. Search budgets charge term sizes.
+- Quotes of formulas on a gate's right-hand side are audited. Repeated
+  observations no longer make evidence checking quadratic, the context order is
+  derived once per run, and each snapshot is validated once.
 

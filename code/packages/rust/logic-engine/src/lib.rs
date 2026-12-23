@@ -73,7 +73,7 @@ pub use enumerate_evidence::{
     dag_queries_bytes, sld_facts_bytes, sld_limits_bytes, sld_negation_bytes, sld_rules_bytes,
 };
 pub use govern::{
-    enumerate_governing, enumerate_governing_within, ConflictStatus, GovernStatus, GovernedAnswer,
+    enumerate_governing, enumerate_governing_within, ContextOrder, ConflictStatus, GovernStatus, GovernedAnswer,
     GovernedResult,
 };
 pub use lr_aggregate::{

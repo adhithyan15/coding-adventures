@@ -57,6 +57,7 @@ use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use adj_lang::lower::LoweredProgram;
 use adj_lang::{compile_with_imports, decide, ImportLimits};
@@ -66,10 +67,10 @@ use cli_builder::{load_spec_from_str, Parser};
 use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
     enumerate_all, enumerate_governing_within, recheck_narrowings, verify_derived, verify_proof,
-    verify_quote, ComputationFailure, ComputationStatus, ContentHash, DerivedVerification,
-    EvidenceGroup, GovernStatus, KnowledgeBase, LogicFailure, LogicStatus, LrAggregateWarning,
-    NarrowingCheck, Proof, QuoteMiss, QuoteStatus, SearchBudget, SnapshotStore, StepVerification,
-    TraceVerification, UnverifiedReason,
+    verify_quote, ComputationFailure, ComputationStatus, ContentHash, ContextOrder,
+    DerivedVerification, EvidenceGroup, GovernStatus, KnowledgeBase, LogicFailure, LogicStatus,
+    LrAggregateWarning, NarrowingCheck, Proof, QuoteMiss, QuoteStatus, SearchBudget, SnapshotStore,
+    StepVerification, TraceVerification, UnverifiedReason,
 };
 
 const SPEC: &str = r#"{
@@ -113,6 +114,9 @@ struct DirSnapshots {
     /// a cheap offline check. The step count comes from the `.adj` program, so
     /// that multiplier is chosen by whoever wrote the input.
     cache: RefCell<HashMap<String, Option<Vec<u8>>>>,
+    /// The same documents as validated text, shared rather than copied: every
+    /// audited fact reads one.
+    texts: RefCell<HashMap<String, Option<Arc<str>>>>,
 }
 
 /// Largest snapshot this tool will read into memory.
@@ -156,6 +160,20 @@ impl DirSnapshots {
 }
 
 impl SnapshotStore for DirSnapshots {
+    fn get_text(&self, hash: &ContentHash) -> Option<Arc<str>> {
+        if let Some(hit) = self.texts.borrow().get(hash.as_hex()) {
+            return hit.clone();
+        }
+        let result: Option<Arc<str>> = self
+            .read_verified(hash)
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .map(Arc::from);
+        self.texts
+            .borrow_mut()
+            .insert(hash.as_hex().to_string(), result.clone());
+        result
+    }
+
     fn get(&self, hash: &ContentHash) -> Option<Vec<u8>> {
         if let Some(hit) = self.cache.borrow().get(hash.as_hex()) {
             return hit.clone();
@@ -452,6 +470,8 @@ const PRECEDENCE_TERM_NODES: usize = 10_000;
 struct PrecedenceCache {
     /// What is left of [`PRECEDENCE_WORK`].
     work: u64,
+    /// The context order, derived once for the whole run.
+    order: ContextOrder,
     rival: LogicVar,
     groups: Vec<(Term, Option<Vec<Overruled>>)>,
 }
@@ -460,6 +480,7 @@ impl PrecedenceCache {
     fn new() -> Self {
         Self {
             work: PRECEDENCE_WORK,
+            order: ContextOrder::default(),
             rival: LogicVar::fresh(Some("Rival")),
             groups: Vec::new(),
         }
@@ -486,7 +507,7 @@ fn overruled_answers(
     let index = match cache.groups.iter().position(|(key, _)| *key == widened) {
         Some(index) => index,
         None => {
-            let resolved = resolve_group(&widened, kb, &mut cache.work);
+            let resolved = resolve_group(&widened, kb, &mut cache.work, &mut cache.order);
             cache.groups.push((widened, resolved));
             cache.groups.len() - 1
         }
@@ -501,13 +522,19 @@ fn overruled_answers(
 /// Every answer to `widened` that does not simply govern, or `None` when a
 /// search stopped early (its own or the context order's) or the group is too
 /// large to resolve. `work` is the run's remaining search allowance.
-fn resolve_group(widened: &Term, kb: &KnowledgeBase, work: &mut u64) -> Option<Vec<Overruled>> {
+fn resolve_group(
+    widened: &Term,
+    kb: &KnowledgeBase,
+    work: &mut u64,
+    order: &mut ContextOrder,
+) -> Option<Vec<Overruled>> {
     let mut budget = SearchBudget {
         work: *work,
         kept: PRECEDENCE_KEPT,
         max_term_nodes: PRECEDENCE_TERM_NODES,
     };
-    let resolved = enumerate_governing_within(widened, kb, &mut budget, MAX_PRECEDENCE_PROOFS);
+    let resolved =
+        enumerate_governing_within(widened, kb, &mut budget, order, MAX_PRECEDENCE_PROOFS);
     *work = budget.work;
     let answers = resolved?.answers;
     Some(
@@ -649,6 +676,7 @@ fn main() -> ExitCode {
         Some(dir) => Box::new(DirSnapshots {
             root: PathBuf::from(dir),
             cache: RefCell::new(HashMap::new()),
+            texts: RefCell::new(HashMap::new()),
         }),
         None => Box::new(EmptyStore),
     };
@@ -956,6 +984,24 @@ fn main() -> ExitCode {
         }
     }
 
+    // Formulas on a gate's right-hand side set the threshold, and only their
+    // citations reach the proof. Their own quotes are audited here.
+    let mut unconfirmed_formulas = 0usize;
+    for source in &lowered.gate_formula_sources {
+        match verify_quote(source, store.as_ref()) {
+            QuoteStatus::Verified { .. } => {}
+            missing @ QuoteStatus::QuoteMissing(_) => {
+                if first_failure.is_none() {
+                    first_failure = Some(format!(
+                        "{{\"pass\":\"formula_quote\",\"quote\":{}}}",
+                        quote_json(&missing)
+                    ));
+                }
+            }
+            _ => unconfirmed_formulas += 1,
+        }
+    }
+
     // Label defeated and conflicting answers, and collect what was not checked.
     let mut unchecked = unchecked_constructs(&lowered);
     unchecked.append(&mut skipped);
@@ -1057,7 +1103,8 @@ fn main() -> ExitCode {
         && (totals.query_computations == 0
             || totals.query_computations_fully_verified == totals.query_computations)
         && totals.quotes_verified > 0
-        && unconfirmed_facts == 0;
+        && unconfirmed_facts == 0
+        && unconfirmed_formulas == 0;
     println!(
         "{{\"verified\":{},\"fully_verified\":{},\"reason\":{},\"unchecked\":[{}],\"unproven_queries\":[{}],\"precedence\":[{}],\"totals\":{{\"proofs\":{},\"proofs_fully_verified\":{},\"steps\":{},\"rechecked\":{},\"quotes_verified\":{},\"quotes_unverified\":{},\"facts_unconfirmed\":{},\"defeated_answers\":{},\"conflicting_answers\":{},\"computations\":{},\"computations_rechecked\":{},\"computations_fully_verified\":{},\"query_computations\":{},\"query_computations_fully_verified\":{},\"narrowings_rechecked\":{},\"narrowings_unverifiable\":{},\"narrowings_mismatched\":{}}},\"truncated_queries\":[{}],\"computations\":[{}],\"narrowings\":[{}],\"first_failure\":{},\"queries\":[{}]}}",
         verified,

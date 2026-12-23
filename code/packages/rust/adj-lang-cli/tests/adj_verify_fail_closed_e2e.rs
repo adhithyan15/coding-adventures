@@ -464,25 +464,28 @@ fn run_bounded(tag: &str, src: &str) -> (i32, String) {
     let dir = scratch(tag);
     let program = dir.join("case.adj");
     std::fs::write(&program, src).unwrap();
+    // A file, not a pipe: a long report would fill the pipe and block the child.
+    let report = dir.join("report.json");
     let mut child = Command::new(env!("CARGO_BIN_EXE_adj-verify"))
         .arg(&program)
-        .stdout(std::process::Stdio::piped())
+        .stdout(std::fs::File::create(&report).unwrap())
         .spawn()
         .expect("spawn adj-verify");
-    // The output is small for these programs, so it fits the pipe buffer.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
-    while child.try_wait().expect("poll").is_none() {
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("poll") {
+            break status;
+        }
         if std::time::Instant::now() > deadline {
             child.kill().expect("kill");
             child.wait().expect("reap");
             panic!("adj-verify did not give up");
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    let out = child.wait_with_output().expect("output");
+    };
     (
-        out.status.code().unwrap(),
-        String::from_utf8(out.stdout).unwrap(),
+        status.code().unwrap(),
+        std::fs::read_to_string(&report).unwrap(),
     )
 }
 
@@ -518,5 +521,48 @@ fn a_precedence_search_over_huge_terms_gives_up() {
          ? p(zzz)\n",
     );
     let (code, out) = run_bounded("fc_huge_terms", &src);
+    assert_rejected(code, &out, "unchecked_constructs");
+}
+
+/// A formula on the right of a gate sets the threshold, so its quote counts.
+#[test]
+fn a_fabricated_gate_threshold_formula_fails() {
+    let (code, out) = verify_pinned(
+        "fc_quote_rhs_formula",
+        "formulabook demo {\n    formula idf(a) = a * 1{good}\n    formula cutoff(a) = a * 2{bad}\n}\n\
+         prior 0.1 for flu{good}\nobserve temp(104){good}\nobserve base(2){good}\n\
+         contributes 9 from idf(temp) > cutoff(base) to flu{good}\n? flu\n",
+    );
+    assert_rejected(code, &out, "step_failed");
+}
+
+/// Repeated observations must not make evidence checking quadratic.
+#[test]
+fn many_identical_observations_are_checked_once_each() {
+    let mut src = "observe e(yes)\n".repeat(20_000);
+    src.push_str("prior 0.2 for h\n");
+    src.push_str(&"contributes 1.01 from e(yes) to h\n".repeat(100));
+    src.push_str("? h\n");
+    let (code, out) = run_bounded("fc_dup_observations", &src);
+    assert_eq!(code, 0, "{}", &out[..out.len().min(400)]);
+}
+
+/// Walking a long context order costs budget, however many groups ask.
+#[test]
+fn a_long_context_order_walked_by_many_groups_gives_up() {
+    let edges: Vec<String> = (0..20_000).map(|i| format!("c{i} > c{}", i + 1)).collect();
+    let mut src = format!("context_order {{ {} }}\n", edges.join(", "));
+    let mut queries = String::new();
+    for k in 0..200 {
+        src.push_str(&format!(
+            "functional p{k}(x)\n\
+             rule {{ head: p{k}($d) when: q{k}($d) context: c0 }}\n\
+             rule {{ head: p{k}($d) when: r{k}($d) context: c1 }}\n\
+             relate q{k}(a)\nrelate r{k}(b)\n"
+        ));
+        queries.push_str(&format!("? p{k}(a)\n"));
+    }
+    src.push_str(&queries);
+    let (code, out) = run_bounded("fc_long_order", &src);
     assert_rejected(code, &out, "unchecked_constructs");
 }

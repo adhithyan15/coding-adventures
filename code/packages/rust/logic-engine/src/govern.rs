@@ -209,6 +209,12 @@ fn proof_context(dag: &ProofDAG, proof_index: usize, kb: &KnowledgeBase) -> Opti
     }
 }
 
+/// The context order as derived from a knowledge base. Deriving it walks every
+/// edge, so a caller resolving many queries keeps one of these and passes it to
+/// each [`enumerate_governing_within`] call.
+#[derive(Default)]
+pub struct ContextOrder(Option<(HashMap<String, Vec<String>>, bool)>);
+
 /// The context order restricted to the contexts that can matter, worked out
 /// once per resolution. Asking the knowledge base pair by pair would rebuild the
 /// whole order (a scan of every fact, or a proof search when it is derived by
@@ -228,29 +234,46 @@ impl ContextRanks {
         keys: &[Option<(String, Vec<Term>)>],
         kb: &KnowledgeBase,
         budget: &mut SearchBudget,
+        order: &mut ContextOrder,
     ) -> (Self, bool) {
-        let has_rival =
-            |i: usize| keys[i].is_some() && (0..keys.len()).any(|j| j != i && keys[j] == keys[i]);
-        let compared: HashSet<&str> = answers
-            .iter()
-            .enumerate()
-            .filter(|(i, a)| a.context.is_some() && has_rival(*i))
-            .filter_map(|(_, a)| a.context.as_deref())
-            .collect();
+        // context -> the contexts of the answers it competes with
+        let mut peers: HashMap<&str, HashSet<&str>> = HashMap::new();
+        for (i, a) in answers.iter().enumerate() {
+            let (Some(context), Some(_)) = (a.context.as_deref(), &keys[i]) else {
+                continue;
+            };
+            for (j, b) in answers.iter().enumerate() {
+                if i != j && keys[i] == keys[j] {
+                    let entry = peers.entry(context).or_default();
+                    entry.extend(b.context.as_deref());
+                }
+            }
+        }
         let mut below = HashMap::new();
-        if compared.is_empty() {
+        if peers.is_empty() {
             return (Self { below }, false);
         }
-        let (adjacency, truncated) = kb.context_adjacency_within(budget);
-        for context in &compared {
-            let reached: HashSet<String> = crate::contexts_below(&adjacency, context)
+        let (adjacency, truncated) = order
+            .0
+            .get_or_insert_with(|| kb.context_adjacency_within(budget));
+        for (context, rivals) in &peers {
+            // Each walk can cover the whole order, so it is paid for.
+            if budget.spend(1).is_err() {
+                return (Self { below }, true);
+            }
+            let walked = crate::contexts_below(adjacency, context);
+            if budget.spend(walked.len()).is_err() {
+                budget.work = 0;
+                return (Self { below }, true);
+            }
+            let reached: HashSet<String> = walked
                 .into_iter()
-                .filter(|lower| compared.contains(lower))
+                .filter(|lower| rivals.contains(lower))
                 .map(str::to_string)
                 .collect();
             below.insert(context.to_string(), reached);
         }
-        (Self { below }, truncated)
+        (Self { below }, *truncated)
     }
 
     /// Same meaning as [`KnowledgeBase::context_outranks`].
@@ -282,7 +305,13 @@ fn defeats(a: &GovernedAnswer, b: &GovernedAnswer, order: &ContextRanks) -> bool
 /// result is just `enumerate_all` grouped by distinct answer.
 pub fn enumerate_governing(query: &Term, kb: &KnowledgeBase) -> GovernedResult {
     let dag = enumerate_all(query, kb);
-    let (mut result, order_truncated) = govern(query, dag, kb, &mut SearchBudget::unlimited());
+    let (mut result, order_truncated) = govern(
+        query,
+        dag,
+        kb,
+        &mut SearchBudget::unlimited(),
+        &mut ContextOrder::default(),
+    );
     if order_truncated {
         // A partial order can rank two contexts the wrong way round, so no
         // answer with a rival is crowned.
@@ -314,13 +343,14 @@ pub fn enumerate_governing_within(
     query: &Term,
     kb: &KnowledgeBase,
     budget: &mut SearchBudget,
+    order: &mut ContextOrder,
     max_proofs: usize,
 ) -> Option<GovernedResult> {
     let dag = enumerate_within(query, kb, budget);
     if dag.truncated || dag.proofs.len() > max_proofs {
         return None;
     }
-    let (result, order_truncated) = govern(query, dag, kb, budget);
+    let (result, order_truncated) = govern(query, dag, kb, budget, order);
     (!order_truncated).then_some(result)
 }
 
@@ -331,6 +361,7 @@ fn govern(
     dag: ProofDAG,
     kb: &KnowledgeBase,
     budget: &mut SearchBudget,
+    context_order: &mut ContextOrder,
 ) -> (GovernedResult, bool) {
     // 1. Collapse proofs into distinct answer terms (Term has no Hash/Eq — linear scan, as the
     //    KB does for priors). Each answer accumulates its proof indices + its max priority.
@@ -377,7 +408,7 @@ fn govern(
     // strict Condorcet cycles — transitivity makes any longer cycle mutual everywhere.)
     let group_of =
         |i: usize| -> Vec<usize> { (i..keys.len()).filter(|&j| keys[j] == keys[i]).collect() };
-    let (order, order_truncated) = ContextRanks::new(&answers, &keys, kb, budget);
+    let (order, order_truncated) = ContextRanks::new(&answers, &keys, kb, budget, context_order);
     let dominates = |j: usize, i: usize| -> bool {
         j != i
             && defeats(&answers[j], &answers[i], &order)
@@ -455,8 +486,13 @@ mod tests {
         ];
         let group = Some(("p".to_string(), vec![]));
         let keys = vec![group.clone(), group, None];
-        let (ranks, truncated) =
-            ContextRanks::new(&answers, &keys, &kb, &mut SearchBudget::unlimited());
+        let (ranks, truncated) = ContextRanks::new(
+            &answers,
+            &keys,
+            &kb,
+            &mut SearchBudget::unlimited(),
+            &mut ContextOrder::default(),
+        );
         assert!(!truncated);
         assert!(ranks.outranks("c0", "c40"));
         assert_eq!(
@@ -465,6 +501,40 @@ mod tests {
             "the lone answer's context is not kept"
         );
         assert_eq!(ranks.below.values().map(|set| set.len()).sum::<usize>(), 1);
+    }
+
+    /// Separate conflict groups must not pay for each other's comparisons.
+    #[test]
+    fn context_ranks_compare_only_within_a_group() {
+        let mut kb = KnowledgeBase::new();
+        for i in 0..50 {
+            kb.add_context_outranks(format!("c{i}"), format!("c{}", i + 1));
+        }
+        let answer = |term: &str, context: &str| GovernedAnswer {
+            term: atom(term),
+            priority: Standing::Asserted,
+            context: Some(context.to_string()),
+            proof_indices: vec![],
+            status: GovernStatus::Governing,
+        };
+        let answers = vec![
+            answer("a", "c0"),
+            answer("b", "c40"),
+            answer("c", "c1"),
+            answer("d", "c41"),
+        ];
+        let p = Some(("p".to_string(), vec![]));
+        let q = Some(("q".to_string(), vec![]));
+        let keys = vec![p.clone(), p, q.clone(), q];
+        let (ranks, _) = ContextRanks::new(
+            &answers,
+            &keys,
+            &kb,
+            &mut SearchBudget::unlimited(),
+            &mut ContextOrder::default(),
+        );
+        assert!(ranks.outranks("c0", "c40") && ranks.outranks("c1", "c41"));
+        assert_eq!(ranks.below.values().map(|set| set.len()).sum::<usize>(), 2);
     }
 
     fn atom(s: &str) -> Term {

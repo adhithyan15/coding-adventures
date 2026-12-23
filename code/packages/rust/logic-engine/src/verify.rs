@@ -182,6 +182,13 @@ impl DerivedVerification {
 pub trait SnapshotStore {
     /// The bytes whose SHA-256 is `hash`, if this store has them.
     fn get(&self, hash: &ContentHash) -> Option<Vec<u8>>;
+
+    /// The same document as text, or `None` when it is absent or not UTF-8.
+    /// Override this to share one validated copy between many quote checks.
+    fn get_text(&self, hash: &ContentHash) -> Option<std::sync::Arc<str>> {
+        let bytes = self.get(hash)?;
+        String::from_utf8(bytes).ok().map(std::sync::Arc::from)
+    }
 }
 
 /// A store with nothing in it — the safe default.
@@ -526,7 +533,9 @@ pub fn verify_quote(prov: &Provenance, snapshots: &dyn SnapshotStore) -> QuoteSt
     let Some(hash) = &prov.snapshot else {
         return QuoteStatus::Unverified(UnverifiedReason::NoSnapshotPinned);
     };
-    let Some(bytes) = snapshots.get(hash) else {
+    // A snapshot that is not valid UTF-8 cannot be sliced as text at all, so it
+    // reads as unavailable rather than being guessed at.
+    let Some(doc) = snapshots.get_text(hash) else {
         return QuoteStatus::Unverified(UnverifiedReason::SnapshotUnavailable);
     };
     let Some(byte_offset) = span.byte_offset() else {
@@ -535,12 +544,6 @@ pub fn verify_quote(prov: &Provenance, snapshots: &dyn SnapshotStore) -> QuoteSt
 
     let text = span.text();
     let byte_len = text.len();
-
-    // A snapshot that is not valid UTF-8 cannot be sliced as text at all. Treat
-    // it as unavailable rather than guessing at an encoding.
-    let Ok(doc) = std::str::from_utf8(&bytes) else {
-        return QuoteStatus::Unverified(UnverifiedReason::SnapshotUnavailable);
-    };
 
     let Some(end) = byte_offset.checked_add(byte_len) else {
         return QuoteStatus::QuoteMissing(QuoteMiss::RangeOutOfBounds {
@@ -600,6 +603,8 @@ fn verify_evidence(
     let mut fact_ids: Vec<FactId> = Vec::new();
     let mut quotes = Vec::new();
     let mut failure = None;
+    // Only the worst quote matters, and there can be very many of them.
+    let mut observed_quote: Option<QuoteStatus> = None;
     for term in terms {
         let Some(observed) = kb.observed_evidence(term) else {
             return (Some(LogicFailure::EvidenceNotObservable), quotes);
@@ -615,6 +620,18 @@ fn verify_evidence(
             }
             quotes.extend(nested.steps.into_iter().map(|s| s.quote));
         }
+        // A derived premise's facts were checked by its nested proof above.
+        if observed.proof.is_none() {
+            for fact in kb.facts_for(term) {
+                if fact.probability == crate::Probability::Certain && &fact.term == term {
+                    let quote = verify_quote(&fact.provenance, snapshots);
+                    observed_quote = Some(match observed_quote.take() {
+                        Some(worst) => require_both_quotes(worst, quote),
+                        None => quote,
+                    });
+                }
+            }
+        }
         fact_ids.extend(observed.fact_ids);
     }
     let mut recorded = recorded_facts.to_vec();
@@ -623,12 +640,7 @@ fn verify_evidence(
     if recorded != fact_ids {
         failure = Some(LogicFailure::EvidenceDiffers);
     }
-    for id in fact_ids {
-        quotes.push(match kb.fact(id) {
-            Some(fact) => verify_quote(&fact.provenance, snapshots),
-            None => QuoteStatus::Unverified(UnverifiedReason::NoProvenance),
-        });
-    }
+    quotes.extend(observed_quote);
     (failure, quotes)
 }
 
