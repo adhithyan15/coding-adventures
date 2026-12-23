@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed — a card browser search that could not run looked like it had
+
+The browser shows its unfiltered first page when a search fails. Its result
+summary now carries the error (invalid or too expensive pattern) instead of
+counting those rows as matches (#22639).
+
 ### Fixed — the focused note field always has a name (E4)
 
 `note-editor-selected-field-label` was `""` when no field was selected (a

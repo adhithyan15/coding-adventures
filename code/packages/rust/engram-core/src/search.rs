@@ -1,6 +1,8 @@
 use std::{
     borrow::Cow,
+    cell::RefCell,
     collections::{HashMap, HashSet},
+    rc::Rc,
     sync::LazyLock,
 };
 
@@ -16,7 +18,7 @@ use crate::sm2::ONE_DAY_MS as MS_PER_DAY;
 // media-tag `replace_all` below. No third-party regex crate remains in the
 // runtime dependency graph (`regex` is now a dev-dependency, used only by the
 // `html_scan` cross-check test).
-use regex_engine::{Regex, RegexBuilder};
+use regex_engine::{MatchBudget, Regex, RegexBuilder};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -61,6 +63,112 @@ pub struct CardSearchResult {
 pub struct SearchError {
     pub message: String,
     pub token: String,
+}
+
+/// The regex work one search may spend on what the user typed, before looking at
+/// any text. One unit is one step of one matching thread (see
+/// [`regex_engine::MatchBudget`]); this is well under a second of matching.
+const SEARCH_MATCH_UNITS: u64 = 50_000_000;
+
+/// The further units granted for each byte of text a user pattern is offered.
+/// An ordinary pattern costs a few units a byte, so it does not run out however
+/// large the collection is; a pattern costing far more than this does.
+const SEARCH_MATCH_UNITS_PER_BYTE: u64 = 64;
+
+/// Everything one search needs to run user-typed patterns safely.
+///
+/// ## Why one budget for the whole search
+///
+/// A search tries its patterns against every card. A limit per card would let a
+/// pattern that stays just under it run for that long times the number of cards,
+/// so all of a search's matching is paid for out of one [`MatchBudget`].
+///
+/// ## Why a failure is kept rather than returned
+///
+/// The matching functions answer yes or no, and "no" would be a lie for a
+/// pattern that could not be run: the card would silently drop out (or, under a
+/// `-`, silently be let in). So the first failure is recorded here and the search
+/// returns it as its error, discarding the results.
+struct UserPatterns {
+    budget: RefCell<MatchBudget>,
+    /// Patterns built from `*`/`_` terms, compiled once per search.
+    compiled: RefCell<HashMap<(String, bool), Rc<Regex>>>,
+    failure: RefCell<Option<SearchError>>,
+}
+
+impl UserPatterns {
+    fn new() -> Self {
+        UserPatterns {
+            budget: RefCell::new(MatchBudget::new(SEARCH_MATCH_UNITS)),
+            compiled: RefCell::default(),
+            failure: RefCell::default(),
+        }
+    }
+
+    fn failed(&self) -> bool {
+        self.failure.borrow().is_some()
+    }
+
+    fn fail(&self, message: String, token: &str) -> bool {
+        self.failure.borrow_mut().get_or_insert(SearchError {
+            message,
+            token: token.to_string(),
+        });
+        false
+    }
+
+    /// Whether `regex` matches `candidate`. A `false` after a failure means
+    /// nothing; [`finish`](Self::finish) reports it.
+    fn is_match(&self, regex: &Regex, token: &str, candidate: &str) -> bool {
+        if self.failed() {
+            return false;
+        }
+        let mut budget = self.budget.borrow_mut();
+        budget.grant(SEARCH_MATCH_UNITS_PER_BYTE.saturating_mul(candidate.len() as u64));
+        regex
+            .try_is_match_with(candidate, &mut budget)
+            .unwrap_or_else(|_| {
+                self.fail(
+                    "search pattern is too expensive to run; try a simpler one".to_string(),
+                    token,
+                )
+            })
+    }
+
+    /// [`is_match`](Self::is_match) for a pattern source built from a search
+    /// term. `term` names it in errors.
+    fn source_is_match(
+        &self,
+        source: String,
+        case_insensitive: bool,
+        term: &str,
+        candidate: &str,
+    ) -> bool {
+        if self.failed() {
+            return false;
+        }
+        let key = (source, case_insensitive);
+        let cached = self.compiled.borrow().get(&key).cloned();
+        let regex = match cached {
+            Some(regex) => regex,
+            None => match RegexBuilder::new(&key.0)
+                .case_insensitive(case_insensitive)
+                .build()
+            {
+                Ok(regex) => {
+                    let regex = Rc::new(regex);
+                    self.compiled.borrow_mut().insert(key, regex.clone());
+                    regex
+                }
+                Err(error) => return self.fail(format!("invalid search pattern: {error}"), term),
+            },
+        };
+        self.is_match(&regex, term, candidate)
+    }
+
+    fn finish(self) -> Result<(), SearchError> {
+        self.failure.into_inner().map_or(Ok(()), Err)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -117,6 +225,8 @@ enum SearchExpr {
 struct TextFilter {
     pattern: String,
     mode: TextMatchMode,
+    /// The query token this filter came from, to name it in an error.
+    token: String,
     regex: Option<Regex>,
 }
 
@@ -303,10 +413,15 @@ pub fn search_cards_with_context(
             .push(review);
     }
 
+    let user = UserPatterns::new();
     let results = state
         .cards
         .iter()
         .filter(|card| {
+            // The results are discarded after a failure, so stop working.
+            if user.failed() {
+                return false;
+            }
             let progress = progress_by_card.get(card.id.as_str()).copied();
             let deck = decks_by_id.get(card.deck_id.as_str()).copied();
             let note = note_for_card(card, &notes_by_id);
@@ -317,6 +432,7 @@ pub fn search_cards_with_context(
                 .get(card.id.as_str())
                 .map_or(&[] as &[&Review], Vec::as_slice);
             expression_matches(
+                &user,
                 &expression,
                 card,
                 progress,
@@ -335,6 +451,7 @@ pub fn search_cards_with_context(
                 .map(|item| (*item).clone()),
         })
         .collect();
+    user.finish()?;
 
     Ok(results)
 }
@@ -938,6 +1055,7 @@ fn text_filter_contains(pattern: &str) -> TextFilter {
     TextFilter {
         pattern: pattern.to_string(),
         mode: TextMatchMode::Contains,
+        token: pattern.to_string(),
         regex: None,
     }
 }
@@ -974,6 +1092,7 @@ fn parse_text_filter(token: &str, mode: &str, pattern: &str) -> Result<TextFilte
     Ok(TextFilter {
         pattern,
         mode,
+        token: token.to_string(),
         regex,
     })
 }
@@ -1455,6 +1574,7 @@ fn parse_rating_filter(token: &str, value: &str) -> Result<Rating, SearchError> 
 // would add churn without improving clarity.
 #[allow(clippy::too_many_arguments)]
 fn expression_matches(
+    user: &UserPatterns,
     expression: &SearchExpr,
     card: &Card,
     progress: Option<&CardProgress>,
@@ -1467,20 +1587,20 @@ fn expression_matches(
 ) -> bool {
     match expression {
         SearchExpr::Clause(clause) => clause_matches(
-            clause, card, progress, deck, note, note_type, metadata, reviews, now,
+            user, clause, card, progress, deck, note, note_type, metadata, reviews, now,
         ),
         SearchExpr::And(expressions) => expressions.iter().all(|expression| {
             expression_matches(
-                expression, card, progress, deck, note, note_type, metadata, reviews, now,
+                user, expression, card, progress, deck, note, note_type, metadata, reviews, now,
             )
         }),
         SearchExpr::Or(expressions) => expressions.iter().any(|expression| {
             expression_matches(
-                expression, card, progress, deck, note, note_type, metadata, reviews, now,
+                user, expression, card, progress, deck, note, note_type, metadata, reviews, now,
             )
         }),
         SearchExpr::Not(expression) => !expression_matches(
-            expression, card, progress, deck, note, note_type, metadata, reviews, now,
+            user, expression, card, progress, deck, note, note_type, metadata, reviews, now,
         ),
     }
 }
@@ -1489,6 +1609,7 @@ fn expression_matches(
 // a params struct would add churn without improving clarity.
 #[allow(clippy::too_many_arguments)]
 fn clause_matches(
+    user: &UserPatterns,
     clause: &SearchClause,
     card: &Card,
     progress: Option<&CardProgress>,
@@ -1504,8 +1625,10 @@ fn clause_matches(
         .get(card.id.as_str())
         .map_or(&[] as &[&ExternalSourceRecord], Vec::as_slice);
     let matched = match &clause.kind {
-        SearchClauseKind::Text(filter) => text_matches(filter, card, note, note_type, metadata),
-        SearchClauseKind::Field(filter) => field_matches(filter, card, note, note_type),
+        SearchClauseKind::Text(filter) => {
+            text_matches(user, filter, card, note, note_type, metadata)
+        }
+        SearchClauseKind::Field(filter) => field_matches(user, filter, card, note, note_type),
         SearchClauseKind::CardId(filter) => card_id_matches(filter, card, card_sources),
         SearchClauseKind::NoteId(filter) => note_id_matches(filter, card, note, metadata),
         SearchClauseKind::DeckId(filter) => deck_id_matches(filter, card, card_sources, metadata),
@@ -1513,12 +1636,18 @@ fn clause_matches(
             note_type_id_matches(filter, note, note_type, metadata)
         }
         SearchClauseKind::Duplicate(filter) => duplicate_matches(filter, note, note_type, metadata),
-        SearchClauseKind::CardTemplate(term) => card_template_matches(term, card, note_type),
-        SearchClauseKind::Deck(term) => deck_matches(term, card, deck, card_sources, metadata),
-        SearchClauseKind::CurrentDeck => current_deck_matches(card, deck, card_sources, metadata),
-        SearchClauseKind::Preset(term) => preset_matches(term, card, deck, card_sources, metadata),
-        SearchClauseKind::NoteType(term) => note_type_matches(term, note, note_type),
-        SearchClauseKind::Tag(tag) => tag_matches(tag, note),
+        SearchClauseKind::CardTemplate(term) => card_template_matches(user, term, card, note_type),
+        SearchClauseKind::Deck(term) => {
+            deck_matches(user, term, card, deck, card_sources, metadata)
+        }
+        SearchClauseKind::CurrentDeck => {
+            current_deck_matches(user, card, deck, card_sources, metadata)
+        }
+        SearchClauseKind::Preset(term) => {
+            preset_matches(user, term, card, deck, card_sources, metadata)
+        }
+        SearchClauseKind::NoteType(term) => note_type_matches(user, term, note, note_type),
+        SearchClauseKind::Tag(tag) => tag_matches(user, tag, note),
         SearchClauseKind::State(state) => {
             state_matches(*state, progress, card_sources, metadata, now)
         }
@@ -1557,6 +1686,7 @@ fn clause_matches(
 }
 
 fn text_matches(
+    user: &UserPatterns,
     filter: &TextFilter,
     card: &Card,
     note: Option<&Note>,
@@ -1577,20 +1707,23 @@ fn text_matches(
                     .iter()
                     .find(|value| value.field_id == field.id)
                     .map_or("", |value| value.value.as_str());
-                text_filter_matches(filter, value)
+                text_filter_matches(user, filter, value)
             });
-            return matches_field || preserved_anki_sort_field_matches(filter, note, metadata);
+            return matches_field
+                || preserved_anki_sort_field_matches(user, filter, note, metadata);
         }
         note.fields
             .iter()
-            .any(|field| text_filter_matches(filter, &field.value))
-            || preserved_anki_sort_field_matches(filter, note, metadata)
+            .any(|field| text_filter_matches(user, filter, &field.value))
+            || preserved_anki_sort_field_matches(user, filter, note, metadata)
     } else {
-        text_filter_matches(filter, &card.front) || text_filter_matches(filter, &card.back)
+        text_filter_matches(user, filter, &card.front)
+            || text_filter_matches(user, filter, &card.back)
     }
 }
 
 fn field_matches(
+    user: &UserPatterns,
     filter: &FieldFilter,
     card: &Card,
     note: Option<&Note>,
@@ -1598,7 +1731,7 @@ fn field_matches(
 ) -> bool {
     if let (Some(note), Some(note_type)) = (note, note_type) {
         for field in &note_type.fields {
-            if !field_name_matches(&filter.name_pattern, &field.name) {
+            if !field_name_matches(user, &filter.name_pattern, &field.name) {
                 continue;
             }
             let value = note
@@ -1606,29 +1739,29 @@ fn field_matches(
                 .iter()
                 .find(|value| value.field_id == field.id)
                 .map_or("", |value| value.value.as_str());
-            if field_value_matches(&filter.value_pattern, value) {
+            if field_value_matches(user, &filter.value_pattern, value) {
                 return true;
             }
         }
     }
 
     match filter.name_pattern.as_str() {
-        "front" => field_value_matches(&filter.value_pattern, &card.front),
-        "back" => field_value_matches(&filter.value_pattern, &card.back),
+        "front" => field_value_matches(user, &filter.value_pattern, &card.front),
+        "back" => field_value_matches(user, &filter.value_pattern, &card.back),
         _ => false,
     }
 }
 
-fn field_name_matches(pattern: &str, candidate: &str) -> bool {
+fn field_name_matches(user: &UserPatterns, pattern: &str, candidate: &str) -> bool {
     let candidate = standard_search_fold(candidate);
     if contains_search_wildcard(pattern) {
-        search_pattern_matches(pattern, &candidate)
+        search_pattern_matches(user, pattern, &candidate)
     } else {
         candidate == search_literal_text(pattern)
     }
 }
 
-fn field_value_matches(pattern: &FieldValuePattern, candidate: &str) -> bool {
+fn field_value_matches(user: &UserPatterns, pattern: &FieldValuePattern, candidate: &str) -> bool {
     match pattern {
         FieldValuePattern::Any => true,
         FieldValuePattern::NonEmpty => !candidate.trim().is_empty(),
@@ -1640,23 +1773,24 @@ fn field_value_matches(pattern: &FieldValuePattern, candidate: &str) -> bool {
         }
         FieldValuePattern::Wildcard(expected) => {
             let candidate = standard_search_fold(candidate);
-            search_pattern_matches(expected, &candidate)
+            search_pattern_matches(user, expected, &candidate)
                 || decoded_html_entity_pattern(expected).is_some_and(|decoded| {
-                    search_pattern_matches(&standard_search_fold(&decoded), &candidate)
+                    search_pattern_matches(user, &standard_search_fold(&decoded), &candidate)
                 })
         }
-        FieldValuePattern::Text(filter) => text_filter_matches(filter, candidate),
+        FieldValuePattern::Text(filter) => text_filter_matches(user, filter, candidate),
     }
 }
 
-fn text_filter_matches(filter: &TextFilter, candidate: &str) -> bool {
+fn text_filter_matches(user: &UserPatterns, filter: &TextFilter, candidate: &str) -> bool {
     match filter.mode {
         TextMatchMode::Contains => {
             let pattern = standard_search_fold(&filter.pattern);
             let candidate = standard_search_fold(candidate);
-            contains_search_pattern(&pattern, &candidate, WildcardScope::Text)
+            contains_search_pattern(user, &pattern, &candidate, WildcardScope::Text)
                 || decoded_html_entity_pattern(&filter.pattern).is_some_and(|decoded| {
                     contains_search_pattern(
+                        user,
                         &standard_search_fold(&decoded),
                         &candidate,
                         WildcardScope::Text,
@@ -1667,21 +1801,23 @@ fn text_filter_matches(filter: &TextFilter, candidate: &str) -> bool {
             filter
                 .regex
                 .as_ref()
-                .is_some_and(|regex| regex.is_match(candidate))
+                .is_some_and(|regex| user.is_match(regex, &filter.token, candidate))
                 || decoded_html_entity_pattern(&filter.pattern)
-                    .is_some_and(|decoded| whole_word_pattern_matches(&decoded, candidate))
+                    .is_some_and(|decoded| whole_word_pattern_matches(user, &decoded, candidate))
         }
         TextMatchMode::Regex => filter
             .regex
             .as_ref()
-            .is_some_and(|regex| regex.is_match(candidate)),
+            .is_some_and(|regex| user.is_match(regex, &filter.token, candidate)),
         TextMatchMode::NoCombining => {
             contains_search_pattern(
+                user,
                 &normalize_no_combining(&filter.pattern),
                 &normalize_no_combining(candidate),
                 WildcardScope::Text,
             ) || decoded_html_entity_pattern(&filter.pattern).is_some_and(|decoded| {
                 contains_search_pattern(
+                    user,
                     &normalize_no_combining(&decoded),
                     &normalize_no_combining(candidate),
                     WildcardScope::Text,
@@ -1691,9 +1827,10 @@ fn text_filter_matches(filter: &TextFilter, candidate: &str) -> bool {
         TextMatchMode::StripCloze => {
             let pattern = standard_search_fold(&filter.pattern);
             let candidate = standard_search_fold(&strip_cloze_markup(candidate));
-            contains_search_pattern(&pattern, &candidate, WildcardScope::Text)
+            contains_search_pattern(user, &pattern, &candidate, WildcardScope::Text)
                 || decoded_html_entity_pattern(&filter.pattern).is_some_and(|decoded| {
                     contains_search_pattern(
+                        user,
                         &standard_search_fold(&decoded),
                         &candidate,
                         WildcardScope::Text,
@@ -1703,21 +1840,23 @@ fn text_filter_matches(filter: &TextFilter, candidate: &str) -> bool {
     }
 }
 
-fn whole_word_pattern_matches(pattern: &str, candidate: &str) -> bool {
+fn whole_word_pattern_matches(user: &UserPatterns, pattern: &str, candidate: &str) -> bool {
     let source = format!(
         "(?u)(?:^|[^\\p{{Alphabetic}}\\p{{Mark}}\\p{{Nd}}_]){}(?:$|[^\\p{{Alphabetic}}\\p{{Mark}}\\p{{Nd}}_])",
         search_pattern_regex_source(pattern, WildcardScope::Word)
     );
-    RegexBuilder::new(&source)
-        .case_insensitive(true)
-        .build()
-        .is_ok_and(|regex| regex.is_match(candidate))
+    user.source_is_match(source, true, pattern, candidate)
 }
 
-fn contains_search_pattern(pattern: &str, candidate: &str, scope: WildcardScope) -> bool {
+fn contains_search_pattern(
+    user: &UserPatterns,
+    pattern: &str,
+    candidate: &str,
+    scope: WildcardScope,
+) -> bool {
     if contains_search_wildcard(pattern) {
-        Regex::new(&search_pattern_regex_source(pattern, scope))
-            .is_ok_and(|regex| regex.is_match(candidate))
+        let source = search_pattern_regex_source(pattern, scope);
+        user.source_is_match(source, false, pattern, candidate)
     } else {
         candidate.contains(&search_literal_text(pattern))
     }
@@ -1921,6 +2060,7 @@ fn anki_field_excluded_from_search(field: &Value) -> bool {
 }
 
 fn deck_matches(
+    user: &UserPatterns,
     term: &str,
     card: &Card,
     deck: Option<&Deck>,
@@ -1932,15 +2072,16 @@ fn deck_matches(
             || imported_anki_original_deck_id(card_sources).is_some();
     }
 
-    anki_hierarchical_name_matches(term, &card.deck_id)
+    anki_hierarchical_name_matches(user, term, &card.deck_id)
         || deck.is_some_and(|deck| {
-            anki_hierarchical_name_matches(term, &deck.id)
-                || anki_hierarchical_name_matches(term, &deck.name)
+            anki_hierarchical_name_matches(user, term, &deck.id)
+                || anki_hierarchical_name_matches(user, term, &deck.name)
         })
-        || imported_original_deck_matches(term, card_sources, metadata)
+        || imported_original_deck_matches(user, term, card_sources, metadata)
 }
 
 fn current_deck_matches(
+    user: &UserPatterns,
     card: &Card,
     deck: Option<&Deck>,
     card_sources: &[&ExternalSourceRecord],
@@ -1951,22 +2092,30 @@ fn current_deck_matches(
     };
 
     let current_deck_id_term = standard_search_fold(current_deck_id);
-    deck_matches(&current_deck_id_term, card, deck, card_sources, metadata)
-        || metadata
-            .decks_by_id
-            .get(current_deck_id)
-            .is_some_and(|current_deck| {
-                deck_matches(
-                    &standard_search_fold(&current_deck.name),
-                    card,
-                    deck,
-                    card_sources,
-                    metadata,
-                )
-            })
+    deck_matches(
+        user,
+        &current_deck_id_term,
+        card,
+        deck,
+        card_sources,
+        metadata,
+    ) || metadata
+        .decks_by_id
+        .get(current_deck_id)
+        .is_some_and(|current_deck| {
+            deck_matches(
+                user,
+                &standard_search_fold(&current_deck.name),
+                card,
+                deck,
+                card_sources,
+                metadata,
+            )
+        })
 }
 
 fn imported_original_deck_matches(
+    user: &UserPatterns,
     term: &str,
     card_sources: &[&ExternalSourceRecord],
     metadata: &SearchMetadata<'_>,
@@ -1979,16 +2128,16 @@ fn imported_original_deck_matches(
         .get(original_deck_id)
         .is_some_and(|decks| {
             decks.iter().any(|deck| {
-                anki_hierarchical_name_matches(term, &deck.id)
-                    || anki_hierarchical_name_matches(term, &deck.name)
+                anki_hierarchical_name_matches(user, term, &deck.id)
+                    || anki_hierarchical_name_matches(user, term, &deck.name)
             })
         })
         || metadata
             .decks_by_id
             .get(original_deck_id)
             .is_some_and(|deck| {
-                anki_hierarchical_name_matches(term, &deck.id)
-                    || anki_hierarchical_name_matches(term, &deck.name)
+                anki_hierarchical_name_matches(user, term, &deck.id)
+                    || anki_hierarchical_name_matches(user, term, &deck.name)
             })
 }
 
@@ -2005,6 +2154,7 @@ fn imported_anki_original_deck_id<'a>(
 }
 
 fn preset_matches(
+    user: &UserPatterns,
     term: &str,
     card: &Card,
     deck: Option<&Deck>,
@@ -2017,20 +2167,21 @@ fn preset_matches(
         .is_some_and(|names| {
             names
                 .iter()
-                .any(|name| preset_candidate_matches(term, name))
+                .any(|name| preset_candidate_matches(user, term, name))
         })
         || (metadata
             .deck_option_deck_ids
             .contains(card.deck_id.as_str())
-            && (preset_candidate_matches(term, &card.deck_id)
+            && (preset_candidate_matches(user, term, &card.deck_id)
                 || deck.is_some_and(|deck| {
-                    preset_candidate_matches(term, &deck.id)
-                        || preset_candidate_matches(term, &deck.name)
+                    preset_candidate_matches(user, term, &deck.id)
+                        || preset_candidate_matches(user, term, &deck.name)
                 })))
-        || imported_original_deck_preset_matches(term, card_sources, metadata)
+        || imported_original_deck_preset_matches(user, term, card_sources, metadata)
 }
 
 fn imported_original_deck_preset_matches(
+    user: &UserPatterns,
     term: &str,
     card_sources: &[&ExternalSourceRecord],
     metadata: &SearchMetadata<'_>,
@@ -2049,11 +2200,11 @@ fn imported_original_deck_preset_matches(
                     .is_some_and(|names| {
                         names
                             .iter()
-                            .any(|name| preset_candidate_matches(term, name))
+                            .any(|name| preset_candidate_matches(user, term, name))
                     })
                     || (metadata.deck_option_deck_ids.contains(deck.id.as_str())
-                        && (preset_candidate_matches(term, &deck.id)
-                            || preset_candidate_matches(term, &deck.name)))
+                        && (preset_candidate_matches(user, term, &deck.id)
+                            || preset_candidate_matches(user, term, &deck.name)))
             })
         })
         || metadata
@@ -2066,24 +2217,24 @@ fn imported_original_deck_preset_matches(
                     .is_some_and(|names| {
                         names
                             .iter()
-                            .any(|name| preset_candidate_matches(term, name))
+                            .any(|name| preset_candidate_matches(user, term, name))
                     })
                     || (metadata.deck_option_deck_ids.contains(deck.id.as_str())
-                        && (preset_candidate_matches(term, &deck.id)
-                            || preset_candidate_matches(term, &deck.name)))
+                        && (preset_candidate_matches(user, term, &deck.id)
+                            || preset_candidate_matches(user, term, &deck.name)))
             })
 }
 
-fn preset_candidate_matches(term: &str, candidate: &str) -> bool {
+fn preset_candidate_matches(user: &UserPatterns, term: &str, candidate: &str) -> bool {
     let candidate = standard_search_fold(candidate);
     if contains_search_wildcard(term) {
-        search_pattern_matches(term, &candidate)
+        search_pattern_matches(user, term, &candidate)
     } else {
         candidate == search_literal_text(term)
     }
 }
 
-fn tag_matches(filter: &TagFilter, note: Option<&Note>) -> bool {
+fn tag_matches(user: &UserPatterns, filter: &TagFilter, note: Option<&Note>) -> bool {
     match filter {
         TagFilter::Hierarchical(tag) if tag == "*" => true,
         TagFilter::Hierarchical(tag) if tag == "none" => {
@@ -2092,7 +2243,7 @@ fn tag_matches(filter: &TagFilter, note: Option<&Note>) -> bool {
         TagFilter::Hierarchical(tag) => note.is_some_and(|note| {
             note.tags
                 .iter()
-                .any(|candidate| anki_hierarchical_name_matches(tag, candidate))
+                .any(|candidate| anki_hierarchical_name_matches(user, tag, candidate))
         }),
         TagFilter::NoCombining(pattern) => {
             let pattern = normalize_no_combining(pattern);
@@ -2105,45 +2256,50 @@ fn tag_matches(filter: &TagFilter, note: Option<&Note>) -> bool {
             note.is_some_and(|note| {
                 note.tags.iter().any(|candidate| {
                     let candidate = normalize_no_combining(candidate);
-                    anki_hierarchical_name_matches(&pattern, &candidate)
+                    anki_hierarchical_name_matches(user, &pattern, &candidate)
                 })
             })
         }
         TagFilter::Regex(regex) => note.is_some_and(|note| {
             note.tags
                 .iter()
-                .any(|candidate| text_filter_matches(regex, candidate))
+                .any(|candidate| text_filter_matches(user, regex, candidate))
         }),
     }
 }
 
-fn anki_hierarchical_name_matches(pattern: &str, candidate: &str) -> bool {
+fn anki_hierarchical_name_matches(user: &UserPatterns, pattern: &str, candidate: &str) -> bool {
     let candidate = standard_search_fold(candidate);
     if contains_search_wildcard(pattern) {
-        return search_pattern_matches(pattern, &candidate);
+        return search_pattern_matches(user, pattern, &candidate);
     }
 
     let pattern = search_literal_text(pattern);
     candidate == pattern || candidate.starts_with(&format!("{pattern}::"))
 }
 
-fn search_pattern_matches(pattern: &str, candidate: &str) -> bool {
+fn search_pattern_matches(user: &UserPatterns, pattern: &str, candidate: &str) -> bool {
     if !contains_search_wildcard(pattern) {
         return candidate == search_literal_text(pattern);
     }
 
-    Regex::new(&format!(
+    let source = format!(
         "^{}$",
         search_pattern_regex_source(pattern, WildcardScope::Text)
-    ))
-    .is_ok_and(|regex| regex.is_match(candidate))
+    );
+    user.source_is_match(source, false, pattern, candidate)
 }
 
-fn note_type_matches(term: &str, note: Option<&Note>, note_type: Option<&NoteType>) -> bool {
-    note.is_some_and(|note| anki_name_candidate_matches(term, &note.note_type_id))
+fn note_type_matches(
+    user: &UserPatterns,
+    term: &str,
+    note: Option<&Note>,
+    note_type: Option<&NoteType>,
+) -> bool {
+    note.is_some_and(|note| anki_name_candidate_matches(user, term, &note.note_type_id))
         || note_type.is_some_and(|note_type| {
-            anki_name_candidate_matches(term, &note_type.id)
-                || anki_name_candidate_matches(term, &note_type.name)
+            anki_name_candidate_matches(user, term, &note_type.id)
+                || anki_name_candidate_matches(user, term, &note_type.name)
         })
 }
 
@@ -2310,12 +2466,13 @@ fn duplicate_search_text(value: &str) -> String {
 }
 
 fn preserved_anki_sort_field_matches(
+    user: &UserPatterns,
     filter: &TextFilter,
     note: &Note,
     metadata: &SearchMetadata<'_>,
 ) -> bool {
     preserved_anki_sort_field(note, metadata)
-        .is_some_and(|sort_field| text_filter_matches(filter, sort_field))
+        .is_some_and(|sort_field| text_filter_matches(user, filter, sort_field))
 }
 
 fn preserved_anki_sort_field<'a>(note: &Note, metadata: &SearchMetadata<'a>) -> Option<&'a str> {
@@ -2403,7 +2560,12 @@ fn decode_search_html_entity(entity: &str) -> Option<char> {
     }
 }
 
-fn card_template_matches(term: &str, card: &Card, note_type: Option<&NoteType>) -> bool {
+fn card_template_matches(
+    user: &UserPatterns,
+    term: &str,
+    card: &Card,
+    note_type: Option<&NoteType>,
+) -> bool {
     let lineage = card.lineage.as_ref();
     let template_id = lineage
         .map(|lineage| lineage.template_id.as_str())
@@ -2418,24 +2580,24 @@ fn card_template_matches(term: &str, card: &Card, note_type: Option<&NoteType>) 
         return true;
     }
 
-    template_id.is_some_and(|template_id| anki_name_candidate_matches(term, template_id))
+    template_id.is_some_and(|template_id| anki_name_candidate_matches(user, term, template_id))
         || note_type.is_some_and(|note_type| {
             note_type.templates.iter().any(|template| {
                 let is_current_template = template_id
                     .is_some_and(|template_id| template.id.eq_ignore_ascii_case(template_id))
                     || template_ordinal.is_some_and(|ordinal| template.ordinal == ordinal);
                 is_current_template
-                    && (anki_name_candidate_matches(term, &template.id)
-                        || anki_name_candidate_matches(term, &template.name)
+                    && (anki_name_candidate_matches(user, term, &template.id)
+                        || anki_name_candidate_matches(user, term, &template.name)
                         || requested_ordinal.is_some_and(|ordinal| template.ordinal == ordinal))
             })
         })
 }
 
-fn anki_name_candidate_matches(term: &str, candidate: &str) -> bool {
+fn anki_name_candidate_matches(user: &UserPatterns, term: &str, candidate: &str) -> bool {
     let candidate = standard_search_fold(candidate);
     if contains_search_wildcard(term) {
-        search_pattern_matches(term, &candidate)
+        search_pattern_matches(user, term, &candidate)
     } else {
         candidate == search_literal_text(term)
     }
@@ -5795,5 +5957,91 @@ mod tests {
 
         let error = search_cards(&state(), "dupe:101", NOW).unwrap_err();
         assert_eq!(error.token, "dupe:101");
+    }
+
+    // ----- user patterns that cannot be run (#22639) -----
+
+    fn state_of_fronts(fronts: impl IntoIterator<Item = String>) -> AppState {
+        AppState {
+            decks: vec![deck("d", "Deck")],
+            cards: fronts
+                .into_iter()
+                .enumerate()
+                .map(|(index, front)| card(&format!("c{index}"), "d", &front, "back"))
+                .collect(),
+            ..AppState::default()
+        }
+    }
+
+    fn search_error(state: &AppState, query: &str) -> SearchError {
+        let start = std::time::Instant::now();
+        let error = search_cards(state, query, NOW).expect_err(query);
+        // Far more than the budget takes; only a lost bound would reach it.
+        assert!(start.elapsed().as_secs() < 60, "took {:?}", start.elapsed());
+        error
+    }
+
+    #[test]
+    fn a_refused_pattern_is_reported_not_treated_as_no_match() {
+        let state = state_of_fronts(["a".to_string()]);
+        let long = "a".repeat(70_000);
+        for (query, message) in [
+            (format!("re:{long}"), "invalid regular expression"),
+            (format!("w:{long}"), "invalid whole-word search pattern"),
+            (format!("tag:re:{long}"), "invalid regular expression"),
+            (format!("*{long}"), "invalid search pattern"),
+            (format!("deck:*{long}"), "invalid search pattern"),
+            (format!("-deck:*{long}"), "invalid search pattern"),
+        ] {
+            let error = search_error(&state, &query);
+            assert!(error.message.starts_with(message), "{}", error.message);
+            assert!(error.message.contains("too large"), "{}", error.message);
+        }
+    }
+
+    #[test]
+    fn an_over_budget_pattern_is_reported_even_under_a_negation() {
+        let state = state_of_fronts(["a".repeat(2_000), "needle".to_string()]);
+        for query in [
+            r#""re:(?:a?){60000}b""#,
+            r#"-"re:(?:a?){60000}b""#,
+            r#""front:re:(?:\w?){60000}!""#,
+            r#"needle or "re:(?:a?){60000}b""#,
+        ] {
+            let error = search_error(&state, query);
+            assert!(error.message.contains("too expensive"), "{}", error.message);
+            assert!(error.token.contains("re:"), "{}", error.token);
+        }
+    }
+
+    #[test]
+    fn an_over_budget_wildcard_is_reported() {
+        let state = state_of_fronts(["a".repeat(20_000)]);
+        let error = search_error(&state, &format!("{}b", "*a".repeat(3_000)));
+        assert!(error.message.contains("too expensive"), "{}", error.message);
+    }
+
+    #[test]
+    fn the_budget_covers_the_whole_search_not_each_card() {
+        // About 600,000 units a card: fine for one, too much for two hundred.
+        let query = r#""re:(?:a?){2000}!""#;
+        let one = state_of_fronts(["a".repeat(100)]);
+        assert_eq!(search_cards(&one, query, NOW).unwrap(), []);
+        let many = state_of_fronts(std::iter::repeat_n("a".repeat(100), 200));
+        let error = search_error(&many, query);
+        assert!(error.message.contains("too expensive"), "{}", error.message);
+    }
+
+    #[test]
+    fn an_ordinary_pattern_does_not_run_out_on_a_large_collection() {
+        // 4 MB of text: the allowance grows with the text searched.
+        let state =
+            state_of_fronts((0..2_000).map(|i| "lorem ipsum ".repeat(170) + &i.to_string()));
+        for query in [r#""re:ipsum [0-9]+7$""#, "w:lorem", "l*m", "deck:De*"] {
+            assert!(
+                !search_cards(&state, query, NOW).unwrap().is_empty(),
+                "{query}"
+            );
+        }
     }
 }

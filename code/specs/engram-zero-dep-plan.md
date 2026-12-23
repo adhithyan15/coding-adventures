@@ -182,7 +182,7 @@ DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
     unbounded.
   - **Engram search.** One search shares one budget across all its cards and all
     its user patterns (`re:`, whole-word and `*`/`_` wildcards): 50,000,000
-    units, plus 128 for every byte of text a pattern is offered, so ordinary
+    units, plus 64 for every byte of text a pattern is offered, so ordinary
     patterns do not run out as a collection grows. A pattern that is refused at
     compile time or exceeds the budget makes the search return a `SearchError`
     saying so, never an empty or partial result. The card browser shows that

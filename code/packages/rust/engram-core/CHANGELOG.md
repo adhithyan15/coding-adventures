@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed — a search pattern could stall a search, or silently match nothing (#22639)
+
+A short `re:` pattern could run for seconds on each card. A whole-word or `*`/`_`
+pattern that the regex engine refused to compile counted as "no match", so a
+search returned nothing (or, under `-`, everything) without saying why.
+
+All user-typed patterns of one search now share one matching budget: 50,000,000
+work units plus 64 for each byte of text offered. A refused or over-budget
+pattern makes `search_cards` return a `SearchError` naming it; no partial result
+is returned. Wildcard patterns are also compiled once per search, not once per
+card.
+
 ### Fixed — an imported archive name could make two provenance records collide
 
 `external_source_merge_key` joined its four parts with `\u{1f}`, and two of them

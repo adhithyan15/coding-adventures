@@ -172,6 +172,11 @@ treat `:0` as Anki does: an alias for a one-day window. Terms inside a group
 use implicit AND, `OR` joins groups, parentheses group subexpressions, and
 leading `-` negates a term or group.
 
+Patterns typed into a search (`re:`, `w:` and `*`/`_` terms) share one matching
+budget per search, which grows with the amount of text searched. A pattern that
+is too large to compile or too expensive to run makes the search return a
+`SearchError` saying so, rather than a shorter result list.
+
 `materialize_generated_card` turns a note-template `GeneratedCard` into a
 durable `Card` with note/template lineage. Cloze templates using
 `{{cloze:Field}}` or filtered forms such as `{{type:cloze:Field}}` generate one

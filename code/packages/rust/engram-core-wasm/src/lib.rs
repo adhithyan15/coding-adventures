@@ -2481,14 +2481,18 @@ fn engram_app_props_for_state(
         browser.filter_open,
         browser.flag_picker_open,
     )
-    .unwrap_or_else(|_| {
-        fallback_browser_props_for_state(
+    .unwrap_or_else(|error| {
+        let mut props = fallback_browser_props_for_state(
             state,
             browser.selected_index,
             browser.active_filter(),
             browser.filter_open,
             browser.flag_picker_open,
-        )
+        );
+        // The rows are the unfiltered fallback, so say that the search did not
+        // run and why (a pattern may be invalid, or too expensive).
+        props["browser-results-summary"] = json!(error.message);
+        props
     });
     let (current_value, remaining_value, correct_value, total_value, progress_label) =
         if let Some(progress) = &progress {
@@ -9970,7 +9974,10 @@ mod tests {
             }
             // The labels never change with the selection: the selected state
             // is the control's to report (UI86), not a word in the name.
-            assert_eq!(props["nav-options"], initial["props"]["nav-options"], "index {index}");
+            assert_eq!(
+                props["nav-options"], initial["props"]["nav-options"],
+                "index {index}"
+            );
         }
 
         // The named events and the indexed one agree.
@@ -14979,5 +14986,22 @@ mod tests {
             .map(|v| v.as_u64().unwrap() as u8)
             .collect();
         assert_eq!(read_back, bytes);
+    }
+
+    #[test]
+    fn a_browser_search_that_cannot_run_says_why_in_the_results_summary() {
+        let mut session = EngramSession::new();
+        session.handle_engram_app_event("onShowBrowse", "", NOW);
+        let reply: Value = serde_json::from_str(&session.handle_engram_app_event(
+            r#"{"event":"onBrowserQueryChange","value":"re:["}"#,
+            "",
+            NOW + 1,
+        ))
+        .unwrap();
+        let summary = reply["props"]["browser-results-summary"].as_str().unwrap();
+        assert!(
+            summary.starts_with("invalid regular expression"),
+            "{summary}"
+        );
     }
 }
