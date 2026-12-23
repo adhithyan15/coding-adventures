@@ -723,6 +723,11 @@ impl KnowledgeBase {
                 }
             }
         }
+        // A repeated edge would be walked again on every traversal.
+        for lower in adj.values_mut() {
+            lower.sort();
+            lower.dedup();
+        }
         (adj, truncated)
     }
 

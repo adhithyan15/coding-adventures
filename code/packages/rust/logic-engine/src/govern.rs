@@ -537,6 +537,19 @@ mod tests {
         assert_eq!(ranks.below.values().map(|set| set.len()).sum::<usize>(), 2);
     }
 
+    #[test]
+    fn a_repeated_context_edge_is_kept_once() {
+        let mut kb = KnowledgeBase::new();
+        for _ in 0..3 {
+            kb.add_fact(Fact::certain(comp(
+                "outranks_context",
+                vec![atom("a"), atom("b")],
+            )));
+        }
+        let (adjacency, _) = kb.context_adjacency_within(&mut SearchBudget::unlimited());
+        assert_eq!(adjacency["a"], vec!["b".to_string()]);
+    }
+
     fn atom(s: &str) -> Term {
         Term::Atom(s.to_string())
     }

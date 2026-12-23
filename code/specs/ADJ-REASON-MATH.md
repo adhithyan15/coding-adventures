@@ -655,8 +655,8 @@ searched for rivals, and a conflict group with more than 256 proofs is left
 undecided, because resolving one costs about the square of its size.
 
 That search is wider than the question asked, so it is budgeted: 5,000,000
-clause attempts and term nodes for the whole run, 100,000 stored proof steps and
-10,000 term nodes per goal or answer. Running out, or a context order that could
+clause attempts and term nodes for the whole run, 2,000,000 stored proof steps and
+bound term nodes per search and 10,000 term nodes per goal or answer. Running out, or a context order that could
 not be derived in full, leaves the query's precedence unchecked. The same
 incomplete order makes `adj-lang-cli` crown no rival: the answers are
 `conflict_peer` and `has_conflict` is `null` with `search_limit_exceeded`.

@@ -1911,7 +1911,11 @@ pub(crate) fn lower_with_binding_origins(
             d.lr,
         )
         .with_provenance(compose_provenance(d.prov.clone(), &rhs_chain));
-        gate_formula_sources.extend(rhs_chain);
+        for source in rhs_chain {
+            if !gate_formula_sources.contains(&source) {
+                gate_formula_sources.push(source);
+            }
+        }
         kb.add_predicate_contribution(clause);
     }
 

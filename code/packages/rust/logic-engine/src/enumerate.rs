@@ -207,11 +207,7 @@ impl SearchBudget {
     }
 
     /// Charge for holding one more result.
-    fn keep(
-        &mut self,
-        steps: usize,
-        subst: &Substitution,
-    ) -> Result<(), ResolutionLimitExceeded> {
+    fn keep(&mut self, steps: usize, subst: &Substitution) -> Result<(), ResolutionLimitExceeded> {
         if !self.limited() {
             return Ok(());
         }
@@ -320,6 +316,8 @@ fn solve(
     let resolved = subst.walk(goal);
     budget.measure(&resolved, subst)?;
     let bindings = budget.size_of(subst);
+    // Sizing the bindings walks them, whether or not any clause then matches.
+    budget.spend(bindings)?;
     let mut results: Vec<(Substitution, Vec<ProofStep>)> = Vec::new();
 
     // Try every matching Fact.
@@ -603,4 +601,25 @@ mod tests {
         assert!(limited(100, 100, 1), "term size");
     }
 
+    /// A goal nothing matches still walked every binding to size them.
+    #[test]
+    fn a_goal_without_clauses_is_charged_for_its_bindings() {
+        let wide = Term::Compound {
+            functor: "f".to_string(),
+            args: (0..100).map(|i| Term::Atom(format!("a{i}"))).collect(),
+        };
+        let subst = unify(
+            &Term::Var(logic_core::LogicVar::fresh(Some("X"))),
+            &wide,
+            &Substitution::empty(),
+        )
+        .unwrap();
+        let mut budget = SearchBudget {
+            work: 50,
+            kept: 50,
+            max_term_nodes: 50,
+        };
+        let goal = Term::Atom("nothing".to_string());
+        assert!(solve(&goal, &KnowledgeBase::new(), &subst, 0, 0, &mut budget).is_err());
+    }
 }

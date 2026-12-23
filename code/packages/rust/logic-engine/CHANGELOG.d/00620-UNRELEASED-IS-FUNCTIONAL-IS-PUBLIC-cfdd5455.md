@@ -23,3 +23,6 @@
   truncated, and `conflict_status` as `Unknown`.
 - `ContextOrder` caches the derived context order; `SnapshotStore::get_text` shares validated snapshot text.
 
+- Repeated context edges are walked once, and a goal nothing matches is still
+  charged for its bindings.
+
