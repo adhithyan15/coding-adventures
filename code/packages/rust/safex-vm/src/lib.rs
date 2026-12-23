@@ -40,6 +40,7 @@ mod memo;
 #[cfg(test)]
 mod memo_tests;
 mod program;
+mod scan;
 mod trie;
 #[cfg(test)]
 mod trie_tests;

@@ -40,6 +40,7 @@ use crate::ir::{
 };
 use crate::limits::Limits;
 use crate::program::Inst;
+use crate::scan::{table_cost, StopError, Stops};
 use crate::trie::{construction_cost, partition};
 use std::collections::BTreeSet;
 
@@ -52,6 +53,10 @@ pub(crate) struct Validated {
     pub capture_index: Vec<usize>,
     /// Capture names, in arena order.
     pub capture_names: Vec<CapturePath>,
+    /// For a `text up to` node, its index in `scans`.
+    pub scan_index: Vec<usize>,
+    /// The automata, in arena order.
+    pub scans: Vec<Stops>,
 }
 
 /// Children of a node, in order.
@@ -64,6 +69,7 @@ pub(crate) fn children(kind: &NodeKind) -> &[NodeId] {
         NodeKind::Literal { .. }
         | NodeKind::Set { .. }
         | NodeKind::Position(_)
+        | NodeKind::ScanUpTo { .. }
         | NodeKind::NotInM1(_) => &[],
     }
 }
@@ -168,6 +174,10 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     let mut class_ranges = 0_usize;
     // What lowering will spend building keyword tries (`crate::trie`).
     let mut trie_steps = 0_u64;
+    let mut scan_index = vec![0_usize; count];
+    let mut scans: Vec<Stops> = Vec::new();
+    // What has been and will be spent on the automata of `text up to`.
+    let mut scan_entries = 0_u64;
 
     for (index, node) in pattern.nodes.iter().enumerate() {
         let fail = |id, explanation| {
@@ -213,6 +223,34 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     );
                 }
                 (1, 0)
+            }
+            NodeKind::ScanUpTo { stops, include } => {
+                scan_entries = scan_entries.saturating_add(table_cost(stops));
+                if scan_entries > limits.max_compile_steps {
+                    return fail(Id::CompileLimit, "the stops are too large to compile");
+                }
+                let stops_built = match Stops::build(stops) {
+                    Ok(built) => built,
+                    Err(StopError::Empty) => {
+                        return fail(Id::MalformedIr, "text up to needs non-empty stops")
+                    }
+                    Err(StopError::Overlapping) => {
+                        return fail(
+                            Id::OverlappingStops,
+                            "one stop is a prefix of, or occurs inside, another",
+                        )
+                    }
+                };
+                // `Scan`, then (when included) a choice of the stops.
+                let after = if *include {
+                    let chars = stops.iter().map(|s| s.chars().count() as u64).sum::<u64>();
+                    chars + 2 * (stops.len() as u64 - 1)
+                } else {
+                    0
+                };
+                scan_index[index] = scans.len();
+                scans.push(stops_built);
+                (1 + after, after)
             }
             NodeKind::Seq(_) => (sum(&size), sum(&work)),
             NodeKind::Choice(c) => {
@@ -321,8 +359,10 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         }
     }
 
-    // Tries are built once per choice, on top of the lowering actions.
-    if work[root].saturating_add(trie_steps) > limits.max_compile_steps {
+    // Tries and automata are built once per node, on top of the lowering
+    // actions.
+    let built = trie_steps.saturating_add(scan_entries);
+    if work[root].saturating_add(built) > limits.max_compile_steps {
         return Err(CompileError::global(
             DiagnosticId::CompileLimit,
             "lowering would take too many steps",
@@ -335,7 +375,8 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     let bytes = size[root]
         .saturating_add(3)
         .saturating_mul(instruction)
-        .saturating_add((class_ranges as u64).saturating_mul(8 + 16));
+        .saturating_add((class_ranges as u64).saturating_mul(8 + 16))
+        .saturating_add(scans.iter().map(Stops::bytes).sum::<u64>());
     if bytes > limits.max_program_bytes {
         return Err(CompileError::global(
             DiagnosticId::CompileLimit,
@@ -347,5 +388,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         size,
         capture_index,
         capture_names,
+        scan_index,
+        scans,
     })
 }

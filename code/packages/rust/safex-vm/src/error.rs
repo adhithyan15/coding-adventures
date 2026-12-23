@@ -25,6 +25,9 @@ pub enum DiagnosticId {
     CaptureInRepetition,
     /// `SFX-IR-007`: an inconsistent policy combination.
     InconsistentPolicies,
+    /// `SFX-PRIM-004`: the stops of `text up to` overlap: one is a prefix of,
+    /// or occurs inside, another.
+    OverlappingStops,
     /// `SFX-M1-001`: a construct this milestone does not implement. SAFEX21
     /// defines no ID for this; it disappears as the constructs land.
     NotSupportedInM1,
@@ -59,6 +62,7 @@ impl DiagnosticId {
             Self::UnknownVersion => "SFX-IR-002",
             Self::CaptureInRepetition => "SFX-IR-004",
             Self::InconsistentPolicies => "SFX-IR-007",
+            Self::OverlappingStops => "SFX-PRIM-004",
             Self::NotSupportedInM1 => "SFX-M1-001",
             Self::ParseLimit => "SFX-LIM-002",
             Self::RepeatLimit => "SFX-LIM-003",

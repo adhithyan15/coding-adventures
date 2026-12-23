@@ -9,19 +9,27 @@ The specification is [SAFEX21](../../../specs/SAFEX21-pattern-vm.md).
 
 ## Status
 
-**Milestones M1 (VM core) and M2 (ambiguity check).** Every safety claim is `not-live` until its
+**Milestones M1 (VM core), M2 (ambiguity check) and part of M3.** Every safety claim is `not-live` until its
 evidence passes (SAFEX21 §12). The crate has tests, not proofs. The cost
 formula is **modelled**. Do not describe it as verified.
 
-| In M1 | Not in M1 (rejected with `SFX-M1-001`) |
+| Built | Not built (rejected with `SFX-M1-001`) |
 |---|---|
-| Literals, sets, sequence, choice, greedy repetition | `ScanUpTo`, `Context`, equality nodes, `Nested`, `Intersect`, `Except`, `Param`, `Empty` |
+| Literals, sets, sequence, choice, greedy repetition, `text up to` literal stops | Anchored stops, `Context`, equality nodes, `Nested`, `Intersect`, `Except`, `Param`, `Empty` |
 | Named captures outside repetition | Captures in repetition, value modifiers |
 | Text and line positions (CR LF, LF, CR) | Word boundaries, other line families |
 | Exact case | Case folding |
 | Leftmost-longest | Leftmost-first, lazy repetition |
 
 There is no serialized IR and no parser yet.
+
+## `text up to`
+
+`ir.scan_up_to(&["-->"], include)` consumes up to the first position where a
+stop begins, and with `include` the stop too. If no stop begins, the step does
+not match. No stop may be a prefix of or occur inside another
+(`SFX-PRIM-004`). It reads the input once per stop set however many searches
+run.
 
 ## The ambiguity check
 

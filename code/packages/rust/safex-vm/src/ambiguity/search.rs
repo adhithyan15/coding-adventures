@@ -190,6 +190,9 @@ pub(super) struct Overlap {
 #[derive(Debug)]
 pub(super) struct Found {
     pub witness: String,
+    /// The bytes of `witness` the two readings cover. Anything after is there
+    /// only to meet a `text up to`.
+    pub covered: usize,
     /// `None` when the captures differ.
     pub overlap: Option<Overlap>,
 }
@@ -256,8 +259,32 @@ pub(super) enum Leaf {
     Exit,
 }
 
-/// The slots saved on the way, sorted.
-type Saved = Rc<Vec<usize>>;
+/// What a reader did without consuming, besides moving.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Marks {
+    /// The capture slots saved, sorted.
+    pub slots: Vec<usize>,
+    /// The `text up to` steps left here, sorted: what the text must now show.
+    pub obliged: Vec<Obligation>,
+}
+
+type Saved = Rc<Marks>;
+
+/// "A stop of table `table` begins `read` characters back, and none began
+/// before it since the scan was entered": the automaton, carried on over the
+/// text until a stop ends. It must then be exactly as long as `read`.
+///
+/// It is a condition on the **text**, which both readers share, so the pair
+/// keeps one set of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct Obligation {
+    table: u32,
+    state: u32,
+    read: u32,
+}
+
+/// A set of obligations, by its number in [`Search::sets`]. 0 is empty.
+type SetId = u32;
 
 /// A closure with more consuming leaves than this gets a [`LeafIndex`]; with
 /// fewer, trying every pair is cheaper than looking any of them up.
@@ -281,7 +308,9 @@ pub(super) struct Closure {
     /// At most two different `Saved` per leaf.
     pub leaves: Vec<(Leaf, Saved)>,
     /// Choices reached.
-    pub sites: Vec<usize>,
+    /// The choices reached, each with the marks of the way there: what a
+    /// `text up to` left **before** the choice binds every branch of it.
+    pub sites: Vec<(usize, Saved)>,
     /// Present when there are many consuming leaves.
     pub index: Option<LeafIndex>,
 }
@@ -338,17 +367,18 @@ struct State {
     parent: u32,
     read: Option<char>,
     depth: u32,
+    oblige: SetId,
 }
 
-type Key = (u32, u32, Before, (u8, u32, u32, u32));
+type Key = (u32, u32, Before, (u8, u32, u32, u32), SetId);
 
-fn key(pcs: (u32, u32), before: Before, mode: &Mode) -> Key {
+fn key(pcs: (u32, u32), before: Before, mode: &Mode, oblige: SetId) -> Key {
     let tag = match *mode {
         Mode::Same => (0, 0, 0, 0),
         Mode::Conflict(_) => (1, 0, 0, 0),
         Mode::Armed(arm) => (2, arm.site, arm.branches.0, arm.branches.1),
     };
-    (pcs.0, pcs.1, before, tag)
+    (pcs.0, pcs.1, before, tag, oblige)
 }
 
 /// How many times its size a growing table or vector is charged. While it
@@ -364,8 +394,8 @@ const MIN_CAPACITY: usize = 4;
 /// The counters in front of an `Rc`'s value.
 const RC_BYTES: usize = 2 * size_of::<usize>();
 
-/// An empty capture-slot set: an `Rc` around an empty `Vec`.
-const SAVED_BYTES: usize = RC_BYTES + size_of::<Vec<usize>>();
+/// Empty marks: an `Rc` around two empty `Vec`s.
+const SAVED_BYTES: usize = RC_BYTES + size_of::<Marks>();
 
 /// Bytes for one instruction's entry in the closure scratch: the entry, its
 /// (at most two, allocated as four) sets, and the choice index.
@@ -421,6 +451,11 @@ struct Search<'a> {
     /// seen in and the sets it arrived with.
     seen: Vec<(u64, Vec<Saved>)>,
     generation: u64,
+    /// The distinct obligation sets met, and their numbers.
+    sets: Vec<Rc<[Obligation]>>,
+    set_ids: HashMap<Rc<[Obligation]>, SetId, Fixed>,
+    /// What a witness must go on with for the accepted pair's obligations.
+    tail: String,
 }
 
 /// An accepting conflict, if one was reached: its overlap, or `None` inside
@@ -450,7 +485,146 @@ impl<'a> Search<'a> {
             spare: Vec::new(),
             seen: vec![(0, Vec::new()); length],
             generation: 0,
+            sets: vec![Rc::from(Vec::new())],
+            set_ids: HashMap::default(),
+            tail: String::new(),
         }
+    }
+
+    /// The number of this set, sorted and without repeats.
+    fn intern(&mut self, mut set: Vec<Obligation>) -> Result<SetId, Exhausted> {
+        if set.is_empty() {
+            return Ok(0);
+        }
+        self.budget.charge(1 + set.len() as u64)?;
+        set.sort_unstable();
+        set.dedup();
+        if let Some(&known) = self.set_ids.get(set.as_slice()) {
+            return Ok(known);
+        }
+        self.budget.keep(
+            RC_BYTES
+                + GROWTH * size_of::<(Rc<[Obligation]>, SetId)>()
+                + GROWTH * size_of::<Rc<[Obligation]>>()
+                + set.len() * size_of::<Obligation>(),
+        )?;
+        let id = narrow(self.sets.len())?;
+        let set: Rc<[Obligation]> = set.into();
+        self.sets.try_reserve(1).map_err(|_| Exhausted)?;
+        self.set_ids.try_reserve(1).map_err(|_| Exhausted)?;
+        self.sets.push(set.clone());
+        self.set_ids.insert(set, id);
+        Ok(id)
+    }
+
+    /// The set `base` with what two readers just took on.
+    fn union(&mut self, base: SetId, x: &Saved, y: &Saved) -> Result<SetId, Exhausted> {
+        if x.obliged.is_empty() && y.obliged.is_empty() {
+            return Ok(base);
+        }
+        let held = self.sets[base as usize].clone();
+        let length = held.len() + x.obliged.len() + y.obliged.len();
+        self.budget.charge(length as u64)?;
+        let mut all = Vec::new();
+        all.try_reserve_exact(length).map_err(|_| Exhausted)?;
+        all.extend_from_slice(&held);
+        all.extend_from_slice(&x.obliged);
+        all.extend_from_slice(&y.obliged);
+        self.intern(all)
+    }
+
+    /// What is left of the set after reading `c`: `None` if `c` breaks one of
+    /// its obligations.
+    fn advance(&mut self, set: SetId, c: char) -> Result<Option<SetId>, Exhausted> {
+        if set == 0 {
+            return Ok(Some(0));
+        }
+        let held = self.sets[set as usize].clone();
+        let program = self.program;
+        let mut left = Vec::new();
+        left.try_reserve_exact(held.len()).map_err(|_| Exhausted)?;
+        for &o in held.iter() {
+            let stops = &program.scans[o.table as usize];
+            self.budget.charge(stops.step_cost())?;
+            let state = stops.step(o.state, c);
+            let read = o.read.checked_add(1).ok_or(Exhausted)?;
+            let (_, ended) = stops.ends[state as usize];
+            if ended > 0 {
+                // It began where the scan stopped, or the reading is wrong.
+                if ended != read {
+                    return Ok(None);
+                }
+            } else if read >= stops.longest_chars() {
+                return Ok(None);
+            } else {
+                left.push(Obligation { state, read, ..o });
+            }
+        }
+        self.intern(left).map(Some)
+    }
+
+    /// The characters that can matter to the set's obligations, sorted.
+    fn relevant(&mut self, set: SetId) -> Result<Vec<char>, Exhausted> {
+        let program = self.program;
+        let mut out = Vec::new();
+        for o in self.sets[set as usize].iter() {
+            let alphabet = &program.scans[o.table as usize].alphabet;
+            self.budget.charge(alphabet.len() as u64)?;
+            self.budget
+                .keep(alphabet.len().saturating_mul(2 * size_of::<char>()))?;
+            out.try_reserve(alphabet.len()).map_err(|_| Exhausted)?;
+            out.extend_from_slice(alphabet);
+        }
+        out.sort_unstable();
+        out.dedup();
+        Ok(out)
+    }
+
+    /// A shortest text, starting with a character of class `after`, that
+    /// meets every obligation in `set`. Only characters of the stops can: any
+    /// other sends the automaton back to the start, too late to begin there.
+    fn discharge(&mut self, set: SetId, after: After) -> Result<Option<String>, Exhausted> {
+        let in_line = matches!(self.program.extent, Extent::EachLine(_));
+        // (set, the entry it came from, the character read)
+        let mut queue: Vec<(SetId, usize, char)> = vec![(set, 0, '\0')];
+        let mut seen: HashSet<SetId, Fixed> = HashSet::default();
+        let mut id = 0;
+        while id < queue.len() {
+            let held = queue[id].0;
+            for c in self.relevant(held)? {
+                self.budget.charge(1)?;
+                let class = match c {
+                    '\r' => After::Cr,
+                    '\n' => After::Lf,
+                    _ => After::Other,
+                };
+                if (in_line && class != After::Other) || (id == 0 && class != after) {
+                    continue;
+                }
+                let Some(next) = self.advance(held, c)? else {
+                    continue;
+                };
+                if next == 0 {
+                    let mut out = vec![c];
+                    let mut back = id;
+                    while back != 0 {
+                        out.push(queue[back].2);
+                        back = queue[back].1;
+                    }
+                    self.budget.keep(out.len().saturating_mul(8))?;
+                    return Ok(Some(out.into_iter().rev().collect()));
+                }
+                self.budget
+                    .keep(GROWTH * (size_of::<(SetId, usize, char)>() + size_of::<SetId>()))?;
+                seen.try_reserve(1).map_err(|_| Exhausted)?;
+                if seen.insert(next) {
+                    queue.try_reserve(1).map_err(|_| Exhausted)?;
+                    queue.push((next, id, c));
+                }
+            }
+            id += 1;
+        }
+        Ok(None)
     }
 
     fn closure(
@@ -475,23 +649,41 @@ impl<'a> Search<'a> {
             sites: Vec::new(),
             index: None,
         };
-        let mut stack: Vec<(usize, Saved)> = vec![(from, Rc::new(Vec::new()))];
+        let mut stack: Vec<(usize, Saved)> = vec![(from, Rc::new(Marks::default()))];
         while let Some((pc, saved)) = stack.pop() {
-            self.budget.charge(1 + saved.len() as u64)?;
+            self.budget
+                .charge(1 + (saved.slots.len() + saved.obliged.len()) as u64)?;
             let entry = &mut self.seen[pc];
             if entry.0 != self.generation {
                 // Cleared, not replaced: its capacity was paid for in `new`.
                 entry.0 = self.generation;
                 entry.1.clear();
-                if stop != Some(pc) {
-                    out.sites.extend(self.site_at[pc]);
-                }
             }
-            if entry.1.len() >= 2 || entry.1.contains(&saved) {
+            // Two different slot sets are enough, among arrivals under the
+            // same obligations.
+            let alike = entry
+                .1
+                .iter()
+                .filter(|s| s.obliged == saved.obliged)
+                .count();
+            self.budget.charge(entry.1.len().saturating_sub(2) as u64)?;
+            if alike >= 2 || entry.1.contains(&saved) {
                 continue;
+            }
+            if !saved.obliged.is_empty() {
+                // Past the two entries `SCRATCH_BYTES` covers.
+                self.budget.keep(GROWTH * size_of::<Saved>())?;
             }
             entry.1.try_reserve(1).map_err(|_| Exhausted)?;
             entry.1.push(saved.clone());
+            // Once for each set of obligations the choice is reached under.
+            if alike == 0 && stop != Some(pc) {
+                if let Some(site) = self.site_at[pc] {
+                    self.budget.keep(GROWTH * size_of::<(usize, Saved)>())?;
+                    out.sites.try_reserve(1).map_err(|_| Exhausted)?;
+                    out.sites.push((site, saved.clone()));
+                }
+            }
             // A leaf or up to two more stack entries, charged before the push.
             self.budget.keep(2 * size_of::<(Leaf, Saved)>())?;
             stack.try_reserve(2).map_err(|_| Exhausted)?;
@@ -504,7 +696,24 @@ impl<'a> Search<'a> {
                 Inst::Char(_) | Inst::Class(_) => out.leaves.push((Leaf::Consume(pc), saved)),
                 // Only the program the VM runs has these, never the one
                 // checked. Fail closed if one ever appears.
-                Inst::Switch(_) => return Err(Exhausted),
+                Inst::Switch(_) | Inst::Scan(_) => return Err(Exhausted),
+                Inst::Oblige(table, state) => {
+                    let mut marks = (*saved).clone();
+                    self.budget.keep(
+                        SAVED_BYTES
+                            + grown::<usize>(marks.slots.len()) / 2
+                            + grown::<Obligation>(marks.obliged.len() + 1) / 2,
+                    )?;
+                    let new = Obligation {
+                        table: narrow(table)?,
+                        state,
+                        read: 0,
+                    };
+                    if let Err(at) = marks.obliged.binary_search(&new) {
+                        marks.obliged.insert(at, new);
+                    }
+                    stack.push((pc + 1, Rc::new(marks)));
+                }
                 #[cfg(test)]
                 Inst::RecallStart => return Err(Exhausted),
                 Inst::Match => out.leaves.push((Leaf::Match, saved)),
@@ -522,14 +731,17 @@ impl<'a> Search<'a> {
                     }
                 }
                 Inst::Save(slot) => {
-                    // The new set, with its `Rc` counters and `Vec` header.
-                    self.budget
-                        .keep(SAVED_BYTES + grown::<usize>(saved.len() + 1) / 2)?;
-                    let mut grown = (*saved).clone();
-                    if let Err(at) = grown.binary_search(&slot) {
-                        grown.insert(at, slot);
+                    // The new set, with its `Rc` counters and `Vec` headers.
+                    self.budget.keep(
+                        SAVED_BYTES
+                            + grown::<usize>(saved.slots.len() + 1) / 2
+                            + grown::<Obligation>(saved.obliged.len()) / 2,
+                    )?;
+                    let mut marks = (*saved).clone();
+                    if let Err(at) = marks.slots.binary_search(&slot) {
+                        marks.slots.insert(at, slot);
                     }
-                    stack.push((pc + 1, Rc::new(grown)));
+                    stack.push((pc + 1, Rc::new(marks)));
                 }
             }
         }
@@ -544,7 +756,7 @@ impl<'a> Search<'a> {
                 + RC_BYTES
                 + size_of::<Closure>()
                 + size_of::<(Leaf, Saved)>() * out.leaves.len().max(1)
-                + size_of::<usize>() * out.sites.len(),
+                + size_of::<(usize, Saved)>() * out.sites.len(),
         )?;
         let out = Rc::new(out);
         if tested {
@@ -690,9 +902,16 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// A character of class `after` that both instructions accept, choosing a
-    /// readable one.
-    fn shared_char(&mut self, a: usize, b: usize, after: After) -> Result<Option<char>, Exhausted> {
+    /// A character of class `after` that both instructions accept and that is
+    /// not one of `avoid` (sorted), choosing a readable one.
+    fn shared_char(
+        &mut self,
+        a: usize,
+        b: usize,
+        after: After,
+        avoid: &[char],
+    ) -> Result<Option<char>, Exhausted> {
+        let avoided = |c: char| avoid.binary_search(&c).is_ok();
         // Two single characters, the common case in keyword lists: the answer
         // costs less than remembering it.
         if let (Inst::Char(x), Inst::Char(y)) = (self.graph.insts[a], self.graph.insts[b]) {
@@ -702,9 +921,9 @@ impl<'a> Search<'a> {
                 '\n' => After::Lf,
                 _ => After::Other,
             };
-            return Ok((x == y && class == after).then_some(x));
+            return Ok((x == y && class == after && !avoided(x)).then_some(x));
         }
-        if let Some(&known) = self.common.get(&(a, b, after)) {
+        if let Some(&known) = self.common.get(&(a, b, after)).filter(|_| avoid.is_empty()) {
             self.budget.charge(1)?;
             return Ok(known);
         }
@@ -725,8 +944,8 @@ impl<'a> Search<'a> {
                 let has = |c: u32| low <= c && c <= high;
                 match after {
                     After::End => {}
-                    After::Cr if has(13) => best = Some((0, '\r')),
-                    After::Lf if has(10) => best = Some((0, '\n')),
+                    After::Cr if has(13) && !avoided('\r') => best = Some((0, '\r')),
+                    After::Lf if has(10) && !avoided('\n') => best = Some((0, '\n')),
                     After::Cr | After::Lf => {}
                     After::Other => {
                         // The most readable class first, then the lowest.
@@ -734,8 +953,9 @@ impl<'a> Search<'a> {
                         for (rank, &(from, to)) in preferred.iter().enumerate().take(limit) {
                             let mut c = low.max(from);
                             // Step over the two line breaks, which have
-                            // classes of their own.
-                            while c == 10 || c == 13 {
+                            // classes of their own, and what is avoided.
+                            while c == 10 || c == 13 || char::from_u32(c).is_some_and(avoided) {
+                                self.budget.charge(1)?;
                                 c += 1;
                             }
                             let found = (c <= high.min(to)).then(|| char::from_u32(c)).flatten();
@@ -754,6 +974,9 @@ impl<'a> Search<'a> {
             }
         }
         let found = best.map(|(_, c)| c);
+        if !avoid.is_empty() {
+            return Ok(found);
+        }
         self.budget
             .keep(GROWTH * size_of::<((usize, usize, After), Option<char>)>())?;
         self.common.insert((a, b, after), found);
@@ -763,14 +986,15 @@ impl<'a> Search<'a> {
     fn push(&mut self, state: State) -> Result<(), Exhausted> {
         // A conflict state can do everything a `Same` state can, and needs
         // nothing more, so it stands for both.
+        let conflict = Mode::Conflict(None);
         if matches!(state.mode, Mode::Same)
             && self
                 .visited
-                .contains(&key(state.pcs, state.before, &Mode::Conflict(None)))
+                .contains(&key(state.pcs, state.before, &conflict, state.oblige))
         {
             return Ok(());
         }
-        let key = key(state.pcs, state.before, &state.mode);
+        let key = key(state.pcs, state.before, &state.mode, state.oblige);
         if !self.visited.contains(&key) {
             self.budget.charge(1)?;
             // Twice each: growing a table or a vector can double it.
@@ -790,10 +1014,56 @@ impl<'a> Search<'a> {
         pcs: (usize, usize),
         after: After,
         mode: Mode,
+        oblige: SetId,
     ) -> Result<(), Exhausted> {
-        let Some(c) = self.shared_char(pcs.0, pcs.1, after)? else {
-            return Ok(());
-        };
+        if oblige == 0 {
+            return match self.shared_char(pcs.0, pcs.1, after, &[])? {
+                Some(c) => self.read(id, pcs, after, mode, c, 0),
+                None => Ok(()),
+            };
+        }
+        // Which character is read now matters: try each one of the stops, and
+        // one that is none of them.
+        let relevant = self.relevant(oblige)?;
+        let other = self.shared_char(pcs.0, pcs.1, after, &relevant)?;
+        for &c in relevant.iter().chain(other.iter()) {
+            self.budget.charge(1)?;
+            let class = match c {
+                '\r' => After::Cr,
+                '\n' => After::Lf,
+                _ => After::Other,
+            };
+            if class != after || !(self.accepts_char(pcs.0, c)? && self.accepts_char(pcs.1, c)?) {
+                continue;
+            }
+            if let Some(left) = self.advance(oblige, c)? {
+                self.read(id, pcs, after, mode, c, left)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Does the consuming instruction at `pc` accept `c`?
+    fn accepts_char(&mut self, pc: usize, c: char) -> Result<bool, Exhausted> {
+        let program = self.program;
+        let mut one = [(0, 0)];
+        let ranges = Self::accepts(program, self.graph.insts[pc], &mut one);
+        self.budget.charge(1 + ranges.len() as u64)?;
+        Ok(ranges
+            .iter()
+            .any(|&(low, high)| (low..=high).contains(&u32::from(c))))
+    }
+
+    /// Record the state after both readers read `c`.
+    fn read(
+        &mut self,
+        id: usize,
+        pcs: (usize, usize),
+        after: After,
+        mode: Mode,
+        c: char,
+        oblige: SetId,
+    ) -> Result<(), Exhausted> {
         let before = match after {
             After::Cr => Before::Cr,
             After::Lf => Before::Lf,
@@ -812,6 +1082,7 @@ impl<'a> Search<'a> {
             parent: narrow(id)?,
             read: Some(c),
             depth,
+            oblige,
         })
     }
 
@@ -821,8 +1092,9 @@ impl<'a> Search<'a> {
         if !self.rules.capture_tags || Rc::ptr_eq(a, b) {
             return Ok(false);
         }
-        self.budget.charge(a.len().min(b.len()) as u64)?;
-        Ok(a != b)
+        self.budget
+            .charge(a.slots.len().min(b.slots.len()) as u64)?;
+        Ok(a.slots != b.slots)
     }
 
     /// Pair up what two free (not armed) readers can do at this position.
@@ -833,6 +1105,7 @@ impl<'a> Search<'a> {
         closures: (&Closure, &Closure),
         after: After,
         conflict: Accept,
+        base: SetId,
     ) -> Result<Accept, Exhausted> {
         let mut partners = self.spare.pop().unwrap_or_default();
         for (x, saved_x) in &closures.0.leaves {
@@ -846,13 +1119,27 @@ impl<'a> Search<'a> {
                 let conflict = conflict.or(differ.then_some(None));
                 match (*x, *y) {
                     (Leaf::Match, Leaf::Match) => {
-                        if after == After::End && conflict.is_some() {
-                            return Ok(conflict);
+                        if conflict.is_some() {
+                            let owed = self.union(base, saved_x, saved_y)?;
+                            // Met obligations: ask about the text ending here,
+                            // where every position test passes most easily.
+                            // Unmet ones: the text goes on past the match.
+                            if owed == 0 {
+                                if after == After::End {
+                                    return Ok(conflict);
+                                }
+                            } else if after != After::End {
+                                if let Some(tail) = self.discharge(owed, after)? {
+                                    self.tail = tail;
+                                    return Ok(conflict);
+                                }
+                            }
                         }
                     }
                     (Leaf::Consume(a), Leaf::Consume(b)) if after != After::End => {
                         let mode = conflict.map_or(Mode::Same, Mode::Conflict);
-                        self.step(id, (a, b), after, mode)?;
+                        let owed = self.union(base, saved_x, saved_y)?;
+                        self.step(id, (a, b), after, mode, owed)?;
                     }
                     _ => {}
                 }
@@ -869,6 +1156,7 @@ impl<'a> Search<'a> {
         pcs: (usize, usize),
         after: After,
         arm: Arm,
+        base: SetId,
     ) -> Result<Accept, Exhausted> {
         let before = self.states[id].before;
         let exit = self.graph.sites[arm.site as usize].end;
@@ -890,7 +1178,9 @@ impl<'a> Search<'a> {
                             to: self.states[id].depth,
                         };
                         let rest = self.closure(exit, before, after, None)?;
-                        let found = self.pair(id, (&rest, &rest), after, Some(Some(overlap)))?;
+                        let owed = self.union(base, saved_a, saved_b)?;
+                        let found =
+                            self.pair(id, (&rest, &rest), after, Some(Some(overlap)), owed)?;
                         if found.is_some() {
                             return Ok(found);
                         }
@@ -901,7 +1191,8 @@ impl<'a> Search<'a> {
                         } else {
                             Mode::Armed(arm)
                         };
-                        self.step(id, (a, b), after, mode)?;
+                        let owed = self.union(base, saved_a, saved_b)?;
+                        self.step(id, (a, b), after, mode, owed)?;
                     }
                     // One branch left before the other: not the same text.
                     // The free pair already covers this.
@@ -916,25 +1207,30 @@ impl<'a> Search<'a> {
     /// Everything one state can do at its position, for one next class.
     fn expand(&mut self, id: usize, after: After) -> Result<Accept, Exhausted> {
         let State {
-            pcs, before, mode, ..
+            pcs,
+            before,
+            mode,
+            oblige,
+            ..
         } = self.states[id];
         let pcs = (pcs.0 as usize, pcs.1 as usize);
         let conflict = match mode {
-            Mode::Armed(arm) => return self.armed(id, pcs, after, arm),
+            Mode::Armed(arm) => return self.armed(id, pcs, after, arm, oblige),
             Mode::Same => None,
             Mode::Conflict(overlap) => Some(overlap),
         };
         let x = self.closure(pcs.0, before, after, None)?;
         let y = self.closure(pcs.1, before, after, None)?;
-        let found = self.pair(id, (&x, &y), after, conflict)?;
+        let found = self.pair(id, (&x, &y), after, conflict, oblige)?;
         if found.is_some() || conflict.is_some() || pcs.0 != pcs.1 || !self.rules.branch_overlap {
             return Ok(found);
         }
         // A single reading has reached these choices: send a second reader
         // down another branch.
         let from = self.states[id].depth;
-        for &site in &x.sites {
-            let found = self.arm_site(id, after, site, from)?;
+        for (site, marks) in &x.sites {
+            let owed = self.union(oblige, marks, marks)?;
+            let found = self.arm_site(id, after, *site, from, owed)?;
             if found.is_some() {
                 return Ok(found);
             }
@@ -950,6 +1246,7 @@ impl<'a> Search<'a> {
         site: usize,
         branches: (usize, usize),
         from: u32,
+        base: SetId,
     ) -> Result<Accept, Exhausted> {
         self.budget.charge(1)?;
         let entries = &self.graph.sites[site].entries;
@@ -959,7 +1256,7 @@ impl<'a> Search<'a> {
             branches: (narrow(branches.0)?, narrow(branches.1)?),
             from,
         };
-        self.armed(id, pcs, after, arm)
+        self.armed(id, pcs, after, arm, base)
     }
 
     /// Arm every pair of branches of `site` that could match the same text.
@@ -969,6 +1266,7 @@ impl<'a> Search<'a> {
         after: After,
         site: usize,
         from: u32,
+        base: SetId,
     ) -> Result<Accept, Exhausted> {
         let firsts = self.firsts(site)?;
         // The ranges reaching past the current low end, as (high, branch).
@@ -982,7 +1280,7 @@ impl<'a> Search<'a> {
             for &(_, other) in &active {
                 if other != branch {
                     let pair = (other.min(branch), other.max(branch));
-                    let found = self.arm(id, after, site, pair, from)?;
+                    let found = self.arm(id, after, site, pair, from, base)?;
                     if found.is_some() {
                         return Ok(found);
                     }
@@ -993,7 +1291,7 @@ impl<'a> Search<'a> {
         if self.rules.empty_pairs {
             for (i, &first) in firsts.nullable.iter().enumerate() {
                 for &second in &firsts.nullable[i + 1..] {
-                    let found = self.arm(id, after, site, (first, second), from)?;
+                    let found = self.arm(id, after, site, (first, second), from, base)?;
                     if found.is_some() {
                         return Ok(found);
                     }
@@ -1048,9 +1346,9 @@ impl<'a> Search<'a> {
                     }
                     Inst::Jmp(target) => stack.push(target),
                     Inst::Split(first, second) => stack.extend([second, first]),
-                    Inst::Assert(_) | Inst::Save(_) => stack.push(pc + 1),
+                    Inst::Assert(_) | Inst::Save(_) | Inst::Oblige(..) => stack.push(pc + 1),
                     Inst::Match => {}
-                    Inst::Switch(_) => return Err(Exhausted),
+                    Inst::Switch(_) | Inst::Scan(_) => return Err(Exhausted),
                     #[cfg(test)]
                     Inst::RecallStart => return Err(Exhausted),
                 }
@@ -1085,14 +1383,22 @@ impl<'a> Search<'a> {
             parent: 0,
             read: None,
             depth: 0,
+            oblige: 0,
         })?;
         // `states` is also the queue: it is in breadth-first order.
         let mut id = 0;
         while id < self.states.len() {
             for &after in afters {
                 if let Some(overlap) = self.expand(id, after)? {
+                    let mut witness = self.witness(id)?;
+                    let covered = witness.len();
+                    witness
+                        .try_reserve(self.tail.len())
+                        .map_err(|_| Exhausted)?;
+                    witness.push_str(&self.tail);
                     return Ok(Some(Found {
-                        witness: self.witness(id)?,
+                        witness,
+                        covered,
                         overlap: overlap.map(Matched::overlap),
                     }));
                 }
@@ -1134,7 +1440,7 @@ pub(super) fn pair_alone(
         sites: Vec::new(),
     };
     let mut search = Search::new(program, &graph, budget, Rules::default());
-    search.pair(0, closures, After::Other, None).is_ok()
+    search.pair(0, closures, After::Other, None, 0).is_ok()
 }
 
 /// The first-character ranges of the choice at `site`, as the sweep sees them.
@@ -1188,7 +1494,8 @@ pub(super) fn search(
     let found = search.run();
     let size = Size {
         states: search.states.len(),
-        bound,
+        // Each state also names one set of obligations.
+        bound: bound.saturating_mul(search.sets.len()),
     };
     let verdict = match found {
         Ok(Some(mut found)) => match found.overlap {

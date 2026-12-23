@@ -40,7 +40,10 @@ pub mod feature {
     pub const LINE_ANCHORS: u32 = 1 << 9;
     pub const BREAKS: u32 = 1 << 10;
     pub const UNICODE: u32 = 1 << 11;
-    pub const ALL: u32 = (1 << 12) - 1;
+    pub const SCAN: u32 = 1 << 12;
+    /// How many bits there are.
+    pub const COUNT: u32 = 13;
+    pub const ALL: u32 = (1 << COUNT) - 1;
 }
 
 /// The knobs.
@@ -74,7 +77,7 @@ impl Config {
     /// The same knobs with a random subset of features switched off.
     pub fn swarm(self, c: &mut dyn Choices) -> Self {
         let mut features = self.features;
-        for bit in 0..12 {
+        for bit in 0..feature::COUNT {
             if c.below(3) == 0 {
                 features &= !(1 << bit);
             }
@@ -97,6 +100,8 @@ pub enum Tree {
     Repeat(Box<Tree>, u32, Option<u32>),
     Capture(String, Box<Tree>),
     Position(PositionKind),
+    /// `text up to` the stops, and whether it consumes one.
+    Scan(Vec<String>, bool),
 }
 
 impl Tree {
@@ -125,6 +130,10 @@ impl Tree {
                 ir.capture(name, id)
             }
             Self::Position(kind) => ir.position(*kind),
+            Self::Scan(stops, include) => ir.add(safex_vm::NodeKind::ScanUpTo {
+                stops: stops.clone(),
+                include: *include,
+            }),
         }
     }
 
@@ -233,9 +242,34 @@ fn set(c: &mut dyn Choices, config: &Config) -> Tree {
     Tree::Set(ranges)
 }
 
+/// One or two stops of one to three letters, neither inside the other.
+fn scan(c: &mut dyn Choices, config: &Config) -> Tree {
+    let mut stops: Vec<String> = Vec::new();
+    for _ in 0..1 + c.below(2) {
+        let length = 1 + c.below(3);
+        let stop: String = (0..length).map(|_| letter(c, config)).collect();
+        if !stops
+            .iter()
+            .any(|s| s.contains(&stop) || stop.contains(s.as_str()))
+        {
+            stops.push(stop);
+        }
+    }
+    Tree::Scan(stops, c.below(2) == 0)
+}
+
 fn leaf(c: &mut dyn Choices, config: &Config) -> Tree {
     for _ in 0..8 {
-        match c.below(8) {
+        match c.below(10) {
+            8 if config.has(feature::SCAN) => return scan(c, config),
+            // Mostly followed by its stop, as `text up to X` is in SafeX.
+            9 if config.has(feature::SCAN) => {
+                let Tree::Scan(stops, _) = scan(c, config) else {
+                    continue;
+                };
+                let stop = Tree::Literal(stops[0].clone());
+                return Tree::Seq(vec![Tree::Scan(stops, false), stop]);
+            }
             0..=2 if config.has(feature::LITERAL) => {
                 let length = 1 + c.below(3) / 2;
                 return Tree::Literal((0..length).map(|_| letter(c, config)).collect());

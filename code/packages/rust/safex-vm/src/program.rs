@@ -37,6 +37,7 @@
 use crate::error::{CompileError, DiagnosticId};
 use crate::ir::{Extent, Policies};
 use crate::limits::Limits;
+use crate::scan::Stops;
 use crate::validate::canonical_ranges;
 
 /// The only instruction-set version.
@@ -62,6 +63,14 @@ pub(crate) enum Inst {
     Jmp(usize),
     /// The multiway branch of a keyword trie ([`crate::trie`]).
     Switch(usize),
+    /// `text up to` table `i`: go on, consuming nothing, if a stop begins
+    /// here; otherwise consume one scalar and stay.
+    Scan(usize),
+    /// Only in the program the ambiguity check reads ([`crate::lower::Form`]),
+    /// never in one the VM runs: "a stop of table `i` begins here", where its
+    /// automaton is in state `q`. The check carries it forward until the text
+    /// settles it.
+    Oblige(usize, u32),
     /// A test-only opcode whose answer depends on what the thread captured:
     /// continue only if the scalar just before the position is the one at the
     /// offset in slot 0, further on. It stands for every future opcode of that
@@ -89,7 +98,11 @@ impl Inst {
             | Inst::Split(..)
             | Inst::Jmp(_)
             | Inst::Switch(_)
+            // Where the next stop begins is a fact about the text alone.
+            | Inst::Scan(_)
             | Inst::Match => true,
+            // Never run by the VM.
+            Inst::Oblige(..) => false,
             #[cfg(test)]
             Inst::RecallStart => false,
         }
@@ -112,6 +125,10 @@ pub(crate) struct Program {
     pub classes: Vec<Box<[(u32, u32)]>>,
     /// For each `Switch`: (scalar, target), by scalar.
     pub tables: Vec<Box<[(char, u32)]>>,
+    /// For each `Scan`: the automaton of its stops.
+    pub scans: Vec<Stops>,
+    /// May this program hold `Oblige`? Only the ambiguity check's may.
+    pub obliging: bool,
     pub slot_count: usize,
 }
 
@@ -125,7 +142,19 @@ impl Program {
                 let entries = self.tables.get(i).map_or(0, |t| t.len());
                 1 + u64::from(usize::BITS - entries.leading_zeros())
             }
+            // Per position: running the thread, and one step of the
+            // automaton that answers it.
+            Inst::Scan(i) => 1 + self.scans.get(i).map_or(0, Stops::step_cost),
             _ => 1,
+        }
+    }
+
+    /// What executing a thread at `inst` costs. It is [`Self::weight`] except
+    /// for `Scan`, whose automaton is charged where it reads.
+    pub(crate) fn thread_cost(&self, inst: Inst) -> u64 {
+        match inst {
+            Inst::Scan(_) => 1,
+            _ => self.weight(inst),
         }
     }
 
@@ -156,7 +185,8 @@ impl Program {
             .iter()
             .map(|t| std::mem::size_of_val(&**t) + std::mem::size_of::<Box<[(char, u32)]>>())
             .sum();
-        (insts + classes + tables) as u64
+        let scans: u64 = self.scans.iter().map(Stops::bytes).sum();
+        (insts + classes + tables) as u64 + scans
     }
 
     /// Check version, counts, targets, slots, payloads and the extent anchors.
@@ -173,13 +203,14 @@ impl Program {
         if len as u64 > limits.max_instructions {
             return limit("too many instructions");
         }
-        // One unit per instruction, class range and table entry, plus the
-        // header.
+        // One unit per instruction, class range, table entry and automaton
+        // entry, plus the header.
         let ranges: u64 = self
             .classes
             .iter()
             .map(|c| c.len() as u64)
             .chain(self.tables.iter().map(|t| t.len() as u64))
+            .chain(self.scans.iter().map(|s| s.table.len() as u64))
             .sum();
         if (len as u64).saturating_add(ranges).saturating_add(1) > limits.max_compile_steps {
             return limit("program validation exceeds the compile budget");
@@ -198,6 +229,9 @@ impl Program {
                 && t.windows(2).all(|w| w[0].0 < w[1].0)
                 && t.iter().all(|&(_, to)| (to as usize) < len)
         };
+        if !self.scans.iter().all(Stops::well_formed) {
+            return bad("a scan automaton is malformed");
+        }
         if !self.tables.iter().all(|t| sorted(t)) {
             return bad("a switch table is empty, unsorted or leads outside");
         }
@@ -211,6 +245,13 @@ impl Program {
                 Inst::Jmp(t) if t >= len => return bad("jump target outside"),
                 Inst::Switch(i) if i >= self.tables.len() => return bad("no such switch table"),
                 Inst::Class(i) if i >= self.classes.len() => return bad("no such class"),
+                Inst::Scan(i) if i >= self.scans.len() => return bad("no such scan"),
+                Inst::Oblige(i, q)
+                    if !self.obliging
+                        || self.scans.get(i).is_none_or(|s| q as usize >= s.ends.len()) =>
+                {
+                    return bad("an obligation where there can be none")
+                }
                 Inst::Save(s) => match saved.get_mut(s) {
                     Some(flag) => *flag = true,
                     None => return bad("no such capture slot"),
@@ -258,6 +299,8 @@ mod tests {
             insts,
             classes: Vec::new(),
             tables: Vec::new(),
+            scans: Vec::new(),
+            obliging: false,
             slot_count: 0,
         }
     }
@@ -293,6 +336,24 @@ mod tests {
         invalid(program(vec![Inst::Class(0), Inst::Match]));
         invalid(program(vec![Inst::Save(0), Inst::Match]));
         invalid(program(vec![Inst::Switch(0), Inst::Match]));
+        invalid(program(vec![Inst::Scan(0), Inst::Match]));
+        let stops = Stops::build(&["ab".to_owned()]).unwrap();
+        let mut scan = program(vec![Inst::Scan(0), Inst::Match]);
+        scan.scans = vec![stops.clone()];
+        scan.validate(&Limits::default()).unwrap();
+        let mut ragged = scan.clone();
+        ragged.scans[0].table.pop();
+        invalid(ragged);
+        let mut outside = scan.clone();
+        outside.scans[0].table[0] = 99;
+        invalid(outside);
+        let mut oblige = program(vec![Inst::Oblige(0, 0), Inst::Match]);
+        oblige.scans = vec![stops];
+        invalid(oblige.clone());
+        oblige.obliging = true;
+        oblige.validate(&Limits::default()).unwrap();
+        oblige.insts[0] = Inst::Oblige(0, 3);
+        invalid(oblige);
         for table in [
             vec![],
             vec![('a', 9)],

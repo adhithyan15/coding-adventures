@@ -201,8 +201,6 @@ pub enum NotInM1 {
     /// The `Empty` node. (An empty [`NodeKind::Seq`] also matches the empty
     /// string, and is supported.)
     Empty,
-    /// `ScanUpTo`.
-    ScanUpTo,
     /// `Context` (lookaround).
     Context,
     /// `SameChoice`.
@@ -267,6 +265,19 @@ pub enum NodeKind {
     },
     /// A zero-width test.
     Position(PositionKind),
+    /// `text up to` (SAFEX20 §4.7): consume characters up to the **first**
+    /// position at which one of the stops begins. If none begins anywhere
+    /// after, the step does not match.
+    ///
+    /// The stops are literals, non-empty, and none may be a prefix of or
+    /// occur inside another (`SFX-PRIM-004`). Anchored stops (`a line
+    /// starting with`) are not implemented.
+    ScanUpTo {
+        /// The stops.
+        stops: Vec<String>,
+        /// Consume the stop too (`text up to and including`).
+        include: bool,
+    },
     /// A node kind M1 rejects.
     NotInM1(NotInM1),
 }
@@ -376,6 +387,14 @@ impl Ir {
             name: vec![name.to_owned()],
             child,
             modifier: ValueModifier::Raw,
+        })
+    }
+
+    /// `text up to` one of `stops`, with or without consuming the stop.
+    pub fn scan_up_to(&mut self, stops: &[&str], include: bool) -> NodeId {
+        self.add(NodeKind::ScanUpTo {
+            stops: stops.iter().map(|&s| s.to_owned()).collect(),
+            include,
         })
     }
 

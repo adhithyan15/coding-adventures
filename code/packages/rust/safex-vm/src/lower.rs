@@ -32,8 +32,154 @@
 
 use crate::ir::{Extent, NodeKind, Pattern, PositionKind};
 use crate::program::{Assertion, Inst, Program, ISA_VERSION};
+use crate::scan::Stops;
 use crate::trie::{partition, Sharing, Trie};
 use crate::validate::Validated;
+use std::collections::BTreeMap;
+
+/// What the program is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// The VM's: `text up to` is one `Scan` instruction.
+    Run,
+    /// The ambiguity check's: `text up to` is written out as its automaton
+    /// ([`scan_fragment`]), in instructions that the check can follow one
+    /// reader at a time.
+    Check,
+}
+
+/// The code of one `text up to` for the check, with targets counted from its
+/// first instruction and classes from its first class. Falling off the end
+/// leaves the step.
+struct Fragment {
+    insts: Vec<Inst>,
+    classes: Vec<Box<[(u32, u32)]>>,
+}
+
+/// Every scalar value outside `chars`, which are sorted.
+fn complement(chars: &[char]) -> Vec<(u32, u32)> {
+    let mut out = Vec::new();
+    let mut low = 0_u32;
+    let edges = chars.iter().map(|&c| (u32::from(c), u32::from(c)));
+    let mut edges: Vec<(u32, u32)> = edges.chain([(0xD800, 0xDFFF)]).collect();
+    edges.sort_unstable();
+    for (from, to) in edges {
+        if from > low {
+            out.push((low, from - 1));
+        }
+        low = low.max(to + 1);
+    }
+    if low <= 0x10_FFFF {
+        out.push((low, 0x10_FFFF));
+    }
+    out
+}
+
+/// Add a range, joining it to the last one if they touch.
+fn push_range(ranges: &mut Vec<(u32, u32)>, (low, high): (u32, u32)) {
+    match ranges.last_mut() {
+        Some(last) if last.1 + 1 == low => last.1 = high,
+        _ => ranges.push((low, high)),
+    }
+}
+
+/// `text up to`, written out. For each state `q` of the automaton in which no
+/// stop has just ended:
+///
+/// ```text
+/// S_q:  Split S_q+1, S_q+3
+///       Oblige q          "a stop begins here": stop scanning
+///       Jmp END
+///       Split a, b        or read on, to a state where still none has ended
+///    a: Class (characters leading to t)
+///       Jmp S_t
+///    b: ...
+/// ```
+///
+/// Reading on never enters an accepting state: a stop that has ended began at
+/// or before an earlier position, where the scan should have stopped. That,
+/// and the obligation, make the exit the **first** position where a stop
+/// begins, which is what the `Scan` instruction does.
+fn scan_fragment(table: usize, stops: &Stops) -> Option<Fragment> {
+    let states: Vec<usize> = (0..stops.ends.len())
+        .filter(|&q| stops.ends[q] == (0, 0))
+        .collect();
+    let columns = stops.columns();
+    // The characters of no stop, in column 0.
+    let others = complement(&stops.alphabet);
+    // For each state: the next states reading on, each with its characters.
+    let groups: Vec<BTreeMap<usize, Vec<(u32, u32)>>> = states
+        .iter()
+        .map(|&q| {
+            let mut targets: BTreeMap<usize, Vec<(u32, u32)>> = BTreeMap::new();
+            let mut ranges: Vec<(usize, (u32, u32))> = Vec::new();
+            let other = stops.table[q * columns] as usize;
+            ranges.extend(others.iter().map(|&r| (other, r)));
+            for (i, &c) in stops.alphabet.iter().enumerate() {
+                let to = stops.table[q * columns + i + 1] as usize;
+                ranges.push((to, (c.into(), c.into())));
+            }
+            ranges.sort_unstable_by_key(|&(_, range)| range);
+            for (to, range) in ranges {
+                if stops.ends[to] == (0, 0) {
+                    push_range(targets.entry(to).or_default(), range);
+                }
+            }
+            targets
+        })
+        .collect();
+    let mut entry = vec![0_usize; stops.ends.len()];
+    let mut length = 0_usize;
+    for (&q, targets) in states.iter().zip(&groups) {
+        entry[q] = length;
+        length = length.checked_add(3 + (3 * targets.len()).saturating_sub(1))?;
+    }
+    let mut out = Fragment {
+        insts: Vec::new(),
+        classes: Vec::new(),
+    };
+    out.insts.try_reserve_exact(length).ok()?;
+    for (&q, targets) in states.iter().zip(groups) {
+        let at = out.insts.len();
+        out.insts.push(Inst::Split(at + 1, at + 3));
+        out.insts.push(Inst::Oblige(table, u32::try_from(q).ok()?));
+        out.insts.push(Inst::Jmp(length));
+        let count = targets.len();
+        for (i, (to, ranges)) in targets.into_iter().enumerate() {
+            if i + 1 < count {
+                let here = out.insts.len();
+                out.insts.push(Inst::Split(here + 1, here + 3));
+            }
+            out.insts.push(Inst::Class(out.classes.len()));
+            out.classes.push(ranges.into_boxed_slice());
+            out.insts.push(Inst::Jmp(*entry.get(to)?));
+        }
+    }
+    Some(out)
+}
+
+/// Instructions of the choice of stops that `including` adds.
+fn stops_choice_size(words: &[String]) -> Option<u64> {
+    let chars = words.iter().map(|w| w.chars().count() as u64).sum::<u64>();
+    chars.checked_add(2 * (words.len() as u64).checked_sub(1)?)
+}
+
+/// The choice of stops after a `Scan` that includes them. At most one can
+/// match where the scan stops (PRIM-004), so their order cannot matter.
+fn emit_stops_choice(insts: &mut Vec<Inst>, words: &[String]) -> Option<()> {
+    let size = usize::try_from(stops_choice_size(words)?).ok()?;
+    let end = insts.len().checked_add(size)?;
+    let (last, rest) = words.split_last()?;
+    for word in rest {
+        let at = insts.len();
+        let after = at.checked_add(word.chars().count())?.checked_add(2)?;
+        insts.push(Inst::Split(at + 1, after));
+        insts.extend(word.chars().map(Inst::Char));
+        insts.push(Inst::Jmp(end));
+    }
+    insts.extend(last.chars().map(Inst::Char));
+    Some(())
+}
 
 /// The size of each node when literal branches share a trie, and the tries.
 ///
@@ -41,16 +187,20 @@ use crate::validate::Validated;
 /// parents in the arena, so one pass in order fills the table. A node under
 /// `{0,0}` is never emitted and no trie is built for it, so the words that are
 /// built into tries fit in the program, which the validator bounded.
+///
+/// In the check's form a `text up to` is larger than in the VM's, and the
+/// same pass sizes it.
 fn shared_sizes(
     pattern: &Pattern,
     facts: &Validated,
     sharing: Sharing,
+    fragments: &[Fragment],
 ) -> Option<(Vec<u64>, Vec<Option<Trie>>)> {
     let count = pattern.nodes.len();
     let mut sizes = facts.size.clone();
     let mut tries: Vec<Option<Trie>> = Vec::new();
     tries.resize_with(count, || None);
-    if sharing == Sharing::Off {
+    if sharing == Sharing::Off && fragments.is_empty() {
         return Some((sizes, tries));
     }
     // Parents come after children, so walking backwards sees a parent first.
@@ -76,7 +226,12 @@ fn shared_sizes(
                 .iter()
                 .try_fold(0_u64, |sum, c| sum.checked_add(of(c.0)?))?,
             NodeKind::Choice(children) => {
-                let (branches, trie_size) = match partition(pattern, children) {
+                let shared = if sharing == Sharing::Off {
+                    None
+                } else {
+                    partition(pattern, children)
+                };
+                let (branches, trie_size) = match shared {
                     Some((words, others)) => {
                         let trie = Trie::new(&words, sharing);
                         let size = trie.len() as u64;
@@ -107,6 +262,17 @@ fn shared_sizes(
                         .checked_mul(u64::from(*max).checked_sub(min)?)?,
                 };
                 each.checked_mul(min)?.checked_add(extra)?
+            }
+            NodeKind::ScanUpTo { stops, include } => {
+                let scan = match fragments.get(facts.scan_index[index]) {
+                    Some(fragment) => fragment.insts.len() as u64,
+                    None => 1,
+                };
+                if *include {
+                    scan.checked_add(stops_choice_size(stops)?)?
+                } else {
+                    scan
+                }
             }
             _ => continue,
         };
@@ -159,7 +325,43 @@ pub(crate) fn lower(
     facts: &Validated,
     sharing: Sharing,
 ) -> Option<(Program, Layout)> {
-    let (sizes, tries) = shared_sizes(pattern, facts, sharing)?;
+    lower_form(pattern, facts, sharing, Form::Run, u64::MAX)
+}
+
+/// The program the ambiguity check reads, or `None` if writing out its
+/// automata would pass `max_instructions` (the check then reports "not
+/// analysed").
+pub(crate) fn lower_for_check(
+    pattern: &Pattern,
+    facts: &Validated,
+    max_instructions: u64,
+) -> Option<(Program, Layout)> {
+    lower_form(pattern, facts, Sharing::Off, Form::Check, max_instructions)
+}
+
+fn lower_form(
+    pattern: &Pattern,
+    facts: &Validated,
+    sharing: Sharing,
+    form: Form,
+    max_instructions: u64,
+) -> Option<(Program, Layout)> {
+    let fragments = match form {
+        Form::Run => Vec::new(),
+        Form::Check => facts
+            .scans
+            .iter()
+            .enumerate()
+            .map(|(i, stops)| scan_fragment(i, stops))
+            .collect::<Option<Vec<_>>>()?,
+    };
+    let (sizes, tries) = shared_sizes(pattern, facts, sharing, &fragments)?;
+    // Refused before any copy is written.
+    if form == Form::Check && sizes.get(pattern.root.0)?.checked_add(3)? > max_instructions {
+        return None;
+    }
+    // Fragment index -> the index of its first class.
+    let mut fragment_classes: Vec<Option<usize>> = vec![None; fragments.len()];
     let mut tables: Vec<Box<[(char, u32)]>> = Vec::new();
     let mut insts = Vec::new();
     let mut layout = Layout::default();
@@ -292,6 +494,30 @@ pub(crate) fn lower(
                 PositionKind::EndOfLine(_) => Assertion::EndOfLine,
                 _ => return None,
             })),
+            NodeKind::ScanUpTo { stops, include } => {
+                let table = facts.scan_index[index];
+                match fragments.get(table) {
+                    None => insts.push(Inst::Scan(table)),
+                    Some(fragment) => {
+                        let first = *fragment_classes[table].get_or_insert_with(|| {
+                            let first = classes.len();
+                            classes.extend(fragment.classes.iter().cloned());
+                            first
+                        });
+                        for &inst in &fragment.insts {
+                            insts.push(match inst {
+                                Inst::Split(a, b) => Inst::Split(start + a, start + b),
+                                Inst::Jmp(t) => Inst::Jmp(start + t),
+                                Inst::Class(c) => Inst::Class(first + c),
+                                other => other,
+                            });
+                        }
+                    }
+                }
+                if *include {
+                    emit_stops_choice(&mut insts, stops)?;
+                }
+            }
             NodeKind::NotInM1(_) => return None,
         }
         // Instructions pushed directly by this node (literal, set, position).
@@ -310,6 +536,8 @@ pub(crate) fn lower(
         insts,
         classes,
         tables,
+        scans: facts.scans.clone(),
+        obliging: form == Form::Check,
         slot_count: facts.capture_names.len().checked_mul(2)?,
     };
     Some((program, layout))

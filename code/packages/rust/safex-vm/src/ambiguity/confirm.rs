@@ -85,10 +85,11 @@ struct Reading {
 }
 
 /// Walk `text` and return up to two readings with different captures that
-/// accept all of it.
+/// accept its first `covered` bytes. A `text up to` looks at all of it.
 fn walk(
     program: &Program,
     text: &str,
+    covered: usize,
     force: Option<Force>,
     budget: &mut Budget,
 ) -> Result<Vec<Reading>, Exhausted> {
@@ -107,7 +108,7 @@ fn walk(
     // `seen` entries take is reused from position to position.
     let mut widest = 0;
     loop {
-        let next = text[at..].chars().next();
+        let next = text.get(at..covered).and_then(|s| s.chars().next());
         let mut here = 0;
         let mut seen: BTreeMap<(usize, u8), Vec<Rc<Vec<usize>>>> = BTreeMap::new();
         let mut blocked: Vec<Reader> = Vec::new();
@@ -163,12 +164,23 @@ fn walk(
             match program.insts[reader.pc] {
                 Inst::Char(_) | Inst::Class(_) => blocked.push(reader),
                 // Not in the unshared program; a reader here simply dies.
-                Inst::Switch(_) => {}
+                Inst::Switch(_) | Inst::Oblige(..) => {}
+                // Asked directly, not through the automaton the search used.
+                Inst::Scan(i) => {
+                    let words = &program.scans[i].words;
+                    budget.charge(words.iter().map(|w| 1 + w.len() as u64).sum())?;
+                    let rest = text.get(at..).unwrap_or("");
+                    if words.iter().any(|w| rest.starts_with(w.as_str())) {
+                        stack.push(go(reader.pc + 1));
+                    } else {
+                        blocked.push(reader);
+                    }
+                }
                 #[cfg(test)]
                 Inst::RecallStart => {}
                 Inst::Match => {
                     let done = force.is_none() || reader.phase == 2;
-                    if next.is_none() && done && accepted.len() < 2 {
+                    if at == covered && done && accepted.len() < 2 {
                         accepted.push(reader);
                     }
                 }
@@ -202,11 +214,14 @@ fn walk(
                         .iter()
                         .any(|&(low, high)| (low..=high).contains(&u32::from(c)))
                 }
+                // It stays where it is.
+                Inst::Scan(_) => true,
                 _ => false,
             };
             if consumes {
+                let stays = matches!(program.insts[reader.pc], Inst::Scan(_));
                 waiting.push(Reader {
-                    pc: reader.pc + 1,
+                    pc: reader.pc + usize::from(!stays),
                     ..reader
                 });
             }
@@ -291,7 +306,12 @@ pub(super) fn classify(
         let took = |path: &[(usize, usize)], from: usize| {
             let step = path[from + 1..]
                 .iter()
-                .find(|&&(pc, _)| matches!(program.insts[pc], Inst::Char(_) | Inst::Class(_)))
+                .find(|&&(pc, _)| {
+                    matches!(
+                        program.insts[pc],
+                        Inst::Char(_) | Inst::Class(_) | Inst::Scan(_)
+                    )
+                })
                 .unwrap_or(&path[from + 1]);
             layout.origin[step.0].0
         };
@@ -333,7 +353,12 @@ pub(super) fn classify(
 /// draws on what is left of the checker's two budgets, steps and bytes: if
 /// either is not enough, the answer is "out of budget", not "the VM
 /// disagrees".
-fn vm_matches(program: &Program, text: &str, budget: &mut Budget) -> Result<(), Failure> {
+fn vm_matches(
+    program: &Program,
+    text: &str,
+    covered: usize,
+    budget: &mut Budget,
+) -> Result<(), Failure> {
     // The witness is already bounded by the check's budget, and the lists by
     // the program's length.
     let limits = Limits {
@@ -357,7 +382,8 @@ fn vm_matches(program: &Program, text: &str, budget: &mut Budget) -> Result<(), 
     budget
         .keep(usize::try_from(meters.usage.workspace_bytes).map_err(|_| Failure::OutOfBudget)?)?;
     match found {
-        Some(f) if f.start == 0 && f.end == text.len() => Ok(()),
+        // With text past the covered part, the longest match may use it.
+        Some(f) if f.start == 0 && f.end >= covered => Ok(()),
         _ => Err(Failure::Unconfirmed),
     }
 }
@@ -393,10 +419,11 @@ pub(super) fn confirm(
 ) -> Result<Ambiguity, Failure> {
     let text = found.witness.as_str();
     budget.charge(1 + text.len() as u64)?;
-    vm_matches(program, text, budget)?;
+    let covered = found.covered;
+    vm_matches(program, text, covered, budget)?;
     let (id, steps, a, b) = match found.overlap {
         None => {
-            let mut readings = walk(program, text, None, budget)?.into_iter();
+            let mut readings = walk(program, text, covered, None, budget)?.into_iter();
             let (Some(a), Some(b)) = (readings.next(), readings.next()) else {
                 return Err(Failure::Unconfirmed);
             };
@@ -424,7 +451,7 @@ pub(super) fn confirm(
                     from: offset(from),
                     to: offset(to),
                 };
-                walk(program, text, Some(force), budget)?
+                walk(program, text, covered, Some(force), budget)?
                     .into_iter()
                     .next()
                     .ok_or(Failure::Unconfirmed)

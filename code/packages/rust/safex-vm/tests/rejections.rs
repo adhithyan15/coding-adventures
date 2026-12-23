@@ -182,7 +182,6 @@ fn inconsistent_policies_are_sfx_ir_007() {
 fn everything_outside_m1_is_refused() {
     let excluded = [
         NotInM1::Empty,
-        NotInM1::ScanUpTo,
         NotInM1::Context,
         NotInM1::SameChoice,
         NotInM1::SameCount,

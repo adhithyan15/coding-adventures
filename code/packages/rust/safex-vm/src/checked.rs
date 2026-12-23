@@ -38,7 +38,7 @@ use crate::ambiguity::{self, AmbiguityAnalysis};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
-use crate::lower::lower;
+use crate::lower::{lower, lower_for_check};
 use crate::memo::Rule;
 use crate::program::Program;
 use crate::trie::Sharing;
@@ -156,7 +156,24 @@ impl CheckedPattern {
                 "matching this program would exceed max_vm_workspace_bytes",
             ));
         }
-        let ambiguity = ambiguity::analyse(pattern, &checked, &layout, &limits)?;
+        // With `text up to`, the check reads a form of its own, which writes
+        // the automata out; the witness is confirmed against the VM's.
+        let ambiguity = if facts.scans.is_empty() {
+            ambiguity::analyse(pattern, (&checked, &layout), (&checked, &layout), &limits)?
+        } else {
+            match lower_for_check(pattern, &facts, limits.max_instructions) {
+                Some((expanded, expanded_layout)) if expanded.validate(&limits).is_ok() => {
+                    ambiguity::analyse(
+                        pattern,
+                        (&expanded, &expanded_layout),
+                        (&checked, &layout),
+                        &limits,
+                    )?
+                }
+                // Too large to write out: not analysed, never "unambiguous".
+                _ => AmbiguityAnalysis::NotAnalysed,
+            }
+        };
         // Exhaustive on purpose: a new policy must say what it does with an
         // ambiguous pattern before this compiles. It cannot fail open.
         match pattern.policies.ambiguity {

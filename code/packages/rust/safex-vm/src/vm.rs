@@ -38,6 +38,18 @@
 //! `find_all`, `split` and `replace` also remember the states that led nowhere
 //! (see [`crate::memo`]), so that the next search does not try them again.
 //!
+//! ## `text up to`
+//!
+//! A `Scan` thread asks whether a stop begins at its position. The answer
+//! comes from one automaton per stop set ([`crate::scan`]) that reads ahead
+//! of the threads, at most the longest stop, and notes in a bit per byte
+//! where stops begin. It only ever moves forward through a call (through a
+//! line, under `each line`), so however many threads and searches ask, the
+//! text is read once for each stop set.
+//!
+//! The answer depends on the position alone, so two threads at one `Scan`
+//! still have the same future.
+//!
 //! ## Meters
 //!
 //! Work is charged **before** it is done, to counters that belong to the whole
@@ -96,9 +108,23 @@ pub struct Usage {
     pub memo_bytes: u64,
 }
 
+/// How far one stop set's automaton has read, and where it has seen stops
+/// begin.
+struct Scanner {
+    /// The window end it is reading up to (the line's end under `each line`).
+    limit: usize,
+    /// The byte offset it has read to.
+    at: usize,
+    state: u32,
+    /// Bit `p`: a stop begins at byte `p`.
+    begins: Vec<u64>,
+}
+
 /// The call-wide counters.
 pub(crate) struct Meters {
     pub usage: Usage,
+    /// Of `usage.steps`, those spent reading ahead for `text up to`.
+    scan_steps: u64,
     step_resource: MatchResource,
     step_limit: u64,
     decode_limit: u64,
@@ -118,6 +144,7 @@ impl Meters {
         };
         Self {
             usage: Usage::default(),
+            scan_steps: 0,
             step_resource,
             step_limit,
             decode_limit: limits.max_decode_steps,
@@ -131,6 +158,13 @@ impl Meters {
             return Err(exceeded(self.step_resource, self.step_limit));
         }
         self.usage.steps = next;
+        Ok(())
+    }
+
+    /// Charge one step of a `text up to` automaton.
+    fn scan(&mut self, steps: u64) -> Result<(), MatchError> {
+        self.charge(steps)?;
+        self.scan_steps = self.scan_steps.saturating_add(steps);
         Ok(())
     }
 
@@ -196,10 +230,23 @@ pub(crate) struct Vm<'a> {
     best: Option<Found>,
     /// Only during an iteration that may search more than once.
     memo: Option<Memo>,
+    /// One per `text up to` table.
+    scanners: Vec<Scanner>,
+    /// The window of the search being run.
+    from: usize,
+    to: usize,
+    /// The bytes reserved for this call.
+    workspace: u64,
 }
 
-/// The bytes one call's workspace takes for `program`. It depends only on the
-/// program, so [`crate::CheckedPattern::compile`] refuses a pattern whose
+/// What the scanners of a text of `length` bytes add to the workspace.
+fn scanner_bytes(program: &Program, length: usize) -> u64 {
+    let each = (length / 64 + 1) * std::mem::size_of::<u64>() + std::mem::size_of::<Scanner>();
+    (program.scans.len() as u64).saturating_mul(each as u64)
+}
+
+/// The bytes one call's workspace takes for `program`, before the scanners'
+/// bit per input byte. It depends only on the program, so [`crate::CheckedPattern::compile`] refuses a pattern whose
 /// every call would fail, and each call reports it in [`Usage`].
 pub(crate) fn workspace_bytes(program: &Program) -> u64 {
     let n = program.insts.len();
@@ -239,7 +286,7 @@ impl<'a> Vm<'a> {
         meters: &mut Meters,
     ) -> Result<Self, MatchError> {
         let n = program.insts.len();
-        let needed = workspace_bytes(program);
+        let needed = workspace_bytes(program).saturating_add(scanner_bytes(program, text.len()));
         if needed > limits.max_vm_workspace_bytes {
             return Err(exceeded(
                 MatchResource::WorkspaceBytes,
@@ -249,6 +296,18 @@ impl<'a> Vm<'a> {
         meters.usage.workspace_bytes = needed;
         let mut seen = reserve(n)?;
         seen.resize(n, 0);
+        let mut scanners = reserve(program.scans.len())?;
+        for _ in &program.scans {
+            let words = text.len() / 64 + 1;
+            let mut begins = reserve(words)?;
+            begins.resize(words, 0);
+            scanners.push(Scanner {
+                limit: usize::MAX,
+                at: 0,
+                state: 0,
+                begins,
+            });
+        }
         Ok(Self {
             program,
             text,
@@ -260,7 +319,50 @@ impl<'a> Vm<'a> {
             stack: reserve(2 * n + 1)?,
             best: None,
             memo: None,
+            scanners,
+            from: 0,
+            to: text.len(),
+            workspace: needed,
         })
+    }
+
+    /// Does a stop of table `table` begin at byte `at`, and end within the
+    /// window? Reads on as far as it takes to know, charging each scalar.
+    ///
+    /// Within one search the positions asked about never go back, and no later
+    /// search asks about one before where it starts.
+    fn stop_begins(
+        &mut self,
+        meters: &mut Meters,
+        table: usize,
+        at: usize,
+    ) -> Result<bool, MatchError> {
+        let stops = &self.program.scans[table];
+        let scanner = &mut self.scanners[table];
+        // A new line, or a search that starts past all that was read: nothing
+        // behind it will ever be asked about.
+        if scanner.limit != self.to || scanner.at < self.from {
+            scanner.limit = self.to;
+            scanner.at = self.from;
+            scanner.state = 0;
+        }
+        // A stop beginning at `at` ends within the longest stop of it.
+        let enough = at.saturating_add(stops.longest_bytes()).min(self.to);
+        while scanner.at < enough {
+            let Some(c) = self.text[scanner.at..].chars().next() else {
+                break;
+            };
+            meters.decode()?;
+            meters.scan(stops.step_cost())?;
+            scanner.state = stops.step(scanner.state, c);
+            scanner.at += c.len_utf8();
+            let (bytes, _) = stops.ends[scanner.state as usize];
+            if bytes > 0 {
+                let begin = scanner.at - bytes as usize;
+                scanner.begins[begin / 64] |= 1 << (begin % 64);
+            }
+        }
+        Ok(scanner.begins[at / 64] >> (at % 64) & 1 == 1)
     }
 
     /// Remember dead states across the searches of this call, in what the
@@ -275,9 +377,7 @@ impl<'a> Vm<'a> {
         if !self.program.memo_admissible() {
             return;
         }
-        let room = limits
-            .max_vm_workspace_bytes
-            .saturating_sub(workspace_bytes(self.program));
+        let room = limits.max_vm_workspace_bytes.saturating_sub(self.workspace);
         self.memo = (rule != Rule::Off).then(|| Memo::new(rule, room));
     }
 
@@ -309,22 +409,29 @@ impl<'a> Vm<'a> {
                 }
             }
             let inst = self.program.insts[pc];
-            match inst {
-                Inst::Char(_) | Inst::Class(_) | Inst::Switch(_) => {
-                    // Charged when it is tested against a character.
-                    if self.next.len() >= self.max_threads {
-                        return Err(exceeded(
-                            MatchResource::LiveThreads,
-                            self.max_threads as u64,
-                        ));
-                    }
-                    self.next.push(Thread { pc, start, slots });
-                    meters.usage.peak_threads = meters.usage.peak_threads.max(self.next.len());
-                    continue;
+            let waits = match inst {
+                Inst::Char(_) | Inst::Class(_) | Inst::Switch(_) => true,
+                // Where a stop begins it goes on; anywhere else it reads on.
+                Inst::Scan(table) => !self.stop_begins(meters, table, at)?,
+                _ => false,
+            };
+            if waits {
+                // Charged when it is tested against a character.
+                if self.next.len() >= self.max_threads {
+                    return Err(exceeded(
+                        MatchResource::LiveThreads,
+                        self.max_threads as u64,
+                    ));
                 }
-                _ => meters.charge(self.program.weight(inst))?,
+                self.next.push(Thread { pc, start, slots });
+                meters.usage.peak_threads = meters.usage.peak_threads.max(self.next.len());
+                continue;
             }
+            meters.charge(self.program.thread_cost(inst))?;
             match inst {
+                Inst::Scan(_) => self.stack.push((pc + 1, slots)),
+                // The VM's program has none; a thread that met one would die.
+                Inst::Oblige(..) => {}
                 Inst::Jmp(target) => self.stack.push((target, slots)),
                 Inst::Split(first, second) => {
                     self.stack.push((second, slots.clone()));
@@ -390,7 +497,8 @@ impl<'a> Vm<'a> {
         if let Some(memo) = &mut self.memo {
             memo.begin(window.from);
         }
-        let before = meters.usage.steps;
+        (self.from, self.to) = (window.from, window.to);
+        let before = meters.usage.steps - meters.scan_steps;
         let mut positions = 1_u64;
         let mut at = window.from;
         self.generation += 1;
@@ -421,9 +529,11 @@ impl<'a> Vm<'a> {
                     continue;
                 }
                 let inst = self.program.insts[thread.pc];
-                meters.charge(self.program.weight(inst))?;
+                meters.charge(self.program.thread_cost(inst))?;
                 // Where a thread that consumes `c` goes on.
                 let on = match inst {
+                    // Asked before and told no: it reads on.
+                    Inst::Scan(_) => Some(thread.pc),
                     Inst::Char(expected) => (c == expected).then_some(thread.pc + 1),
                     Inst::Class(class) => self.program.classes[class]
                         .iter()
@@ -450,8 +560,11 @@ impl<'a> Vm<'a> {
         }
 
         // The modelled bound, checked against this run's real positions.
+        // Reading ahead for `text up to` belongs to the call, not to one
+        // search, and is left out here.
         debug_assert!(
-            meters.usage.steps - before <= self.program.weighted_size().saturating_mul(positions),
+            meters.usage.steps - meters.scan_steps - before
+                <= self.program.weighted_size().saturating_mul(positions),
             "metered steps exceeded the modelled P x (N + 1) bound"
         );
         if let Some(memo) = &mut self.memo {
@@ -518,6 +631,8 @@ mod tests {
             ],
             classes: vec![vec![(0, 0x7F)].into_boxed_slice()],
             tables: Vec::new(),
+            scans: Vec::new(),
+            obliging: false,
             slot_count: 2,
         };
         assert!(!program.memo_admissible());

@@ -393,6 +393,35 @@ automaton across threads, and a review showed this is unsound. Search
   and to the program-byte budget when it is built.
 
 With these rules, two threads at the same instruction and position have the
+**As built for `Scan` (`safex-vm`, M3).** The design above holds: the answer
+is a function of the position. Its mechanics differ from the list in three
+ways.
+- There is no fixed `W`-wide ring. Each stop set has one automaton per call,
+  which reads ahead only when a thread asks, at most the longest stop past the
+  position asked about, and records the beginnings in one bit per input byte.
+  It never moves backward within a call (within a line, under `each-line`), so
+  an iteration's many searches share it.
+- The bits are charged to `max_vm_workspace_bytes` per call
+  (`len / 8` bytes per stop set); the compile-time admission check does not
+  include them, since it has no input.
+- The table is charged to `max_compile_steps` before it is built, and to
+  `max_program_bytes`. There is no `max_determinization_states` limit yet.
+  Its columns are the stops' characters plus one for all others, found by
+  binary search.
+
+The meter charges an automaton step `1 + bits of the letter count`, and these
+steps are outside the per-search `P × (N + 1)` formula: a whole call adds at
+most one pass per stop set (modelled, and tested on 1 MiB inputs).
+
+The stops may be refused for two reasons: an empty set or empty stop
+(`SFX-IR-001`), and `SFX-PRIM-004`. The **program** validator checks that each
+table is well formed; it does not re-derive the prefix and infix rule.
+
+The ambiguity check does not read `Scan`. It reads a second lowering in which
+each scan is written out as its automaton with an internal `Oblige`
+instruction (SAFEX20 §7.4); a program the VM runs cannot contain `Oblige`, and
+its witness is confirmed against the program the VM runs.
+
 same future, so deduplication is designed to be exact. Each `Scan` automaton
 examines each position once (cost factor 1). Each `Look` runs at most `L`
 steps per position (cost factor `L`, its own window length). The `"aabzaby"` case is a required
@@ -611,6 +640,17 @@ v0 engine already has. Stage 2 climbs the VER ladder for SafeX itself: it
 writes each claim as a Warrant `claim` or `bound`, then adds the property
 tests, fuzz targets, independent oracles with negative controls, proofs and
 microbenchmarks that VER00 requires. That work is tracked in GitHub issues.
+
+**The `safex-vm` crate.** The status above is the specification's. The crate
+implements part of v1 and has unit, property and fuzz tests for what it
+implements; none of its claims is proved, so all remain `not-live` or
+modelled. For `text up to` they are:
+
+| Weakness | What is meant to prevent it | Tests that ran | Status |
+|---|---|---|---|
+| CWE-1333 (super-linear time) | One forward pass per stop set; the meter | 1 MiB with no stop and with a near-stop everywhere; a repeated scan that never stops, linear over `find_all` | Modelled |
+| CWE-400/770 (memory) | Table priced before building; bits charged per call | Counting allocator in the hostile suite | `not-live` |
+| CWE-129/125 (indexing) | Table shape checked by the program validator; no `unsafe` | Malformed tables refused; fuzzing | `not-live` |
 
 | Claim | Required evidence (VER rung) | v0 today | v1 |
 |---|---|---|---|

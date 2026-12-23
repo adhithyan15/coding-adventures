@@ -83,7 +83,9 @@ pub struct AmbiguousStep {
 pub struct Ambiguity {
     /// `SFX-AMBIG-001`, `-002` or `-003`.
     pub id: DiagnosticId,
-    /// A shortest text with two results. Both readings match all of it.
+    /// A shortest text with two results. Both readings match the same part of
+    /// it: all of it, except that a `text up to` may need the stop it found to
+    /// lie just after the match.
     pub witness: String,
     /// The two readings' captures. For two overlapping branches they can be
     /// equal: the results then differ in which branch matched.
@@ -107,7 +109,12 @@ fn explanation(id: DiagnosticId) -> &'static str {
     }
 }
 
-/// Run the check on a validated program.
+/// A lowered program and where its instructions came from.
+pub(crate) type Lowered<'a> = (&'a Program, &'a Layout);
+
+/// Run the check on a validated program. The search reads `checked`; a
+/// witness is confirmed against `run`, the program the VM's semantics are
+/// written in. They differ only for `text up to` ([`crate::lower::Form`]).
 ///
 /// # Errors
 ///
@@ -115,19 +122,31 @@ fn explanation(id: DiagnosticId) -> &'static str {
 /// not confirm. An unconfirmed witness is never shown to anyone.
 pub(crate) fn analyse(
     pattern: &Pattern,
-    program: &Program,
-    layout: &Layout,
+    checked: Lowered<'_>,
+    run: Lowered<'_>,
     limits: &Limits,
 ) -> Result<AmbiguityAnalysis, CompileError> {
-    analyse_with(pattern, program, layout, limits, Rules::default()).map(|(a, _)| a)
+    analyse_forms(pattern, checked, run, limits, Rules::default()).map(|(a, _)| a)
 }
 
 /// [`analyse`] with the search's rules injected (tests break them on purpose)
-/// and the search's size reported.
+/// and the search's size reported, for a program both forms of which are the
+/// same.
+#[cfg(test)]
 fn analyse_with(
     pattern: &Pattern,
     program: &Program,
     layout: &Layout,
+    limits: &Limits,
+    rules: Rules,
+) -> Result<(AmbiguityAnalysis, search::Size), CompileError> {
+    analyse_forms(pattern, (program, layout), (program, layout), limits, rules)
+}
+
+fn analyse_forms(
+    pattern: &Pattern,
+    (program, layout): Lowered<'_>,
+    (run, run_layout): Lowered<'_>,
     limits: &Limits,
     rules: Rules,
 ) -> Result<(AmbiguityAnalysis, search::Size), CompileError> {
@@ -140,7 +159,7 @@ fn analyse_with(
         Verdict::None => AmbiguityAnalysis::Unambiguous,
         Verdict::OutOfBudget => AmbiguityAnalysis::NotAnalysed,
         Verdict::Found(found) => {
-            match confirm::confirm(pattern, program, layout, &found, &mut budget) {
+            match confirm::confirm(pattern, run, run_layout, &found, &mut budget) {
                 Ok(ambiguity) => AmbiguityAnalysis::Ambiguous(Box::new(ambiguity)),
                 Err(confirm::Failure::OutOfBudget) => AmbiguityAnalysis::NotAnalysed,
                 Err(confirm::Failure::Unconfirmed) => {

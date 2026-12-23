@@ -142,13 +142,17 @@ fuzz_target!(|data: &[u8]| {
                 4 => PositionKind::WordBoundary,
                 _ => PositionKind::EndBeforeFinalNewline(line(&mut b)),
             }),
-            _ => {
-                if b.byte() < 240 {
-                    NodeKind::Seq(Vec::new())
-                } else {
-                    NodeKind::NotInM1(NotInM1::ScanUpTo)
+            _ => match b.byte() {
+                0..=119 => NodeKind::Seq(Vec::new()),
+                120..=249 => {
+                    let n = b.pick(4);
+                    NodeKind::ScanUpTo {
+                        stops: (0..n).map(|_| letters(&mut b, 4)).collect(),
+                        include: b.byte() < 128,
+                    }
                 }
-            }
+                _ => NodeKind::NotInM1(NotInM1::Empty),
+            },
         };
         free.push(ir.add(kind).0);
     }

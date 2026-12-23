@@ -302,6 +302,13 @@ example `text up to (digits, ";")`) needs an automaton-difference
 construction under `max_determinization_states`. It is a later revision, not
 v1.
 
+**Implementation status (`safex-vm`, M3).** `text up to` and
+`text up to and including` exist in the IR as `ScanUpTo` with a set of literal
+stops (SAFEX21 §3.3). Anchored stops (`a line starting with`) are not
+implemented. The IR does not require `X` to follow a `text up to`: the node
+means "up to the first position where a stop begins" whatever comes next, and
+"X must follow as a step" is a rule for the SafeX front end.
+
 ### 4.8 Captures
 
 ```ebnf
@@ -569,6 +576,13 @@ points of §7 exact, or falls short of them:
   the same text at the same place are an error even with no captures. Branch
   choices that differ only because the branches match *different* text (for
   example `("a" | "ab") ("c" | "bc")` without captures) are not.
+- **`text up to`.** The check reads each `ScanUpTo` written out as its
+  automaton, so it judges the scan by what it matches and refuses nothing for
+  using one. That a stop begins where a reader left the scan is a condition on
+  the text which the search carries forward until the text settles it. A
+  witness may therefore go on past the text the two readings cover, as far as
+  the stop. A pattern whose written-out form passes `max_instructions` is "not
+  analysed" (`SFX-LIM-007`), never accepted.
 - **Kinds.** `001` when the two readings leave the deciding step at different
   positions; `002` for overlapping branches; `003` when one optional or
   repeated step matches the same text twice with different captures.

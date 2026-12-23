@@ -882,7 +882,10 @@ fn unequal_slot_sets_are_charged_by_their_length() {
     let p = pattern(Extent::Search, |ir| ir.literal("a"));
     let (program, _) = parts(&p);
     let closure = || {
-        let slots: std::rc::Rc<Vec<usize>> = std::rc::Rc::new((0..100).collect());
+        let slots = std::rc::Rc::new(search::Marks {
+            slots: (0..100).collect(),
+            ..Default::default()
+        });
         search::Closure {
             leaves: vec![(search::Leaf::Exit, slots)],
             sites: Vec::new(),

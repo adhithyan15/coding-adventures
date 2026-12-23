@@ -22,6 +22,11 @@
 //!   `N + 1` searches: `P × (N + 1)²`, which
 //!   [`modelled_iteration_step_bound`] gives, and `max_iteration_steps` turns
 //!   into a typed error.
+//! - **Reading ahead for `text up to`** is outside the per-search formula.
+//!   One automaton per stop set reads each scalar at most once in a call (a
+//!   line, under `each line`), so the whole call adds at most
+//!   `tables × (N + 1) × (2 + log letters)` metered steps, however many
+//!   searches it runs.
 //! - **Bookkeeping** that is bounded by a constant per metered step, such as
 //!   noticing that an instruction already has a thread.
 //!

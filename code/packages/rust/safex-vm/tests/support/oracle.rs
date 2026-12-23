@@ -119,6 +119,20 @@ impl<'a> Oracle<'a> {
         }
     }
 
+    /// How far a step at `at` may look: the end of its line under `each
+    /// line`, the end of the text otherwise.
+    fn window_end(&self, at: usize) -> usize {
+        match self.pattern.extent {
+            Extent::EachLine(_) => self
+                .line_ends
+                .iter()
+                .copied()
+                .find(|&end| end >= at)
+                .unwrap_or(self.chars.len()),
+            _ => self.chars.len(),
+        }
+    }
+
     fn none(&self) -> Caps {
         vec![None; self.captures]
     }
@@ -199,6 +213,23 @@ impl<'a> Oracle<'a> {
                 };
                 if holds {
                     out.push((at, self.none(), Branches::new()));
+                }
+            }
+            // The definition read literally: the first position, from here,
+            // at which a stop begins. Under `each line`, within the line.
+            NodeKind::ScanUpTo { stops, include } => {
+                let limit = self.window_end(at);
+                let first = (at..=limit).find_map(|j| {
+                    stops.iter().find_map(|stop| {
+                        let want: Vec<char> = stop.chars().collect();
+                        self.chars[j..limit]
+                            .starts_with(&want)
+                            .then_some((j, want.len()))
+                    })
+                });
+                if let Some((j, length)) = first {
+                    let end = if *include { j + length } else { j };
+                    out.push((end, self.none(), Branches::new()));
                 }
             }
             NodeKind::NotInM1(kind) => panic!("oracle: unsupported node {kind:?}"),

@@ -861,7 +861,6 @@ fn malformed_arenas_and_unsupported_nodes() {
 
     for kind in [
         NotInM1::Empty,
-        NotInM1::ScanUpTo,
         NotInM1::Context,
         NotInM1::SameChoice,
         NotInM1::SameCount,
@@ -1773,4 +1772,76 @@ fn the_mark_charge_covers_its_allocations() {
         assert!(usage.memo_bytes > MIB as u64 / 8, "{usage:?}");
         assert!(peak <= charged + BASE as u64, "{peak} > {charged}");
     }
+}
+
+// --- `text up to` ------------------------------------------------------------
+
+/// Each stop table may add this much to a whole call: its automaton reads
+/// every scalar at most once.
+fn scan_bound(weighted: u64, scalars: u64, searches_bound: u64) -> u64 {
+    searches_bound.saturating_add((scalars + 1) * (4 + weighted.min(64)))
+}
+
+#[test]
+fn text_up_to_reads_a_megabyte_once() {
+    let base = Limits::default();
+    let text = "a".repeat(1 << 20);
+    let scalars = text.len() as u64;
+    // No stop anywhere, with a stop that almost begins at every position.
+    for (name, stop) in [("no stop", "b"), ("almost a stop everywhere", "aaaaaaab")] {
+        let p = pattern(Extent::Search, |ir| ir.scan_up_to(&[stop], true));
+        let checked = accepted(name, &p, base);
+        let (found, usage) = case(name, run_bound(&base), || {
+            let r = checked.find_with_usage(&text);
+            (show(&r), r)
+        })
+        .unwrap();
+        assert!(found.is_none());
+        assert!(usage.decode_steps <= 2 * (scalars + 1), "{usage:?}");
+        let one = modelled_step_bound(checked.weighted_size(), scalars).unwrap();
+        let bound = scan_bound(checked.weighted_size(), scalars, one);
+        assert!(usage.steps <= bound, "{name}: {} > {bound}", usage.steps);
+    }
+}
+
+#[test]
+fn text_up_to_with_a_stop_at_every_position() {
+    let base = Limits::default();
+    let text = "a".repeat(100_000);
+    let p = pattern(Extent::Search, |ir| ir.scan_up_to(&["a"], true));
+    let checked = accepted("a stop everywhere", &p, base);
+    let all = run("a stop everywhere", run_bound(&base), || {
+        checked.find_all(&text)
+    })
+    .unwrap();
+    assert_eq!(all.len(), 100_000);
+}
+
+/// Every match of `x` leaves behind a scan that runs to the end of the text
+/// and finds nothing. The memo and the shared scanner keep the whole
+/// iteration linear.
+#[test]
+fn text_up_to_does_not_rescan_between_searches() {
+    let base = Limits::default();
+    let mut steps = Vec::new();
+    for n in [25_000, 50_000] {
+        let text = "x".repeat(n);
+        let p = pattern(Extent::Search, |ir| {
+            let x = ir.literal("x");
+            let scan = ir.scan_up_to(&["zz"], false);
+            let z = ir.literal("zz");
+            let long = ir.seq(&[x, scan, z]);
+            let x = ir.literal("x");
+            ir.choice(&[long, x])
+        });
+        let checked = accepted("a scan that never stops", &p, base);
+        let (all, usage) = case("a scan that never stops", run_bound(&base), || {
+            let r = checked.find_all_with_usage(&text);
+            (show(&r), r)
+        })
+        .unwrap();
+        assert_eq!(all.len(), n);
+        steps.push(usage.steps);
+    }
+    assert!(steps[1] < 3 * steps[0], "not linear: {steps:?}");
 }
