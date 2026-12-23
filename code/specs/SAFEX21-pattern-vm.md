@@ -823,8 +823,8 @@ The Kani harnesses (`cargo kani -p safex-vm`, Kani 0.69.0, CBMC 6.11.0):
 
 | Harness | What it proves | Bound |
 |---|---|---|
-| `vm::proofs::the_meters_only_go_up_and_stop_at_their_limits` | The step and decode counts never wrap or pass their limits, and a spent budget refuses | 2 charges and 1 decode, any `u64` limits and amounts |
-| `generate::proofs::generation_work_stops_at_its_limit` | The same for the generation work count | 2 charges, any `u64` |
+| `vm::proofs::the_meters_only_go_up_and_stop_at_their_limits` | The step and decode counts never wrap or pass their limits, and a spent budget refuses | 2 charges and 1 decode, any `u64` limits and amounts, from any counts within them |
+| `generate::proofs::generation_work_stops_at_its_limit` | The same for the generation work count, and after a refusal a charge of nothing is refused too | 2 charges, any `u64`, from any count within the limit |
 | `validate::proofs::an_accepted_arena_is_one_tree` | The arena check the validator runs never panics, and accepts only one tree: no index out of range, no cycle, no shared node | 1 to 4 nodes, up to 2 children each, any indices and root |
 | `validate::proofs::canonical_ranges_are_scalars_in_order` | An accepted set table holds only scalar values, in order and apart | up to 2 ranges, any `u32` ends |
 | `validate::proofs::a_delimiter_leaves_a_range_and_nothing_else_does` | Splitting a range at a `nested` delimiter drops exactly that value | one range and delimiter, any `u32`; not the vector handling around it |
@@ -841,7 +841,7 @@ For `text up to` they are:
 | Weakness | What is meant to prevent it | Tests that ran | Status |
 |---|---|---|---|
 | CWE-1333 (super-linear time) | One forward pass per stop set; the meter; constant unmetered work per position | 1 MiB with no stop and with a near-stop everywhere; a repeated scan that never stops, linear over `find_all`; a 131,000-letter stop on 1 MiB under both match policies; wall time against charged units on the matching calls the hostile suite watches (not `compile`, the budget sweep, the all-maximum `replace`, or `forgetful()`) | `tested` (`hostile.rs` `text_up_to_*`, `a_long_stop_costs_no_more_at_each_position`, `many_stops_and_many_empty_lines`); the bound is modelled |
-| CWE-400/770 (memory) | Table priced before building; bits charged per call | Counting allocator in the hostile suite | `tested` (counting allocator); `fuzzed` |
+| CWE-400/770 (memory) | Table priced before building; bits charged per call | Counting allocator in the hostile suite | `tested` (counting allocator) |
 | CWE-129/125 (indexing) | Table shape checked by the program validator; no `unsafe` | Malformed tables refused; fuzzing | `tested` (`program.rs` negative tests); `fuzzed` |
 
 For `after` / `before` windows and word boundaries:
@@ -896,18 +896,18 @@ it is: pooling the workspace across calls would change the API.
 | CWE | How `safex-vm` excludes it | Evidence | Gaps |
 |---|---|---|---|
 | 1333 super-linear time | No backtracking; one thread per instruction; every step metered | `tested`: `meters.rs` `adversarial_inputs_stay_linear`, `work_stays_under_the_modelled_bound_up_to_ten_thousand_scalars`, `hostile.rs` pace watch. No bounded proof of the thread list | The `P x K x (N + 1)` formula is modelled. Setting up a call costs `O(P)` and is not charged |
-| 400/770 resource use | Charged before allocated, `try_reserve` | `tested`: the counting allocator in `hostile.rs`; `every_budget_at_zero_one_and_the_maximum`; `fuzzed`; `bounded-proof (kani, 2 charges, any u64)` that the step, decode and work meters stop at their limits | No `heap` bound proof; the fuzz engine does not see memory exhaustion |
+| 400/770 resource use | Charged before allocated, `try_reserve` | `tested`: the counting allocator in `hostile.rs`; `every_budget_at_zero_one_and_the_maximum`; `fuzzed`; `bounded-proof (kani, 2 charges, any u64)` that the step, decode and work meters stop at their limits | No `heap` bound proof. No fuzz target measures memory: `fuzzed` here means a breach is a typed error (`budgets`), not that memory stays within a budget |
 | 674 recursion | Arena IR and explicit worklists | `tested`: `trees_a_million_deep`, `deep_trees_need_no_stack`, 64 KiB stacks | No analyzer or `depth` proof |
 | 835 infinite loop | Positions only advance; one visit per instruction per position | `tested`: `loops_that_consume_nothing`. No bounded proof of the thread list | Beyond the bound, untested inputs; no timeout in the fuzz engine |
 | 409 amplification | Sizes computed before building | `tested`: `repetition_bounds_that_overflow`, `expansion_budgets_are_sfx_lim_004`, `copies_of_copies_are_priced_before_they_are_written` | |
-| 190/191/197/681 integers | Checked or saturating arithmetic; overflow checks in the test build | `tested`: `bounds_are_checked_arithmetic`, `a_spent_budget_of_every_u64_refuses_another_step`; `bounded-proof (kani, 2 charges)` for the meters, `(kani, 2 ranges)` for `canonical_ranges` | No cast lint gate |
+| 190/191/197/681 integers | Checked or saturating arithmetic; overflow checks in the test build | `tested`: `bounds_are_checked_arithmetic`, `a_spent_budget_of_every_u64_refuses_another_step`, `sizes_past_u64_max_are_over_maximal_limits`, `a_saturated_size_is_over_a_budget_of_every_u64`; `bounded-proof (kani, 2 charges)` for the meters, `(kani, 2 ranges)` for `canonical_ranges` | No cast lint gate |
 | 129/125/787 indexing | Program validator; no `unsafe` | `tested`: the negative tests in `program.rs`; `fuzzed` | No proof that a validated program never indexes out of bounds |
-| 248/617 panic | Typed errors | `fuzzed`: a panic is a failure in all four targets | No lint gate on `unwrap`/`expect` |
-| 20/1284/1286 input validation | Closed node catalog; validator before lowering | `tested`: `rejections.rs`, `malformed_arenas_and_unsupported_nodes`; `fuzzed` (`ir_bytes`). `bounded-proof (kani, arenas of up to 4 nodes)` for the tree shape | |
+| 248/617 panic | Typed errors | `fuzzed`: a panic is a failure in all five targets | No lint gate on `unwrap`/`expect` |
+| 20/1284/1286 input validation | Closed node catalog; validator before lowering | `tested`: `rejections.rs`, `malformed_arenas_and_unsupported_nodes`; `fuzzed` (`ir_bytes`). `bounded-proof (kani, up to 4 nodes, up to 2 children each)` for the tree shape | |
 | 502 deserialization | The crate has no serialized IR decoder | `not-live` | The decoder is not built |
 | 176/180/838 Unicode | Scalar-based processing | `tested`: `line_breaks_and_scalars_at_the_boundaries`, `windows_at_the_edges_and_across_multi_byte_characters`; `fuzzed` with multi-byte letters | |
 | 1007/451 homoglyphs, bidi | A source-language rule | Not this crate | |
-| 185/186/625/777 wrong pattern | Explicit extent; ambiguity check; generation and `compare` | `tested`: `whole_text_is_part_of_the_program_not_a_filter`, `compare_finds_what_hand_written_patterns_get_wrong`; `cross-checked`: `checker_agrees_with_brute_force`, `tests/z3_crosscheck.rs` (2,000 capture-free patterns, texts to 5 letters), `vm_agrees_with_the_oracle`, `regex` | |
+| 185/186/625/777 wrong pattern | Explicit extent; ambiguity check; generation and `compare` | `tested`: `whole_text_is_part_of_the_program_not_a_filter`, `compare_finds_what_hand_written_patterns_get_wrong`; `cross-checked`: `checker_agrees_with_brute_force`, `tests/z3_crosscheck.rs` (`#[ignore]`: run by hand with `z3`, not by `BUILD`; 2,000 capture-free patterns, texts to 5 letters, with a weakened encoding as the negative control), `vm_agrees_with_the_oracle`, `regex` | |
 | 117/116/93 injection | Templates are data; lines exclude CR and LF | `tested`: `template_text_that_looks_like_syntax_stays_literal`, `nothing_is_between_cr_and_lf` | Other control characters are the caller's job |
 | 22/23/59/73/367 paths | The crate does no file I/O | `not-live`: no capability audit has run | |
 | 345/353/494/829, 209/532 | Loading and reporting | Not this crate, or `not-live` | |
@@ -916,14 +916,14 @@ it is: pooling the workspace across calls would change the API.
 |---|---|---|---|
 | Every call terminates, and its work stays within its meter (CWE-1333, CWE-400) | Unit tests, property tests, fuzzing, a `bound` proof at or above the VER00 §9.1 floor for denial-of-service classes, microbenchmarks against the proved bound | Meters implemented. Unit tests and bounded-domain model checks (SAFEX15). No property tests, fuzzing or proof | `tested`; `fuzzed`; `bounded-proof (kani, 2 charges)` for the meters only. No bound proof or microbenchmark |
 | The `P × K × (N + 1)` cost formula | Proof (E5 bounds), with the formula stated as a concrete inequality | Modelled for `P × (N + 1)` | Modelled |
-| Memory stays within the workspace and thread budgets (CWE-770) | Property tests, fuzzing, `heap` bound proof | Accounted and unit-tested | `tested`; `fuzzed`. No proof |
+| Memory stays within the workspace and thread budgets (CWE-770) | Property tests, fuzzing, `heap` bound proof | Accounted and unit-tested | `tested` (counting allocator). Not fuzzed: no target measures memory. No proof |
 | No recursion on hostile nesting (CWE-674) | Analyzer plus `depth` bound proof | Not established | `tested`. No analyzer or proof |
-| Every budget breach is a typed error, never a no-match or fallback | Unit tests, property tests, fuzzing with negative controls | Unit-tested | `tested`; `fuzzed`, with negative controls |
+| Every budget breach is a typed error, never a no-match or fallback | Unit tests, property tests, fuzzing with negative controls | Unit-tested | `tested`; `fuzzed` (`budgets`, with a swallowed error as the negative control) for match and iteration steps, decode steps, input, live threads, workspace, matches, output, results, template parts, compile steps, instructions, IR nodes and ambiguity steps. The other limits and generation's budgets: `tested` only |
 | Results equal the specified semantics | Independent oracle (property tests), proof | Bounded-domain conformance (SAFEX05, SAFEX10, SAFEX15) | `cross-checked` (oracle, `regex`); `fuzzed` (`differential`). No proof |
 | Deduplication is exact (§5.2, §5.3) | Oracle with mutation controls, proof | v0 opcodes only, bounded-domain | `cross-checked` (oracle, with mutation controls); no bounded proof |
 | The ambiguity checker never accepts an ambiguous pattern | Brute-force oracle, property tests, proof | Not applicable | `cross-checked` (brute force, `z3`, bounded lengths); `fuzzed`. No proof |
 | The IR decoder rejects every malformed input, allocating nothing first (CWE-502, CWE-789) | Fuzzing, property tests, proof | Not applicable | `not-live` (no decoder; the in-memory IR validator is `tested` and `fuzzed`) |
-| Program validator accepts only well-formed programs | Negative tests for every rule, fuzzing | SAFEX18 negative tests | `tested`; `fuzzed` |
+| Program validator accepts only well-formed programs | Negative tests for every rule, fuzzing | SAFEX18 negative tests | `tested`. Not fuzzed: the program validator sees only compiler output (`ir_bytes` fuzzes the IR validator, not this one) |
 | The core does no I/O and uses no ambient host service (CWE-22 and related) | Capability audit (E0), analyzer, locked-box observation | Not established | `not-live` |
 | Dialect front ends agree with their engines on the accepted subset | Differential tests only. This claim can never be proved, because the dialects have no formal semantics here | Not applicable | `not-live` (no front end here) |
 

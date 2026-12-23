@@ -286,12 +286,14 @@ cargo test -p safex-vm
 - `examples/hostile_heavy.rs`: sizes too large for every run (10^8 bytes,
   10^7-deep trees). Run by hand:
   `cargo run -p safex-vm --release --example hostile_heavy`.
-- `tests/fuzz_targets.rs`: four targets on the repository's own
+- `tests/fuzz_targets.rs`: five targets on the repository's own
   coverage-guided engine (`coding_adventures_test_bootstrap::fuzz`, VER06), on
   a stable toolchain. `ir_bytes` decodes arbitrary bytes into a (mostly
   broken) IR arena; `smith_ops` drives SafeX-smith and every operation;
   `differential` compares the VM and the ambiguity check with the oracle;
-  `generate` drives input generation and checks it against the oracle. The
+  `generate` drives input generation and checks it against the oracle;
+  `budgets` sets one budget below what a run used and requires that budget's
+  typed error. The
   coverage signal is the targets' own: IR node kinds, diagnostics, and what
   each instruction of the program did (the `trace` feature, which only the
   tests turn on). Bounded campaigns run with the other tests; negative
@@ -299,12 +301,20 @@ cargo test -p safex-vm
   Seeds are in `tests/fuzz_seeds`. Long campaigns:
 
   ```sh
-  SAFEX_FUZZ_ITERATIONS=1000000 cargo test --release -p safex-vm \
-      --test fuzz_targets -- --ignored --nocapture long_
+  SAFEX_FUZZ_ITERATIONS=1000000 cargo test --release -p safex-vm --features trace \
+      --config profile.release.overflow-checks=true \
+      --config profile.release.debug-assertions=true \
+      --test fuzz_targets -- --ignored --nocapture --test-threads=1 long_
   ```
+
+  Keep the two `--config` flags: without them a release build wraps on
+  overflow and has no `debug_assert!`s. `--features trace` is what builds this
+  target at all; without the feature cargo skips it, so that the library's
+  tests also run as the crate ships.
 
   Not caught: a hang, running out of memory, and memory errors (the crate
   forbids `unsafe`).
 - `tests/z3_crosscheck.rs` (ignored; needs `z3`): the ambiguity check against
-  an SMT formulation on small patterns.
+  an SMT formulation on small patterns, with a weakened formulation that must
+  disagree.
 - `cargo kani -p safex-vm`: bounded proof harnesses (`src/*proofs.rs`).
