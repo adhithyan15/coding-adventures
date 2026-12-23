@@ -16,7 +16,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "code/programs/go/kiln/ci"))
-import change_shards  # noqa: E402
+import change_shards
 
 VECTORS = ROOT / "code/programs/go/kiln/internal/pilot/testdata/replay-vectors.json"
 BITSET = ROOT / "code/packages/go/bitset/CHANGELOG.d"
