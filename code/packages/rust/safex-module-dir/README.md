@@ -35,16 +35,25 @@ Read access to regular `.safex` files beneath one directory, named by module
 ID. The directory is opened once; every symbolic link below it is refused; the
 opened handle is what is checked and read; reads stop at `max_bytes + 1`. A
 file with more than one name (a hard link) is refused unless you opt out with
-`allowing_hard_links`; the name is asked again after the open, so a link swapped
-in and out around the open is refused too. A module replaced while it is being
-opened is refused.
+`allowing_hard_links`. What is checked: after the open, the name must still mean
+the same device and inode as the open handle, and that file must have exactly
+one name (`nlink == 1`) at load time. Nothing is said about names the file had
+before the load. A module replaced while it is being opened is refused.
 
 ## What it does not cover
 
 - Whoever can write in the directory chooses what is loaded. Use a
   `safex_lang::Lock`.
+The hard-link check does not close every way for an outside file to appear.
+Among the others:
+
 - A file system mounted under the root, bind mounts included, is followed.
-  This is the gap the hard-link check does not close.
+- An outside file whose original name is later removed or replaced becomes
+  loadable through a link made earlier. While both names exist the load is
+  `HardLinked`. Once the owner saves the file atomically (writes a new file and
+  renames it over the old one), deletes it, or log rotation does either, the
+  link under the root is the old file's only name, and it loads with the old
+  contents. No race is needed, and the loader cannot detect it.
 - On a case-insensitive file system, `a` also opens `A.safex`.
 - The root path you pass is followed as given.
 - No timeout: a hung network file system hangs the compilation.

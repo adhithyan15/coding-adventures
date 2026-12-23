@@ -241,6 +241,34 @@ fn swapping_names_for_links_cannot_leak() {
     assert!(seen[0] > 0);
 }
 
+/// A **known limitation**, pinned so that it stays visible (CWE-62, CWE-200).
+///
+/// The loader can only ask how many names a file has *now*. A link into the
+/// root is refused while the outside name exists. When the owner of the
+/// outside file removes or replaces that name (an atomic save, a deletion,
+/// log rotation), the link in the root is the only name left. Nothing tells it
+/// apart from an ordinary module, so it loads, with the old contents. No race
+/// is involved. If this test ever fails because the load is refused, the
+/// limitation has been closed: update the README, the crate documentation and
+/// SAFEX23 §7.3.
+#[test]
+fn a_link_outlives_the_outside_name_and_then_loads() {
+    type Retire = fn(&Path, &Temp);
+    let atomic_save: Retire = |secret, outside| {
+        let new = outside.write("new.tmp", "NEW");
+        fs::rename(new, secret).unwrap();
+    };
+    let deletion: Retire = |secret, _| fs::remove_file(secret).unwrap();
+    for retire in [atomic_save, deletion] {
+        let (root, outside, loader) = world();
+        let secret = outside.0.join("secret.safex");
+        fs::hard_link(&secret, root.0.join("x.safex")).unwrap();
+        assert_eq!(loader.load(&id("x"), 1000), Err(LoadError::HardLinked));
+        retire(&secret, &outside);
+        assert_eq!(loader.load(&id("x"), 1000), Ok(b"SECRET".to_vec()));
+    }
+}
+
 /// LOW-B: a writer inside the root links an outside file in under a
 /// module's name and at once renames an ordinary file over it, so that the
 /// opened handle has one name again by the time it is asked.

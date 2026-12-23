@@ -333,9 +333,19 @@ ModuleLoader.load(module_id, max_bytes)
   - refuse, by default, a file with more than one name (a **hard link**,
     `st_nlink > 1`), since another of its names may be outside the root. The
     handle's count alone can be raced by a writer in the directory, so the
-    name is asked too, after the handle, and must be the same file with one
-    name. A host may opt out. A file system mounted under the
-    root, bind mounts included, is still followed into;
+    name is asked too, after the handle. What is checked is that the name has
+    the same device and inode as the open handle, and that `st_nlink == 1`,
+    at load time. A host may opt out;
+  - **What it does not cover.** These checks describe the file at the moment
+    of the load, not its history, so at least these remain:
+    - a file system mounted under the root, bind mounts included, is followed
+      into;
+    - an outside file whose original name is later removed or replaced becomes
+      loadable through a link made earlier. An atomic save (a new file renamed
+      over the old one), a deletion or log rotation leaves the link under the
+      root as the old file's only name, and it then loads with the old
+      contents. No race is needed, and the loader cannot detect it
+      (CWE-62, CWE-200);
   - map an ID to `<root>/<id>.safex` and nothing else.
 - **The reference in-memory loader** serves tests and bindings that embed
   their modules.
@@ -519,7 +529,7 @@ Every claim here is held to the VER ladder exactly as SAFEX21 §12 describes.
 | CWE | How it is met | Tests | Left open |
 |---|---|---|---|
 | 22 path traversal | A module ID is a validated name with no `.`; the loader walks it segment by segment from a handle | `module_names_are_names`, `bad_names_never_reach_a_loader`, `names_cannot_climb_out` | A custom loader is the host's to get right |
-| 59 link following | Every open below the root is no-follow | `every_symbolic_link_is_refused`, `a_hard_link_is_refused`, `swapping_in_a_hard_link_cannot_leak` | Mounts (bind mounts too) under the root; a host that allows hard links; the root path itself is followed |
+| 59 link following | Every open below the root is no-follow | `every_symbolic_link_is_refused`, `a_hard_link_is_refused`, `swapping_in_a_hard_link_cannot_leak` | Mounts (bind mounts too) under the root; a link made earlier to an outside file whose original name is later removed or replaced; a host that allows hard links; the root path itself is followed |
 | 367 check/use race | The type and size are asked of the opened handle; each ID is loaded once and the hashed buffer is the parsed one | `swapping_names_for_links_cannot_leak`, `a_module_is_read_once_and_what_is_hashed_is_what_is_parsed` | Content can change between two compilations; a lock detects it |
 | 400, 770 resource use | Module, depth, byte, token, size and argument budgets; sizes computed before building; each ID loaded once | `tests/modules_memory.rs`, `tests/modules_hostile.rs` | No time limit on a loader |
 | 674 recursion | Import and snippet cycles are found with explicit stacks; substitution is bounded while it runs | `import_cycles_of_every_length`, `the_documented_stack_is_enough_for_the_deepest_linking` | The stack figures are measured, not proved |
