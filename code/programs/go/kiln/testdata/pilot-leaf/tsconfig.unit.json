@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist-unit",
+    "sourceMap": true,
+    "noEmitOnError": true
+  },
+  "files": ["tests/leaf.test.ts"],
+  "include": []
+}

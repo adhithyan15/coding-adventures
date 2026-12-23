@@ -1,0 +1,360 @@
+package main
+
+// End-to-end tests of `kiln pilot run` with the real runtime.
+//
+// Each negative control copies a small package into an empty directory, plants
+// one fault, and requires a nonzero exit for the stated reason.  They need the
+// pinned runtime and package manager on PATH.  If those are missing these
+// tests FAIL: a check that cannot run must never read as a pass.
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/pilot"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/pilothost"
+)
+
+const leafPackage = "typescript/pilot-leaf"
+
+// cachedRunner is the real runner with one shared download cache, so that the
+// controls do not fetch the same two dependencies again and again.
+type cachedRunner struct {
+	pilot.Runner
+	cache string
+	// rewrite, when set, changes what a test step printed.
+	rewrite func(pilot.Command, pilot.Output) pilot.Output
+}
+
+func (r cachedRunner) Run(ctx context.Context, c pilot.Command) (pilot.Output, error) {
+	c.Env = append(c.Env, "npm_config_cache="+r.cache)
+	out, err := r.Runner.Run(ctx, c)
+	if r.rewrite != nil {
+		out = r.rewrite(c, out)
+	}
+	return out, err
+}
+
+// leafTests are the names the fixture declares.
+var leafTests = []string{"leaf › knows the sign", "leaf › adds a list"}
+
+func leafActions(tests []string) map[string]map[string]any {
+	manifest := []string{"package.json", "package-lock.json"}
+	with := func(extra ...string) []string { return append(extra, manifest...) }
+	action := func(rule string, inputs, uses, outputs, tests []string) map[string]any {
+		return map[string]any{"rule": rule, "inputs": inputs, "uses": uses, "outputs": outputs,
+			"tests": tests, "removed_tests": []string{}, "why": "fixture"}
+	}
+	none := []string{}
+	return map[string]map[string]any{
+		"install": action("npm-ci", manifest, none, []string{"node_modules/**"}, none),
+		"build": action("ts-build", with("src/**/*.ts", "tsconfig.json"), []string{"install"},
+			[]string{"dist/**"}, none),
+		"unit": action("ts-node-test", with("src/**/*.ts", "tests/leaf.test.ts", "tsconfig.json", "tsconfig.unit.json"),
+			[]string{"install"}, []string{"dist-unit/**"}, tests),
+	}
+}
+
+// writeShard records actions the way a person's tool would: one file named
+// after its own bytes.
+func writeShard(t *testing.T, dir, pkg string, actions map[string]map[string]any) {
+	t.Helper()
+	var changes []any
+	for name, value := range actions {
+		changes = append(changes, map[string]any{"key": "@actions:action:" + name, "previous": []string{}, "value": value})
+	}
+	data, err := json.Marshal(map[string]any{"schema": "kiln-change/1", "package": pkg, "note": "fixture", "changes": changes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.Sum256(data)
+	writeFixture(t, filepath.Join(dir, "CHANGELOG.d", "kiln-"+hex.EncodeToString(h[:])+".json"), string(data))
+}
+
+func writeFixture(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// copyTree copies a fixture, leaving out anything a developer's build made.
+func copyTree(t *testing.T, from, to string) {
+	t.Helper()
+	err := filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if n := d.Name(); n == "node_modules" || strings.HasPrefix(n, "dist") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(from, p)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		writeFixture(t, filepath.Join(to, rel), string(data))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// leaf is a fresh copy of the fixture as a repository.
+type leaf struct {
+	t         *testing.T
+	root, dir string
+}
+
+func newLeaf(t *testing.T) leaf {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "code", "packages", "typescript", "pilot-leaf")
+	copyTree(t, filepath.Join("testdata", "pilot-leaf"), dir)
+	writeShard(t, dir, leafPackage, leafActions(leafTests))
+	return leaf{t, root, dir}
+}
+
+func (l leaf) write(name, data string) {
+	l.t.Helper()
+	writeFixture(l.t, filepath.Join(l.dir, filepath.FromSlash(name)), data)
+}
+
+func (l leaf) replace(name, old, new string) {
+	l.t.Helper()
+	data, err := os.ReadFile(filepath.Join(l.dir, filepath.FromSlash(name)))
+	if err != nil || !strings.Contains(string(data), old) {
+		l.t.Fatalf("cannot plant in %s: %v", name, err)
+	}
+	l.write(name, strings.Replace(string(data), old, new, 1))
+}
+
+func (l leaf) append(name, more string) {
+	l.t.Helper()
+	data, err := os.ReadFile(filepath.Join(l.dir, filepath.FromSlash(name)))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.write(name, string(data)+more)
+}
+
+// runLeaf runs the command and returns its exit code and everything printed.
+func runLeaf(t *testing.T, root, pkg string, packs []kp.Pack, rewrite func(pilot.Command, pilot.Output) pilot.Output, extra ...string) (int, string) {
+	t.Helper()
+	var out bytes.Buffer
+	runner := cachedRunner{Runner: pilothost.NewRunner(), cache: sharedCache(t), rewrite: rewrite}
+	args := append([]string{"run", pkg, "--no-skip", "--root", root}, extra...)
+	code := runPilotWith(args, &out, &out, packs, runner)
+	return code, out.String()
+}
+
+var pilotCache string
+
+func sharedCache(t *testing.T) string {
+	t.Helper()
+	if pilotCache == "" {
+		dir, err := os.MkdirTemp("", "kiln-pilot-cache-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pilotCache = dir
+	}
+	return pilotCache
+}
+
+func TestPilotFixturePasses(t *testing.T) {
+	l := newLeaf(t)
+	report := filepath.Join(t.TempDir(), "report.json")
+	code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil, "--report", report)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	data, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r pilot.Report
+	if err := json.Unmarshal(data, &r); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Passed || len(r.Actions) != 3 || r.Schema != pilot.ReportSchema {
+		t.Fatalf("%s", data)
+	}
+	for _, a := range r.Actions {
+		if a.Status != pilot.Passed || len(a.Inputs) == 0 {
+			t.Errorf("%s: %s, %d inputs", a.Name, a.Status, len(a.Inputs))
+		}
+		for name := range a.Inputs {
+			if strings.HasSuffix(name, "README.md") || strings.Contains(name, "node_modules") {
+				t.Errorf("%s: %s was staged as an input", a.Name, name)
+			}
+		}
+	}
+}
+
+// The acceptance run of KILN22 slice 1: the pilot package itself, from the
+// repository this test is in.
+func TestPilotRunsThePilotPackage(t *testing.T) {
+	root, err := filepath.Abs("../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out := runLeaf(t, root, "typescript/lz77", pilotPacks(), nil)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+func TestPilotNegativeControls(t *testing.T) {
+	const testFile = "tests/leaf.test.ts"
+	cases := []struct {
+		name  string
+		want  string
+		plant func(leaf)
+	}{
+		{"a failing test", "test-failed", func(l leaf) { l.replace(testFile, "total([1, 2, 3]), 6", "total([1, 2, 3]), 7") }},
+		{"a type error", "exit-status", func(l leaf) { l.append("src/leaf.ts", "export const wrong: number = \"text\";\n") }},
+		{"line coverage below 95%", "line-coverage", func(l leaf) {
+			l.append("src/leaf.ts", "export function unused(): number {\n  let a = 1;\n  a += 2;\n  a += 3;\n  a += 4;\n  return a;\n}\n")
+		}},
+		{"branch coverage below 95%", "branch-coverage", func(l leaf) {
+			l.append("src/leaf.ts", "export function pick(n: number): number {\n  return n === 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n === 3 ? 3 : n === 4 ? 4 : 5;\n}\n")
+			l.replace(testFile, "import { sign, total }", "import { sign, total, pick }")
+			l.replace(testFile, "assert.equal(total", "assert.equal(pick(0), 0);\n    assert.equal(total")
+		}},
+		{"a source missing from coverage", "source-not-measured", func(l leaf) { l.write("src/other.ts", "export const other = 1;\n") }},
+		{"no measured file loaded", "unparseable-coverage", func(l leaf) {
+			l.write(testFile, "import { describe, test as it } from \"node:test\";\ndescribe(\"leaf\", () => {\n  it(\"knows the sign\", () => {});\n  it(\"adds a list\", () => {});\n});\n")
+		}},
+		{"a file with no tests", "file-level-result", func(l leaf) { l.write(testFile, "export {};\n") }},
+		{"only skip and todo tests", "forbidden-in-test", func(l leaf) {
+			l.replace(testFile, "it(\"knows the sign\"", "it.skip(\"knows the sign\"")
+			l.replace(testFile, "it(\"adds a list\"", "it.todo(\"adds a list\"")
+		}},
+		{"process.exit(0) in the first test", "test-missing", func(l leaf) {
+			l.replace(testFile, "assert.deepEqual(", "process.exit(0);\n    assert.deepEqual(")
+		}},
+		{"a node:coverage comment", "coverage-comment", func(l leaf) { l.append("src/leaf.ts", "/* node:coverage disable */\n") }},
+		{"a test that writes to a staged input", "staged-input-changed", func(l leaf) {
+			l.replace(testFile, "import assert", "import { appendFileSync } from \"node:fs\";\nimport assert")
+			l.replace(testFile, "assert.deepEqual(", "appendFileSync(\"src/leaf.ts\", \"\\n\");\n    assert.deepEqual(")
+		}},
+		{"a test that writes a new file", "undeclared-output", func(l leaf) {
+			l.replace(testFile, "import assert", "import { writeFileSync } from \"node:fs\";\nimport assert")
+			l.replace(testFile, "assert.deepEqual(", "writeFileSync(\"left-behind\", \"x\");\n    assert.deepEqual(")
+		}},
+		{"a test that reads README.md", "test-failed", func(l leaf) {
+			l.replace(testFile, "import assert", "import { readFileSync } from \"node:fs\";\nimport assert")
+			l.replace(testFile, "assert.deepEqual(", "readFileSync(\"README.md\");\n    assert.deepEqual(")
+		}},
+		{"a test that was not declared", "test-undeclared", func(l leaf) {
+			l.replace(testFile, "  it(\"adds", "  it(\"new\", () => {});\n\n  it(\"adds")
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLeaf(t)
+			c.plant(l)
+			code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil)
+			if code == 0 || !strings.Contains(out, c.want) {
+				t.Fatalf("exit %d, want nonzero with %q\n%s", code, c.want, out)
+			}
+			t.Logf("exit %d: %s", code, firstLine(out, c.want))
+		})
+	}
+}
+
+func firstLine(out, want string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, want) {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
+}
+
+func TestPilotUnparseableOutputFails(t *testing.T) {
+	l := newLeaf(t)
+	code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), func(c pilot.Command, o pilot.Output) pilot.Output {
+		if c.Action == "unit" && bytes.HasPrefix(o.Stdout, []byte("TAP version 13")) {
+			o.Stdout = []byte("all 2 tests passed, coverage 100%\n")
+		}
+		return o
+	})
+	if code == 0 || !strings.Contains(out, "unparseable-output") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+type secondPack struct{ kp.Pack }
+
+func TestPilotSecondClaimingPackFails(t *testing.T) {
+	l := newLeaf(t)
+	packs := append(pilotPacks(), secondPack{pilotPacks()[0]})
+	code, out := runLeaf(t, l.root, leafPackage, packs, nil)
+	if code == 0 || !strings.Contains(out, "more than one pack claims") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+// A dependency installed from a sibling directory: its own fetch and build
+// actions run first and the package's tests use what they produced.
+func TestPilotSiblingDependency(t *testing.T) {
+	l := newLeaf(t)
+	copyTree(t, filepath.Join("testdata", "pilot-helper"), filepath.Join(l.dir, "..", "pilot-helper"))
+	copyTree(t, filepath.Join("testdata", "pilot-leaf-dep"), l.dir)
+	if err := os.RemoveAll(filepath.Join(l.dir, "CHANGELOG.d")); err != nil {
+		t.Fatal(err)
+	}
+	actions := leafActions(leafTests)
+	helper := func(f string) string { return "../pilot-helper/" + f }
+	manifest := []string{helper("package.json"), helper("package-lock.json")}
+	actions["install"]["inputs"] = []string{"package.json", "package-lock.json", helper("package.json")}
+	for _, name := range []string{"build", "unit"} {
+		actions[name]["inputs"] = append(actions[name]["inputs"].([]string), helper("package.json"))
+	}
+	actions["unit"]["uses"] = []string{"install", "dep:pilot-helper"}
+	actions["install:pilot-helper"] = map[string]any{"rule": "npm-ci", "inputs": manifest, "uses": []string{},
+		"outputs": []string{helper("node_modules/**")}, "tests": []string{}, "removed_tests": []string{}, "why": "fixture"}
+	actions["dep:pilot-helper"] = map[string]any{"rule": "ts-build",
+		"inputs": append([]string{helper("tsconfig.json"), helper("src/**")}, manifest...),
+		"uses":   []string{"install:pilot-helper"}, "outputs": []string{helper("dist/**")},
+		"tests": []string{}, "removed_tests": []string{}, "why": "fixture"}
+	writeShard(t, l.dir, leafPackage, actions)
+	code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+func TestPilotUsageAndRefusals(t *testing.T) {
+	for _, args := range [][]string{{}, {"run"}, {"walk", "a/b"}, {"run", "a/b", "--bogus"}, {"run", "a/b"}} {
+		var out bytes.Buffer
+		if code := run(append([]string{"pilot"}, args...), &out, &out); code != 2 {
+			t.Errorf("%q: exit %d\n%s", args, code, out.String())
+		}
+	}
+	var out bytes.Buffer
+	if code := run([]string{"pilot", "run", "../escape", "--no-skip"}, &out, &out); code != 1 {
+		t.Errorf("exit %d\n%s", code, out.String())
+	}
+}
