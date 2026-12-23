@@ -11,9 +11,8 @@ today**: the table below lists where. No package source was changed to write thi
 | Port (VER37 §3) | Operation | Takes | Gives |
 |---|---|---|---|
 | SpecLoader | `load` | the spec **text** | an opaque `LoadedSpec`, or one `SpecError` |
-| ArgumentParser | `parse` | `LoadedSpec`, the arguments after the program name | `Outcome`: values, help, version or diagnostics |
+| ArgumentParser | `parse` | `LoadedSpec`, the arguments after the program name, the injected `pathKind` | `Outcome`: values, help, version or diagnostics |
 | HelpRenderer | `help` | `LoadedSpec`, a command path | help text |
-| PathVerdict | `verify_paths` | what `parse` says must exist, and what the composer saw | diagnostics |
 
 It also covers spec validation, the reading of each argument, positional resolution, flag
 constraints, typed errors, limits and a CWE map. Token classification, positional resolution and
@@ -21,9 +20,18 @@ flag validation appear only as reference models: they are not public operations.
 
 **No host access.** No operation takes a path to read, reads the process's argv, looks at the file
 system, prints or exits (CLAUDE.md rules 16–19; owner decision P22, host services as Warrant
-contracts). The composer reads the spec file, strips the program name, probes `PathNeed`s through
-its own host-capability contract, and prints. A factory port creates the four ports; it takes no
-capability. The language on `main` has no `port` or factory declaration, so this split is prose.
+contracts). The composer reads the spec file, strips the program name, injects `pathKind` and prints. A
+factory port creates the three ports. The language on `main` has no `port` or factory declaration,
+so this split is prose.
+
+**`pathKind` (owner decision P28, VER38 Q7: "Inject a pathKind function").** The composer injects
+`pathKind(path) -> file | dir | missing`. It is called once per non-empty `file` or `directory`
+value taken from the arguments, and for nothing else. Without it such a value is refused with
+`CliError.PATH_CHECK_UNAVAILABLE`; `missing` gives `PATH_NOT_FOUND` and the other kind
+`PATH_WRONG_KIND`. It is a plain function, not a Warrant host port. Warrant has no function types,
+so the `.warrant` models it as an optional table of answers (`Option<List<PathEntry>>`); a lane
+takes a function, on `parse` or when the parser is created. Because this package is in
+test-bootstrap-cli's closure it depends on no `*-contracts` package (P27).
 
 ## Divergences: current TypeScript against the contract
 
@@ -62,7 +70,7 @@ run against the package; "read" rows come from reading the source.
 | S2 | 20 000 nested commands, or a 20 000-long `requires` chain, overflow the stack; `validateSpecObject` returns "Maximum call stack size exceeded" | `spec-loader.ts:424-511`, `566-582` | `SPEC_TOO_DEEP`, `SPEC_LIMIT_EXCEEDED` |
 | S3 | Errors repeat what was typed: values (`Invalid integer for "n": 'hunter2'`), enum values, unknown flags including raw escape bytes, and file paths | `positional-resolver.ts:94,116,131,161,170,207`; `parser.ts:625,676,702,738,758,835` | diagnostics carry spec ids and positions only (CWE-209) |
 | S4 | Spec strings reach help and errors unescaped, terminal escapes included; a flag id with `\u001b[2J` appears raw in the spec error | `help-generator.ts:112,122,147,356-358`; `spec-loader.ts:229,288` | `SPEC_UNSAFE_TEXT` (CWE-150) |
-| S5 | The package reads files and stats paths, while `required_capabilities.json` says it needs no filesystem | `spec-loader.ts:35,91`; `validate.ts:44`; `positional-resolver.ts:41,156,180` | text in, `PathNeed` out |
+| S5 | The package reads files and stats paths, while `required_capabilities.json` says it needs no filesystem | `spec-loader.ts:35,91`; `validate.ts:44`; `positional-resolver.ts:41,156,180` | text in; paths judged only by the injected `pathKind` |
 | S6 | `validateSpec` returns the file path and the JSON parser's message, which quotes file content | `spec-loader.ts:93-96`; `validate.ts:105-110` | a bare `SpecError` |
 
 ### Leniency and shape
@@ -80,7 +88,8 @@ run against the package; "read" rows come from reading the source.
 | L9 | Guesses how many leading argv entries to drop (1 or 2) | `parser.ts:246-265` | arguments only, no program name |
 | L10 | `flags` contains `__builtin_help`; `explicitFlags` repeats ids and lists built-ins | `parser.ts:939-949`, `1062-1098` | declared ids only, each once |
 | L11 | Error types are free strings, spec errors are prose, and only English messages distinguish spec failures | `errors.ts:87-142` | closed `SpecError`, `CliError`, `Problem` |
-| L12 | `TokenClassifier`, `PositionalResolver`, `coerceValue`, `FlagValidator`, `HelpGenerator` are public | `index.ts:57-60` | four ports |
+| L12 | `TokenClassifier`, `PositionalResolver`, `coerceValue`, `FlagValidator`, `HelpGenerator` are public | `index.ts:57-60` | three ports |
+| L13 | `file` and `directory` values are checked with `statSync`; nothing can be injected, and nothing is refused when there is no checker | `positional-resolver.ts:152-200` | the injected `pathKind`, or refusal (P28) |
 
 `program` is the spec `name` in both; cli-builder-spec §7 says `argv[0]`, which no longer reaches
 the library, so the spec needs that amendment.
@@ -95,11 +104,13 @@ which flatters it; parse rejections compare only the list of problem names.
 |---|---|---|
 | load, should be accepted | 3 | 1 (D7) |
 | load, should be refused | 16 | 27 |
-| parse | 21 | 24 |
+| parse | 22 | 25 |
 
-Not run: the UTF-8 example (a JavaScript string cannot hold it), the two `help` examples, the four
-`verify_paths` examples (no such operation), the oversized-spec example, and every claim. The 21
-model-only examples are evaluated by the Warrant checker and are all true.
+Not run: the examples that pass a `pathKind` table (nothing can be injected into the package),
+the UTF-8 example (a JavaScript string cannot hold it), the two `help` examples, the
+oversized-spec example, and every claim. The two "no `pathKind`" refusals run and fail: the
+package looks at the file system itself. The 21 model-only examples are evaluated by the Warrant
+checker and are all true.
 
 ## Effect on the repository's specs
 
@@ -154,7 +165,7 @@ been discharged. "(c)" is the test still to be written, with the bug to plant.
 | CWE-116/150 output escaping | spec control characters refused | none | property over help bytes; remove the check | parsed values are raw: consumers escape | open (S4) |
 | CWE-190, 681, 704 numbers | safe-integer range, decimal grammar, checked defaults | none | boundary and grammar matrix; use `Number()` again | hostile `valueOf` from JavaScript callers | **open, tested, exempted** once tested (P9) |
 | CWE-200/209 error leaks | bare codes; no argument text | none | non-interference property; interpolate a value | lane stack traces | open (S3, S6) |
-| CWE-367 check-to-use | `verify_paths` judges an observation | none | not testable in the library | the file can change after the probe; use no-follow handles at use | open, residual by design |
+| CWE-367 check-to-use | `pathKind` gives one observation | none | not testable in the library | the file can change after the probe; use no-follow handles at use | open, residual by design |
 | CWE-400, 407, 770 resources | section 4 limits | none | tests at and one past each limit; work counter on `parse`; remove the suggestion cap | counters miss uncounted work | **open**; exempted only after tests exist (S1) |
 | CWE-409 decompression | nothing is decompressed | n/a | — | — | excluded |
 | CWE-502 deserialization | plain JSON; data chooses no class or code | none | malformed-JSON fuzz | — | open |
@@ -171,7 +182,7 @@ been discharged. "(c)" is the test still to be written, with the bug to plant.
 | # | Question | The contract today | Recommendation |
 |---|---|---|---|
 | Q1 | Should `load` also accept an already-parsed value? | text only, so duplicate keys, size and depth can be judged | Keep text only |
-| Q2 | cli-builder-spec §3 says `file`/`directory` must exist at parse time. Move the check out of `parse`? | yes: `PathNeed` then `verify_paths` | Yes, and amend the spec; `parse` stays pure |
+| Q2 | cli-builder-spec §3 says `file`/`directory` must exist at parse time. Who looks? | the injected `pathKind`, refused without one | **Answered by P28** ("Inject a pathKind function"). Follow-up: amend cli-builder-spec §3 |
 | Q3 | Integer range: v1.1 says int64; TypeScript stops at 2^53−1 | ±(2^53−1) in every language | Keep one range everywhere, and amend v1.1 |
 | Q4 | Refuse unknown keys, given 12 real specs use `min`/`max`? | refused | Yes; migrate them to `variadic_min`/`variadic_max` in the change that makes TypeScript strict, or drop them |
 | Q5 | Should `-mVALUE` work for an optional-enum flag? v1.1 §2.5 is silent; TypeScript accepts it | no: the rest of the token is more stacked flags | Keep; `--long=value` or the next argument is unambiguous |
@@ -183,8 +194,8 @@ been discharged. "(c)" is the test still to be written, with the bug to plant.
 
 ## Checking the file
 
-The file parses and checks with `coding_adventures_warrant_grammar` (187 declarations: 22 models,
-4 operations, 121 examples, 12 claims). The repository's sweep over `code/specs/contracts/` comes
+The file parses and checks with `coding_adventures_warrant_grammar` (188 declarations: 22 models,
+3 operations, 125 examples, 12 claims). The repository's sweep over `code/specs/contracts/` comes
 with the lz77 contract (PR #22598); until that merges, no required CI job reads this file.
 
 Not expressible today, so recorded and not faked: no iteration in models (no reference tokeniser,
