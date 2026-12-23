@@ -16,9 +16,10 @@
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
 % relation `comparative_adjective_rule(rule, description)` carrying the
-% source citation, so the lookup above is the ordinary SLD binding query —
-% the engine returns the description WITH its source, on the CPU, with
-% zero model calls, and abstains on any rule not one of these five
+% provenance that row states in its own `{ … }` block, and the envelope's for
+% whatever the row does not state, so the lookup above is the ordinary SLD
+% binding query — the engine returns the description WITH its source, on the
+% CPU, with zero model calls, and abstains on any rule not one of these five
 % source-cited examples. The query also runs BACKWARD — bind a description
 % and recall which rule it names:
 %
@@ -109,6 +110,8 @@
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
 
+% NOTE (#15199): `suffix-meaning.adj`, named in comments here
+% has since been deleted; see git history.
 table comparative_adjective_rule {
     columns rule, description
 
