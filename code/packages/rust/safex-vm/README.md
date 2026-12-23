@@ -9,7 +9,7 @@ The specification is [SAFEX21](../../../specs/SAFEX21-pattern-vm.md).
 
 ## Status
 
-**Milestone M1: the VM core.** Every safety claim is `not-live` until its
+**Milestones M1 (VM core) and M2 (ambiguity check).** Every safety claim is `not-live` until its
 evidence passes (SAFEX21 §12). The crate has tests, not proofs. The cost
 formula is **modelled**. Do not describe it as verified.
 
@@ -21,9 +21,36 @@ formula is **modelled**. Do not describe it as verified.
 | Exact case | Case folding |
 | Leftmost-longest | Leftmost-first, lazy repetition |
 
-There is also **no ambiguity checker** yet, no serialized IR and no parser.
-An ambiguous pattern is accepted, `ambiguity_analysis()` says `NotAnalysed`,
-and its captures follow branch order.
+There is no serialized IR and no parser yet.
+
+## The ambiguity check
+
+`CheckedPattern::compile` rejects, under the default `ambiguity: reject`, a
+pattern that gives some text two results (SAFEX20 §7). A result is the
+captures, plus which branch of a choice matched a piece of text.
+
+| Refused with | When | Smallest example |
+|---|---|---|
+| `SFX-AMBIG-001` | neighbouring steps divide text two ways that captures can see | `(x: "a"?) (y: "a"?)` on `a` |
+| `SFX-AMBIG-002` | two branches of a choice match the same text | `"a" \| "a"` on `a` |
+| `SFX-AMBIG-003` | an optional or repeated step matches its own text two ways | `(x: nothing)?` on the empty text |
+| `SFX-LIM-007` | the check ran out of `max_ambiguity_check_steps` | `a{0,2000} a{0,2000}` |
+
+The error carries the shortest witness, the two readings' captures and the two
+IR nodes. Both readings are replayed on the witness before it is reported.
+Splits that no result can show (`a*a*` without captures) are accepted. Under
+`ambiguity: report` (allowed only without captures) the pattern compiles and
+`ambiguity_analysis()` returns `Unambiguous`, `Ambiguous` or `NotAnalysed`.
+
+Known limits:
+
+- **No warnings.** SAFEX20's `-W` warnings and `SFX-AMBIG-004` are not
+  produced.
+- **Large keyword lists are refused.** The check compares every pair of
+  branches. With the default budget, 200 distinct four-letter keywords
+  compiled and 400 did not.
+- **Work** is `O(P²)` states but up to `O(P⁴)` steps in the worst case (long
+  runs of optional steps). The budget is what is enforced.
 
 ## Usage
 
@@ -79,7 +106,8 @@ assert_eq!(flipped, "1=a 2=b");
 
 ```text
  front end (not yet written)      this crate
- source --parse--> IR  ------>    validate -> lower -> check program -> run
+ source --parse--> IR  ------>    validate -> lower -> check program
+                                  -> check ambiguity -> run
 ```
 
 ## Testing
@@ -90,6 +118,9 @@ cargo test -p safex-vm
 
 - `tests/support/oracle.rs`: an exhaustive matcher written separately from the
   VM.
+- `src/ambiguity/tests.rs`: 20,000 seeded patterns judged by the ambiguity
+  check and by brute force over every string up to six or seven characters,
+  and three deliberately broken checkers that the comparison must catch.
 - `tests/properties.rs`: 30,000 seeded random cases, and a negative control
   showing the comparison catches a wrong match rule.
 - `tests/regex_crosscheck.rs`: yes/no agreement with the `regex` crate.

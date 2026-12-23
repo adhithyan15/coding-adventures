@@ -554,6 +554,27 @@ Lifting restriction 3 requires a proof that equality checks for different
 starts cannot interfere, or a separately budgeted algorithm. Either is a spec
 revision.
 
+### 7.4 Implementation status (`safex-vm`, M2)
+
+The check of §7.1 exists for the node kinds `safex-vm` implements. The claim
+stays `not-live` (SAFEX21 §12): it has tests and no proof. It makes these
+points of §7 exact, or falls short of them:
+
+- **What a result is.** The captures, and, per `SFX-AMBIG-002`, which branch
+  of a choice matched a piece of text. Two branches of one choice that match
+  the same text at the same place are an error even with no captures. Branch
+  choices that differ only because the branches match *different* text (for
+  example `("a" | "ab") ("c" | "bc")` without captures) are not.
+- **Kinds.** `001` when the two readings leave the deciding step at different
+  positions; `002` for overlapping branches; `003` when one optional or
+  repeated step matches the same text twice with different captures.
+- **Not yet:** `-W` warnings, and `SFX-AMBIG-004` (the IR has no
+  separated-repetition node, so a separator problem that changes a result is
+  reported as `001`).
+- **Rewrites** are one fixed sentence per kind.
+- **Budget.** `max_ambiguity_check_steps`, default 2,000,000. Lists of a few
+  hundred branches can exceed it.
+
 ## 8. What the compiler reports: `explain`
 
 `safex explain` (and the corresponding Rust API) takes **either** a SafeX
