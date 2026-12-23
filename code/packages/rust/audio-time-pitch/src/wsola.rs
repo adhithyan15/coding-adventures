@@ -414,9 +414,9 @@ fn run_wsola_channel_hops(
         if !state.initialized {
             // Initial frame: emit leading half directly for exact unity gain at sample 0,
             // and prime OLA tail + natural continuation reference.
-            for i in 0..hs {
+            for &sample in state.in_buf.iter().take(hs) {
                 budget.charge(1)?;
-                emitted.push(canonicalize_output_sample(state.in_buf[i])?);
+                emitted.push(canonicalize_output_sample(sample)?);
             }
             for i in 0..hs {
                 budget.charge(1)?;
