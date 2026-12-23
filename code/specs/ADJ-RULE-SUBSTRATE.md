@@ -175,6 +175,8 @@ engine's execution trace.**
 - **`adj-verify`** re-executes the whole trace offline — re-runs the state machine, re-resolves
   every rule, re-computes every formula, re-checks every citation — **with the model absent**.
   A trace that does not re-verify is a failed answer, abstained on.
+  (Target. The shipped binary does not re-run state machines and reports such a
+  program unverified: ADJ-REASON-MATH §E.5.1.)
 - **Abstention is a first-class trace outcome** (unresolved binding, `INFEASIBLE` constraint,
   `StepBudgetExceeded`, missing fact): a grounded *"stopped here, because …"*.
 
