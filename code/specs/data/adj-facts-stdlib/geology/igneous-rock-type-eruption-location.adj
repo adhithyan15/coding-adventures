@@ -39,11 +39,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME NPS sentence
 % `igneous-rock-type.adj`'s own header already quotes in full for its
-% extrusive row — no new WebFetch, only a different schema decoding each
-% listed location as its own row instead of folding the whole clause into
-% one compound `description` atom. `trust authoritative` — the same tier
-% `igneous-rock-type.adj` already carries (NPS, a primary U.S. government
-% science resource).
+% extrusive row — copied and not re-checked against the page at authoring; only
+% the schema differs, decoding each listed location as its own row instead of
+% folding the whole clause into one compound `description` atom. `trust
+% authoritative` — the same tier `igneous-rock-type.adj` already carries (NPS,
+% a primary U.S. government science resource).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

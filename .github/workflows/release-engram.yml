@@ -17,7 +17,9 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Release Engram
 # release-task-app.yml: a tag push publishes whatever it points at, while an
 # explicit dispatch names the version and tag up front so they can be validated
 # against each other before anything is built. Pull requests run the same jobs
-# minus publication, so the lane itself is tested by the PRs that change it.
+# minus publication, so the lane itself is tested by the PRs that change it --
+# except the macOS builds, which run only for a real release: hosted macOS
+# runners are too scarce to hold a pull request on.
 
 on:
   pull_request:
@@ -259,13 +261,15 @@ jobs:
       # cannot produce a release that quietly ships less than it claims.
       fail-fast: false
       matrix:
-        include:
-          - platform: linux
-            runner: ubuntu-latest
-          - platform: macos
-            runner: macos-latest
-          - platform: windows
-            runner: windows-latest
+        # The macOS row is built only for a real release (workflow_dispatch):
+        # hosted macOS runners are too scarce to hold a pull request on, so a
+        # pull request validates the other platforms and a macOS-only
+        # regression surfaces when a release is dispatched. The first list is
+        # the release matrix, the second every pull request's.
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '[{"platform": "linux", "runner": "ubuntu-latest"}, {"platform": "macos", "runner": "macos-latest"}, {"platform": "windows", "runner": "windows-latest"}]'
+          || '[{"platform": "linux", "runner": "ubuntu-latest"}, {"platform": "windows", "runner": "windows-latest"}]') }}
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout the validated release commit
@@ -351,13 +355,15 @@ jobs:
       # payload set anyway.
       fail-fast: false
       matrix:
-        include:
-          - platform: linux
-            runner: ubuntu-latest
-          - platform: macos
-            runner: macos-latest
-          - platform: windows
-            runner: windows-latest
+        # The macOS row is built only for a real release (workflow_dispatch):
+        # hosted macOS runners are too scarce to hold a pull request on, so a
+        # pull request validates the other platforms and a macOS-only
+        # regression surfaces when a release is dispatched. The first list is
+        # the release matrix, the second every pull request's.
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '[{"platform": "linux", "runner": "ubuntu-latest"}, {"platform": "macos", "runner": "macos-latest"}, {"platform": "windows", "runner": "windows-latest"}]'
+          || '[{"platform": "linux", "runner": "ubuntu-latest"}, {"platform": "windows", "runner": "windows-latest"}]') }}
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout the validated release commit
@@ -667,6 +673,9 @@ jobs:
   build-swiftui:
     name: Build the SwiftUI app (macos)
     needs: validate
+    # macOS-only job: built for a real release (workflow_dispatch) only, never
+    # for a pull request -- hosted macOS runners are too scarce to hold one on.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - name: Checkout the validated release commit
@@ -792,19 +801,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux
-            runner: ubuntu-latest
-            bundle: build/linux/x64/release/bundle
-          - platform: macos
-            runner: macos-latest
-            # Located rather than named: the bundle takes its name from the
-            # emitted pubspec, so hardcoding it makes the release lane break on
-            # a rename that nothing else would notice.
-            bundle: build/macos/Build/Products/Release
-          - platform: windows
-            runner: windows-latest
-            bundle: build/windows/x64/runner/Release
+        # The macOS row is built only for a real release (workflow_dispatch):
+        # hosted macOS runners are too scarce to hold a pull request on, so a
+        # pull request validates the other platforms and a macOS-only
+        # regression surfaces when a release is dispatched. The first list is
+        # the release matrix, the second every pull request's.
+        # Each row's `bundle` is located rather than named: the bundle takes
+        # its name from the emitted pubspec, so hardcoding it would make the
+        # release lane break on a rename that nothing else would notice.
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '[{"platform": "linux", "runner": "ubuntu-latest", "bundle": "build/linux/x64/release/bundle"}, {"platform": "macos", "runner": "macos-latest", "bundle": "build/macos/Build/Products/Release"}, {"platform": "windows", "runner": "windows-latest", "bundle": "build/windows/x64/runner/Release"}]'
+          || '[{"platform": "linux", "runner": "ubuntu-latest", "bundle": "build/linux/x64/release/bundle"}, {"platform": "windows", "runner": "windows-latest", "bundle": "build/windows/x64/runner/Release"}]') }}
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout the validated release commit
@@ -1189,6 +1197,9 @@ jobs:
   build-qt:
     name: Build the Qt app (macos)
     needs: validate
+    # macOS-only job: built for a real release (workflow_dispatch) only, never
+    # for a pull request -- hosted macOS runners are too scarce to hold one on.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - name: Checkout the validated release commit
