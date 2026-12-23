@@ -1,0 +1,14 @@
+-- expect: W0817
+-- row: VER04y 3.2 a tuple field holding Nat
+-- phase: check
+-- message: the state type: `Nat` is not a hardware value (only Bool, Bits<N> and records and tuples of them are)
+warrant t v1 profile machine
+  record Bad7(t: (Bits<4>, Nat))
+  record I(x: Bits<4>)
+  model s_init(s: Bad7) -> Bool = true
+  model s_step(s: Bad7, e: I) -> Bad7 = s
+  machine M:
+    state Bad7
+    inputs I
+    init s_init
+    step s_step

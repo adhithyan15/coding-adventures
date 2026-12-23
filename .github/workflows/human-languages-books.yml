@@ -142,6 +142,7 @@ jobs:
               'code/learning/human-languages/russian/CHANGELOG.d/*.md'
               'code/learning/human-languages/spanish/CHANGELOG.d/*.md'
               'code/packages/typescript/human-language-data/CHANGELOG.d/*.md'
+              'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
@@ -166,6 +167,81 @@ jobs:
               'code/sites/products/CHANGELOG.d/*.md'
               'code/sites/landing-page/CHANGELOG.d/*.md'
               'code/sites/blog/CHANGELOG.d/*.md'
+              'code/packages/elixir/chief-of-staff-channel-crypto/CHANGELOG.d/*.md'
+              'code/packages/elixir/chief-of-staff-channel-epoch-activation/CHANGELOG.d/*.md'
+              'code/packages/elixir/chief-of-staff-channel-store/CHANGELOG.d/*.md'
+              'code/packages/go/chief-of-staff-channel-crypto/CHANGELOG.d/*.md'
+              'code/packages/go/chief-of-staff-channel-epoch-activation/CHANGELOG.d/*.md'
+              'code/packages/go/chief-of-staff-channel-store/CHANGELOG.d/*.md'
+              'code/packages/python/chief-of-staff-channel-crypto/CHANGELOG.d/*.md'
+              'code/packages/python/chief-of-staff-channel-epoch-activation/CHANGELOG.d/*.md'
+              'code/packages/python/chief-of-staff-channel-store/CHANGELOG.d/*.md'
+              'code/packages/ruby/chief-of-staff-channel-crypto/CHANGELOG.d/*.md'
+              'code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.d/*.md'
+              'code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.d/*.md'
+              'code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-agent-stdio-host/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-agent-stdio-protocol/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-biometric-approval/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-broker-callbacks/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-broker-e2e/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-broker-launcher/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-broker-protocol/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-broker-roots/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-channel-crypto/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-channel-endpoints/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-channel-epoch-activation/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-channel-store/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-cli-core/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-cli/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-api/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-config/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-installer/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-keyring/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-policy/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-runtime/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-secret-file/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon-service-files/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-daemon/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-hardware-key-approval/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-host-control-protocol/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-host-data-plane/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-host-runtime/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-host/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-linux-sandbox/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-macos-sandbox/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-net-fetch/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-notification-approval/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-orchestrator-core/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-pipeline-bindings/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-process-hardening/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-process-supervisor/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-secure-host-channel/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-service-reconciler/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-service-registry/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-skill-package/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-skill-parser/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-skill-runtime/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-smart-home-tools/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-spawn-isolation/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-tool-api/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-tool-audit-store/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-trust-checker/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-vault-dispatch/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-vault-runtime/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.d/*.md'
+              'code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.d/*.md'
+              'code/packages/rust/vault-leases/CHANGELOG.d/*.md'
+              'code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md'
+              'code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.d/*.md'
+              'code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.d/*.md'
+              'code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.d/*.md'
+              'code/packages/typescript/chief-of-staff-sdk/CHANGELOG.d/*.md'
               'CHANGELOG.d/*.md'
             )
             # The migration PR must replace the one provisional Script Ductus
@@ -245,6 +321,7 @@ jobs:
             code/learning/human-languages/urdu/roadmap.md \
             code/learning/human-languages/urdu/session-map.md \
             code/packages/typescript/human-language-data/CHANGELOG.md \
+            code/packages/go/storage-leveldb-read-write/CHANGELOG.md \
             code/packages/typescript/script-ductus/CHANGELOG.md \
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
@@ -270,6 +347,81 @@ jobs:
             code/sites/products/CHANGELOG.md \
             code/sites/landing-page/CHANGELOG.md \
             code/sites/blog/CHANGELOG.md \
+            code/packages/elixir/chief-of-staff-channel-crypto/CHANGELOG.md \
+            code/packages/elixir/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
+            code/packages/elixir/chief-of-staff-channel-store/CHANGELOG.md \
+            code/packages/go/chief-of-staff-channel-crypto/CHANGELOG.md \
+            code/packages/go/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
+            code/packages/go/chief-of-staff-channel-store/CHANGELOG.md \
+            code/packages/python/chief-of-staff-channel-crypto/CHANGELOG.md \
+            code/packages/python/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
+            code/packages/python/chief-of-staff-channel-store/CHANGELOG.md \
+            code/packages/ruby/chief-of-staff-channel-crypto/CHANGELOG.md \
+            code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
+            code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md \
+            code/packages/rust/capability-os-sandbox/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-agent-stdio-host/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-agent-stdio-protocol/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-biometric-approval/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-broker-callbacks/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-broker-e2e/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-broker-launcher/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-broker-protocol/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-broker-roots/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-channel-crypto/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-channel-endpoints/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-cli-core/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-cli/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-api/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-config/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-installer/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-keyring/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-policy/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-runtime/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-secret-file/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon-service-files/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-daemon/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-hardware-key-approval/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-host-control-protocol/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-host-data-plane/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-host-runtime/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-host/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-linux-sandbox/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-macos-sandbox/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-net-fetch/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-notification-approval/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-orchestrator-core/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-pipeline-bindings/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-process-hardening/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-process-supervisor/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-secure-host-channel/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-service-reconciler/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-service-registry/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-skill-package/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-skill-parser/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-skill-runtime/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-smart-home-tools/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-spawn-isolation/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-tool-api/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-tool-audit-store/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-trust-checker/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-vault-dispatch/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-vault-runtime/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md \
+            code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md \
+            code/packages/rust/vault-leases/CHANGELOG.md \
+            code/packages/rust/vault-sealed-store/CHANGELOG.md \
+            code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md \
+            code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
+            code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md \
+            code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md \
             CHANGELOG.md)
           if [ -n "$tracked_doc_monoliths" ]; then
             echo "::error::Generated Markdown aggregates must remain untracked:"

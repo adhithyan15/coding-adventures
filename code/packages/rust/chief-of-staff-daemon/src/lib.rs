@@ -4,6 +4,9 @@
 #![deny(missing_docs)]
 
 mod agent_tools;
+mod reconcile_log;
+
+pub use reconcile_log::LineReconcileObserver;
 
 use actor::{ActorError, ActorSystem};
 use chief_of_staff_broker_launcher::{
@@ -32,7 +35,11 @@ use chief_of_staff_daemon_policy::{
     production_wiring_authorizer, LocalAuthError, LocalBearerAuthorizer, ProductionPolicyError,
 };
 use chief_of_staff_daemon_runtime::{ChiefDaemonRuntime, DaemonRuntimeError, ReconcileSchedule};
-use chief_of_staff_daemon_secret_file::{read_owner_only_secret, SecretFileError};
+#[cfg(unix)]
+use chief_of_staff_daemon_secret_file::open_public_material;
+use chief_of_staff_daemon_secret_file::{
+    check_owner_only_directory, read_owner_only_secret, SecretFileError,
+};
 use chief_of_staff_host_control_protocol::{
     DataPlaneFailure, ModelToolCall, ModelToolDefinition, ModelToolResult,
 };
@@ -125,7 +132,9 @@ use std::convert::Infallible;
 use std::env;
 use std::ffi::OsString;
 use std::fmt::{self, Display, Formatter};
-use std::fs::{self, File, Metadata};
+#[cfg(not(unix))]
+use std::fs::Metadata;
+use std::fs::{self, File};
 use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
@@ -192,6 +201,9 @@ pub enum ChiefDaemonError {
     ConfigFileNotRegular,
     /// The config path stopped naming the opened file during validation.
     ConfigFileChanged,
+    /// The config file, or a directory on the way to it, could be changed by
+    /// another user: a foreign owner, or group or other write access.
+    ConfigFileInsecure,
     /// The config file exceeded the parser's documented bound.
     ConfigFileTooLarge,
     /// The config file was not valid UTF-8.
@@ -314,6 +326,10 @@ pub enum ChiefDaemonError {
     SmartHomeSynologyPairingWorkerPanicked,
     /// The configured Chief vault KEK file could not be loaded safely.
     ChiefVaultSecret(SecretFileError),
+    /// The directory holding a vault KEK (the Chief vault's or a pairing
+    /// vault's) is not private to this user, so someone else could replace
+    /// the KEK or its freshness anchor.
+    ChiefVaultKekDirectory(SecretFileError),
     /// The Chief vault could not initialize or unseal.
     ChiefVault(SealedStoreError),
     /// A sealed secret record could not be loaded into the vault runtime
@@ -391,6 +407,9 @@ impl Display for ChiefDaemonError {
             Self::ConfigFileUnavailable => "chief daemon: config file unavailable",
             Self::ConfigFileNotRegular => "chief daemon: config path is not a regular file",
             Self::ConfigFileChanged => "chief daemon: config path changed during validation",
+            Self::ConfigFileInsecure => {
+                "chief daemon: config file or its directory is not protected from other users"
+            }
             Self::ConfigFileTooLarge => "chief daemon: config file exceeds size limit",
             Self::ConfigFileEncoding => "chief daemon: config file is not UTF-8",
             Self::Config(_) => "chief daemon: config validation failed",
@@ -506,6 +525,9 @@ impl Display for ChiefDaemonError {
                 "chief daemon: Synology pairing worker panicked"
             }
             Self::ChiefVaultSecret(_) => "chief daemon: vault KEK file failed",
+            Self::ChiefVaultKekDirectory(_) => {
+                "chief daemon: the directory holding the vault KEK must be mode 0700, owned by the daemon's user, with no symlinks on its path"
+            }
             Self::ChiefVault(_) => "chief daemon: vault failed to open",
             Self::ChiefVaultLoad(_) => "chief daemon: vault secrets failed to load",
             Self::ChiefVaultAnchor(_) => "chief daemon: vault freshness anchor failed",
@@ -556,6 +578,7 @@ impl std::error::Error for ChiefDaemonError {
         match self {
             Self::Config(error) => Some(error),
             Self::ChiefVaultSecret(error) => Some(error),
+            Self::ChiefVaultKekDirectory(error) => Some(error),
             Self::ChiefVault(error) => Some(error),
             Self::ChiefVaultLoad(error) => Some(error),
             Self::ChiefVaultAnchor(error) => Some(error),
@@ -583,6 +606,10 @@ impl std::error::Error for ChiefDaemonError {
 /// manifest. So when a pairing KEK and `[vault] kek_path` are both
 /// configured they must name the same key, or this fails with
 /// `SealedStoreError::InvalidKek` (D18U, "Shared storage root").
+///
+/// The directory holding the KEK must be owned by this user and closed to
+/// group and others (mode 0700), or this fails with
+/// [`ChiefDaemonError::ChiefVaultKekDirectory`].
 pub fn open_chief_vault(
     config: &ChiefConfig,
     home: &Path,
@@ -596,6 +623,9 @@ pub fn open_chief_vault(
         .storage_path()
         .resolve(home)
         .map_err(ChiefDaemonError::Config)?;
+    // Checked before the KEK is read. `open_anchored_vault` checks again for
+    // every opener; this one is early so nothing is done before refusing.
+    check_kek_directory(&kek_path)?;
     // Read the key before touching the store, so a bad KEK file leaves no
     // trace on disk.
     let kek = read_owner_only_secret(&kek_path, SMART_HOME_PAIRING_KEK_BYTES)
@@ -621,6 +651,22 @@ pub fn open_chief_vault(
     Ok(Some(vault))
 }
 
+/// Require the directory holding `kek_path` to be this user's alone.
+///
+/// It also holds the freshness anchor (VLT01 F11), which is trusted only
+/// because of where it is: whoever can write this directory can swap the KEK,
+/// or rename the anchor away so an empty one is created. The KEK reader
+/// checks the file, not the directory around it. Directories further up are
+/// not checked; they must not be writable by others either.
+fn check_kek_directory(kek_path: &Path) -> Result<(), ChiefDaemonError> {
+    let directory = kek_path
+        .parent()
+        .ok_or(ChiefDaemonError::ChiefVaultKekDirectory(
+            SecretFileError::InvalidPath,
+        ))?;
+    check_owner_only_directory(directory).map_err(ChiefDaemonError::ChiefVaultKekDirectory)
+}
+
 /// Open the sealed store in `vault_dir` under its freshness anchor (VLT01 F11).
 ///
 /// Every vault the daemon opens comes through here: the Chief vault and the
@@ -629,9 +675,9 @@ pub fn open_chief_vault(
 /// pairing namespaces open to F10 (an old index restored together with the
 /// old record it pins) even though the Chief namespaces were anchored.
 ///
-/// The anchor lives next to the KEK, in `<kek_path>.freshness/`. That is
-/// the directory whose owner-only-ness the KEK check already relies on, and
-/// it is outside the storage directory it protects. An index older than the
+/// The anchor lives next to the KEK, in `<kek_path>.freshness/`. The KEK's
+/// directory must be owner-only, which is checked here so that no opener can
+/// skip it, and it is outside the storage directory it protects. An index older than the
 /// anchor, or a missing index the anchor remembers, is then `Tamper` even
 /// across restarts.
 ///
@@ -653,6 +699,8 @@ fn open_anchored_vault(vault_dir: &Path, kek_path: &Path) -> Result<SealedStore,
     if anchor_dir.starts_with(vault_dir) || vault_dir.starts_with(&anchor_dir) {
         return Err(ChiefDaemonError::ChiefVaultAnchorInsideStorage);
     }
+    // Before the store or the anchor is created.
+    check_kek_directory(kek_path)?;
     let backend: Arc<dyn StorageBackend> = Arc::new(FsStorageBackend::new(vault_dir));
     backend.initialize().map_err(ChiefDaemonError::Storage)?;
     // The spellings can differ while the places are the same: a symlinked
@@ -816,10 +864,45 @@ where
 }
 
 /// Load one bounded, stable, regular config file and apply the strict schema.
+///
+/// The config names the trusted package keys and the executables the daemon
+/// runs, so on Unix only this user or root may be able to change it, or any
+/// directory above it. It may be world-readable. This is the
+/// `open_public_material` policy of `chief-of-staff-daemon-secret-file`. On
+/// Windows the ACL is not yet inspected.
 pub fn load_config_file(path: &Path) -> Result<ChiefConfig, ChiefDaemonError> {
     if !is_safe_absolute(path) {
         return Err(ChiefDaemonError::InvalidInvocation);
     }
+    let file = open_config_file(path)?;
+    let mut bytes = Vec::with_capacity(MAX_CONFIG_BYTES + 1);
+    file.take((MAX_CONFIG_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| ChiefDaemonError::ConfigFileUnavailable)?;
+    if bytes.len() > MAX_CONFIG_BYTES {
+        return Err(ChiefDaemonError::ConfigFileTooLarge);
+    }
+    let source = std::str::from_utf8(&bytes).map_err(|_| ChiefDaemonError::ConfigFileEncoding)?;
+    parse_config(source).map_err(ChiefDaemonError::Config)
+}
+
+/// Owner, mode and every ancestor are checked on the descriptor returned, so
+/// what was judged is what gets read.
+#[cfg(unix)]
+fn open_config_file(path: &Path) -> Result<File, ChiefDaemonError> {
+    open_public_material(path).map_err(|error| match error {
+        SecretFileError::InsecureOwner | SecretFileError::InsecurePermissions => {
+            ChiefDaemonError::ConfigFileInsecure
+        }
+        SecretFileError::UnsafeFileType => ChiefDaemonError::ConfigFileNotRegular,
+        _ => ChiefDaemonError::ConfigFileUnavailable,
+    })
+}
+
+/// Without the Unix policy: refuse links and non-files, and check that the
+/// path still names the file that was opened.
+#[cfg(not(unix))]
+fn open_config_file(path: &Path) -> Result<File, ChiefDaemonError> {
     let before = fs::symlink_metadata(path).map_err(|_| ChiefDaemonError::ConfigFileUnavailable)?;
     if !before.file_type().is_file() {
         return Err(ChiefDaemonError::ConfigFileNotRegular);
@@ -835,18 +918,10 @@ pub fn load_config_file(path: &Path) -> Result<ChiefConfig, ChiefDaemonError> {
     if !same_file(&before, &opened) || !same_file(&after, &opened) {
         return Err(ChiefDaemonError::ConfigFileChanged);
     }
-    let mut bytes = Vec::with_capacity(MAX_CONFIG_BYTES + 1);
-    file.take((MAX_CONFIG_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| ChiefDaemonError::ConfigFileUnavailable)?;
-    if bytes.len() > MAX_CONFIG_BYTES {
-        return Err(ChiefDaemonError::ConfigFileTooLarge);
-    }
-    let source = std::str::from_utf8(&bytes).map_err(|_| ChiefDaemonError::ConfigFileEncoding)?;
-    parse_config(source).map_err(ChiefDaemonError::Config)
+    Ok(file)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(unix, windows)))]
 fn open_readonly(path: &Path) -> Result<File, ChiefDaemonError> {
     File::open(path).map_err(|_| ChiefDaemonError::ConfigFileUnavailable)
 }
@@ -3417,6 +3492,8 @@ where
         WebSocketServerOptions::default(),
         Arc::clone(&api),
         schedule,
+        // The one place the reconcile sink is chosen.
+        Arc::new(LineReconcileObserver::new(std::io::stderr())),
     )
     .map_err(ChiefDaemonError::Runtime)?;
     let (
@@ -3806,12 +3883,6 @@ fn is_safe_absolute(path: &Path) -> bool {
         && !path
             .components()
             .any(|component| matches!(component, Component::CurDir | Component::ParentDir))
-}
-
-#[cfg(unix)]
-fn same_file(left: &Metadata, right: &Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    left.dev() == right.dev() && left.ino() == right.ino()
 }
 
 #[cfg(windows)]

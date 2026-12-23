@@ -509,6 +509,15 @@ fn vault_home(label: &str) -> (TestDirectory, PathBuf) {
     // (on Windows: the user as owner and a protected DACL with only the
     // user's ACE, which std cannot express).
     chief_of_staff_daemon_secret_file::write_test_secret(&kek, &[0x5a_u8; 32]);
+    // The KEK's directory must be this user's alone too: the vault's
+    // freshness anchor is kept beside the KEK (VLT01 F11). Windows' temporary
+    // directory already grants only the user, SYSTEM and Administrators.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let keys = directory.0.join(".chief-of-staff");
+        fs::set_permissions(keys, fs::Permissions::from_mode(0o700)).unwrap();
+    }
     (directory, config)
 }
 

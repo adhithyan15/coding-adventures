@@ -4,9 +4,12 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use chief_of_staff_broker_callbacks::{BindingResolver, CallbackServer, InFlight, Violation};
+use chief_of_staff_broker_callbacks::{
+    BindingResolver, CallbackServer, InFlight, LeftOpen, Violation,
+};
 use chief_of_staff_broker_protocol::{
     definition_digest, Callback, CallbackOp, CallbackOutcome, CallbackReply, Refusal,
     MAX_CALLBACKS_PER_REQUEST,
@@ -26,7 +29,10 @@ use chief_of_staff_host_control_protocol::{
 };
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use chief_of_staff_service_registry::{HostName, HostRegistration, PackagePath, RestartPolicy};
-use storage_core::InMemoryStorageBackend;
+use storage_core::{
+    InMemoryStorageBackend, Revision, StorageBackend, StorageError, StorageLease,
+    StorageListOptions, StoragePage, StoragePutInput, StorageRecord, StorageStat,
+};
 
 // ---- fixtures -------------------------------------------------------------
 
@@ -1037,4 +1043,148 @@ fn a_refusal_names_the_callback_it_answers() {
     )
     .unwrap();
     assert_eq!(outcome.op(), CallbackOp::LoadMissingGrants);
+}
+
+// ---- what finished requests left open -------------------------------------
+
+/// Storage that can lose a write's acknowledgement or refuse writes, and
+/// counts reads.
+#[derive(Default)]
+struct Faulty {
+    inner: InMemoryStorageBackend,
+    refuse_puts: AtomicBool,
+    lose_next_put_ack: AtomicBool,
+    gets: AtomicUsize,
+}
+
+fn disk_fault() -> StorageError {
+    StorageError::Backend {
+        message: "injected fault".to_owned(),
+    }
+}
+
+impl StorageBackend for Faulty {
+    fn initialize(&self) -> Result<(), StorageError> {
+        self.inner.initialize()
+    }
+    fn get(&self, namespace: &str, key: &str) -> Result<Option<StorageRecord>, StorageError> {
+        self.gets.fetch_add(1, Ordering::SeqCst);
+        self.inner.get(namespace, key)
+    }
+    fn put(&self, input: StoragePutInput) -> Result<StorageRecord, StorageError> {
+        if self.refuse_puts.load(Ordering::SeqCst) {
+            return Err(disk_fault());
+        }
+        let record = self.inner.put(input)?;
+        if self.lose_next_put_ack.swap(false, Ordering::SeqCst) {
+            return Err(disk_fault());
+        }
+        Ok(record)
+    }
+    fn delete(
+        &self,
+        namespace: &str,
+        key: &str,
+        if_revision: Option<&Revision>,
+    ) -> Result<(), StorageError> {
+        self.inner.delete(namespace, key, if_revision)
+    }
+    fn list(
+        &self,
+        namespace: &str,
+        options: StorageListOptions,
+    ) -> Result<StoragePage, StorageError> {
+        self.inner.list(namespace, options)
+    }
+    fn stat(&self, namespace: &str, key: &str) -> Result<Option<StorageStat>, StorageError> {
+        self.inner.stat(namespace, key)
+    }
+    fn acquire_lease(&self, name: &str, ttl_ms: u64) -> Result<Option<StorageLease>, StorageError> {
+        self.inner.acquire_lease(name, ttl_ms)
+    }
+}
+
+/// Metadata that never runs out.
+struct Counting(AtomicUsize);
+
+impl MessageMetadataSource for Counting {
+    fn next_metadata(&self) -> Result<MessageMetadata, MessageMetadataError> {
+        let n = self.0.fetch_add(1, Ordering::SeqCst);
+        let mut id = uuid_v7(1);
+        id[15] = u8::try_from(n).unwrap();
+        Ok(MessageMetadata {
+            message_id: MessageId::from_uuid_v7(id).unwrap(),
+            timestamp_ns: 1_000 + n as u64,
+        })
+    }
+}
+
+/// Leave one reservation's worth of doubt in `left`: a request asks to
+/// reserve, is refused, and ends.
+fn leave_one(server: &CallbackServer<'_>, left: &mut LeftOpen) {
+    let mut in_flight = InFlight::for_request(&publish_request(REPORTS)).unwrap();
+    refused(serve(
+        server,
+        &mut in_flight,
+        Callback::ReserveAppend {
+            channel_id: channel(REPORTS),
+            definition_digest: digest(),
+            content_type: "text/plain".to_owned(),
+            plaintext_hash: plaintext_hash(b"x"),
+        },
+    ));
+    left.note(&in_flight);
+}
+
+/// The first request's reservation lands (its acknowledgement is lost) and
+/// `later` more are refused behind it, with no give-back in between. Then
+/// one give-back. Returns whether the first is still pending.
+fn first_survives(later: usize) -> bool {
+    let world = World::new();
+    let backend = Faulty::default();
+    ChannelDefinitionStore::new(&backend)
+        .create(&reports_definition(REPORTS))
+        .unwrap();
+    let store = ChannelStore::new(&backend, channel(REPORTS));
+    store.initialize().unwrap();
+    let metadata = Counting(AtomicUsize::new(0));
+    let server = CallbackServer::new(&backend, &metadata, &world.weather);
+    let mut left = LeftOpen::default();
+    backend.lose_next_put_ack.store(true, Ordering::SeqCst);
+    leave_one(&server, &mut left);
+    for _ in 0..later {
+        leave_one(&server, &mut left);
+    }
+    server.give_back(&mut left);
+    store.state().unwrap().pending_header.is_some()
+}
+
+#[test]
+fn what_is_left_open_is_bounded_and_the_oldest_is_dropped_first() {
+    // 64 per channel are remembered; the 65th pushes the first out, and the
+    // abandon at the next launch is what covers it.
+    assert!(!first_survives(63), "64 entries are all kept");
+    assert!(first_survives(64), "the oldest of 65 is dropped");
+}
+
+#[test]
+fn giving_back_reads_each_channel_s_state_once() {
+    let world = World::new();
+    let backend = Faulty::default();
+    ChannelDefinitionStore::new(&backend)
+        .create(&reports_definition(REPORTS))
+        .unwrap();
+    ChannelStore::new(&backend, channel(REPORTS))
+        .initialize()
+        .unwrap();
+    let metadata = Counting(AtomicUsize::new(0));
+    let server = CallbackServer::new(&backend, &metadata, &world.weather);
+    let mut left = LeftOpen::default();
+    backend.refuse_puts.store(true, Ordering::SeqCst);
+    for _ in 0..5 {
+        leave_one(&server, &mut left);
+    }
+    backend.gets.store(0, Ordering::SeqCst);
+    server.give_back(&mut left);
+    assert_eq!(backend.gets.load(Ordering::SeqCst), 1);
 }

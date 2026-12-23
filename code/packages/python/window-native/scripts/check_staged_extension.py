@@ -19,7 +19,8 @@ by the next run. Instead each run builds a throwaway package directory:
             __init__.py                copied from src/
             window_native.pyd|.so      copied from target/release/
 
-and runs ruff and pytest with ``PYTHONPATH`` pointing at it.
+and runs ruff and the test suite with ``PYTHONPATH`` pointing at it (plus the
+zero-dependency ``test-bootstrap`` package that provides the test harness).
 
 Why a script rather than BUILD lines
 ====================================
@@ -37,7 +38,7 @@ rules entirely, and works the same on every platform.
 
 Usage: ``python scripts/check_staged_extension.py`` from the package root
 (the build tool's working directory). The exit status is ruff's if ruff
-fails, otherwise pytest's.
+fails, otherwise the test suite's.
 """
 
 from __future__ import annotations
@@ -50,6 +51,10 @@ import tempfile
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+
+# The test harness lives in a sibling package; it has no dependencies of its
+# own, so putting its ``src`` directory on PYTHONPATH is all the setup it needs.
+TEST_BOOTSTRAP_SRC = PACKAGE_ROOT.parent / "test-bootstrap" / "src"
 
 # (what cargo wrote, what Python must find), in the order we look for them.
 # cargo names a cdylib ``window_native.dll`` on Windows and
@@ -91,10 +96,13 @@ def main() -> int:
         if not stage(build_dir):
             print("no compiled extension artifact was found", file=sys.stderr)
             return 1
-        env = dict(os.environ, PYTHONPATH=str(build_dir))
+        env = dict(
+            os.environ,
+            PYTHONPATH=os.pathsep.join((str(build_dir), str(TEST_BOOTSTRAP_SRC))),
+        )
         for command in (
             [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"],
-            [sys.executable, "-m", "pytest", "tests", "-v"],
+            [sys.executable, "tests/test_window_native.py"],
         ):
             status = subprocess.run(
                 command, cwd=PACKAGE_ROOT, env=env, check=False

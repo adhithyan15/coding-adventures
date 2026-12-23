@@ -1,0 +1,1 @@
+- Add authoritative supervisor observations with package identity and heartbeat validation.

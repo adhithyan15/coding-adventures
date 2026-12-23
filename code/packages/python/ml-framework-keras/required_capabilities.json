@@ -3,5 +3,5 @@
   "version": 1,
   "package": "python/ml-framework-keras",
   "capabilities": [],
-  "justification": "Pure computation. No filesystem, network, process, or environment access needed."
+  "justification": "Existing Python runtime declarations are unchanged. Development-only model CLI/tests use manually selected filesystem, compiler-module import, stdout and subprocess adapters outside the Python wheel; this empty runtime manifest does not qualify those adapters or whole-runtime/dependency effects. Generated tool bindings, independent effect analysis and OS confinement remain incomplete. No new runtime authority is granted."
 }

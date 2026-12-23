@@ -1,0 +1,1 @@
+- Accept the owned lifetime-free orchestrator core at the threaded daemon boundary.

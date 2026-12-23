@@ -123,12 +123,17 @@ SOURCE_TESTS = MODEL_TESTS | {
     "class_escapes_are_single_items_and_raw_bracket_carets_follow_grammar",
     "directed_source_mutations_keep_independent_error_precedence",
     "recognizer_resource_limits_are_independent_and_preallocation_bounded",
+    "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
+    "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
 }
 API_TESTS = MODEL_TESTS | {
     "checked_api_matches_the_pinned_bounded_domain",
     "checked_parser_corpus_pins_supported_and_rejected_constructs",
     "comparison_control_rejects_a_mutated_candidate_and_lf_is_raw_source",
     "checked_compile_limits_remain_typed_rejections",
+    "fixed_semantic_mutants_have_public_api_discriminators",
+    "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
+    "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
 }
 API_COST_COUNTS = {"1": 13, "2": 221, "3": 4095}
 API_CONSTRUCTOR_COUNTS = {
@@ -179,7 +184,7 @@ EXPECTED_INPUT_IDENTITIES = {
         "git_blob": "36672a1248c10ab4d964ae59c522c6ff68cc43ab",
     },
     "code/packages/rust/Cargo.lock": {
-        "git_blob": "acc27bfe47e37addf9f74e69204e4c661400f47e",
+        "git_blob": "e5b55254b12914d6884309a429b4e80e254b6638",
     },
     "code/packages/rust/regex-engine/Cargo.toml": {
         "git_blob": "1a63365d36311fa7885ccc88be1c8962c5b34cc9",
@@ -231,6 +236,7 @@ PROFILE_INPUTS = [
     "code/packages/rust/regex-engine/src/scalar.rs",
     "code/packages/rust/regex-engine/src/unicode_tables.rs",
     "code/packages/rust/regex-engine/tests/support/safex_model.rs",
+    "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
     "code/packages/rust/regex-engine/tests/support/safex_source.rs",
     "code/packages/rust/regex-engine/tests/safex_source_language.rs",
     "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
@@ -240,6 +246,7 @@ PROFILE_INPUTS = [
     "code/specs/SAFEX04-rust-boolean-execution.md",
     "code/specs/SAFEX05-rust-language-evidence.md",
     "code/specs/SAFEX10-independent-source-language-oracle.md",
+    "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
     "code/specs/SAFEX13-rust-compile-diagnostics.md",
     "code/specs/SAFEX14-rust-unicode-scalar-qualification.md",
     "code/specs/SAFEX15-rust-bounded-vm-model-checks.md",

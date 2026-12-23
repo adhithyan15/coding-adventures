@@ -54,6 +54,10 @@ import { LEGACY_DOC_SHARD_SHA256 } from "../src/doc-shard-legacy.js";
 
 const PLAN: DocShardPlan = { path: "x/DOC.md", headingLevel: 2, newestFirst: true };
 const OLDEST_FIRST: DocShardPlan = { ...PLAN, newestFirst: false };
+const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";
+const BACKLOG_HEADING_PLAN = DOC_SHARD_PLANS.find(
+  (plan) => plan.path === BACKLOG_PATH,
+);
 const DUCTUS_CHANGELOG = "code/packages/typescript/script-ductus/CHANGELOG.md";
 const HINDI_CHANGELOG = "code/learning/human-languages/hindi/CHANGELOG.md";
 const JAPANESE_CHANGELOG = "code/learning/human-languages/japanese/CHANGELOG.md";
@@ -80,6 +84,26 @@ const JAPANESE_PLAN: DocShardPlan = {
   newestFirst: true,
 };
 const JAPANESE_MIGRATION_MAX_RANK = 290;
+
+/**
+ * Pick the real legacy corpus by its semantic path, not registry position.
+ * This fixture guards that the chosen plan remains heading-shaped and that a
+ * content-pinned entry exists before any test indexes the allowlist.
+ */
+function pinnedBacklogLegacyFixture(): {
+  plan: DocShardPlan;
+  legacyName: string;
+} {
+  expect(BACKLOG_HEADING_PLAN).toBeDefined();
+  expect(BACKLOG_HEADING_PLAN?.headingLevel).toBe(2);
+  expect(BACKLOG_HEADING_PLAN?.entryShape).toBeUndefined();
+
+  const pinnedNames = LEGACY_DOC_SHARD_SHA256[BACKLOG_PATH];
+  expect(pinnedNames).toBeDefined();
+  const legacyName = Object.keys(pinnedNames ?? {})[0];
+  expect(legacyName).toBeDefined();
+  return { plan: BACKLOG_HEADING_PLAN!, legacyName: legacyName! };
+}
 const NINE_TRACK_CHANGELOG_BASELINES = [
   ["arabic", 570, 104_264, 57, "bfb10e2c45d469af0082f81e882feb5685a4267db85d72bc361661165fd73053"],
   ["chinese", 170, 51_687, 17, "a0fb7baa7935181b848a60a7377c92e66f4aa889b5cb68c22fe9e77a22a60442"],
@@ -124,6 +148,52 @@ const MIN_SHARDABLE_ENTRIES = 10;
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
+  // Chief of Staff / Vault package changelogs below the usual floor: each must
+  // keep clearing its current entry count minus one, so shrinking still fails.
+  "code/packages/elixir/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
+  "code/packages/elixir/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 9,
+  "code/packages/elixir/chief-of-staff-channel-store/CHANGELOG.md": 0,
+  "code/packages/go/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
+  "code/packages/go/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 7,
+  "code/packages/go/chief-of-staff-channel-store/CHANGELOG.md": 2,
+  "code/packages/python/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 5,
+  "code/packages/python/chief-of-staff-channel-store/CHANGELOG.md": 3,
+  "code/packages/ruby/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
+  "code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 9,
+  "code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md": 2,
+  "code/packages/rust/capability-os-sandbox/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md": 4,
+  "code/packages/rust/chief-of-staff-agent-stdio-host/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-agent-stdio-protocol/CHANGELOG.md": 2,
+  "code/packages/rust/chief-of-staff-biometric-approval/CHANGELOG.md": 6,
+  "code/packages/rust/chief-of-staff-broker-callbacks/CHANGELOG.md": 2,
+  "code/packages/rust/chief-of-staff-broker-e2e/CHANGELOG.md": 8,
+  "code/packages/rust/chief-of-staff-broker-protocol/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-broker-roots/CHANGELOG.md": 2,
+  "code/packages/rust/chief-of-staff-channel-endpoints/CHANGELOG.md": 6,
+  "code/packages/rust/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 4,
+  "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
+  "code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md": 4,
+  "code/packages/rust/chief-of-staff-daemon-installer/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-daemon-keyring/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-daemon-runtime/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-daemon-secret-file/CHANGELOG.md": 8,
+  "code/packages/rust/chief-of-staff-daemon-service-files/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-hardware-key-approval/CHANGELOG.md": 7,
+  "code/packages/rust/chief-of-staff-macos-sandbox/CHANGELOG.md": 0,
+  "code/packages/rust/chief-of-staff-notification-approval/CHANGELOG.md": 7,
+  "code/packages/rust/chief-of-staff-pipeline-bindings/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-process-hardening/CHANGELOG.md": 1,
+  "code/packages/rust/chief-of-staff-secure-host-channel/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-skill-package/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-skill-runtime/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-trust-checker/CHANGELOG.md": 6,
+  "code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md": 8,
+  "code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md": 5,
+  "code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 6,
+  "code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md": 5,
+  "code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md": 8,
 };
 const DUCTUS_PLAN: DocShardPlan = {
   path: DUCTUS_CHANGELOG,
@@ -792,7 +862,7 @@ describe("docShardFilename", () => {
 describe("Markdown shard filename grammar", () => {
   it("rejects a document title copied into a numbered entry", () => {
     const root = mkdtempSync(join(tmpdir(), "doc-shard-title-"));
-    const plan = DOC_SHARD_PLANS[0];
+    const plan = PLAN;
     const document = join(root, "CHANGELOG.md");
     const dir = docShardDirectoryFor(document);
     const heading = `${"#".repeat(plan.headingLevel)} Fixed entry`;
@@ -870,8 +940,7 @@ describe("Markdown shard filename grammar", () => {
 
   it("accepts only the exact content-pinned legacy corpus", () => {
     const root = mkdtempSync(join(tmpdir(), "doc-shard-legacy-"));
-    const plan = DOC_SHARD_PLANS[0];
-    const legacyName = Object.keys(LEGACY_DOC_SHARD_SHA256[plan.path])[0];
+    const { plan, legacyName } = pinnedBacklogLegacyFixture();
     const document = join(root, ...plan.path.split("/"));
     const dir = docShardDirectoryFor(document);
     const source = join(
@@ -895,8 +964,7 @@ describe("Markdown shard filename grammar", () => {
 
   it("rejects a new legacy-shaped name even when its body is old", () => {
     const root = mkdtempSync(join(tmpdir(), "doc-shard-new-legacy-"));
-    const plan = DOC_SHARD_PLANS[0];
-    const legacyName = Object.keys(LEGACY_DOC_SHARD_SHA256[plan.path])[0];
+    const { plan, legacyName } = pinnedBacklogLegacyFixture();
     const document = join(root, ...plan.path.split("/"));
     const dir = docShardDirectoryFor(document);
     const source = join(
@@ -917,8 +985,7 @@ describe("Markdown shard filename grammar", () => {
 
   it("refuses to reshard a grandfathered append-only document", () => {
     const root = mkdtempSync(join(tmpdir(), "doc-shard-legacy-write-"));
-    const plan = DOC_SHARD_PLANS[0];
-    const legacyName = Object.keys(LEGACY_DOC_SHARD_SHA256[plan.path])[0];
+    const { plan, legacyName } = pinnedBacklogLegacyFixture();
     const document = join(root, ...plan.path.split("/"));
     const dir = docShardDirectoryFor(document);
     const source = join(
