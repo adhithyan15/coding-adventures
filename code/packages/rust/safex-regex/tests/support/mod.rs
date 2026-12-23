@@ -12,6 +12,10 @@
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use safex_vm::generate::{GenerationLimits, Generator, Rng};
 use safex_vm::Pattern;
+use std::io::{Read, Write};
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
 pub struct Seeded(pub SplitMix64);
 
@@ -223,4 +227,52 @@ pub fn texts(g: &mut Seeded, pattern: &Pattern) -> (Vec<String>, usize) {
         out.push(random_text(g));
     }
     (out, derived)
+}
+
+/// Run an oracle on `input`, waiting at most `patience`. `None` if it did not
+/// finish: the child is then stopped, and the caller has **no** answer, which
+/// it must never read as agreement.
+///
+/// # Panics
+///
+/// If the program cannot be started or stops reading its input.
+pub fn run_bounded(command: &mut Command, input: Vec<u8>, patience: Duration) -> Option<Output> {
+    let deadline = Instant::now() + patience;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the oracle is on the PATH");
+    let mut stdin = child.stdin.take().expect("piped");
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let mut stdout = child.stdout.take().expect("piped");
+    let (send, receive) = channel();
+    std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let read = stdout.read_to_end(&mut all);
+        let _ = send.send(read.map(|_| all));
+    });
+    // The output ends when the oracle does; a hung one never sends it.
+    let stdout = receive.recv_timeout(patience);
+    let status = loop {
+        match child.try_wait().expect("a child can be waited for") {
+            Some(status) if stdout.is_ok() => break Some(status),
+            _ if Instant::now() >= deadline => break None,
+            _ => std::thread::sleep(Duration::from_micros(500)),
+        }
+    };
+    let Some(status) = status else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    writer
+        .join()
+        .expect("the writer ran")
+        .expect("the oracle read its input");
+    Some(Output {
+        status,
+        stdout: stdout.expect("checked").expect("readable output"),
+        stderr: Vec::new(),
+    })
 }

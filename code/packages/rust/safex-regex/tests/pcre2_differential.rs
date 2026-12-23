@@ -16,12 +16,14 @@ mod support;
 
 use safex_regex::{compile, Options};
 use std::fmt::Write as _;
-use std::io::Write as _;
 use std::ops::Range;
-use std::process::{Command, Stdio};
-use support::{texts, Seeded};
+use std::process::Command;
+use std::time::Duration;
+use support::{run_bounded, texts, Seeded};
 
 const SEED: u64 = 0x5AFE_2700_0003;
+/// A whole run takes well under this; a hung oracle fails the test.
+const PATIENCE: Duration = Duration::from_secs(600);
 const PATTERNS: u64 = 4_000;
 /// Texts that must actually be compared; a full run compares far more.
 const FLOOR: usize = 30_000;
@@ -164,16 +166,10 @@ fn accepted_ecmascript_patterns_agree_with_pcre2() {
         input.push('\n');
         cases.push((es, flags, subjects, wanted));
     }
-    let mut child = Command::new("pcre2test")
-        .arg("-q")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("pcre2test is installed");
-    let mut stdin = child.stdin.take().expect("piped");
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = child.wait_with_output().expect("pcre2test ran");
-    writer.join().unwrap().expect("pcre2test read its input");
+    let mut pcre2test = Command::new("pcre2test");
+    pcre2test.arg("-q");
+    let output = run_bounded(&mut pcre2test, input.into_bytes(), PATIENCE)
+        .expect("pcre2test answers in time");
     assert!(output.status.success(), "pcre2test: {}", output.status);
     let output = String::from_utf8_lossy(&output.stdout);
     // One answer per subject: the groups shown, or no match.

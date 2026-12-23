@@ -16,11 +16,13 @@ mod support;
 use safex_regex::{compile, ApiMode, Options};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::Write as _;
-use std::process::{Command, Stdio};
-use support::{flags, pattern, texts, Seeded, Syntax};
+use std::process::Command;
+use std::time::Duration;
+use support::{flags, pattern, run_bounded, texts, Seeded, Syntax};
 
 const SEED: u64 = 0x5AFE_2700_0002;
+/// A whole run takes well under this; a hung oracle fails the test.
+const PATIENCE: Duration = Duration::from_secs(600);
 const PATTERNS: u64 = 12_000;
 /// Texts that must actually be compared; a full run compares far more.
 const FLOOR: usize = 100_000;
@@ -128,17 +130,10 @@ fn accepted_ecmascript_patterns_agree_with_node() {
         input.push('\n');
         expected.push((source, flags, mode, subjects, cells));
     }
-    let mut child = Command::new("node")
-        .arg("-e")
-        .arg(SCRIPT)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("node is installed");
-    let mut stdin = child.stdin.take().expect("piped");
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = child.wait_with_output().expect("node ran");
-    writer.join().unwrap().expect("node read its input");
+    let mut node = Command::new("node");
+    node.arg("-e").arg(SCRIPT);
+    let output =
+        run_bounded(&mut node, input.into_bytes(), PATIENCE).expect("node answers in time");
     assert!(output.status.success(), "node: {}", output.status);
     let answers = String::from_utf8(output.stdout).unwrap();
     let tally = judge(&expected, &answers);
@@ -228,4 +223,15 @@ fn an_oracle_that_splits_every_text_compares_nothing() {
     let tally = judge(&three_texts(), "split\tsplit\tsplit\n");
     assert_eq!((tally.compared, tally.split), (0, 3));
     assert!(tally.compared < FLOOR);
+}
+
+/// An oracle that never ends gives no answer, and no answer fails.
+#[test]
+#[cfg(unix)]
+fn a_hung_oracle_is_given_up_on() {
+    let mut hung = Command::new("sleep");
+    hung.arg("5");
+    let started = std::time::Instant::now();
+    assert!(run_bounded(&mut hung, Vec::new(), Duration::from_millis(100)).is_none());
+    assert!(started.elapsed() < Duration::from_secs(4));
 }
