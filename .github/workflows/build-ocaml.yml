@@ -8,6 +8,9 @@ on:
   # still validated on every ci.yml change: its ungated contracts job runs
   # test_ocaml_toolchain_lock.py, and the lock contract requires that step to
   # stay. OCAML03 "Triggers".
+  #
+  # The macos-arm64 target runs only on the daily schedule and manual
+  # dispatch: hosted macOS runners are too scarce to queue one per change.
   push:
     branches: [main]
     paths:
@@ -30,6 +33,10 @@ on:
       - 'code/specs/fixtures/scaffold-generator/ocaml-*/**'
       - 'code/packages/ocaml/**'
       - 'code/programs/ocaml/**'
+  # Daily: the only automatic run of the macos-arm64 target (see the matrix).
+  # Off the hour and clear of ci.yml's 00:00 UTC cross-OS run.
+  schedule:
+    - cron: '37 7 * * *'
   workflow_dispatch:
 
 permissions:
@@ -68,19 +75,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: linux-x64
-            runner: ubuntu-24.04
-            runner-os: Linux
-            runner-arch: X64
-          - target: macos-arm64
-            runner: macos-15
-            runner-os: macOS
-            runner-arch: ARM64
-          - target: windows-x64
-            runner: windows-2022
-            runner-os: Windows
-            runner-arch: X64
+        # Linux and Windows on every change; macOS (scarce hosted runners)
+        # only on the daily schedule and manual dispatch. The contract builds
+        # this exact expression from the reviewed targets (OCAML03 "Triggers").
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[{"target":"linux-x64","runner":"ubuntu-24.04","runner-os":"Linux","runner-arch":"X64"},{"target":"macos-arm64","runner":"macos-15","runner-os":"macOS","runner-arch":"ARM64"},{"target":"windows-x64","runner":"windows-2022","runner-os":"Windows","runner-arch":"X64"}]' || '[{"target":"linux-x64","runner":"ubuntu-24.04","runner-os":"Linux","runner-arch":"X64"},{"target":"windows-x64","runner":"windows-2022","runner-os":"Windows","runner-arch":"X64"}]') }}
     steps:
       - name: Checkout reviewed source
         # actions/checkout v7.0.1 -- SHA is contract-bound in ocaml_toolchain_lock.py
@@ -215,19 +213,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: linux-x64
-            runner: ubuntu-24.04
-            runner-os: Linux
-            runner-arch: X64
-          - target: macos-arm64
-            runner: macos-15
-            runner-os: macOS
-            runner-arch: ARM64
-          - target: windows-x64
-            runner: windows-2022
-            runner-os: Windows
-            runner-arch: X64
+        # Linux and Windows on every change; macOS (scarce hosted runners)
+        # only on the daily schedule and manual dispatch. The contract builds
+        # this exact expression from the reviewed targets (OCAML03 "Triggers").
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[{"target":"linux-x64","runner":"ubuntu-24.04","runner-os":"Linux","runner-arch":"X64"},{"target":"macos-arm64","runner":"macos-15","runner-os":"macOS","runner-arch":"ARM64"},{"target":"windows-x64","runner":"windows-2022","runner-os":"Windows","runner-arch":"X64"}]' || '[{"target":"linux-x64","runner":"ubuntu-24.04","runner-os":"Linux","runner-arch":"X64"},{"target":"windows-x64","runner":"windows-2022","runner-os":"Windows","runner-arch":"X64"}]') }}
     steps:
       - name: Checkout reviewed source
         # actions/checkout v7.0.1 -- SHA is contract-bound in ocaml_toolchain_lock.py

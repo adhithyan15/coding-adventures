@@ -8,8 +8,7 @@
  * seeded random sample.
  */
 
-import assert from "node:assert/strict";
-import { describe, test as it } from "node:test";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { compress, decompress } from "../src/lz77.js";
 
 const LIMIT_MS = 10_000;
@@ -17,7 +16,8 @@ const LIMIT_MS = 10_000;
 function quick<T>(fn: () => T): T {
   const start = Date.now();
   const out = fn();
-  assert.ok(Date.now() - start < LIMIT_MS, "hostile input took too long");
+  // Elapsed milliseconds; failing here means hostile input took too long.
+  expect(Date.now() - start).toBeLessThan(LIMIT_MS);
   return out;
 }
 
@@ -38,23 +38,23 @@ function rng(seed: number) {
 
 describe("lz77 hostile headers", () => {
   it("max count header only", () => {
-    assert.equal(quick(() => decompress(bytes(255, 255, 255, 255))).length, 0);
+    expect(quick(() => decompress(bytes(255, 255, 255, 255))).length).toBe(0);
   });
 
   it("count larger than remaining bytes yields the present tokens", () => {
     const d = bytes(255, 255, 255, 255, 0, 0, 0, 104, 0, 0, 0, 105);
-    assert.equal(text(quick(() => decompress(d))), "hi");
-    assert.equal(text(decompress(bytes(255, 255, 255, 255, 0, 0, 0, 104, 0, 0, 0, 105, 0, 0, 0))), "hi");
+    expect(text(quick(() => decompress(d)))).toBe("hi");
+    expect(text(decompress(bytes(255, 255, 255, 255, 0, 0, 0, 104, 0, 0, 0, 105, 0, 0, 0)))).toBe("hi");
   });
 
   it("count smaller than remaining bytes stops at the count", () => {
-    assert.equal(text(decompress(bytes(0, 0, 0, 1, 0, 0, 0, 104, 0, 0, 0, 105))), "h");
+    expect(text(decompress(bytes(0, 0, 0, 1, 0, 0, 0, 104, 0, 0, 0, 105)))).toBe("h");
   });
 
   it("invalid offsets do not read undefined bytes", () => {
-    assert.equal(decompress(bytes(0, 0, 0, 1, 0, 5, 3, 120)).length, 0);
-    assert.equal(decompress(bytes(0, 0, 0, 1, 0, 0, 3, 120)).length, 0);
-    assert.equal(text(decompress(bytes(0, 0, 0, 2, 0, 0, 0, 97, 0, 9, 2, 122))), "a");
+    expect(decompress(bytes(0, 0, 0, 1, 0, 5, 3, 120)).length).toBe(0);
+    expect(decompress(bytes(0, 0, 0, 1, 0, 0, 3, 120)).length).toBe(0);
+    expect(text(decompress(bytes(0, 0, 0, 2, 0, 0, 0, 97, 0, 9, 2, 122)))).toBe("a");
   });
 });
 
@@ -66,7 +66,7 @@ describe("lz77 round trips", () => {
       for (let b = 0; b < 256; b++) inputs.push(bytes(a, b));
     }
     for (const d of inputs) {
-      assert.deepEqual(decompress(compress(d)), d);
+      expect(decompress(compress(d))).toEqual(d);
     }
   });
 
@@ -77,7 +77,7 @@ describe("lz77 round trips", () => {
       const len = 3 + Math.floor(next() * 597);
       const d = new Uint8Array(len);
       for (let j = 0; j < len; j++) d[j] = Math.floor(next() * alphabets[i % 4]);
-      assert.deepEqual(decompress(compress(d)), d);
+      expect(decompress(compress(d))).toEqual(d);
     }
   });
 });

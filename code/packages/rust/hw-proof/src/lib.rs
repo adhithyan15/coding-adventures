@@ -121,7 +121,8 @@ pub use limits::Limits;
 pub use mutant::{apply as apply_mutant, mutants, Mutant};
 pub use mutate::Mutation;
 pub use prove::{
-    calibrate, obligation_cnf, prove, prove_system, Calibration, Report, RowEvidence, Uncommitted,
+    calibrate, obligation_aigs, obligation_cnf, prove, prove_system, Calibration, ObligationAig,
+    Report, RowEvidence, Uncommitted,
 };
 pub use receipt::{
     check, closure, compare, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind,
