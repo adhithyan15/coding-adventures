@@ -3,6 +3,32 @@
 //! be quadratic, and one pattern must not use up the whole file's budget.
 
 use safex_lang::{compile, explain, Options, Parameters, SourceLimits, MAX_TOKENS_CEILING};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+thread_local! {
+    static ASKED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A meter of work that does not depend on the clock: every byte the running
+/// test asks the allocator for. The language rules have no step counter, and
+/// copying a set shows here however fast the machine is.
+struct Meter;
+
+// SAFETY: every call is passed to the system allocator unchanged; the counter
+// is a plain thread-local integer and allocates nothing.
+unsafe impl GlobalAlloc for Meter {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let _ = ASKED.try_with(|asked| asked.set(asked.get() + layout.size() as u64));
+        System.alloc(layout)
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        System.dealloc(pointer, layout);
+    }
+}
+
+#[global_allocator]
+static METER: Meter = Meter;
 
 const H: &str = "pattern p:\n    whole text\n    ";
 
@@ -98,6 +124,11 @@ fn low1_an_unfinished_analysis_says_so() {
 
 // ---- LOW-2 ----------------------------------------------------------------
 
+/// What one byte of source may make `compile` allocate, over the whole call.
+/// The shapes below take about 2,000; with the set of captures copied at
+/// every branch the first takes more than 20,000.
+const PER_SOURCE_BYTE: u64 = 4_000;
+
 /// Thousands of captures followed by thousands of branches, at the token
 /// ceiling. Copying the set of captures at every branch made this take over
 /// ten seconds.
@@ -131,19 +162,25 @@ fn low2_many_captures_and_branches_are_checked_quickly() {
             vec!["\"a\""; 16_000].join(" or ")
         ),
     ];
-    let mut slowest = 0.0_f64;
+    let mut most = 0;
     for source in sources {
+        let before = ASKED.with(Cell::get);
         let started = std::time::Instant::now();
         let result = compile(&source, None, &Parameters::new(), &options);
+        // The time is shown and not judged: a loaded machine is not a defect.
         let took = started.elapsed();
+        let asked = ASKED.with(Cell::get) - before;
         println!(
-            "{} bytes: {took:.2?}, {:?}",
+            "{} bytes: {took:.2?}, {asked} bytes allocated, {:?}",
             source.len(),
             result.err().map(|e| e.codes())
         );
-        slowest = slowest.max(took.as_secs_f64());
+        most = most.max(asked / source.len() as u64);
     }
-    assert!(slowest < 3.0, "{slowest} s");
+    assert!(
+        most < PER_SOURCE_BYTE,
+        "{most} bytes allocated per byte of source"
+    );
 }
 
 /// The captures that are surely present are the same as before the change.
