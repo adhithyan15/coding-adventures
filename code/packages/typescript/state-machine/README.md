@@ -52,7 +52,8 @@ const minimal = minimize(dfa);
 
 ## Running tests
 
-```bash
-npm ci
-npx vitest run --coverage
-```
+The tests live in
+[`code/programs/typescript/state-machine-test-cli`](../../../programs/typescript/state-machine-test-cli);
+this package's `BUILD` only builds and type-checks. See that program's `README.md`.
+
+Warrant contract: pending (`code/specs/contracts/state-machine/`).
