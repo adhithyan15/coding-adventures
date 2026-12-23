@@ -285,4 +285,5 @@ targets! {
     short_json_number, long_json_number: json_number;
     short_host_name, long_host_name: host_name;
     short_http_url, long_http_url: http_url;
+    short_mime_type, long_mime_type: mime_type;
 }

@@ -149,6 +149,14 @@ Captures `scheme`, `host`, `port`, `path`, `query`, `fragment`.
 *harmless* splits in a repetition that holds a look-ahead (the domain labels).
 The check for splits that would change a result did run, and passed.
 
+### `mime_type` (`safex-std/mime`)
+
+The WHATWG "valid MIME type string"
+<https://mimesniff.spec.whatwg.org/#valid-mime-type>: HTTP's `media-type`
+(RFC 9110 §8.3.1) with parameters and quoted strings. Captures `type`,
+`subtype` and `parameters` (as one text: a capture cannot repeat). Duplicate
+parameter names and IANA registration are not checked.
+
 <!-- built-ins -->
 
 ## Read this before using one
@@ -189,6 +197,8 @@ been shown. Nothing here is proved.
 | `http_url` | 20, 185, 186 | Every accepted text has the form of the stated subset | Vectors; every port to 99,999; every scalar value in a path and a query; differential with a control | Modelled |
 | `http_url` | 1333, 400 | Work is linear in the input, with a large factor in a search | Metered steps; budget errors are typed; harmless-split warnings are not analysed | Modelled |
 | `http_url` | 601, 918 | **Not addressed**: a well-formed URL may lead anywhere | none | `not-live` |
+| `mime_type` | 20, 185, 186 | Accepts exactly RFC 9110 `media-type` | Vectors; all strings to 8 characters over `a/;= "`; differential with a control | Modelled |
+| `mime_type` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, long blank and quoted runs included; `explain` finds no issue | Modelled |
 <!-- evidence -->
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The crate | 22 | No host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |

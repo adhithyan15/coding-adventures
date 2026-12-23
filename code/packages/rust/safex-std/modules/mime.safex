@@ -1,0 +1,53 @@
+safex 1
+
+# MIME types: the WHATWG MIME Sniffing Standard's "valid MIME type string",
+# https://mimesniff.spec.whatwg.org/#valid-mime-type
+# which is "a string that matches the media-type token production" of HTTP,
+# RFC 9110 sections 8.3.1, 5.6.6, 5.6.4 and 5.6.2
+# (https://www.rfc-editor.org/rfc/rfc9110#section-8.3.1):
+#
+#     media-type    = type "/" subtype parameters
+#     parameters    = *( OWS ";" OWS [ parameter ] )
+#     parameter     = token "=" ( token / quoted-string )
+#
+# Characters above U+007F appear only inside quoted strings, and only up to
+# U+00FF, which is HTTP's `obs-text` read one byte as one code point.
+#
+# THE PARAMETERS ARE CAPTURED AS ONE TEXT. A capture cannot be inside a
+# repetition, so use a parser to take them apart. Duplicate names are not
+# detected. Registration with IANA is not checked.
+#
+# This is stricter than the standard's own parser, which recovers from much.
+
+private snippet token_character:
+    ascii letter or digit or one of "!", "#", "$", "%", "&", "'", "*", "+", "-", ".", "^", "_", "`", "|", "~"
+
+private snippet token:
+    at least 1 of token_character
+
+private snippet whitespace_character:
+    one of " ", "\t"
+
+private snippet quoted_text:
+    one of "\t", " ", "!" or from "#" to "[" or from "]" to "~" or from "\u{80}" to "\u{FF}"
+
+private snippet quotable_character:
+    "\t" or from " " to "~" or from "\u{80}" to "\u{FF}"
+
+private snippet quoted_string:
+    "\""
+    any number of (either quoted_text or ("\\", quotable_character))
+    "\""
+
+# `OWS ";" OWS [parameter]`, repeated, written so that every text has one
+# reading: blanks belong to what follows them. The last line allows blanks
+# after a final ";" with no parameter.
+private snippet parameter_list:
+    any number of (any number of whitespace_character, ";", optional (any number of whitespace_character, token, "=", either token or quoted_string))
+    optional (after ";", at least 1 of whitespace_character)
+
+snippet mime_type:
+    capture type: token
+    "/"
+    capture subtype: token
+    capture parameters: parameter_list

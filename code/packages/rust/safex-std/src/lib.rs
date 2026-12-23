@@ -101,7 +101,9 @@ macro_rules! modules {
     };
 }
 
-modules!["ipv4", "uuid", "colour", "email", "rfc3339", "semver", "number", "hostname", "url"];
+modules![
+    "ipv4", "uuid", "colour", "email", "rfc3339", "semver", "number", "hostname", "url", "mime"
+];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,6 +197,11 @@ pub const BUILT_INS: &[BuiltIn] = &[
         name: "http_url",
         module: "safex-std/url",
         accepts: "an absolute http or https URL (a stated subset of the URL Standard)",
+    },
+    BuiltIn {
+        name: "mime_type",
+        module: "safex-std/mime",
+        accepts: "a valid MIME type string (HTTP media-type)",
     },
 ];
 

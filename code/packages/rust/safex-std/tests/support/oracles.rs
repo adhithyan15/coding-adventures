@@ -248,3 +248,66 @@ pub fn http_url(s: &str) -> bool {
         && url_units(query)
         && url_units(fragment)
 }
+
+/// RFC 9110 §5.6.2 `token`: the length of the token `s` begins with.
+fn token_length(s: &str) -> usize {
+    s.bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(b))
+        .count()
+}
+
+fn after_token(s: &str) -> Option<&str> {
+    let n = token_length(s);
+    (n > 0).then(|| &s[n..])
+}
+
+/// What follows the `quoted-string` `s` begins with (§5.6.4).
+fn after_quoted(s: &str) -> Option<&str> {
+    let mut chars = s.strip_prefix('"')?.chars();
+    let allowed = |c: char| matches!(c, '\t' | ' '..='~' | '\u{80}'..='\u{FF}');
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some(chars.as_str()),
+            '\\' => {
+                if !chars.next().is_some_and(allowed) {
+                    return None;
+                }
+            }
+            c if allowed(c) => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// RFC 9110 §8.3.1 `media-type`, read left to right.
+pub fn mime_type(s: &str) -> bool {
+    let blank = [' ', '\t'];
+    let Some(mut rest) = after_token(s)
+        .and_then(|r| r.strip_prefix('/'))
+        .and_then(after_token)
+    else {
+        return false;
+    };
+    while !rest.is_empty() {
+        let Some(after) = rest.trim_start_matches(blank).strip_prefix(';') else {
+            return false;
+        };
+        rest = after;
+        let next = rest.trim_start_matches(blank);
+        if next.is_empty() {
+            return true;
+        }
+        if next.starts_with(';') {
+            continue;
+        }
+        let Some(value) = after_token(next).and_then(|r| r.strip_prefix('=')) else {
+            return false;
+        };
+        let Some(after) = after_quoted(value).or_else(|| after_token(value)) else {
+            return false;
+        };
+        rest = after;
+    }
+    true
+}
