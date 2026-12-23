@@ -74,8 +74,11 @@ through the preload. `Suite.run` takes two ports (`src/host-ports.ts`):
   it the report is only in `Summary.tapOutput`.
 - `report`, a `HostReport`: diagnostics that are not TAP (a panic's stack).
 
-`checkProperty` and `assertProperty` do not read `CI`: pass `isCi: true` where
-the output is public, so that a counterexample is reported only as a digest.
+A failing property reports only a digest of its counterexample, and omits the
+text of anything thrown, which may quote the input. To see them while debugging
+on your own machine, pass `revealCounterexamples: true` to `checkProperty`,
+`assertProperty` or `executeWarrantModule`. Do not turn it on where output is
+public. No environment variable is read.
 A self-test scans `src/` for host globals. `bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
 declares none of that authority; rebuilding it as a composition package is
 separate work.

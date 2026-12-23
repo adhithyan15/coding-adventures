@@ -136,8 +136,9 @@ for `--sabotage never-pass` with test files and rejects every other mode there
 injected `HostTapOut` and other diagnostics only to a `HostReport`
 (`src/host-ports.ts`); with neither, the report is in `Summary.tapOutput`. Ids
 and messages are escaped as `host-tap-out` (VER38) fixes, so none can forge a
-TAP line. The property runner reads no `CI` variable: its caller passes
-`isCi`. Assertions in this package's hooks and in `describe` bodies keep their real
+TAP line. A failing property reports only a
+digest, with no input and no thrown text, unless its caller passes
+`revealCounterexamples: true`; no `CI` variable is read. Assertions in this package's hooks and in `describe` bodies keep their real
 verdict.
 
 Each test defined with this package's `it`/`test` reports whether its own body

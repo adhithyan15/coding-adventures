@@ -463,10 +463,12 @@ export interface PbtOptions {
   maxRetries?: number;
   maxShrinkSteps?: number;
   /**
-   * True when the output is public (a CI log): a counterexample is then reported
-   * only as a digest.  Defaults to false.  Callers running in CI must pass it.
+   * Put the raw counterexample, and the text of anything thrown, in the failure
+   * message.  Defaults to false: a failure then carries only a digest, because
+   * output may be public and a reproducing input must never be in it (TF01 §7,
+   * VER00 §7.3).  Turn it on only to debug on your own machine.
    */
-  isCi?: boolean;
+  revealCounterexamples?: boolean;
 }
 
 export function checkProperty<T>(
@@ -478,8 +480,14 @@ export function checkProperty<T>(
 ): Verdict {
   const rng = new SplitMix64(seed);
   const numTests = options.numTests ?? 100;
-  // Injected by the caller; this library does not look at the host's environment.
-  const isCi = options.isCi ?? false;
+  // Only the exact value `true` reveals.  It is the caller's choice; this library
+  // does not look at the host's environment.
+  const reveal = options.revealCounterexamples === true;
+
+  // What was thrown may quote the input (a failed `expect` does), so its text is
+  // as sensitive as the input itself.
+  const thrown = (err: unknown): string =>
+    reveal ? `: ${err instanceof Error ? err.message : String(err)}` : "";
 
   for (let iteration = 1; iteration <= numTests; iteration++) {
     let candidate: T;
@@ -496,7 +504,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_EXHAUSTED,
-        message: `generator error at iteration ${iteration}: ${err instanceof Error ? err.message : String(err)}`,
+        message: `generator error at iteration ${iteration}${thrown(err)}`,
       };
     }
 
@@ -507,7 +515,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_PANIC,
-        message: `property evaluation panicked at iteration ${iteration}: ${err instanceof Error ? err.message : String(err)}`,
+        message: `property evaluation panicked at iteration ${iteration}${thrown(err)}`,
       };
     }
 
@@ -522,7 +530,7 @@ export function checkProperty<T>(
         }
       }
 
-      if (isCi) {
+      if (!reveal) {
         const reproStr = `iter:${iteration};steps:${steps};shrunk:${JSON.stringify(minimal, (_, v) => typeof v === "bigint" ? v.toString() : v)}`;
         const encoder = new TextEncoder();
         const digest = fnv1a64(encoder.encode(reproStr));
