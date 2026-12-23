@@ -1,5 +1,35 @@
 # Changelog — regex-engine
 
+## 0.9.0 — Unreleased
+
+### Multi-line mode and scoped flags (#22595, legacy profile)
+
+- `(?m)` now works. `^` also matches right after a `\n`, and `$` right before
+  one, as in the `regex` crate. `\A`, `\z`, and `^`/`$` without `(?m)` still
+  mean the two ends of the text.
+- `(?flags)` anywhere in a pattern applies to the end of the enclosing group,
+  and `(?flags:…)` scopes flags to a group, for `i`, `m`, `s` and `-`. Both
+  were compile errors before (except a `(?…)` at the very start).
+
+### Behaviour changes
+
+- A leading `(?m)` used to be accepted and ignored. Patterns that have it now
+  match at line breaks.
+- An inline flag now overrides the builder: `(?-i)` or `(?-s)` turns off
+  `case_insensitive(true)` or `dot_matches_new_line(true)`. Previously the two
+  were OR-ed together.
+
+### Limits
+
+- `u`, `U` and `x` are still accepted only in a leading `(?…)`, where `U` and
+  `x` have no effect; `regex` accepts them anywhere and implements them.
+- The `checked` profile is unchanged and refuses every flag group.
+
+### Qualification pins
+
+- Refreshed the SafeX profile and scalar-receipt source identities for the
+  changed `ast.rs`, `lib.rs`, `program.rs`, manifest and workspace lock.
+
 ## 0.8.0 — Unreleased
 
 ### Anchors and code-point escapes (legacy profile)

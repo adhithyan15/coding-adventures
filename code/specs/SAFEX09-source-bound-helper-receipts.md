@@ -207,19 +207,22 @@ at reviewed source commit `5fb91839cbbd9cdbc734f8f97d326314e1b29b4a`; they are
 trusted profile inputs, not values learned from an incoming source frame or
 receipt. The `ast.rs`, `checked.rs` and `lib.rs` digests were refreshed for regex-engine
 0.7.0 (issue #22557, a legacy-parser fix), and the `ast.rs` digest again for
-0.8.0 (legacy-parser anchors and code-point escapes); the helper, module
-declaration, caller and their selectors are unchanged. If the reviewed source head changes before implementation or
+0.8.0 (legacy-parser anchors and code-point escapes). For 0.9.0 (legacy-profile
+multi-line anchors and scoped flags, #22595) the `ast.rs`, `lib.rs` and
+`program.rs` digests were refreshed, along with the byte offsets below; the
+text of the helper, module declaration, caller and call expression is
+unchanged. If the reviewed source head changes before implementation or
 publication, refresh the full table and selectors from that new reviewed Git
 tree before using the profile.
 
 | Frame path (relative to `src/`) | SHA-256 |
 | --- | --- |
-| `ast.rs` | `c79b3f95d72c80d0075dd623b74679d6af79b32fb7302fe304930094495808ea` |
+| `ast.rs` | `8cd4cf18d1e6aeaf24ae1673066b49fa9d775a567bc032bc63622237992022c7` |
 | `casefold.rs` | `cea5cea92cf3ec66cd5ee4241bc6f97099d273dcdb4258e7fc66612f590f7f7e` |
 | `checked.rs` | `5b290573a6d1e666a203f2e56ffeb748ce13cbbdcecca7e517209163fc2e764c` |
 | `checked/runtime.rs` | `6d9ab1379c9659a1ae5213e51d7c376991ac8be156c9a63626c66074334b746c` |
-| `lib.rs` | `9bee73b00a6b2dbb5593732c62765738ab6e4133bf2a7fc69436573896895d58` |
-| `program.rs` | `8bc681f7b80bc4025e9f36c268fb94650ae289580304facfb9e10966ad4b4de0` |
+| `lib.rs` | `9e39af078a2196d46479e87e311de2c327e962778c4c7b5c2ec18cc7ce7ae0b3` |
+| `program.rs` | `4ad1597384360bce9ec84bdd89079350fac5c69aebfa18a786fefea6d8a57315` |
 | `scalar.rs` | `63a55c18738cd526119740be97b104b4f9d71c1c3560988855be8c66d01ebf23` |
 | `unicode_tables.rs` | `446973f7f740038a9c4be4e3460eaade43b85cd926865e9087ed078d2d91a69c` |
 
@@ -232,11 +235,11 @@ is `[365, 473)` (the parser includes the trailing newline in these AST ranges).
 The adopter MUST compare both AST spans to these literal selector constants
 before lowering or constructing the symbolic model; it may not merely capture
 the parser-produced spans dynamically. The trusted `mod scalar;` declaration
-in `lib.rs` spans `[2204, 2215)`. In `program.rs`, the
-trusted `class_matches_checked` declaration begins at byte 65416, its body
-spans `[65613, 66198)`, and the unique call expression
+in `lib.rs` spans `[2310, 2321)`. In `program.rs`, the
+trusted `class_matches_checked` declaration begins at byte 67063, its body
+spans `[67260, 67845)`, and the unique call expression
 `scalar_range_relation(u32::from(ch), u32::from(range.start),
-u32::from(range.end))` spans `[65846, 65928)`. Whole-file pins for `lib.rs` and
+u32::from(range.end))` spans `[67493, 67575)`. Whole-file pins for `lib.rs` and
 `program.rs` detect source changes around these spans, including comments,
 raw-string decoys, call-before-charge edits, and mapping changes. This is a
 reviewed byte-pinned snapshot check, not a general parser-proven call graph or

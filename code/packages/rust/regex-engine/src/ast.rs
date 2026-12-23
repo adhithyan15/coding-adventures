@@ -9,7 +9,8 @@
 //! (`\d \w \s` and their negations, plus escaped metacharacters), character
 //! classes `[...]`/`[^...]` with ranges, groups `(...)`/`(?:...)`, alternation
 //! `|`, the quantifiers `* + ?` and `{m}`/`{m,}`/`{m,n}` (greedy or lazy), the
-//! anchors `^ $ \A \z`, word boundaries `\b \B`, and code-point escapes
+//! anchors `^ $ \A \z` (see [`Assertion`]), word boundaries `\b \B`, flag
+//! groups (`(?m)`, `(?i-s:…)`), and code-point escapes
 //! (`\x41`, `\u0041`, `\U{41}`; see [`HexKind`]). Character classes (`\d\w\s`,
 //! `\p{Alphabetic|Mark|Nd}`) are Unicode-aware by default (backed by generated
 //! tables in `crate::unicode_tables`); `(?-u)` selects the ASCII sets.
@@ -87,14 +88,52 @@ pub struct Class {
 }
 
 /// An assertion is a zero-width condition on a position in the input.
+///
+/// ## The four anchors
+///
+/// An anchor consumes nothing; it only asks *where we are*. Without the `m`
+/// (multi-line) flag, `^` and `$` mean the two ends of the whole text. Under
+/// `(?m)` they mean the two ends of any *line*, and a line ends at `\n` and at
+/// nothing else (`\r` is an ordinary character). `\A` and `\z` never change.
+///
+/// Take the text `"ab\ncd\n"`. Its positions are numbered between the
+/// characters:
+///
+/// ```text
+///    a   b   \n   c   d   \n
+///  0   1   2    3   4   5    6
+///  |       |    |       |    |
+///  start   |    |       |    end
+///          |    |       before the final \n
+///          |    after a \n (middle)
+///          before a \n (middle)
+/// ```
+///
+/// | position              | `^` | `(?m)^` | `$` | `(?m)$` | `\A` | `\z` |
+/// |-----------------------|-----|---------|-----|---------|------|------|
+/// | 0, start of text      | yes | yes     | no  | no      | yes  | no   |
+/// | 2, before a `\n`      | no  | no      | no  | yes     | no   | no   |
+/// | 3, after a `\n`       | no  | yes     | no  | no      | no   | no   |
+/// | 5, before final `\n`  | no  | no      | no  | yes     | no   | no   |
+/// | 6, end of text        | no  | yes (*) | yes | yes     | no   | yes  |
+///
+/// (*) Position 6 is "after a `\n`" here because this text ends in one, so it
+/// is the start of an empty last line. If the text did not end in `\n`, `(?m)^`
+/// would not hold at the end (unless the text were empty, where start and end
+/// are the same position and every anchor holds).
+///
+/// Note row 5: unlike Perl, plain `$` does **not** hold before a final `\n`.
+/// The `regex` crate agrees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Assertion {
-    /// `^` or `\A` — start of the input. This engine is not multi-line, so the
-    /// two mean the same. If `(?m)` is ever implemented, `^` needs its own
-    /// variant: `\A` must stay here.
+    /// `\A`, or `^` without `(?m)` — the start of the input.
     StartText,
-    /// `$` or `\z` — end of the input (the same note applies to `\z`).
+    /// `\z`, or `$` without `(?m)` — the end of the input.
     EndText,
+    /// `^` under `(?m)` — the start of the input, or just after a `\n`.
+    StartLine,
+    /// `$` under `(?m)` — the end of the input, or just before a `\n`.
+    EndLine,
     /// `\b` — a word boundary (Unicode word set by default; ASCII under `(?-u)`).
     WordBoundary,
     /// `\B` — a non-word-boundary.
@@ -134,10 +173,34 @@ pub enum Ast {
         inner: Box<Ast>,
         capture: Option<usize>,
     },
+    /// A character-consuming atom (literal, class or `.`) that sits where the
+    /// `i` or `s` flag differs from the flags [`parse`] returns, as in the `a`
+    /// of `x(?i:a)`. It carries the values in force for this one atom. Only the
+    /// legacy profile produces it.
+    ///
+    /// The `m` flag needs no such node: the parser resolves it on the spot by
+    /// choosing which [`Assertion`] `^` or `$` becomes.
+    Flagged {
+        case_insensitive: bool,
+        dot_all: bool,
+        inner: Box<Ast>,
+    },
 }
 
-/// Flags that can be toggled inline at the very start of a pattern (`(?is)`),
-/// mirroring the small subset of the `regex` crate's flags this engine needs.
+/// The flags in force at one point of a pattern, mirroring the small subset of
+/// the `regex` crate's flags this engine needs.
+///
+/// Flags are lexically scoped, like variables:
+///
+/// | written     | applies to                                           |
+/// |-------------|------------------------------------------------------|
+/// | `(?m)`      | from here to the end of the enclosing group          |
+/// | `(?m:…)`    | inside these parentheses only                        |
+/// | `(?-m)`     | turns `m` off, from here to the end of the group     |
+/// | `(?i-m:…)`  | `i` on and `m` off, inside these parentheses only    |
+///
+/// "To the end of the enclosing group" crosses `|`: in `(?:a(?i)b|c)d` both `b`
+/// and `c` ignore case, and `d` does not.
 #[derive(Debug, Clone, Copy)]
 pub struct Flags {
     pub case_insensitive: bool,
@@ -146,6 +209,8 @@ pub struct Flags {
     /// are the Unicode classes and `\b` uses Unicode word characters. `(?-u)`
     /// switches them to the ASCII sets.
     pub unicode: bool,
+    /// Multi-line mode: `^` and `$` also match at line breaks.
+    pub multi_line: bool,
 }
 
 impl Default for Flags {
@@ -154,6 +219,7 @@ impl Default for Flags {
             case_insensitive: false,
             dot_matches_new_line: false,
             unicode: true,
+            multi_line: false,
         }
     }
 }
@@ -169,20 +235,20 @@ pub(crate) const NEST_LIMIT: u32 = 250;
 pub(crate) const REPEAT_LIMIT: u32 = 100_000;
 
 /// Parse `pattern` into an [`Ast`], returning the tree, the number of capturing
-/// groups, and any leading inline flags.
+/// groups, and the pattern's base flags.
 ///
-/// `case_insensitive` is the *builder's* flag. It is needed at parse time for
-/// exactly one construct, a negated property inside a class (`[\P{M}]`), whose
-/// complement must be taken after case folding (see [`ClassItem`]). The returned
-/// [`Flags`] still report only what the pattern itself said.
-pub fn parse(pattern: &str, case_insensitive: bool) -> Result<(Ast, usize, Flags), ParseError> {
+/// `initial` holds the *builder's* flags, so that an inline flag can override
+/// them (`(?-i)` under `case_insensitive(true)`). The returned [`Flags`] are
+/// `initial` as modified by a `(?…)` group at the very start of the pattern.
+/// Atoms under different `i`/`s` values are wrapped in [`Ast::Flagged`].
+pub fn parse(pattern: &str, initial: Flags) -> Result<(Ast, usize, Flags), ParseError> {
     let mut p = Parser {
-        builder_case_insensitive: case_insensitive,
         chars: pattern.chars().collect(),
         byte_offsets: Vec::new(),
         pos: 0,
         group_count: 0,
-        flags: Flags::default(),
+        flags: initial,
+        base: initial,
         max_steps: None,
         max_nodes: None,
         max_nesting: NEST_LIMIT as usize,
@@ -232,13 +298,12 @@ pub(crate) fn parse_checked(
     }
     byte_offsets.push(pattern.len());
     let mut p = Parser {
-        // The checked profile has no case-insensitivity.
-        builder_case_insensitive: false,
         chars,
         byte_offsets,
         pos: 0,
         group_count: 0,
         flags: Flags::default(),
+        base: Flags::default(),
         max_steps: Some(max_steps),
         max_nodes: Some(max_nodes),
         max_nesting,
@@ -295,8 +360,10 @@ struct Parser {
     byte_offsets: Vec<usize>,
     pos: usize,
     group_count: usize,
+    /// The flags in force at the current position.
     flags: Flags,
-    builder_case_insensitive: bool,
+    /// The flags the whole program is compiled with.
+    base: Flags,
     max_steps: Option<usize>,
     max_nodes: Option<usize>,
     max_nesting: usize,
@@ -367,6 +434,7 @@ impl Parser {
 
     fn parse_all(&mut self) -> Result<(Ast, usize, Flags), ParseError> {
         self.parse_leading_flags();
+        self.base = self.flags;
         let parsed = self.parse_alternation(0);
         if let Some(reason) = self.budget_failure {
             return Err(ParseError(format!("resource limit: {reason:?}")));
@@ -382,7 +450,7 @@ impl Parser {
         if let Some(reason) = self.budget_failure {
             return Err(ParseError(format!("resource limit: {reason:?}")));
         }
-        Ok((ast, self.group_count, self.flags))
+        Ok((ast, self.group_count, self.base))
     }
 
     fn charge_step(&mut self) -> bool {
@@ -547,7 +615,7 @@ impl Parser {
         // non-flag construct such as `(?:`. A `-` negates the flags that follow
         // it (e.g. `(?i-u)` = case-insensitive, Unicode off).
         let mut j = self.pos + 2;
-        let mut f = Flags::default();
+        let mut f = self.flags;
         let mut on = true;
         while let Some(c) = self.peek_at(j) {
             match c {
@@ -555,7 +623,8 @@ impl Parser {
                 'i' => f.case_insensitive = on,
                 's' => f.dot_matches_new_line = on,
                 'u' => f.unicode = on,
-                'U' | 'm' | 'x' => {} // accepted, no effect in this engine
+                'm' => f.multi_line = on,
+                'U' | 'x' => {} // accepted, no effect in this engine
                 ')' => {
                     self.flags = f;
                     self.pos = j + 1;
@@ -565,6 +634,102 @@ impl Parser {
             }
             j += 1;
         }
+    }
+
+    /// Read the letters of a flag group, the `(?` already consumed, up to and
+    /// including its `)` or `:`. Returns the resulting flags and whether it was
+    /// a `:`, that is, a scoped group.
+    ///
+    /// Only `i`, `m` and `s` can change in the middle of a pattern. `u` changes
+    /// what `\b` means and `U`/`x` are not implemented, so those stay confined
+    /// to the leading group (see [`parse_leading_flags`](Self::parse_leading_flags)).
+    fn parse_flag_letters(&mut self) -> Result<(Flags, bool), ParseError> {
+        let error = |why: &str| Err(ParseError(why.to_string()));
+        let mut flags = self.flags;
+        let mut on = true;
+        // Letters already named, so `(?ii)` and `(?i-i)` can be refused.
+        let mut seen = String::new();
+        let mut dangling = false;
+        loop {
+            let Some(c) = self.bump() else {
+                return error("unclosed flag group `(?`");
+            };
+            match c {
+                ')' | ':' => {
+                    if dangling {
+                        return error("flag negation `-` with no flag after it");
+                    }
+                    if c == ')' && seen.is_empty() {
+                        return error("empty flag group `(?)`");
+                    }
+                    return Ok((flags, c == ':'));
+                }
+                '-' if on => {
+                    on = false;
+                    dangling = true;
+                    continue;
+                }
+                '-' => return error("repeated `-` in a flag group"),
+                'i' | 'm' | 's' if seen.contains(c) => {
+                    return Err(ParseError(format!("flag `{c}` given twice")))
+                }
+                'i' => flags.case_insensitive = on,
+                'm' => flags.multi_line = on,
+                's' => flags.dot_matches_new_line = on,
+                'u' | 'U' | 'x' => {
+                    return Err(ParseError(format!(
+                        "flag `{c}` is only supported in a `(?…)` at the start of the pattern"
+                    )))
+                }
+                other => return Err(ParseError(format!("unsupported group flag `(?{other}`"))),
+            }
+            seen.push(c);
+            dangling = false;
+        }
+    }
+
+    /// If a flag *directive* such as `(?m)` starts here, consume it, switch the
+    /// current flags and return `true`. A directive is not an item: it matches
+    /// nothing and cannot be repeated, so `(?m)*` is an error. Scoped groups
+    /// (`(?m:…)`) and everything else are left for [`parse_group`](Self::parse_group).
+    fn eat_flag_directive(&mut self) -> Result<bool, ParseError> {
+        if self.checked_profile
+            || self.peek() != Some('(')
+            || self.peek_at(self.pos + 1) != Some('?')
+            || !self.peek_at(self.pos + 2).is_some_and(is_flag_start)
+        {
+            return Ok(false);
+        }
+        let start = self.pos;
+        self.pos += 2;
+        let (flags, scoped) = self.parse_flag_letters()?;
+        if scoped {
+            self.pos = start;
+            return Ok(false);
+        }
+        self.flags = flags;
+        Ok(true)
+    }
+
+    /// Record on a character-consuming atom any `i`/`s` value that differs from
+    /// the program-wide one. Everything else passes through untouched.
+    fn apply_scoped_flags(&mut self, atom: Ast) -> Result<Ast, ParseError> {
+        let differs = match atom {
+            Ast::Literal(_) | Ast::Class(_) => {
+                self.flags.case_insensitive != self.base.case_insensitive
+            }
+            Ast::AnyChar => self.flags.dot_matches_new_line != self.base.dot_matches_new_line,
+            _ => false,
+        };
+        if !differs {
+            return Ok(atom);
+        }
+        self.charge_node()?;
+        Ok(Ast::Flagged {
+            case_insensitive: self.flags.case_insensitive,
+            dot_all: self.flags.dot_matches_new_line,
+            inner: Box::new(atom),
+        })
     }
 
     /// `alternation := concat ('|' concat)*`
@@ -581,14 +746,16 @@ impl Parser {
         }
     }
 
-    /// `concat := repeat*`
+    /// `concat := (flag-directive | repeat)*`
     fn parse_concat(&mut self, depth: u32) -> Result<Ast, ParseError> {
         let mut items = Vec::new();
         while let Some(c) = self.peek() {
             if c == '|' || c == ')' {
                 break;
             }
-            items.push(self.parse_repeat(depth)?);
+            if !self.eat_flag_directive()? {
+                items.push(self.parse_repeat(depth)?);
+            }
         }
         Ok(match items.len() {
             0 => {
@@ -607,6 +774,7 @@ impl Parser {
     fn parse_repeat(&mut self, depth: u32) -> Result<Ast, ParseError> {
         self.charge_node()?;
         let atom = self.parse_atom(depth)?;
+        let atom = self.apply_scoped_flags(atom)?;
         let (min, max) = match self.peek() {
             Some('*') => {
                 self.bump();
@@ -771,13 +939,23 @@ impl Parser {
                 self.bump();
                 Ok(Ast::AnyChar)
             }
+            // Which anchor `^`/`$` is depends on `m` *here*, so it is settled
+            // now and the matcher needs no flag.
             Some('^') => {
                 self.bump();
-                Ok(Ast::Assert(Assertion::StartText))
+                Ok(Ast::Assert(if self.flags.multi_line {
+                    Assertion::StartLine
+                } else {
+                    Assertion::StartText
+                }))
             }
             Some('$') => {
                 self.bump();
-                Ok(Ast::Assert(Assertion::EndText))
+                Ok(Ast::Assert(if self.flags.multi_line {
+                    Assertion::EndLine
+                } else {
+                    Assertion::EndText
+                }))
             }
             Some('\\') => self.parse_escape(),
             Some(c @ (']' | '}' | '{')) if self.checked_profile => {
@@ -820,10 +998,20 @@ impl Parser {
             return Err(ParseError("resource limit: nesting depth".into()));
         }
         self.bump(); // '('
+                     // Flags set inside a group end with it.
+        let outer_flags = self.flags;
         let capture = if self.peek() == Some('?') {
             self.bump(); // '?'
             match self.bump() {
                 Some(':') => None,
+                // A scoped flag group: `(?m:…)`, `(?i-s:…)`. Directives such as
+                // `(?m)` never reach here; `parse_concat` consumes them.
+                Some(c) if !self.checked_profile && is_flag_start(c) => {
+                    self.pos -= 1;
+                    let (flags, _) = self.parse_flag_letters()?;
+                    self.flags = flags;
+                    None
+                }
                 other => {
                     if self.checked_profile {
                         let kind = match other {
@@ -871,6 +1059,7 @@ impl Parser {
             Some(self.group_count)
         };
         let inner = self.parse_alternation(depth + 1)?;
+        self.flags = outer_flags;
         if !self.eat(')') {
             if self.checked_profile {
                 self.checked_invalid(
@@ -1229,7 +1418,7 @@ impl Parser {
                     'P' => {
                         let mut class = self.parse_unicode_property(true)?;
                         // Fold first, complement second (see `ClassItem`).
-                        if u && (self.flags.case_insensitive || self.builder_case_insensitive) {
+                        if u && self.flags.case_insensitive {
                             class = case_fold_closure(class);
                         }
                         ClassItem::from(class)
@@ -1454,6 +1643,12 @@ fn case_fold_closure(class: Class) -> Class {
         }
     }
     make_class(class.negated, ranges)
+}
+
+/// Whether `c`, right after `(?`, begins a flag group (rather than `(?:`,
+/// `(?=`, `(?<name>` and friends).
+fn is_flag_start(c: char) -> bool {
+    matches!(c, 'i' | 'm' | 's' | 'u' | 'U' | 'x' | '-' | ')')
 }
 
 /// Whether `\c` may stand for the literal `c`. This is the `regex` crate's rule:

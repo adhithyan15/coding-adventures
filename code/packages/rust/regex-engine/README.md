@@ -60,11 +60,36 @@ punctuation; the Unicode property classes `\p{Alphabetic}`, `\p{Mark}`,
 `\p{Nd}` (and `\P{…}`); `[...]`/`[^...]` with ranges, where the shorthand and
 property escapes (negated ones included) add their set to the class;
 `(...)`/`(?:...)`; `|`; `* + ?` and `{m}`/`{m,}`/`{m,n}` (greedy or lazy);
-`^ $ \A \z`; `\b \B`; code-point escapes (below); leading
-`(?i)`/`(?s)`/`(?u)`.
+`^ $ \A \z`; `\b \B`; code-point escapes (below); flag groups (below).
 
-`\A` and `\z` are the start and end of the text, unaffected by any flag. (`^`
-and `$` are too: `(?m)` is accepted but does nothing here.)
+### Anchors and `(?m)`
+
+| Anchor | Without `(?m)` | Under `(?m)` |
+| --- | --- | --- |
+| `^` | start of text | start of text, or right after a `\n` |
+| `$` | very end of text | end of text, or right before a `\n` |
+| `\A` | start of text | start of text |
+| `\z` | very end of text | very end of text |
+
+As in the `regex` crate, only `\n` ends a line (there is no CRLF mode), and
+plain `$` does not match before a trailing `\n`.
+
+```rust
+use regex_engine::Regex;
+
+let keys = Regex::new(r"(?m)^\w+:$").unwrap();
+let found: Vec<_> = keys.find_iter("a:\n  b:\nc:\n").map(|m| m.as_str()).collect();
+assert_eq!(found, ["a:", "c:"]);
+```
+
+### Flag groups
+
+`(?i)`, `(?m)` and `(?s)` apply from where they appear to the end of the
+enclosing group; `(?i:…)` applies inside its parentheses only; `-` turns a flag
+off (`(?-m)`, `(?i-m:…)`). Inline flags override the builder's. `u`, `U` and
+`x` are accepted only in a `(?…)` at the very start of the pattern (`(?-u)`
+selects ASCII classes; `U` and `x` have no effect); elsewhere they are compile
+errors.
 
 A code-point escape works inside and outside classes, including as a range
 endpoint (`[\x00-\x1F]`), and case-folds under `(?i)`:

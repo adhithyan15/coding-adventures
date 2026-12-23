@@ -23,8 +23,9 @@
 //! the Unicode property classes `\p{Alphabetic}`, `\p{Mark}`, `\p{Nd}` (and
 //! `\P{…}`); character classes `[...]`/`[^...]` with ranges; groups `(...)` and
 //! `(?:...)`; alternation `|`; the quantifiers `* + ?` and `{m}`/`{m,}`/`{m,n}`,
-//! greedy or lazy (`*?` …); the anchors `^ $`; word boundaries `\b \B`; and the
-//! leading inline flags `(?i)` / `(?s)` / `(?u)`.
+//! greedy or lazy (`*?` …); the anchors `^ $ \A \z`, where `(?m)` makes `^`/`$`
+//! match at line breaks; word boundaries `\b \B`; the flags `i`, `m`, `s`, inline
+//! (`(?m)`) or scoped (`(?i-m:…)`); and `(?u)` / `(?-u)` at the start.
 //!
 //! Character classes and `\b` are **Unicode-aware by default** (matching the
 //! `regex` crate), backed by generated tables in [`unicode_tables`]; `(?-u)`
@@ -498,15 +499,15 @@ impl<'a> RegexBuilder<'a> {
 
     /// Compile the configured pattern.
     pub fn build(&self) -> Result<Regex, Error> {
-        let (tree, group_count, mut flags) =
-            ast::parse(self.pattern, self.case_insensitive).map_err(|e| Error(e.to_string()))?;
-        // Builder flags OR the inline `(?…)` flags. `unicode` is carried straight
-        // from the pattern's inline flags (default on; `(?-u)` turns it off).
-        flags = Flags {
-            case_insensitive: flags.case_insensitive || self.case_insensitive,
-            dot_matches_new_line: flags.dot_matches_new_line || self.dot_matches_new_line,
-            unicode: flags.unicode,
+        // The builder sets the starting flags; inline `(?…)` flags override
+        // them. `unicode` and `multi_line` are controlled by the pattern only.
+        let initial = Flags {
+            case_insensitive: self.case_insensitive,
+            dot_matches_new_line: self.dot_matches_new_line,
+            ..Flags::default()
         };
+        let (tree, group_count, flags) =
+            ast::parse(self.pattern, initial).map_err(|e| Error(e.to_string()))?;
         let program = program::compile(&tree, group_count, flags, MAX_PROGRAM_INSTS)
             .map_err(|e| Error(e.to_string()))?;
         Ok(Regex { program })

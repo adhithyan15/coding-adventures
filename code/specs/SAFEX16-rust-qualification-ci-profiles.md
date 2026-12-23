@@ -1038,3 +1038,23 @@ replaced identities are:
 | `code/packages/rust/regex-engine/src/ast.rs` | `9cff8cc28d9b5087d1ddd41b32445f7daaededd3` | `c79b3f95d72c80d0075dd623b74679d6af79b32fb7302fe304930094495808ea` |
 | `code/packages/rust/regex-engine/Cargo.toml` | `bfd4c5ebb162a380308790ea3d35ccc6689370c5` | `eb386790e648cf55c9459abaab48e21439219e8fdafa10e5525f7b50b926ddfe` |
 | `code/packages/rust/Cargo.lock` | `01fe59447a7682688c579eea20ea6468ba58aed0` | `aa60c3f2bc998ad7ba4eb84035f91d42bc0c166e744dab94769b097d69539f66` |
+
+### regex-engine 0.9.0 legacy-parser reconciliation
+
+regex-engine 0.9.0 implements multi-line `^`/`$` under `(?m)` and scoped flag
+groups in the legacy `Regex` profile (#22595). It changes `ast.rs` (the parser
+shared with the checked profile; checked parsing refuses every flag group, as
+before), `program.rs` (the compiler and VM, where the case-folding flag moved
+from the program onto each instruction, which checked-program validation still
+requires to be off), `lib.rs`, the engine manifest version and the workspace
+lock's `regex-engine` version. The byte offsets that SAFEX09 pins in `lib.rs`
+and `program.rs` moved with them. The profile's targets, inventory and other
+fixed identities are unchanged. The replaced identities are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/regex-engine/src/ast.rs` | `2bea04dcfdf11dafeed887e98ee4235fcf7661c6` | `8cd4cf18d1e6aeaf24ae1673066b49fa9d775a567bc032bc63622237992022c7` |
+| `code/packages/rust/regex-engine/src/lib.rs` | `0c5dfee9b2f2dd47fd3b0886e13e65a4e399dc6e` | `9e39af078a2196d46479e87e311de2c327e962778c4c7b5c2ec18cc7ce7ae0b3` |
+| `code/packages/rust/regex-engine/src/program.rs` | `bc4e48bba07483be7722147eee75d7f3a0e8bb7e` | `4ad1597384360bce9ec84bdd89079350fac5c69aebfa18a786fefea6d8a57315` |
+| `code/packages/rust/regex-engine/Cargo.toml` | `698c73f64c2e16956bcfa8af1ab01f7152421124` | `6444ea8364d5baa12411d3192efaae4fe3531a335fdd260c3bf23bba0a09c899` |
+| `code/packages/rust/Cargo.lock` | `528640f137ba35ffd6e7df3aba6f3d40dc0320b1` | `747f6e017ab721b62988b57469abbc7f8915242013ac0d4345847d60b421e27d` |

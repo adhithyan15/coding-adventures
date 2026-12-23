@@ -22,13 +22,14 @@ use std::rc::Rc;
 /// One VM instruction.
 #[derive(Debug, Clone)]
 enum Inst {
-    /// Consume one input character equal to `char` (case-insensitively if the
-    /// program's flag is set).
-    Char(char),
+    /// Consume one input character equal to `char`, ignoring case if the
+    /// `bool` is set.
+    Char(char, bool),
     /// Consume any one character (`.`); matches `\n` only if `dot_all`.
     Any { dot_all: bool },
-    /// Consume one character that is a member of the class.
-    Class(Class),
+    /// Consume one character that is a member of the class, ignoring case if the
+    /// `bool` is set.
+    Class(Class, bool),
     /// Zero-width assertion.
     Assert(Assertion),
     /// Continue at both targets, `a` before `b` in priority order.
@@ -47,12 +48,14 @@ enum Inst {
 #[derive(Debug, Clone)]
 pub struct Program {
     insts: Vec<Inst>,
-    case_insensitive: bool,
     /// Unicode mode — whether `\b` word boundaries use the Unicode word set.
     /// (`\d\w\s` classes are already baked into instructions at parse time.)
     unicode: bool,
-    /// True when every match must begin at the start of the input (`^…`), so the
-    /// unanchored scan can stop seeding start threads past position 0.
+    /// True when every match must begin at the start of the input (`^…` or
+    /// `\A…`), so the unanchored scan can stop seeding start threads past
+    /// position 0. A multi-line `^` is a different assertion
+    /// ([`Assertion::StartLine`]) and never sets this: it can match after any
+    /// `\n`.
     anchored_start: bool,
     /// Number of capture slots = `2 * (group_count + 1)` (slots `0`/`1` are the
     /// overall match; each group `g` adds `2g`/`2g+1`). The `captures` run allocates
@@ -68,7 +71,8 @@ pub struct Program {
 pub(crate) const MAX_GROUPS: usize = 1_000;
 
 /// Compile an AST into a [`Program`]. `group_count` is the number of capturing
-/// groups; `flags` carries case-insensitivity and dot-all. `max_insts` caps the
+/// groups; `flags` carries the program-wide case-insensitivity and dot-all
+/// (scoped changes are in the AST as [`Ast::Flagged`]). `max_insts` caps the
 /// program size (a pattern that would exceed it is rejected).
 pub fn compile(
     ast: &Ast,
@@ -123,6 +127,7 @@ fn compile_with_anchor_static(
     let mut c = Compiler {
         insts: Vec::new(),
         dot_all: flags.dot_matches_new_line,
+        fold: flags.case_insensitive,
         cap: max_insts,
     };
     // Bracket the whole program with the overall-match saves (slots 0/1). These are
@@ -136,7 +141,6 @@ fn compile_with_anchor_static(
     }
     Ok(Program {
         insts: c.insts,
-        case_insensitive: flags.case_insensitive,
         unicode: flags.unicode,
         anchored_start,
         slot_count: 2 * (group_count + 1),
@@ -254,7 +258,7 @@ fn checked_emitted_range_summary(
             }
             (total_ranges, total_visits)
         }
-        Ast::Group { inner, .. } => {
+        Ast::Group { inner, .. } | Ast::Flagged { inner, .. } => {
             let (ranges, visits) = checked_emitted_range_summary(inner, remaining_visits)?;
             (ranges, visits.checked_add(1)?)
         }
@@ -287,14 +291,22 @@ fn validate_checked_program(
     let mut inspected_ranges = 0usize;
     for (pc, instruction) in program.insts.iter().enumerate() {
         match instruction {
-            Inst::Char(_) => check_fallthrough(pc, len)?,
+            Inst::Char(_, fold) => {
+                if *fold {
+                    return Err(ProgramInvariant::CaseInsensitive);
+                }
+                check_fallthrough(pc, len)?;
+            }
             Inst::Any { dot_all } => {
                 if *dot_all {
                     return Err(ProgramInvariant::DotAll);
                 }
                 check_fallthrough(pc, len)?;
             }
-            Inst::Class(class) => {
+            Inst::Class(class, fold) => {
+                if *fold {
+                    return Err(ProgramInvariant::CaseInsensitive);
+                }
                 check_fallthrough(pc, len)?;
                 if class.ranges.is_empty() {
                     return Err(ProgramInvariant::EmptyClass);
@@ -367,9 +379,6 @@ fn validate_checked_program(
     {
         return Err(ProgramInvariant::SlotCount);
     }
-    if program.case_insensitive {
-        return Err(ProgramInvariant::CaseInsensitive);
-    }
     if !program.unicode {
         return Err(ProgramInvariant::UnicodeMode);
     }
@@ -415,6 +424,7 @@ fn checked_instruction_count(ast: &Ast) -> Result<usize, ParseError> {
         Ast::Group { inner, capture } => checked_instruction_count(inner)?
             .checked_add(if capture.is_some() { 2 } else { 0 })
             .ok_or_else(overflow)?,
+        Ast::Flagged { inner, .. } => checked_instruction_count(inner)?,
         Ast::Repeat {
             inner, min, max, ..
         } => {
@@ -474,6 +484,9 @@ fn checked_compile_work(ast: &Ast) -> Result<usize, ParseError> {
                 .checked_add(checked_compile_work(inner)?)
                 .ok_or_else(overflow)?
         }
+        Ast::Flagged { inner, .. } => checked_compile_work(inner)?
+            .checked_add(1)
+            .ok_or_else(overflow)?,
         Ast::Repeat {
             inner, min, max, ..
         } => {
@@ -513,7 +526,7 @@ fn is_nullable(ast: &Ast) -> bool {
         Ast::Literal(_) | Ast::AnyChar | Ast::Class(_) => false,
         Ast::Concat(items) => items.iter().all(is_nullable),
         Ast::Alternate(branches) => branches.iter().any(is_nullable),
-        Ast::Group { inner, .. } => is_nullable(inner),
+        Ast::Group { inner, .. } | Ast::Flagged { inner, .. } => is_nullable(inner),
         Ast::Repeat { inner, min, .. } => *min == 0 || is_nullable(inner),
     }
 }
@@ -531,7 +544,9 @@ fn starts_with_start_anchor(ast: &Ast) -> bool {
 
 struct Compiler {
     insts: Vec<Inst>,
+    /// The `s` and `i` values for the instructions being emitted.
     dot_all: bool,
+    fold: bool,
     cap: usize,
 }
 
@@ -544,11 +559,22 @@ impl Compiler {
         }
         match ast {
             Ast::Empty => {}
-            Ast::Literal(c) => self.insts.push(Inst::Char(*c)),
+            Ast::Literal(c) => self.insts.push(Inst::Char(*c, self.fold)),
             Ast::AnyChar => self.insts.push(Inst::Any {
                 dot_all: self.dot_all,
             }),
-            Ast::Class(class) => self.insts.push(Inst::Class(class.clone())),
+            Ast::Class(class) => self.insts.push(Inst::Class(class.clone(), self.fold)),
+            // A scoped flag change: emit the atom under it, then restore.
+            Ast::Flagged {
+                case_insensitive,
+                dot_all,
+                inner,
+            } => {
+                let outer = (self.fold, self.dot_all);
+                (self.fold, self.dot_all) = (*case_insensitive, *dot_all);
+                self.emit(inner);
+                (self.fold, self.dot_all) = outer;
+            }
             Ast::Assert(a) => self.insts.push(Inst::Assert(*a)),
             Ast::Concat(items) => {
                 for item in items {
@@ -874,8 +900,8 @@ impl Program {
             while i < clist.dense.len() {
                 let pc = clist.dense[i];
                 match &self.insts[pc] {
-                    Inst::Char(c) => {
-                        if cur_char.is_some_and(|ch| self.char_eq(ch, *c)) {
+                    Inst::Char(c, fold) => {
+                        if cur_char.is_some_and(|ch| self.char_eq(ch, *c, *fold)) {
                             self.add_thread(&mut nlist, pc + 1, chars, pos + 1);
                         }
                     }
@@ -884,8 +910,8 @@ impl Program {
                             self.add_thread(&mut nlist, pc + 1, chars, pos + 1);
                         }
                     }
-                    Inst::Class(class) => {
-                        if cur_char.is_some_and(|ch| self.class_matches(class, ch)) {
+                    Inst::Class(class, fold) => {
+                        if cur_char.is_some_and(|ch| self.class_matches(class, ch, *fold)) {
                             self.add_thread(&mut nlist, pc + 1, chars, pos + 1);
                         }
                     }
@@ -950,8 +976,8 @@ impl Program {
             while i < clist.dense.len() {
                 let StartThread { pc, start } = clist.dense[i];
                 match &self.insts[pc] {
-                    Inst::Char(c) => {
-                        if cur_char.is_some_and(|ch| self.char_eq(ch, *c)) {
+                    Inst::Char(c, fold) => {
+                        if cur_char.is_some_and(|ch| self.char_eq(ch, *c, *fold)) {
                             self.add_start_thread(&mut nlist, pc + 1, start, chars, pos + 1);
                         }
                     }
@@ -960,8 +986,8 @@ impl Program {
                             self.add_start_thread(&mut nlist, pc + 1, start, chars, pos + 1);
                         }
                     }
-                    Inst::Class(class) => {
-                        if cur_char.is_some_and(|ch| self.class_matches(class, ch)) {
+                    Inst::Class(class, fold) => {
+                        if cur_char.is_some_and(|ch| self.class_matches(class, ch, *fold)) {
                             self.add_start_thread(&mut nlist, pc + 1, start, chars, pos + 1);
                         }
                     }
@@ -1018,7 +1044,7 @@ impl Program {
                         stack.push(pc + 1);
                     }
                 }
-                Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {
+                Inst::Char(..) | Inst::Any { .. } | Inst::Class(..) | Inst::Match => {
                     list.dense.push(StartThread { pc, start });
                 }
             }
@@ -1053,8 +1079,8 @@ impl Program {
             while i < clist.dense.len() {
                 let pc = clist.dense[i].pc;
                 match &self.insts[pc] {
-                    Inst::Char(c) => {
-                        if cur_char.is_some_and(|ch| self.char_eq(ch, *c)) {
+                    Inst::Char(c, fold) => {
+                        if cur_char.is_some_and(|ch| self.char_eq(ch, *c, *fold)) {
                             let slots = clist.dense[i].slots.clone();
                             self.add_capture_thread(&mut nlist, pc + 1, slots, chars, pos + 1);
                         }
@@ -1065,8 +1091,8 @@ impl Program {
                             self.add_capture_thread(&mut nlist, pc + 1, slots, chars, pos + 1);
                         }
                     }
-                    Inst::Class(class) => {
-                        if cur_char.is_some_and(|ch| self.class_matches(class, ch)) {
+                    Inst::Class(class, fold) => {
+                        if cur_char.is_some_and(|ch| self.class_matches(class, ch, *fold)) {
                             let slots = clist.dense[i].slots.clone();
                             self.add_capture_thread(&mut nlist, pc + 1, slots, chars, pos + 1);
                         }
@@ -1130,7 +1156,7 @@ impl Program {
                         stack.push((pc + 1, slots));
                     }
                 }
-                Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {
+                Inst::Char(..) | Inst::Any { .. } | Inst::Class(..) | Inst::Match => {
                     list.dense.push(CaptureThread { pc, slots });
                 }
             }
@@ -1166,7 +1192,7 @@ impl Program {
                     }
                 }
                 // A consuming instruction or Match: park it in the list.
-                Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {
+                Inst::Char(..) | Inst::Any { .. } | Inst::Class(..) | Inst::Match => {
                     list.dense.push(pc);
                 }
             }
@@ -1177,6 +1203,11 @@ impl Program {
         match a {
             Assertion::StartText => pos == 0,
             Assertion::EndText => pos == chars.len(),
+            // A line starts at the start of the text and after each `\n`, and
+            // ends before each `\n` and at the end of the text. `pos == 0` is
+            // tested first, so `pos - 1` cannot underflow.
+            Assertion::StartLine => pos == 0 || chars[pos - 1] == '\n',
+            Assertion::EndLine => pos == chars.len() || chars[pos] == '\n',
             Assertion::WordBoundary => self.word_boundary(chars, pos),
             Assertion::NotWordBoundary => !self.word_boundary(chars, pos),
         }
@@ -1198,11 +1229,11 @@ impl Program {
         }
     }
 
-    fn char_eq(&self, input: char, pat: char) -> bool {
+    fn char_eq(&self, input: char, pat: char, fold: bool) -> bool {
         if input == pat {
             return true;
         }
-        if !self.case_insensitive {
+        if !fold {
             return false;
         }
         // Case-insensitive: Unicode simple case folding in Unicode mode, else
@@ -1214,9 +1245,9 @@ impl Program {
         }
     }
 
-    fn class_matches(&self, class: &Class, input: char) -> bool {
+    fn class_matches(&self, class: &Class, input: char, fold: bool) -> bool {
         let mut hit = class_contains(class, input);
-        if !hit && self.case_insensitive {
+        if !hit && fold {
             if self.unicode {
                 // The class matches if any case-fold mate of `input` is in it
                 // (the `regex` crate folds the class under `(?i)`).
@@ -1530,7 +1561,7 @@ impl Program {
                 meter.charge()?;
                 let pc = clist.dense[i];
                 match &self.insts[pc] {
-                    Inst::Char(c) => {
+                    Inst::Char(c, _) => {
                         let ch = Self::checked_current_char(
                             text,
                             pos,
@@ -1575,7 +1606,7 @@ impl Program {
                             )?;
                         }
                     }
-                    Inst::Class(class) => {
+                    Inst::Class(class, _) => {
                         let ch = Self::checked_current_char(
                             text,
                             pos,
@@ -1720,13 +1751,18 @@ impl Program {
                     let holds = match assertion {
                         Assertion::StartText => pos == 0,
                         Assertion::EndText => pos == text.len(),
-                        Assertion::WordBoundary | Assertion::NotWordBoundary => false,
+                        // Never emitted for checked patterns, which
+                        // `validate_checked_program` enforces.
+                        Assertion::StartLine
+                        | Assertion::EndLine
+                        | Assertion::WordBoundary
+                        | Assertion::NotWordBoundary => false,
                     };
                     if holds {
                         stack.push(pc + 1);
                     }
                 }
-                Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {
+                Inst::Char(..) | Inst::Any { .. } | Inst::Class(..) | Inst::Match => {
                     list.add(pc, max_live_threads)?;
                 }
             }
@@ -1751,7 +1787,6 @@ mod checked_program_validation_tests {
         insts.push(Inst::Match);
         Program {
             insts,
-            case_insensitive: false,
             unicode: true,
             anchored_start: false,
             slot_count: 2,
@@ -1776,7 +1811,7 @@ mod checked_program_validation_tests {
             .insts
             .iter()
             .map(|inst| match inst {
-                Inst::Class(class) => class.ranges.len(),
+                Inst::Class(class, _) => class.ranges.len(),
                 _ => 0,
             })
             .sum()
@@ -1803,10 +1838,13 @@ mod checked_program_validation_tests {
     }
 
     fn class(ranges: Vec<ClassRange>) -> Inst {
-        Inst::Class(Class {
-            negated: false,
-            ranges,
-        })
+        Inst::Class(
+            Class {
+                negated: false,
+                ranges,
+            },
+            false,
+        )
     }
 
     #[test]
@@ -1853,7 +1891,7 @@ mod checked_program_validation_tests {
         );
         expect(
             &Program {
-                insts: vec![Inst::Save(0), Inst::Save(1), Inst::Char('x')],
+                insts: vec![Inst::Save(0), Inst::Save(1), Inst::Char('x', false)],
                 ..program(Vec::new())
             },
             2,
@@ -1924,11 +1962,23 @@ mod checked_program_validation_tests {
             false,
             ProgramInvariant::UnsupportedAssertion,
         );
-        let casefold = Program {
-            case_insensitive: true,
-            ..program(Vec::new())
-        };
-        expect(&casefold, 2, false, ProgramInvariant::CaseInsensitive);
+        for folded in [
+            Inst::Char('a', true),
+            Inst::Class(
+                Class {
+                    negated: false,
+                    ranges: vec![range('a', 'b')],
+                },
+                true,
+            ),
+        ] {
+            expect(
+                &program(vec![folded]),
+                2,
+                false,
+                ProgramInvariant::CaseInsensitive,
+            );
+        }
         let unicode_off = Program {
             unicode: false,
             ..program(Vec::new())
@@ -1951,7 +2001,7 @@ mod checked_program_validation_tests {
     fn checks_group_slot_count_and_allows_valid_group_saves() {
         let grouped = Program {
             slot_count: 4,
-            ..program(vec![Inst::Save(2), Inst::Char('g'), Inst::Save(3)])
+            ..program(vec![Inst::Save(2), Inst::Char('g', false), Inst::Save(3)])
         };
         assert!(validate(&grouped, grouped.insts.len(), 0, 4, false).is_ok());
         expect(&grouped, 6, false, ProgramInvariant::SlotCount);
@@ -2090,7 +2140,7 @@ mod micro_nfa_model_tests {
                     assert!(*first < expected_instructions, "pc {pc}");
                     assert!(*second < expected_instructions, "pc {pc}");
                 }
-                Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) => {
+                Inst::Char(..) | Inst::Any { .. } | Inst::Class(..) => {
                     assert!(pc + 1 < expected_instructions, "pc {pc} falls off program");
                 }
                 Inst::Assert(_) | Inst::Save(_) | Inst::Match => {}
@@ -2109,9 +2159,9 @@ mod micro_nfa_model_tests {
                     [
                         Inst::Save(0),
                         Inst::Split(2, 4),
-                        Inst::Char('a'),
+                        Inst::Char('a', false),
                         Inst::Jmp(5),
-                        Inst::Char('a'),
+                        Inst::Char('a', false),
                         Inst::Save(1),
                         Inst::Match
                     ]
@@ -2124,9 +2174,9 @@ mod micro_nfa_model_tests {
                         Inst::Save(0),
                         Inst::Split(2, 5),
                         Inst::Split(3, 4),
-                        Inst::Char('a'),
+                        Inst::Char('a', false),
                         Inst::Split(2, 5),
-                        Inst::Char('b'),
+                        Inst::Char('b', false),
                         Inst::Save(1),
                         Inst::Match
                     ]
@@ -2171,7 +2221,7 @@ mod micro_nfa_model_tests {
                         states.insert(*first);
                         states.insert(*second);
                     }
-                    Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {}
+                    Inst::Char(..) | Inst::Any { .. } | Inst::Class(..) | Inst::Match => {}
                     Inst::Assert(_) => panic!("assertions are outside this finite oracle domain"),
                 }
             }
@@ -2201,7 +2251,7 @@ mod micro_nfa_model_tests {
                 .filter(|pc| {
                     matches!(
                         &program.insts[*pc],
-                        Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match
+                        Inst::Char(..) | Inst::Any { .. } | Inst::Class(..) | Inst::Match
                     )
                 })
                 .collect();
@@ -2219,11 +2269,11 @@ mod micro_nfa_model_tests {
             let scalar = scalars[position];
             for pc in active {
                 match &program.insts[pc] {
-                    Inst::Char(expected) if *expected == scalar => {
+                    Inst::Char(expected, _) if *expected == scalar => {
                         assert!(pc + 1 < program.insts.len());
                         carried.insert(pc + 1);
                     }
-                    Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {}
+                    Inst::Char(..) | Inst::Any { .. } | Inst::Class(..) | Inst::Match => {}
                     Inst::Assert(_) | Inst::Save(_) | Inst::Split(_, _) | Inst::Jmp(_) => {
                         unreachable!()
                     }
