@@ -42,11 +42,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME NWS sentence
 % `precipitation-types.adj`'s own header already quotes in full for
-% freezing_rain -- no new WebFetch, only a different schema decoding the
-% numeric clause as its own row instead of folding the whole sentence into
-% one compound `form` atom. `trust authoritative` -- the same tier
-% `precipitation-types.adj` already carries (NOAA NWS, a primary U.S.
-% government source).
+% freezing_rain -- copied and not re-checked against the page at authoring;
+% only the schema differs, decoding the numeric clause as its own row instead
+% of folding the whole sentence into one compound `form` atom. `trust
+% authoritative` -- the same tier `precipitation-types.adj` already carries
+% (NOAA NWS, a primary U.S. government source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

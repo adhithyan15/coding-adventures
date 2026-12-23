@@ -63,10 +63,33 @@ interface Token {
 
 ## Development
 
+Tests run on our own
+[`@coding-adventures/test-bootstrap`](../test-bootstrap/), so build that sibling
+first (the `BUILD` file does exactly this):
+
 ```bash
-npm install
-npx vitest run
-npx vitest run --coverage
+npm ci --prefix ../test-bootstrap
+npm run build --prefix ../test-bootstrap
+npm ci
+npm test                 # the tests plus the coverage thresholds
 ```
 
-Coverage target: 95%+ (currently passing all 33 tests).
+### Coverage thresholds
+
+`npm test` (the same as `npm run test:coverage`) requires at least **95% of
+lines and 95% of branches** of `src/`, measured by Node's built-in coverage.
+
+The script passes two `--test-coverage-include` patterns on purpose. Node applies
+the filter to the compiled file and again to its source-mapped path, so
+`src/**/*.ts` alone gives an **empty report that passes at 100%**. If you change
+the patterns, check that the coverage table still lists `src/lz77.ts`.
+
+`tests/expected-tests.txt` is the package's declared list of test names, an input
+to the Kiln npm plugin's Judge.
+
+**Temporary gap.** The per-file gate, test-name matching and the source rules
+belong to that Judge (KILN22 slice 1d). Until the shadow job is required (KILN22
+slice 2), lz77 has only Node's total 95/95 thresholds. So a source file that no
+test loads, a test that calls `process.exit(0)`, a skipped test or a
+`node:coverage` comment would currently pass, and nothing yet reads
+`tests/expected-tests.txt`.

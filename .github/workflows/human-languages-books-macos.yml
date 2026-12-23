@@ -1,0 +1,49 @@
+# Daily macOS half of the Human Languages Books compile-driver check.
+#
+# The required books gate (human-languages-books.yml, job `bash_compat`) used
+# to run these steps on ubuntu-latest AND macos-latest for every relevant pull
+# request. GitHub-hosted macOS runners are scarce: PR macOS legs queued for one
+# to five hours and were mostly cancelled by a newer push before a runner
+# picked them up, holding the required gate the whole time. So the pull-request
+# gate now runs the Linux half only, and this workflow runs the macOS half once
+# a day against main (and on demand). A macOS-only Bash regression -- macOS
+# ships Bash 3.2, which lacks `mapfile`, `${var,,}` and friends -- reaches main
+# and is caught here, up to a day later, and fixed forward.
+#
+# The steps below MUST stay byte-identical to the `bash_compat` job's steps in
+# human-languages-books.yml; test_human_language_book_publication.py enforces
+# that, so the two halves cannot drift apart.
+name: Human Languages Books macOS Bash compatibility
+
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: human-languages-books-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bash_compat_macos:
+    name: Compile driver Bash compatibility (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.13.17'
+      - name: Test with the system Bash
+        shell: bash
+        run: bash code/scripts/tests/test-check-book-compile-bash-compat.sh
+      - name: Test Unix shard boundary
+        run: python3 code/learning/human-languages/data/scripts/test_sharded_ledger.py -v
+
