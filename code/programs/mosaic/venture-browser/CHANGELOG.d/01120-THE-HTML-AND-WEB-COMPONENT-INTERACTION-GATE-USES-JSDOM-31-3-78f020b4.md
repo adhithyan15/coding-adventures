@@ -7,3 +7,6 @@
   pins 22.23.5. Both web backends' interaction tests pass and `npm audit`
   reports no vulnerabilities. `jsdom` is test-only and is to be replaced by an
   injected DOM interface and a DOM of our own (UI92).
+  Meanwhile #22502 pinned 31.1.0 on main for the same advisory. This keeps
+  31.3.0, the newer release, which needs the same `parse5` ^8.1.1 and the same
+  Node range, so `engines.node` stays as #22502 set it.
