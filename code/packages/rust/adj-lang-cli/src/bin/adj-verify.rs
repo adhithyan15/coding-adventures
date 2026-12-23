@@ -395,17 +395,18 @@ fn unchecked_constructs(lowered: &LoweredProgram) -> Vec<String> {
 // Defeasible precedence
 // ---------------------------------------------------------------------------
 
-/// `query` with its last argument replaced by a fresh variable.
+/// `query` with its last argument replaced by the variable `rival`.
 ///
 /// A `functional` predicate conflicts on its last argument, so asking only for
 /// `dose(high)` never meets the rival `dose(low)` that may defeat it. Widening
-/// that one position brings the rivals into view.
-fn widen_last_argument(query: &Term) -> Term {
+/// that one position brings the rivals into view. The caller passes the same
+/// `rival` for every query, so equal widenings compare equal.
+fn widen_last_argument(query: &Term, rival: &LogicVar) -> Term {
     match query {
         Term::Compound { functor, args } if !args.is_empty() => {
             let mut args = args.clone();
             if let Some(last) = args.last_mut() {
-                *last = Term::Var(LogicVar::fresh(Some("Rival")));
+                *last = Term::Var(rival.clone());
             }
             Term::Compound {
                 functor: functor.clone(),
@@ -429,10 +430,24 @@ struct Overruled {
 /// its size, and the program chooses the size.
 const MAX_PRECEDENCE_PROOFS: usize = 256;
 
-/// The identity of a widened query for caching: its shape, with every variable
-/// written by name (ids differ on every widening).
-fn shape(term: &Term) -> String {
-    format!("{term}")
+/// One resolution per widened query, so many queries over one conflict group
+/// resolve it once.
+///
+/// Entries are matched with `Term` equality, the same notion the engine uses to
+/// form conflict groups. A printed form would not do: `1` and `1.0` look alike
+/// and are different groups.
+struct PrecedenceCache {
+    rival: LogicVar,
+    groups: Vec<(Term, Option<Vec<Overruled>>)>,
+}
+
+impl PrecedenceCache {
+    fn new() -> Self {
+        Self {
+            rival: LogicVar::fresh(Some("Rival")),
+            groups: Vec::new(),
+        }
+    }
 }
 
 /// Which answers to `query` are defeated or in unresolved conflict (ADJ73).
@@ -443,46 +458,55 @@ fn shape(term: &Term) -> String {
 /// unknown: the widened search stopped early or returned more than
 /// [`MAX_PRECEDENCE_PROOFS`]. Only the query's own answers are examined; a
 /// defeated conclusion used as a premise deeper inside a proof is not detected.
-///
-/// `cache` holds one resolution per widened shape, so many queries over one
-/// conflict group resolve it once.
 fn overruled_answers(
     query: &Term,
     kb: &KnowledgeBase,
-    cache: &mut HashMap<String, Option<Vec<Overruled>>>,
+    cache: &mut PrecedenceCache,
 ) -> Option<Vec<Overruled>> {
     if !kb.is_functional(query) {
         return Some(Vec::new());
     }
-    let widened = widen_last_argument(query);
-    let group = cache.entry(shape(&widened)).or_insert_with(|| {
-        let dag = enumerate_all(&widened, kb);
-        if dag.truncated || dag.proofs.len() > MAX_PRECEDENCE_PROOFS {
-            return None;
+    let widened = widen_last_argument(query, &cache.rival);
+    let index = match cache.groups.iter().position(|(key, _)| *key == widened) {
+        Some(index) => index,
+        None => {
+            let resolved = resolve_group(&widened, kb);
+            cache.groups.push((widened, resolved));
+            cache.groups.len() - 1
         }
-        let answers = enumerate_governing(&widened, kb).answers;
-        Some(
-            answers
-                .into_iter()
-                .filter_map(|a| {
-                    let (status, defeated_by) = match a.status {
-                        GovernStatus::Governing => return None,
-                        GovernStatus::Defeated { by } => ("defeated", Some(by)),
-                        GovernStatus::ConflictPeer => ("conflict", None),
-                    };
-                    Some(Overruled {
-                        answer: a.term,
-                        status,
-                        defeated_by,
-                    })
-                })
-                .collect(),
-        )
-    });
+    };
     let asked = |answer: &Term| unify(query, answer, &Substitution::empty()).is_some();
-    group
+    cache.groups[index]
+        .1
         .as_ref()
         .map(|all| all.iter().filter(|o| asked(&o.answer)).cloned().collect())
+}
+
+/// Every answer to `widened` that does not simply govern, or `None` when the
+/// search stopped early or is too large to resolve.
+fn resolve_group(widened: &Term, kb: &KnowledgeBase) -> Option<Vec<Overruled>> {
+    let dag = enumerate_all(widened, kb);
+    if dag.truncated || dag.proofs.len() > MAX_PRECEDENCE_PROOFS {
+        return None;
+    }
+    let answers = enumerate_governing(widened, kb).answers;
+    Some(
+        answers
+            .into_iter()
+            .filter_map(|a| {
+                let (status, defeated_by) = match a.status {
+                    GovernStatus::Governing => return None,
+                    GovernStatus::Defeated { by } => ("defeated", Some(by)),
+                    GovernStatus::ConflictPeer => ("conflict", None),
+                };
+                Some(Overruled {
+                    answer: a.term,
+                    status,
+                    defeated_by,
+                })
+            })
+            .collect(),
+    )
 }
 
 #[derive(Default)]
@@ -832,7 +856,7 @@ fn main() -> ExitCode {
     let mut precedence: Vec<String> = Vec::new();
     let mut defeated_answers = 0usize;
     let mut conflicting_answers = 0usize;
-    let mut groups = HashMap::new();
+    let mut groups = PrecedenceCache::new();
     for query in &lowered.queries {
         let text = format!("{query}");
         let Some(overruled) = overruled_answers(query, &lowered.kb, &mut groups) else {

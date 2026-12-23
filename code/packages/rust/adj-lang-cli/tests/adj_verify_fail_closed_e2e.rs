@@ -205,3 +205,20 @@ fn a_large_contexted_conflict_group_still_resolves() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("\"conflicting_answers\":1"), "{out}");
 }
+
+/// `1` and `1.0` print alike but are different conflict groups. A precedence
+/// cache keyed on the printed form reused the first group's answer for the
+/// second and dropped its defeat.
+#[test]
+fn groups_that_print_alike_do_not_share_a_precedence_result() {
+    let (code, out) = verify(
+        "fc_print_alike",
+        "functional p(g, d)\nrelate go(yes)\n\
+         rule { head: p(1, a) when: go(yes) priority: default }\n\
+         rule { head: p(1.0, b) when: go(yes) priority: default }\n\
+         rule { head: p(1.0, c) when: go(yes) priority: specific }\n\
+         ? p(1, a)\n? p(1.0, b)\n",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"defeated_answers\":1"), "{out}");
+}
