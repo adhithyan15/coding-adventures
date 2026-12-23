@@ -12,9 +12,10 @@
 %       % very_easy_to_do
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `idiom_meaning(idiom, meaning)` carrying the source citation, so
-% the lookup above is the ordinary SLD binding query — the engine returns
-% the meaning WITH its source, on the CPU, with zero model calls, and
+% relation `idiom_meaning(idiom, meaning)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the meaning WITH its source, on the CPU, with zero model calls, and
 % abstains on any idiom not one of these source-cited examples. The
 % query also runs BACKWARD — bind a meaning and recall which idiom carries
 % it:

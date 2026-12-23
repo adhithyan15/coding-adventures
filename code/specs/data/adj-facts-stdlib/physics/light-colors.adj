@@ -63,10 +63,12 @@
 %    http://hyperphysics.gsu.edu/hbase/vision/pricol2.html — "the standard additive
 %    primary colors are red, green and blue.")
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold that single HyperPhysics span, which grounds all three rows
-% at once. HyperPhysics is a primary university (Georgia State) physics-department
-% teaching resource, so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold that single HyperPhysics span,
+% which grounds all three rows at once. HyperPhysics is a primary university
+% (Georgia State) physics-department teaching resource, so `trust
+% authoritative`.
 %
 % Dropped (not grounded in the primary source used): the additive SECONDARY colors
 % (cyan, magenta, yellow, each from two primaries) are real, but the HyperPhysics
