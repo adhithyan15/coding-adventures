@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "configured operator-owned secret paths",
-      "justification": "Loads bounded private material only after rejecting linked objects, foreign ownership, and broad access controls."
+      "justification": "Loads bounded private material only after rejecting linked objects, foreign ownership, and broad access controls; also opens configured public material (trusted keys, daemon config) that no other user can change."
     },
     {
       "category": "ffi",

@@ -2867,3 +2867,47 @@ fn restart_intensity_defaults_match_the_reconciler() {
         chief_of_staff_daemon_config::default_max_restarts_per_window()
     );
 }
+
+/// The config names the trusted keys, so whoever can rewrite it chooses what
+/// the daemon trusts. It may be read by others, never written by them.
+#[cfg(unix)]
+#[test]
+fn only_a_config_that_other_users_cannot_change_is_loaded() {
+    use std::os::unix::fs::PermissionsExt;
+    let chmod = |path: &Path, mode: u32| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let directory = TestDir::new();
+    // The loader follows no links, and macOS reaches `/var` through one.
+    let root = fs::canonicalize(&directory.0).unwrap();
+    let inner = root.join("chief");
+    fs::create_dir(&inner).unwrap();
+    let config = inner.join("config.toml");
+    fs::write(&config, VALID_CONFIG).unwrap();
+    chmod(&root, 0o755);
+    chmod(&inner, 0o755);
+    chmod(&config, 0o644);
+    assert!(load_config_file(&config).is_ok());
+
+    for mode in [0o666, 0o664, 0o646] {
+        chmod(&config, mode);
+        assert!(
+            matches!(
+                load_config_file(&config),
+                Err(ChiefDaemonError::ConfigFileInsecure)
+            ),
+            "file {mode:o}"
+        );
+    }
+    chmod(&config, 0o644);
+    for mode in [0o777, 0o775, 0o1777] {
+        chmod(&inner, mode);
+        assert!(
+            matches!(
+                load_config_file(&config),
+                Err(ChiefDaemonError::ConfigFileInsecure)
+            ),
+            "directory {mode:o}"
+        );
+    }
+}

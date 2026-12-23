@@ -2429,6 +2429,15 @@ Unix non-regular opens MUST be non-blocking so a FIFO or device cannot stall dae
 startup. Windows reads retain ancestor handles and reject reparse points before
 requiring a protected current-user-only DACL.
 
+Trusted package-key files and the daemon config file are public material: they
+decide what the daemon trusts, so they MAY be readable by others but MUST NOT be
+changeable by them. On Unix the file and every directory from `/` to it MUST be
+owned by the effective user or root, MUST NOT be writable by group or other, and
+MUST be reached without following a link; the one exception is a sticky directory
+above the file's immediate parent. The checks are made on the opened descriptors,
+and a failure stops startup. Windows ACL enforcement for these files is not yet
+implemented.
+
 The concrete `chief-of-staff-daemon` executable is the composition root for these
 contracts. With no arguments it resolves `~/.chief-of-staff/config.toml` from the
 platform user-home environment; one explicit absolute config path is also accepted.
