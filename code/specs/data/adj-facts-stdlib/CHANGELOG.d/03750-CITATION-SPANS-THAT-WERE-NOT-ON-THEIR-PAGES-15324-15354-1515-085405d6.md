@@ -8,5 +8,5 @@
     sentence, which grounds no individual row; the table cells stay a transcription (#13934).
   - `chemistry/acids-bases`, `chemistry/lab-equipment`, `chemistry/ph-scale`: the composed digests are
     replaced by sentences the page carries.
-- `nutrition/vegetable-subgroup` is marked unverifiable in its header (#13902, still open):
-  www.myplate.gov did not allow its robots.txt to be read, so the authored summary is unchanged.
+  - `nutrition/vegetable-subgroup` is marked unverifiable in its header (#13902, still open):
+    www.myplate.gov did not allow its robots.txt to be read, so the authored summary is unchanged.
