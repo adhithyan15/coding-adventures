@@ -35,10 +35,11 @@
 %     ? vegetable_subgroup($Vegetable, dark_green)   % broccoli ; spinach
 %
 % Provenance: reproduces, byte-for-byte, the SAME USDA MyPlate span already
-% quoted inside `food-groups.adj`'s own header — no new WebFetch, only a
-% different schema decoding the subgroup half of that already-verified
-% quote. `trust authoritative` — the same tier `food-groups.adj` already
-% carries (USDA MyPlate, a primary U.S. government source).
+% quoted inside `food-groups.adj`'s own header — copied and not re-checked
+% against the page at authoring; only the schema differs, decoding the subgroup
+% half of that already-verified quote. `trust authoritative` — the same tier
+% `food-groups.adj` already carries (USDA MyPlate, a primary U.S. government
+% source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
