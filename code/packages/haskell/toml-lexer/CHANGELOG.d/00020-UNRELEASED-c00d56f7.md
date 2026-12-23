@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - `BUILD_windows` now runs `cabal test all` instead of skipping with "haskell support
@@ -8,6 +6,3 @@
   (`DEVELOPER_DIR=/Library/Developer/CommandLineTools`), so GHC 9.4.8's CLT SDK
   sysroot gets the matching linker on macOS CI with Command Line Tools 27.
 
-## 0.1.0
-
-- Initial scaffold.
