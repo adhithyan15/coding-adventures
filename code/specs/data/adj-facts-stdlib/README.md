@@ -478,6 +478,14 @@ a recalled fact **composes into a formula** — a looked-up atomic number, side 
 conversion factor flows straight into arithmetic. That is the bridge from **recall** to
 **compute**, and the reason facts and formulas belong in one standard library.
 
+## Worked examples are tests
+
+Every `*.query.adj` in this tree is run by `adj-lang-cli`'s `stdlib_query_examples_e2e.rs`, and
+its answers are compared with [`query-expectations.tsv`](query-expectations.tsv) (file, query,
+outcome). A new example needs a line there, and a changed answer must change its line: run the
+test once with `ADJ_UPDATE_QUERY_EXPECTATIONS=1` and review the diff. A PR that changes only
+this directory does not trigger that test in CI, so run `cargo test -p adj-lang-cli` locally.
+
 ## When one sentence does not cover every row: add `cites`, do NOT drop the evidence
 
 A `table` carries one `source`/`locator`/`trust` envelope. **That does not mean a table can carry
