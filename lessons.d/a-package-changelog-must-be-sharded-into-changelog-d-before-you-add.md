@@ -50,3 +50,11 @@ The same reasoning applies to any file that every change appends to, such as a
 spec's rule list or a README table. Before preparing parallel branches, check
 whether they all append to the same file. If they do, shard it first, or
 sequence the branches.
+
+**Parallel PRs.** A rank check against `origin/main` does not see shards that
+other open PRs add. #22529 and #22536 both added daemon rank `00430` while
+open at the same time. When several PRs touch the same package, list the
+shards each open PR adds (`git diff --name-only --diff-filter=A
+origin/main...<branch> -- '*/CHANGELOG.d/*'`) and pick ranks that none of
+them use.
+

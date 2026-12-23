@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 730,
+    "tracked-follow-up": 725,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1576,13 +1576,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/audio-edit-core/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/rust/audio-mixer-realtime/tests/runtime_capability.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -1730,13 +1723,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/daw-timeline/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/rust/flash-audio-bridge/tests/runtime_capability.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -1870,13 +1856,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/indian-music-theory/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/rust/irc-net-reactor/src/lib.rs::RS1",
       "count": 3,
       "category": "tracked-follow-up",
@@ -1948,13 +1927,6 @@
     },
     {
       "key": "code/packages/rust/math3d/tests/runtime_capability.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/midi-core/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
@@ -2221,13 +2193,6 @@
     },
     {
       "key": "code/packages/rust/tilemap2d/tests/runtime_capability.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/vos-probe-ready/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",

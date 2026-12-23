@@ -985,3 +985,24 @@ closure of 45 inputs, all 14 fixed identities, the complete 13-name source and
 selectors, counters, diagnostics, bounds, configuration checks and verifier
 semantics. Derive and validate the final input identities from the frozen
 combined Git tree before qualification.
+
+The `chief-of-staff-net-fetch` change for #22146 adds three dependency lines to
+the workspace lockfile and leaves every other profile input unchanged. Refresh
+only the lockfile entry:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.lock` | `d57702b61df91dfde13ff816ce7b4b1a11e4ac06` | `5badb96c49af12e50c6475c895b447134136ad24101e20064ed88d449a342ad1` |
+
+Any change to the workspace `Cargo.lock` must refresh this pin, both the helper
+constant and a record here, in the same change; otherwise the SafeX profile
+preflight fails with an identity mismatch.
+
+The key and config file protection for #22132 makes
+`chief-of-staff-daemon-keyring` depend on `chief-of-staff-daemon-secret-file`,
+which adds one line to the workspace lockfile. Refresh only the lockfile entry
+(the identity below is of the lockfile after merging the #21647 change):
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.lock` | `c32c8b6e5ae333e653833a459a5628192a1a33d0` | `7dd310519ffb3829bff7a580cefc4030bcc36c248267c6ac96234dec95802587` |

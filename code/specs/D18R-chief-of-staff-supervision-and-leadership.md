@@ -215,6 +215,61 @@ tracks them durably, while the root supervisor is supervised by the daemon and
 tracked nowhere. R4 needs its own intensity bound, or a root that crash-loops
 takes the machine with it just as surely as an agent would.
 
+### Liveness while a host waits on a request (host-request pump)
+
+A host is single-threaded and heartbeats only between steps. A step that needs
+N data-plane round trips (receive, completion, publish, acknowledge, tool
+calls) therefore sends no heartbeat for its whole duration. Two defects
+followed from servicing those requests only inside the reconcile tick:
+
+1. **Latency.** Each request waited, on average, half a tick to be read, and a
+   host waiting on N replies took up to N ticks.
+2. **False staleness.** With `health_check_interval = 5000` ms the staleness
+   bound is 3 x 5 s = 15 s. A four-round-trip step needs about 20 s, so the
+   reconciler stopped a healthy host as `Restarting`, charged the restart to
+   the R2 window, and five of them in a minute quarantined it. A slow local
+   model completion alone could do the same. Tests hid it by using a 20 ms
+   interval.
+
+Rules (named, not numbered, so they do not collide with R-numbers in flight):
+
+- **Pump.** Each owned instance has its own *host-request pump*, a thread
+  started with the instance and ended with it. It alone reads the instance's
+  record queue, authenticates each frame, applies the per-host request budget
+  and hands the request to the broker relay or the dispatch worker. Request
+  service no longer depends on the reconcile cadence. The pump never takes the
+  daemon's control-plane lock and never waits on a dispatcher, so it cannot
+  worsen the lock-hold problem in issue 22138.
+- **Bounds preserved.** Record size, queue capacity, the request budget, one
+  outstanding request per host and per-host ordering are unchanged: the pump is
+  one thread per host reading one FIFO queue, and the request budget is owned
+  by it.
+- **Ending.** `refresh` still owns the process: it reaps exits, ends a host
+  whose pump recorded a fault (framing, control, broker, dispatch), and
+  performs the transitions. A fault ends the host at the next refresh, as a
+  dispatch fault always did. The pump ends when its queue closes, on a fault,
+  or when the instance finishes; the instance joins it (bounded) so no pump
+  outlives a restart. A pump that panics records a fault like any other, and a
+  poisoned lock ends the host too: a host that can no longer be served is never
+  left reported alive.
+- **Liveness.** The supervisor reports as a host's last heartbeat the latest of
+  its last heartbeat and its last authenticated frame (a request is proof of
+  life), and *now* while a request of that host is in flight. A host waiting for
+  its answer is blocked on the supervisor, not hung. The supervisor also stamps
+  its own clock when it answers, and counts that "last answered" time: otherwise
+  liveness would fall back to the request's arrival as soon as the answer was
+  sent, and a tick before the host's next frame would stop a healthy host after
+  any request longer than the maximum heartbeat age. The reconciler's staleness
+  check is otherwise unchanged. Because the pump runs concurrently with the
+  tick, a liveness stamp may be a little later than the tick's own clock
+  reading, so the reconciler tolerates a heartbeat ahead of `now` by up to the
+  maximum heartbeat age (more than that is still a `FutureObservation`).
+- **Residual risk.** An in-flight request counts as liveness only for as long
+  as it is unanswered, which the dispatcher's own timeouts bound. A request an
+  external adapter never answers (the manual `pending_data_plane_request`
+  path, tests only) would keep a host alive; production always has a
+  dispatcher.
+
 ---
 
 ## Custody: the part that decides whether failover is possible

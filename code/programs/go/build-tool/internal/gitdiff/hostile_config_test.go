@@ -627,9 +627,23 @@ func TestGraftsCannotHideCommittedChanges(t *testing.T) {
 	h.git("commit", "-qm", "second package")
 	graft := h.git("rev-parse", "base") + " " + h.git("rev-parse", "HEAD~1") + "\n"
 	h.write(".git/info/grafts", graft)
+	// The negative control: plain git, with no hardening, on the same diff.
+	// Grafts are deprecated and git does not apply them everywhere: the
+	// Linux runners' git does, but the macOS runner's git 2.56.1 has been
+	// seen to leave this very diff honest (#22505). So the control decides
+	// whether there is an attack to show. Fooled (only x.txt): the graft
+	// hid ci.yml, and the hardened answer below must still hold. Honest
+	// (both files): this git did not apply the graft, so the hardened answer
+	// is still checked and the test then SKIPs visibly. Anything else fails.
 	plain := plainOutput(h, "diff", "--name-only", "base...HEAD", "--")
-	if plain != "code/packages/go/other/x.txt\n" {
-		t.Fatalf("negative control: the graft did not hide ci.yml: %q", plain)
+	var trapSet bool
+	switch plain {
+	case "code/packages/go/other/x.txt\n":
+		trapSet = true
+	case CIWorkflowPath + "\ncode/packages/go/other/x.txt\n":
+		trapSet = false
+	default:
+		t.Fatalf("negative control gave neither the fooled nor the honest answer: %q", plain)
 	}
 	files, err := changedFiles(t, h.dir, "base")
 	if err != nil || len(files) != 2 || files[0] != CIWorkflowPath || files[1] != "code/packages/go/other/x.txt" {
@@ -637,6 +651,9 @@ func TestGraftsCannotHideCommittedChanges(t *testing.T) {
 	}
 	if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
 		t.Fatal("a graft hid the shared ci.yml edit")
+	}
+	if !trapSet {
+		t.Skip("this git did not apply .git/info/grafts to plain `git diff base...HEAD`; the hardened answer was checked, but no attack could be shown")
 	}
 }
 
