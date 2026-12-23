@@ -12,8 +12,9 @@
 //! The representative is chosen to be readable, so that a witness says `g`
 //! rather than a control character.
 
-use super::{GenerateError, Meter};
+use super::{GenerateError, GenerateResource, Meter};
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem::size_of;
 
 /// Sorted, disjoint inclusive ranges of scalar values.
 pub(super) type Ranges = Vec<(u32, u32)>;
@@ -76,50 +77,90 @@ pub(super) fn readable(ranges: &[(u32, u32)]) -> Option<char> {
 
 /// Split the scalar values into the classes the `sets` cannot tell apart, and
 /// give up to `each` representatives of every class, most readable first.
+///
+/// The scalars are first cut at every edge of every range. All segments start
+/// in one class; then each set in turn splits every class into the segments
+/// it holds and those it does not. A class is only ever a number, so memory
+/// grows with the number of ranges, not with how deeply the sets overlap.
+///
+/// ```text
+/// cuts          0      '0'      ':'      'a'      'g'
+/// start         [  0  ][   0   ][   0   ][   0   ][   0   ]
+/// after [0-9]   [  0  ][   1   ][   0   ][   0   ][   0   ]
+/// after [0-9a-f][  0  ][   2   ][   0   ][   3   ][   0   ]
+/// ```
 pub(super) fn representatives(
     sets: &BTreeSet<Ranges>,
     each: usize,
     meter: &mut Meter,
 ) -> Result<Vec<char>, GenerateError> {
-    // (position, set, opens): a sweep over the edges of every range.
-    let mut edges: Vec<(u32, usize, bool)> = Vec::new();
-    for (index, set) in sets.iter().enumerate() {
-        meter.work(set.len() as u64)?;
-        for &(low, high) in set {
-            edges.push((low, index, true));
-            edges.push((high + 1, index, false));
+    let ranges: usize = sets.iter().map(Vec::len).sum();
+    // A cut and a class for each end of each range, and a few more.
+    let segments = 2 * ranges + 4;
+    let mut bytes = 0_u64;
+    let mut charge = |more: usize, meter: &Meter| {
+        bytes = bytes.saturating_add(more as u64);
+        if bytes > meter.limits().max_state_bytes {
+            return Err(Meter::exceeded(
+                GenerateResource::StateBytes,
+                meter.limits().max_state_bytes,
+            ));
         }
+        Ok(())
+    };
+    charge(segments * 2 * size_of::<u32>(), meter)?;
+    meter.work(segments as u64)?;
+    let mut cuts = Vec::new();
+    cuts.try_reserve_exact(segments)
+        .map_err(|_| GenerateError::AllocationFailed)?;
+    // The surrogates are no characters: they are cut out.
+    cuts.extend([0, 0xD800, 0xE000, 0x11_0000]);
+    for set in sets {
+        cuts.extend(set.iter().flat_map(|&(low, high)| [low, high + 1]));
     }
-    // The surrogates are no characters: cut them out.
-    edges.push((0xD800, usize::MAX, false));
-    edges.push((0xE000, usize::MAX, false));
-    edges.push((0x11_0000, usize::MAX, false));
-    edges.sort_unstable_by_key(|&(at, ..)| at);
+    cuts.sort_unstable();
+    cuts.dedup();
 
-    let mut classes: BTreeMap<Vec<usize>, Vec<char>> = BTreeMap::new();
-    let mut inside: BTreeSet<usize> = BTreeSet::new();
-    let mut low = 0_u32;
-    for (at, set, opens) in edges {
-        if at > low && !(0xD800..0xE000).contains(&low) && low < 0x11_0000 {
-            meter.work(1 + inside.len() as u64 + each as u64)?;
-            let class = classes.entry(inside.iter().copied().collect()).or_default();
-            best_of(low, at - 1, each, class);
-        }
-        low = low.max(at);
-        if set != usize::MAX {
-            if opens {
-                inside.insert(set);
-            } else {
-                inside.remove(&set);
+    let mut class_of = vec![0_u32; cuts.len() - 1];
+    let mut fresh = 0_u32;
+    // Per set: what each class it enters is renamed to.
+    let mut renamed: BTreeMap<u32, u32> = BTreeMap::new();
+    for set in sets {
+        renamed.clear();
+        for &(low, high) in set {
+            let first = cuts.partition_point(|&cut| cut < low);
+            for segment in first..class_of.len() {
+                if cuts[segment] > high {
+                    break;
+                }
+                meter.work(1)?;
+                class_of[segment] = *renamed.entry(class_of[segment]).or_insert_with(|| {
+                    fresh += 1;
+                    fresh
+                });
             }
         }
     }
-    let mut all = Vec::new();
-    for mut class in classes.into_values() {
-        class.sort_unstable_by_key(|&c| rank(c));
-        class.dedup();
-        all.extend(class.into_iter().take(each));
+
+    let mut classes: BTreeMap<u32, Vec<char>> = BTreeMap::new();
+    for (segment, &class) in class_of.iter().enumerate() {
+        let (low, next) = (cuts[segment], cuts[segment + 1]);
+        if (0xD800..0xE000).contains(&low) || low >= 0x11_0000 {
+            continue;
+        }
+        meter.work(1 + each as u64)?;
+        if !classes.contains_key(&class) {
+            // The map's entry and the vector's header.
+            charge(64, meter)?;
+        }
+        let kept = classes.entry(class).or_default();
+        let before = kept.len();
+        best_of(low, next - 1, each, kept);
+        kept.sort_unstable_by_key(|&c| rank(c));
+        kept.truncate(each);
+        charge((kept.len() - before) * size_of::<char>(), meter)?;
     }
+    let mut all: Vec<char> = classes.into_values().flatten().collect();
     all.sort_unstable_by_key(|&c| rank(c));
     Ok(all)
 }

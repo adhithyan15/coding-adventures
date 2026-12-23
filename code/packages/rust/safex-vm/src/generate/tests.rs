@@ -16,7 +16,7 @@ use super::*;
 use crate::cost::modelled_step_bound;
 use crate::ir::{NodeKind, Pattern};
 use crate::support::generate::Gen;
-use crate::support::oracle::{all_matches, Policy};
+use crate::support::oracle::{all_matches, uses, Aim, Policy};
 use crate::support::smith::{self, feature, Choices, Config, Tree};
 use crate::support::structured::Structured;
 use crate::{CheckedPattern, Extent, Ir, Limits, MatchError};
@@ -768,4 +768,209 @@ fn representatives_are_one_readable_character_per_class() {
     // The surrogates are in no class.
     let all = BTreeSet::from([vec![(0, 0xD7FF), (0xE000, 0x10_FFFF)]]);
     assert_eq!(representatives(&all, 1, &mut meter).unwrap(), ['a']);
+}
+
+// --- `covers` --------------------------------------------------------------
+
+/// The targets of `example` that the oracle cannot find in it.
+fn unused_targets(pattern: &Pattern, example: &Example) -> Vec<Target> {
+    example
+        .covers
+        .iter()
+        .copied()
+        .filter(|target| {
+            let aim = match target.variant {
+                Variant::Branch(i) => Aim::Branch(i),
+                Variant::Rounds(r) => Aim::Rounds(r),
+                Variant::Character(c) => Aim::Character(c),
+                Variant::Stop(i) => Aim::Stop(i),
+                Variant::Depth(d) => Aim::Depth(d),
+            };
+            !uses(pattern, &example.text, target.node, aim)
+        })
+        .collect()
+}
+
+#[test]
+fn every_covered_target_is_in_its_example() {
+    let (mut checked, mut wrong) = (0_u64, Vec::new());
+    for index in 0..CASES {
+        let pattern = pattern(index);
+        let found = generator(&pattern)
+            .examples(&mut seeded(index))
+            .expect("within budget");
+        for example in &found.examples {
+            checked += example.covers.len() as u64;
+            for target in unused_targets(&pattern, example) {
+                wrong.push((index, target, example.text.clone()));
+            }
+        }
+    }
+    println!("covers: {checked} claims, {} false", wrong.len());
+    assert!(wrong.is_empty(), "{:?}", &wrong[..wrong.len().min(8)]);
+    assert!(checked > CASES, "{checked}");
+}
+
+#[test]
+fn nested_content_is_covered_only_where_it_appears() {
+    for (low, high) in [('x', 'z'), ('(', '*')] {
+        let mut ir = Ir::new();
+        let content = ir.set(&[(low, high)]);
+        let root = ir.nested('(', ')', 2, content);
+        let pattern = ir.finish(root, Extent::WholeText);
+        let found = generator(&pattern).examples(&mut seeded(1)).unwrap();
+        for example in &found.examples {
+            assert_eq!(unused_targets(&pattern, example), [], "{example:?}");
+        }
+        // `(` can never be content, and is the only target that cannot be met.
+        let delimiter = Target {
+            node: content.0,
+            variant: Variant::Character('('),
+        };
+        let expected: &[Target] = if low == '(' { &[delimiter] } else { &[] };
+        assert_eq!(found.uncovered, expected);
+    }
+}
+
+// --- Budgets -----------------------------------------------------------------
+
+fn checked_under(pattern: &Pattern) -> CheckedPattern {
+    CheckedPattern::compile(pattern, Limits::default()).expect("compiles")
+}
+
+fn reporting(ir: Ir, root: crate::NodeId, extent: Extent) -> CheckedPattern {
+    let pattern = ir.finish(root, extent);
+    checked_under(&crate::support::without_ambiguity_rejection(pattern))
+}
+
+#[test]
+fn an_empty_text_that_was_not_judged_is_not_decided() {
+    let scan = |optional: bool| {
+        let mut ir = Ir::new();
+        let mut root = ir.scan_up_to(&["x"], true);
+        if optional {
+            root = ir.repeat(root, 0, Some(1));
+        }
+        reporting(ir, root, Extent::WholeText)
+    };
+    // They differ on the empty text, so "no difference up to 0" is never true.
+    let (a, b) = (scan(true), scan(false));
+    for max_work in 0..200 {
+        let limits = GenerationLimits {
+            max_work,
+            ..GenerationLimits::default()
+        };
+        if let Err(GenerateError::Budget { decided_length, .. }) = compare(&a, &b, &limits) {
+            assert_eq!(decided_length, None, "max_work {max_work}");
+        }
+    }
+}
+
+#[test]
+fn a_product_that_runs_out_keeps_what_it_found() {
+    // "a", then thirty of [ab]: the states double with each character.
+    let many = || {
+        let mut ir = Ir::new();
+        let ab = ir.set(&[('a', 'b')]);
+        let a = ir.literal("a");
+        let rest = ir.repeat(ab, 30, Some(30));
+        let root = ir.seq(&[a, rest]);
+        reporting(ir, root, Extent::Search)
+    };
+    let mut ir = Ir::new();
+    let root = ir.seq(&[]);
+    let empty = reporting(ir, root, Extent::Search);
+    let many_again = many();
+    let many = many();
+    for max_work in (99_900..100_100).chain([1_000_000]) {
+        let limits = GenerationLimits {
+            max_work,
+            ..GenerationLimits::default()
+        };
+        // A witness in hand is returned, with the length that was decided.
+        let found = compare(&many, &empty, &limits)
+            .unwrap_or_else(|e| panic!("max_work {max_work}: {e:?}"));
+        assert_eq!(found.only_second.as_deref(), Some(""));
+        assert!(matches!(found.coverage, Coverage::UpToLength(_)));
+        // With none, the error says how far the search got.
+        let error = compare(&many, &many_again, &limits).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                GenerateError::Budget {
+                    decided_length: Some(_),
+                    ..
+                }
+            ),
+            "max_work {max_work}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn a_worst_case_run_is_held_to_what_is_left_of_the_steps() {
+    let mut ir = Ir::new();
+    let a = ir.set(&[('a', 'a')]);
+    let run = ir.repeat(a, 0, None);
+    let b = ir.literal("b");
+    let root = ir.seq(&[run, b]);
+    let pattern = ir.finish(root, Extent::Search);
+    let limits = Limits {
+        max_match_steps: 1_000,
+        max_iteration_steps: 1_000,
+        ..Limits::default()
+    };
+    let spending = GenerationLimits {
+        max_vm_steps: 100,
+        ..GenerationLimits::default()
+    };
+    let generator = Generator::new(&pattern, limits, spending).unwrap();
+    // A run that would cost over 1,000 steps, with 100 left to the call: it
+    // must stop at the call's budget, not go on to the pattern's.
+    let text = "a".repeat(4_000);
+    for work in [Work::Find, Work::FindAll] {
+        let meter = &mut Meter::new(spending);
+        let error = generator.cost(&text, work, meter).unwrap_err();
+        assert_eq!(
+            error,
+            Meter::exceeded(GenerateResource::VmSteps, 100),
+            "{work:?}"
+        );
+    }
+}
+
+#[test]
+fn a_worst_case_counts_its_candidates() {
+    let mut ir = Ir::new();
+    let root = ir.literal("ab");
+    let pattern = ir.finish(root, Extent::Search);
+    let few = GenerationLimits {
+        max_candidates: 3,
+        ..GenerationLimits::default()
+    };
+    let generator = Generator::new(&pattern, Limits::default(), few).unwrap();
+    assert_eq!(
+        generator.worst_case(16, Work::Find),
+        Err(Meter::exceeded(GenerateResource::Candidates, 3))
+    );
+}
+
+#[test]
+fn near_misses_that_run_out_keep_what_they_found() {
+    let mut ir = Ir::new();
+    let root = ir.literal("abcdef");
+    let pattern = ir.finish(root, Extent::WholeText);
+    let examples = generator(&pattern).examples(&mut seeded(1)).unwrap();
+    let few = GenerationLimits {
+        max_candidates: 5,
+        ..GenerationLimits::default()
+    };
+    let generator = Generator::new(&pattern, Limits::default(), few).unwrap();
+    let found = generator.near_misses(&examples).expect("partial results");
+    assert_eq!(found.misses.len(), 5);
+    assert!(found.truncated);
+    assert_eq!(
+        found.stopped,
+        Some(Meter::exceeded(GenerateResource::Candidates, 5))
+    );
 }

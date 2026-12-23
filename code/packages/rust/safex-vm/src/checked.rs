@@ -454,7 +454,27 @@ impl CheckedPattern {
     /// [`Self::find`], also reporting what it consumed.
     pub fn find_with_usage(&self, text: &str) -> Result<(Option<Match>, Usage), MatchError> {
         self.admit(Operation::Find, text)?;
-        let mut meters = Meters::new(&self.limits, false);
+        self.find_admitted(text, &self.limits)
+    }
+
+    /// [`Self::find_with_usage`], held to at most `steps` match steps.
+    pub(crate) fn find_within(
+        &self,
+        text: &str,
+        steps: u64,
+    ) -> Result<(Option<Match>, Usage), MatchError> {
+        self.admit(Operation::Find, text)?;
+        let mut limits = self.limits;
+        limits.max_match_steps = limits.max_match_steps.min(steps);
+        self.find_admitted(text, &limits)
+    }
+
+    fn find_admitted(
+        &self,
+        text: &str,
+        limits: &Limits,
+    ) -> Result<(Option<Match>, Usage), MatchError> {
+        let mut meters = Meters::new(limits, false);
         let mut first = None;
         let mut total = 0;
         self.scan(text, &mut meters, false, Rule::Off, &mut |found, _| {
@@ -504,7 +524,28 @@ impl CheckedPattern {
         text: &str,
     ) -> Result<(Vec<Match>, Usage), MatchError> {
         self.admit(Operation::FindAll, text)?;
-        let mut meters = Meters::new(&self.limits, true);
+        self.find_all_admitted(memo, text, &self.limits)
+    }
+
+    /// [`Self::find_all_with_usage`], held to at most `steps` iteration steps.
+    pub(crate) fn find_all_within(
+        &self,
+        text: &str,
+        steps: u64,
+    ) -> Result<(Vec<Match>, Usage), MatchError> {
+        self.admit(Operation::FindAll, text)?;
+        let mut limits = self.limits;
+        limits.max_iteration_steps = limits.max_iteration_steps.min(steps);
+        self.find_all_admitted(Rule::Sound, text, &limits)
+    }
+
+    fn find_all_admitted(
+        &self,
+        memo: Rule,
+        text: &str,
+        limits: &Limits,
+    ) -> Result<(Vec<Match>, Usage), MatchError> {
+        let mut meters = Meters::new(limits, true);
         let mut all = Vec::new();
         let mut total = 0;
         self.each_match(text, &mut meters, memo, &mut |found, _| {

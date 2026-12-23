@@ -21,12 +21,28 @@
 //! window or a stop asks for added at either end. What still fails is listed
 //! as uncovered, not hidden.
 //!
+//! ## What `covers` claims
+//!
+//! A text the VM accepts may be accepted for another reason than the walk had
+//! in mind: `"a" \b "b" | "ab"` accepts `ab`, but never by its first branch.
+//! So a target is credited only if the walk **made** that decision and every
+//! test it passed over holds in the finished text: position tests, windows,
+//! stops being the first ones, and the extent. Then the walk is a real parse.
+//! An accepted text that does not pass is still an example; it just covers
+//! nothing.
+//!
 //! The walk uses an explicit stack: a tree may be far deeper than a thread's
 //! stack.
 
 use super::alphabet::{readable, Ranges};
 use super::{pick, GenerateError, Generator, Meter, Rng};
-use crate::ir::{CapturePath, NodeKind, Pattern};
+use crate::checked::CheckedPattern;
+use crate::ir::{
+    AmbiguityPolicy, CapturePath, Extent, MatchPolicy, Node, NodeId, NodeKind, Pattern,
+    PositionKind,
+};
+use crate::look::Scratch;
+use crate::program::{Assertion, Inst};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A decision at a node.
@@ -233,11 +249,35 @@ fn targets(
     Ok(out)
 }
 
+/// A test the walk passed over, at a byte offset of what it wrote.
+enum Owed {
+    Position(usize, Assertion),
+    /// The window of this node.
+    Window(usize, usize),
+    /// The first stop of the node at or after `from` is stop `which`, at `at`.
+    Stop {
+        node: usize,
+        from: usize,
+        at: usize,
+        which: usize,
+    },
+}
+
+/// What one walk of the tree wrote.
+pub(super) struct Walk {
+    pub text: String,
+    /// The decision aimed at was made.
+    hit: bool,
+    owed: Vec<Owed>,
+}
+
 enum Task {
     Node(usize),
     /// Record the text written since `from` under the capture node's name.
     Close(usize, usize),
     Write(char),
+    /// Write the planned character of a `nested` content node.
+    Content(usize),
 }
 
 /// One walk of the tree from `from`.
@@ -248,11 +288,11 @@ pub(super) fn write(
     pattern: &Pattern,
     shape: &Shape,
     from: usize,
-    plan: &BTreeMap<usize, Variant>,
+    (plan, aim): (&BTreeMap<usize, Variant>, Option<Target>),
     mut rng: Option<&mut dyn Rng>,
     cap: usize,
     meter: &mut Meter,
-) -> Result<Option<String>, GenerateError> {
+) -> Result<Option<Walk>, GenerateError> {
     let mut out = String::new();
     let mut stack = vec![Task::Node(from)];
     let mut captured: BTreeMap<&CapturePath, (usize, usize)> = BTreeMap::new();
@@ -261,6 +301,10 @@ pub(super) fn write(
         None => 0,
     };
     let random = rng.is_some();
+    let (mut hit, mut owed) = (false, Vec::new());
+    let mut made = |node: usize, variant: Variant| {
+        hit |= aim == Some(Target { node, variant });
+    };
     while let Some(task) = stack.pop() {
         meter.work(1)?;
         if out.len() > cap {
@@ -274,6 +318,13 @@ pub(super) fn write(
             Task::Close(node, start) => {
                 if let NodeKind::Capture { name, .. } = &pattern.nodes[node].kind {
                     captured.insert(name, (start, out.len()));
+                }
+                continue;
+            }
+            Task::Content(node) => {
+                if let Some(&Variant::Character(c)) = plan.get(&node) {
+                    out.push(c);
+                    made(node, Variant::Character(c));
                 }
                 continue;
             }
@@ -292,6 +343,9 @@ pub(super) fn write(
                     _ if random => Some(draw_from(ranges, &mut rng)),
                     _ => readable(ranges),
                 };
+                if let Some(c) = c {
+                    made(node, Variant::Character(c));
+                }
                 out.extend(c);
             }
             NodeKind::Seq(children) => {
@@ -310,6 +364,7 @@ pub(super) fn write(
                     }
                 };
                 if let Some(child) = children.get(branch) {
+                    made(node, Variant::Branch(branch));
                     stack.push(Task::Node(child.0));
                 }
             }
@@ -325,6 +380,7 @@ pub(super) fn write(
                     }
                 };
                 let rounds = rounds.max(*min).min(max.unwrap_or(u32::MAX));
+                made(node, Variant::Rounds(rounds));
                 // A repetition of nothing writes nothing, however often.
                 meter.work(u64::from(rounds))?;
                 if stack.len().saturating_add(rounds as usize) > cap.saturating_add(1 << 16) {
@@ -342,12 +398,23 @@ pub(super) fn write(
                     Some(Variant::Stop(i)) => i,
                     _ => draw(&mut rng, stops.len() as u64) as usize,
                 };
+                let start = out.len();
                 // Some text before the stop, now and then.
                 for _ in 0..draw(&mut rng, 3) {
                     out.push(char::from(b'a' + draw(&mut rng, 26) as u8));
                 }
-                if let Some(stop) = stops.get(which).filter(|_| *include) {
-                    out.push_str(stop);
+                if let Some(stop) = stops.get(which) {
+                    let (from, at) = (start, out.len());
+                    owed.push(Owed::Stop {
+                        node,
+                        from,
+                        at,
+                        which,
+                    });
+                    made(node, Variant::Stop(which));
+                    if *include {
+                        out.push_str(stop);
+                    }
                 }
             }
             NodeKind::SameText { name } => {
@@ -375,8 +442,14 @@ pub(super) fn write(
                     return Ok(None);
                 }
                 meter.work(2 * levels as u64)?;
+                made(node, Variant::Depth(levels as u32));
                 stack.extend(close.chars().cycle().take(levels).map(Task::Write));
-                if let NodeKind::Set { ranges } = &pattern.nodes[content.0].kind {
+                if let Some(&Variant::Character(c)) = plan.get(&content.0) {
+                    // A delimiter is never content, so it is not written.
+                    if !open.contains(c) && !close.contains(c) {
+                        stack.push(Task::Content(content.0));
+                    }
+                } else if let NodeKind::Set { ranges } = &pattern.nodes[content.0].kind {
                     // Content only now and then, and never a delimiter.
                     let c = draw_from(ranges, &mut rng);
                     if draw(&mut rng, 2) == 1 && !open.contains(c) && !close.contains(c) {
@@ -385,10 +458,191 @@ pub(super) fn write(
                 }
                 stack.extend(open.chars().cycle().take(levels).map(Task::Write));
             }
-            NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => {}
+            NodeKind::Position(kind) => {
+                if let Some(assertion) = assertion(kind) {
+                    owed.push(Owed::Position(out.len(), assertion));
+                }
+            }
+            NodeKind::Context { .. } => owed.push(Owed::Window(out.len(), node)),
+            NodeKind::NotInM1(_) => {}
         }
     }
-    Ok((out.len() <= cap).then_some(out))
+    Ok((out.len() <= cap).then_some(Walk {
+        text: out,
+        hit,
+        owed,
+    }))
+}
+
+fn assertion(kind: &PositionKind) -> Option<Assertion> {
+    Some(match kind {
+        PositionKind::StartOfText => Assertion::StartOfText,
+        PositionKind::EndOfText => Assertion::EndOfText,
+        PositionKind::StartOfLine(_) => Assertion::StartOfLine,
+        PositionKind::EndOfLine(_) => Assertion::EndOfLine,
+        PositionKind::WordBoundary => Assertion::WordBoundary,
+        PositionKind::NotWordBoundary => Assertion::NotWordBoundary,
+        // Refused when the pattern was compiled.
+        _ => return None,
+    })
+}
+
+/// The window at `node`, compiled alone, so that the VM's own simulation can
+/// answer it at any offset.
+fn window(
+    pattern: &Pattern,
+    node: usize,
+    limits: crate::Limits,
+    meter: &mut Meter,
+) -> Result<Option<CheckedPattern>, GenerateError> {
+    let mut wanted = BTreeSet::new();
+    let mut stack = vec![node];
+    while let Some(at) = stack.pop() {
+        meter.work(1)?;
+        if wanted.insert(at) {
+            stack.extend(
+                crate::validate::children(&pattern.nodes[at].kind)
+                    .iter()
+                    .map(|c| c.0),
+            );
+        }
+    }
+    // Children come before their parents in the arena, so the order holds.
+    let index: BTreeMap<usize, usize> = wanted.iter().copied().zip(0..).collect();
+    let moved = |id: &NodeId| NodeId(index[&id.0]);
+    let mut nodes: Vec<Node> = Vec::new();
+    for &at in &wanted {
+        let mut copy = pattern.nodes[at].clone();
+        match &mut copy.kind {
+            NodeKind::Seq(c) | NodeKind::Choice(c) => c.iter_mut().for_each(|c| *c = moved(c)),
+            NodeKind::Repeat { child, .. }
+            | NodeKind::Capture { child, .. }
+            | NodeKind::Context { child, .. } => *child = moved(child),
+            NodeKind::Nested { content, .. } => *content = moved(content),
+            _ => {}
+        }
+        nodes.push(copy);
+    }
+    let mut alone = pattern.clone();
+    alone.root = NodeId(index[&node]);
+    alone.nodes = nodes;
+    alone.policies.match_policy = MatchPolicy::LeftmostFirst;
+    alone.policies.ambiguity = AmbiguityPolicy::Report;
+    Ok(CheckedPattern::compile(&alone, limits).ok())
+}
+
+/// The windows compiled so far in one call.
+type Windows = BTreeMap<usize, Option<CheckedPattern>>;
+
+impl Generator {
+    /// Is the walk a parse of `text`, where it wrote from byte `offset`?
+    fn holds(
+        &self,
+        walk: &Walk,
+        text: &str,
+        offset: usize,
+        windows: &mut Windows,
+        meter: &mut Meter,
+    ) -> Result<bool, GenerateError> {
+        let end = offset + walk.text.len();
+        let breaks = ['\n', '\r'];
+        meter.work(1 + walk.text.len() as u64)?;
+        let placed = match self.pattern.extent {
+            Extent::WholeText => offset == 0 && end == text.len(),
+            Extent::AtStart => offset == 0,
+            // The body is exactly one line.
+            Extent::EachLine(_) => {
+                !walk.text.contains(breaks)
+                    && (offset == 0 || text[..offset].ends_with(breaks))
+                    && (end == text.len() || text[end..].starts_with(breaks))
+            }
+            Extent::Search => true,
+        };
+        if !placed {
+            return Ok(false);
+        }
+        for owed in &walk.owed {
+            meter.work(1)?;
+            let holds = match *owed {
+                Owed::Position(at, assertion) => crate::vm::holds(assertion, text, offset + at),
+                Owed::Window(at, node) => {
+                    if let std::collections::btree_map::Entry::Vacant(slot) = windows.entry(node) {
+                        let limits = self.checked.limits();
+                        slot.insert(window(&self.pattern, node, limits, meter)?);
+                    }
+                    self.window_holds(windows[&node].as_ref(), text, offset + at, meter)?
+                }
+                Owed::Stop {
+                    node,
+                    from,
+                    at,
+                    which,
+                } => {
+                    self.first_stop(node, text, offset + from, meter)? == Some((offset + at, which))
+                }
+            };
+            if !holds {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn window_holds(
+        &self,
+        alone: Option<&CheckedPattern>,
+        text: &str,
+        at: usize,
+        meter: &mut Meter,
+    ) -> Result<bool, GenerateError> {
+        // A window that could not be compiled alone is credited with nothing.
+        let Some(program) = alone.map(CheckedPattern::program) else {
+            return Ok(false);
+        };
+        let found = program
+            .insts
+            .iter()
+            .enumerate()
+            .find_map(|(pc, i)| match i {
+                Inst::Look(window) => Some((pc, *window)),
+                _ => None,
+            });
+        let Some((pc, window)) = found else {
+            return Ok(false);
+        };
+        meter.work(program.insts.len() as u64)?;
+        let mut scratch = Scratch::new(program)?;
+        scratch.test(program, text, pc, window, at, |units| meter.work(units))
+    }
+
+    /// Where the first stop of `node` begins at or after `from`, and which.
+    fn first_stop(
+        &self,
+        node: usize,
+        text: &str,
+        from: usize,
+        meter: &mut Meter,
+    ) -> Result<Option<(usize, usize)>, GenerateError> {
+        let NodeKind::ScanUpTo { stops, .. } = &self.pattern.nodes[node].kind else {
+            return Ok(None);
+        };
+        let rest = &text[from..];
+        let limit = match self.pattern.extent {
+            Extent::EachLine(_) => rest.find(['\n', '\r']).unwrap_or(rest.len()),
+            _ => rest.len(),
+        };
+        let rest = &rest[..limit];
+        for (at, _) in rest.char_indices() {
+            meter.work(stops.len() as u64)?;
+            let found = stops
+                .iter()
+                .position(|s| rest[at..].starts_with(s.as_str()));
+            if let Some(which) = found {
+                return Ok(Some((from + at, which)));
+            }
+        }
+        Ok(None)
+    }
 }
 
 /// A character of a set: an edge half of the time, anything else otherwise.
@@ -426,10 +680,10 @@ fn pads(
                 child,
                 ..
             } => {
-                if let Some(text) =
-                    write(pattern, shape, child.0, &BTreeMap::new(), None, cap, meter)?
+                let plan = BTreeMap::new();
+                if let Some(walk) = write(pattern, shape, child.0, (&plan, None), None, cap, meter)?
                 {
-                    out.insert(text);
+                    out.insert(walk.text);
                 }
             }
             NodeKind::ScanUpTo {
@@ -494,6 +748,7 @@ impl Generator {
         let mut found: BTreeMap<(usize, String), Vec<Target>> = BTreeMap::new();
         let mut uncovered = Vec::new();
         let mut truncated = false;
+        let mut windows = Windows::new();
         let aimed = std::iter::once(None).chain(aims.into_iter().map(Some));
         let random = std::iter::repeat_n(None, self.budget.random_examples);
         // The first `None` is the plain derivation; the later ones are draws.
@@ -506,7 +761,9 @@ impl Generator {
                 break;
             }
             let plan = shape.plan(&self.pattern, aim, meter)?;
-            let mut accepted = None;
+            // `proved`: a text whose walk made the decision and is a parse.
+            // `accepted`: any text of an attempt that the VM accepted.
+            let (mut proved, mut accepted) = (None, None);
             for attempt in 0..=RETRIES {
                 let choose: Option<&mut dyn Rng> = if drawn || attempt > 0 {
                     Some(rng)
@@ -514,23 +771,61 @@ impl Generator {
                     None
                 };
                 let root = self.pattern.root.0;
-                let Some(text) = write(&self.pattern, &shape, root, &plan, choose, cap, meter)?
+                let Some(walk) = write(
+                    &self.pattern,
+                    &shape,
+                    root,
+                    (&plan, aim),
+                    choose,
+                    cap,
+                    meter,
+                )?
                 else {
                     continue;
                 };
-                accepted = self.accept(text, &pads, rules, meter)?;
+                // The walk's text, then with each pad at one end.
+                let ends = pads.iter().flat_map(|pad| {
+                    [
+                        (format!("{}{pad}", walk.text), 0),
+                        (format!("{pad}{}", walk.text), pad.len()),
+                    ]
+                });
+                for (text, offset) in std::iter::once((walk.text.clone(), 0)).chain(ends) {
+                    if text.len() > cap {
+                        continue;
+                    }
+                    meter.work(1 + text.len() as u64)?;
+                    let proves =
+                        walk.hit && self.holds(&walk, &text, offset, &mut windows, meter)?;
+                    if !proves && accepted.is_some() {
+                        continue;
+                    }
+                    if rules.judge && !meter.judge(&self.checked, &text)? {
+                        continue;
+                    }
+                    if proves {
+                        proved = Some(text);
+                        break;
+                    }
+                    accepted = Some(text);
+                    // With nothing to prove, one text is all that is wanted.
+                    if aim.is_none() {
+                        break;
+                    }
+                }
                 // A random draw is one try: it has no target to insist on.
-                if accepted.is_some() || drawn {
+                if proved.is_some() || drawn || (aim.is_none() && accepted.is_some()) {
                     break;
                 }
             }
-            match (accepted, aim) {
-                (Some(text), aim) => {
-                    let covers = found.entry((text.chars().count(), text)).or_default();
-                    covers.extend(aim);
+            let key = |text: String| (text.chars().count(), text);
+            if let Some(text) = proved {
+                found.entry(key(text)).or_default().extend(aim);
+            } else {
+                if let Some(text) = accepted {
+                    found.entry(key(text)).or_default();
                 }
-                (None, Some(aim)) => uncovered.push(aim),
-                (None, None) => {}
+                uncovered.extend(aim);
             }
         }
         Ok(Examples {
@@ -541,30 +836,5 @@ impl Generator {
             uncovered,
             truncated,
         })
-    }
-
-    /// `text`, or `text` with a pad at one end, if the VM accepts it.
-    fn accept(
-        &self,
-        text: String,
-        pads: &[String],
-        rules: Rules,
-        meter: &mut Meter,
-    ) -> Result<Option<String>, GenerateError> {
-        if !rules.judge || meter.judge(&self.checked, &text)? {
-            return Ok(Some(text));
-        }
-        for pad in pads {
-            if text.len() + pad.len() > self.text_cap() {
-                continue;
-            }
-            for padded in [format!("{text}{pad}"), format!("{pad}{text}")] {
-                meter.work(padded.len() as u64)?;
-                if meter.judge(&self.checked, &padded)? {
-                    return Ok(Some(padded));
-                }
-            }
-        }
-        Ok(None)
     }
 }

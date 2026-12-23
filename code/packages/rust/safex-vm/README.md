@@ -108,7 +108,11 @@ assert_eq!(found.only_second, None);
 | `Generator::worst_case` | the costliest text found, with its metered steps and the modelled bound |
 
 Every call has finite budgets (`GenerationLimits`) and fails with a typed
-error. No randomness lives in the crate: a caller passes a `Rng`. These
+error (`near_misses` and `compare` hand back what they already found, marked
+as partial). `compare` confirms its witnesses under a second allowance, so it
+can spend up to twice its work and step budgets. `Complete` is about the two
+pattern languages, not runtime limits such as `max_input_bytes`. No randomness
+lives in the crate: a caller passes a `Rng`. These
 describe what a pattern does; they cannot show that the engine is right,
 because each text is judged by the program it runs. `UpToLength(n)` is never
 "equivalent".

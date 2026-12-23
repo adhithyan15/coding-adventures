@@ -56,14 +56,25 @@ const ALPHABET: usize = 12;
 
 impl Generator {
     /// The measured steps of one run, charged to the call.
-    fn cost(&self, text: &str, work: Work, meter: &mut Meter) -> Result<u64, GenerateError> {
+    pub(super) fn cost(
+        &self,
+        text: &str,
+        work: Work,
+        meter: &mut Meter,
+    ) -> Result<u64, GenerateError> {
         meter.work(1 + text.len() as u64)?;
-        let usage = match work {
-            Work::Find => self.checked.find_with_usage(text)?.1,
-            Work::FindAll => self.checked.find_all_with_usage(text)?.1,
+        let checked = &self.checked;
+        let own = match work {
+            Work::Find => checked.limits().max_match_steps,
+            Work::FindAll => checked.limits().max_iteration_steps,
         };
-        meter.spend(usage.steps)?;
-        Ok(usage.steps)
+        meter.run(own, |left| {
+            let steps = match work {
+                Work::Find => checked.find_within(text, left)?.1.steps,
+                Work::FindAll => checked.find_all_within(text, left)?.1.steps,
+            };
+            Ok((steps, steps))
+        })
     }
 
     /// Characters that the pattern tells apart, those it mentions first.
@@ -133,8 +144,8 @@ impl Generator {
         // The tree's own shortest derivation, which gets deep at once.
         let shape = Shape::new(&self.pattern);
         let (root, plan) = (self.pattern.root.0, BTreeMap::new());
-        let derived = write(&self.pattern, &shape, root, &plan, None, cap, meter)?;
-        let derived: Vec<char> = derived.unwrap_or_default().chars().collect();
+        let derived = write(&self.pattern, &shape, root, (&plan, None), None, cap, meter)?;
+        let derived: Vec<char> = derived.map_or_else(Vec::new, |w| w.text.chars().collect());
         for _ in 0..length.min(GROWN) {
             let mut grown = Vec::new();
             for (_, text) in &beam {

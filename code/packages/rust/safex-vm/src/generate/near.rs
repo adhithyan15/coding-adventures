@@ -58,8 +58,12 @@ pub struct NearMiss {
 pub struct NearMisses {
     /// The misses, grouped by example.
     pub misses: Vec<NearMiss>,
-    /// Edits were left untried because `max_results` was reached.
+    /// Edits were left untried, because `max_results` was reached or a budget
+    /// ran out.
     pub truncated: bool,
+    /// The budget that ran out, after at least one miss had been found. With
+    /// none found it is the call's error instead.
+    pub stopped: Option<GenerateError>,
 }
 
 /// The most characters tried in an edit.
@@ -130,7 +134,9 @@ impl Generator {
     ///
     /// # Errors
     ///
-    /// A budget of [`super::GenerationLimits`] or of the pattern ran out.
+    /// A budget of [`super::GenerationLimits`] or of the pattern ran out
+    /// before any miss was found. After one was, the misses are returned and
+    /// [`NearMisses::stopped`] says which budget ended the search.
     pub fn near_misses(&self, examples: &Examples) -> Result<NearMisses, GenerateError> {
         self.near_misses_under(examples, Rules::default())
     }
@@ -140,12 +146,29 @@ impl Generator {
         examples: &Examples,
         rules: Rules,
     ) -> Result<NearMisses, GenerateError> {
+        let mut out = NearMisses::default();
+        match self.fill(examples, rules, &mut out) {
+            Ok(()) => Ok(out),
+            Err(e @ GenerateError::Budget { .. }) if !out.misses.is_empty() => {
+                out.truncated = true;
+                out.stopped = Some(e);
+                Ok(out)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn fill(
+        &self,
+        examples: &Examples,
+        rules: Rules,
+        out: &mut NearMisses,
+    ) -> Result<(), GenerateError> {
         let meter = &mut Meter::new(self.budget);
         let alphabet = self.boundary_alphabet(meter)?;
         let cap = self.text_cap();
         let count = examples.examples.len();
         let share = (self.budget.max_results / count.max(1)).max(4);
-        let mut out = NearMisses::default();
         let mut seen = BTreeSet::new();
         for (from, example) in examples.examples.iter().enumerate() {
             meter.work(example.text.len() as u64)?;
@@ -174,7 +197,7 @@ impl Generator {
                 }
                 if out.misses.len() == self.budget.max_results {
                     out.truncated = true;
-                    return Ok(out);
+                    return Ok(());
                 }
                 meter.work(1 + example.text.len() as u64)?;
                 let mut edited = chars.clone();
@@ -197,6 +220,6 @@ impl Generator {
                 taken += 1;
             }
         }
-        Ok(out)
+        Ok(())
     }
 }

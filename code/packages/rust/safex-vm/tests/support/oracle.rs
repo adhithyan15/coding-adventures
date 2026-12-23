@@ -33,6 +33,19 @@ type Branches = BTreeSet<(usize, usize, usize, usize)>;
 type Parse = (usize, Caps, Branches);
 type Parses = Rc<Vec<Parse>>;
 
+/// A decision a derivation can be asked to have made at one node.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Aim {
+    Branch(usize),
+    Rounds(u32),
+    Character(char),
+    Stop(usize),
+    Depth(u32),
+}
+
+/// The entry of [`Branches`] that says a parse made the decision aimed at.
+const MADE: (usize, usize, usize, usize) = (usize::MAX, 0, 0, 0);
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Policy {
     LeftmostLongest,
@@ -76,6 +89,8 @@ struct Oracle<'a> {
     capture_of: HashMap<usize, usize>,
     captures: usize,
     record_branches: bool,
+    /// Mark the parses that make this decision at this node.
+    aim: Option<(usize, Aim)>,
     /// Keyed by node, position and, only when the pattern compares captured
     /// text, what was captured on the way here.
     memo: HashMap<(usize, usize, Caps), Parses>,
@@ -134,6 +149,7 @@ impl<'a> Oracle<'a> {
             capture_of,
             captures,
             record_branches: false,
+            aim: None,
             memo: HashMap::new(),
         }
     }
@@ -171,6 +187,14 @@ impl<'a> Oracle<'a> {
         self.chars
             .get(i)
             .is_some_and(|&c| matches!(c, '0'..='9' | 'A'..='Z' | '_' | 'a'..='z'))
+    }
+
+    /// The marks of a step that did (or did not) decide `made` at `node`.
+    fn mark(&self, node: NodeId, made: impl Fn(Aim) -> bool) -> Branches {
+        match self.aim {
+            Some((at, aim)) if at == node.0 && made(aim) => Branches::from([MADE]),
+            _ => Branches::new(),
+        }
     }
 
     fn none(&self) -> Caps {
@@ -244,7 +268,12 @@ impl<'a> Oracle<'a> {
                 if let Some(&c) = self.chars.get(at) {
                     let c = c as u32;
                     if ranges.iter().any(|&(a, b)| a <= c && c <= b) {
-                        out.push((at + 1, self.none(), Branches::new()));
+                        let found = u32::from(self.chars[at]);
+                        let marks = self.mark(
+                            node,
+                            |aim| matches!(aim, Aim::Character(c) if u32::from(c) == found),
+                        );
+                        out.push((at + 1, self.none(), marks));
                     }
                 }
             }
@@ -269,6 +298,8 @@ impl<'a> Oracle<'a> {
                         if self.record_branches {
                             item.2.insert((node.0, at, item.0, branch));
                         }
+                        item.2
+                            .extend(self.mark(node, |aim| aim == Aim::Branch(branch)));
                         push_new(&mut out, item);
                     }
                 }
@@ -286,6 +317,26 @@ impl<'a> Oracle<'a> {
                     .repeat((*child, *min, *max), start, before, &mut seen)
                     .as_ref()
                     .clone();
+                // The same rounds counted out, for a derivation aimed at them.
+                if let Some((target, Aim::Rounds(rounds))) = self.aim {
+                    if target == node.0 && rounds >= *min && max.is_none_or(|max| rounds <= max) {
+                        let mut counted = vec![(at, self.none(), Branches::from([MADE]))];
+                        for _ in 0..rounds {
+                            let mut grown = Vec::new();
+                            for (middle, caps, taken) in &counted {
+                                for (end, more, also) in
+                                    self.parses_after(*child, *middle, before).iter()
+                                {
+                                    push_new(&mut grown, (*end, merge(caps, more), taken | also));
+                                }
+                            }
+                            counted = grown;
+                        }
+                        for item in counted {
+                            push_new(&mut out, item);
+                        }
+                    }
+                }
             }
             NodeKind::Capture { child, .. } => {
                 let number = self.capture_of[&node.0];
@@ -316,16 +367,17 @@ impl<'a> Oracle<'a> {
             NodeKind::ScanUpTo { stops, include } => {
                 let limit = self.window_end(at);
                 let first = (at..=limit).find_map(|j| {
-                    stops.iter().find_map(|stop| {
+                    stops.iter().enumerate().find_map(|(which, stop)| {
                         let want: Vec<char> = stop.chars().collect();
                         self.chars[j..limit]
                             .starts_with(&want)
-                            .then_some((j, want.len()))
+                            .then_some((j, want.len(), which))
                     })
                 });
-                if let Some((j, length)) = first {
+                if let Some((j, length, which)) = first {
                     let end = if *include { j + length } else { j };
-                    out.push((end, self.none(), Branches::new()));
+                    let marks = self.mark(node, |aim| aim == Aim::Stop(which));
+                    out.push((end, self.none(), marks));
                 }
             }
             // Does some text ending here, or starting here, match the child?
@@ -362,7 +414,23 @@ impl<'a> Oracle<'a> {
             } => {
                 let one = |s: &str| s.chars().next().expect("a delimiter");
                 if let Some(end) = self.group(at, one(open), one(close), *depth, *content) {
-                    out.push((end, self.none(), Branches::new()));
+                    let inside = &self.chars[at + 1..end - 1];
+                    let (open, close) = (one(open), one(close));
+                    let mut level = 1_u32;
+                    let deepest = inside.iter().fold(1, |deepest, &c| {
+                        if c == open {
+                            level += 1;
+                        } else if c == close {
+                            level -= 1;
+                        }
+                        deepest.max(level)
+                    });
+                    let mut marks = self.mark(node, |aim| aim == Aim::Depth(deepest));
+                    marks.extend(self.mark(*content, |aim| {
+                        matches!(aim, Aim::Character(c)
+                            if c != open && c != close && inside.contains(&c))
+                    }));
+                    out.push((end, self.none(), marks));
                 }
             }
             NodeKind::NotInM1(kind) => panic!("oracle: unsupported node {kind:?}"),
@@ -499,6 +567,34 @@ impl<'a> Oracle<'a> {
             }
         }
     }
+}
+
+/// Is there a parse of some part of `text`, where the extent lets a match lie,
+/// that makes the decision `aim` at `node`?
+pub fn uses(pattern: &Pattern, text: &str, node: usize, aim: Aim) -> bool {
+    let mut oracle = Oracle::new(pattern, text);
+    oracle.aim = Some((node, aim));
+    let n = oracle.chars.len();
+    let starts = match pattern.extent {
+        Extent::WholeText | Extent::AtStart => vec![0],
+        // A match under `each line` is a whole line.
+        Extent::EachLine(_) => oracle.line_starts.clone(),
+        Extent::Search => (0..=n).collect(),
+    };
+    starts.into_iter().any(|start| {
+        let limit = oracle.window_end(start);
+        oracle
+            .parses(pattern.root, start)
+            .iter()
+            .any(|(end, _, marks)| {
+                marks.contains(&MADE)
+                    && match pattern.extent {
+                        Extent::WholeText => *end == n,
+                        Extent::EachLine(_) => *end == limit,
+                        _ => true,
+                    }
+            })
+    })
 }
 
 /// Every match of `pattern` in `text`, left to right, in **byte** offsets.

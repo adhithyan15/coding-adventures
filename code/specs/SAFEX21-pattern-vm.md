@@ -271,14 +271,26 @@ two programs' thread sets, so it can finish for all lengths. Otherwise it
 tries every text, shortest first, over one representative of each character
 class (several, for equality), which reaches only short lengths.
 
+**What `covers` claims.** A text the VM accepts may be accepted by another
+branch than the one it was derived through. A target is credited only when the
+derivation made that decision and every position test, window, first stop and
+the extent hold in the finished text. An accepted text that fails this is kept
+with nothing credited, and the target is listed as uncovered.
+
 **Limits.** Every call has its own finite budgets (`GenerationLimits`:
 candidates, result count, text bytes, derivation and product work, VM steps,
-product states and bytes, compared length). A spent budget is a typed
-`GenerateError`; `compare` reports with it the length up to which it had
-found nothing, or returns the witnesses it has with `UpToLength`. Reaching
-`max_results` sets `truncated` and is not an error. A worst case's last run is
-bounded by the pattern's own budgets, so the VM-step budget can be passed by
-one run. No call recurses on pattern depth.
+product-state and character-class bytes, compared length). A spent budget is a
+typed `GenerateError`; `compare` reports with it the length up to which it had
+found nothing, or returns the witnesses it has with `UpToLength`. In the same
+way `near_misses` returns the misses it has with `stopped` set. Reaching
+`max_results` sets `truncated` and is not an error. Every VM run is held to the
+steps the call has left, and counts as a candidate. The one exception:
+`compare` confirms its witnesses under a second allowance of the same size, so
+one call can spend up to **twice** `max_work` and `max_vm_steps`. No call
+recurses on pattern depth.
+
+`Coverage::Complete` speaks about the two pattern languages. It ignores runtime
+limits such as `max_input_bytes`.
 
 **Status: modelled.** Tests ran (§12); nothing is proved. Not built: a
 `compare` over finite states for stops and windows, byte-oriented inputs, and

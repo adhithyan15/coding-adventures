@@ -61,6 +61,11 @@ pub struct Comparison {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Coverage {
     /// Every text, of any length.
+    ///
+    /// This speaks about the two **pattern languages**. Runtime limits are not
+    /// part of them: a text longer than `max_input_bytes`, or one that costs
+    /// more than `max_match_steps`, gets an error from a real call, whatever
+    /// the comparison says about it.
     Complete,
     /// Every text of at most this many characters.
     UpToLength(usize),
@@ -469,12 +474,11 @@ fn product(
                     let reached = match found_closure {
                         Some((_, reached)) => reached.clone(),
                         None => {
-                            let reached = Rc::new(closers[i].close(
-                                &side.kernel,
-                                state.before,
-                                after,
-                                meter,
-                            )?);
+                            let reached =
+                                match closers[i].close(&side.kernel, state.before, after, meter) {
+                                    Ok(reached) => Rc::new(reached),
+                                    Err(e) => return stopped(found, length, e),
+                                };
                             closed[i].push((after, reached.clone()));
                             reached
                         }
@@ -486,7 +490,10 @@ fn product(
                         // The next line starts afresh.
                         side.kernel = [0].into();
                     } else {
-                        side.kernel = closers[i].step(&reached, c, meter)?.into();
+                        side.kernel = match closers[i].step(&reached, c, meter) {
+                            Ok(on) => on.into(),
+                            Err(e) => return stopped(found, length, e),
+                        };
                     }
                 }
                 // Only a CR before an LF matters to a finished side.
@@ -556,7 +563,9 @@ fn enumerate(
         let each = if equality { length.max(1) } else { 1 };
         let alphabet = match representatives(sets, each, meter) {
             Ok(alphabet) => alphabet,
-            Err(e) => return stopped(found, length.saturating_sub(1), e),
+            // Nothing at all has been decided before the empty text.
+            Err(e) if length == 0 => return Err(e),
+            Err(e) => return stopped(found, length - 1, e),
         };
         // An odometer over the alphabet.
         let mut digits = vec![0_usize; length];
@@ -603,7 +612,10 @@ fn judge_both(
 
 /// The shortest texts on which `first` and `second` disagree.
 ///
-/// Each witness is run through both patterns before it is returned.
+/// Each witness is run through both patterns before it is returned. That
+/// confirmation has an allowance of its own, of the same size as the search's
+/// (so that a search which spent its budget can still confirm what it found):
+/// one call can spend up to **twice** `max_work` and `max_vm_steps`.
 ///
 /// ```
 /// use safex_vm::generate::{compare, GenerationLimits};

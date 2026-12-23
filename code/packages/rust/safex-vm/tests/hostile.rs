@@ -2754,3 +2754,36 @@ fn compare_that_cannot_finish_says_how_far_it_got() {
         (said, ())
     });
 }
+
+/// 4,500 sets, each inside the one before: nine thousand classes of
+/// character, each named by up to 4,500 sets.
+#[test]
+fn compare_over_nested_sets_keeps_its_memory_small() {
+    const SETS: u32 = 4_500;
+    let mut ir = Ir::new();
+    let sets: Vec<NodeId> = (0..SETS)
+        .map(|i| ir.set(&[(char_at(0x100 + i), char_at(0x100 + 2 * SETS - i))]))
+        .collect();
+    let root = ir.seq(&sets);
+    let pattern = ir.finish(root, Extent::WholeText);
+    let checked = accepted("nested sets", &pattern, wide());
+    let budget = GenerationLimits::default();
+    let bound = 24 * KIB * KIB;
+    case("compare 4,500 nested sets", bound, || {
+        let found = compare(&checked, &checked, &budget);
+        (format!("{found:?}"), ())
+    });
+    // With work to spare, so that every class is built.
+    let more = GenerationLimits {
+        max_work: 200_000_000,
+        ..budget
+    };
+    case("compare 4,500 nested sets, more work", bound, || {
+        let found = compare(&checked, &checked, &more);
+        (format!("{found:?}"), ())
+    });
+}
+
+fn char_at(value: u32) -> char {
+    char::from_u32(value).expect("below the surrogates")
+}

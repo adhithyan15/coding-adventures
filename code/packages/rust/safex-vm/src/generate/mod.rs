@@ -205,6 +205,20 @@ impl Meter {
         checked: &CheckedPattern,
         text: &str,
     ) -> Result<bool, GenerateError> {
+        let pattern_steps = checked.limits().max_match_steps;
+        self.run(pattern_steps, |left| {
+            let (answer, usage) = checked.is_match_within(text, left)?;
+            Ok((answer, usage.steps))
+        })
+    }
+
+    /// One candidate: run the VM, held to what is left of the call's steps.
+    /// `of_the_pattern` is the pattern's own step budget for this operation.
+    pub(crate) fn run<T>(
+        &mut self,
+        of_the_pattern: u64,
+        run: impl FnOnce(u64) -> Result<(T, u64), MatchError>,
+    ) -> Result<T, GenerateError> {
         self.candidates += 1;
         if self.candidates > self.limits.max_candidates {
             return Err(Self::exceeded(
@@ -213,36 +227,24 @@ impl Meter {
             ));
         }
         let left = self.limits.max_vm_steps.saturating_sub(self.vm_steps);
-        match checked.is_match_within(text, left) {
-            Ok((answer, usage)) => {
+        match run(left) {
+            Ok((out, steps)) => {
                 // No more than `left`, which the run was held to.
-                self.vm_steps = self.vm_steps.saturating_add(usage.steps);
-                Ok(answer)
+                self.vm_steps = self.vm_steps.saturating_add(steps);
+                Ok(out)
             }
             // The smaller of the two budgets is the one that ran out.
             Err(MatchError::LimitExceeded {
-                resource: crate::error::MatchResource::MatchSteps,
+                resource:
+                    crate::error::MatchResource::MatchSteps
+                    | crate::error::MatchResource::IterationSteps,
                 ..
-            }) if left < checked.limits().max_match_steps => Err(Self::exceeded(
+            }) if left < of_the_pattern => Err(Self::exceeded(
                 GenerateResource::VmSteps,
                 self.limits.max_vm_steps,
             )),
             Err(e) => Err(e.into()),
         }
-    }
-
-    /// Charge steps a run has already made. A run is bounded by the
-    /// pattern's own budgets, so the total passes this one by at most one run.
-    pub(crate) fn spend(&mut self, steps: u64) -> Result<(), GenerateError> {
-        self.vm_steps = self.vm_steps.saturating_add(steps);
-        if self.vm_steps > self.limits.max_vm_steps {
-            self.vm_steps = self.limits.max_vm_steps;
-            return Err(Self::exceeded(
-                GenerateResource::VmSteps,
-                self.limits.max_vm_steps,
-            ));
-        }
-        Ok(())
     }
 
     pub(crate) fn limits(&self) -> &GenerationLimits {
