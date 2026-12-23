@@ -33,7 +33,9 @@
 //!
 //! ## Budgets
 //!
-//! Separated repetition and `wrapped` copy their item, so nesting them grows
+//! Every node, every set range and every literal byte is charged **before**
+//! it is stored, against the VM's own limits, so the first overrun stops the
+//! lowering. Computing sets is charged too. Separated repetition and `wrapped` copy their item, so nesting them grows
 //! exponentially. Every node is charged to `max_ast_nodes` **as it is made**,
 //! and every `wrapped` to `max_choice_expansion`, so the copying stops at the
 //! budget (CWE-409).
@@ -105,6 +107,10 @@ pub(crate) fn unsupported_by_vm(construct: Unsupported, span: Span) -> Diagnosti
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Budget {
     pub max_nodes: usize,
+    /// Set ranges, summed over all `Set` nodes (the VM's own rule).
+    pub max_class_ranges: usize,
+    /// Bytes of literal and stop text, summed over all copies.
+    pub max_literal_bytes: u64,
     pub max_choice_expansion: u32,
 }
 
@@ -125,6 +131,9 @@ pub(crate) struct Lowerer<'a> {
     nodes: Vec<Node>,
     budget: Budget,
     expansions: u32,
+    class_ranges: usize,
+    literal_bytes: u64,
+    set_work: usize,
     parameters: &'a BTreeMap<String, String>,
     repetitions: Vec<(usize, usize, bool)>,
     separators: Vec<(usize, usize)>,
@@ -146,6 +155,9 @@ impl<'a> Lowerer<'a> {
             nodes: Vec::new(),
             budget,
             expansions: 0,
+            class_ranges: 0,
+            literal_bytes: 0,
+            set_work: 0,
             parameters,
             repetitions: Vec::new(),
             separators: Vec::new(),
@@ -202,7 +214,24 @@ impl<'a> Lowerer<'a> {
         Ok(NodeId(self.nodes.len() - 1))
     }
 
+    fn over(span: Span, what: &str) -> Diagnostic {
+        Diagnostic::new(
+            Code::CompileLimit,
+            span,
+            format!("the expanded pattern holds too {what}"),
+        )
+    }
+
+    fn charge_literal(&mut self, bytes: usize, span: Span) -> Result<()> {
+        self.literal_bytes = self.literal_bytes.saturating_add(bytes as u64);
+        if self.literal_bytes > self.budget.max_literal_bytes {
+            return Err(Self::over(span, "much literal text"));
+        }
+        Ok(())
+    }
+
     fn literal(&mut self, text: &str, span: Span) -> Result<NodeId> {
+        self.charge_literal(text.len(), span)?;
         self.add(
             NodeKind::Literal {
                 text: text.to_owned(),
@@ -220,7 +249,26 @@ impl<'a> Lowerer<'a> {
                 "this set holds no character",
             ));
         }
+        self.class_ranges = self.class_ranges.saturating_add(ranges.len());
+        if self.class_ranges > self.budget.max_class_ranges {
+            return Err(Self::over(span, "many character ranges"));
+        }
         self.add(NodeKind::Set { ranges }, span)
+    }
+
+    /// The ranges of `set`, with the work of computing them charged.
+    fn ranges(&mut self, set: &SetExpr, span: Span) -> Result<Ranges> {
+        // Four hundred times what an accepted pattern can store.
+        let allowed = self.budget.max_class_ranges.saturating_mul(64);
+        match set_ranges(set, &mut self.set_work, allowed) {
+            Ok(ranges) => Ok(ranges),
+            Err(SetFault::Work) => Err(Self::over(span, "much set arithmetic")),
+            Err(SetFault::NotACharacter) => Err(Diagnostic::new(
+                Code::SetOperand,
+                span,
+                "a set holds single characters",
+            )),
+        }
     }
 
     fn seq(&mut self, children: Vec<NodeId>, span: Span) -> Result<NodeId> {
@@ -340,14 +388,17 @@ impl<'a> Lowerer<'a> {
         Ok(node)
     }
 
-    /// The set a step denotes, if it is a set.
-    fn ranges_of(&self, step: &Step) -> Option<Ranges> {
+    /// The set a step denotes, or `None` if it is not a set: a word, or a
+    /// list holding one, is not.
+    fn ranges_of(&mut self, step: &Step) -> Result<Option<Ranges>> {
         match &step.kind {
-            StepKind::Set(set) => Some(set_ranges(set)),
-            StepKind::Text(t, Case::Exact) if t.chars().count() == 1 => {
-                t.chars().next().map(|c| vec![(c as u32, c as u32)])
+            StepKind::Set(set) if holds_only_characters(set) => {
+                self.ranges(set, step.span).map(Some)
             }
-            _ => None,
+            StepKind::Text(t, Case::Exact) => {
+                Ok(single(t).map(|c| vec![(u32::from(c), u32::from(c))]))
+            }
+            _ => Ok(None),
         }
     }
 
@@ -412,7 +463,10 @@ impl<'a> Lowerer<'a> {
                     format!("no value was given for the parameter {}", name.text),
                 )),
             },
-            StepKind::Set(set) => self.set_node(set_ranges(set), span),
+            StepKind::Set(set) => {
+                let ranges = self.ranges(set, span)?;
+                self.set_node(ranges, span)
+            }
             StepKind::Plural(p) => {
                 let item: Step = Step {
                     span,
@@ -506,16 +560,17 @@ impl<'a> Lowerer<'a> {
                 self.position(kind, span)
             }
             StepKind::UpTo { include, stops } => {
-                let stops = match stops {
-                    Stops::One(s) => vec![s.clone()],
-                    Stops::OneOf(l) => l.clone(),
+                let list: &[String] = match stops {
+                    Stops::One(s) => std::slice::from_ref(s),
+                    Stops::OneOf(l) => l,
                     Stops::LineStartingWith(_) => {
                         return Err(unsupported_by_vm(Unsupported::AnchoredStop, span))
                     }
                 };
+                self.charge_literal(list.iter().map(String::len).sum(), span)?;
                 self.add(
                     NodeKind::ScanUpTo {
-                        stops,
+                        stops: list.to_vec(),
                         include: *include,
                     },
                     span,
@@ -523,7 +578,7 @@ impl<'a> Lowerer<'a> {
             }
             StepKind::WholeWord { item, word } => {
                 let word = match word {
-                    Some(set) => set_ranges(set),
+                    Some(set) => self.ranges(set, span)?,
                     None => sets::normalize(
                         [
                             sets::named(NamedSet::AsciiLetter),
@@ -555,7 +610,7 @@ impl<'a> Lowerer<'a> {
                 self.seq(vec![before, item, after], span)
             }
             StepKind::Except { item, except } => {
-                match (self.ranges_of(item), self.ranges_of(except)) {
+                match (self.ranges_of(item)?, self.ranges_of(except)?) {
                     (Some(a), Some(b)) => self.set_node(sets::difference(&a, &b), span),
                     _ => Err(unsupported_by_vm(Unsupported::Except, span)),
                 }
@@ -588,87 +643,126 @@ impl<'a> Lowerer<'a> {
     }
 }
 
-/// Is there a capture anywhere in `step`? A loop, not recursion.
+/// Is there a capture anywhere in `step`?
 fn holds_capture(step: &Step) -> bool {
-    let mut stack = vec![step];
-    while let Some(s) = stack.pop() {
-        match &s.kind {
-            StepKind::Capture { .. } => return true,
-            StepKind::Optional(x)
-            | StepKind::Context { child: x, .. }
-            | StepKind::Nested { inner: x, .. }
-            | StepKind::SameCount { counted: x, .. }
-            | StepKind::Wrapped { item: x, .. }
-            | StepKind::WholeWord { item: x, .. } => stack.push(x),
-            StepKind::Repeat {
-                item, separator, ..
-            } => {
-                stack.push(item);
-                stack.extend(separator.as_deref());
+    every_step(std::slice::from_ref(step))
+        .iter()
+        .any(|s| matches!(s.kind, StepKind::Capture { .. }))
+}
+
+/// The one character of `text`, if it is exactly one. Nothing else in this
+/// file takes a character out of a string, so nothing can be cut short.
+fn single(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    chars.next().is_none().then_some(first)
+}
+
+/// Is every member of `set` one character (or a named set)?
+fn holds_only_characters(set: &SetExpr) -> bool {
+    std::iter::once(&set.first)
+        .chain(set.rest.iter().map(|(_, a)| a))
+        .all(|a| match &a.kind {
+            AtomKind::Named(_) => true,
+            AtomKind::Char(c, case) => *case == Case::Exact && single(c).is_some(),
+            AtomKind::OneOf(list) => list.iter().all(|c| single(c).is_some()),
+            AtomKind::Range(from, to) => single(from).is_some() && single(to).is_some(),
+        })
+}
+
+/// Why a set expression has no ranges.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SetFault {
+    /// A member is a word or empty. It is refused, never cut to its start.
+    NotACharacter,
+    /// Too much arithmetic.
+    Work,
+}
+
+fn atom_ranges(atom: &SetAtom) -> std::result::Result<Ranges, SetFault> {
+    let one = |s: &str| single(s).map(u32::from).ok_or(SetFault::NotACharacter);
+    Ok(match &atom.kind {
+        AtomKind::Named(n) => sets::named(*n),
+        AtomKind::Char(c, Case::Exact) => vec![(one(c)?, one(c)?)],
+        AtomKind::Char(..) => return Err(SetFault::NotACharacter),
+        AtomKind::OneOf(list) => {
+            let mut found = Vec::with_capacity(list.len());
+            for c in list {
+                found.push((one(c)?, one(c)?));
             }
-            StepKind::Separated {
-                item,
-                separator: other,
-            }
-            | StepKind::Except {
-                item,
-                except: other,
-            } => stack.extend([&**item, &**other]),
-            StepKind::InlineEither(b) | StepKind::Group(b) | StepKind::AllOf(b) => stack.extend(b),
-            StepKind::BlockEither(b) => stack.extend(b.iter().flatten()),
-            _ => {}
+            sets::normalize(found)
         }
-    }
-    false
+        AtomKind::Range(from, to) => {
+            let (a, b) = (one(from)?, one(to)?);
+            // A range may straddle the surrogates; cut them out.
+            if a <= b {
+                sets::difference(&[(a, b)], &[(0xD800, 0xDFFF)])
+            } else {
+                Vec::new()
+            }
+        }
+    })
 }
 
 /// The ranges of a set expression, read left to right.
-pub(crate) fn set_ranges(set: &SetExpr) -> Ranges {
-    let atom = |a: &SetAtom| -> Ranges {
-        let chars = |s: &str| s.chars().next().map(u32::from);
-        match &a.kind {
-            AtomKind::Named(n) => sets::named(*n),
-            AtomKind::Char(c, case) => {
-                let mut r = Vec::new();
-                if let Some(c) = c.chars().next() {
-                    r.push((u32::from(c), u32::from(c)));
-                    if *case != Case::Exact {
-                        for other in [c.to_ascii_lowercase(), c.to_ascii_uppercase()] {
-                            r.push((u32::from(other), u32::from(other)));
-                        }
-                    }
-                }
-                sets::normalize(r)
-            }
-            AtomKind::OneOf(list) => sets::normalize(
-                list.iter()
-                    .filter_map(|s| chars(s))
-                    .map(|c| (c, c))
-                    .collect(),
-            ),
-            AtomKind::Range(from, to) => match (chars(from), chars(to)) {
-                // A range may straddle the surrogates; cut them out.
-                (Some(a), Some(b)) if a <= b => sets::difference(&[(a, b)], &[(0xD800, 0xDFFF)]),
-                _ => Vec::new(),
-            },
+///
+/// `work` counts the ranges handled, over every call that shares it. A named
+/// set already in the current union (or already taken away in the current run
+/// of `except`) is skipped, so `letter or letter or …` costs one `letter`.
+pub(crate) fn set_ranges(
+    set: &SetExpr,
+    work: &mut usize,
+    allowed: usize,
+) -> std::result::Result<Ranges, SetFault> {
+    let mut charge = |amount: usize| {
+        *work = work.saturating_add(amount.max(1));
+        if *work > allowed {
+            Err(SetFault::Work)
+        } else {
+            Ok(())
         }
     };
-    let mut out = atom(&set.first);
+    let mut out = atom_ranges(&set.first)?;
+    charge(out.len())?;
     // Unions gather and are sorted once, so a chain of a thousand `or`s costs
     // n log n, not n².
     let mut pending: Ranges = Vec::new();
-    for (op, a) in &set.rest {
+    let mut added: Vec<NamedSet> = Vec::new();
+    let mut removed: Vec<NamedSet> = Vec::new();
+    for (op, atom) in &set.rest {
+        let seen = match op {
+            SetOp::Or => {
+                removed.clear();
+                &mut added
+            }
+            SetOp::Except => {
+                added.clear();
+                &mut removed
+            }
+        };
+        if let AtomKind::Named(n) = atom.kind {
+            if seen.contains(&n) {
+                charge(1)?;
+                continue;
+            }
+            seen.push(n);
+        }
+        let ranges = atom_ranges(atom)?;
+        charge(ranges.len())?;
         match op {
-            SetOp::Or => pending.extend(atom(a)),
+            SetOp::Or => pending.extend(ranges),
             SetOp::Except => {
                 if !pending.is_empty() {
                     out.append(&mut pending);
+                    charge(out.len())?;
                     out = sets::normalize(out);
                 }
-                out = sets::difference(&out, &atom(a));
+                charge(out.len())?;
+                out = sets::difference(&out, &ranges);
             }
         }
     }
     out.append(&mut pending);
-    sets::normalize(out)
+    charge(out.len())?;
+    Ok(sets::normalize(out))
 }

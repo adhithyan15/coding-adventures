@@ -26,6 +26,9 @@ pub fn normalize(mut ranges: Ranges) -> Ranges {
             _ => out.push((low, high)),
         }
     }
+    // The capacity was that of the unmerged input, which can be a thousand
+    // times the result, and the result is stored in the IR.
+    out.shrink_to_fit();
     out
 }
 

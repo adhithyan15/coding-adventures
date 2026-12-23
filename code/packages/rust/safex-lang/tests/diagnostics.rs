@@ -127,7 +127,7 @@ fn cases() -> Vec<Case> {
         case(
             Code::SameTextPrefixSplit,
             p("optional spaces\noptional spaces\ncapture q: exactly 2 of letter\nthe same text as q"),
-            "capture q",
+            "the same",
         ),
         case(
             Code::SameTextTrimmed,

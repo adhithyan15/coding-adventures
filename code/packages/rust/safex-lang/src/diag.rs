@@ -301,11 +301,15 @@ pub fn escape(text: &str) -> String {
     out
 }
 
-/// `text` as a quoted SafeX literal, cut after 40 characters for messages.
+/// `text` as the SafeX literal that means it, for a message.
+///
+/// A long text is cut, and the `…` that says so is **outside** the closing
+/// quote, so it cannot be read as part of the text. `explain`'s reading never
+/// cuts: it uses [`crate::print::literal`].
 pub(crate) fn quoted(text: &str) -> String {
-    let mut short: String = text.chars().take(40).collect();
-    if short.len() < text.len() {
-        short.push('…');
+    const SHOWN: usize = 40;
+    match text.char_indices().nth(SHOWN) {
+        None => crate::print::literal(text),
+        Some((at, _)) => format!("{}…", crate::print::literal(&text[..at])),
     }
-    format!("\"{}\"", escape(&short))
 }

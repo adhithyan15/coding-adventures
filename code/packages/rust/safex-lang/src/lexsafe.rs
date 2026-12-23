@@ -23,6 +23,15 @@ use crate::diag::{Code, Diagnostic, Span};
 /// The most lexical-safety problems one source reports.
 pub const MAX_REPORTED: usize = 16;
 
+/// Characters that are none of the above and yet draw as nothing: the empty
+/// Braille pattern, the blank musical and Egyptian signs, the Khitan filler.
+pub const BLANK: &[(u32, u32)] = &[
+    (0x2800, 0x2800),
+    (0x13441, 0x13442),
+    (0x16FE4, 0x16FE4),
+    (0x1D159, 0x1D159),
+];
+
 /// The bidirectional controls (`Bidi_Control`).
 pub const BIDI_CONTROLS: &[(u32, u32)] = &[
     (0x061C, 0x061C),
@@ -73,7 +82,10 @@ fn within(table: &[(u32, u32)], c: char) -> bool {
 
 /// Is `c` a bidirectional control, a default-ignorable or a format character?
 pub fn is_invisible(c: char) -> bool {
-    within(BIDI_CONTROLS, c) || within(DEFAULT_IGNORABLE, c) || within(OTHER_FORMAT, c)
+    within(BIDI_CONTROLS, c)
+        || within(DEFAULT_IGNORABLE, c)
+        || within(OTHER_FORMAT, c)
+        || within(BLANK, c)
 }
 
 /// U+2028 and U+2029, which some editors draw as line breaks.
@@ -165,6 +177,9 @@ fn looks_like_ascii(c: char) -> bool {
 /// look-alike letters only matter when it also has ASCII letters, or is made
 /// of nothing but look-alikes (`"а"`).
 pub(crate) fn confusable(text: &str) -> Option<String> {
+    if text.chars().any(|c| c.is_whitespace() && !c.is_ascii()) {
+        return Some("holds a space that is not the ordinary space".to_owned());
+    }
     let mut scripts: Vec<&str> = Vec::new();
     for s in text.chars().filter_map(script) {
         if !scripts.contains(&s) {

@@ -7,10 +7,10 @@
 
 use crate::ast::*;
 use crate::check::max_chars;
-use crate::compile::{compile_pattern, file_rules, Options, Parameters};
-use crate::diag::{quoted, Code, Diagnostic, Diagnostics};
+use crate::compiler::{compared, compile_pattern, file_rules, Options, Parameters};
+use crate::diag::{Code, Diagnostic, Diagnostics};
 use crate::front;
-use crate::print;
+use crate::print::{self, literal};
 
 fn case(c: Case) -> &'static str {
     match c {
@@ -23,7 +23,7 @@ fn case(c: Case) -> &'static str {
 fn words(items: &[String]) -> String {
     items
         .iter()
-        .map(|s| quoted(s))
+        .map(|s| literal(s))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -38,10 +38,10 @@ fn atom(a: &SetAtom) -> String {
             NamedSet::Letter => "letter of any language".to_owned(),
             other => other.words().to_owned(),
         },
-        AtomKind::Char(c, k) => format!("{}{}", quoted(c), case(*k)),
+        AtomKind::Char(c, k) => format!("{}{}", literal(c), case(*k)),
         AtomKind::OneOf(l) => format!("one of {}", words(l)),
         AtomKind::Range(a, b) => {
-            format!("character from {} to {}", quoted(a), quoted(b))
+            format!("character from {} to {}", literal(a), literal(b))
         }
     }
 }
@@ -75,7 +75,7 @@ fn sequence(steps: &[Step]) -> String {
 /// One step in words.
 pub fn step(s: &Step) -> String {
     match &s.kind {
-        StepKind::Text(t, k) => format!("{}{}", quoted(t), case(*k)),
+        StepKind::Text(t, k) => format!("{}{}", literal(t), case(*k)),
         StepKind::Param(n) => format!("the value of parameter {}, taken literally", n.text),
         StepKind::Set(e) => format!("one character: {}", set(e)),
         StepKind::Plural(p) => format!("one or more {}", p.words().trim_end_matches(" run")),
@@ -155,9 +155,9 @@ pub fn step(s: &Step) -> String {
         ),
         StepKind::UpTo { include, stops } => {
             let stop = match stops {
-                Stops::One(s) => quoted(s),
+                Stops::One(s) => literal(s),
                 Stops::OneOf(l) => format!("any of {}", words(l)),
-                Stops::LineStartingWith(s) => format!("a line starting with {}", quoted(s)),
+                Stops::LineStartingWith(s) => format!("a line starting with {}", literal(s)),
             };
             if *include {
                 format!("everything up to and including the first {stop}")
@@ -194,80 +194,88 @@ pub fn step(s: &Step) -> String {
             inner,
         } => format!(
             "{} and {} nested at most {depth} deep around {}",
-            quoted(open),
-            quoted(close),
+            literal(open),
+            literal(close),
             step(inner)
         ),
         StepKind::Wrapped { open, close, item } => format!(
             "{}, either bare or between {} and {}",
             step(item),
-            quoted(open),
-            quoted(close)
+            literal(open),
+            literal(close)
         ),
     }
 }
 
 /// Captures in source order with their length bound.
-fn captures(steps: &[Step], out: &mut Vec<String>) {
-    let mut stack: Vec<&Step> = steps.iter().rev().collect();
-    while let Some(s) = stack.pop() {
-        let mut children: Vec<&Step> = Vec::new();
-        match &s.kind {
+fn captures(steps: &[Step]) -> Vec<String> {
+    every_step(steps)
+        .into_iter()
+        .filter_map(|s| match &s.kind {
             StepKind::Capture { name, body, .. } => {
                 let bound = max_chars(body).map_or_else(
                     || "no length bound".to_owned(),
                     |n| format!("at most {n} characters"),
                 );
-                out.push(format!("{} ({bound})", name.text));
-                children.push(body);
+                Some(format!("{} ({bound})", name.text))
             }
-            StepKind::Optional(x) => children.push(x),
-            StepKind::Repeat { item, .. } | StepKind::WholeWord { item, .. } => children.push(item),
-            StepKind::InlineEither(b) | StepKind::Group(b) | StepKind::AllOf(b) => {
-                children.extend(b)
-            }
-            StepKind::BlockEither(b) => children.extend(b.iter().flatten()),
-            StepKind::Wrapped { item, .. } => children.push(item),
-            _ => {}
-        }
-        stack.extend(children.into_iter().rev());
-    }
+            _ => None,
+        })
+        .collect()
 }
 
+/// Asked of the tree, never of printed text: a literal may say anything.
 fn uses_parameter(steps: &[Step]) -> bool {
-    print::file(&File {
-        parameters: Vec::new(),
-        patterns: vec![PatternDecl {
-            name: Name::new("p"),
-            scope: None,
-            steps: steps.to_vec(),
-        }],
-    })
-    .contains("the text of ")
+    every_step(steps)
+        .iter()
+        .any(|s| matches!(s.kind, StepKind::Param(_)))
 }
 
 /// Does a capture hold `rest of line`?
 fn captures_rest_of_line(steps: &[Step]) -> Option<Span> {
-    let mut stack: Vec<(&Step, bool)> = steps.iter().map(|s| (s, false)).collect();
-    while let Some((s, inside)) = stack.pop() {
-        match &s.kind {
-            StepKind::RestOfLine if inside => return Some(s.span),
-            StepKind::Capture { body, .. } => stack.push((body, true)),
-            StepKind::Optional(x) => stack.push((x, inside)),
-            StepKind::Group(b) | StepKind::InlineEither(b) => {
-                stack.extend(b.iter().map(|s| (s, inside)))
-            }
-            StepKind::BlockEither(b) => stack.extend(b.iter().flatten().map(|s| (s, inside))),
-            _ => {}
+    every_step(steps)
+        .into_iter()
+        .filter(|s| matches!(s.kind, StepKind::Capture { .. }))
+        .find_map(|capture| {
+            every_step(std::slice::from_ref(capture))
+                .into_iter()
+                .find(|s| matches!(s.kind, StepKind::RestOfLine))
+                .map(|s| s.span)
+        })
+}
+
+/// Writes diagnostics until the file's budget for them is spent. A pattern
+/// with issues never reads as one without.
+struct Report<'a> {
+    source: &'a str,
+    left: usize,
+    out: String,
+}
+
+impl Report<'_> {
+    fn diagnostics(&mut self, found: &[Diagnostic]) {
+        let shown = found.len().min(self.left);
+        self.left -= shown;
+        for d in &found[..shown] {
+            self.out.push_str(&d.render(self.source));
+            self.out.push('\n');
+        }
+        if shown < found.len() {
+            self.out.push_str(&format!(
+                "  and {} more diagnostics, not shown\n",
+                found.len() - shown
+            ));
         }
     }
-    None
 }
 
 /// Explain every pattern in `source`.
 ///
 /// Parameters need no values: a pattern that uses one is explained, and the
 /// checks that wait for the value are listed.
+///
+/// The whole call shares one budget ([`crate::ExplainLimits`]). A pattern past
+/// it is read out and marked `NOT ANALYSED`, never "no issues".
 ///
 /// # Errors
 ///
@@ -280,13 +288,33 @@ pub fn explain(
 ) -> Result<String, Diagnostics> {
     let file = front::parse(source, &options.source)?;
     let file_issues = file_rules(&file, parameters, options);
-    let mut out = String::new();
-    for d in &file_issues {
-        out.push_str(&format!("{}\n", d.render(source)));
-    }
-    for pattern in &file.patterns {
+    let limits = options.explain;
+    // An analysed pattern runs the check twice, and once more for each
+    // compared capture. Every run gets an equal share of the file's steps,
+    // never more than one compilation would.
+    let runs: u64 = file
+        .patterns
+        .iter()
+        .take(limits.max_patterns)
+        .map(|p| 2 + compared(&p.steps).len() as u64)
+        .sum();
+    let share =
+        (limits.max_ambiguity_check_steps / runs.max(1)).min(options.vm.max_ambiguity_check_steps);
+    let mut shared = *options;
+    shared.vm.max_ambiguity_check_steps = share;
+    let reduced = share < options.vm.max_ambiguity_check_steps;
+
+    let mut report = Report {
+        source,
+        left: limits.max_diagnostics,
+        out: String::new(),
+    };
+    report.diagnostics(&file_issues);
+    for (index, pattern) in file.patterns.iter().enumerate() {
         let scope = pattern.scope.map_or("no scope", print::scope);
-        out.push_str(&format!("pattern {} ({scope})\n", pattern.name.text));
+        report
+            .out
+            .push_str(&format!("pattern {} ({scope})\n", pattern.name.text));
         let subject = match pattern.scope {
             Some(Scope::WholeText) => "a text that is",
             Some(Scope::Anywhere) => "the leftmost, then longest, piece of text that is",
@@ -294,14 +322,22 @@ pub fn explain(
             Some(Scope::EachLine | Scope::EachLineUnicode) => "a line that is",
             None => "",
         };
-        out.push_str(&format!(
+        report.out.push_str(&format!(
             "  reads: {subject} {}\n",
             sequence(&pattern.steps)
         ));
-        let mut names = Vec::new();
-        captures(&pattern.steps, &mut names);
+        let names = captures(&pattern.steps);
         if !names.is_empty() {
-            out.push_str(&format!("  captures: {}\n", names.join("; ")));
+            report
+                .out
+                .push_str(&format!("  captures: {}\n", names.join("; ")));
+        }
+        if index >= limits.max_patterns {
+            report.out.push_str(
+                "  NOT ANALYSED: explain's budget for one file is spent; compile this pattern \
+                 on its own\n",
+            );
+            continue;
         }
 
         let mut issues: Vec<Diagnostic>;
@@ -314,15 +350,15 @@ pub fn explain(
         // is compiled until the values are there.
         if waiting {
             issues = crate::check::check(pattern, &file.parameters, options.max_same_text_length);
-            out.push_str(
+            report.out.push_str(
                 "  deferred until the parameters have values: the ambiguity check, \
                  expansion and every budget\n",
             );
         } else {
-            match compile_pattern(pattern, &file.parameters, parameters, options) {
+            match compile_pattern(pattern, &file.parameters, parameters, &shared) {
                 Ok(c) => {
                     let p = c.checked.weighted_size();
-                    out.push_str(&format!(
+                    report.out.push_str(&format!(
                         "  cost: linear (modelled, not proved); at most {p} x (N + 1) steps for \
                          N characters; iteration at most 3 x that while the memo fits\n  \
                          policy: {:?}, unambiguous by the check\n",
@@ -331,7 +367,13 @@ pub fn explain(
                     issues = c.warnings;
                 }
                 Err(e) => {
-                    out.push_str("  refused\n");
+                    report.out.push_str("  refused\n");
+                    if reduced && e.0.iter().any(|d| d.code == Code::AmbiguityCheckLimit) {
+                        report.out.push_str(
+                            "  NOT ANALYSED: the share of explain's budget was too small; \
+                             compile this pattern on its own\n",
+                        );
+                    }
                     issues = e.0;
                 }
             }
@@ -347,13 +389,11 @@ pub fn explain(
             }
         }
         if issues.is_empty() {
-            out.push_str("  issues: none found\n");
+            report.out.push_str("  issues: none found\n");
         } else {
-            out.push_str("  issues:\n");
-            for d in issues {
-                out.push_str(&format!("{}\n", d.render(source)));
-            }
+            report.out.push_str("  issues:\n");
+            report.diagnostics(&issues);
         }
     }
-    Ok(out)
+    Ok(report.out)
 }

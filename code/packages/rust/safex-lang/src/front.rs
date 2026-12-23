@@ -50,12 +50,18 @@ const MAX_RULE_DEPTH: usize = 5 * MAX_NESTING + 16;
 /// The largest source any configuration may admit.
 pub const MAX_SOURCE_CEILING: usize = 1 << 20;
 
+/// The most tokens any configuration may admit.
+pub const MAX_TOKENS_CEILING: usize = 1 << 16;
+
+/// How much more source is lexed between two looks at the token count.
+const LEX_STEP: usize = 16 * 1024;
+
 /// Limits on the source text itself (CWE-400).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SourceLimits {
     /// UTF-8 bytes. Capped at [`MAX_SOURCE_CEILING`].
     pub max_source_bytes: usize,
-    /// Tokens, including layout tokens.
+    /// Tokens, including layout tokens. Capped at [`MAX_TOKENS_CEILING`].
     pub max_tokens: usize,
     /// Nesting depth. Capped at [`MAX_NESTING`].
     pub max_nesting: usize,
@@ -124,15 +130,14 @@ pub fn parse(source: &str, limits: &SourceLimits) -> Result<File, Diagnostics> {
         return Err(Diagnostics(unsafe_characters));
     }
     let positions = Positions::new(source);
+    let max_tokens = limits.max_tokens.min(MAX_TOKENS_CEILING);
+    count_tokens(source, max_tokens, &positions)?;
     let tokens = tokenize(source, &positions)?;
-    if tokens.len() > limits.max_tokens {
-        let at = positions.span(&tokens[limits.max_tokens]);
-        return Err(Diagnostic::new(
-            Code::TooComplex,
-            at,
-            format!("more than {} tokens", limits.max_tokens),
-        )
-        .into());
+    if tokens.len() > max_tokens {
+        return Err(too_many_tokens(
+            max_tokens,
+            positions.span(&tokens[max_tokens]),
+        ));
     }
     check_nesting(&tokens, limits.max_nesting.min(MAX_NESTING), &positions)?;
     reserved_names(&tokens, &positions)?;
@@ -239,6 +244,50 @@ fn tokenize(source: &str, positions: &Positions<'_>) -> Result<Vec<Token>, Diagn
     })
 }
 
+fn too_many_tokens(max: usize, at: Span) -> Diagnostics {
+    Diagnostic::new(Code::TooComplex, at, format!("more than {max} tokens")).into()
+}
+
+/// Refuse a source with too many tokens **before** lexing all of it.
+///
+/// The shared lexer returns every token at once and cannot be stopped, so it
+/// is given longer and longer prefixes, [`LEX_STEP`] bytes at a time. At most
+/// `max` plus one step's worth of tokens is ever built. The layout tokens a
+/// cut adds at the end, and a last token the cut may have split, are not
+/// counted, so a prefix never counts more than the whole.
+fn count_tokens(source: &str, max: usize, positions: &Positions<'_>) -> Result<(), Diagnostics> {
+    let grammar = _tokens::token_grammar();
+    let mut end = LEX_STEP;
+    while end < source.len() {
+        while !source.is_char_boundary(end) {
+            end += 1;
+        }
+        let tokens = GrammarLexer::new(&source[..end], &grammar)
+            .tokenize()
+            .or_else(|e| {
+                // The cut may have split a string. Count what precedes the
+                // failure; a real error is reported by the full lex.
+                let at = positions.offset(e.line, e.column).min(end);
+                GrammarLexer::new(&source[..at], &grammar).tokenize()
+            });
+        if let Ok(tokens) = tokens {
+            let layout = |t: &Token| {
+                matches!(
+                    t.type_,
+                    TokenType::Eof | TokenType::Newline | TokenType::Dedent
+                )
+            };
+            let real = tokens.len() - tokens.iter().rev().take_while(|t| layout(t)).count();
+            let certain = real.saturating_sub(1);
+            if certain > max {
+                return Err(too_many_tokens(max, positions.span(&tokens[max])));
+            }
+        }
+        end += LEX_STEP;
+    }
+    Ok(())
+}
+
 /// Measure nesting on the flat token list (see the module notes).
 fn check_nesting(
     tokens: &[Token],
@@ -249,7 +298,24 @@ fn check_nesting(
     // Prefix words seen so far, one entry per open parenthesis plus one.
     let mut prefixes = vec![0_usize];
     let mut total_prefixes = 0_usize;
+    // Inside the literals of a `one of` list, whose commas separate items of
+    // the list and not steps.
+    let mut in_list = false;
     for (i, token) in tokens.iter().enumerate() {
+        let after_one = i > 0 && tokens[i - 1].value == "one";
+        let next_is_text = tokens
+            .get(i + 1)
+            .is_some_and(|t| t.type_name.as_deref() == Some("TEXT"));
+        if token.value == "of" && after_one {
+            in_list = true;
+            continue;
+        }
+        if in_list {
+            if token.type_name.as_deref() == Some("TEXT") || (token.value == "," && next_is_text) {
+                continue;
+            }
+            in_list = false;
+        }
         let reset = |prefixes: &mut Vec<usize>, total: &mut usize| {
             if let Some(last) = prefixes.last_mut() {
                 *total -= *last;
@@ -276,11 +342,15 @@ fn check_nesting(
                 "," => {
                     // These commas continue the step they are in.
                     let next = tokens.get(i + 1).map_or("", |t| t.value.as_str());
-                    let deep = next == "at" && tokens.get(i + 4).is_some_and(|t| t.value == "deep");
+                    // `, at most D deep` and `, at least N long`.
+                    let measure = next == "at"
+                        && tokens
+                            .get(i + 4)
+                            .is_some_and(|t| t.value == "deep" || t.value == "long");
                     let continues = matches!(
                         next,
                         "containing" | "separated" | "where" | "except" | "repeated" | "trimmed"
-                    ) || deep;
+                    ) || measure;
                     if !continues {
                         reset(&mut prefixes, &mut total_prefixes);
                     }

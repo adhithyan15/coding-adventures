@@ -9,7 +9,7 @@
 //! the tree, whose depth [`crate::front::MAX_NESTING`] bounds.
 
 use crate::ast::*;
-use crate::diag::{quoted, Code, Diagnostic};
+use crate::diag::{quoted, Code, Diagnostic, Severity};
 use crate::lexsafe;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,7 +21,8 @@ pub const DEFAULT_MAX_SAME_TEXT_LENGTH: u32 = 256;
 struct At<'a> {
     /// Inside something that can match more than once.
     repeated: bool,
-    /// Inside the `, except Y` part, where Y may be a list of words.
+    /// This step is the whole of a `, except Y`, where a lone `one of` list
+    /// may hold words. Cleared on the way into anything.
     excepted: bool,
     /// The step that comes after this one, if it is the only thing that can.
     follow: Option<&'a Step>,
@@ -36,15 +37,20 @@ struct Seen {
 struct Checker<'a> {
     scope: Option<Scope>,
     parameters: BTreeSet<&'a str>,
+    /// Every capture name met, reserved before its body is walked.
+    names: BTreeSet<String>,
     captures: BTreeMap<String, Seen>,
     /// Captures certainly present where the walk is.
     present: BTreeSet<String>,
     max_same_text_length: u32,
-    found: Vec<Diagnostic>,
+    /// Every error. There is no cap: what was not recorded would be
+    /// accepted. Their number is bounded by the source's tokens.
+    errors: Vec<Diagnostic>,
+    warnings: Vec<Diagnostic>,
 }
 
-/// The most diagnostics one pattern reports.
-const MAX_FOUND: usize = 64;
+/// The most **warnings** one pattern reports. Errors are never dropped.
+const MAX_WARNINGS: usize = 64;
 
 /// Check one pattern.
 pub(crate) fn check(
@@ -55,10 +61,12 @@ pub(crate) fn check(
     let mut checker = Checker {
         scope: pattern.scope,
         parameters: parameters.iter().map(|p| p.text.as_str()).collect(),
+        names: BTreeSet::new(),
         captures: BTreeMap::new(),
         present: BTreeSet::new(),
         max_same_text_length,
-        found: Vec::new(),
+        errors: Vec::new(),
+        warnings: Vec::new(),
     };
     if pattern.scope.is_none() {
         checker.report(
@@ -82,7 +90,8 @@ pub(crate) fn check(
         follow: None,
     };
     checker.sequence(&pattern.steps, at);
-    checker.found
+    checker.errors.append(&mut checker.warnings);
+    checker.errors
 }
 
 /// The most characters a step can match, or `None` if there is no bound.
@@ -129,8 +138,10 @@ fn max_all(steps: &[Step]) -> Option<u64> {
 
 impl<'a> Checker<'a> {
     fn report(&mut self, d: Diagnostic) {
-        if self.found.len() < MAX_FOUND {
-            self.found.push(d);
+        if d.code.severity() != Severity::Warning {
+            self.errors.push(d);
+        } else if self.warnings.len() < MAX_WARNINGS {
+            self.warnings.push(d);
         }
     }
 
@@ -156,7 +167,7 @@ impl<'a> Checker<'a> {
                     span,
                     format!("the literal {} {why}", quoted(text)),
                 )
-                .with_help("write the look-alike as \\u{…} if it is meant"),
+                .with_help("check that these are the characters meant"),
             );
         }
     }
@@ -222,9 +233,10 @@ impl<'a> Checker<'a> {
     }
 
     fn set(&mut self, set: &SetExpr, excepted: bool) {
-        self.atom(&set.first, excepted);
+        // Inside `or` / `except` a list is a set of characters, never words.
+        self.atom(&set.first, excepted && set.rest.is_empty());
         for (_, atom) in &set.rest {
-            self.atom(atom, excepted);
+            self.atom(atom, false);
         }
     }
 
@@ -334,6 +346,11 @@ impl<'a> Checker<'a> {
 
     fn step(&mut self, step: &'a Step, at: At<'a>) {
         let span = step.span;
+        let excepted = at.excepted;
+        let at = At {
+            excepted: false,
+            ..at
+        };
         let inside = At { follow: None, ..at };
         let repeated = At {
             repeated: true,
@@ -351,7 +368,7 @@ impl<'a> Checker<'a> {
                     ));
                 }
             }
-            StepKind::Set(set) => self.set(set, at.excepted),
+            StepKind::Set(set) => self.set(set, excepted),
             StepKind::Plural(_)
             | StepKind::RestOfLine
             | StepKind::RestOfText
@@ -370,6 +387,16 @@ impl<'a> Checker<'a> {
             } => {
                 self.count(*count, span);
                 let (min, max) = count.bounds();
+                if separator.is_some() && max.is_some_and(|m| m <= 1) {
+                    self.report(
+                        Diagnostic::new(
+                            Code::Bound,
+                            span,
+                            "there is at most one item, so the separator is never used",
+                        )
+                        .with_help("remove `separated by`, or allow two or more"),
+                    );
+                }
                 let inner = if max.is_none_or(|m| m > 1) {
                     repeated
                 } else {
@@ -406,7 +433,7 @@ impl<'a> Checker<'a> {
                 body,
                 trimmed,
             } => {
-                if self.captures.contains_key(&name.text) {
+                if !self.names.insert(name.text.clone()) {
                     self.report(Diagnostic::new(
                         Code::CaptureDuplicate,
                         name.span,

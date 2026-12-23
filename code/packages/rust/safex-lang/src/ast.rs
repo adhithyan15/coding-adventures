@@ -321,6 +321,68 @@ pub enum Anchor {
     EndOfText,
 }
 
+impl Step {
+    /// The steps written directly inside this one, in source order.
+    ///
+    /// Every question of the form "is there an X anywhere in here" walks the
+    /// tree through this one function, so a new construct cannot be forgotten
+    /// by one of the questions and not another. The match names every variant.
+    #[must_use]
+    pub fn children(&self) -> Vec<&Step> {
+        match &self.kind {
+            StepKind::Text(..)
+            | StepKind::Param(_)
+            | StepKind::Set(_)
+            | StepKind::Plural(_)
+            | StepKind::RestOfLine
+            | StepKind::RestOfText
+            | StepKind::LineBreak { .. }
+            | StepKind::Position(_)
+            | StepKind::UpTo { .. }
+            | StepKind::SameName(_)
+            | StepKind::SameText(_)
+            | StepKind::RunSame(_) => Vec::new(),
+            StepKind::Optional(x)
+            | StepKind::Context { child: x, .. }
+            | StepKind::Capture { body: x, .. }
+            | StepKind::Nested { inner: x, .. }
+            | StepKind::SameCount { counted: x, .. }
+            | StepKind::Wrapped { item: x, .. }
+            | StepKind::WholeWord { item: x, .. } => vec![x],
+            StepKind::Repeat {
+                item, separator, ..
+            } => std::iter::once(&**item)
+                .chain(separator.as_deref())
+                .collect(),
+            StepKind::Separated {
+                item,
+                separator: other,
+            }
+            | StepKind::Except {
+                item,
+                except: other,
+            } => vec![item, other],
+            StepKind::InlineEither(b) | StepKind::Group(b) | StepKind::AllOf(b) => {
+                b.iter().collect()
+            }
+            StepKind::BlockEither(b) => b.iter().flatten().collect(),
+        }
+    }
+}
+
+/// Every step in `steps` and inside them, in source order. A loop, not
+/// recursion.
+#[must_use]
+pub fn every_step(steps: &[Step]) -> Vec<&Step> {
+    let mut found = Vec::new();
+    let mut stack: Vec<&Step> = steps.iter().rev().collect();
+    while let Some(step) = stack.pop() {
+        found.push(step);
+        stack.extend(step.children().into_iter().rev());
+    }
+    found
+}
+
 /// Everything a step can be.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepKind {

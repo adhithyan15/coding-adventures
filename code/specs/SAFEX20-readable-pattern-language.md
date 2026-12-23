@@ -855,18 +855,26 @@ Modules (SAFEX23) are not part of this milestone.
   out of budget). `SFX-AMBIG-002-W` does not exist: overlapping branches are
   always an error.
 - **`text up to`** takes at most 256 stops.
+- **`separated by` needs a count that can reach 2** (`SFX-BOUND-001`). With at
+  most one item the separator could never be used, and would not be judged.
+- **A `one of` list holding a word** is allowed only as the whole of
+  `, except one of …` (refused today with `SFX-NYI-001`). Inside a set, with
+  `or` or `except`, every member is one character or the source is refused.
 - **The Unicode version** of `letter` and its cases is that of the
   `regex-syntax` release the tables were generated from. §14 is still open.
-- **`SFX-PRIM-006`** is checked for comparisons written at the top level of a
-  pattern. A comparison inside a block or group is refused today only because
-  `the same text as` is not implemented; the check must be widened when it is.
+- **`SFX-PRIM-006`** is checked for every `the same text as`, at any depth, on
+  the steps up to the compared capture. What cannot be checked is refused:
+  a budget running out, or a repetition of something that can itself be split.
+- **`explain`** has one budget per file (patterns compiled, shared
+  ambiguity-check steps, diagnostics written). What it skips is marked
+  `NOT ANALYSED`, never "none found".
 
 ### 15.4 Weakness matrix for the front end
 
 | CWE | Where it could occur | How it is addressed | Evidence | Status |
 |---|---|---|---|---|
-| CWE-674 (recursion) | The shared parser is recursive descent; the tree walks recurse | Nesting measured with a loop and refused above 32 before parsing; a configuration cannot raise it | Each nesting construct at the limit and one past it, and far past it, on a 2 MiB stack; fuzzing | `not-live` |
-| CWE-400/770 (resources) | Source size, token count, expansion by `separated by` and `wrapped` | 64 KiB source (1 MiB ceiling), 16,384 tokens; every IR node charged as it is made | Large and repetitive sources in the hostile suite; budgets triggered in the diagnostic tests; no memory measurement | `not-live` |
+| CWE-674 (recursion) | The shared parser is recursive descent; the tree walks recurse | Nesting measured with a loop and refused above 32 before parsing; a configuration cannot raise it. Needs 256 KiB of stack in release, 2 MiB in debug | Each nesting construct at the limit and one past it, and far past it, on those stacks; fuzzing | `not-live` |
+| CWE-400/770 (resources) | Source size, token count, expansion by `separated by` and `wrapped` | 64 KiB source (1 MiB ceiling), 16,384 tokens (65,536 ceiling, lexing stops early); every IR node, set range and literal byte charged as it is made, and set arithmetic too; a per-file budget for `explain` | Expansion shapes under a counting allocator, peak below 64 MiB each; large sources in the hostile suite | `not-live` |
 | CWE-20 (input validation) | Source bytes and parameter values | UTF-8 and lexical checks, a grammar, typed conversion; parameters enter as literal text only | Truncation at every offset, single-byte changes, random words, two seeded generators, a fuzz target | Modelled |
 | CWE-1007/176 (bidi, confusables, encoding) | Source that reads differently from what it does | Invisible, format and control characters refused everywhere in source; names are ASCII; mixed-script and look-alike literals warn | Every code point of five Unicode classes, taken from a second source. The confusable test is a heuristic over a few scripts, not UTS #39 | Modelled |
 | CWE-1333 (token patterns) | The lexer's regular expressions | Simple token patterns | A structural check in `tests/grammar.rs`, with a negative control | Modelled |

@@ -70,6 +70,71 @@ fn no_source_reaches_an_internal_error() {
     println!("generated trees compiled: {outcomes:?}");
 }
 
+/// A small step that usually passes the language rules, so that lowering and
+/// the VM see it: few names (they collide), counts of 0, 1 and 2, and the
+/// constructs that copy or drop their parts.
+fn plausible(rng: &mut support::Rng, depth: usize) -> String {
+    let leaf = [
+        "\"a\"",
+        "digit",
+        "letters",
+        "\",\"",
+        "the text of p",
+        "line break",
+    ];
+    if depth > 3 || rng.chance(30) {
+        return (*rng.pick(&leaf)).to_owned();
+    }
+    let count = *rng.pick(&[
+        "exactly 0",
+        "exactly 1",
+        "at most 0",
+        "at most 1",
+        "between 0 and 2",
+        "exactly 2",
+        "any number",
+    ]);
+    let name = *rng.pick(&["x", "y"]);
+    let a = plausible(rng, depth + 1);
+    match rng.below(10) {
+        0 => format!("capture {name}: {a}"),
+        1 => format!("{count} of {a}"),
+        2 => format!("{count} of {a}, separated by {}", plausible(rng, depth + 1)),
+        3 => format!("({a}, {})", plausible(rng, depth + 1)),
+        4 => format!("optionally wrapped in \"<\" and \">\": {a}"),
+        5 => format!("optional {a}"),
+        6 => format!("(either {} or ({a}))", rng.pick(&leaf[..4])),
+        7 => format!("{a} as a whole word"),
+        8 => format!("before {a}"),
+        _ => format!("{a}, repeated, separated by {}", plausible(rng, depth + 1)),
+    }
+}
+
+#[test]
+fn no_plausible_source_reaches_an_internal_error() {
+    let mut accepted = 0;
+    for seed in 0..WRITTEN {
+        let mut rng = support::Rng::new(seed);
+        let steps: Vec<String> = (0..1 + rng.below(3))
+            .map(|_| plausible(&mut rng, 0))
+            .collect();
+        let source = format!(
+            "parameter p\npattern q:\n    whole text\n    {}\n",
+            steps.join("\n    ")
+        );
+        let parameters: Parameters = [("p".to_owned(), "v".to_owned())].into();
+        match compile(&source, None, &parameters, &Options::default()) {
+            Ok(_) => accepted += 1,
+            Err(e) => assert!(
+                !e.codes().contains(&safex_lang::Code::Internal),
+                "seed {seed}: {e}\n{source}"
+            ),
+        }
+    }
+    println!("plausible sources: {accepted} of {WRITTEN} accepted");
+    assert!(accepted > WRITTEN / 10, "{accepted}");
+}
+
 /// Negative control: a printer that loses a construct must be caught.
 #[test]
 fn the_round_trip_can_fail() {

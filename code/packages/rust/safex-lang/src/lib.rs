@@ -54,7 +54,7 @@ mod unicode_tables;
 
 pub mod ast;
 mod check;
-mod compile;
+mod compiler;
 pub mod diag;
 mod explain;
 pub mod front;
@@ -64,9 +64,11 @@ pub mod print;
 pub mod sets;
 
 pub use check::DEFAULT_MAX_SAME_TEXT_LENGTH;
-pub use compile::{compile, compile_pattern, CompiledPattern, OperationError, Options, Parameters};
+pub use compiler::{
+    compile, compile_pattern, CompiledPattern, ExplainLimits, OperationError, Options, Parameters,
+};
 pub use diag::{Code, Diagnostic, Diagnostics, Severity, Span};
 pub use explain::explain;
-pub use front::{parse, parse_bytes, SourceLimits, MAX_NESTING};
+pub use front::{parse, parse_bytes, SourceLimits, MAX_NESTING, MAX_TOKENS_CEILING};
 pub use lower::Unsupported;
 pub use safex_vm;

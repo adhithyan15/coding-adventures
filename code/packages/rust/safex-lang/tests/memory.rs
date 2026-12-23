@@ -1,0 +1,179 @@
+//! H3 of the security review: small source must not expand into large memory
+//! or long work (CWE-409, CWE-770).
+//!
+//! A counting allocator measures the peak while each shape compiles. It is one
+//! test function, so that nothing else allocates while it measures.
+
+use safex_lang::{compile, explain, Options, Parameters};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+struct Counting;
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+// SAFETY: every call is passed to the system allocator unchanged.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let live = LIVE.fetch_add(layout.size(), SeqCst) + layout.size();
+        PEAK.fetch_max(live, SeqCst);
+        System.alloc(layout)
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        LIVE.fetch_sub(layout.size(), SeqCst);
+        System.dealloc(pointer, layout);
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// The stated bound on peak memory for one call with default limits.
+const BOUND: usize = 64 << 20;
+
+fn peak(work: impl FnOnce()) -> usize {
+    let base = LIVE.load(SeqCst);
+    PEAK.store(base, SeqCst);
+    work();
+    PEAK.load(SeqCst).saturating_sub(base)
+}
+
+#[test]
+fn h3_expansion_stays_bounded() {
+    let head = "pattern p:\n    whole text\n    ";
+    let join = |n: usize, p: &str, s: &str| vec![p; n].join(s);
+    let wrap = |d: usize| "optionally wrapped in \"a\" and \"b\": ".repeat(d);
+    let separate = |d: usize, x: String| {
+        format!(
+            "{}{x}{}",
+            "(".repeat(d),
+            ", repeated, separated by \",\")".repeat(d)
+        )
+    };
+    let letters = |n: usize| join(n, "letter", " or ");
+    let distinct = (0..3000)
+        .map(|i| format!("\"\\u{{{:x}}}\"", 0x4e00 + 2 * i))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let shapes = [
+        (
+            "wrapped sets",
+            format!("{head}{}({})\n", wrap(6), letters(1000)),
+        ),
+        (
+            "separated sets",
+            format!("{head}{}\n", separate(6, letters(1000))),
+        ),
+        ("one huge set", format!("{head}{}\n", letters(6000))),
+        (
+            "except chain",
+            format!("{head}letter{}\n", " except digit or letter".repeat(1500)),
+        ),
+        (
+            "distinct chars copied",
+            format!("{head}{}({distinct})\n", wrap(8)),
+        ),
+        (
+            "separated literal",
+            format!(
+                "{head}{}\n",
+                separate(10, format!("\"{}\"", "a".repeat(60_000)))
+            ),
+        ),
+        (
+            "separated stops",
+            format!(
+                "{head}{}\n",
+                separate(
+                    10,
+                    format!("text up to and including \"{}\"", "a".repeat(60_000))
+                )
+            ),
+        ),
+        (
+            "wrapped marks",
+            format!(
+                "{head}{}digit\n",
+                "optionally wrapped in \"".to_owned()
+                    + &"a".repeat(30_000)
+                    + "\" and \"b\": "
+                    + &wrap(7)
+            ),
+        ),
+        (
+            "separated steps",
+            format!("{head}{}\n", separate(6, join(3000, "letter", ", "))),
+        ),
+        (
+            "many errors",
+            format!("{head}one of {}\n", join(6000, "\"ab\"", ", ")),
+        ),
+        (
+            "many comparisons",
+            format!(
+                "{head}{}\n",
+                (0..200)
+                    .map(|i| format!("capture q{i}: \"a\", the same text as q{i}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ),
+        (
+            "many letter steps",
+            format!("{head}{}\n", join(5000, "letter", ", ")),
+        ),
+        (
+            "nested counts",
+            format!(
+                "{head}{}(letter){}\n",
+                "exactly 100 of (".repeat(10),
+                ")".repeat(10)
+            ),
+        ),
+        (
+            "comparison over sets",
+            format!(
+                "{head}{}capture q: \"a\", the same text as q\n",
+                format!("{}({})", wrap(6), letters(1000)) + ", "
+            ),
+        ),
+    ];
+    let mut worst = Vec::new();
+    for (what, source) in &shapes {
+        let started = std::time::Instant::now();
+        let used = peak(|| {
+            let _ = compile(source, None, &Parameters::new(), &Options::default());
+        });
+        let explained = peak(|| {
+            let _ = explain(source, &Parameters::new(), &Options::default());
+        });
+        let took = started.elapsed();
+        println!(
+            "{what}: {} B, compile peak {:.1} MB, explain peak {:.1} MB, {took:.2?}",
+            source.len(),
+            used as f64 / 1e6,
+            explained as f64 / 1e6
+        );
+        if used.max(explained) > BOUND {
+            worst.push(format!("{what}: {} bytes", used.max(explained)));
+        }
+        assert!(took.as_secs() < 60, "{what} took {took:?}");
+    }
+    assert!(worst.is_empty(), "over {BOUND} bytes: {worst:?}");
+}
+
+/// `explain` has one budget for the whole file, however many patterns.
+#[test]
+fn h3_explain_has_a_file_budget() {
+    let source: String = (0..400)
+        .map(|i| format!("pattern p{i}:\n whole text\n capture aa: letters\n \"-\"\n digits\n"))
+        .collect();
+    let out = explain(&source, &Parameters::new(), &Options::default()).expect("explains");
+    // Every pattern is still listed, and none past the budget reads as clean.
+    assert_eq!(out.matches("\npattern ").count() + 1, 400);
+    let analysed = out.matches("cost: linear").count();
+    let skipped = out.matches("NOT ANALYSED").count();
+    assert!(analysed <= 64, "{analysed}");
+    assert_eq!(analysed + skipped, 400, "{analysed} + {skipped}");
+}

@@ -1,0 +1,699 @@
+//! # From source to a checked pattern
+//!
+//! ```text
+//! parse ─▶ check (language rules) ─▶ lower ─▶ safex-vm compile ─▶ probes
+//!                                             (validators,        (the -W
+//!                                              ambiguity check)    warnings)
+//! ```
+//!
+//! An error at any stage stops there with [`Diagnostics`]. A
+//! [`CompiledPattern`] therefore means every stage accepted the pattern. It
+//! does **not** mean the pattern is proved safe: SAFEX21 §12 records the
+//! evidence status of each claim, and each is `not-live` or modelled.
+
+use crate::ast::*;
+use crate::check::{self, DEFAULT_MAX_SAME_TEXT_LENGTH};
+use crate::diag::{escape, quoted, Code, Diagnostic, Diagnostics, Severity};
+use crate::front::{self, SourceLimits};
+use crate::lower::{Budget, Lowered, Lowerer};
+use safex_vm::{
+    CheckedPattern, CompileError, DiagnosticId, Limits, Match, MatchError, TemplatePart,
+};
+use std::collections::BTreeMap;
+
+/// Every limit of one compilation.
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    /// Limits on the source text.
+    pub source: SourceLimits,
+    /// The VM's budgets, for compiling and for every later call.
+    pub vm: Limits,
+    /// SAFEX20 §7.3.
+    pub max_same_text_length: u32,
+    /// The longest parameter value, in bytes.
+    pub max_parameter_bytes: usize,
+    /// SAFEX20 §9: cumulative branches made by expansion.
+    pub max_choice_expansion: u32,
+    /// Look for the `-W` warnings. Costs one more ambiguity check.
+    pub warnings: bool,
+    /// The whole-file budgets of [`crate::explain()`].
+    pub explain: ExplainLimits,
+}
+
+/// What one [`crate::explain()`] call may spend on a whole file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExplainLimits {
+    /// Patterns compiled. The rest are listed as not analysed.
+    pub max_patterns: usize,
+    /// Ambiguity-check steps, shared by those patterns and by both passes.
+    pub max_ambiguity_check_steps: u64,
+    /// Diagnostics written out. The rest are counted.
+    pub max_diagnostics: usize,
+}
+
+impl Default for ExplainLimits {
+    fn default() -> Self {
+        ExplainLimits {
+            max_patterns: 64,
+            max_ambiguity_check_steps: 32_000_000,
+            max_diagnostics: 256,
+        }
+    }
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            source: SourceLimits::default(),
+            vm: Limits::default(),
+            max_same_text_length: DEFAULT_MAX_SAME_TEXT_LENGTH,
+            max_parameter_bytes: 4096,
+            max_choice_expansion: 1024,
+            warnings: true,
+            explain: ExplainLimits::default(),
+        }
+    }
+}
+
+/// Parameter values, by name.
+pub type Parameters = BTreeMap<String, String>;
+
+/// A pattern that passed every check, ready to run.
+#[derive(Debug)]
+pub struct CompiledPattern {
+    /// The pattern's name.
+    pub name: String,
+    /// The VM's checked program.
+    pub checked: CheckedPattern,
+    /// Warnings; none of them blocks use.
+    pub warnings: Vec<Diagnostic>,
+    /// The syntax it came from.
+    pub syntax: PatternDecl,
+}
+
+/// Why a call on a compiled pattern failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OperationError {
+    /// `SFX-OP-001`, or a replacement template this pattern cannot fill.
+    Refused(Diagnostic),
+    /// A runtime budget ran out. Never reported as "no match".
+    Match(MatchError),
+}
+
+impl std::fmt::Display for OperationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(d) => d.fmt(f),
+            Self::Match(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for OperationError {}
+
+impl CompiledPattern {
+    fn failed(&self, e: MatchError) -> OperationError {
+        match e {
+            MatchError::OperationNotAllowed { operation } => OperationError::Refused(
+                Diagnostic::new(
+                    Code::OperationNotAllowed,
+                    self.syntax.name.span,
+                    format!(
+                        "{operation:?} is not allowed: pattern {} is tied to the start of \
+                         the text",
+                        quoted(&self.name)
+                    ),
+                )
+                .with_help("use `find`, or the scope `anywhere in the text` or `each line`"),
+            ),
+            other => OperationError::Match(other),
+        }
+    }
+
+    /// Does the text match?
+    ///
+    /// # Errors
+    ///
+    /// A runtime budget.
+    pub fn is_match(&self, text: &str) -> Result<bool, OperationError> {
+        self.checked.is_match(text).map_err(|e| self.failed(e))
+    }
+
+    /// The first match.
+    ///
+    /// # Errors
+    ///
+    /// A runtime budget.
+    pub fn find(&self, text: &str) -> Result<Option<Match>, OperationError> {
+        self.checked.find(text).map_err(|e| self.failed(e))
+    }
+
+    /// Every match, left to right.
+    ///
+    /// # Errors
+    ///
+    /// `SFX-OP-001` for a scope tied to the start, or a runtime budget.
+    pub fn find_all(&self, text: &str) -> Result<Vec<Match>, OperationError> {
+        self.checked.find_all(text).map_err(|e| self.failed(e))
+    }
+
+    /// The pieces between matches.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::find_all`].
+    pub fn split<'t>(&self, text: &'t str) -> Result<Vec<&'t str>, OperationError> {
+        self.checked.split(text).map_err(|e| self.failed(e))
+    }
+
+    /// Replace every match. In `template`, `{name}` inserts a capture and `{{`
+    /// is a brace (SAFEX20 §11).
+    ///
+    /// # Errors
+    ///
+    /// A bad template, `SFX-OP-001`, or a runtime budget.
+    pub fn replace(&self, text: &str, template: &str) -> Result<String, OperationError> {
+        let parts = self.template(template).map_err(OperationError::Refused)?;
+        self.checked
+            .replace(text, &parts)
+            .map_err(|e| self.failed(e))
+    }
+
+    /// Parse a replacement template in one forward pass.
+    fn template(&self, template: &str) -> Result<Vec<TemplatePart>, Diagnostic> {
+        let at = |code, start: usize, message: String| {
+            Diagnostic::new(
+                code,
+                Span {
+                    start,
+                    end: template.len(),
+                },
+                message,
+            )
+        };
+        let max = self.checked.limits().max_template_parts;
+        let mut parts = Vec::new();
+        let mut literal = String::new();
+        let mut rest = template;
+        while let Some(open) = rest.find('{') {
+            literal.push_str(&rest[..open]);
+            let offset = template.len() - rest.len() + open;
+            rest = &rest[open + 1..];
+            if let Some(after) = rest.strip_prefix('{') {
+                literal.push('{');
+                rest = after;
+                continue;
+            }
+            let Some(close) = rest.find('}') else {
+                return Err(at(Code::Syntax, offset, "`{` without `}`".into()));
+            };
+            let name = &rest[..close];
+            if !self
+                .checked
+                .capture_names()
+                .iter()
+                .any(|n| n.len() == 1 && n[0] == name)
+            {
+                return Err(at(
+                    Code::UnknownName,
+                    offset,
+                    format!("the pattern has no capture {}", quoted(name)),
+                ));
+            }
+            if !literal.is_empty() {
+                parts.push(TemplatePart::Literal(std::mem::take(&mut literal)));
+            }
+            parts.push(TemplatePart::Capture(vec![name.to_owned()]));
+            rest = &rest[close + 1..];
+            if parts.len() > max {
+                return Err(at(
+                    Code::CompileLimit,
+                    offset,
+                    format!("the template has more than {max} parts"),
+                ));
+            }
+        }
+        literal.push_str(rest);
+        if !literal.is_empty() {
+            parts.push(TemplatePart::Literal(literal));
+        }
+        Ok(parts)
+    }
+}
+
+/// Is there one repetition both nodes are inside? `Some(true)` if one of
+/// them is a separated repetition.
+fn shared_repetition(lowered: &Lowered, nodes: [usize; 2]) -> Option<bool> {
+    lowered
+        .repetitions
+        .iter()
+        .filter(|&&(a, b, _)| nodes.iter().all(|&n| a <= n && n <= b))
+        .map(|&(_, _, separated)| separated)
+        .max()
+}
+
+/// The VM's diagnostic for a pattern, in this front end's codes and spans.
+fn from_vm(e: &CompileError, fallback: Span, lowered: &Lowered) -> Diagnostic {
+    use DiagnosticId as Id;
+    let span_of = |s: safex_vm::ir::Span| Span {
+        start: s.start,
+        end: s.end,
+    };
+    let code = match e.id {
+        Id::ParseLimit => Code::TooComplex,
+        Id::RepeatLimit => Code::RepeatLimit,
+        Id::CompileLimit => Code::CompileLimit,
+        Id::WorkspaceLimit => Code::WorkspaceLimit,
+        Id::AmbiguityCheckLimit => Code::AmbiguityCheckLimit,
+        Id::AmbiguousSteps => Code::AmbiguousSteps,
+        Id::AmbiguousChoice => Code::AmbiguousChoice,
+        Id::AmbiguousRepetition => Code::AmbiguousRepetition,
+        Id::OverlappingStops => Code::OverlappingStops,
+        Id::Placement => Code::Placement,
+        Id::CaptureInRepetition => Code::CaptureInRepetition,
+        Id::NotSupportedInM1 => Code::NotYetSupported,
+        Id::MalformedIr | Id::UnknownVersion | Id::InconsistentPolicies | Id::CompilerInvariant => {
+            Code::Internal
+        }
+    };
+    let mut d = Diagnostic::new(code, e.span.map_or(fallback, span_of), e.explanation);
+    if let Some(a) = &e.ambiguity {
+        let nodes = [a.steps[0].node.0, a.steps[1].node.0];
+        // One reading takes some text as a separator, the other as part of
+        // another step. (Splits wholly inside one repetition cannot change a
+        // result, since no capture can sit there.)
+        let separator = nodes
+            .iter()
+            .any(|&n| lowered.separators.iter().any(|&(a, b)| a <= n && n <= b));
+        if code != Code::AmbiguousChoice && separator {
+            d.code = Code::AmbiguousSeparator;
+            d.message = "a separator can also occur inside an item or another step".into();
+        }
+        d.span = span_of(a.steps[0].span);
+        d.related.push((
+            span_of(a.steps[1].span),
+            "the other reading uses this".into(),
+        ));
+        let reading = |captures: &[Option<std::ops::Range<usize>>]| {
+            // Capture names are in arena order, as the VM numbers them.
+            let names = lowered.pattern.nodes.iter().filter_map(|n| match &n.kind {
+                safex_vm::ir::NodeKind::Capture { name, .. } => Some(name.join(".")),
+                _ => None,
+            });
+            let values: Vec<String> = names
+                .zip(captures)
+                .map(|(name, range)| match range {
+                    Some(r) => format!("{name} = {}", quoted(&a.witness[r.clone()])),
+                    None => format!("{name} is absent"),
+                })
+                .collect();
+            if values.is_empty() {
+                "no capture".to_owned()
+            } else {
+                values.join(", ")
+            }
+        };
+        d.help = Some(if a.readings[0] == a.readings[1] {
+            format!(
+                "the text {} can be read two ways, by different branches",
+                quoted(&a.witness)
+            )
+        } else {
+            format!(
+                "the text {} can be read two ways: {} or {}",
+                quoted(&a.witness),
+                reading(&a.readings[0]),
+                reading(&a.readings[1])
+            )
+        });
+    }
+    d
+}
+
+fn budget(options: &Options) -> Budget {
+    Budget {
+        max_nodes: options.vm.max_ast_nodes,
+        max_class_ranges: options.vm.max_class_ranges,
+        max_literal_bytes: options.vm.max_program_bytes,
+        max_choice_expansion: options.max_choice_expansion,
+    }
+}
+
+/// Why a probe says nothing, or what it found.
+enum Probe {
+    /// The pattern has one derivation only.
+    Clean,
+    /// The probe could not be lowered.
+    Unbuilt(Diagnostic),
+    /// The VM refused it: an ambiguity, or a budget.
+    Refused(Box<(CompileError, Lowered)>),
+}
+
+/// Run the VM's ambiguity check on a probe of `steps`: the same pattern with a
+/// capture around every step that can carry one. An ambiguity there that the
+/// real pattern does not have is a split that no result shows.
+fn probe(
+    scope: Scope,
+    steps: &[Step],
+    span: Span,
+    parameters: &Parameters,
+    options: &Options,
+) -> Probe {
+    let lowered = match Lowerer::new(budget(options), parameters, true).pattern(scope, steps, span)
+    {
+        Ok(lowered) => lowered,
+        Err(d) => return Probe::Unbuilt(d),
+    };
+    match CheckedPattern::compile(&lowered.pattern, options.vm) {
+        Ok(_) => Probe::Clean,
+        Err(e) => Probe::Refused(Box::new((e, lowered))),
+    }
+}
+
+fn warnings_of(
+    scope: Scope,
+    pattern: &PatternDecl,
+    parameters: &Parameters,
+    options: &Options,
+) -> Option<Diagnostic> {
+    let span = pattern.name.span;
+    let not_analysed = || {
+        Diagnostic::new(
+            Code::WarningsNotAnalysed,
+            span,
+            "the check for harmless splits ran out of budget; warnings may be missing",
+        )
+    };
+    let (error, lowered) = match probe(scope, &pattern.steps, span, parameters, options) {
+        Probe::Clean => return None,
+        Probe::Unbuilt(_) => return Some(not_analysed()),
+        Probe::Refused(refused) => *refused,
+    };
+    if error.ambiguity.is_none() {
+        return Some(not_analysed());
+    }
+    let mut d = from_vm(&error, span, &lowered);
+    let nodes = error
+        .ambiguity
+        .as_ref()
+        .map(|a| [a.steps[0].node.0, a.steps[1].node.0])?;
+    d.code = match shared_repetition(&lowered, nodes) {
+        Some(true) => Code::AmbiguousSeparatorW,
+        Some(false) => Code::AmbiguousRepetitionW,
+        None => Code::AmbiguousStepsW,
+    };
+    d.message =
+        "this text can be split in more than one way; every split gives the same result".to_owned();
+    // The probe's capture names mean nothing to the author.
+    d.help = error
+        .ambiguity
+        .as_ref()
+        .map(|a| format!("for example the text {}", quoted(&a.witness)));
+    Some(d)
+}
+
+/// Can a step match the empty text? Answered "yes" when in doubt.
+fn solid(step: &Step) -> bool {
+    match &step.kind {
+        StepKind::Text(t, _) => !t.is_empty(),
+        StepKind::Set(_) | StepKind::Plural(_) | StepKind::Wrapped { .. } => true,
+        StepKind::LineBreak { .. } => true,
+        StepKind::Group(steps) => steps.iter().any(solid),
+        StepKind::Capture {
+            body, count: false, ..
+        } => solid(body),
+        StepKind::WholeWord { item, .. } | StepKind::Except { item, .. } => solid(item),
+        _ => false,
+    }
+}
+
+/// Would two derivations of this step show up in a probe? The probe puts
+/// captures around the steps of a sequence and after the first round of an
+/// outermost repetition; splits it cannot reach must be ruled out by shape.
+fn probe_sees(step: &Step) -> bool {
+    let all = || step.children().into_iter().all(probe_sees);
+    match &step.kind {
+        StepKind::Text(..)
+        | StepKind::Param(_)
+        | StepKind::Set(_)
+        | StepKind::Plural(_)
+        | StepKind::RestOfLine
+        | StepKind::RestOfText
+        | StepKind::LineBreak { .. }
+        | StepKind::Position(_)
+        | StepKind::UpTo { .. } => true,
+        StepKind::Optional(x) => solid(x) && all(),
+        StepKind::Repeat {
+            count,
+            item,
+            separator: None,
+        } => {
+            if count.bounds().1.is_some_and(|max| max <= 1) {
+                solid(item) && all()
+            } else {
+                matches!(item.kind, StepKind::Set(_))
+                    || matches!(&item.kind, StepKind::Text(t, _) if !t.is_empty())
+            }
+        }
+        StepKind::InlineEither(_)
+        | StepKind::BlockEither(_)
+        | StepKind::Group(_)
+        | StepKind::Capture { .. }
+        | StepKind::Context { .. }
+        | StepKind::WholeWord { .. }
+        | StepKind::Except { .. }
+        | StepKind::Wrapped { .. } => all(),
+        _ => false,
+    }
+}
+
+/// The steps up to and including the capture `name`, however deep it is:
+/// groups and branches are cut just after it. `None` if it is not there.
+///
+/// Recursion follows the tree, whose depth [`crate::front::MAX_NESTING`]
+/// bounds.
+fn up_to_capture(steps: &[Step], name: &str) -> Option<Vec<Step>> {
+    let holds = |s: &Step| {
+        every_step(std::slice::from_ref(s))
+            .iter()
+            .any(|s| matches!(&s.kind, StepKind::Capture { name: n, .. } if n.text == name))
+    };
+    let at = steps.iter().position(holds)?;
+    let mut prefix = steps[..at].to_vec();
+    let found = &steps[at];
+    let kind = match &found.kind {
+        StepKind::Group(inner) => StepKind::Group(up_to_capture(inner, name)?),
+        StepKind::BlockEither(branches) => StepKind::BlockEither(
+            branches
+                .iter()
+                .map(|b| up_to_capture(b, name).unwrap_or_else(|| b.clone()))
+                .collect(),
+        ),
+        other => other.clone(),
+    };
+    prefix.push(Step {
+        span: found.span,
+        kind,
+    });
+    Some(prefix)
+}
+
+/// The most compared captures one pattern may have. Each needs its own run of
+/// the ambiguity check.
+const MAX_COMPARED: usize = 8;
+
+/// The captures `the same text as` refers to, each once, with the first step
+/// that does.
+pub(crate) fn compared(steps: &[Step]) -> Vec<(&Name, Span)> {
+    let mut seen = std::collections::BTreeSet::new();
+    every_step(steps)
+        .into_iter()
+        .filter_map(|s| match &s.kind {
+            StepKind::SameText(name) if seen.insert(&name.text) => Some((name, s.span)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// SAFEX20 §7.3 item 2 (`SFX-PRIM-006`): everything up to a compared capture
+/// must have only one derivation, not only one result.
+///
+/// Every comparison is checked, at any depth, and **anything that could not be
+/// checked is refused**.
+fn prefix_splits(
+    pattern: &PatternDecl,
+    parameters: &Parameters,
+    options: &Options,
+) -> Option<Diagnostic> {
+    for (index, (name, span)) in compared(&pattern.steps).into_iter().enumerate() {
+        let refuse = |why: &str| {
+            Some(Diagnostic::new(
+                Code::SameTextPrefixSplit,
+                span,
+                format!(
+                    "the steps up to the capture {} {why}, so it cannot be compared",
+                    quoted(&name.text)
+                ),
+            ))
+        };
+        if index >= MAX_COMPARED {
+            return refuse("are one comparison too many to check");
+        }
+        let Some(prefix) = up_to_capture(&pattern.steps, &name.text) else {
+            return refuse("could not be found");
+        };
+        if !prefix.iter().all(probe_sees) {
+            return refuse("repeat something that can itself be split, which is not checked");
+        }
+        // Whole text, so that every split must account for the same span.
+        match probe(Scope::WholeText, &prefix, span, parameters, options) {
+            Probe::Clean => {}
+            Probe::Unbuilt(d) => return Some(d),
+            Probe::Refused(refused) => {
+                return refuse(if refused.0.ambiguity.is_some() {
+                    "can match the same text in two ways"
+                } else {
+                    "could not be checked within the budget"
+                });
+            }
+        }
+    }
+    None
+}
+
+/// Check and compile one pattern of an already parsed file.
+///
+/// # Errors
+///
+/// Every language rule broken, or the first failure of lowering or of the VM.
+pub fn compile_pattern(
+    pattern: &PatternDecl,
+    declared: &[Name],
+    parameters: &Parameters,
+    options: &Options,
+) -> Result<CompiledPattern, Diagnostics> {
+    let found = check::check(pattern, declared, options.max_same_text_length);
+    let (mut warnings, errors): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .partition(|d| d.code.severity() == Severity::Warning);
+    let fail = |mut errors: Vec<Diagnostic>, warnings: Vec<Diagnostic>| {
+        errors.extend(warnings);
+        Err(Diagnostics(errors))
+    };
+    let Some(scope) = pattern.scope else {
+        return fail(errors, warnings);
+    };
+    if !errors.is_empty() {
+        return fail(errors, warnings);
+    }
+    if let Some(d) = prefix_splits(pattern, parameters, options) {
+        return fail(vec![d], warnings);
+    }
+    let span = pattern.name.span;
+    let lowered =
+        match Lowerer::new(budget(options), parameters, false).pattern(scope, &pattern.steps, span)
+        {
+            Ok(l) => l,
+            Err(d) => return fail(vec![d], warnings),
+        };
+    let checked = match CheckedPattern::compile(&lowered.pattern, options.vm) {
+        Ok(c) => c,
+        Err(e) => return fail(vec![from_vm(&e, span, &lowered)], warnings),
+    };
+    if options.warnings {
+        warnings.extend(warnings_of(scope, pattern, parameters, options));
+    }
+    Ok(CompiledPattern {
+        name: pattern.name.text.clone(),
+        checked,
+        warnings,
+        syntax: pattern.clone(),
+    })
+}
+
+/// Rules about the file as a whole: unique names, and parameter values.
+pub(crate) fn file_rules(
+    file: &File,
+    parameters: &Parameters,
+    options: &Options,
+) -> Vec<Diagnostic> {
+    let mut found = Vec::new();
+    for (what, names) in [
+        (
+            "pattern",
+            file.patterns.iter().map(|p| &p.name).collect::<Vec<_>>(),
+        ),
+        ("parameter", file.parameters.iter().collect()),
+    ] {
+        let mut seen = std::collections::BTreeSet::new();
+        for name in names {
+            if !seen.insert(&name.text) {
+                found.push(Diagnostic::new(
+                    Code::DuplicateName,
+                    name.span,
+                    format!("two {what}s are named {}", quoted(&name.text)),
+                ));
+            }
+        }
+    }
+    for (name, value) in parameters {
+        let declared = file.parameters.iter().find(|p| &p.text == name);
+        if declared.is_none() {
+            found.push(Diagnostic::new(
+                Code::ParameterUnknown,
+                Span::default(),
+                format!(
+                    "a value was given for {}, which is not a parameter",
+                    quoted(name)
+                ),
+            ));
+        }
+        if value.len() > options.max_parameter_bytes {
+            found.push(Diagnostic::new(
+                Code::ParameterTooLong,
+                declared.map_or(Span::default(), |d| d.span),
+                format!(
+                    "the value for {} is {} bytes; the limit is {}",
+                    escape(name),
+                    value.len(),
+                    options.max_parameter_bytes
+                ),
+            ));
+        }
+    }
+    found
+}
+
+/// Parse, check and compile the pattern called `name` (or the only one).
+///
+/// # Errors
+///
+/// Every diagnostic of SAFEX20 that applies.
+pub fn compile(
+    source: &str,
+    name: Option<&str>,
+    parameters: &Parameters,
+    options: &Options,
+) -> Result<CompiledPattern, Diagnostics> {
+    let file = front::parse(source, &options.source)?;
+    let found = file_rules(&file, parameters, options);
+    if !found.is_empty() {
+        return Err(Diagnostics(found));
+    }
+    let pattern = match name {
+        Some(n) => file.patterns.iter().find(|p| p.name.text == n),
+        None if file.patterns.len() == 1 => file.patterns.first(),
+        None => None,
+    };
+    let Some(pattern) = pattern else {
+        let what = match name {
+            Some(n) => format!("no pattern is named {}", quoted(n)),
+            None => format!(
+                "the source has {} patterns; say which one",
+                file.patterns.len()
+            ),
+        };
+        return Err(Diagnostic::new(Code::UnknownName, Span::default(), what).into());
+    };
+    compile_pattern(pattern, &file.parameters, parameters, options)
+}

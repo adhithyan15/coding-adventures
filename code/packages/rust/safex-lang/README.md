@@ -68,6 +68,31 @@ are a later milestone.
   parentheses if a literal step follows on the same line.
 - The branches of an inline `either X or Y` cannot use the set operator `or`.
 
+## Limits and stack
+
+Source is at most 64 KiB and 16,384 tokens by default (hard ceilings 1 MiB and
+65,536), nesting at most 32, and lowering is charged against the VM's node,
+character-range and program-size budgets as it goes. One `explain` call
+compiles at most 64 patterns, shares 32,000,000 ambiguity-check steps between
+them and writes at most 256 diagnostics; what it skips is marked
+`NOT ANALYSED`.
+
+The parser and the tree walks recurse, to a depth the nesting limit bounds.
+Call this crate with at least **256 KiB** of stack in a release build, or
+**2 MiB** in a debug build.
+
+## What lexical safety does not catch
+
+Invisible, bidi, format, control and blank-drawing characters are refused.
+The look-alike warning is a heuristic, not Unicode's confusable tables
+(UTS #39): it sees mixed Latin, Greek, Cyrillic, Armenian and Cherokee
+letters, a short list of letters that read as ASCII, and unusual spaces. It
+does not see look-alikes within one script (`rn` and `m`, `l` and `I`,
+`0` and `O`, dotless `ı`, Latin `ɑ`, Roman numeral characters), words written
+wholly in another script that are not on its short list, other scripts such as
+Lisu, combining marks, or what a particular font does.
+It also looks only at one literal or character at a time.
+
 ## Evidence
 
 Tested, not proved. SAFEX21 §12 lists each claim's status; all are `not-live`
