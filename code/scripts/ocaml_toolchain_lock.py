@@ -132,9 +132,10 @@ GENERIC_BOOTSTRAP_RUN_SHA256 = (
 GENERIC_MATRIX_PLAN_RUN_SHA256 = (
     # S0 adds adaptive Linux PR shards; B1 adds the selected VOS native-Windows
     # owner. Review confirms OCaml routing and full-build behavior are unchanged.
-    # The PR macOS leg is narrowed to the macOS-only suites gate; OCaml's
-    # generic-CI macOS coverage is the daily cross-OS full build (unchanged).
-    "296190a07ebc85befc93e13948ae06ddc45535e6dd213fbeacc7b78b5cfb6f84"
+    # Pull requests never get a macOS leg (the macOS-only suites gate is gone
+    # too); OCaml's generic-CI macOS coverage is the daily cross-OS full build
+    # (unchanged).
+    "29d42bcff84d156a3a66621fa7fb3bd13e9f6176c68ac3b87ae348c0727c5052"
 )
 # The build job's checkout: shallow (depth 1, the build runs from the detect
 # job's build-plan.json and only the plan-less fallback deepens history), and
