@@ -252,6 +252,14 @@ fn cwe190_extreme_frame_counts_score_tick_saturation_and_framebuffer_bounds() {
     world.score = u32::MAX - 5;
     world.sim_tick = u64::MAX - 2;
     let mut sfx = arcade_sfx::SfxBank::<4>::empty(44_100).expect("sfx");
+    let smoke_action = game_input_frame::ActionFrame {
+        tick: 0,
+        player_id: game_input_frame::PlayerId::new(0),
+        held_buttons: 1_u64 << play_stealth2d::BTN_SMOKE,
+        pressed_buttons: 1_u64 << play_stealth2d::BTN_SMOKE,
+        released_buttons: 0,
+        axes: [0; 16],
+    };
     let idle = game_input_frame::ActionFrame {
         tick: 0,
         player_id: game_input_frame::PlayerId::new(0),
@@ -260,6 +268,10 @@ fn cwe190_extreme_frame_counts_score_tick_saturation_and_framebuffer_bounds() {
         released_buttons: 0,
         axes: [0; 16],
     };
+    // Deploy smoke before reaching u64::MAX so both smoke-cloud and torch loops run with idx > 0 at u64::MAX.
+    world
+        .step_tick(&smoke_action, &bank, &mut sfx, &pack)
+        .expect("smoke at max-1");
     for _ in 0..5 {
         world
             .step_tick(&idle, &bank, &mut sfx, &pack)

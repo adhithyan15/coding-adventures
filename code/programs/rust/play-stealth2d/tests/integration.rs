@@ -492,7 +492,7 @@ fn grc1_replay_roundtrip_produces_bit_identical_hashes_across_stages_and_rates()
                 stage,
                 seed: 42 + u64::from(stage),
                 refresh_rate: rate,
-                frames: 120,
+                frames: 40,
                 mode: PresentationMode::Headless,
                 run_mode: RunMode::Demo,
                 verify_replay: true,

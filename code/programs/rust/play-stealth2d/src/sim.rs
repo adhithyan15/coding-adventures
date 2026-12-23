@@ -1706,7 +1706,7 @@ impl StealthWorld {
         // Decay active smoke clouds and emit gentle drifting wisps.
         for (idx, cloud) in self.smoke_clouds.iter_mut().enumerate() {
             cloud.ttl_ticks = cloud.ttl_ticks.saturating_sub(1);
-            if cloud.ttl_ticks > 0 && (self.sim_tick + idx as u64).is_multiple_of(8) {
+            if cloud.ttl_ticks > 0 && self.sim_tick.wrapping_add(idx as u64).is_multiple_of(8) {
                 let spec = EmitterSpec {
                     origin_x_q8: i32::from(cloud.center.x) * TILE_SUBPX + 8 * SUBPX_PER_PX,
                     origin_y_q8: i32::from(cloud.center.y) * TILE_SUBPX + 8 * SUBPX_PER_PX,
@@ -1732,7 +1732,11 @@ impl StealthWorld {
 
         // Emit deterministic warm embers from visible wall torches.
         for (idx, &tc) in self.torch_coords.iter().enumerate() {
-            if (self.sim_tick + (idx as u64) * 2).is_multiple_of(6) {
+            if self
+                .sim_tick
+                .wrapping_add((idx as u64).wrapping_mul(2))
+                .is_multiple_of(6)
+            {
                 let spec = EmitterSpec {
                     origin_x_q8: i32::from(tc.x) * TILE_SUBPX + 8 * SUBPX_PER_PX,
                     origin_y_q8: i32::from(tc.y) * TILE_SUBPX + 6 * SUBPX_PER_PX,
