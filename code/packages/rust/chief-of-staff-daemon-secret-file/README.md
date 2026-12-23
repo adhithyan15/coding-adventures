@@ -28,6 +28,11 @@ parent (such as `/tmp`) is the one exception. It makes the same no-follow walk a
 the secret loaders. Extended ACLs that the mode bits do not reflect are not
 inspected.
 
+For crates that forbid `unsafe` and apply their own policy, such as the vault's
+freshness anchor, Unix also has `effective_user_id`,
+`open_without_following`, which refuses a symlink as the final component, and
+`no_follow_flag` for a caller's own open.
+
 The package only reads existing operator-owned files. It never creates, repairs,
 rewrites, logs, or exposes secret content through its errors.
 
