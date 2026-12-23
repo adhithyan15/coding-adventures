@@ -1,4 +1,4 @@
-//! # safex-vm: the SafeX pattern VM, milestones M1 and M2
+//! # safex-vm: the SafeX pattern VM, milestones M1, M2 and part of M3
 //!
 //! A front end describes a pattern as a tree (the **IR**). This crate checks
 //! the tree, lowers it to a small program and runs that program on a Pike VM

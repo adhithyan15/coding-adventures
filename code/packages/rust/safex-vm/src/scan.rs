@@ -59,6 +59,20 @@ pub(crate) struct Stops {
     /// Per state: the bytes and characters of the stop that ends on reaching
     /// it, or `(0, 0)`.
     pub ends: Vec<(u32, u32)>,
+    /// Bytes of the longest stop. Both lengths are asked for at every position
+    /// of an input, which no meter counts, so they are computed **once**, by
+    /// [`Stops::build`]: a scan of `ends` there cost a whole pass over the
+    /// automaton per position.
+    longest_bytes: u32,
+    /// Characters of the longest stop.
+    longest_chars: u32,
+}
+
+/// The longest stop in `ends`, as (bytes, characters).
+fn longest(ends: &[(u32, u32)]) -> (u32, u32) {
+    ends.iter().fold((0, 0), |(bytes, chars), &(b, c)| {
+        (bytes.max(b), chars.max(c))
+    })
 }
 
 /// An upper bound on the table's entries for `words`, to be charged **before**
@@ -147,11 +161,14 @@ impl Stops {
                 queue.push_back(child);
             }
         }
+        let (longest_bytes, longest_chars) = longest(&ends);
         Ok(Self {
             words,
             alphabet,
             table,
             ends,
+            longest_bytes,
+            longest_chars,
         })
     }
 
@@ -173,12 +190,12 @@ impl Stops {
 
     /// Characters of the longest stop.
     pub(crate) fn longest_chars(&self) -> u32 {
-        self.ends.iter().map(|&(_, chars)| chars).max().unwrap_or(0)
+        self.longest_chars
     }
 
     /// Bytes of the longest stop.
     pub(crate) fn longest_bytes(&self) -> usize {
-        self.ends.iter().map(|&(bytes, _)| bytes).max().unwrap_or(0) as usize
+        self.longest_bytes as usize
     }
 
     /// The metered cost of one step: a binary search for the column, then the
@@ -200,8 +217,8 @@ impl Stops {
             + std::mem::size_of_val(&*self.ends)) as u64
     }
 
-    /// Is the table rectangular, with states as targets and the alphabet
-    /// sorted? The program validator's check.
+    /// Is the table rectangular, with states as targets, the alphabet sorted
+    /// and the stored longest lengths those of `ends`? The program validator's check.
     pub(crate) fn well_formed(&self) -> bool {
         let states = self.ends.len();
         !self.words.is_empty()
@@ -209,6 +226,7 @@ impl Stops {
             && self.table.len() == states.saturating_mul(self.columns())
             && self.table.iter().all(|&t| (t as usize) < states)
             && self.alphabet.windows(2).all(|w| w[0] < w[1])
+            && (self.longest_bytes, self.longest_chars) == longest(&self.ends)
     }
 }
 
@@ -314,6 +332,18 @@ mod tests {
         assert!(Stops::build(&words(&["ab", "ba"])).is_ok());
         assert_eq!(Stops::build(&[]), Err(StopError::Empty));
         assert_eq!(Stops::build(&words(&["a", ""])), Err(StopError::Empty));
+    }
+
+    #[test]
+    fn the_stored_longest_lengths_are_those_of_the_stops() {
+        let stops = Stops::build(&words(&["ab", "éé", "ccc"])).unwrap();
+        assert_eq!((stops.longest_bytes(), stops.longest_chars()), (4, 3));
+        assert!(stops.well_formed());
+        for (bytes, chars) in [(3, 3), (4, 2)] {
+            let mut wrong = stops.clone();
+            (wrong.longest_bytes, wrong.longest_chars) = (bytes, chars);
+            assert!(!wrong.well_formed());
+        }
     }
 
     #[test]

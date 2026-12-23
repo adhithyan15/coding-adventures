@@ -2,7 +2,7 @@
 name = "safex-vm"
 version = "0.1.0"
 edition = "2021"
-description = "SafeX pattern VM, milestone M1 (SAFEX21): a checked pattern IR, its validators, lowering and a metered Pike VM with leftmost-longest matching. Zero dependencies."
+description = "SafeX pattern VM (SAFEX21): a checked pattern IR, its validators, an ambiguity check, lowering and a metered Pike VM with leftmost-longest and leftmost-first matching, text-up-to scans, bounded context windows and word boundaries. Zero dependencies."
 license = "MIT"
 
 [dependencies]

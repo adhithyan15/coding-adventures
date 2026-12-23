@@ -183,10 +183,16 @@ fn analyse_forms(
 }
 
 /// What `ambiguity: reject` does with an analysis: only "unambiguous" passes.
+///
+/// [`AmbiguityAnalysis::NotApplicable`] is refused too. The header check never
+/// lets `leftmost-first` get here with `reject`; this does not rely on it.
 pub(crate) fn reject(analysis: &AmbiguityAnalysis) -> Result<(), CompileError> {
     match analysis {
-        // The header check allows leftmost-first only under `report`.
-        AmbiguityAnalysis::Unambiguous | AmbiguityAnalysis::NotApplicable => Ok(()),
+        AmbiguityAnalysis::Unambiguous => Ok(()),
+        AmbiguityAnalysis::NotApplicable => Err(CompileError::global(
+            DiagnosticId::InconsistentPolicies,
+            "leftmost-first is not checked for ambiguity, so it needs ambiguity: report",
+        )),
         AmbiguityAnalysis::NotAnalysed => Err(CompileError::global(
             DiagnosticId::AmbiguityCheckLimit,
             "the ambiguity check ran out of budget, so the pattern was not analysed",

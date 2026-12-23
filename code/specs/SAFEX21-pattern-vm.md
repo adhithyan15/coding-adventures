@@ -432,6 +432,11 @@ automaton across threads, and a review showed this is unsound. Search
   and to the program-byte budget when it is built.
 
 With these rules, two threads at the same instruction and position have the
+same future, so deduplication is designed to be exact. Each `Scan` automaton
+examines each position once (cost factor 1). Each `Look` runs at most `L`
+steps per position (cost factor `L`, its own window length). The `"aabzaby"` case is a required
+regression test (§10).
+
 **As built for `Scan` (`safex-vm`, M3).** The design above holds: the answer
 is a function of the position. Its mechanics differ from the list in three
 ways.
@@ -451,6 +456,16 @@ ways.
 The meter charges an automaton step `1 + bits of the letter count`, and these
 steps are outside the per-search `P × (N + 1)` formula: a whole call adds at
 most one pass per stop set (modelled, and tested on 1 MiB inputs).
+
+The meter is a bound on time only if the work around each charged step is
+constant too. The longest stop's length is needed at every position, so it is
+computed once, when the automaton is built, and the program validator checks
+it. An earlier build recomputed it over all the automaton's states at each
+position, which nothing charged: one 131,000-letter stop on 1 MiB took 16 s
+while staying far inside `max_match_steps`. The hostile suite now holds every
+matching call to a wall time proportional to the units it charged. That is a
+test with a generous threshold, not a proof, and it does not see unmetered
+work below its two-second floor.
 
 The stops may be refused for two reasons: an empty set or empty stop
 (`SFX-IR-001`), and `SFX-PRIM-004`. The **program** validator checks that each
@@ -484,11 +499,6 @@ makes the pattern **not analysed** (`SFX-LIM-007`), which is refused under
 window can be refused. Word boundaries are not approximated: the check tells
 word characters apart, and looks for ambiguity in matches that begin or end
 next to one.
-
-same future, so deduplication is designed to be exact. Each `Scan` automaton
-examines each position once (cost factor 1). Each `Look` runs at most `L`
-steps per position (cost factor `L`, its own window length). The `"aabzaby"` case is a required
-regression test (§10).
 
 ## 6. The program validator, and the compiler-trust boundary
 
@@ -711,7 +721,7 @@ modelled. For `text up to` they are:
 
 | Weakness | What is meant to prevent it | Tests that ran | Status |
 |---|---|---|---|
-| CWE-1333 (super-linear time) | One forward pass per stop set; the meter | 1 MiB with no stop and with a near-stop everywhere; a repeated scan that never stops, linear over `find_all` | Modelled |
+| CWE-1333 (super-linear time) | One forward pass per stop set; the meter; constant unmetered work per position | 1 MiB with no stop and with a near-stop everywhere; a repeated scan that never stops, linear over `find_all`; a 131,000-letter stop on 1 MiB under both match policies; wall time against charged units on the hostile suite's matching calls | Modelled |
 | CWE-400/770 (memory) | Table priced before building; bits charged per call | Counting allocator in the hostile suite | `not-live` |
 | CWE-129/125 (indexing) | Table shape checked by the program validator; no `unsafe` | Malformed tables refused; fuzzing | `not-live` |
 

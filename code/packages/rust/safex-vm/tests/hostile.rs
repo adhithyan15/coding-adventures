@@ -12,6 +12,12 @@
 //! | stack | each case runs on a 64 KiB thread, so recursion over input depth would abort |
 //! | steps | the meters, checked against the modelled bound where one applies |
 //! | time | a generous wall-clock ceiling |
+//! | pace | wall time against the work the meters charged |
+//!
+//! The **pace** watch is for work the meters do not see: a matching call may
+//! take `PACE_FLOOR` plus `NANOS_PER_UNIT` for each unit (step or decoded
+//! scalar) it is known to have charged, and no longer. It covers the matching
+//! calls, not `compile`, whose work is not reported in units.
 //!
 //! The memory bounds are made of the configured budgets plus the constants
 //! below. A budget says what one part may keep; the constants cover the
@@ -32,8 +38,8 @@ use safex_vm::ir::{
 };
 use safex_vm::{
     modelled_iteration_step_bound, modelled_step_bound, AmbiguityAnalysis, CheckedPattern,
-    CompileError, Extent, Ir, Limits, MatchError, NodeId, NodeKind, Operation, Pattern,
-    TemplatePart, Usage,
+    CompileError, Extent, Ir, Limits, Match, MatchError, MatchResource, NodeId, NodeKind,
+    Operation, Pattern, TemplatePart, Usage,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -106,6 +112,9 @@ const TASK_BYTES: usize = 96;
 /// The wall-clock ceiling. Generous on purpose: this catches hangs.
 const CEILING: Duration = Duration::from_secs(60);
 const STACK: usize = 64 * KIB;
+/// The ceiling for the long-stop case, far above what it takes when the work
+/// per position does not depend on the stop's length.
+const LONG_STOP_CEILING: Duration = Duration::from_secs(8);
 
 /// Run `f` on a small stack, measuring its peak allocation and time.
 fn case<T: Send>(name: &str, bound: usize, f: impl FnOnce() -> (String, T) + Send) -> T {
@@ -172,6 +181,167 @@ fn show<T>(result: &Result<T, MatchError>) -> String {
     }
 }
 
+// --- Pace: work done against work charged -------------------------------------
+//
+// A meter is only a bound on time if every metered unit buys a bounded amount
+// of real work. A loop that does `O(program)` work per position and charges
+// `O(1)` for it passes every step-count assertion and still takes seconds (the
+// M1 review finding: each position rescanned a 131 000-state automaton, about
+// 3 900 ns per unit).
+
+/// Real time one charged unit may stand for.
+///
+/// Calibrated on 22 December 2026 (macOS, arm64, this suite's opt-level 2
+/// with debug assertions, four test threads): healthy calls long enough to
+/// measure ran at 6 to 90 ns a unit, the slowest a search stopped by
+/// `max_decode_steps`, so this is over five times the worst. The defect ran at
+/// 3 000 ns a unit, six times over it.
+const NANOS_PER_UNIT: u64 = 500;
+/// Time a call may take whatever it charged: workspace setup, output copied by
+/// the byte, a descheduled thread, a slow or loaded machine. The slowest
+/// healthy call with next to no units (4096 copies of 1 MiB refused) took
+/// about 0.4 s. The defect took 15.7 s where 4.6 s were allowed.
+///
+/// The floor is also the watch's blind spot: unmetered work that stays under
+/// it is not seen.
+const PACE_FLOOR: Duration = Duration::from_secs(2);
+
+/// Steps plus decoded scalars.
+fn spent(usage: Usage) -> u64 {
+    usage.steps.saturating_add(usage.decode_steps)
+}
+
+/// What a call that ended in `error` is known to have charged: the budget it
+/// ran out of, or one unit for each of the matches it found. Nothing
+/// otherwise, which holds the call to the floor alone.
+fn spent_before(error: &MatchError) -> u64 {
+    use MatchResource::{DecodeSteps, IterationSteps, MatchSteps, Matches};
+    match *error {
+        MatchError::LimitExceeded {
+            resource: MatchSteps | IterationSteps | DecodeSteps | Matches,
+            limit,
+        } => limit,
+        _ => 0,
+    }
+}
+
+fn pace(name: &str, time: Duration, units: u64) {
+    let allowed = PACE_FLOOR + Duration::from_nanos(units.saturating_mul(NANOS_PER_UNIT));
+    println!(
+        "PACE | {name} | {units} units | {} ns/unit | {} ms of {} ms",
+        time.as_nanos() / u128::from(units.max(1)),
+        time.as_millis(),
+        allowed.as_millis()
+    );
+    assert!(
+        time <= allowed,
+        "{name}: {time:?} for {units} metered units, allowed {allowed:?}: unmetered work?"
+    );
+}
+
+/// Run one matching call under all the watches. `units` says what a successful
+/// call charged.
+fn operate<T: Send>(
+    name: &str,
+    bound: usize,
+    units: impl FnOnce(&T) -> u64,
+    call: impl FnOnce() -> Result<T, MatchError> + Send,
+) -> Result<T, MatchError> {
+    let (result, time) = case(name, bound, || {
+        let started = Instant::now();
+        let result = call();
+        let time = started.elapsed();
+        (show(&result), (result, time))
+    });
+    let charged = match &result {
+        Ok(value) => units(value),
+        Err(e) => spent_before(e),
+    };
+    pace(name, time, charged);
+    result
+}
+
+fn is_match(
+    name: &str,
+    bound: usize,
+    checked: &CheckedPattern,
+    text: &str,
+) -> Result<bool, MatchError> {
+    operate(
+        name,
+        bound,
+        |&(_, usage)| spent(usage),
+        || checked.is_match_with_usage(text),
+    )
+    .map(|(answer, _)| answer)
+}
+
+fn find(
+    name: &str,
+    bound: usize,
+    checked: &CheckedPattern,
+    text: &str,
+) -> Result<(Option<Match>, Usage), MatchError> {
+    operate(
+        name,
+        bound,
+        |&(_, usage)| spent(usage),
+        || checked.find_with_usage(text),
+    )
+}
+
+fn find_all(
+    name: &str,
+    bound: usize,
+    checked: &CheckedPattern,
+    text: &str,
+) -> Result<(Vec<Match>, Usage), MatchError> {
+    operate(
+        name,
+        bound,
+        |(_, usage)| spent(*usage),
+        || checked.find_all_with_usage(text),
+    )
+}
+
+/// What `find_all` charges on `text`, run again for the calls that do not
+/// report usage (`split`, `replace`). They make the same searches, so this is
+/// no more than they charged; zero if it cannot be had.
+fn searches(checked: &CheckedPattern, text: &str) -> u64 {
+    checked
+        .find_all_with_usage(text)
+        .map_or(0, |(_, usage)| spent(usage))
+}
+
+fn split<'t>(
+    name: &str,
+    bound: usize,
+    checked: &CheckedPattern,
+    text: &'t str,
+) -> Result<Vec<&'t str>, MatchError> {
+    operate(
+        name,
+        bound,
+        |_| searches(checked, text),
+        || checked.split(text),
+    )
+}
+
+fn replace(
+    name: &str,
+    bound: usize,
+    checked: &CheckedPattern,
+    text: &str,
+    template: &[TemplatePart],
+) -> Result<String, MatchError> {
+    operate(
+        name,
+        bound,
+        |_| searches(checked, text),
+        || checked.replace(text, template),
+    )
+}
+
 /// Compile under watch.
 fn compiled(name: &str, pattern: &Pattern, limits: Limits) -> Result<CheckedPattern, CompileError> {
     let nodes = pattern.nodes.len();
@@ -190,18 +360,6 @@ fn refused(name: &str, pattern: &Pattern, limits: Limits, id: &str) {
 
 fn accepted(name: &str, pattern: &Pattern, limits: Limits) -> CheckedPattern {
     compiled(name, pattern, limits).unwrap_or_else(|e| panic!("{name}: {e}"))
-}
-
-/// Run one operation under watch.
-fn run<T: Send>(
-    name: &str,
-    bound: usize,
-    f: impl FnOnce() -> Result<T, MatchError> + Send,
-) -> Result<T, MatchError> {
-    case(name, bound, || {
-        let result = f();
-        (show(&result), result)
-    })
 }
 
 fn resource<T: std::fmt::Debug>(result: Result<T, MatchError>) -> String {
@@ -280,7 +438,7 @@ fn trees_a_million_deep() {
             "SFX-LIM-002",
         );
         let checked = accepted(name, &p, wide());
-        let found = run("find on it", run_bound(&base), || checked.find("xxaxx"));
+        let found = find("find on it", run_bound(&base), &checked, "xxaxx").map(|(found, _)| found);
         assert_eq!(found.unwrap().unwrap().span, 2..3);
     }
     // Shapes whose program grows with depth: refused before anything is built.
@@ -350,9 +508,13 @@ fn a_hundred_thousand_branches() {
         "SFX-LIM-007",
     );
     let checked = accepted("10^5 branches, ambiguity: report", &reporting(p), limits);
-    let found = run("find on 10^5 branches", run_bound(&limits), || {
-        checked.find("zzza")
-    });
+    let found = find(
+        "find on 10^5 branches",
+        run_bound(&limits),
+        &checked,
+        "zzza",
+    )
+    .map(|(found, _)| found);
     assert_eq!(found.unwrap().unwrap().span, 3..4);
     // The thread budget bites when a call runs; a workspace too small for any
     // call is refused at compile time.
@@ -375,9 +537,15 @@ fn a_hundred_thousand_branches() {
     };
     let checked = branches(tight, "10^5 branches, 100 threads").expect("compiles");
     assert_eq!(
-        resource(run("10^5 branches, 100 threads", run_bound(&tight), || {
-            checked.find("a")
-        })),
+        resource(
+            find(
+                "10^5 branches, 100 threads",
+                run_bound(&tight),
+                &checked,
+                "a"
+            )
+            .map(|(found, _)| found)
+        ),
         "LiveThreads"
     );
     let tight = Limits {
@@ -435,7 +603,7 @@ fn ten_thousand_captures() {
     let checked = accepted("10^4 captures, workspace allowed", &p, open);
     // 20,000 saves weighing 20,001 each.
     assert_eq!(
-        resource(run("find, default steps", 64 * MIB, || checked.find(&text))),
+        resource(find("find, default steps", 64 * MIB, &checked, &text).map(|(found, _)| found)),
         "MatchSteps"
     );
     let open = Limits {
@@ -443,7 +611,8 @@ fn ten_thousand_captures() {
         ..open
     };
     let checked = accepted("10^4 captures, steps allowed", &p, open);
-    let found = run("find 10^4 captures", 64 * MIB, || checked.find(&text))
+    let found = find("find 10^4 captures", 64 * MIB, &checked, &text)
+        .map(|(found, _)| found)
         .unwrap()
         .unwrap();
     assert_eq!(found.captures.len(), 10_000);
@@ -468,9 +637,17 @@ fn the_workspace_formula_covers_the_slots() {
     let (usage, peak) = case("1000 captures, 1000 threads", 64 * MIB, || {
         LIVE.with(|l| l.set(0));
         PEAK.with(|p| p.set(0));
+        let started = Instant::now();
         let r = checked.find_with_usage(&text);
+        let time = started.elapsed();
         let peak = PEAK.with(Cell::get) as u64;
-        (show(&r), (r.map(|(_, usage)| usage), peak))
+        let usage = r.map(|(_, usage)| usage);
+        pace(
+            "1000 captures, 1000 threads",
+            time,
+            usage.as_ref().map_or_else(spent_before, |&u| spent(u)),
+        );
+        (show(&usage), (usage, peak))
     });
     let claimed = usage.expect("found").workspace_bytes;
     println!("HOSTILE | workspace | measured {peak} of {claimed} claimed");
@@ -537,15 +714,23 @@ fn names_of_a_megabyte() {
         (show_compile(&r), r.expect("fits"))
     });
     let template = [TemplatePart::Capture(vec![long.clone()])];
-    let out = run("replace by a 1 MiB name", run_bound(&base), || {
-        checked.replace("xax", &template)
-    });
+    let out = replace(
+        "replace by a 1 MiB name",
+        run_bound(&base),
+        &checked,
+        "xax",
+        &template,
+    );
     assert_eq!(out.unwrap(), "xax");
     let unknown = [TemplatePart::Capture(vec!["m".repeat(MIB)])];
     assert_eq!(
-        run("replace by an unknown 1 MiB name", BASE, || {
-            checked.replace("xax", &unknown)
-        }),
+        replace(
+            "replace by an unknown 1 MiB name",
+            BASE,
+            &checked,
+            "xax",
+            &unknown
+        ),
         Err(MatchError::UnknownCapture { part: 0 })
     );
     for (name, segments, id) in [
@@ -598,16 +783,21 @@ fn sets_of_a_hundred_thousand_ranges() {
     };
     let checked = accepted("10^5 ranges", &set_pattern(canonical.clone()), limits);
     let text = "\u{1}".repeat(500) + "\u{2}";
-    let found = run("find in 10^5 ranges", run_bound(&base), || {
-        checked.find(&text)
-    });
+    let found =
+        find("find in 10^5 ranges", run_bound(&base), &checked, &text).map(|(found, _)| found);
     assert_eq!(found.unwrap().unwrap().span, 500..501);
     // Each character costs the whole table, and is charged so.
     let text = "\u{1}".repeat(10_000);
     assert_eq!(
-        resource(run("10^4 misses in 10^5 ranges", run_bound(&base), || {
-            checked.find(&text)
-        })),
+        resource(
+            find(
+                "10^4 misses in 10^5 ranges",
+                run_bound(&base),
+                &checked,
+                &text
+            )
+            .map(|(found, _)| found)
+        ),
         "MatchSteps"
     );
     let mut reversed = canonical.clone();
@@ -632,9 +822,13 @@ fn sets_of_a_hundred_thousand_ranges() {
     }
     let edges = vec![(0xD7FF, 0xD7FF), (0xE000, 0xE000), (0x10_FFFF, 0x10_FFFF)];
     let checked = accepted("surrogate and top edges", &set_pattern(edges), base);
-    let all = run("find_all at the edges", run_bound(&base), || {
-        checked.find_all("\u{D7FF}a\u{E000}\u{10FFFF}")
-    });
+    let all = find_all(
+        "find_all at the edges",
+        run_bound(&base),
+        &checked,
+        "\u{D7FF}a\u{E000}\u{10FFFF}",
+    )
+    .map(|(found, _)| found);
     assert_eq!(all.unwrap().len(), 3);
 }
 
@@ -729,7 +923,7 @@ fn repetition_bounds_that_overflow() {
         &repeated(&[(100_000, Some(100_000))], ""),
         base,
     );
-    assert!(run("is_match of it", run_bound(&base), || checked.is_match("x")).unwrap());
+    assert!(is_match("is_match of it", run_bound(&base), &checked, "x").unwrap());
 }
 
 #[test]
@@ -780,18 +974,16 @@ fn loops_that_consume_nothing() {
                 .iter()
                 .map(|w| (w.start, w.end))
                 .collect();
-            let (found, usage) = case(name, run_bound(&base), || {
-                let r = checked.find_with_usage(&text);
-                (show(&r), r)
-            })
-            .unwrap();
+            let (found, usage) = find(name, run_bound(&base), &checked, &text).unwrap();
             assert_eq!(
                 found.map(|m| (m.span.start, m.span.end)),
                 expected.first().copied(),
                 "{name} {extent:?}: find"
             );
             if checked.allowed_operations().allows(Operation::FindAll) {
-                let all = run(name, run_bound(&base), || checked.find_all(&text)).unwrap();
+                let all = find_all(name, run_bound(&base), &checked, &text)
+                    .map(|(found, _)| found)
+                    .unwrap();
                 let all: Vec<(usize, usize)> =
                     all.iter().map(|m| (m.span.start, m.span.end)).collect();
                 assert_eq!(all, expected, "{name} {extent:?}: find_all");
@@ -968,11 +1160,11 @@ fn checker_worst_cases() {
     let checked = accepted("x? times 64, 10^8 steps", &optionals(64), more);
     let text = "x".repeat(10_000);
     assert_eq!(
-        run("find on x? times 64", run_bound(&base), || checked
-            .find(&text))
-        .unwrap()
-        .unwrap()
-        .span,
+        find("find on x? times 64", run_bound(&base), &checked, &text)
+            .map(|(found, _)| found)
+            .unwrap()
+            .unwrap()
+            .span,
         0..64
     );
     let checked = accepted("x? times 64, report", &reporting(optionals(64)), base);
@@ -998,7 +1190,9 @@ fn checker_worst_cases() {
     });
     let checked = accepted("(a|b)* a (a|b){20}", &blow, base);
     let text = "ab".repeat(20_000);
-    let found = run("find on it", run_bound(&base), || checked.find(&text)).unwrap();
+    let found = find("find on it", run_bound(&base), &checked, &text)
+        .map(|(found, _)| found)
+        .unwrap();
     // The longest match ends twenty scalars after the last `a` that has
     // twenty after it: the `a` at offset 39,978.
     assert_eq!(found.map(|m| m.span), Some(0..39_999));
@@ -1122,7 +1316,7 @@ fn ten_million_bytes() {
     let text = "a".repeat(10_000_000);
     let checked = accepted("a*", &star_a(Extent::WholeText), base);
     assert_eq!(
-        resource(run("10^7 bytes, default", BASE, || checked.find(&text))),
+        resource(find("10^7 bytes, default", BASE, &checked, &text).map(|(found, _)| found)),
         "InputBytes"
     );
     let limits = Limits {
@@ -1131,11 +1325,7 @@ fn ten_million_bytes() {
         ..base
     };
     let checked = accepted("a*, big input", &star_a(Extent::WholeText), limits);
-    let (found, usage) = case("10^7 bytes, a*", run_bound(&base), || {
-        let r = checked.find_with_usage(&text);
-        (show(&r), r)
-    })
-    .unwrap();
+    let (found, usage) = find("10^7 bytes, a*", run_bound(&base), &checked, &text).unwrap();
     assert_eq!(found.unwrap().span, 0..text.len());
     assert!(usage.steps <= modelled_step_bound(checked.weighted_size(), 10_000_000).unwrap());
 
@@ -1148,12 +1338,10 @@ fn ten_million_bytes() {
         },
     );
     let at = "a".repeat(MIB);
-    assert!(run("exactly max_input_bytes", run_bound(&base), || edge
-        .is_match(&at))
-    .unwrap());
+    assert!(is_match("exactly max_input_bytes", run_bound(&base), &edge, &at).unwrap());
     let past = "a".repeat(MIB + 1);
     assert_eq!(
-        resource(run("one byte past", BASE, || edge.is_match(&past))),
+        resource(is_match("one byte past", BASE, &edge, &past)),
         "InputBytes"
     );
 }
@@ -1175,11 +1363,7 @@ fn inputs_that_keep_every_thread_alive() {
     accepted("(a|aa)* b", &p, base);
     let checked = accepted("(a|aa)* b, report", &reporting(p), base);
     let text = "a".repeat(MIB);
-    let (found, usage) = case("10^6 a on (a|aa)* b", run_bound(&base), || {
-        let r = checked.find_with_usage(&text);
-        (show(&r), r)
-    })
-    .unwrap();
+    let (found, usage) = find("10^6 a on (a|aa)* b", run_bound(&base), &checked, &text).unwrap();
     assert_eq!(found, None);
     assert!(usage.steps <= modelled_step_bound(checked.weighted_size(), MIB as u64).unwrap());
 }
@@ -1216,13 +1400,11 @@ fn forgetful(limits: Limits) -> CheckedPattern {
 /// The steps of `find_all` on `A x n`, checking every match on the way.
 fn find_all_letters(name: &str, checked: &CheckedPattern, n: usize) -> Usage {
     let text = "A".repeat(n);
-    let (all, usage) = case(
+    let (all, usage) = find_all(
         &format!("{name} on A x {n}"),
         run_bound(&checked.limits()),
-        || {
-            let r = checked.find_all_with_usage(&text);
-            (show(&r), r)
-        },
+        checked,
+        &text,
     )
     .unwrap();
     assert!(all
@@ -1260,11 +1442,9 @@ fn iteration_is_linear_while_the_dead_states_fit() {
     assert!(steps[5] < 11 * steps[4], "{steps:?}");
     // split and replace take the same path.
     let text = "A".repeat(100_000);
-    let pieces = run("split A x 10^5", run_bound(&base), || checked.split(&text)).unwrap();
+    let pieces = split("split A x 10^5", run_bound(&base), &checked, &text).unwrap();
     assert_eq!(pieces.len(), 100_001);
-    let out = run("replace A x 10^5", run_bound(&base), || {
-        checked.replace(&text, &[])
-    });
+    let out = replace("replace A x 10^5", run_bound(&base), &checked, &text, &[]);
     assert_eq!(out.as_deref(), Ok(""));
 }
 
@@ -1294,30 +1474,30 @@ fn quadratic_iteration_without_memory_ends_in_a_typed_error() {
     for (name, result) in [
         (
             "find_all",
-            run("find_all A x 10^5", run_bound(&small), || {
-                checked.find_all(&text).map(drop)
-            }),
+            find_all("find_all A x 10^5", run_bound(&small), &checked, &text)
+                .map(|(found, _)| found)
+                .map(drop),
         ),
         (
             "split",
-            run("split A x 10^5", run_bound(&small), || {
-                checked.split(&text).map(drop)
-            }),
+            split("split A x 10^5", run_bound(&small), &checked, &text).map(drop),
         ),
         (
             "replace",
-            run("replace A x 10^5", run_bound(&small), || {
-                checked.replace(&text, &[]).map(drop)
-            }),
+            replace("replace A x 10^5", run_bound(&small), &checked, &text, &[]).map(drop),
         ),
     ] {
         assert_eq!(resource(result), "IterationSteps", "{name}");
     }
     // Under the default step budgets the decode budget stops a long text.
     let checked = forgetful(base);
-    let result = run("find_all A x 10^5, default", run_bound(&base), || {
-        checked.find_all(&text)
-    });
+    let result = find_all(
+        "find_all A x 10^5, default",
+        run_bound(&base),
+        &checked,
+        &text,
+    )
+    .map(|(found, _)| found);
     assert_eq!(resource(result), "DecodeSteps");
 }
 
@@ -1326,11 +1506,16 @@ fn quadratic_iteration_without_memory_ends_in_a_typed_error() {
 /// `find_all` under watch, with the memo's peak checked against its room.
 fn marked(name: &str, checked: &CheckedPattern, text: &str) -> (Result<usize, MatchError>, Usage) {
     let limits = checked.limits();
-    let result = case(name, run_bound(&limits), || {
-        let r = checked.find_all_with_usage(text);
-        let summary = r.map(|(all, usage)| (all.len(), usage));
-        (show(&summary), summary)
-    });
+    let result = operate(
+        name,
+        run_bound(&limits),
+        |&(_, usage)| spent(usage),
+        || {
+            checked
+                .find_all_with_usage(text)
+                .map(|(all, usage)| (all.len(), usage))
+        },
+    );
     match result {
         Ok((count, usage)) => {
             println!(
@@ -1425,9 +1610,10 @@ fn an_empty_match_at_every_position() {
     let text = "a".repeat(DEEP);
     let checked = accepted("nothing", &p, base);
     assert_eq!(
-        resource(run("10^6 empty matches", run_bound(&base), || {
-            checked.find_all(&text)
-        })),
+        resource(
+            find_all("10^6 empty matches", run_bound(&base), &checked, &text)
+                .map(|(found, _)| found)
+        ),
         "Matches"
     );
     let limits = Limits {
@@ -1436,9 +1622,8 @@ fn an_empty_match_at_every_position() {
         ..base
     };
     let checked = accepted("nothing, many", &p, limits);
-    let all = run("10^6 + 1 empty matches", run_bound(&base), || {
-        checked.find_all(&text)
-    });
+    let all = find_all("10^6 + 1 empty matches", run_bound(&base), &checked, &text)
+        .map(|(found, _)| found);
     let all = all.unwrap();
     assert!(all
         .iter()
@@ -1449,9 +1634,13 @@ fn an_empty_match_at_every_position() {
         ..limits
     };
     let checked = accepted("nothing, 1 MiB results", &p, tight);
-    let result = run("empty matches, 1 MiB results", run_bound(&tight), || {
-        checked.find_all(&text)
-    });
+    let result = find_all(
+        "empty matches, 1 MiB results",
+        run_bound(&tight),
+        &checked,
+        &text,
+    )
+    .map(|(found, _)| found);
     assert_eq!(resource(result), "ResultBytes");
 }
 
@@ -1462,9 +1651,9 @@ fn a_million_empty_lines() {
     let text = "\n".repeat(DEEP);
     let empty = accepted("empty line", &pattern(line, |ir| ir.seq(&[])), base);
     assert_eq!(
-        resource(run("10^6 empty lines", run_bound(&base), || {
-            empty.find_all(&text)
-        })),
+        resource(
+            find_all("10^6 empty lines", run_bound(&base), &empty, &text).map(|(found, _)| found)
+        ),
         "Matches"
     );
     let many = Limits {
@@ -1472,18 +1661,15 @@ fn a_million_empty_lines() {
         ..base
     };
     let empty = accepted("empty line, many", &pattern(line, |ir| ir.seq(&[])), many);
-    let all = run("10^6 + 1 matching lines", run_bound(&base), || {
-        empty.find_all(&text)
-    });
+    let all = find_all("10^6 + 1 matching lines", run_bound(&base), &empty, &text)
+        .map(|(found, _)| found);
     let all = all.unwrap();
     assert!(all
         .iter()
         .map(|m| m.span.clone())
         .eq((0..=DEEP).map(|i| i..i)));
     let a = accepted("a line", &pattern(line, |ir| ir.literal("a")), base);
-    assert!(!run("10^6 lines, none matching", run_bound(&base), || a
-        .is_match(&text))
-    .unwrap());
+    assert!(!is_match("10^6 lines, none matching", run_bound(&base), &a, &text).unwrap());
 }
 
 #[test]
@@ -1496,9 +1682,13 @@ fn line_breaks_and_scalars_at_the_boundaries() {
     });
     let checked = accepted("whole line", &any_line, base);
     let text = "\r\ne\u{301}\r\u{10FFFF}\n\r\r\n\n\u{301}";
-    let all = run("CR, LF, CR LF, marks, U+10FFFF", run_bound(&base), || {
-        checked.find_all(text)
-    })
+    let all = find_all(
+        "CR, LF, CR LF, marks, U+10FFFF",
+        run_bound(&base),
+        &checked,
+        text,
+    )
+    .map(|(found, _)| found)
     .unwrap();
     let lines: Vec<&str> = all.iter().map(|m| &text[m.span.clone()]).collect();
     assert_eq!(lines, ["", "e\u{301}", "\u{10FFFF}", "", "", "", "\u{301}"]);
@@ -1509,9 +1699,13 @@ fn line_breaks_and_scalars_at_the_boundaries() {
         ir.seq(&[cr, start])
     });
     let checked = accepted("CR then start of line", &between, base);
-    let found = run("lone CR against CR LF", run_bound(&base), || {
-        checked.find_all("\r\n\r\ra\r")
-    })
+    let found = find_all(
+        "lone CR against CR LF",
+        run_bound(&base),
+        &checked,
+        "\r\n\r\ra\r",
+    )
+    .map(|(found, _)| found)
     .unwrap();
     let spans: Vec<_> = found.into_iter().map(|m| m.span).collect();
     assert_eq!(spans, [2..3, 3..4, 5..6]);
@@ -1533,22 +1727,33 @@ fn a_million_matches() {
     };
     let at = accepted("a", &letter_a(), limits(DEEP));
     let under = accepted("a, one fewer", &letter_a(), limits(DEEP - 1));
-    let pieces = run("split into 10^6 + 1 empty pieces", run_bound(&base), || {
-        at.split(&text)
-    })
+    let pieces = split(
+        "split into 10^6 + 1 empty pieces",
+        run_bound(&base),
+        &at,
+        &text,
+    )
     .unwrap();
     assert_eq!(pieces.len(), DEEP + 1);
     assert!(pieces.iter().all(|p| p.is_empty()));
     for result in [
-        run("max_matches passed: find_all", run_bound(&base), || {
-            under.find_all(&text).map(drop)
-        }),
-        run("max_matches passed: split", run_bound(&base), || {
-            under.split(&text).map(drop)
-        }),
-        run("max_matches passed: replace", run_bound(&base), || {
-            under.replace(&text, &[]).map(drop)
-        }),
+        find_all(
+            "max_matches passed: find_all",
+            run_bound(&base),
+            &under,
+            &text,
+        )
+        .map(|(found, _)| found)
+        .map(drop),
+        split("max_matches passed: split", run_bound(&base), &under, &text).map(drop),
+        replace(
+            "max_matches passed: replace",
+            run_bound(&base),
+            &under,
+            &text,
+            &[],
+        )
+        .map(drop),
     ] {
         assert_eq!(resource(result), "Matches");
     }
@@ -1558,9 +1763,12 @@ fn a_million_matches() {
         ..base
     };
     let small = accepted("a, small results", &letter_a(), tight);
-    let result = run("split with 64 KiB results", run_bound(&tight), || {
-        small.split(&text)
-    });
+    let result = split(
+        "split with 64 KiB results",
+        run_bound(&tight),
+        &small,
+        &text,
+    );
     assert_eq!(resource(result), "ResultBytes");
 }
 
@@ -1570,9 +1778,7 @@ fn templates_with_a_million_parts() {
     let checked = accepted("a", &letter_a(), base);
     let parts = vec![TemplatePart::Literal("x".into()); DEEP];
     assert_eq!(
-        resource(run("10^6 parts, default", BASE, || {
-            checked.replace("a", &parts)
-        })),
+        resource(replace("10^6 parts, default", BASE, &checked, "a", &parts)),
         "TemplateParts"
     );
     let limits = Limits {
@@ -1582,22 +1788,28 @@ fn templates_with_a_million_parts() {
     let checked = accepted("a, big templates", &letter_a(), limits);
     // The resolved list is 32 bytes a part, under the parts budget.
     let template_bound = run_bound(&base) + 128 * DEEP;
-    let out = run("10^6 literal parts", template_bound, || {
-        checked.replace("a", &parts)
-    });
+    let out = replace("10^6 literal parts", template_bound, &checked, "a", &parts);
     assert_eq!(out.unwrap(), "x".repeat(DEEP));
     let empty = vec![TemplatePart::Literal(String::new()); DEEP];
     let text = "a".repeat(1000);
-    let result = run("10^6 empty parts, 1000 matches", template_bound, || {
-        checked.replace(&text, &empty)
-    });
+    let result = replace(
+        "10^6 empty parts, 1000 matches",
+        template_bound,
+        &checked,
+        &text,
+        &empty,
+    );
     assert_eq!(resource(result), "IterationSteps");
     let mut unknown = empty;
     unknown.push(TemplatePart::Capture(vec!["nope".into()]));
     assert_eq!(
-        run("unknown name after 10^6 parts", template_bound, || {
-            checked.replace("a", &unknown)
-        }),
+        replace(
+            "unknown name after 10^6 parts",
+            template_bound,
+            &checked,
+            "a",
+            &unknown
+        ),
         Err(MatchError::UnknownCapture { part: DEEP })
     );
 }
@@ -1608,9 +1820,13 @@ fn template_text_that_looks_like_syntax_stays_literal() {
     let base = Limits::default();
     let checked = accepted("a", &letter_a(), base);
     let text = "$0 $1 $& ${x} \\1 \\g<0> %s {{x}}";
-    let out = run("$-like literals", run_bound(&base), || {
-        checked.replace("a", &[TemplatePart::Literal(text.into())])
-    });
+    let out = replace(
+        "$-like literals",
+        run_bound(&base),
+        &checked,
+        "a",
+        &[TemplatePart::Literal(text.into())],
+    );
     assert_eq!(out.unwrap(), text);
 }
 
@@ -1625,13 +1841,21 @@ fn large_template_literals_are_not_copied_past_the_output_budget() {
     let checked = accepted("a", &letter_a(), limits);
     let parts = vec![TemplatePart::Literal("x".repeat(MIB)); 64];
     let bound = BASE + 4 * MIB;
-    let out = run("64 MiB of literals, no match", bound, || {
-        checked.replace("zzz", &parts)
-    });
+    let out = replace(
+        "64 MiB of literals, no match",
+        bound,
+        &checked,
+        "zzz",
+        &parts,
+    );
     assert_eq!(out.unwrap(), "zzz");
-    let result = run("64 MiB of literals, one match", run_bound(&limits), || {
-        checked.replace("a", &parts)
-    });
+    let result = replace(
+        "64 MiB of literals, one match",
+        run_bound(&limits),
+        &checked,
+        "a",
+        &parts,
+    );
     assert_eq!(resource(result), "OutputBytes");
 }
 
@@ -1646,9 +1870,13 @@ fn replacement_output_cannot_be_amplified() {
     let checked = accepted("(x: any+)", &p, base);
     let text = "a".repeat(MIB);
     let parts = vec![TemplatePart::Capture(vec!["x".into()]); 4096];
-    let result = run("4096 copies of 1 MiB", run_bound(&base), || {
-        checked.replace(&text, &parts)
-    });
+    let result = replace(
+        "4096 copies of 1 MiB",
+        run_bound(&base),
+        &checked,
+        &text,
+        &parts,
+    );
     assert_eq!(resource(result), "OutputBytes");
 }
 
@@ -1760,9 +1988,18 @@ fn the_mark_charge_covers_its_allocations() {
         let checked = accepted(name, &p, Limits::default());
         let text = format!("a{}", "x".repeat(n));
         let (usage, peak) = case(&format!("{name}: one match, marks"), 80 * MIB, || {
+            let started = Instant::now();
             let r = checked.find_all_with_usage(&text);
+            let time = started.elapsed();
             let peak = PEAK.with(Cell::get) as u64;
             let summary = r.map(|(all, usage)| (all.len(), usage));
+            pace(
+                name,
+                time,
+                summary
+                    .as_ref()
+                    .map_or_else(spent_before, |&(_, u)| spent(u)),
+            );
             (show(&summary), (summary, peak))
         });
         let (matches, usage) = usage.expect("within budget");
@@ -1791,11 +2028,7 @@ fn text_up_to_reads_a_megabyte_once() {
     for (name, stop) in [("no stop", "b"), ("almost a stop everywhere", "aaaaaaab")] {
         let p = pattern(Extent::Search, |ir| ir.scan_up_to(&[stop], true));
         let checked = accepted(name, &p, base);
-        let (found, usage) = case(name, run_bound(&base), || {
-            let r = checked.find_with_usage(&text);
-            (show(&r), r)
-        })
-        .unwrap();
+        let (found, usage) = find(name, run_bound(&base), &checked, &text).unwrap();
         assert!(found.is_none());
         assert!(usage.decode_steps <= 2 * (scalars + 1), "{usage:?}");
         let one = modelled_step_bound(checked.weighted_size(), scalars).unwrap();
@@ -1810,10 +2043,9 @@ fn text_up_to_with_a_stop_at_every_position() {
     let text = "a".repeat(100_000);
     let p = pattern(Extent::Search, |ir| ir.scan_up_to(&["a"], true));
     let checked = accepted("a stop everywhere", &p, base);
-    let all = run("a stop everywhere", run_bound(&base), || {
-        checked.find_all(&text)
-    })
-    .unwrap();
+    let all = find_all("a stop everywhere", run_bound(&base), &checked, &text)
+        .map(|(found, _)| found)
+        .unwrap();
     assert_eq!(all.len(), 100_000);
 }
 
@@ -1835,15 +2067,42 @@ fn text_up_to_does_not_rescan_between_searches() {
             ir.choice(&[long, x])
         });
         let checked = accepted("a scan that never stops", &p, base);
-        let (all, usage) = case("a scan that never stops", run_bound(&base), || {
-            let r = checked.find_all_with_usage(&text);
-            (show(&r), r)
-        })
-        .unwrap();
+        let (all, usage) =
+            find_all("a scan that never stops", run_bound(&base), &checked, &text).unwrap();
         assert_eq!(all.len(), n);
         steps.push(usage.steps);
     }
     assert!(steps[1] < 3 * steps[0], "not linear: {steps:?}");
+}
+
+/// The M1 review finding: one very long stop, asked about at every position of
+/// 1 MiB. The longest stop's length was recomputed over all the automaton's
+/// states at each of them, and none of that was metered: 16 s for about 3
+/// million steps.
+#[test]
+fn a_long_stop_costs_no_more_at_each_position() {
+    let base = Limits::default();
+    let stop = "a".repeat(131_000);
+    let text = "b".repeat(MIB);
+    for policy in [MatchPolicy::LeftmostFirst, MatchPolicy::LeftmostLongest] {
+        let name = format!("a 131000-letter stop, {policy:?}");
+        let mut p = reporting(pattern(Extent::Search, |ir| ir.scan_up_to(&[&stop], false)));
+        p.policies.match_policy = policy;
+        let checked = accepted(&name, &p, base);
+        let started = Instant::now();
+        let (found, usage) = find(&name, run_bound(&base), &checked, &text).unwrap();
+        let time = started.elapsed();
+        assert!(found.is_none());
+        println!(
+            "HOSTILE | {name} | {} steps | {} decodes",
+            usage.steps, usage.decode_steps
+        );
+        assert!(time <= LONG_STOP_CEILING, "{name}: took {time:?}");
+        // Per byte: the automaton reads it once (column search and lookup,
+        // 2 steps) and one thread stands at the scan (1 step). Both read it.
+        let n = text.len() as u64;
+        assert_eq!((usage.steps, usage.decode_steps), (3 * n, 2 * n), "{name}");
+    }
 }
 
 // --- Windows -----------------------------------------------------------------
@@ -1879,14 +2138,10 @@ fn the_longest_window_at_every_position() {
         });
         let checked = accepted(name, &p, base);
         let long = "a".repeat(1 << 20);
-        let r = run(name, run_bound(&base), || checked.find(&long));
+        let r = find(name, run_bound(&base), &checked, &long).map(|(found, _)| found);
         assert_eq!(resource(r), "MatchSteps", "{name}");
         let short = "a".repeat(2_000);
-        let (found, usage) = case(name, run_bound(&base), || {
-            let r = checked.find_with_usage(&short);
-            (show(&r), r)
-        })
-        .unwrap();
+        let (found, usage) = find(name, run_bound(&base), &checked, &short).unwrap();
         assert!(found.is_none());
         let bound = modelled_step_bound(checked.weighted_size(), 2_000).unwrap();
         assert!(usage.steps <= bound, "{name}: {} > {bound}", usage.steps);
@@ -1904,11 +2159,7 @@ fn word_boundaries_over_a_megabyte() {
     });
     let checked = accepted("whole word", &p, base);
     let text = "a é\r\n_".repeat((1 << 20) / 7);
-    let (all, usage) = case("whole word", run_bound(&base), || {
-        let r = checked.find_all_with_usage(&text);
-        (show(&r), r)
-    })
-    .unwrap();
+    let (all, usage) = find_all("whole word", run_bound(&base), &checked, &text).unwrap();
     assert!(all.is_empty());
     let bound = modelled_step_bound(checked.weighted_size(), text.chars().count() as u64).unwrap();
     assert!(usage.steps <= bound, "{} > {bound}", usage.steps);
@@ -1934,11 +2185,8 @@ fn leftmost_first_iteration_stays_linear() {
         p.policies.match_policy = MatchPolicy::LeftmostFirst;
         let checked = accepted("a*b|a leftmost-first", &p, base);
         let text = "a".repeat(n);
-        let (all, usage) = case("a*b|a leftmost-first", run_bound(&base), || {
-            let r = checked.find_all_with_usage(&text);
-            (show(&r), r)
-        })
-        .unwrap();
+        let (all, usage) =
+            find_all("a*b|a leftmost-first", run_bound(&base), &checked, &text).unwrap();
         assert_eq!(all.len(), n);
         steps.push(usage.steps);
     }

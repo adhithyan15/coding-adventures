@@ -279,6 +279,23 @@ fn splits_that_cannot_change_a_result_are_accepted() {
 
 /// `ambiguity: report` accepts, and says what was found.
 #[test]
+fn reject_passes_only_a_proof_of_no_ambiguity() {
+    assert!(reject(&AmbiguityAnalysis::Unambiguous).is_ok());
+    for (analysis, id) in [
+        (
+            AmbiguityAnalysis::NotApplicable,
+            DiagnosticId::InconsistentPolicies,
+        ),
+        (
+            AmbiguityAnalysis::NotAnalysed,
+            DiagnosticId::AmbiguityCheckLimit,
+        ),
+    ] {
+        assert_eq!(reject(&analysis).map_err(|e| e.id), Err(id));
+    }
+}
+
+#[test]
 fn report_records_the_ambiguity() {
     let mut p = pattern(Extent::Search, |ir| {
         let x = ir.literal("a");
