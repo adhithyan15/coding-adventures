@@ -188,3 +188,8 @@ pub fn json_number(s: &str) -> bool {
     exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)))
         && (integer(mantissa) || decimal_number(mantissa))
 }
+
+/// RFC 1123 §2.1 labels, and at most 253 characters in all.
+pub fn host_name(s: &str) -> bool {
+    s.len() <= 253 && s.split('.').all(label)
+}

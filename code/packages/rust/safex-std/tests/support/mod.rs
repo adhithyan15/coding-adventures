@@ -233,7 +233,9 @@ pub fn search(name: &str) -> CompiledPattern {
 /// `shape(n)` is a hostile text of about `n` bytes.
 ///
 /// The **metered** steps are deterministic, so they carry the assertion: eight
-/// times the text costs at most eight times the steps (and a constant). The
+/// times the text costs at most twelve times the steps (and a constant), where
+/// quadratic work would cost sixty-four times. The slack is for a look-ahead,
+/// which is cheaper near the end of a short text. The
 /// wall time is printed and not asserted: the machine may be loaded.
 pub fn linear(label: &str, name: &str, shape: impl Fn(usize) -> String) {
     let patterns = [("whole", whole(name)), ("search", search(name))];
@@ -273,6 +275,6 @@ fn measure(label: &str, kind: &str, pattern: &CompiledPattern, shape: &dyn Fn(us
     }
     println!("{row}");
     for pair in steps.windows(2) {
-        assert!(pair[1] <= 8 * pair[0] + 10_000, "{row}");
+        assert!(pair[1] <= 12 * pair[0] + 10_000, "{row}");
     }
 }

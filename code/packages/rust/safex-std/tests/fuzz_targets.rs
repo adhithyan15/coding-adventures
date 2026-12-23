@@ -283,4 +283,5 @@ targets! {
     short_integer, long_integer: integer;
     short_decimal_number, long_decimal_number: decimal_number;
     short_json_number, long_json_number: json_number;
+    short_host_name, long_host_name: host_name;
 }

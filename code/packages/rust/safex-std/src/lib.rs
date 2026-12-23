@@ -101,7 +101,7 @@ macro_rules! modules {
     };
 }
 
-modules!["ipv4", "uuid", "colour", "email", "rfc3339", "semver", "number"];
+modules!["ipv4", "uuid", "colour", "email", "rfc3339", "semver", "number", "hostname"];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,6 +185,11 @@ pub const BUILT_INS: &[BuiltIn] = &[
         name: "json_number",
         module: "safex-std/number",
         accepts: "a JSON number",
+    },
+    BuiltIn {
+        name: "host_name",
+        module: "safex-std/hostname",
+        accepts: "an RFC 1123 host name of at most 253 characters",
     },
 ];
 

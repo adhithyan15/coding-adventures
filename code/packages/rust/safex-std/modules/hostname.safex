@@ -1,0 +1,34 @@
+safex 1
+
+# Host names: RFC 1123 section 2.1 and RFC 1035 section 2.3.4,
+# https://www.rfc-editor.org/rfc/rfc1123#section-2.1
+# https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4
+#
+#     label = let-dig [ [ ldh-str ] let-dig ]      at most 63 characters
+#     name  = label *( "." label )                 at most 253 characters
+#
+# A label is ASCII letters, digits and hyphens, with a letter or digit at each
+# end. 253 is what the 255 octets of RFC 1035 leave for the text of a name.
+#
+# BOTH LIMITS ARE IN THE PATTERN. 63 is a repetition bound. 253 is a
+# look-ahead at the start: "there are not 254 name characters here". It looks
+# at the whole run of name characters from where the name starts, which in a
+# `whole text` pattern is the name's length. In a search, or before further
+# name characters, a long run is refused at its start and a later part of it
+# can still match: say what may surround a name.
+#
+# NOT ACCEPTED: a trailing dot (the absolute form of a domain name), "_",
+# and non-ASCII (encode internationalized names first).
+#
+# ACCEPTED, though it may surprise: "1.2.3.4" and "999" are label sequences.
+# RFC 1123 section 2.1 expects the last label to be alphabetic but states no
+# rule. To tell an address from a name, try `ipv4_address` first.
+
+private snippet label:
+    ascii letter or digit
+    optional (between 0 and 61 of (ascii letter or digit or "-"), ascii letter or digit)
+
+snippet host_name:
+    not before (exactly 254 of (ascii letter or digit or one of "-", "."))
+    label
+    any number of (".", label)

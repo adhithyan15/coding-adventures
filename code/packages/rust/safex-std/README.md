@@ -121,6 +121,18 @@ The JSON number grammar, RFC 8259 §6
 No `+`, leading zeros, `.5`, `1.`, `NaN`, separators or other bases, and no
 range limit.
 
+### `host_name` (`safex-std/hostname`)
+
+RFC 1123 §2.1 <https://www.rfc-editor.org/rfc/rfc1123#section-2.1>: labels of
+ASCII letters, digits and inner hyphens, **each at most 63**, the whole name
+**at most 253** (RFC 1035 §2.3.4). Both limits are in the pattern; the second
+is a look-ahead from the start of the name. No trailing dot, `_` or non-ASCII.
+`1.2.3.4` is a valid name by this grammar. The look-ahead makes the cost
+factor large: a search costs up to about 1,300 metered steps a byte on long
+runs of name characters, and at the default budgets `find_all` over 512 KiB of
+such text ends in a typed budget error (64 KiB completes). Validating a whole
+text looks ahead once.
+
 <!-- built-ins -->
 
 ## Read this before using one
@@ -156,6 +168,8 @@ been shown. Nothing here is proved.
 | the four number forms | 20, 185, 186 | Accepts exactly the parts of the RFC 8259 grammar | Vectors; all strings to 7 characters over `01-+.e`; differential with controls; accepted texts parse as `f64` (one way) | Modelled |
 | the four number forms | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain` finds no issue | Modelled |
 | the four number forms | 190, 197 | **Not addressed**: the size of a number is unbounded | none | `not-live` |
+| `host_name` | 20, 185, 1286 | RFC 1123 labels and both length limits | Label lengths 1 to 130; name lengths 1 to 600; all strings to 9 characters over `a-._`; differential with a control | Modelled |
+| `host_name` | 1333, 400 | Work is linear in the input, with a factor near 254 | Metered steps; budget errors are typed; `explain` finds no issue | Modelled |
 <!-- evidence -->
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The crate | 22 | No host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |
