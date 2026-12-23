@@ -167,7 +167,6 @@ class BoardVmCSharpSdkSelectorTests(unittest.TestCase):
                     "NEEDS_VENTURE_WINDOWS": "false",
                     "NEEDS_MOSAIC_XAML_WINDOWS": "false",
                     "NEEDS_MOSAIC_SWIFT_RUNTIME": "false",
-                    "RUN_MACOS_OS_SUITES": "false",
                     "RUN_WINDOWS_OS_SUITES": "false",
                     "RUN_WINDOWS_RECIPES": "false",
                 }
