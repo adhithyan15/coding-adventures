@@ -446,7 +446,8 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 (size[child.0].checked_add(2), Some(work[child.0]))
             }
             NodeKind::ScanUpTo { stops, include } => {
-                scan_entries = match table_cost(stops).and_then(|n| scan_entries.checked_add(n)) {
+                let cost = table_cost(stops, limits.max_compile_steps);
+                scan_entries = match cost.and_then(|n| scan_entries.checked_add(n)) {
                     Some(total) if total <= limits.max_compile_steps => total,
                     _ => return fail(Id::CompileLimit, "the stops are too large to compile"),
                 };
@@ -732,6 +733,33 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         referent,
         referenced: referenced.into_iter().collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{Extent, Ir};
+
+    /// The price of a program's memory is checked before any of it exists. A
+    /// whole-text `a` is four instructions: the two anchors, the character and
+    /// `Match`, with no table.
+    #[test]
+    fn the_program_byte_budget_is_exact() {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let pattern = ir.finish(a, Extent::WholeText);
+        let need = 4 * std::mem::size_of::<Inst>() as u64;
+        let held = |max_program_bytes| {
+            let limits = Limits {
+                max_program_bytes,
+                ..Limits::default()
+            };
+            validate(&pattern, &limits).map(|_| ())
+        };
+        assert!(held(need).is_ok());
+        let e = held(need - 1).expect_err("one byte short");
+        assert_eq!(e.id, DiagnosticId::CompileLimit);
+    }
 }
 
 #[cfg(kani)]
