@@ -163,6 +163,26 @@ spec value is used.
 
 Fields are described in `code/packages/rust/grammar-tools/src/dump_spec.rs`.
 
+#### Byte format of the dump
+
+The block above is annotated for reading. The bytes a `<lang>-spec-dump`
+binary writes are fixed, so that the same grammar always yields the same
+file:
+
+- object members are in ascending byte order of their names
+  (`$schemaVersion`, `blockComment`, `brackets`, `caseSensitive`,
+  `contextKeywords`, `declarationRules`, `fileExtensions`, `keywords`,
+  `languageId`, `languageName`, `lineComment`, `reservedKeywords`, `rules`);
+- the pretty form indents by two spaces, puts each array element and member
+  on its own line, writes `"name": value`, and writes an empty array as `[]`;
+- strings escape `"`, `\`, and `\b \t \n \f \r`; other characters below
+  U+0020 are written `\u00xx` with lower-case hex digits; everything else,
+  including `/`, DEL and non-ASCII, is written as itself (UTF-8);
+- the dump binary ends the file with one newline.
+
+`grammar-tools` writes this JSON itself (`LanguageSpec::to_json_pretty`) and
+has no JSON library dependency.
+
 ## Output Layout
 
 ```
