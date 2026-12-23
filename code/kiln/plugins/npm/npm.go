@@ -245,6 +245,9 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 		}
 		frag.Actions = append(frag.Actions, a)
 	}
+	if err := checkReferenced(decl, read); err != nil {
+		return kp.Fragment{}, err
+	}
 	if err := compile.lists.check(decl.Files, compile.configs, compile.built, compile.tested); err != nil {
 		return kp.Fragment{}, err
 	}
@@ -363,31 +366,36 @@ func isSource(name string) bool {
 
 func mismatch(detail string) error { return errors.New("compile-list-mismatch: " + detail) }
 
-// readConfig reads one configuration and everything it extends.  Neither may
-// name files by pattern: the list the compiler gets is the "files" one.
-func readConfig(d kp.Declared, config string, read kp.Reader) (compilerConfig, error) {
+// readChain reads one configuration and everything it extends, returning the
+// first and the paths of those it extends.  None may name files by pattern:
+// the list the compiler gets is the "files" one.  allowed says whether a
+// configuration may be read.
+func readChain(config string, read kp.Reader, allowed func(string) error) (compilerConfig, []string, error) {
 	var first compilerConfig
+	var parents []string
 	seen := map[string]bool{}
 	for at := config; at != ""; {
 		var cfg compilerConfig
 		if seen[at] || len(seen) == 8 {
-			return first, mismatch(config + " extends itself or too many")
+			return first, nil, mismatch(config + " extends itself or too many")
 		}
-		if err := need(d, at); err != nil {
-			return first, err
+		if err := allowed(at); err != nil {
+			return first, nil, err
 		}
 		data, err := read.ReadFile(at)
 		if err != nil {
-			return first, err
+			return first, nil, err
 		}
 		if err := json.Unmarshal(data, &cfg); err != nil {
-			return first, errors.New(at + " is not plain JSON: " + err.Error())
+			return first, nil, errors.New(at + " is not plain JSON: " + err.Error())
 		}
 		if len(cfg.Include) != 0 || len(cfg.Exclude) != 0 || len(cfg.References) != 0 {
-			return first, mismatch(at + ` may not have "include", "exclude" or "references"`)
+			return first, nil, mismatch(at + ` may not have "include", "exclude" or "references"`)
 		}
 		if len(seen) == 0 {
 			first = cfg
+		} else {
+			parents = append(parents, at)
 		}
 		seen[at] = true
 		parent := cfg.Extends
@@ -395,14 +403,76 @@ func readConfig(d kp.Declared, config string, read kp.Reader) (compilerConfig, e
 			break
 		}
 		if !strings.HasPrefix(parent, "./") && !strings.HasPrefix(parent, "../") || !strings.HasSuffix(parent, ".json") {
-			return first, mismatch(at + " must extend a .json file by relative path")
+			return first, nil, mismatch(at + " must extend a .json file by relative path")
 		}
 		at = path.Join(path.Dir(at), parent)
 	}
-	if len(first.Files) == 0 {
-		return first, mismatch(config + ` must state "files"`)
+	return first, parents, nil
+}
+
+// readConfig reads the configuration an action compiles with: all of its
+// chain are declared inputs, and it states "files".
+func readConfig(d kp.Declared, config string, read kp.Reader) (compilerConfig, error) {
+	first, _, err := readChain(config, read, func(at string) error { return need(d, at) })
+	if err == nil && len(first.Files) == 0 {
+		err = mismatch(config + ` must state "files"`)
 	}
-	return first, nil
+	return first, err
+}
+
+// isConfig reports whether a path is named like a compiler configuration.
+func isConfig(name string) bool {
+	base := path.Base(name)
+	return strings.HasPrefix(base, "tsconfig") && strings.HasSuffix(base, ".json")
+}
+
+// checkReferenced checks every compiler configuration the declarations name,
+// as an input or as a file of the package, whether or not an action compiles
+// with it, so that a pattern cannot sit beside the lists.  Each states "files"
+// unless another one extends it, and a package's configuration lists only its
+// declared sources and tests.
+func checkReferenced(decl kp.Declaration, read kp.Reader) error {
+	named := map[string]bool{}
+	for _, d := range decl.Actions {
+		for _, in := range d.Inputs {
+			if isConfig(in) {
+				named[in] = true
+			}
+		}
+	}
+	for f := range decl.Files {
+		if isConfig(f) {
+			named[f] = true
+		}
+	}
+	configs := map[string]compilerConfig{}
+	extended := map[string]bool{}
+	for _, name := range sortedKeys(named) {
+		cfg, parents, err := readChain(name, read, func(string) error { return nil })
+		if err != nil {
+			return err
+		}
+		configs[name] = cfg
+		for _, p := range parents {
+			extended[p] = true
+		}
+	}
+	for _, name := range sortedKeys(configs) {
+		files := configs[name].Files
+		if len(files) == 0 && !extended[name] {
+			return mismatch(name + ` must state "files"`)
+		}
+		if _, ours := decl.Files[name]; !ours {
+			continue // a dependency's: its list is its own package's
+		}
+		for _, f := range files {
+			listed := path.Join(path.Dir(name), f)
+			if role := decl.Files[listed]; role != "source" && role != "test" {
+				return mismatch(name + " lists " + f + ", which is not a declared source or test")
+			}
+		}
+	}
+	return nil
 }
 
 // add records that an action compiles with config, and which of the package's

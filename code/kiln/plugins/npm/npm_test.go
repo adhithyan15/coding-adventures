@@ -154,6 +154,38 @@ func TestCompileListMismatch(t *testing.T) {
 	}
 }
 
+// A configuration no action compiles with is checked too.
+func TestEveryReferencedConfigurationIsChecked(t *testing.T) {
+	for name, c := range map[string]struct {
+		config string
+		input  bool // named as an input of the build, not only as a file
+		ok     bool
+	}{
+		"lists its sources and tests": {config: `{"extends":"./tsconfig.json","files":["src/lz77.ts","tests/lz77.test.ts"]}`, ok: true},
+		"a pattern":                   {config: `{"files":["src/lz77.ts"],"include":["tests/**/*.ts"]}`},
+		"a pattern and no list":       {config: `{"include":["src"]}`},
+		"no list":                     {config: `{"extends":"./tsconfig.json"}`},
+		"exclude":                     {config: `{"files":["src/lz77.ts"],"exclude":["x"]}`},
+		"an undeclared file":          {config: `{"files":["src/extra.ts"]}`},
+		"a file that is not code":     {config: `{"files":["tsconfig.json"]}`},
+		"an input with a pattern":     {config: `{"files":["src/lz77.ts"],"include":["src"]}`, input: true},
+		"not JSON":                    {config: `//`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, d, r := newHost(), declared(), roles()
+			h.files["tsconfig.test.json"] = c.config
+			if c.input {
+				d[0].Inputs = append(d[0].Inputs, "tsconfig.test.json")
+			} else {
+				r["tsconfig.test.json"] = "config"
+			}
+			if _, err := New().Expand(kp.Declaration{Actions: d, Files: r}, h); (err == nil) != c.ok {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestExpandRefusals(t *testing.T) {
 	type change struct {
 		host func(fakeHost)

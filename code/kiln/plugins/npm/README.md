@@ -20,8 +20,11 @@ manifest names as `file:../<dep>`. A `dep:` action declares its dependency's
 
 ## The compiler's list
 
-Every configuration an action compiles with states `files`, and neither it nor
-anything it `extends` has `include`, `exclude` or `references`. The list equals
+Every `tsconfig*.json` the declarations name, as an input or as a file of the
+package, states `files` (unless another one only extends it), and neither it nor
+anything it `extends` has `include`, `exclude` or `references`, whether or not
+an action compiles with it. A package configuration lists only declared sources
+and tests. The list equals
 the TypeScript inputs of the actions that use it; every `source` file is read by
 a build, every `test` file by a test action, and everything under `src/` is a
 `source`. Otherwise planning fails with `compile-list-mismatch`.

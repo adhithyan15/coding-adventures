@@ -363,6 +363,10 @@ func TestPilotNegativeControls(t *testing.T) {
 		{"a non-empty include", "compile-list-mismatch", func(l leaf) {
 			l.replace("tsconfig.json", `"include": []`, `"include": ["src"]`)
 		}},
+		{"a pattern in a configuration no action compiles", "compile-list-mismatch", func(l leaf) {
+			l.write("tsconfig.test.json", `{"extends": "./tsconfig.json", "include": ["tests/**/*.ts"]}`)
+			l.redeclare(leafActions(leafTests), roles(map[string]string{"tsconfig.test.json": "config"}))
+		}},
 		{"an import of a file that is not an input", "Cannot find module '../../shared.js'", func(l leaf) {
 			l.write("../shared.ts", "export const shared = 1;\n")
 			l.append("src/leaf.ts", "export { shared } from \"../../shared.js\";\n")
