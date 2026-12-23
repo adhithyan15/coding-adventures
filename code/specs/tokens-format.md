@@ -341,8 +341,9 @@ text inside a repeat make a pattern exponential on hostile input. Keep
 alternatives disjoint.
 
 The check is local only: CI does not run it. Run it from the repository root
-before pushing any change to `code/grammars/**/*.tokens` or to a lexer's
-embedded patterns (about 20 s):
+before pushing any change to `code/grammars/**/*.tokens` or to a checked-in copy
+of a grammar inside a lexer package (about 20 s). It does not scan hand-written
+lexer or preprocessor regexes.
 
 ```sh
 python3 code/scripts/token_regex_redos.py

@@ -56,8 +56,9 @@ Usage
 =====
 
 This check is **local only**: CI does not run it. Run it before pushing any
-change to ``code/grammars/**/*.tokens`` or to a lexer's embedded patterns
-(about 20 s), from the repository root::
+change to ``code/grammars/**/*.tokens`` or to a checked-in copy of a grammar
+inside a lexer package (about 20 s), from the repository root. It does not scan
+hand-written lexer or preprocessor regexes. Command::
 
     python3 code/scripts/token_regex_redos.py [--grammar-dir DIR] [--packages-dir DIR]
 

@@ -25,8 +25,9 @@ on the Rust side never showed it.
   in PCRE can be wrong there.
 - `code/scripts/token_regex_redos.py` runs every `.tokens` regex against
   hostile inputs. It is local only (CI does not run it), so run it before
-  pushing any change to `code/grammars/**/*.tokens` or to a lexer's embedded
-  patterns (about 20 s):
+  pushing any change to `code/grammars/**/*.tokens` or to a checked-in copy of
+  a grammar inside a lexer package (about 20 s). It does not scan hand-written
+  lexer or preprocessor regexes, so review those by hand:
 
   ```sh
   python3 code/scripts/token_regex_redos.py
