@@ -697,6 +697,8 @@ var (
 		warrantDocumentGlob,
 		"code/packages/rust/?*/evidence.bindings",
 		"code/packages/rust/?*/tests/generated/*.rs",
+		warrantContractsDir,
+		warrantContractsDir + "/**",
 	}
 	// warrantConformanceFixture is the shared runner conformance fixture
 	// (VER04i 9.1, WD-100). Every lane's runner package runs all of its cases
@@ -4332,6 +4334,10 @@ func isWarrantDocument(changed string) bool {
 func isWarrantGrammarInput(changed string) bool {
 	return isWarrantDocument(changed) || isWarrantGrammarReaderPath(changed) ||
 		slices.Contains(warrantGrammarBoardVMCompatPaths, changed) ||
+		// ANY path at or under the contracts directory, not only documents: a
+		// committed symlink has no ".warrant" suffix, and the test that refuses
+		// it has to run on the PR that adds it.
+		isUnderExactInputTree(changed, warrantContractsDir) ||
 		strings.HasPrefix(changed, "code/grammars/warrant/") ||
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-syntax-v1/") ||
 		// ADL-001a: the profile-header and `realizes` diagnostics corpus that
