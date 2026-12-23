@@ -73,12 +73,14 @@
 %      functions as both an insulator, conserving the body's heat, and as a
 %      shock-absorber, protecting the inner organs."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single strongest span: the NCI SEER Training sentence
-% that fixes the first row (epidermis → outermost). The other rows' per-fact
-% source and verbatim span are listed above, so each pair remains independently
-% checkable. All three rows share the ONE source — NCI SEER Training, a primary
-% U.S. government / NIH reference — so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single strongest span: the NCI
+% SEER Training sentence that fixes the first row (epidermis → outermost). The
+% other rows' per-fact source and verbatim span are listed above, so each pair
+% remains independently checkable. All three rows share the ONE source — NCI
+% SEER Training, a primary U.S. government / NIH reference — so `trust
+% authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================
