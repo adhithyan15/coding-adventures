@@ -44,3 +44,33 @@ pub fn hex_colour(s: &str) -> bool {
         [3, 4, 6, 8].contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
     })
 }
+
+/// RFC 5322 §3.2.3 `atext`.
+fn atext(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"!#$%&'*+-/=?^_`{|}~".contains(&b)
+}
+
+/// RFC 1123 §2.1 and RFC 1035 §2.3.4: a label of letters, digits and inner
+/// hyphens, 1 to 63 octets.
+fn label(s: &str) -> bool {
+    (1..=63).contains(&s.len())
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+}
+
+/// WHATWG HTML, "valid email address".
+pub fn email_address(s: &str) -> bool {
+    s.split_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty()
+            && local.bytes().all(|b| atext(b) || b == b'.')
+            && domain.split('.').all(label)
+    })
+}
+
+/// The same with a `dot-atom-text` local part.
+pub fn dot_atom_email_address(s: &str) -> bool {
+    email_address(s)
+        && s.split_once('@')
+            .is_some_and(|(local, _)| local.split('.').all(|atom| !atom.is_empty()))
+}

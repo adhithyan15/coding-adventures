@@ -1,0 +1,41 @@
+safex 1
+
+# Email addresses as HTML's <input type=email> accepts them: the WHATWG HTML
+# Standard, "valid email address",
+# https://html.spec.whatwg.org/multipage/input.html#valid-e-mail-address
+#
+#     email = 1*( atext / "." ) "@" label *( "." label )
+#     label = let-dig [ [ ldh-str ] let-dig ]        ; at most 63 characters
+#     atext : RFC 5322 section 3.2.3
+#
+# It is deliberately not RFC 5322: no quoted local parts, comments, address
+# literals or non-ASCII. It is looser than RFC 5322 in one way: the local part
+# may begin or end with a dot, or hold two in a row (`.a..@example.org`).
+# `dot_atom_email_address` refuses those.
+#
+# The label's limit of 63 is part of the pattern, not a check afterwards.
+# Neither the local part nor the whole address has a length limit here: the
+# grammar gives none. (SMTP's limits are RFC 5321 section 4.5.3.1.)
+
+private snippet domain_label:
+    ascii letter or digit
+    optional (between 0 and 61 of (ascii letter or digit or "-"), ascii letter or digit)
+
+private snippet local_character:
+    ascii letter or digit or one of "!", "#", "$", "%", "&", "'", "*", "+", "/", "=", "?", "^", "_", "`", "{", "|", "}", "~", "-", "."
+
+private snippet atom_character:
+    ascii letter or digit or one of "!", "#", "$", "%", "&", "'", "*", "+", "/", "=", "?", "^", "_", "`", "{", "|", "}", "~", "-"
+
+snippet email_address:
+    capture local: at least 1 of local_character
+    "@"
+    capture domain: (domain_label, any number of (".", domain_label))
+
+# The same, with the local part an RFC 5322 `dot-atom-text` (section 3.2.3,
+# https://www.rfc-editor.org/rfc/rfc5322#section-3.2.3): runs of atext with
+# single dots between them.
+snippet dot_atom_email_address:
+    capture local: (at least 1 of atom_character, any number of (".", at least 1 of atom_character))
+    "@"
+    capture domain: (domain_label, any number of (".", domain_label))

@@ -273,4 +273,6 @@ targets! {
     short_uuid, long_uuid: uuid;
     short_versioned_uuid, long_versioned_uuid: versioned_uuid;
     short_hex_colour, long_hex_colour: hex_colour;
+    short_email_address, long_email_address: email_address;
+    short_dot_atom_email_address, long_dot_atom_email_address: dot_atom_email_address;
 }

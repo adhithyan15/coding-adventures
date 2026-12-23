@@ -101,7 +101,7 @@ macro_rules! modules {
     };
 }
 
-modules!["ipv4", "uuid", "colour"];
+modules!["ipv4", "uuid", "colour", "email"];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +135,16 @@ pub const BUILT_INS: &[BuiltIn] = &[
         name: "hex_colour",
         module: "safex-std/colour",
         accepts: "CSS hex colour: #rgb, #rgba, #rrggbb or #rrggbbaa",
+    },
+    BuiltIn {
+        name: "email_address",
+        module: "safex-std/email",
+        accepts: "the WHATWG HTML valid email address",
+    },
+    BuiltIn {
+        name: "dot_atom_email_address",
+        module: "safex-std/email",
+        accepts: "the same, with an RFC 5322 dot-atom local part",
     },
 ];
 
