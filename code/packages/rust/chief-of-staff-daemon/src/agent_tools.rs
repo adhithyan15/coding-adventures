@@ -193,9 +193,10 @@ impl AgentModelTools {
         }
         let manifest = parse_manifest(std::str::from_utf8(package.manifest_bytes()).ok()?).ok()?;
         let profile = HostProfile::from_manifest("chief-daemon-agent-tools", &manifest).ok()?;
-        // The signing key caps the tier a package may claim. The host runtime
-        // refuses a profile above that ceiling at spawn; a tool check against
-        // the manifest's own claim would quietly skip it.
+        // The signing key caps the tier a package may claim. The supervisor
+        // refuses such a package at spawn (D18V V-D2a), so this only trips if
+        // the package changed since; a tool check against the manifest's own
+        // claim would quietly skip the ceiling.
         if profile.max_tier > package.maximum_tier() {
             return None;
         }

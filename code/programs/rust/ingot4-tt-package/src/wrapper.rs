@@ -1,0 +1,168 @@
+//! # The core and the `tt_um_ingot4` wrapper
+//!
+//! Two Verilog files make up `src/`:
+//!
+//! | file | made by | content |
+//! |---|---|---|
+//! | `ingot4_top_w8.v` | `hnl-verilog` from `ingot4_netlist::build_top(8)` | the verified core, byte-identical to `hnl-verilog/golden/ingot4_top_w8.v` |
+//! | `tt_um_ingot4.v` | this module (a fixed, hand-written template) | the Tiny Tapeout top: pin map, reset synchronizer |
+//!
+//! ## Why the wrapper is hand-written (and the core is not)
+//!
+//! The preferred route was to build the wrapper with the repository's netlist
+//! builder and write it with `hnl-verilog`, like the core.  It was tried
+//! (2026-12-21) and refused by the HNLF model itself:
+//!
+//! ```text
+//!   from_netlist: pin `R` of `u_core_u_acc_u_q_0` depends on a flop or the
+//!   clock; R and S must be functions of the non-clock inputs only
+//! ```
+//!
+//! An HNLF asynchronous reset must be a function of primary inputs.  A reset
+//! *synchronizer* is by definition a flop output driving other flops' reset,
+//! which is exactly what the model forbids.  (The rule exists because the
+//! proofs and the simulator assume reset is independent of state:
+//! `gate.reset.async-controls-state-independent`.)  So the synchronizer, which
+//! sits outside everything the proofs cover, is the one piece written by hand,
+//! as a few lines of Verilog-2001.  The core, which the proofs do cover, stays
+//! machine-written.
+//!
+//! ## The pin map
+//!
+//! ```text
+//!                         tt_um_ingot4
+//!   ┌───────────────────────────────────────────────────────────────────┐
+//!   │                                                                   │
+//!   │  rst_n ─async─► ┌────────┐ q1 ┌────────┐ q2                       │
+//!   │       1 ──────► │ flop 1 │───►│ flop 2 │──NOT──► core `rst`       │
+//!   │  clk ─────────► │>       │    │>       │                          │
+//!   │                 └────────┘    └────────┘                          │
+//!   │                                                                   │
+//!   │  ui_in[7:0]  ──► rom_data ┐  ingot4_top_w8  ┌─► rom_addr ► uo_out │
+//!   │  uio_in[7]   ──► test     │  (the core)     ├─► dbg[3:0] ► uio_out[3:0]
+//!   │  clk         ──► clk      │                 ├─► cy       ► uio_out[4]
+//!   │                           │                 ├─► halted   ► uio_out[5]
+//!   │                           │                 └─► phase    ► uio_out[6]
+//!   │                                      0 ───────────────────► uio_out[7]
+//!   │                              8'b0111_1111 ─────────────────► uio_oe │
+//!   └───────────────────────────────────────────────────────────────────┘
+//! ```
+//!
+//! ## The reset synchronizer
+//!
+//! The board drives `rst_n` with no relation to `clk`, and every core flop
+//! clears asynchronously.  If `rst_n` rose just before a clock edge, some core
+//! flops could see the release in time for that edge and others not
+//! (recovery/removal violation).  The cure is a two-flop synchronizer: assert
+//! asynchronously, release synchronously.
+//!
+//! | event | what the chip does |
+//! |---|---|
+//! | `rst_n` falls | both flops clear **at once** (asynchronous assert); the core reset is 1 |
+//! | `rst_n` rises | nothing changes yet |
+//! | first `clk` edge | `q1` <- 1; `q2` <- old `q1` = 0: core still in reset |
+//! | second `clk` edge | `q2` <- 1: the core reset falls, just after a clock edge |
+//! | third `clk` edge | the core executes its first instruction |
+//!
+//! The release therefore always happens right after a `clk` edge, a full clock
+//! period before the next edge samples the core.  The testbench checks this
+//! black-box (reset asserts with the clock stopped; the first instruction
+//! happens on the third edge), so the same check runs on the hardened netlist.
+//!
+//! ## Unused inputs
+//!
+//! `ena` and `uio_in[6:0]` are not read (`ena` is 1 whenever the project is
+//! selected; `uio[6:0]` are outputs here).  The wrapper folds them into a
+//! `_unused` wire, which is Verilator's idiom for "deliberately unused".
+
+use hnl_verilog::write_verilog;
+
+/// The module name the Tiny Tapeout flow looks for (`info.yaml` `top_module`).
+pub const TOP_MODULE: &str = "tt_um_ingot4";
+
+/// The value of `uio_oe`: bits 6..0 are outputs, bit 7 (`TEST`) is an input.
+pub const UIO_OE: u8 = 0b0111_1111;
+
+/// The core `ingot4_top_w8` as Verilog text, written by `hnl-verilog`.
+pub fn core_verilog() -> Result<String, String> {
+    let nl = ingot4_netlist::build_top(8).map_err(|e| format!("build_top: {e:?}"))?;
+    let net = hnl_flat::from_netlist(&nl).map_err(|e| format!("from_netlist: {e}"))?;
+    write_verilog(&net).map_err(|e| format!("write_verilog: {e}"))
+}
+
+/// The wrapper as Verilog-2001 text.
+pub fn wrapper_verilog() -> String {
+    WRAPPER.to_string()
+}
+
+const WRAPPER: &str = r#"// tt_um_ingot4: the Tiny Tapeout top module of Ingot-4 (PF46 sections 7.3, 14).
+// Generated by ingot4-tt-package; do not edit by hand.  Licence: MIT.
+//
+// Pin map (PF46 7.3):
+//   ui_in[7:0]    IN   instruction byte from the external ROM
+//                      (while HALTED: ui_in[3:0] selects the register to peek)
+//   uo_out[7:0]   OUT  PC[7:0], the external ROM address
+//   uio[3:0]      OUT  ACC[3:0]   (while HALTED: R[ui_in[3:0]], the peek)
+//   uio[4]        OUT  CY
+//   uio[5]        OUT  HALTED
+//   uio[6]        OUT  PHASE (1 = ui_in is the second byte of a 2-byte instruction)
+//   uio[7]        IN   TEST (JCN bit-0 condition); tie low if unused
+//   clk, rst_n    IN   clock, active-low reset (asynchronous to clk)
+//   ena           IN   unused
+module tt_um_ingot4 (
+    input  wire [7:0] ui_in,
+    output wire [7:0] uo_out,
+    input  wire [7:0] uio_in,
+    output wire [7:0] uio_out,
+    output wire [7:0] uio_oe,
+    input  wire       ena,
+    input  wire       clk,
+    input  wire       rst_n
+);
+
+  // ---- reset synchronizer: asynchronous assert, synchronous release ---------
+  //
+  //   rst_n low  -> both flops clear immediately (no clock needed)
+  //   rst_n high -> q1 becomes 1 on the next clk edge, q2 on the one after
+  //
+  // The core's reset is active high, so it is the inverse of q2.
+  reg sync_q1;
+  reg sync_q2;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      sync_q1 <= 1'b0;
+      sync_q2 <= 1'b0;
+    end else begin
+      sync_q1 <= 1'b1;
+      sync_q2 <= sync_q1;
+    end
+  end
+  wire core_rst = ~sync_q2;
+
+  // ---- the core ---------------------------------------------------------------
+  wire [3:0] dbg;
+  wire       cy;
+  wire       halted;
+  wire       phase;
+
+  ingot4_top_w8 u_core (
+      .clk     (clk),
+      .rst     (core_rst),
+      .rom_data(ui_in),
+      .test    (uio_in[7]),
+      .rom_addr(uo_out),
+      .dbg     (dbg),
+      .cy      (cy),
+      .halted  (halted),
+      .phase   (phase)
+  );
+
+  // ---- pins -----------------------------------------------------------------
+  assign uio_out = {1'b0, phase, halted, cy, dbg};
+  assign uio_oe  = 8'b0111_1111;
+
+  // ena and uio_in[6:0] are deliberately unused.
+  wire _unused = &{ena, uio_in[6:0], 1'b0};
+
+endmodule
+"#;

@@ -19,6 +19,11 @@ The process resolves `~/.chief-of-staff/config.toml` from `HOME` on Unix or
 chief-of-staff-daemon /absolute/path/to/config.toml
 ```
 
+On Unix the config file and each trusted key, with every directory above them,
+must be owned by you or root and not writable by group or other, and reached
+without symlinks. With a umask of 002, run `chmod go-w` on `~/.chief-of-staff`
+and what is in it.
+
 The configured credential parent and trusted public-key files must already
 exist. The daemon creates or initializes the configured state directory, binds
 only the loopback address accepted by `chief-of-staff-daemon-config`, performs
@@ -253,3 +258,12 @@ directory that does not exist yet is skipped until it does.
 ```sh
 sh chief-of-staff-daemon/BUILD
 ```
+
+## Reconcile failures in the log
+
+Lines on standard error beginning `chief daemon reconcile:` say that a host
+started failing, fails differently or recovered, that a registry record cannot be
+read, or that storage looks unhealthy (D18R R2c). Repeats are summarised hourly
+at a five-second tick. A repeatedly failing host is retried less often, up to 60
+ticks apart; setting its desired state, or asking for `reconcile_once`, retries
+it at once.

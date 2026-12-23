@@ -1,4 +1,6 @@
-//! Race-resistant owner-only secret-file loading for D18 production adapters.
+//! Race-resistant owner-only secret-file loading for D18 production adapters,
+//! and, on Unix, the same walk for public material that only its owner may
+//! change.
 
 #![deny(missing_docs)]
 
@@ -126,6 +128,34 @@ pub fn check_owner_only_directory(path: &Path) -> Result<(), SecretFileError> {
         let _ = path;
         Err(SecretFileError::AccessFailed)
     }
+}
+
+/// Open one file of **public material**: something anyone may read, but that
+/// only this user (or root) may change. A trusted public key or a daemon's
+/// config file is like this: not secret, yet whoever can rewrite it decides
+/// what the daemon trusts.
+///
+/// ```text
+///   object              owner          write by group/other
+///   ------------------  -------------  ----------------------------------
+///   the file            euid or root   never          (0644 is fine)
+///   its directory       euid or root   never          (sticky or not)
+///   every one above     euid or root   only if sticky (as `/tmp` is)
+/// ```
+///
+/// Write access to a directory is the power to rename or replace what is in
+/// it, which is why the whole chain from `/` is checked. The sticky bit takes
+/// that power away for entries someone else owns, so a sticky ancestor is
+/// safe: the next component down is itself checked to be ours or root's.
+/// The walk is the same one [`read_owner_only_secret`] makes, and never
+/// follows a link. Both checks are made on open descriptors, so what was
+/// checked is what the caller reads.
+///
+/// Mode bits only: an extended ACL that the mode does not reflect is not
+/// inspected. Unix only; there is no Windows DACL form of this policy yet.
+#[cfg(unix)]
+pub fn open_public_material(path: &Path) -> Result<std::fs::File, SecretFileError> {
+    unix::open_public(path)
 }
 
 /// Read one exact-length secret from an already-open file, after enforcing
@@ -379,6 +409,81 @@ mod tests {
         assert_eq!(
             error(read_owner_only_secret(&directory.secret(), 32)),
             SecretFileError::UnsafeFileType
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn public_material_may_be_read_by_all_and_written_only_by_its_owner() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let chmod = |path: &Path, mode: u32| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let directory = TestDirectory::new("public");
+        chmod(&directory.0, 0o755);
+        let inner = directory.0.join("inner");
+        fs::create_dir(&inner).unwrap();
+        chmod(&inner, 0o755);
+        let file = inner.join("public.bin");
+        fs::write(&file, [1; 4]).unwrap();
+
+        for mode in [0o644, 0o600, 0o444, 0o755] {
+            chmod(&file, mode);
+            assert!(open_public_material(&file).is_ok(), "{mode:o}");
+        }
+        for mode in [0o666, 0o664, 0o646, 0o620, 0o602] {
+            chmod(&file, mode);
+            assert_eq!(
+                open_public_material(&file).err(),
+                Some(SecretFileError::InsecurePermissions),
+                "{mode:o}"
+            );
+        }
+        chmod(&file, 0o644);
+
+        // The immediate parent: no group or other write, sticky or not.
+        for mode in [0o777, 0o770, 0o702, 0o1777] {
+            chmod(&inner, mode);
+            assert_eq!(
+                open_public_material(&file).err(),
+                Some(SecretFileError::InsecurePermissions),
+                "{mode:o}"
+            );
+        }
+        chmod(&inner, 0o755);
+        // Further up, the sticky bit is what makes shared write safe.
+        chmod(&directory.0, 0o775);
+        assert_eq!(
+            open_public_material(&file).err(),
+            Some(SecretFileError::InsecurePermissions)
+        );
+        chmod(&directory.0, 0o1777);
+        assert!(open_public_material(&file).is_ok());
+        chmod(&directory.0, 0o755);
+
+        // Links, other object types, and unusable paths.
+        let linked = inner.join("linked.bin");
+        symlink(&file, &linked).unwrap();
+        assert_eq!(
+            open_public_material(&linked).err(),
+            Some(SecretFileError::UnsafeFileType)
+        );
+        symlink(&inner, directory.0.join("linked-dir")).unwrap();
+        assert_eq!(
+            open_public_material(&directory.0.join("linked-dir/public.bin")).err(),
+            Some(SecretFileError::ParentUnavailable)
+        );
+        assert_eq!(
+            open_public_material(&inner).err(),
+            Some(SecretFileError::UnsafeFileType)
+        );
+        assert_eq!(
+            open_public_material(&inner.join("missing")).err(),
+            Some(SecretFileError::AccessFailed)
+        );
+        assert_eq!(
+            open_public_material(Path::new("relative.bin")).err(),
+            Some(SecretFileError::InvalidPath)
         );
     }
 
