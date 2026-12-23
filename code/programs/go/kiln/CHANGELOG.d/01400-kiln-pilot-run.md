@@ -9,6 +9,10 @@
   Action inputs and outputs are exact paths.
 - The `undeclared-file`, `declared-file-missing`, `tombstoned-file-present` and
   `judged-bytes-differ` checks.
+- From the security review: process groups are killed after each command,
+  reads of a tree and of the log are bounded, links through links and staged
+  outputs are refused, host variables go to Windows only, and the report is
+  written by rename and states that network isolation is not enforced.
 - A core string check: no core source names a language or its tools.
 
 ### Changed

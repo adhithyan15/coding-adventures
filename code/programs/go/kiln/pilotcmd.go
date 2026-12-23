@@ -11,9 +11,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
@@ -101,6 +104,39 @@ func (c console) Problem(line string) error {
 	return err
 }
 
+// clearReport removes what is at the report's path.  A link is removed, not
+// followed.
+func clearReport(name string) error {
+	info, err := os.Lstat(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case info.IsDir():
+		return errors.New(name + " is a directory, not a place for a report")
+	}
+	return os.Remove(name)
+}
+
+// writeReport writes to a new file beside the path and renames it into place,
+// so that a report is whole or absent.
+func writeReport(name string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(name), ".kiln-report-*")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	err = errors.Join(err, f.Chmod(0o644), f.Close())
+	if err == nil {
+		err = os.Rename(f.Name(), name)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
+}
+
 // runPilot is `kiln pilot run`.  It exits 0 only if every action passed.
 func runPilot(args []string, stdout, stderr io.Writer) int {
 	return runPilotWith(args, stdout, stderr, pilotPacks(), pilothost.NewRunner())
@@ -122,14 +158,26 @@ func runPilotWith(args []string, stdout, stderr io.Writer, packs []kp.Pack, runn
 		_ = out.Problem(err.Error())
 		return 1
 	}
+	// A report left by an earlier run must not speak for this one.
+	if a.report != "" {
+		if err := clearReport(a.report); err != nil {
+			return fail(err)
+		}
+	}
 	root, err := filepath.Abs(a.root)
 	if err != nil {
 		return fail(err)
 	}
 	// Tracked files when there is a repository; otherwise the folder itself.
+	// Only the plain absence of a repository means a folder: any other failure
+	// must not quietly widen what counts as the package.
 	var files source.Source = source.NewFolder(root)
-	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
-		files = source.NewGit(root)
+	mode := "folder"
+	switch _, err := os.Stat(filepath.Join(root, ".git")); {
+	case err == nil:
+		files, mode = source.NewGit(root), "git"
+	case !errors.Is(err, fs.ErrNotExist):
+		return fail(err)
 	}
 	trees, err := pilothost.NewTrees("")
 	if err != nil {
@@ -138,7 +186,7 @@ func runPilotWith(args []string, stdout, stderr io.Writer, packs []kp.Pack, runn
 	defer func() { _ = trees.Close() }()
 	report, err := pilot.Run(context.Background(), pilot.Config{
 		Package: a.pkg, Packs: packs, Entries: files, Texts: files, Trees: trees, Runner: runner,
-		Report: out, Getenv: os.Getenv,
+		Report: out, Getenv: os.Getenv, OS: runtime.GOOS, Files: mode,
 	})
 	if err != nil {
 		return fail(err)
@@ -148,7 +196,7 @@ func runPilotWith(args []string, stdout, stderr io.Writer, packs []kp.Pack, runn
 		if err != nil {
 			return fail(err)
 		}
-		if err := os.WriteFile(a.report, append(data, '\n'), 0o644); err != nil {
+		if err := writeReport(a.report, append(data, '\n')); err != nil {
 			return fail(err)
 		}
 	}

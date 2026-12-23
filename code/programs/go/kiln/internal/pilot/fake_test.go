@@ -276,7 +276,7 @@ func newWorld(declared map[string]map[string]any, pack fakePack) *world {
 		}}
 	pack.claims, pack.name = true, "fake"
 	w.config = Config{Package: "x/y", Packs: []kp.Pack{pack}, Trees: w.trees, Runner: w.runner, Report: w.report,
-		Getenv: func(n string) string { return w.env[n] }}
+		OS: "windows", Files: "git", Getenv: func(n string) string { return w.env[n] }}
 	return w
 }
 

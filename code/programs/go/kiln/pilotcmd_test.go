@@ -13,9 +13,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -367,6 +369,25 @@ func TestPilotNegativeControls(t *testing.T) {
 			l.write("tsconfig.test.json", `{"extends": "./tsconfig.json", "include": ["tests/**/*.ts"]}`)
 			l.redeclare(leafActions(leafTests), roles(map[string]string{"tsconfig.test.json": "config"}))
 		}},
+		{"shipped code outside src", "a file has the role source if and only if it is under src/", func(l leaf) {
+			l.write("lib/impl.ts", "export const hidden = (n: number): number => n;\n")
+			for _, config := range []string{"tsconfig.json", "tsconfig.unit.json"} {
+				l.replace(config, `"src/leaf.ts"`, `"src/leaf.ts", "lib/impl.ts"`)
+			}
+			l.replace("tsconfig.json", `"rootDir": "src"`, `"rootDir": "."`)
+			l.append("src/index.ts", "export * from \"../lib/impl.js\";\n")
+			actions := leafActions(leafTests)
+			for _, name := range []string{"build", "unit"} {
+				actions[name]["inputs"] = append(actions[name]["inputs"].([]string), "lib/impl.ts")
+			}
+			l.redeclare(actions, roles(map[string]string{"lib/impl.ts": "source"}))
+		}},
+		{"an include hidden behind another spelling", "Include", func(l leaf) {
+			l.replace("tsconfig.json", `"include": []`, `"include": ["src"], "Include": []`)
+		}},
+		{"a package from another registry", "lockfile-unenforceable", func(l leaf) {
+			l.replace("package-lock.json", "https://registry.npmjs.org/typescript/", "https://example.invalid/typescript/")
+		}},
 		{"an import of a file that is not an input", "Cannot find module '../../shared.js'", func(l leaf) {
 			l.write("../shared.ts", "export const shared = 1;\n")
 			l.append("src/leaf.ts", "export { shared } from \"../../shared.js\";\n")
@@ -516,5 +537,77 @@ func TestPilotReportThatCannotBeWritten(t *testing.T) {
 	code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil, "--report", l.root)
 	if code != 1 {
 		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+// A repository that cannot be looked at is not a plain folder, which would
+// count every file in it.
+func TestPilotFolderModeOnlyWhenThereIsNoRepository(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need a privilege on Windows")
+	}
+	l := newLeaf(t)
+	if err := os.Symlink(".git", filepath.Join(l.root, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil)
+	if code != 1 || strings.Contains(out, "passed") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+// No report is better than an old one, and the report's path is never written
+// through a link.
+func TestPilotReportIsReplacedNotFollowed(t *testing.T) {
+	dir := t.TempDir()
+	report := filepath.Join(dir, "report.json")
+	writeFixture(t, report, `{"passed":true}`)
+	code, _ := runLeaf(t, t.TempDir(), "typescript/absent", pilotPacks(), nil, "--report", report)
+	if _, err := os.Lstat(report); code != 1 || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("an old report survived a run that made none", code, err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	other := filepath.Join(dir, "other")
+	writeFixture(t, other, "untouched")
+	if err := os.Symlink(other, report); err != nil {
+		t.Fatal(err)
+	}
+	l := newLeaf(t)
+	if code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil, "--report", report); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	data, err := os.ReadFile(other)
+	info, lerr := os.Lstat(report)
+	if err != nil || lerr != nil || string(data) != "untouched" || !info.Mode().IsRegular() {
+		t.Fatal(string(data), err, lerr)
+	}
+	written, _ := os.ReadFile(report)
+	if !bytes.Contains(written, []byte(`"files": "folder"`)) || !bytes.Contains(written, []byte(`"network_isolation": "not-enforced"`)) {
+		t.Errorf("%s", written)
+	}
+}
+
+// The report is renamed into place: a link put at its path while the run was
+// going is replaced, not written through.
+func TestPilotReportIsNotWrittenThroughALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need a privilege on Windows")
+	}
+	dir := t.TempDir()
+	other, report := filepath.Join(dir, "other"), filepath.Join(dir, "report")
+	writeFixture(t, other, "untouched")
+	if err := os.Symlink(other, report); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeReport(report, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(other); err != nil || string(data) != "untouched" {
+		t.Fatal(string(data), err)
+	}
+	if err := writeReport(filepath.Join(dir, "absent", "r"), nil); err == nil {
+		t.Fatal("wrote into a directory that is not there")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -154,6 +155,17 @@ func TestHelperProcess(t *testing.T) {
 			_, _ = os.Stdout.WriteString("0123456789")
 		}
 		os.Exit(0)
+	case "leave":
+		child := exec.Command(os.Args[0], "-test.run=TestHelperProcess", "--", "write-later")
+		child.Env = os.Environ()
+		if err := child.Start(); err != nil {
+			os.Exit(4)
+		}
+		os.Exit(0)
+	case "write-later":
+		time.Sleep(500 * time.Millisecond)
+		_ = os.WriteFile(os.Getenv("LATE"), nil, 0o600)
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(30 * time.Second)
 	case "env":
@@ -245,20 +257,78 @@ func TestOtherKindsAndFailures(t *testing.T) {
 // The walk can see an entry that has changed by the time it is described.
 func TestDescribeAChangedEntry(t *testing.T) {
 	root := t.TempDir()
-	d := dir{root: root}
+	d := dir{root: root, limits: DefaultLimits}
 	plain := filepath.Join(root, "plain")
 	if err := os.WriteFile(plain, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// Reported as a link but no longer one (also a Windows reparse point that
 	// cannot be read).
-	if e, err := d.describe(plain, fs.ModeSymlink); err != nil || e.Kind != pilot.Other {
+	if e, _, err := d.describe(plain, fs.ModeSymlink); err != nil || e.Kind != pilot.Other {
 		t.Fatal(e, err)
 	}
-	if _, err := d.describe(filepath.Join(root, "gone"), 0); err == nil {
+	if _, _, err := d.describe(filepath.Join(root, "gone"), 0); err == nil {
 		t.Fatal("described a missing file")
 	}
-	if _, err := d.describe(root, 0); err == nil {
+	if _, _, err := d.describe(root, 0); err == nil {
 		t.Fatal("hashed a directory")
+	}
+}
+
+func TestReadingATreeIsBounded(t *testing.T) {
+	trees, err := NewTrees(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = trees.Close() })
+	for name, c := range map[string]struct {
+		limits Limits
+		ok     bool
+	}{
+		"within":     {Limits{Read: 4, File: 4, Total: 8, Entries: 2}, true},
+		"read":       {Limits{Read: 3, File: 4, Total: 8, Entries: 2}, false},
+		"one file":   {Limits{Read: 4, File: 3, Total: 8, Entries: 2}, false},
+		"all files":  {Limits{Read: 4, File: 4, Total: 7, Entries: 2}, false},
+		"file count": {Limits{Read: 4, File: 4, Total: 8, Entries: 1}, false},
+	} {
+		trees.Limits = c.limits
+		d, err := trees.Create("x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{"a", "b"} {
+			if err := d.Write(f, []byte("1234"), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(d.Tmp(), "lcov.info"), []byte("1234"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, walked := d.Entries()
+		_, read := d.Read("a")
+		_, tmp := d.ReadTmp("lcov.info")
+		if got := walked == nil && read == nil && tmp == nil; got != c.ok {
+			t.Error(name, walked, read, tmp)
+		}
+	}
+	if DefaultLimits.Read != 16<<20 {
+		t.Error("the read limit moved")
+	}
+}
+
+// What a command leaves running is ended with it, before the tree is read.
+func TestNothingOutlivesACommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Job Object yet: a documented gap (process_windows.go)")
+	}
+	late := filepath.Join(t.TempDir(), "late")
+	c := helper("leave")
+	c.Env = append(c.Env, "LATE="+late)
+	if out, err := NewRunner().Run(context.Background(), c); err != nil || out.ExitCode != 0 {
+		t.Fatal(out, err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if _, err := os.Stat(late); err == nil {
+		t.Fatal("a process left behind wrote after the command ended")
 	}
 }

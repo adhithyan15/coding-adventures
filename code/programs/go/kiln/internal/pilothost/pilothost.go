@@ -30,10 +30,24 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/pilot"
 )
 
+// Limits bounds what is read back from a tree a command has written to.
+type Limits struct {
+	// Read is the largest file returned whole.
+	Read int64
+	// File and Total bound the bytes hashed in one walk, and Entries the
+	// files and links in it.
+	File, Total int64
+	Entries     int
+}
+
+// DefaultLimits is well above what the pilot's tools produce.
+var DefaultLimits = Limits{Read: 16 << 20, File: 256 << 20, Total: 2 << 30, Entries: 200000}
+
 // Trees makes working trees under a private temporary directory.
 type Trees struct {
-	base string
-	n    int
+	base   string
+	n      int
+	Limits Limits
 }
 
 // NewTrees creates the private directory under parent ("" for the system one).
@@ -47,13 +61,13 @@ func NewTrees(parent string) (*Trees, error) {
 	if base, err = filepath.EvalSymlinks(base); err != nil {
 		return nil, err
 	}
-	return &Trees{base: base}, nil
+	return &Trees{base: base, Limits: DefaultLimits}, nil
 }
 
 // Create makes a fresh, empty tree.  The name is only for the caller.
 func (t *Trees) Create(string) (pilot.Dir, error) {
 	t.n++
-	d := dir{root: filepath.Join(t.base, strconv.Itoa(t.n), "root"), tmp: filepath.Join(t.base, strconv.Itoa(t.n), "tmp")}
+	d := dir{limits: t.Limits, root: filepath.Join(t.base, strconv.Itoa(t.n), "root"), tmp: filepath.Join(t.base, strconv.Itoa(t.n), "tmp")}
 	for _, p := range []string{d.root, d.tmp} {
 		if err := os.MkdirAll(p, 0o700); err != nil {
 			return nil, err
@@ -74,7 +88,10 @@ func (t *Trees) Close() error {
 	return os.RemoveAll(t.base)
 }
 
-type dir struct{ root, tmp string }
+type dir struct {
+	root, tmp string
+	limits    Limits
+}
 
 func (d dir) Path(rel string) string { return filepath.Join(d.root, filepath.FromSlash(rel)) }
 func (d dir) Tmp() string            { return d.tmp }
@@ -109,10 +126,32 @@ func (d dir) Write(rel string, data []byte, executable bool) error {
 	})
 }
 
+// readRegular reads an opened handle if it is an ordinary file within the
+// limit, and closes it.
+func readRegular(f *os.File, limit int64) ([]byte, error) {
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		err = errors.New("the file is larger than Kiln reads")
+	}
+	return data, err
+}
+
 // Read returns a file's bytes.
 func (d dir) Read(rel string) (data []byte, err error) {
 	err = d.with(rel, func(root *os.Root, name string) error {
-		data, err = root.ReadFile(name)
+		f, err := root.OpenFile(name, os.O_RDONLY|nonBlocking, 0)
+		if err != nil {
+			return err
+		}
+		data, err = readRegular(f, d.limits.Read)
 		return err
 	})
 	return data, err
@@ -133,7 +172,11 @@ func (d dir) ReadTmp(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return root.ReadFile(name)
+	f, err := root.OpenFile(name, os.O_RDONLY|nonBlocking, 0)
+	if err != nil {
+		return nil, err
+	}
+	return readRegular(f, d.limits.Read)
 }
 
 // Link makes a symbolic link.  The caller has checked that it stays inside.
@@ -154,6 +197,7 @@ func (d dir) MkdirAll(rel string) error {
 // Entries walks the tree without following any link.
 func (d dir) Entries() (map[string]pilot.Entry, error) {
 	out := map[string]pilot.Entry{}
+	var total int64
 	err := filepath.WalkDir(d.root, func(p string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() {
 			return err
@@ -162,45 +206,60 @@ func (d dir) Entries() (map[string]pilot.Entry, error) {
 		if err != nil {
 			return err
 		}
-		entry, err := d.describe(p, e.Type())
+		if len(out) == d.limits.Entries {
+			return errors.New("the tree holds more files than Kiln reads")
+		}
+		entry, size, err := d.describe(p, e.Type())
+		if total += size; err == nil && total > d.limits.Total {
+			err = errors.New("the tree holds more bytes than Kiln reads")
+		}
 		out[filepath.ToSlash(rel)] = entry
 		return err
 	})
 	return out, err
 }
 
-func (d dir) describe(p string, kind fs.FileMode) (pilot.Entry, error) {
+// describe says what one entry is, and how many bytes it hashed.
+func (d dir) describe(p string, kind fs.FileMode) (pilot.Entry, int64, error) {
 	switch {
 	// Windows junctions, which its package manager uses for local
 	// dependencies, are "irregular" rather than symbolic links.
 	case kind&(fs.ModeSymlink|fs.ModeIrregular) != 0:
 		target, err := os.Readlink(p)
 		if err != nil {
-			return pilot.Entry{Kind: pilot.Other}, nil
+			return pilot.Entry{Kind: pilot.Other}, 0, nil
 		}
 		if filepath.IsAbs(target) && strings.HasPrefix(target, d.root+string(filepath.Separator)) {
 			if rel, err := filepath.Rel(filepath.Dir(p), target); err == nil {
 				target = rel
 			}
 		}
-		return pilot.Entry{Kind: pilot.Link, Target: filepath.ToSlash(target)}, nil
+		return pilot.Entry{Kind: pilot.Link, Target: filepath.ToSlash(target)}, 0, nil
 	case !kind.IsRegular():
-		return pilot.Entry{Kind: pilot.Other}, nil
+		return pilot.Entry{Kind: pilot.Other}, 0, nil
 	}
-	f, err := os.Open(p)
+	f, err := os.OpenFile(p, os.O_RDONLY|nonBlocking|noFollow, 0)
 	if err != nil {
-		return pilot.Entry{}, err
+		return pilot.Entry{}, 0, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return pilot.Entry{}, err
+		return pilot.Entry{}, 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return pilot.Entry{}, 0, errors.New(p + " is no longer a regular file")
 	}
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return pilot.Entry{}, err
+	size, err := io.Copy(h, io.LimitReader(f, d.limits.File+1))
+	if err == nil && size > d.limits.File {
+		err = errors.New("a file is larger than Kiln hashes")
 	}
-	return pilot.Entry{Kind: pilot.RegularFile, Sum: hex.EncodeToString(h.Sum(nil)), Executable: info.Mode()&0o111 != 0}, nil
+	if err != nil {
+		return pilot.Entry{}, size, err
+	}
+	return pilot.Entry{Kind: pilot.RegularFile, Sum: hex.EncodeToString(h.Sum(nil)),
+		Executable: info.Mode()&0o111 != 0}, size, nil
 }
 
 // Runner runs programs with os/exec.  It never uses a shell.
@@ -254,7 +313,11 @@ func (r Runner) Run(ctx context.Context, c pilot.Command) (pilot.Output, error) 
 	cmd.WaitDelay = 10 * time.Second       // a grandchild may keep the pipes open
 	stdout, stderr := &capture{limit: r.Limit}, &capture{limit: r.Limit}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	ownGroup(cmd)
 	err := cmd.Run()
+	// Whatever the command left running ends with it: nothing may change the
+	// tree while it is read and judged.
+	killGroup(cmd)
 	out := pilot.Output{Stdout: stdout.buffer.Bytes(), Stderr: stderr.buffer.Bytes(),
 		Truncated: stdout.truncated || stderr.truncated}
 	if ctx.Err() != nil {

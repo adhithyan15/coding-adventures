@@ -261,6 +261,20 @@ holds each compiler configuration's `files` to the declared sources
 file that is not listed, fails the action, and so does a file the judge read
 that differs from the bytes that were staged (`judged-bytes-differ`).
 
+### What the host does, and does not yet
+
+- A command gets nothing of the host's environment, except five variables on
+  Windows without which programs do not start, and the proxy for the fetch.
+- Each command runs in its own process group, which is killed when it ends.
+  Gaps: a process that starts its own session leaves the group, and Windows has
+  no Job Object yet.
+- Network isolation is **not** enforced in this slice; the report says so.
+- Reading back a tree is bounded (16 MiB a file read, 256 MiB a file hashed,
+  2 GiB and 200000 entries a tree).
+- The report is removed at the start and renamed into place at the end. It
+  records whether the files came from git or from a plain folder, which is used
+  only when there is no `.git` at all.
+
 | piece | job |
 |---|---|
 | `internal/pilot` | the core: replay, plan, stage, run, judge. No host access; a test enforces the imports |

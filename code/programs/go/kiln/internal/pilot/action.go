@@ -14,8 +14,8 @@ import (
 
 const maxInputs = 4096
 
-// Host variables every command gets if the host has them; Windows programs do
-// not start without them.
+// Host variables a command gets on Windows, where programs do not start
+// without them.  Elsewhere a command gets nothing of the host's.
 var alwaysPass = [...]string{"SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT"}
 
 // Host variables only a fetch gets.
@@ -59,8 +59,10 @@ func environment(c Config, t tools, tmp string, a kp.Action) []string {
 			env = append(env, name+"="+v)
 		}
 	}
-	for _, n := range alwaysPass {
-		pass(n)
+	if c.OS == "windows" {
+		for _, n := range alwaysPass {
+			pass(n)
+		}
 	}
 	if a.Kind == kp.Fetch && a.Network {
 		for _, n := range networkPass {
@@ -224,6 +226,32 @@ func inside(name, target string) bool {
 	return to != ".." && !strings.HasPrefix(to, "../")
 }
 
+// linkStays reports whether a link stays in the tree and reaches its target
+// without going through another link.  The lexical test alone is not enough:
+// in "a/../x" with a a link, ".." starts from where a leads.
+func linkStays(name, target string, trees ...map[string]Entry) bool {
+	if !inside(name, target) {
+		return false
+	}
+	at := path.Dir(name)
+	for _, part := range strings.Split(target, "/") {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			at = path.Dir(at)
+		default:
+			at = path.Join(at, part)
+		}
+		for _, tree := range trees {
+			if tree[at].Kind == Link {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // stageUses copies the outputs of the used actions into dir.
 func stageUses(a kp.Action, done map[string]stagedRun, dir Dir) error {
 	present, err := dir.Entries()
@@ -254,7 +282,7 @@ func stageUses(a kp.Action, done map[string]stagedRun, dir Dir) error {
 				if err := dir.Write(n, data, e.Executable); err != nil {
 					return err
 				}
-			case e.Kind == Link && inside(n, e.Target):
+			case e.Kind == Link && linkStays(n, e.Target, used.after, present):
 				if err := dir.Link(n, e.Target); err != nil {
 					return err
 				}
@@ -288,7 +316,7 @@ func changed(before, after map[string]Entry, outputs []string) []kp.Failure {
 			out = append(out, kp.Failure{Code: "staged-input-deleted", Detail: n})
 		case was && a != b:
 			out = append(out, kp.Failure{Code: "staged-input-changed", Detail: n})
-		case !was && (!matchesAny(outputs, n) || a.Kind == Other || (a.Kind == Link && !inside(n, a.Target))):
+		case !was && (!matchesAny(outputs, n) || a.Kind == Other || (a.Kind == Link && !linkStays(n, a.Target, after))):
 			out = append(out, kp.Failure{Code: "undeclared-output", Detail: n})
 		}
 		if len(out) >= 20 {
@@ -346,6 +374,13 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 		}
 		if _, there := before[full]; there {
 			return run, errors.New(absent + " is declared absent but was staged")
+		}
+	}
+	// An output that is there before the action runs proves nothing by being
+	// there afterwards.
+	for _, o := range run.outputs {
+		if _, there := before[o]; there {
+			return run, errors.New(o + " is declared as an output and is already staged")
 		}
 	}
 	// Output directories exist before the action runs, so that a tool does

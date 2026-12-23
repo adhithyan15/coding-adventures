@@ -59,6 +59,7 @@ func plan(c Config) (planned, error) {
 	}
 	var files kp.FileList
 	shards := map[string][]byte{}
+	history := 0
 	for _, f := range p.tracked {
 		rel, ok := strings.CutPrefix(f, p.dir+"/")
 		if !ok {
@@ -66,8 +67,15 @@ func plan(c Config) (planned, error) {
 		}
 		files = append(files, rel)
 		if name, ok := strings.CutPrefix(rel, logDir+"/"); ok && !strings.Contains(name, "/") && strings.HasPrefix(name, "kiln-") {
-			if shards[name], err = readText(c.Texts, f); err != nil {
+			// The reducer's limits, held while reading rather than after.
+			if len(shards) == maxShards {
+				return p, errors.New("the change log has more shards than the reducer takes")
+			}
+			if shards[name], err = readUpTo(c.Texts, f, maxShard); err != nil {
 				return p, err
+			}
+			if history += len(shards[name]); history > maxHistory {
+				return p, errors.New("the change log is larger than the reducer takes")
 			}
 		}
 	}
@@ -282,13 +290,17 @@ func order(declared map[string]kp.Declared) ([]string, error) {
 }
 
 func readText(t HostTextRead, name string) ([]byte, error) {
+	return readUpTo(t, name, maxInputSize)
+}
+
+func readUpTo(t HostTextRead, name string, limit int) ([]byte, error) {
 	r, err := t.Open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer r.Close()
-	data, err := io.ReadAll(io.LimitReader(r, maxInputSize+1))
-	if err == nil && len(data) > maxInputSize {
+	data, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if err == nil && len(data) > limit {
 		err = errors.New(name + " is larger than the pilot reads")
 	}
 	return data, err

@@ -11,6 +11,9 @@ import (
 
 const logTail = 16 << 10
 
+// networkNotEnforced is the only answer until actions run sandboxed.
+const networkNotEnforced = "not-enforced"
+
 // ReportSchema names the report format.
 const ReportSchema = "kiln-pilot-report/1"
 
@@ -25,6 +28,10 @@ type Config struct {
 	Report  HostReport
 	// Getenv reads the host environment, for the few variables passed through.
 	Getenv func(string) string
+	// OS is the host's operating system, as the runtime names it.
+	OS string
+	// Files says where the tracked files came from: "git" or "folder".
+	Files string
 }
 
 // Status of one action.
@@ -48,12 +55,16 @@ type ActionReport struct {
 
 // Report is kiln-pilot-report/1.  Passed is true only if every action passed.
 type Report struct {
-	Schema    string            `json:"schema"`
-	Package   string            `json:"package"`
-	Pack      string            `json:"pack"`
-	Passed    bool              `json:"passed"`
-	Tools     map[string]string `json:"tools"`
-	ToolRoots []string          `json:"tool_roots"`
+	Schema  string `json:"schema"`
+	Package string `json:"package"`
+	// Files is "git" (tracked files) or "folder" (everything in it).
+	Files string `json:"files"`
+	// NetworkIsolation says what keeps an action off the network.
+	NetworkIsolation string            `json:"network_isolation"`
+	Pack             string            `json:"pack"`
+	Passed           bool              `json:"passed"`
+	Tools            map[string]string `json:"tools"`
+	ToolRoots        []string          `json:"tool_roots"`
 	// Failures are about the package as a whole, before any action.
 	Failures []kp.Failure   `json:"failures"`
 	Actions  []ActionReport `json:"actions"`
@@ -67,7 +78,9 @@ func Run(ctx context.Context, c Config) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	report := Report{Schema: ReportSchema, Package: c.Package, Pack: p.packName, Passed: true}
+	report := Report{Schema: ReportSchema, Package: c.Package, Pack: p.packName, Passed: true,
+		Files: c.Files, NetworkIsolation: networkNotEnforced}
+	_ = c.Report.Info("network isolation is not enforced in this slice: any action could reach the network")
 	if len(p.unaccounted) > 0 {
 		report.Passed, report.Failures = false, p.unaccounted
 		for _, f := range p.unaccounted {
