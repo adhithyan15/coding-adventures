@@ -23,6 +23,8 @@ use support::{texts, Seeded};
 
 const SEED: u64 = 0x5AFE_2700_0003;
 const PATTERNS: u64 = 4_000;
+/// Texts that must actually be compared; a full run compares far more.
+const FLOOR: usize = 30_000;
 
 /// (ECMAScript, PCRE2) spellings of one atom.
 const ATOMS: &[(&str, &str)] = &[
@@ -172,6 +174,7 @@ fn accepted_ecmascript_patterns_agree_with_pcre2() {
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
     let output = child.wait_with_output().expect("pcre2test ran");
     writer.join().unwrap().expect("pcre2test read its input");
+    assert!(output.status.success(), "pcre2test: {}", output.status);
     let output = String::from_utf8_lossy(&output.stdout);
     // One answer per subject: the groups shown, or no match.
     let mut answers: Vec<Option<Vec<Option<String>>>> = Vec::new();
@@ -224,4 +227,6 @@ fn accepted_ecmascript_patterns_agree_with_pcre2() {
         "PCRE2 differential: {} patterns, {compared} texts, {matched} matching",
         cases.len()
     );
+    // A run that compared next to nothing proves nothing.
+    assert!(compared >= FLOOR, "only {compared} texts compared");
 }

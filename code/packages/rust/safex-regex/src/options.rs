@@ -82,10 +82,18 @@ impl Default for FrontLimits {
 
 /// Told which branches of the parser ran, for a test's coverage signal. It
 /// cannot change anything, and production leaves it unset.
-pub trait Probe: std::fmt::Debug {
+///
+/// `Sync`, so that [`Options`] holding one can still be shared and sent
+/// between threads.
+pub trait Probe: std::fmt::Debug + Sync {
     /// A branch was taken. Numbers are stable only within one build.
     fn reached(&self, point: u32);
 }
+
+// Checked when the crate is compiled: a server shares one `Options` across
+// its threads.
+const fn send_and_sync<T: Send + Sync>() {}
+const _: () = send_and_sync::<Options<'static>>();
 
 /// Everything the host says about a pattern.
 #[derive(Clone, Copy, Debug)]

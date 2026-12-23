@@ -29,22 +29,25 @@ use coding_adventures_test_bootstrap::fuzz::{self, CoverageBitmap, FuzzOptions, 
 use safex_regex::{compile, compile_bytes, explain, ApiMode, CaptureMode, Options, Probe};
 use safex_regex::{Rejection, Translation};
 use safex_vm::NodeKind;
-use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const MAX_INPUT: usize = 256;
 
 /// What one input reached.
 #[derive(Debug, Default)]
-struct Signal(RefCell<Vec<usize>>);
+struct Signal(Mutex<Vec<usize>>);
 
 impl Probe for Signal {
     fn reached(&self, point: u32) {
         // Spread the parser's (area, detail) pairs over the map.
         let spread = point.wrapping_mul(0x9E37_79B1) >> 17;
-        self.0.borrow_mut().push(spread as usize);
+        self.0
+            .lock()
+            .expect("no panic holds it")
+            .push(spread as usize);
     }
 }
 
@@ -52,7 +55,8 @@ impl Signal {
     /// Outcomes live in the upper half, apart from the parser's branches.
     fn outcome(&self, area: usize, detail: usize) {
         self.0
-            .borrow_mut()
+            .lock()
+            .expect("no panic holds it")
             .push(0x8000 + area * 1_024 + detail % 1_024);
     }
 
@@ -289,7 +293,7 @@ fn campaign(target: Target<'_>, seeds: &[Vec<u8>], budget: Budget, guided: bool)
             let began = Instant::now();
             let judged = catch_unwind(AssertUnwindSafe(|| target(input, &signal)));
             let mut new = false;
-            for &edge in signal.0.borrow().iter() {
+            for &edge in signal.0.lock().expect("no panic holds it").iter() {
                 new |= !seen.has_edge(edge);
                 seen.record_edge(edge);
                 if guided {

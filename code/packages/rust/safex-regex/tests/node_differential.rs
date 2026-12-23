@@ -22,6 +22,8 @@ use support::{flags, pattern, texts, Seeded, Syntax};
 
 const SEED: u64 = 0x5AFE_2700_0002;
 const PATTERNS: u64 = 12_000;
+/// Texts that must actually be compared; a full run compares far more.
+const FLOOR: usize = 100_000;
 
 const SCRIPT: &str = r#"
 const dec = h => Buffer.from(h, 'hex').toString('utf8');
@@ -137,38 +139,93 @@ fn accepted_ecmascript_patterns_agree_with_node() {
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
     let output = child.wait_with_output().expect("node ran");
     writer.join().unwrap().expect("node read its input");
-    assert!(output.status.success());
+    assert!(output.status.success(), "node: {}", output.status);
     let answers = String::from_utf8(output.stdout).unwrap();
-    let mut compared = 0;
-    let mut matched = 0;
-    let mut iterations = 0;
-    // V8 reports some zero-width matches between the two halves of a
-    // surrogate pair (seen with `\B`). No scalar string has that position.
-    let mut split = 0;
+    let tally = judge(&expected, &answers);
+    println!(
+        "NODE differential: {accepted} patterns, {} texts, {} matching, \
+         {} with matchAll compared; {} skipped where V8 splits a \
+         surrogate pair; refused first codes {refused:?}",
+        tally.compared, tally.matched, tally.iterations, tally.split
+    );
+    // A run that compared next to nothing proves nothing.
+    assert!(
+        tally.compared >= FLOOR,
+        "only {} texts compared",
+        tally.compared
+    );
+}
+
+/// One pattern: its source, flags, mode, texts and our answer on each.
+type Case = (String, &'static str, &'static str, Vec<String>, Vec<String>);
+
+#[derive(Default)]
+struct Tally {
+    compared: usize,
+    matched: usize,
+    iterations: usize,
+    /// V8 reports some zero-width matches between the two halves of a
+    /// surrogate pair (seen with `\B`). No scalar string has that position.
+    split: usize,
+}
+
+/// Compare the oracle's answers, one line per pattern, one cell per text.
+fn judge(expected: &[Case], answers: &str) -> Tally {
+    let mut tally = Tally::default();
+    assert_eq!(
+        answers.lines().count(),
+        expected.len(),
+        "a line per pattern"
+    );
     for ((source, flags, mode, subjects, cells), answer) in expected.iter().zip(answers.lines()) {
         assert!(!answer.starts_with("error"), "{source:?} {flags}: {answer}");
+        // A short line would leave the rest of the texts uncompared.
+        assert_eq!(
+            answer.split('\t').count(),
+            cells.len(),
+            "{source:?} {flags}: a cell per text"
+        );
         for ((text, ours), theirs) in subjects.iter().zip(cells).zip(answer.split('\t')) {
             if theirs == "split" {
-                split += 1;
+                tally.split += 1;
                 continue;
             }
-            compared += 1;
+            tally.compared += 1;
             // Where `find_all` is refused, only the first match is compared.
             let (ours, theirs) = match ours.strip_suffix("|*") {
                 Some(first) => (first, theirs.split('|').next().unwrap()),
                 None => {
-                    iterations += usize::from(ours.contains('|'));
+                    tally.iterations += usize::from(ours.contains('|'));
                     (ours.as_str(), theirs)
                 }
             };
-            matched += usize::from(!ours.starts_with("none"));
+            tally.matched += usize::from(!ours.starts_with("none"));
             assert_eq!(ours, theirs, "{source:?} flags {flags} {mode} on {text:?}");
         }
     }
-    assert_eq!(answers.lines().count(), expected.len());
-    println!(
-        "NODE differential: {accepted} patterns, {compared} texts, {matched} matching, \
-         {iterations} with matchAll compared; {split} skipped where V8 splits a \
-         surrogate pair; refused first codes {refused:?}"
-    );
+    tally
+}
+
+fn three_texts() -> Vec<Case> {
+    let texts = ["a", "b", "c"].map(str::to_owned).to_vec();
+    let cells = ["0,1", "none", "none"].map(str::to_owned).to_vec();
+    vec![("a".to_owned(), "u", "sticky", texts, cells)]
+}
+
+/// Negative controls on the judge. An oracle that prints `split` once per
+/// line once passed the whole differential.
+///
+/// The same was checked end to end by hand: with a `node` first on the PATH
+/// that is `awk '{print "split"}'`, the ignored test above must fail.
+#[test]
+#[should_panic(expected = "a cell per text")]
+fn an_oracle_that_answers_one_word_a_line_is_caught() {
+    judge(&three_texts(), "split\n");
+}
+
+#[test]
+fn an_oracle_that_splits_every_text_compares_nothing() {
+    let tally = judge(&three_texts(), "split\tsplit\tsplit\n");
+    assert_eq!((tally.compared, tally.split), (0, 3));
+    assert!(tally.compared < FLOOR);
 }
