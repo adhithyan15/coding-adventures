@@ -334,6 +334,38 @@ impl Substitution {
         current
     }
 
+    /// [`walk`](Self::walk) without the clone, for callers that only look.
+    pub fn resolve_ref<'a>(&'a self, term: &'a Term) -> &'a Term {
+        let mut current = term;
+        while let Term::Var(v) = current {
+            match self.bindings.get(&v.id) {
+                Some(bound) => current = bound,
+                None => break,
+            }
+        }
+        current
+    }
+
+    /// How many term nodes the bindings hold, which is what copying this
+    /// substitution costs. Counting stops once it passes `limit`.
+    pub fn term_nodes(&self, limit: usize) -> usize {
+        let mut nodes = 0usize;
+        let mut stack: Vec<&Term> = Vec::new();
+        for bound in self.bindings.values() {
+            stack.push(bound);
+            while let Some(term) = stack.pop() {
+                nodes += 1;
+                if let Term::Compound { args, .. } = term {
+                    stack.extend(args);
+                }
+            }
+            if nodes > limit {
+                break;
+            }
+        }
+        nodes
+    }
+
     /// Convenience: walk a variable by reference.
     pub fn walk_var(&self, v: &LogicVar) -> Term {
         self.walk(&Term::Var(v.clone()))

@@ -377,6 +377,41 @@ Every clause id resolves to an IR node id; every IR node id resolves
 to source spans; every span resolves to source bytes. The audit
 trail makes this resolvable; the rendering surfaces it.
 
+## The decision: determinate, kickback, indeterminate
+
+A program's ground `? h` queries are competing hypotheses. Each is aggregated
+on its own, they are sorted by posterior log-odds, and the engine emits one
+decision. The rules apply in this order:
+
+| Order | Condition | Decision |
+|---|---|---|
+| 1 | no hypotheses | `empty` |
+| 2 | a predicate could not be evaluated safely | `indeterminate`, with the evaluation reason |
+| 3 | no hypothesis tied for the top posterior has support | `indeterminate`, reason `no_support` |
+| 4 | the leader still wins when every open uncertainty resolves against it (or it is the only hypothesis) | `determinate` |
+| 5 | otherwise, including an exact tie | `kickback` |
+
+A hypothesis **has support** when at least one of these holds:
+
+- a `prior` is declared for it;
+- a `contributes`, `contributes_jointly` or predicate-gated contribution for it
+  is active;
+- it is an observed fact, or the rules prove it.
+
+A declared contribution whose evidence was never observed is not support, and
+neither is an `uncertain` marker. A proof through probabilistic facts or rules
+counts as support even though LR aggregation does not move the posterior by it.
+A search that hit a resolution limit found no proof, so it also reports
+`no_support`. Without support the posterior is the uniform
+default `0.5`, which records that nothing is known. Reporting it as a decision
+would make a misspelled query (`? flu` where nothing concludes `flu`) look like
+an answer. The same rule covers an unsupported `0.5` that would out-rank a
+hypothesis the rulebook argues against.
+
+The reason string `no_support` is stable: consumers may match on it. The
+`leader` and `posterior` fields are still present for audit and must not be
+acted on. `ranked` is unchanged.
+
 ## Compatibility with existing ProbLog primitives
 
 ADJ14 does **not** remove the existing `definitional` / `probabilistic`

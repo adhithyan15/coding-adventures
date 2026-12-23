@@ -1,0 +1,28 @@
+## [Unreleased] - is_functional is public
+
+- `KnowledgeBase::is_functional` is public, so `adj-verify` can skip the
+  precedence search for predicates that cannot have rival answers.
+- `enumerate_governing` works out the context order once per call instead of
+  once per comparison, and resolves each conflict group once. A group of n
+  answers with contexts cost on the order of n-cubed rebuilds of the order; it
+  now costs n-squared lookups. Verdicts are unchanged.
+
+
+- Security: the verifier now re-checks the quotes and proofs of the evidence
+  under a contribution (observed facts, and the rules and facts that derive
+  them), not only the contribution's own quote. New failures
+  `EvidenceDiffers` and `EvidenceProofFailed`. A missing quote is no longer
+  downgraded to "unverified" by another span that could not be checked.
+- `SearchBudget`, `enumerate_within` and `enumerate_governing_within` bound a
+  search's work, stored results and term size, and report giving up (including
+  on a derived context order). `evidence_search_truncated` and
+  `lr_evidence_terms` let a caller see evidence searches that gave up.
+
+- `enumerate_governing` no longer crowns an answer when the derived context
+  order was cut short: rivals are reported as conflict peers, the result as
+  truncated, and `conflict_status` as `Unknown`.
+- `ContextOrder` caches the derived context order; `SnapshotStore::get_text` shares validated snapshot text.
+
+- Repeated context edges are walked once, and a goal nothing matches is still
+  charged for its bindings.
+
