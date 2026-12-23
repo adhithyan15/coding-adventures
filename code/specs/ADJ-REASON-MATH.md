@@ -635,7 +635,10 @@ quote that is not in its pinned source.
 `check` / `minimize` / `maximize`), `state_machine:<name>`,
 `lookup:<mode>:<table>` (range, interpolated, nearest),
 `formula_abstention:<name>` (a withheld formula's `requires` guard is not
-re-evaluated), and `precedence:<query>` when defeat could not be decided. An
+re-evaluated), `precedence:<query>` when defeat could not be decided,
+`evidence:<term>` when the search for a contribution's evidence gave up (LR
+aggregation then treats it as not observed), and `evaluation:<slot>` when a
+numeric gate could not be evaluated. An
 empty file, a ground query nothing can prove (alone or beside other work) and a
 constraints-only program are all rejected. `unproven_queries` lists every query
 with nothing verified about it, including a binding query with no answers; that
@@ -650,6 +653,19 @@ losing value of a `functional` predicate. `totals.defeated_answers` and
 deeper inside a proof is **not** detected. Only `functional` predicates are
 searched for rivals, and a conflict group with more than 256 proofs is left
 undecided, because resolving one costs about the square of its size.
+
+That search is wider than the question asked, so it is budgeted: 5,000,000
+clause attempts and term nodes for the whole run, 100,000 stored proof steps and
+10,000 term nodes per goal or answer. Running out, or a context order that could
+not be derived in full, leaves the query's precedence unchecked. The same
+incomplete order makes `adj-lang-cli` crown no rival: the answers are
+`conflict_peer` and `has_conflict` is `null` with `search_limit_exceeded`.
+
+**What a step's quote covers.** A contribution step is checked against its own
+quote, the observed facts it rests on and, for derived evidence, every rule and
+fact in the evidence proof. A missing span anywhere outranks an unchecked one.
+Not quote-checked: corroborating `cites`, uncertainty markers, and the clauses
+that define or derive the context order.
 
 **A missing pin is visible, not fatal.** An `unverified` quote does not fail a
 run. `totals.quotes_unverified` counts them and `fully_verified` stays `false`

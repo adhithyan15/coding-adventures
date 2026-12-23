@@ -222,3 +222,218 @@ fn groups_that_print_alike_do_not_share_a_precedence_result() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("\"defeated_answers\":1"), "{out}");
 }
+
+const DOC: &str = "Fever raises the odds of sickness.";
+
+/// A good pin and a fabricated one against the same snapshot bytes.
+fn verify_pinned(tag: &str, template: &str) -> (i32, String) {
+    let dir = scratch(tag);
+    let hash = logic_engine::ContentHash::of(DOC.as_bytes())
+        .as_hex()
+        .to_string();
+    let snapshots = dir.join("snapshots");
+    std::fs::create_dir_all(&snapshots).unwrap();
+    std::fs::write(snapshots.join(&hash), DOC).unwrap();
+    let pin = |quote: &str| {
+        format!(
+            "\n    quote \"{quote}\" at 0 snapshot \"{hash}\"\n    source \"fixture\" \
+             locator \"cas://doc\" trust authoritative"
+        )
+    };
+    let src = template
+        .replace("{good}", &pin("Fever raises the odds"))
+        .replace("{bad}", &pin("FABRICATED claim"));
+    let program = dir.join("case.adj");
+    std::fs::write(&program, src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_adj-verify"))
+        .arg("--snapshots")
+        .arg(&snapshots)
+        .arg(&program)
+        .output()
+        .expect("run adj-verify");
+    (
+        out.status.code().expect("adj-verify exited"),
+        String::from_utf8(out.stdout).unwrap(),
+    )
+}
+
+/// The same program with an honest pin passes, so the rejections below are
+/// about the fabricated span and nothing else.
+#[test]
+fn honest_evidence_pins_are_fully_verified() {
+    let (code, out) = verify_pinned(
+        "fc_quote_ok",
+        "prior 0.1 for sick{good}\nobserve fever{good}\n\
+         contributes 1000 from fever to sick{good}\n? sick\n",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"fully_verified\":true"), "{out}");
+}
+
+#[test]
+fn a_fabricated_quote_on_an_observation_fails() {
+    let (code, out) = verify_pinned(
+        "fc_quote_observe",
+        "prior 0.1 for sick{good}\nobserve fever{bad}\n\
+         contributes 1000 from fever to sick{good}\n? sick\n",
+    );
+    assert_rejected(code, &out, "step_failed");
+}
+
+#[test]
+fn a_fabricated_quote_under_joint_evidence_fails() {
+    let (code, out) = verify_pinned(
+        "fc_quote_joint",
+        "prior 0.1 for sick{good}\nobserve fever{good}\nobserve cough{bad}\n\
+         interacts 1000 when fever and cough for sick{good}\n? sick\n",
+    );
+    assert_rejected(code, &out, "step_failed");
+}
+
+#[test]
+fn a_fabricated_quote_inside_an_evidence_proof_fails() {
+    let (code, out) = verify_pinned(
+        "fc_quote_proof",
+        "prior 0.1 for sick{good}\nrelate thermometer(high){good}\n\
+         rule {\n    head: fever\n    when: thermometer(high){bad}\n}\n\
+         contributes 1000 from fever to sick{good}\n? sick\n",
+    );
+    assert_rejected(code, &out, "step_failed");
+}
+
+/// An observation with no pin must not downgrade the gate's own fabricated
+/// quote from "missing" to "unchecked".
+#[test]
+fn an_unpinned_observation_does_not_hide_a_fabricated_gate_quote() {
+    let (code, out) = verify_pinned(
+        "fc_quote_gate",
+        "prior 0.1 for sick{good}\nobserve temp(104)\n\
+         contributes 1000 from temp > 100 to sick{bad}\n? sick\n",
+    );
+    assert_rejected(code, &out, "step_failed");
+}
+
+/// A truncated search for the context order drops every derived edge, which can
+/// reverse which answer is labelled defeated.
+#[test]
+fn a_truncated_context_order_is_unchecked() {
+    let (code, out) = verify(
+        "fc_ctx_trunc",
+        "functional ruling(x)\nrelate reverses(high, low)\n\
+         rule { head: outranks_context($H, $L) when: reverses($H, $L) }\n\
+         rule { head: outranks_context($A, $C) when: outranks_context($A, $B), outranks_context($B, $C) }\n\
+         rule { head: ruling(allow) when: reverses(high, low) context: high }\n\
+         rule { head: ruling(deny) when: reverses(high, low) priority: mandatory context: low }\n\
+         ? ruling($X)\n",
+    );
+    assert_rejected(code, &out, "unchecked_constructs");
+    assert!(out.contains("\"unchecked\":[\"precedence:"), "{out}");
+}
+
+#[test]
+fn a_truncated_evidence_search_is_unchecked() {
+    let (code, out) = verify(
+        "fc_evidence_trunc",
+        "prior 0.1 for sick\ncontributes 1000 from fever to sick\n\
+         rule { head: fever when: fever }\nrelate thermometer(high)\n\
+         rule { head: fever when: thermometer(high) }\n? sick\n",
+    );
+    assert_rejected(code, &out, "unchecked_constructs");
+    assert!(out.contains("\"unchecked\":[\"evidence:fever\"]"), "{out}");
+}
+
+#[test]
+fn a_gate_that_could_not_be_evaluated_is_unchecked() {
+    let (code, out) = verify(
+        "fc_gate_error",
+        "prior 0.1 for sick\nobserve temp(104)\n\
+         contributes 1000 from temp > 1 / 0 to sick\n? sick\n",
+    );
+    assert_rejected(code, &out, "unchecked_constructs");
+    assert!(out.contains("\"unchecked\":[\"evaluation:temp\"]"), "{out}");
+}
+
+/// Four joined goals over 100 facts try a hundred million combinations and
+/// find none. Only the widened precedence search does this: the query as asked
+/// fails to unify with the rule's head value at once.
+#[test]
+fn a_runaway_precedence_search_gives_up() {
+    let dir = scratch("fc_runaway");
+    let mut src = String::from("functional r(k, v)\n");
+    for i in 0..100 {
+        src.push_str(&format!("relate d(x{i})\n"));
+    }
+    src.push_str(
+        "rule { head: r(k, $A) when: d($A), d($B), d($C), d($D), never(x) }\n\
+         relate r(k, zz)\n? r(k, zz)\n",
+    );
+    let program = dir.join("case.adj");
+    std::fs::write(&program, src).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_adj-verify"))
+        .arg(&program)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn adj-verify");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while child.try_wait().expect("poll").is_none() {
+        if std::time::Instant::now() > deadline {
+            child.kill().expect("kill");
+            child.wait().expect("reap");
+            panic!("adj-verify did not give up");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let out = child.wait_with_output().expect("output");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_rejected(out.status.code().unwrap(), &stdout, "unchecked_constructs");
+}
+
+/// Bindings share structure, so a few rules describe an answer with 2^15 nodes.
+#[test]
+fn an_exponentially_large_answer_is_not_built() {
+    let mut src = String::from("relate p0(a)\n");
+    for i in 1..=15 {
+        src.push_str(&format!(
+            "rule {{ head: p{i}(g($Y, $Y)) when: p{}($Y) }}\n",
+            i - 1
+        ));
+    }
+    src.push_str("functional top(k, v)\nrule { head: top(k, $Z) when: p15($Z) }\n? top(k, $V)\n");
+    let (code, out) = verify("fc_term_size", &src);
+    assert_rejected(code, &out, "unchecked_constructs");
+}
+
+/// A derived value with the same name as a hypothesis must not vouch for it.
+#[test]
+fn a_derived_name_does_not_cover_a_hypothesis() {
+    let (code, out) = verify(
+        "fc_let_name",
+        "observe temp(98)\nlet flu = 1 + 1\ncontributes 1000 from temp > 100 to flu\n? flu\n",
+    );
+    assert_rejected(code, &out, "unproven_query");
+}
+
+/// The same fault in the CLI: losing the derived context order must not crown
+/// the other answer.
+#[test]
+fn the_cli_crowns_no_answer_when_the_context_order_is_truncated() {
+    let dir = scratch("fc_cli_ctx_trunc");
+    let program = dir.join("case.adj");
+    std::fs::write(
+        &program,
+        "functional timing($d, $v)\nrelate outranks_context(fed, state)\nobserve base\n\
+         rule { head: timing(drug, early) when: base priority: mandatory context: state }\n\
+         rule { head: timing(drug, late) when: base context: fed }\n\
+         rule { head: outranks_context($a, $b) when: outranks_context($a, $b) }\n\
+         ? timing(drug, $v)\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
+        .arg(&program)
+        .output()
+        .expect("run adj-lang-cli");
+    let out = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.contains("\"status\":\"governing\""), "{out}");
+    assert!(out.contains("\"has_conflict\":null"), "{out}");
+    assert!(out.contains("search_limit_exceeded"), "{out}");
+}

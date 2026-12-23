@@ -135,6 +135,75 @@ pub const MAX_BODY_CONJUNCTS: usize = 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolutionLimitExceeded;
 
+/// What a bounded search may spend before it gives up.
+///
+/// The depth caps above stop a search that goes too *deep*. They do not stop
+/// one that goes too *wide*: four joined goals over 300 facts try eight billion
+/// combinations without ever being more than five frames deep. A caller that
+/// runs searches the program's author did not ask for (a verifier widening a
+/// query, say) needs a cap on those too.
+#[derive(Debug, Clone, Copy)]
+pub struct SearchBudget {
+    /// Clause attempts and term nodes examined.
+    pub work: u64,
+    /// Proof steps kept in partial and finished results.
+    pub kept: u64,
+    /// Largest goal or answer, in term nodes once its bindings are applied.
+    pub max_term_nodes: usize,
+}
+
+impl SearchBudget {
+    /// No limit beyond the depth and body caps.
+    pub fn unlimited() -> Self {
+        SearchBudget {
+            work: u64::MAX,
+            kept: u64::MAX,
+            max_term_nodes: usize::MAX,
+        }
+    }
+
+    fn spend(&mut self, work: usize) -> Result<(), ResolutionLimitExceeded> {
+        self.work = self
+            .work
+            .checked_sub(work as u64)
+            .ok_or(ResolutionLimitExceeded)?;
+        Ok(())
+    }
+
+    fn keep(&mut self, steps: usize) -> Result<(), ResolutionLimitExceeded> {
+        self.kept = self
+            .kept
+            .checked_sub(steps as u64)
+            .ok_or(ResolutionLimitExceeded)?;
+        Ok(())
+    }
+
+    /// Charge for `term` as it reads under `subst`. Bindings can share
+    /// structure, so a small program can describe a term that is enormous once
+    /// written out; the walk stops as soon as it passes the limit.
+    pub(crate) fn measure(
+        &mut self,
+        term: &Term,
+        subst: &Substitution,
+    ) -> Result<(), ResolutionLimitExceeded> {
+        if self.max_term_nodes == usize::MAX {
+            return Ok(());
+        }
+        let mut stack = vec![term.clone()];
+        let mut nodes = 0usize;
+        while let Some(term) = stack.pop() {
+            nodes += 1;
+            if let Term::Compound { args, .. } = subst.walk(&term) {
+                stack.extend(args);
+            }
+            if nodes + stack.len() > self.max_term_nodes {
+                return Err(ResolutionLimitExceeded);
+            }
+        }
+        self.spend(nodes)
+    }
+}
+
 /// Enumerate every successful proof of `query` against `kb`. Returns a
 /// `ProofDAG` containing one `Proof` per successful derivation.
 ///
@@ -143,7 +212,18 @@ pub struct ResolutionLimitExceeded;
 /// present a truncated search as a complete one, which is the failure mode the
 /// whole audit-trail effort is aimed at.
 pub fn enumerate_all(query: &Term, kb: &KnowledgeBase) -> ProofDAG {
-    let outcome = solve(query, kb, &Substitution::empty(), 0, 0);
+    enumerate_within(query, kb, &mut SearchBudget::unlimited())
+}
+
+/// [`enumerate_all`] that also gives up, and marks the DAG truncated, when
+/// `budget` runs out. What is left of the budget stays in `budget`.
+pub fn enumerate_within(query: &Term, kb: &KnowledgeBase, budget: &mut SearchBudget) -> ProofDAG {
+    let outcome = solve(query, kb, &Substitution::empty(), 0, 0, budget).and_then(|raw| {
+        for (bindings, _) in &raw {
+            budget.measure(query, bindings)?;
+        }
+        Ok(raw)
+    });
     // The limit is RECORDED on the DAG, not silently swallowed. Callers that
     // draw a negative conclusion from an empty result set must be able to see
     // that the search stopped early — see `ProofDAG::truncated`.
@@ -184,6 +264,7 @@ fn solve(
     subst: &Substitution,
     depth: usize,
     frames: usize,
+    budget: &mut SearchBudget,
 ) -> Result<Vec<(Substitution, Vec<ProofStep>)>, ResolutionLimitExceeded> {
     // The guards that turn an infinite or merely too-deep descent into an
     // honest abstention. `frames` is the one that protects the native stack
@@ -192,10 +273,12 @@ fn solve(
         return Err(ResolutionLimitExceeded);
     }
     let resolved = subst.walk(goal);
+    budget.measure(&resolved, subst)?;
     let mut results: Vec<(Substitution, Vec<ProofStep>)> = Vec::new();
 
     // Try every matching Fact.
     for fact in kb.facts_for(&resolved) {
+        budget.spend(1)?;
         let mut renames = HashMap::new();
         let renamed = rename_term(&fact.term, &mut renames);
         if let Some(s) = unify(&resolved, &renamed, subst) {
@@ -204,12 +287,14 @@ fn solve(
                 origin: DerivationOrigin::FromFact(fact.id),
                 depth,
             };
+            budget.keep(1)?;
             results.push((s, vec![step]));
         }
     }
 
     // Try every matching Rule.
     for rule in kb.rules_for(&resolved) {
+        budget.spend(1 + rule.body.len())?;
         let mut renames = HashMap::new();
         let renamed_head = rename_term(&rule.head, &mut renames);
         let renamed_body: Vec<BodyLiteral> = rule
@@ -223,7 +308,7 @@ fn solve(
             // introduces it. That single `+ 1` is what turns the flat step
             // vector into a reconstructable tree (see `ProofStep::depth`).
             for (body_subst, body_steps) in
-                solve_body(&renamed_body, kb, &s, depth + 1, frames + 1)?
+                solve_body(&renamed_body, kb, &s, depth + 1, frames + 1, budget)?
             {
                 let mut steps = Vec::with_capacity(1 + body_steps.len());
                 steps.push(ProofStep {
@@ -232,6 +317,7 @@ fn solve(
                     depth,
                 });
                 steps.extend(body_steps);
+                budget.keep(steps.len())?;
                 results.push((body_subst, steps));
             }
         }
@@ -249,6 +335,7 @@ fn solve_body(
     subst: &Substitution,
     depth: usize,
     frames: usize,
+    budget: &mut SearchBudget,
 ) -> Result<Vec<(Substitution, Vec<ProofStep>)>, ResolutionLimitExceeded> {
     if body.is_empty() {
         return Ok(vec![(subst.clone(), Vec::new())]);
@@ -266,13 +353,14 @@ fn solve_body(
     match first {
         BodyLiteral::Pos(t) => {
             // Find every way to prove `t`; for each, recurse on `rest`.
-            for (after_first, steps_first) in solve(t, kb, subst, depth, frames + 1)? {
+            for (after_first, steps_first) in solve(t, kb, subst, depth, frames + 1, budget)? {
                 for (after_rest, steps_rest) in
-                    solve_body(rest, kb, &after_first, depth, frames + 1)?
+                    solve_body(rest, kb, &after_first, depth, frames + 1, budget)?
                 {
                     let mut all_steps = Vec::with_capacity(steps_first.len() + steps_rest.len());
                     all_steps.extend(steps_first.iter().cloned());
                     all_steps.extend(steps_rest);
+                    budget.keep(all_steps.len())?;
                     results.push((after_rest, all_steps));
                 }
             }
@@ -298,9 +386,11 @@ fn solve_body(
             // `FromNegation` step asserting a guard held that was never
             // actually established — a fabricated justification in the audit
             // trail, which is worse than the crash it replaces.
-            if solve(t, kb, subst, depth + 1, frames + 1)?.is_empty() {
+            if solve(t, kb, subst, depth + 1, frames + 1, budget)?.is_empty() {
                 let neg_goal = subst.walk(t);
-                for (after_rest, steps_rest) in solve_body(rest, kb, subst, depth, frames + 1)? {
+                for (after_rest, steps_rest) in
+                    solve_body(rest, kb, subst, depth, frames + 1, budget)?
+                {
                     let mut all_steps = Vec::with_capacity(1 + steps_rest.len());
                     all_steps.push(ProofStep {
                         goal: neg_goal.clone(),
@@ -310,6 +400,7 @@ fn solve_body(
                         depth,
                     });
                     all_steps.extend(steps_rest);
+                    budget.keep(all_steps.len())?;
                     results.push((after_rest, all_steps));
                 }
             }
@@ -440,4 +531,26 @@ mod tests {
             "path(a, c) has exactly two derivations: direct edge and via b"
         );
     }
+
+    #[test]
+    fn a_search_that_runs_out_of_budget_is_truncated_not_empty() {
+        let mut kb = KnowledgeBase::new();
+        for name in ["a", "b", "c"] {
+            kb.add_fact(Fact::certain(compound("d", vec![atom(name)])));
+        }
+        let query = compound("d", vec![Term::Var(var("X"))]);
+        let limited = |work, kept, max_term_nodes| {
+            let mut budget = SearchBudget {
+                work,
+                kept,
+                max_term_nodes,
+            };
+            enumerate_within(&query, &kb, &mut budget).truncated
+        };
+        assert!(!limited(100, 100, 100));
+        assert!(limited(2, 100, 100), "work");
+        assert!(limited(100, 2, 100), "kept results");
+        assert!(limited(100, 100, 1), "term size");
+    }
+
 }

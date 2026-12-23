@@ -66,13 +66,15 @@ pub use datetime::{
 pub use differential::{differential, Differential, DifferentialDecision, RankedHypothesis};
 pub use dimension::{dimensioned_value, DimError, DimOp, Dimension, Dimensioned};
 pub use enumerate::{
-    enumerate_all, ResolutionLimitExceeded, MAX_RESOLVER_FRAMES, MAX_SLD_DEPTH,
+    enumerate_all, enumerate_within, ResolutionLimitExceeded, SearchBudget, MAX_RESOLVER_FRAMES,
+    MAX_SLD_DEPTH,
 };
 pub use enumerate_evidence::{
     dag_queries_bytes, sld_facts_bytes, sld_limits_bytes, sld_negation_bytes, sld_rules_bytes,
 };
 pub use govern::{
-    enumerate_governing, ConflictStatus, GovernStatus, GovernedAnswer, GovernedResult,
+    enumerate_governing, enumerate_governing_within, ConflictStatus, GovernStatus, GovernedAnswer,
+    GovernedResult,
 };
 pub use lr_aggregate::{
     comparison_requires_lossy_fallback, counterfactual, lr_aggregate, sigmoid, source_disagreements,
@@ -672,6 +674,17 @@ impl KnowledgeBase {
     /// Returns OWNED strings because a derived answer term is built during enumeration, not borrowed
     /// from `self`.
     pub(crate) fn context_adjacency(&self) -> HashMap<String, Vec<String>> {
+        self.context_adjacency_within(&mut enumerate::SearchBudget::unlimited())
+            .0
+    }
+
+    /// [`Self::context_adjacency`] plus whether deriving it gave up. An
+    /// incomplete order can rank two contexts the wrong way round.
+    pub(crate) fn context_adjacency_within(
+        &self,
+        budget: &mut enumerate::SearchBudget,
+    ) -> (HashMap<String, Vec<String>>, bool) {
+        let mut truncated = false;
         let mut adj: HashMap<String, Vec<String>> = HashMap::new();
         // 1. Explicit edges (the bare `context_order { a > b }` surface form).
         for (hi, lo) in &self.context_order {
@@ -685,7 +698,9 @@ impl KnowledgeBase {
         if self.rules.contains_key(&outranks_idx) {
             // Meta-rules can DERIVE precedence → enumerate every provable edge (this already
             // includes the ground facts, each a one-step proof).
-            for (hi, lo) in self.derived_context_edges() {
+            let (edges, gave_up) = self.derived_context_edges(budget);
+            truncated = gave_up;
+            for (hi, lo) in edges {
                 adj.entry(hi).or_default().push(lo);
             }
         } else {
@@ -700,7 +715,7 @@ impl KnowledgeBase {
                 }
             }
         }
-        adj
+        (adj, truncated)
     }
 
     /// ADJ73 PR-B-4: enumerate every provable `outranks_context($A, $B)` answer whose two arguments
@@ -709,14 +724,19 @@ impl KnowledgeBase {
     /// canon) contribute precedence edges derived from primitive grounded facts. Pure read over the
     /// KB (no mutation); not re-entrant with `enumerate_governing` because it queries a *different*
     /// predicate and never consults the context order itself.
-    fn derived_context_edges(&self) -> Vec<(String, String)> {
+    /// The second value is `true` when the search for them gave up, in which
+    /// case no derived edge is returned.
+    fn derived_context_edges(
+        &self,
+        budget: &mut enumerate::SearchBudget,
+    ) -> (Vec<(String, String)>, bool) {
         let a = LogicVar::fresh(Some("A"));
         let b = LogicVar::fresh(Some("B"));
         let query = Term::Compound {
             functor: "outranks_context".to_string(),
             args: vec![Term::Var(a.clone()), Term::Var(b.clone())],
         };
-        let dag = enumerate::enumerate_all(&query, self);
+        let dag = enumerate::enumerate_within(&query, self, budget);
         let mut edges = Vec::new();
         for proof in &dag.proofs {
             if let (Term::Atom(hi), Term::Atom(lo)) = (
@@ -726,7 +746,7 @@ impl KnowledgeBase {
                 edges.push((hi, lo));
             }
         }
-        edges
+        (edges, dag.truncated)
     }
 
     /// ADJ73 PR-B: does context `a` outrank context `b` (directly or transitively)? Cycle-safe
@@ -1184,6 +1204,22 @@ impl KnowledgeBase {
         self.computation_plans.get(id.0)
     }
 
+    /// Every evidence term that LR aggregation for `conclusion` looks up:
+    /// single and joint contributions, and uncertainty-marker domains.
+    pub fn lr_evidence_terms(&self, conclusion: &Term) -> Vec<Term> {
+        let mut terms: Vec<Term> = Vec::new();
+        for c in self.contributions_for(conclusion) {
+            terms.push(c.evidence_term.clone());
+        }
+        for j in self.joint_contributions_for(conclusion) {
+            terms.extend(j.evidence_set.iter().cloned());
+        }
+        for marker in self.uncertainty_markers_for(conclusion) {
+            terms.extend(marker.domain.iter().cloned());
+        }
+        terms
+    }
+
     /// True iff at least one contribution (single or joint) names
     /// `conclusion`. This is the discriminator that `AutoDetect` uses
     /// to route to LR aggregation rather than SLD / WMC. Uncertainty
@@ -1220,6 +1256,16 @@ impl KnowledgeBase {
             .iter()
             .filter(|m| &m.conclusion == conclusion)
             .collect()
+    }
+
+    /// Whether [`Self::observed_evidence`] would answer from a search that
+    /// gave up. It then reports "not observed", which is not what happened.
+    pub fn evidence_search_truncated(&self, evidence_term: &Term) -> bool {
+        let observed_directly = self
+            .facts_for(evidence_term)
+            .iter()
+            .any(|f| f.probability == Probability::Certain && &f.term == evidence_term);
+        !observed_directly && enumerate_all(evidence_term, self).truncated
     }
 
     /// LP19e "observation gate." If `evidence_term` is asserted in the KB as a

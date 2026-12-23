@@ -65,10 +65,11 @@ use cli_builder::types::ParserOutput;
 use cli_builder::{load_spec_from_str, Parser};
 use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
-    enumerate_all, enumerate_governing, recheck_narrowings, verify_derived, verify_proof,
+    enumerate_all, enumerate_governing_within, recheck_narrowings, verify_derived, verify_proof,
     ComputationFailure, ComputationStatus, ContentHash, DerivedVerification, GovernStatus,
-    KnowledgeBase, LogicFailure, LogicStatus, NarrowingCheck, Proof, QuoteMiss, QuoteStatus,
-    SnapshotStore, StepVerification, TraceVerification, UnverifiedReason,
+    KnowledgeBase, LogicFailure, LogicStatus, LrAggregateWarning, NarrowingCheck, Proof, QuoteMiss,
+    QuoteStatus, SearchBudget, SnapshotStore, StepVerification, TraceVerification,
+    UnverifiedReason,
 };
 
 const SPEC: &str = r#"{
@@ -201,6 +202,8 @@ fn logic_json(status: &LogicStatus) -> String {
             LogicFailure::UnknownJointContribution(_) => "unknown_joint_contribution",
             LogicFailure::UnknownPredicateContribution(_) => "unknown_predicate_contribution",
             LogicFailure::EvidenceNotObservable => "evidence_not_observable",
+            LogicFailure::EvidenceDiffers => "evidence_differs",
+            LogicFailure::EvidenceProofFailed => "evidence_proof_failed",
             LogicFailure::LogitDiffers { .. } => "logit_differs",
             LogicFailure::SlotNotObserved(_) => "slot_not_observed",
             LogicFailure::ThresholdNotEvaluable => "threshold_not_evaluable",
@@ -430,6 +433,16 @@ struct Overruled {
 /// its size, and the program chooses the size.
 const MAX_PRECEDENCE_PROOFS: usize = 256;
 
+/// Clause attempts and term nodes all of one run's precedence searches may
+/// examine together. These searches are the verifier's own, wider than what the
+/// program asked, so without a cap a cheap program can be made to search for
+/// hours.
+const PRECEDENCE_WORK: u64 = 5_000_000;
+/// Proof steps one precedence search may hold in memory.
+const PRECEDENCE_KEPT: u64 = 100_000;
+/// Largest goal or answer, in term nodes, a precedence search will build.
+const PRECEDENCE_TERM_NODES: usize = 10_000;
+
 /// One resolution per widened query, so many queries over one conflict group
 /// resolve it once.
 ///
@@ -437,6 +450,8 @@ const MAX_PRECEDENCE_PROOFS: usize = 256;
 /// form conflict groups. A printed form would not do: `1` and `1.0` look alike
 /// and are different groups.
 struct PrecedenceCache {
+    /// What is left of [`PRECEDENCE_WORK`].
+    work: u64,
     rival: LogicVar,
     groups: Vec<(Term, Option<Vec<Overruled>>)>,
 }
@@ -444,6 +459,7 @@ struct PrecedenceCache {
 impl PrecedenceCache {
     fn new() -> Self {
         Self {
+            work: PRECEDENCE_WORK,
             rival: LogicVar::fresh(Some("Rival")),
             groups: Vec::new(),
         }
@@ -470,7 +486,7 @@ fn overruled_answers(
     let index = match cache.groups.iter().position(|(key, _)| *key == widened) {
         Some(index) => index,
         None => {
-            let resolved = resolve_group(&widened, kb);
+            let resolved = resolve_group(&widened, kb, &mut cache.work);
             cache.groups.push((widened, resolved));
             cache.groups.len() - 1
         }
@@ -482,14 +498,18 @@ fn overruled_answers(
         .map(|all| all.iter().filter(|o| asked(&o.answer)).cloned().collect())
 }
 
-/// Every answer to `widened` that does not simply govern, or `None` when the
-/// search stopped early or is too large to resolve.
-fn resolve_group(widened: &Term, kb: &KnowledgeBase) -> Option<Vec<Overruled>> {
-    let dag = enumerate_all(widened, kb);
-    if dag.truncated || dag.proofs.len() > MAX_PRECEDENCE_PROOFS {
-        return None;
-    }
-    let answers = enumerate_governing(widened, kb).answers;
+/// Every answer to `widened` that does not simply govern, or `None` when a
+/// search stopped early (its own or the context order's) or the group is too
+/// large to resolve. `work` is the run's remaining search allowance.
+fn resolve_group(widened: &Term, kb: &KnowledgeBase, work: &mut u64) -> Option<Vec<Overruled>> {
+    let mut budget = SearchBudget {
+        work: *work,
+        kept: PRECEDENCE_KEPT,
+        max_term_nodes: PRECEDENCE_TERM_NODES,
+    };
+    let resolved = enumerate_governing_within(widened, kb, &mut budget, MAX_PRECEDENCE_PROOFS);
+    *work = budget.work;
+    let answers = resolved?.answers;
     Some(
         answers
             .into_iter()
@@ -733,6 +753,26 @@ fn main() -> ExitCode {
         record("lr", &text, &r.result.dag.proofs, &mut totals);
     }
 
+    // LR aggregation carries on past a gate it could not evaluate and treats
+    // evidence whose search gave up as not observed. Either way the posterior
+    // was computed without something the program says bears on it.
+    let mut skipped: Vec<String> = Vec::new();
+    for r in &diff.ranked {
+        for warning in &r.result.warnings {
+            if let LrAggregateWarning::PredicatePrecisionLoss { slot, .. }
+            | LrAggregateWarning::PredicateEvaluationError { slot, .. } = warning
+            {
+                skipped.push(format!("evaluation:{slot}"));
+            }
+        }
+        for term in lowered.kb.lr_evidence_terms(&r.hypothesis) {
+            let entry = format!("evidence:{term}");
+            if !skipped.contains(&entry) && lowered.kb.evidence_search_truncated(&term) {
+                skipped.push(entry);
+            }
+        }
+    }
+
     // Formula queries do not produce SLD proofs: their evidence is a CPU
     // derivation tree plus the formula and input provenance carried by the
     // resulting binding. Re-check that independent channel explicitly so a
@@ -853,6 +893,7 @@ fn main() -> ExitCode {
 
     // Label defeated and conflicting answers, and collect what was not checked.
     let mut unchecked = unchecked_constructs(&lowered);
+    unchecked.append(&mut skipped);
     let mut precedence: Vec<String> = Vec::new();
     let mut defeated_answers = 0usize;
     let mut conflicting_answers = 0usize;
@@ -892,14 +933,19 @@ fn main() -> ExitCode {
         .iter()
         .filter(|query| !covered.contains(query))
         // `let q = …` followed by `? q` asks for a computation, which was
-        // replayed above; it has no proof step of its own.
+        // replayed above; it has no proof step of its own. A name that also has
+        // likelihood clauses is a hypothesis, and gets no such exemption.
         .filter(|query| {
             let asked = format!("{query}");
-            !lowered
-                .kb
-                .derived_bindings()
-                .iter()
-                .any(|d| d.name == asked)
+            let hypothesis = lowered.kb.prior_for(query).is_some()
+                || lowered.kb.participates_in_lr_aggregation(query)
+                || !lowered.kb.predicate_contributions_for(query).is_empty();
+            hypothesis
+                || !lowered
+                    .kb
+                    .derived_bindings()
+                    .iter()
+                    .any(|d| d.name == asked)
         })
         .collect();
     let unproven_ground = unproven.iter().any(|query| !contains_var(query));

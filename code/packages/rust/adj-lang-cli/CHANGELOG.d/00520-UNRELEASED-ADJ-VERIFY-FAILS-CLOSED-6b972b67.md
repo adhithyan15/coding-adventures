@@ -18,3 +18,9 @@
 - A library file with no query checks nothing, so it is now `verified: false`.
 
 
+- `adj-verify` also fails on a fabricated quote under a contribution's
+  evidence, and lists as unchecked: a precedence search that ran out of budget
+  or whose context order was truncated, a truncated evidence search
+  (`evidence:<term>`) and a gate that could not be evaluated
+  (`evaluation:<slot>`).
+
