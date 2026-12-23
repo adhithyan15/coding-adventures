@@ -12,6 +12,7 @@ import {
   Parser,
   ParseErrors,
   tapText,
+  reportLine,
 } from "../dist/index.js";
 
 async function main() {
@@ -107,7 +108,12 @@ async function main() {
     process.exit(child.status ?? (child.signal ? 1 : 0));
   }
 
-  // Otherwise, run self-corpus
+  // Otherwise, run self-corpus.  Its one sabotage mode is `always-pass`; running
+  // it under another name would claim a check that was not made.
+  if (sabotage !== "none" && sabotage !== "always-pass") {
+    console.error("usage error: the self-corpus accepts only --sabotage always-pass");
+    process.exit(USAGE_EXIT);
+  }
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const candidatePaths = [
     process.env.TF_CORPUS,
@@ -129,12 +135,12 @@ async function main() {
 
   const summary = await suite.run({
     seed: BigInt(seed),
-    sabotage: sabotage !== "none",
+    sabotage: sabotage === "always-pass",
     // The harness owns no output stream; this is where they are wired in.
     tap: tapText((line) => process.stdout.write(line + "\n")),
     report: {
-      info: (line) => process.stdout.write(line + "\n"),
-      problem: (line) => process.stderr.write(line + "\n"),
+      info: (line) => process.stdout.write(reportLine("info", line) + "\n"),
+      problem: (line) => process.stderr.write(reportLine("problem", line) + "\n"),
     },
   });
 

@@ -79,9 +79,13 @@ text of anything thrown, which may quote the input. To see them while debugging
 on your own machine, pass `revealCounterexamples: true` to `checkProperty`,
 `assertProperty` or `executeWarrantModule`. Do not turn it on where output is
 public. No environment variable is read.
-A self-test scans `src/` for host globals. `bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
+A self-test allows `src/` to import only its own files, `node:test` (in
+`runner.ts`) and `node:async_hooks` (in `sabotage.ts`), and bans host globals.
+`bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
 declares none of that authority; rebuilding it as a composition package is
 separate work.
+
+The self-corpus run accepts only `--sabotage always-pass`; other modes exit 2.
 
 ## Frozen public objects (CI-S16 R5)
 

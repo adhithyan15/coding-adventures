@@ -24,7 +24,19 @@ function inline(text: string): string {
     .replace(/##\[/g, "#\\u0023["); // a CI runner's legacy command syntax
 }
 
-const json = (text: string): string => JSON.stringify(text).replace(UNSAFE_IN_JSON, unicodeEscape);
+// `#\\u0023[` is still valid JSON and reads back as `##[`.
+const json = (text: string): string =>
+  JSON.stringify(text)
+    .replace(UNSAFE_IN_JSON, unicodeEscape)
+    .replace(/##\[/g, "#\\u0023[");
+
+/**
+ * One diagnostic as one line, for a `HostReport` implementation: a panic's stack
+ * has line breaks, and may hold text that looks like TAP or a CI command.
+ */
+export function reportLine(prefix: "info" | "problem", text: string): string {
+  return `${prefix}: ${inline(text)}`;
+}
 
 const BAIL_TEXT: Record<BailReason, string> = {
   InvalidTestId: "invalid test id",

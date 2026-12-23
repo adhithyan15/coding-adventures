@@ -471,6 +471,19 @@ export interface PbtOptions {
   revealCounterexamples?: boolean;
 }
 
+/**
+ * A value as JSON text.  `JSON.stringify` throws on a cycle, and runs the
+ * value's own `toJSON`, whose error may quote the input: nothing of what it
+ * throws is kept.
+ */
+function serialise(value: unknown): string {
+  try {
+    return String(JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
+  } catch {
+    return "unserializable";
+  }
+}
+
 export function checkProperty<T>(
   seed: bigint | number,
   options: PbtOptions,
@@ -531,7 +544,7 @@ export function checkProperty<T>(
       }
 
       if (!reveal) {
-        const reproStr = `iter:${iteration};steps:${steps};shrunk:${JSON.stringify(minimal, (_, v) => typeof v === "bigint" ? v.toString() : v)}`;
+        const reproStr = `iter:${iteration};steps:${steps};shrunk:${serialise(minimal)}`;
         const encoder = new TextEncoder();
         const digest = fnv1a64(encoder.encode(reproStr));
         return {
@@ -544,7 +557,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_COUNTEREXAMPLE,
-        message: `property falsified at iteration ${iteration}: initial=${JSON.stringify(candidate, (_, v) => typeof v === "bigint" ? v.toString() : v)}, minimal=${JSON.stringify(minimal, (_, v) => typeof v === "bigint" ? v.toString() : v)} after ${steps} shrink steps`,
+        message: `property falsified at iteration ${iteration}: initial=${serialise(candidate)}, minimal=${serialise(minimal)} after ${steps} shrink steps`,
       };
     }
   }

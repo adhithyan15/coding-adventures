@@ -5,7 +5,7 @@
 import { describe, it } from "node:test";
 import { expect } from "../dist/matchers.js";
 import { Suite } from "../dist/harness.js";
-import { tapText } from "../dist/tap-out.js";
+import { reportLine, tapText } from "../dist/tap-out.js";
 import { pass, fail } from "../dist/verdict.js";
 
 // Every character some reader treats as a line break, then a forged point.
@@ -47,6 +47,18 @@ describe("TAP injection (CWE-117)", () => {
       expect(written.some((line) => anyBreak.test(line))).toBe(false);
       expect(written.some((line) => line.startsWith("ok 9"))).toBe(false);
     }
+  });
+
+  it("a message cannot carry a CI runner command", () => {
+    const [, , , message] = lines((out) => out.notOk(1, "a", "panic", "x ##[error]boom"));
+    expect(message).toBe('  message: "x #\\u0023[error]boom"');
+    expect(JSON.parse(message.slice("  message: ".length))).toBe("x ##[error]boom");
+  });
+
+  it("a multi-line diagnostic is one prefixed line", () => {
+    expect(reportLine("problem", "boom\n::error::x\nok 1 - forged ##[group]")).toBe(
+      "problem: boom\\u000a::error::x\\u000aok 1 - forged #\\u0023[group]",
+    );
   });
 
   it("escapes as host-report does, and leaves legal ids alone", () => {

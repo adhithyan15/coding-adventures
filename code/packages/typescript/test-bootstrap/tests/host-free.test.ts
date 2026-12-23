@@ -11,27 +11,58 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { expect } from "../dist/matchers.js";
 
-// `process` and `console` are banned as words, in whatever way they are reached:
-// `process.env`, `process?.env`, `process["env"]`, `globalThis.process`,
-// `const { process: p } = globalThis`.  Comments are removed first, so prose may
-// use the words.  This catches mistakes, not an author hiding a name.
+// What `src/` may import: its own files, plus these two node modules, each only
+// where it is needed (`node.d.ts` declares their types).  Anything else, `fs` or
+// `node:child_process` under any spelling, is refused without being listed.
+const ALLOWED: ReadonlyMap<string, readonly string[]> = new Map([
+  ["node:test", ["runner.ts", "node.d.ts"]],
+  ["node:async_hooks", ["sabotage.ts", "node.d.ts"]],
+]);
+
+// Host globals need no import, so they are banned as words.  Comments are
+// removed first, so prose may use them.  This catches mistakes, not an author
+// hiding a name.
 const BANNED: readonly [string, RegExp][] = [
   ["console", /\bconsole\b/],
   ["process", /\bprocess\b/],
-  ["node:fs", /node:fs\b/],
-  ["node:child_process", /node:child_process\b/],
+  ["fetch", /\bfetch\b/],
+  ["Date.now", /\bDate\s*\.\s*now\b/],
+  ["Math.random", /\bMath\s*\.\s*random\b/],
+  ["eval", /\beval\b/],
+  ["Function(", /\bFunction\s*\(/],
+  ["import(", /\bimport\s*\(/],
+  ["require", /\brequire\b/],
 ];
 
-/** The source as TypeScript parses it, printed without its comments. */
-function code(name: string, text: string): string {
-  const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
-  return ts.createPrinter({ removeComments: true }).printFile(file);
+const parse = (name: string, text: string): ts.SourceFile =>
+  ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+
+/** Every module a file names in an import, a re-export or a `declare module`. */
+function specifiers(file: ts.SourceFile): string[] {
+  const found: string[] = [];
+  const add = (node: ts.Node | undefined): void => {
+    if (node && ts.isStringLiteralLike(node)) found.push(node.text);
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) add(node.moduleSpecifier);
+    else if (ts.isExternalModuleReference(node)) add(node.expression);
+    else if (ts.isModuleDeclaration(node)) add(node.name);
+    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) add(node.argument.literal);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
 }
 
 function violations(sources: ReadonlyMap<string, string>): string[] {
   const found: string[] = [];
   for (const [name, text] of sources) {
-    const stripped = code(name, text);
+    const file = parse(name, text);
+    for (const specifier of specifiers(file)) {
+      const relative = specifier.startsWith("./") || specifier.startsWith("../");
+      if (!relative && !ALLOWED.get(specifier)?.includes(name)) found.push(`${name}: import ${specifier}`);
+    }
+    const stripped = ts.createPrinter({ removeComments: true }).printFile(file);
     for (const [label, pattern] of BANNED) {
       if (pattern.test(stripped)) found.push(`${name}: ${label}`);
     }
@@ -62,11 +93,26 @@ describe("src/ is free of ambient host services", () => {
       ["destructure.ts", "const { process: p } = globalThis;", "process"],
       ["shorthand.ts", "const { env } = process;", "process"],
       ["cast.ts", "const v = (globalThis as unknown as { process?: { env?: string } }).process?.env;", "process"],
-      ["import.ts", 'import p from "node:process";', "process"],
+      ["import.ts", 'import p from "node:process";', "import node:process"],
       ["log.ts", "console.log(1);", "console"],
       ["log-optional.ts", "globalThis.console?.log(1);", "console"],
-      ["fs.ts", 'import * as fs from "node:fs";', "node:fs"],
-      ["spawn.ts", 'import { spawnSync } from "node:child_process";', "node:child_process"],
+      ["fs.ts", 'import * as fs from "node:fs";', "import node:fs"],
+      ["bare-fs.ts", 'import { readFileSync } from "fs";', "import fs"],
+      ["spawn.ts", 'import { spawnSync } from "node:child_process";', "import node:child_process"],
+      ["bare-spawn.ts", 'import { spawnSync } from "child_process";', "import child_process"],
+      ["reexport.ts", 'export * from "node:net";', "import node:net"],
+      ["import-equals.ts", 'import os = require("node:os");', "import node:os"],
+      ["import-type.ts", 'type S = import("node:http").Server;', "import node:http"],
+      ["package.ts", 'import x from "left-pad";', "import left-pad"],
+      ["misplaced.ts", 'import { it } from "node:test";', "import node:test"],
+      ["hooks.ts", 'import { createHook } from "node:async_hooks";', "import node:async_hooks"],
+      ["fetch.ts", 'void fetch("http://x");', "fetch"],
+      ["clock.ts", "const t = Date.now();", "Date.now"],
+      ["random.ts", "const r = Math.random();", "Math.random"],
+      ["eval.ts", 'eval("1");', "eval"],
+      ["function.ts", 'const f = new Function("return 1");', "Function("],
+      ["dynamic.ts", 'const m = await import("./x.js");', "import("],
+      ["require.ts", 'const m = require("x");', "require"],
       // A `//` inside a string or regex must not hide what follows it.
       ["after-string.ts", 'const u = "http://x"; const v = process.env;', "process"],
       ["after-regex.ts", "const r = /[/]*'/; console.log(r);", "console"],
@@ -74,6 +120,14 @@ describe("src/ is free of ambient host services", () => {
     for (const [name, text, label] of forms) {
       expect(violations(new Map([[name, text]]))).toContain(`${name}: ${label}`);
     }
+  });
+
+  it("relative imports and the two allowed modules in their own files pass", () => {
+    const fine = new Map([
+      ["runner.ts", 'import nodeTest from "node:test";\nimport { x } from "./x.js";\nisMockFunction(x);'],
+      ["sabotage.ts", 'import { createHook } from "node:async_hooks";'],
+    ]);
+    expect(violations(fine)).toEqual([]);
   });
 
   it("comments and longer words are not hits", () => {

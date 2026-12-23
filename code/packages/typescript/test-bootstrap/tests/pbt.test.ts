@@ -402,6 +402,24 @@ describe("PBT High-Level Generator and Assertions API", () => {
     }
   });
 
+  it("an input that cannot be serialised leaks nothing", () => {
+    const circular: { secret: string; self?: unknown } = { secret: "424242" };
+    circular.self = circular;
+    const hostile = {
+      toJSON(): never {
+        throw new Error("toJSON saw 424242");
+      },
+    };
+    for (const input of [circular, hostile]) {
+      for (const revealCounterexamples of [false, true]) {
+        const verdict = checkProperty<unknown>(42n, { revealCounterexamples }, () => input, () => false);
+        const message = verdict.status === "fail" ? verdict.message : "";
+        expect(message).toContain(revealCounterexamples ? "unserializable" : "repro-fnv:");
+        expect(message).not.toContain("424242");
+      }
+    }
+  });
+
   it("revealCounterexamples: true prints the input, for local debugging", () => {
     const [falsified, panicked, generator, asserted] = failures({ revealCounterexamples: true });
     for (const message of [falsified, panicked, generator, asserted]) {
