@@ -697,6 +697,172 @@ team gets that for the regexes it already has. Moving to SafeX source then
 adds SafeX's readability. Like every claim here, the resource contract
 carries the evidence status in §12.
 
+### 7.5 The `rust-regex` and `ecmascript` allowlists (M7, `safex-regex`)
+
+This section is the version 1 allowlist of the first two dialect front ends.
+It lives in the crate `safex-regex`, which depends only on `safex-vm`.
+
+**Policies.** `leftmost-first`, `ambiguity: report`, `scope: api`, captures in
+repetition and lazy repetition forbidden. The host states the API mode:
+`search`, `at-start` or `full-match`.
+
+**Input.** A pattern is a Unicode scalar string, and so is every text it is run
+on. `ecmascript` requires the `u` flag (`SFX-DIA-002`); `v`, `g` and `y` are
+rejected.
+
+**Accepted, with the dialect's meaning:**
+
+| Construct | `rust-regex` | `ecmascript` (`u`) |
+|---|---|---|
+| Literals; escapes of syntax characters, `\n \r \t \f \v`, hexadecimal and Unicode escapes | yes (`\a`, any ASCII punctuation) | yes (`\cX`, `\0`, surrogate pairs) |
+| `[...]`, ranges, negation | yes, and POSIX `[[:name:]]` | yes; `[^]` matches any scalar |
+| `.` | all but LF (`s`: all; `R`: not CR either) | all but LF, CR, U+2028, U+2029 (`s`: all) |
+| `\d \w \s` and negations | Unicode; ASCII under `(?-u)` | `\d`, `\w` ASCII; `\s` is the ECMAScript whitespace set |
+| `\p{L}`, `\p{Lu}`, `\p{Ll}`, `\p{Nd}`, `\p{White_Space}` | yes | yes |
+| alternation; `(...)`, `(?:...)`, `(?<name>...)` | yes, and `(?P<name>...)` | yes |
+| `* + ?`, `{m}`, `{m,}`, `{m,n}`, greedy | yes | yes |
+| `^ $` without `m` | start and end of text | the same |
+| `^ $` with `m` | LF lines; CR LF, LF, CR lines with `R` | LF, CR, U+2028, U+2029, each on its own |
+| `\A \z` | yes | no |
+| `\b \B` | the Unicode word set; ASCII under `(?-u)` | the ASCII word set, plus U+017F and U+212A under `i` |
+| flags | `i m s R u`, inline or set by the host | `i m s u d`, set by the host |
+
+**Mappings that are not one node.** LF and ECMAScript line anchors become
+windows: `^` is "not after any character except a terminator", `$` the mirror
+image. A Unicode `\b` is a choice of two window pairs. A literal or set under
+`i` becomes the set of its case variants, including U+017F for `s` and U+212A
+for `k`. Under `i`, a non-ASCII character that simple case folding pairs with
+another is rejected, as is any `\p{...}` (`SFX-DIA-016`).
+
+**Rejected.** Everything else, each with a diagnostic (§9). Beyond §7.1:
+
+- a lazy quantifier, unless its bounds are equal (`SFX-DIA-012`): the VM has
+  no lazy repetition;
+- a capture inside a quantifier that can match more than once
+  (`SFX-DIA-013`). A caller that needs no captures may ask for them to be
+  discarded, and then the group is accepted;
+- in `ecmascript`, a quantifier with optional rounds over an item that can
+  match nothing (`SFX-DIA-014`): ECMAScript discards an empty round and
+  backtracks, which priority order does not do;
+- stacked quantifiers (`SFX-DIA-019`), which in the other dialects would read
+  as possessive (`SFX-DIA-008`), and a quantified assertion (`SFX-DIA-020`);
+- anything that could match other than a whole scalar (`SFX-DIA-021`).
+
+**Iteration.** `find all` follows the `regex` crate, which the VM reproduces:
+an empty match where the previous match ended is skipped. ECMAScript's
+`matchAll` keeps such a match, so `safex-regex` refuses `find all` for an
+`ecmascript` pattern that can match the empty string. `split` and `replace`
+are not offered by the front end.
+
+**Leftmost-first is kept, not translated away.** A dialect pattern compiles
+under `leftmost-first`. `explain` separately runs the SAFEX20 §7 check on the
+same structure and, where it can, shows a text on which `leftmost-longest`
+(what SafeX source would do) finds a different match.
+
+**Budgets of the front end** (before the core's):
+
+| Limit | Default | Error |
+|---|---|---|
+| pattern bytes | 65,536 | `SFX-LIM-001` |
+| group depth | 64 | `SFX-LIM-002` |
+| syntax nodes (each literal character is one) | 65,536 | `SFX-LIM-002` |
+| capture groups | 255 | `SFX-LIM-002` |
+| items in one class | 4,096 | `SFX-LIM-002` |
+| class ranges, summed over the pattern | 65,536 | `SFX-LIM-002` |
+| repetition count | 10,000 | `SFX-LIM-003` |
+
+Errors are never capped in number; the pattern's size bounds them (printing
+shows the first 20 and counts the rest). A limit
+stops the parse. `explain` caps its findings (not errors) at 64.
+
+**`explain` (SAFEX20 §8) in `safex-regex`.** It runs no host engine and reports
+the refusals, a structural backtracking analysis, the SAFEX20 §7 check over the
+same tree, a generated text on which `leftmost-longest` finds a different
+match, and these findings: `SFX-RX-EXPONENTIAL`, `-POLYNOMIAL`, `-RESCAN`,
+`-OVERLAP`, `-UNANCHORED`, `-PARTIAL-ANCHOR`, `-SHORTHAND`, `-END-ANCHOR` and
+`-POLICY`.
+- **Backtracking analysis.** A backtracking engine that fails has tried every
+  path of the pattern's NFA over the text it read, so the question is the
+  degree of ambiguity of that NFA. It is decided with the standard criteria
+  (Weber and Seidl 1991; Weideman, van der Merwe, Berglund and Watson, CIAA
+  2016; product constructions as in Allauzen, Mohri and Rastogi, DLT 2008):
+  - *exponential*: some state has two different paths back to itself over one
+    word (found in the pair product);
+  - *polynomial*: states `p != q` have paths `p -> p`, `p -> q` and `q -> q`
+    over one word (found in the triple product). A chain of `d` such pairs,
+    each reachable from the one before, gives degree `d + 1` ("about n^2" for
+    `a*a*`);
+  - *rescan*: the same test from an added retry state that loops on every
+    character, which models an unanchored search. Such a link may not pass
+    through a state from which the end is reachable with no test, because an
+    attempt that gets there succeeds and no later start is tried.
+- **What is modelled.** The NFA is a Thompson program with branches in
+  priority order, counts written out copy by copy, and one state per character
+  or class; an edge carries the number of different empty paths behind it.
+  Every state counts as accepting, since a path that later fails still costs
+  the engine. The empty-iteration rule applies to optional rounds only: in
+  `ecmascript` a round that read nothing fails. `rust-regex` does not
+  backtrack, so its syntax is read with the rule of PCRE2: an empty round
+  leaves an unbounded loop (`*`, `+`, `{m,}`), but `{m,n}` is written out as
+  copies, and an empty copy goes on to the next one. Both have every
+  ECMAScript path and more.
+  `^` without `m` is passed only before the first character, and nothing is
+  read after `$` without `m`. Every other assertion is assumed able to pass,
+  which can only add warnings. Lazy quantifiers and captures in repetitions
+  (refused by the front end) do not change the set of paths and are analysed.
+- **What the verdict covers.** One search. Repeating it over a text
+  (`find_all`, `matchAll`) is not analysed and can be quadratic where one
+  search is linear (`a(?:a*b)?`); `explain` says so. For `rust-regex` the
+  verdict is about a backtracking engine the pattern is moved to; Rust's own
+  `regex` is linear, and `explain` says that too.
+- **It over-approximates.** Paths are counted without using branch order to
+  stop at a success, so `(?:a|a*b)` is a "rescan" though V8 is linear on it.
+  On patterns shaped like those in published packages, at most 36% of the
+  flagged patterns were not observed to be slow; that is an upper bound, since
+  a weak attack text looks the same as a false warning.
+- **Constant factors.** With no growth, the report is "not analysed" when the
+  ways through the pattern exceed 10,000; when ways times length exceeds
+  100,000 (anchored) or 2,000 (a search); or when one walk between two
+  characters exceeds that cap by itself. *Length* is the number of nodes of
+  the compiled program, assertions, groups and empty branches included, or
+  the longest walk between two characters if that is more, plus 100 if there
+  is a loop. A single way is never costly by its length alone. A pattern under
+  the cap is not therefore cheap: up to 100,000 steps for one character.
+- **Budgets.** 512 positions, 32,768 program nodes, 4,096 kinds of character
+  and 4,000,000 elementary steps (a kept product state or edge costs 8, which
+  also bounds memory). Over any of them the report is "not analysed", except
+  that pairs already found stand, with the degree as "at least" (also when
+  only the search's rescan was found: "at least n^2", never "rescan").
+- **Counts that do not fit.** Then, and when the constant factor is over its
+  cap, the pattern is read once more with every count over 3 turned into a
+  loop. A growth found only there is reported as "possible"
+  (`SFX-RX-POSSIBLE`), with no degree.
+- **It fails closed.** "Nothing found" is reported only when every part of the
+  regex is in the NFA, both criteria ran to the end and the constant factor is
+  under its cap. A refused construct (lookaround, backreference, atomic group,
+  a count over the limit and so on) gives a finding or "not analysed", and its
+  body is still looked into. "Nothing found" is a statement about this NFA
+  model under the semantics above. It is not a safety verdict, and it does not
+  mean fast: an engine may differ from the model, and may be slow by a
+  constant factor on a long text.
+- **Differs from SAFEX20 §8:** the SafeX source rendering is offered only when
+  the ambiguity check passes and every construct has a spelling, and it is
+  **not** compiled by this crate, which does not depend on the SafeX front
+  end. A word boundary has no spelling as a position, so it gets none.
+- **Gap:** no test in the repository re-parses the rendering with the SafeX
+  front end; it has only been checked by hand against a development copy.
+
+**Unicode version: a stated difference from the host.** The classes and case
+folding are those of **Unicode 16.0** (`UNICODE_VERSION`, from
+`regex-syntax` 0.8), whatever engine the regex came from. A host on a later
+version differs on the characters added since: Node on Unicode 17 has more
+letters under `\p{L}` and more case pairs under `iu`. `explain` says so
+(`SFX-RX-UNICODE-VERSION`) where a pattern depends on it, and a test pins the
+version.
+
+**`{0}`.** As `regex` does, the Rust dialect gives no slot to groups repeated
+zero times after the last group that can take part; ECMAScript keeps them.
+
 ## 8. Other front ends
 
 A front end may be written in any language and may define any syntax. It
@@ -735,6 +901,28 @@ All front ends share the same IDs. This spec adds:
 | `SFX-OP-001` | An operation the pattern's allowed-operations set excludes |
 | `SFX-DIA-001` | A dialect construct, flag or escape not on the allowlist |
 | `SFX-DIA-002` | ECMAScript without `u` or `v` |
+| `SFX-DIA-003` | Malformed pattern |
+| `SFX-DIA-004` | Backreference |
+| `SFX-DIA-005` | Lookahead |
+| `SFX-DIA-006` | Lookbehind |
+| `SFX-DIA-007` | Atomic group |
+| `SFX-DIA-008` | Possessive quantifier |
+| `SFX-DIA-009` | Unsupported or stateful flag |
+| `SFX-DIA-010` | Recursion or subroutine call |
+| `SFX-DIA-011` | Conditional |
+| `SFX-DIA-012` | Lazy quantifier |
+| `SFX-DIA-013` | Capture inside a repetition |
+| `SFX-DIA-014` | Repetition over a possibly empty item (ECMAScript) |
+| `SFX-DIA-015` | Unsupported word boundary form |
+| `SFX-DIA-016` | Case-insensitive matching beyond the supported folding |
+| `SFX-DIA-017` | Class set operation or nested class |
+| `SFX-DIA-018` | Unicode property not on the allowlist |
+| `SFX-DIA-019` | Stacked quantifier |
+| `SFX-DIA-020` | Quantified assertion |
+| `SFX-DIA-021` | A match that need not be whole Unicode scalars |
+| `SFX-DIA-022` | A class that matches nothing |
+| `SFX-DIA-023` | Control verb or callout |
+| `SFX-DIA-024` | Pattern bytes that are not UTF-8 |
 
 ## 10. Acceptance evidence
 
