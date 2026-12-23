@@ -69,6 +69,11 @@ pub(crate) fn pick(rng: &mut dyn Rng, n: u64) -> u64 {
 }
 
 /// Finite ceilings for one generation call.
+///
+/// Raising a size limit (`max_candidates`, `max_results`, `max_text_bytes`,
+/// `max_work`, `max_states`, `max_state_bytes`) can turn a typed error into an
+/// allocation abort: see [`crate::Limits`]. With `max_work` unlimited,
+/// `worst_case` peaked at about 8 times the length of the text (measured).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenerationLimits {
     /// Candidate texts built and tried.

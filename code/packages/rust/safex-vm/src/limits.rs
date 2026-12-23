@@ -48,63 +48,123 @@
 //!
 //! Lowering and validation run before the check and are bounded by the node
 //! and instruction budgets, not by a byte budget.
+//!
+//! # Raising a size limit
+//!
+//! A budget gives a typed error only if the process can still allocate what
+//! the budget allows. Much of the memory is allocated infallibly (SAFEX21
+//! §12.2), and a failed allocation of that kind **aborts the process**. So
+//! raising a size limit trades a typed error for a possible abort. Keep the
+//! limits for untrusted patterns at or near the defaults.
+//!
+//! To size a raised limit: compiling took about **752 bytes per
+//! instruction** at the peak, measured with every limit at `u64::MAX` (2^22
+//! instructions took 3.0 GiB; 2^24 needed more than 12 GB). This is a
+//! measurement on one 64-bit machine, not a bound.
 
 /// Finite ceilings for compiling and running one pattern.
+///
+/// **Raising a size limit can turn a typed error into an abort.** Much of the
+/// memory these limits allow is allocated infallibly, so a limit larger than
+/// the machine can hold ends the process instead of returning an error. Keep
+/// the limits for untrusted patterns at or near [`Limits::default`]. A
+/// compiled instruction took about 752 bytes at the peak (measured, not a
+/// bound), so `max_instructions` of 2^22 allows about 3 GiB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// IR nodes.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_ast_nodes: usize,
     /// Tree depth.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_nesting_depth: usize,
     /// Set ranges, summed over all `Set` nodes.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_class_ranges: usize,
     /// Capture-name bytes, summed over all captures.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_name_bytes: usize,
     /// Largest repetition bound.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_repeat: u32,
     /// Two per capture.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_capture_slots: usize,
     /// Lowering actions plus program-validation actions (each separately).
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_compile_steps: u64,
     /// Instructions in the program.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_instructions: u64,
     /// Work in the ambiguity check (SAFEX20 §7). Running out is "not
     /// analysed", which refuses compilation under `ambiguity: reject`.
     pub max_ambiguity_check_steps: u64,
     /// Bytes the ambiguity check may keep. Running out is "not analysed".
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_ambiguity_check_bytes: u64,
     /// Conservative bytes for the program and its tables.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_program_bytes: u64,
     /// UTF-8 bytes of input.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_input_bytes: usize,
     /// Scalars read, cumulative over one call (re-reads count).
     pub max_decode_steps: u64,
     /// Weighted VM work for `is_match` and `find`.
     pub max_match_steps: u64,
     /// Threads in one VM thread list.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_live_threads: usize,
     /// Conservative logical bytes of VM workspace. What one search does not
     /// need is the room an iteration has for its memo of dead states.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_vm_workspace_bytes: u64,
     /// Weighted VM work for a whole `find_all`, `split` or `replace`.
     pub max_iteration_steps: u64,
     /// Matches returned or replaced by one call.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_matches: usize,
     /// Bytes of `split` pieces or `replace` output.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_output_bytes: usize,
     /// Memory for the list of results itself: each returned match and its
     /// capture slots, or each `split` piece.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_result_bytes: usize,
     /// Parts in a `replace` template.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_template_parts: usize,
     /// The longest text an `after` or `before` window may match, in
     /// characters.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_context_chars: u32,
     /// The longest text a capture used by `the same text as` may hold, in
     /// characters. It is the factor `K` of the cost model.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_same_text_length: u32,
     /// The deepest `nested` may be asked to go. Its program grows linearly
     /// with the depth.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_nesting_depth_match: u32,
 }
 
