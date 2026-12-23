@@ -71,7 +71,7 @@ and the change logs act as an append only log with things like tombstones".
 | D13 | Order: this TypeScript spec with the in-memory file system as acceptance; the blog as second pilot; the proof step per language; KILN21 r7 parked. | §9–§11 |
 | D14 | "Warrant doesn't re generate implementations. We can add a flag or something for it to generate stub implementation in a given language." A stub is written only on explicit request, once; there is no create-if-missing. | §3.6, §6.1 |
 | D15 | The TypeScript lexer and parser are generated from `code/grammars/warrant/` by the repo's grammar tooling, in their own small package; a separate package emits from the AST. | §3.7, §11 |
-| D16 | "We can have composition in packages as well. So, I won't restrict it to programs. I am fine with *-composition packages being the only one that can import implementations." Programs under `code/programs/` compose too, and every such import still needs a justification. | §2.2 R6 |
+| D16 | "We can have composition in packages as well. So, I won't restrict it to programs. I am fine with *-composition packages being the only one that can import implementations." Correction, same day: "Apps already go through packages as they are just packages. Programs are often test programs. I wouldn't read too much into the naming." So `*-composition` is the only composer role, wherever it lives, and every implementation import still needs a justification. | §2.2 R6 |
 | D17 | "Export a factory in the implementation package and have the interface be in the contracts package." One package per implementation of a contract; concrete classes are not exported. | §6.1, §7.5 |
 | D18 | The canonical `.warrant` source lives in `code/specs/contracts/<contract>/`. | §3.1 |
 | D19 | "I want to eventually retire required_capabilities.json but for historical reasons we need it here. But in the future, you would import file::env into Warrant or have Warrant files specifically for that so that the interface you get injected for accessing the file system and others is very narrow and you cannot do anything outside of that." | §12.1 |
@@ -88,7 +88,7 @@ equivalent separators. No field and no list decides it.
 | **Contracts** | `-contracts` | interfaces, branded refinement types and guards, records, error codes, factory interfaces; validation and error types are interface code, and there is nothing else | Warrant; committed; drift-checked |
 | **Test kit** | `-test-kit` | doubles, shattering, hostile and fuzz vectors, the conformance suite, the composer shim | Warrant; committed; drift-checked |
 | **Implementation** | `-<variant>-implementation` | one implementation of one contract, e.g. `filesystem-memory-implementation` | its author; a stub only on request (§6.1) |
-| **Composer** | `-composition`, or any program under `code/programs/` | code that *constructs* implementations and wires them into consumers | people |
+| **Composer** | `-composition` (the only role; a directory such as `code/programs/` confers nothing) | code that *constructs* implementations and wires them into consumers | people |
 | **Consumer** | any other name | code that *uses* contracts | people |
 
 `<variant>` is one or more lowercase words (`memory`, `node-fs`, `blockchain-git`). The
@@ -113,7 +113,7 @@ tests can load. Edges are classed `package`, `toolchain` or `test-support` by th
 | R3 | No `*-implementation` is in the closure of a `*-contracts` or `*-test-kit`. | policy | No |
 | R4 | A `*-implementation` depends on contracts (its own and its collaborators') and, as dev edges, on test kits. No implementation or composer is in its closure; collaborators arrive through factory parameters typed by contracts (CLAUDE.md rule 16). | policy | No |
 | R5 | Every edge whose target is, or whose target's closure contains, a `*-implementation` needs a **justification** (§7.2). Dev edges count: tests cannot depend on the real one. | policy | It *is* the justification |
-| R6 | **Only a composer may hold such an edge**: a `*-composition` package or a program under `code/programs/` (D16). A justification on any other package is refused (`VER37_NOT_A_COMPOSER`), whatever it says. | policy | No |
+| R6 | **Only a composer may hold such an edge**: a `*-composition` package, wherever it lives (D16). Location, for example `code/programs/`, confers no composer status. A justification on any other package is refused (`VER37_NOT_A_COMPOSER`), whatever it says. | policy | No |
 | R7 | Every contract with constructible objects declares a factory port. | Warrant checker (W3708) | No |
 | R8 | A composer library's public surface returns only contract types; it never exports an implementation value or type. | TypeScript type-aware lint | No |
 | R9 | Composer logic is tested against doubles: for each contract whose implementation it holds, a composer has a dev edge to that test kit and a test that imports it, and it calls implementation factories only in its wiring module (`src/wiring.ts`, or a program's entry file). | policy and type-aware lint | No |
@@ -123,7 +123,8 @@ so consumers never import composers.
 
 ### 2.3 Composers
 
-**Applications** under `code/programs/<lang>/` are composition roots. **Composer libraries**
+**Applications are ordinary packages** (D16): an app wires implementations only through
+`*-composition` packages, or by being named `*-composition` itself. **Composer packages**
 named `*-composition` take N contracts and return an interface, for example
 `composeBlogStorage(deps): BlogStorageFactory` built from a memory file system and an LRU cache.
 A composer's own logic is tested against doubles (R9). Its integration tests run real
@@ -652,7 +653,7 @@ the composer's `package.json`, keyed by dependency name (the issue number is ill
 ```json
 "dependencyJustifications": {
   "@coding-adventures/filesystem-memory-implementation": {
-    "reason": "note-index-app is the composition root; it picks the in-memory file system so the web build needs no host file access.",
+    "reason": "note-index-composition is the composition root; it picks the in-memory file system so the web build needs no host file access.",
     "issue": 12345
   }
 }
@@ -902,7 +903,7 @@ reserved and disabled.
 | `filesystem-test-kit` | test kit | generated, beside it |
 | `filesystem-memory-implementation` | implementation | stub requested once (§6.1), then written; stores nodes in a `Map`, so `readDir` naturally returns insertion order, which the contract does not promise |
 | `note-index` | consumer | `buildIndex(fs: FileSystem, dir: Path): Promise<readonly string[]>`: the titles of the `.md` files in `dir`, sorted by title |
-| `note-index-app` | composer, in `code/programs/typescript/` | calls `createMemoryFileSystemFactory()`, seeds notes, calls `buildIndex` |
+| `note-index-composition` | composer (`*-composition`), in `code/packages/typescript/` | calls `createMemoryFileSystemFactory()`, seeds notes, calls `buildIndex` |
 
 The existing `typescript/file-system` package, one VFS class with an inode table, is not touched;
 its migration is a later candidate (§10). The correct consumer sorts its own output, so neither
@@ -923,7 +924,7 @@ Each demonstration has negative controls, so it cannot pass vacuously.
 **A1. An implementation-only change rebuilds only that implementation and its composers.**
 Replace the memory implementation's `Map` with a sorted trie; the contract is unchanged. The
 rebuild set must be exactly `filesystem-memory-implementation` (build, unit tests, conformance,
-extractability) and `note-index-app` (build, tests). No action of `filesystem-contracts`,
+extractability) and `note-index-composition` (build, tests). No action of `filesystem-contracts`,
 `filesystem-test-kit` or `note-index` runs. This holds at package level on today's build tool and
 at action level under Kiln. *Negative controls:* add
 `import "../filesystem-memory-implementation/src/trie.ts"` to `note-index`, which must give
@@ -934,7 +935,7 @@ at action level under Kiln. *Negative controls:* add
 `op rename(from: Path, to: Path)` to `FileSystem` and regenerate. Both generated packages change
 and their drift checks pass. The memory implementation fails `tsc` ("missing `rename`") until its
 author adds the method, then must pass the new conformance traces. `note-index` and
-`note-index-app` rebuild. Then edit only a doc comment in the `.warrant`: under Kiln, the contracts'
+`note-index-composition` rebuild. Then edit only a doc comment in the `.warrant`: under Kiln, the contracts'
 and test kit's `drift` and `build` actions run, surface digests are unchanged, and **nothing else runs**.
 Today's package-level build tool still rebuilds dependents; the difference is §8.3's measured
 benefit. *Negative control:* hand-edit `filesystem-contracts/src/ports.ts` without changing the
@@ -962,7 +963,7 @@ kit's shim) writes `b.md` then `a.md` into the real memory implementation and as
 `["A", "B"]` under **every** mandatory shim schedule. Reversal happens to sort that result, but the
 "as returned" schedule yields `["B", "A"]` and fails. The memory implementation passes conformance
 at the same head, so the verdict is H2, `composer-bug-or-caller-reliance`, with `note-index` listed
-first and `note-index-app` second.
+first and `note-index-composition` second.
 
 *Negative controls:* the weakened kit fails its own shatter-coverage self-check
 (`VER37_SHATTER_COVERAGE`), so in the real repo the slip is also caught at the kit. A shim fixture

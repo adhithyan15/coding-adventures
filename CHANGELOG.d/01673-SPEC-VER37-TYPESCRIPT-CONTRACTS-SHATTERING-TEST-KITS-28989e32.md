@@ -8,7 +8,7 @@
   - `*-implementation` packages, owned by their authors and never regenerated; a one-shot stub
     is written only on request.
 
-  Consumers depend only on contracts. Only `*-composition` packages and programs import
+  Consumers depend only on contracts. Only `*-composition` packages (wherever they live) import
   implementations, and each such edge needs a justification stored in `package.json`. Factories have their own interfaces, and each
   class implements one interface.
 
