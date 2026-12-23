@@ -146,6 +146,8 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  // Sharded so concurrent TLS changes stop sharing one append point (#22149).
+  "code/packages/rust/tls-platform/CHANGELOG.md": 4,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   // Chief of Staff / Vault package changelogs below the usual floor: each must
