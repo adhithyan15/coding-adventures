@@ -1,0 +1,575 @@
+# SAFEX21: the SafeX VM, its pattern IR, and the front-end contract
+
+## 0. Status and scope
+
+**Status: proposed.** This is a specification, written before
+implementation. Nothing in it is implemented yet. It builds on:
+- the checked-construction, budget and failure rules of
+  [SAFEX00](SAFEX00-checked-pattern-language.md);
+- the private v0 Pike VM program, its boolean execution
+  ([SAFEX04](SAFEX04-rust-boolean-execution.md)) and its emitted-program
+  validator ([SAFEX18](SAFEX18-rust-emitted-program-validation.md)).
+
+This spec makes that engine a **separate, versioned layer**: a pattern IR, a
+VM instruction set, and their validators. Any number of front-end languages
+can compile to it:
+- [SAFEX20](SAFEX20-readable-pattern-language.md), the readable SafeX
+  language, is the reference front end;
+- SAFEX23 (planned) will add composition and modules.
+
+§12 states the evidence status of every claim made here. Until that evidence
+exists, each guarantee below is a **design requirement**, not an established
+fact.
+
+**Order of work (decided 22 December 2026).** The IR, core, VM and the SafeX
+front end are finished in Rust first. Node, Python and Ruby then get native
+extensions of the same core. A front end written in another language reaches
+the core through those extensions (§8).
+
+## 1. Why the engine is separate from the language
+
+People will disagree about syntax. Some will want something Python-like, others
+a builder API, and many will want to keep the regexes they already have. None
+of that should touch the engine's resource guarantees. So the design separates
+two things that regex engines entangle:
+
+| Property | Where it lives | Who can change it |
+|---|---|---|
+| **Resource safety:** bounded work, bounded memory, typed failure, no backtracking | The core and the VM (this spec) | Nobody. Every front end gets it, and no front end can weaken it |
+| **Meaning and readability:** syntax, scope, result-unambiguity, which constructs exist | The front end (SAFEX20 for SafeX), within the policies of §4.2 | Each front end |
+
+A new syntax is then a parser that emits IR, not a new engine.
+
+An existing regex dialect is a front end too:
+- constructs on its allowlist compile;
+- everything else is **rejected by the front end, the IR validator or the
+  core**, before a program exists.
+
+The program validator (§6) is a last line of defence. A rejection there is a
+compiler bug (`SFX-INT-001`), never the normal way a construct is refused.
+
+## 2. The pipeline
+
+```text
+ front end (any syntax)        core (Rust, shared by all)                      VM
+ ----------------------        ---------------------------------------------   -----------
+ source --parse--> IR  --->    IR validator -> core checks -> lowering    ---> program
+                               (structure,     (budgets,      (expansion,      validator
+                                placement,     preconditions, products,        (closed
+                                closed node    policies)      instructions)     opcodes,
+                                catalog)                                        payloads)
+                                                                                   |
+                                                                       CheckedPattern -> execution
+```
+
+Each stage can reject, with a typed error and a stable ID (§9). Only a
+program that passes all of them becomes a `CheckedPattern`. In-process Rust
+IR and decoded serialized IR go through **the same** IR validator and core
+checks. There is no trusted shortcut.
+
+## 3. The pattern IR
+
+### 3.1 Why a tree IR as well as instructions
+
+Front ends target a **tree IR**, not raw VM instructions:
+- the ambiguity check (SAFEX20 §7), the primitive preconditions and the
+  plain-language reading all need structure that instructions have lost;
+- diagnostics must point back to the front end's source.
+
+The core lowers the IR to instructions. Front ends never emit instructions,
+and the core never loads a program from outside itself (§6).
+
+### 3.2 Pattern header
+
+Every IR pattern has a header, set by the front end and checked by the core:
+
+| Field | Values |
+|---|---|
+| `extent` | `whole-text`, `at-start`, `search`, `each-line(family)` |
+| `policies` | The five policies of §4.2 |
+| `ir_version` | Integer. An unknown version is rejected |
+
+`extent` is the *only* source of the pattern's scope. The core **lowers it into
+the program** as anchors before `Match`, never as a filter
+applied to a match afterwards. Post-filtering gives wrong answers under
+`leftmost-first`: for example, a whole-text `a|ab` on `"ab"` would find `"a"`
+and then fail the end check. The extent is:
+- under `each-line`, every line is a **separate VM run** with one candidate
+  start, and no instruction consumes or looks past that line's end. That is
+  what makes `each-line` a fixed-start extent. All line runs of one call share
+  that call's meters and workspace, which are never reset per line;
+- SafeX scopes map to it one to one;
+- a regex dialect front end sets it from the **API call the host uses**
+  (§7.3), not from the pattern text alone.
+
+### 3.3 Closed node catalog
+
+Every node carries an opaque **source span**, used only in diagnostics. The
+catalog is closed. A new node kind needs a spec revision with semantics,
+budgets, a validator rule and evidence (SAFEX00).
+
+| Node | Payload | Lowering |
+|---|---|---|
+| `Literal` | A non-empty scalar sequence, plus a case mode (§5.1) | `Char` / `Class` |
+| `Empty` | None. Matches the empty string; used for an empty parameter value | Nothing |
+| `Set` | Canonical sorted, non-touching scalar ranges | `Class` |
+| `Seq` | Ordered children | Concatenation |
+| `Choice` | Children | `Split` |
+| `Repeat` | Child, `min`, `max` (or unbounded), greedy or lazy | `Split`/`Jmp`, expansion charged to compile budgets |
+| `Capture` | Name (or dialect index), child, value modifier | `Save` pairs |
+| `Position` | A kind from the closed §5.1 assertion set | `Assert` |
+| `ScanUpTo` | A literal set satisfying SAFEX20 `SFX-PRIM-004`, anchoring, include flag | `Scan`, then the literal set if included |
+| `Context` | Direction, polarity, child (maximum length derived by the core) | `Look` |
+| `SameChoice` | A capture name over a finite set | Expanded into branches |
+| `SameCount` | A capture name, the counted child, the relation (equal, or at least) | Expanded into branches |
+| `SameText` | A capture name | `EqualText` |
+| `RunSame` | A minimum length | `SamePrev` loop |
+| `Nested` | Open, close, depth bound, inner child | Expanded to the depth bound |
+| `Intersect` | Children that must all account for the same span | Product construction, under `max_determinization_states` |
+| `Except` | A child and the excluded child | Difference construction, under `max_determinization_states` |
+| `Param` | A parameter name | Replaced by `Literal` or `Empty` at instantiation (SAFEX20 §4.10) |
+
+The IR has no backreference, recursion, atomic, possessive, conditional or
+code node. A front end that meets one of those either maps its *job* to a
+node above or rejects it.
+
+### 3.4 Placement rules
+
+The IR validator enforces where each node may appear. These rules hold under
+every policy:
+
+| Inside | Allowed | Forbidden |
+|---|---|---|
+| `Context`, `Intersect` and `Except` children | `Literal`, `Empty`, `Set`, `Seq`, `Choice`, greedy `Repeat`, `Position` | Everything else, including captures, equality nodes, `ScanUpTo`, `Nested`, `Param`, lazy `Repeat`, and a nested `Context`, `Intersect` or `Except` (`SFX-IR-003`) |
+| Any repetition that can match more than once: a `Repeat` with `max` above 1, `Nested`, and the counted child of `SameCount` | Anything except as below | A `Capture` that `SameText`, `SameChoice` or `SameCount` refers to, whatever the `captures_in_repetition` policy (`SFX-IR-004`) |
+| Anywhere | `SameText`, `SameChoice`, `SameCount` | A reference to a capture that is undefined, defined later, inside a `Context`, inside a repetition, or not present on every path that reaches the reference (`SFX-IR-005`) |
+| A finished `CheckedPattern` | — | Any unresolved `Param` (`SFX-IR-006`) |
+
+The raw-value rule (SAFEX20 `SFX-PRIM-007`) applies to every capture that
+`SameText`, `SameChoice` or `SameCount` refers to.
+
+### 3.5 Interchange form
+
+The IR has a canonical, versioned binary form, so a front end written in
+Python, TypeScript, Ruby or any other language can hand a pattern to the Rust
+core through a native extension. The core treats it as **untrusted input**:
+- it decodes under SAFEX00's source-size, parse-step, AST-node and nesting
+  budgets, iteratively, never by recursion on input depth;
+- it checks every length prefix against the remaining bytes and the budgets
+  **before** allocating anything;
+- it rejects:
+  - unknown versions, unknown tags, trailing bytes and non-canonical
+    encodings;
+  - surrogate code points and scalars above U+10FFFF;
+  - unsorted or touching ranges;
+  - duplicate capture names, and names over the name budget;
+- it renders any decoded name or span in diagnostics only under the escaping
+  rules of SAFEX20 §3;
+- it then runs every check in §3.4 and §4, exactly as for in-process IR.
+
+## 4. The core
+
+### 4.1 Checks every front end gets, and cannot turn off
+
+- the SAFEX00 budgets, and the v1 budgets of SAFEX20 §9;
+- the placement rules of §3.4;
+- the preconditions of every non-regular or windowed node:
+  - `SameText`: SAFEX20 §7.3 in full. That means a derived length bound,
+    derivation-level unambiguity before the capture, a fixed extent, a
+    capture present on every path, the raw-value rule and the fail-closed
+    approximation;
+  - `ScanUpTo`: `SFX-PRIM-004`;
+  - `Context`: a derived maximum length within `max_context_chars`;
+- for any pattern containing `SameText`, the core runs the SAFEX20 §7
+  ambiguity check **as `reject`, whatever the `ambiguity` policy**. A check
+  that runs out of budget rejects the pattern;
+- cumulative expansion accounting, charged before anything is materialized;
+- capture-slot limits.
+
+### 4.2 Policies a front end declares
+
+| Policy | Values | SafeX (SAFEX20) | Regex dialect front ends |
+|---|---|---|---|
+| `match_policy` | `leftmost-longest`, `leftmost-first` | `leftmost-longest` | `leftmost-first` |
+| `ambiguity` | `reject`, `report` | `reject` | `report` |
+| `scope` | `required`, `api` | `required` | `api` (from the host call, §7.3) |
+| `captures_in_repetition` | `forbid`, `last-iteration`, `reset-per-iteration` | `forbid` | Per dialect (§7.2) |
+| `lazy_repetition` | `forbid`, `allow` | `forbid` | `allow` |
+
+**Every value keeps the work bound.** Leftmost-first priority, lazy
+repetition and capture bookkeeping are standard on a Pike VM and linear in the
+input, as RE2 shows. Policies decide what a pattern *means*. Correct results
+also depend on the placement rules (§3.4) and the execution rules (§5).
+
+The core rejects inconsistent combinations (`SFX-IR-007`):
+- a lazy `Repeat` needs `leftmost-first` and `lazy_repetition: allow`;
+- `leftmost-longest` needs `ambiguity: reject` whenever the pattern has
+  captures. Under longest-match, ambiguous submatches have no single defined
+  answer.
+
+The policies are recorded on the `CheckedPattern`, and `explain` prints them.
+A consumer or a CI rule can then require SafeX policies rather than a
+dialect's.
+
+### 4.3 Allowed operations
+
+Each `CheckedPattern` records the set of operations it permits.
+- The fixed-start extents are `whole-text`, `at-start` and `each-line`. A
+  pattern with `SameText` must have one of them; a `search` extent is rejected
+  at compile time (SAFEX20 `SFX-PRIM-003`).
+- Such a pattern permits only single-start operations, `matches` and `find`.
+  The allowed-operations set records this, and `find all`, `split` and
+  `replace` are refused when called.
+- The API checks this set on every call. Any other operation gets a typed
+  error (`SFX-OP-001`) and never runs.
+
+## 5. The VM
+
+### 5.1 Instruction set, version 1
+
+v1 keeps SAFEX18's v0 opcodes, extends `Assert`, and adds four opcodes.
+
+| Opcode | Behaviour | Weight in `P` | Factor in `K` |
+|---|---|---|---|
+| `Char`, `Any`, `Class` | Consume one scalar that matches | 1, plus 1 per class range compared | 1 |
+| `Assert` | Zero-width test of one kind from the closed set below | 1, plus the ranges of its word-set table | 1 |
+| `Save` | Record a capture position | 1, plus the capture slots copied | 1 |
+| `Split`, `Jmp` | Control flow. `Split` targets are ordered by priority | 1 | 1 |
+| `Match` | Accept | 1 | 1 |
+| **`Scan`** | Zero-width if an occurrence of its literal set begins here; otherwise consume one scalar and stay at this instruction (§5.3) | Its automaton's worst-case step cost, plus its size | 1 |
+| **`Look`** | Zero-width test of a window of at most `L` scalars before or after the position (§5.3) | Its sub-automaton's worst-case step cost, plus its size | `L` (the window is evaluated once per position, at most `L` steps) |
+| **`EqualText`** | Consume exactly the text recorded between a `Save` pair, compared scalar by scalar | 1 | The derived length bound |
+| **`SamePrev`** | Consume one scalar equal to the one just before the position. Fails at offset 0, and at the start of a line under `each-line` | 1 | 1 |
+
+**The closed assertion set:**
+- `start-of-text`, `end-of-text`;
+- `start-of-line(family)`, `end-of-line(family)`;
+- `word-boundary(table)`, `not-word-boundary(table)`;
+- `end-before-final-newline(family)`, for Python's and PCRE2's `$`.
+
+The line families are a closed enum:
+- `safex`: CR LF, LF, CR. The point between CR and LF is neither;
+- `safex-unicode`: `safex` plus U+0085, U+2028 and U+2029;
+- `lf`;
+- `ecmascript`: LF, CR, U+2028 and U+2029, each on its own.
+
+A word-set table is a canonical set of ranges.
+
+**Case modes** for `Literal` are a closed enum: `exact`, `ascii-fold`, and
+`unicode-simple-fold(version)`. A dialect whose case rule is none of these
+must reject the case-insensitive construct.
+
+There are no counter registers. Counted primitives are expanded.
+
+`explain` reports `K` using the **derived** length bound of each `SameText`.
+`max_same_text_length` is the ceiling that bound must not exceed.
+
+### 5.2 Execution
+
+The VM is a Pike VM, as in SAFEX04. Threads advance in lockstep over the
+input. Work and live state are charged to SAFEX00's meters, which are never
+reset per candidate start.
+
+**Deduplication.** At each position the VM keeps at most one thread per
+instruction. Which thread survives depends on the policy:
+- **`leftmost-first`:** the thread with the earliest start wins, and among
+  those, the higher `Split` priority. When a thread matches, every
+  **lower**-priority thread is discarded, and the higher-priority threads
+  keep running. The result is the last match recorded before no thread is
+  left. This is RE2's rule: `a+` on `"aaa"` gives `"aaa"`.
+- **`leftmost-longest`:** the thread with the earliest start wins. The VM
+  records the accepting position with the earliest start and, among those,
+  the greatest end. A match from a later start never ends the search while a
+  thread from an earlier start is alive. The search ends when no thread from
+  the recorded start or earlier remains.
+
+Each rule is a single pass with at most one thread per instruction at each
+position. Work therefore stays within the `P × K × (N + 1)` model of SAFEX20
+§9, where `K` comes from `EqualText` and `Look` (one factor per construct, as
+stated there). Window work is charged to the match-step meter like any other
+VM work.
+
+**What makes deduplication exact.** Merging two threads at one instruction is
+correct only if their futures are identical. In v1, a thread's future depends
+only on three things: its instruction, the position and, for `EqualText`, the
+recorded capture. Its history never matters. §5.3 is designed to ensure this for `Scan`
+and `Look`. §3.4 and SAFEX20 §7.3 are designed to ensure it for `EqualText`.
+
+### 5.3 Windows: how `Scan` and `Look` see past the position
+
+**Why the earlier design failed.** An earlier draft shared one `Scan`
+automaton across threads, and a review showed this is unsound. Search
+`"aabzaby"` for `"a", text up to and including "ab", "y"`:
+- a thread that started scanning at offset 1, and a thread entering the scan
+  at offset 2, both reach the `Scan` instruction at offset 2;
+- their futures differ, because an occurrence can straddle the later thread's
+  entry point;
+- deduplication kept the wrong thread, and the correct match [1,7) was lost.
+
+**The v1 design.** Every windowed test is a function of the position alone:
+- **Lookahead window.** The VM reads `W` scalars ahead, where `W` is the
+  longest literal of any `Scan`, or the longest forward `Look`, in the
+  program. For each `Scan` and forward `Look`, it decides once per position
+  whether the test holds **at that position**.
+  - For a `Scan`, the test is whether an occurrence of its literal set
+    begins there.
+  - The `Scan` automaton is a multi-literal DFA with a full transition table
+    (Aho–Corasick with failure links compiled out), so each input step costs a
+    constant, already counted in its weight. It reports occurrences where they
+    end, so the VM runs it `W` positions ahead and marks where each occurrence
+    begins.
+  - A forward `Look` is decided at each position by running its
+    sub-automaton over at most `L` scalars of the window: at most `L` steps,
+    which is its `K` factor.
+- **Lookbehind window.** The VM keeps the last `L` scalars for backward
+  `Look`.
+- **`Scan` threads.** A `Scan` thread at a position where an occurrence
+  begins continues, zero-width, to the next instruction. Anywhere else it
+  consumes one scalar and stays at the `Scan`.
+- **`include`.** It is lowered as a `Scan` followed by the literal set
+  itself. `SFX-PRIM-004` ensures exactly one member can match there.
+- **Lines.** Under `each-line`, windows never cross a line break.
+- **Context for positions.** A `Position` inside a `Look`, or an anchor at
+  either end of a `Scan` literal, can need one scalar beyond the window, so
+  both windows hold one extra scalar.
+- **Cost.** Let `L_back` be the longest backward `Look`. The windows are
+  charged to workspace under `max_vm_workspace_bytes`: `W + L_back + 2` scalars,
+  plus the per-position flags inside the forward window. Each `Scan` DFA's
+  table (states × character classes) is charged to `max_determinization_states`
+  and to the program-byte budget when it is built.
+
+With these rules, two threads at the same instruction and position have the
+same future, so deduplication is designed to be exact. Each `Scan` automaton
+examines each position once (cost factor 1). Each `Look` runs at most `L`
+steps per position (cost factor `L`, its own window length). The `"aabzaby"` case is a required
+regression test (§10).
+
+## 6. The program validator, and the compiler-trust boundary
+
+SAFEX18's validator is extended, not replaced:
+- **Version and header.** The program header carries:
+  - the instruction-set version, which is rejected if unknown;
+  - the `extent` and the policies;
+  - `W`, `L_back`, and `L_max` (the longest `Look` window);
+  - the allowed-operations set.
+- **Closed opcode profile.** Exactly the opcodes of §5.1, with these payload
+  checks:
+  - `Assert`: a kind from the closed set, a valid family and a canonical word
+    table;
+  - `Scan`: a well-formed automaton that satisfies the prefix and infix rule,
+    with its longest literal at most `W`;
+  - `Look`: a direction, and `L ≤ max_context_chars` within the header's
+    window sizes. Its sub-automaton must be well formed, with no capture or
+    equality instructions;
+  - `EqualText`: a valid `Save` slot pair, and a bound of at most
+    `max_same_text_length`;
+  - `SamePrev`: no payload.
+- **Counts and work.** As in SAFEX18, every count is checked in both
+  directions, and validation work is charged to `max_compile_steps`.
+
+**The trust boundary.** The validator checks structure and payloads. It does
+**not** re-prove ambiguity or equality preconditions; the core establishes
+those in §4.1.
+- A core bug that emitted `EqualText` without its preconditions would give
+  **wrong results**, but **never unbounded work**, because the meters still
+  apply.
+- Such bugs are found by tests and proofs (§12), not at run time.
+- Programs are never serialized, never cached across processes, and never
+  loaded from outside the core. If a program interchange format is ever
+  added, the validator must first re-derive these preconditions.
+
+The VM still makes these run-time checks on `EqualText`:
+- the slot pair is set; if not, the thread dies;
+- its end is at or after its start;
+- the length is within the bound. An exceeded bound is a typed
+  `SFX-INT-001`.
+
+## 7. Regex dialects as front ends
+
+### 7.1 An allowlist, not a translation of everything
+
+A regex front end parses one declared dialect and maps it to IR. The
+dialects are `ecmascript`, `python`, `ruby`, `pcre2` and `rust-regex`.
+
+Each dialect has an explicit, versioned **allowlist** of constructs and flags.
+The front end's own spec gives the exact dialect meaning of each entry.
+**Everything not on the allowlist is rejected** (`SFX-DIA-001`). The error
+names the construct and, where one exists, the SafeX primitive for its job
+(SAFEX20 §4.9).
+
+Every dialect rejects:
+- general backreferences, unbounded lookaround, and captures inside
+  lookaround;
+- atomic groups and possessive quantifiers;
+- recursion, conditionals, callouts and control verbs;
+- `\K`, `\G`, `\X` and `\R`;
+- locale-dependent flags such as Python's `re.LOCALE`;
+- stateful flags such as ECMAScript's `g` and `y`, whose `lastIndex` state
+  belongs to the host.
+
+Dialect-specific rules:
+- **ECMAScript requires the `u` or `v` flag** (`SFX-DIA-002`). Without it,
+  the pattern works on UTF-16 code units, which the scalar VM cannot
+  represent faithfully. For example, `/^.{1,10}$/` would accept ten emoji,
+  and lone surrogates cannot be represented. ECMAScript's case-insensitive
+  rule is used only where it equals a §5.1 case mode.
+- **Line anchors keep their dialect's family:**
+  - Ruby `^` and `$`: `start-of-line(lf)` and `end-of-line(lf)`;
+  - Python `$`: `end-before-final-newline(lf)`;
+  - ECMAScript with `m`: the `ecmascript` family;
+  - PCRE2: its newline convention, or rejection if that is not LF.
+
+  A dialect anchor never becomes a SafeX line position.
+- **Escapes and flags keep their dialect meaning.** For example, Python's
+  `\Z` is the end of the text, Ruby's `\h` is a hex digit, and Ruby's `m`
+  flag is dot-all. Every allowlist entry states its meaning.
+- **Bounded hard features** map only where the mapping is exact:
+  - a lookbehind with a fixed maximum length and no captures becomes
+    `Context`;
+  - `\b` becomes `word-boundary`, with the dialect's word table.
+
+### 7.2 Captures
+
+Capture semantics differ by dialect. ECMAScript resets captures on each
+iteration of a repetition, while Python and PCRE2 keep the last
+participating value. A dialect front end declares `reset-per-iteration` or
+`last-iteration`.
+
+Where the VM cannot reproduce a dialect's rule exactly, for example in an
+empty-iteration edge case, the front end **rejects** captures inside
+repetition for that dialect. It never approximates them. A group that did not
+participate is unset, as in the dialect.
+
+### 7.3 The host call sets the extent
+
+`re.match`, `re.search` and `re.fullmatch` differ only in anchoring. So do
+ECMAScript's sticky flag and `test`. A dialect front end therefore takes the
+host's **API mode** as an input and sets `extent` from it (§3.2). The same
+pattern text under a different API mode is a different `CheckedPattern`.
+
+### 7.4 What is claimed
+
+**Dialect results.** On its accepted subset, a dialect front end aims to give
+that dialect's results. That is claimed **only as far as the differential
+evidence in §12 establishes it**. Every known difference is documented in the
+allowlist and printed by `explain`.
+
+**The resource contract.** For every `CheckedPattern` from every front end,
+the VM is designed to give bounded work, bounded memory and typed failure. A
+team gets that for the regexes it already has. Moving to SafeX source then
+adds SafeX's readability. Like every claim here, the resource contract
+carries the evidence status in §12.
+
+## 8. Other front ends
+
+A front end may be written in any language and may define any syntax. It
+could be a Python-like text syntax, a builder API
+(`seq(lit("#"), optional(spaces), …)`), or a domain notation. Its contract:
+
+1. Produce IR with source spans and the header of §3.2. It can do this
+   in-process in Rust, or serialized (§3.5) through a native extension.
+2. Never execute anything itself, and never fall back to a host regex engine.
+3. Render core diagnostics with the spans it supplied, under the escaping
+   rules of SAFEX20 §3.
+4. Pass a shared front-end conformance suite. For a corpus of patterns written
+   both in SafeX and in the new syntax, the two versions must produce IR with
+   the same results on generated inputs.
+
+## 9. Diagnostics
+
+Core and validator diagnostics carry:
+- a stable ID;
+- the IR node path;
+- the front end's span for that node;
+- a one-sentence explanation;
+- for ambiguity, the shortest witness (SAFEX20 §7.2).
+
+All front ends share the same IDs. This spec adds:
+
+| ID | Meaning |
+|---|---|
+| `SFX-IR-001` | Malformed or non-canonical serialized IR |
+| `SFX-IR-002` | Unknown IR or instruction-set version |
+| `SFX-IR-003` | A node in a place §3.4 forbids |
+| `SFX-IR-004` | A referenced capture inside a repetition |
+| `SFX-IR-005` | A reference to an undefined or later capture, to one inside a context or a repetition, or to one not present on every path that reaches the reference |
+| `SFX-IR-006` | An unresolved parameter in a finished pattern |
+| `SFX-IR-007` | An inconsistent policy combination |
+| `SFX-OP-001` | An operation the pattern's allowed-operations set excludes |
+| `SFX-DIA-001` | A dialect construct, flag or escape not on the allowlist |
+| `SFX-DIA-002` | ECMAScript without `u` or `v` |
+
+## 10. Acceptance evidence
+
+1. **IR decoder:** fuzzing and property tests on the serialized form. Every
+   malformed, non-canonical or over-budget input is rejected, and nothing is
+   allocated before the length check.
+2. **IR and program validators:** a negative test for every rule in §3.4 and
+   §6, plus well-formed edge cases.
+3. **Core checks:** a test at each precondition's boundary, and one just past
+   it. Mutation controls must show that the tests catch a core that omits
+   each check.
+4. **VM:** an independent oracle in the style of SAFEX05 and SAFEX15, covering
+   the new opcodes and both match policies. It includes:
+   - the `"aabzaby"` regression;
+   - greedy `a+` under `leftmost-first`;
+   - the leftmost-longest case with a later start;
+   - a mutation control that shares `Scan` state across threads, which the
+     oracle must catch.
+5. **Cross-front-end equivalence:** the same patterns written in SafeX and in
+   each regex dialect give equal results on generated inputs, wherever both
+   accept them.
+6. **Dialect fidelity:** differential tests of each allowlist against that
+   dialect's real engine, under each API mode. Every disagreement is either a
+   bug or a documented difference.
+
+## 11. Implementation order (Rust)
+
+Each step ships with its evidence in the same PR, not afterwards.
+
+1. The IR types, the IR validator with the placement rules, and the
+   serialized form, with the decoder fuzzed.
+2. Lowering for the v0-equivalent nodes, reusing the existing compiler and the
+   SAFEX18 validator. v0 compact notation becomes a front end over the IR.
+3. The SafeX front end (SAFEX20), the core checks and the ambiguity checker.
+4. The new opcodes, one per PR, each with its validator rule and oracle. The
+   windows (§5.3) land with whichever of `Scan` and `Look` comes first.
+5. The ECMAScript front end (`u`/`v` only), then Python, Ruby and PCRE2, each
+   with its own allowlist spec.
+6. Native extensions for Node, Python and Ruby. They also carry the
+   serialized-IR entry point for front ends written in those languages.
+
+## 12. Evidence status
+
+SafeX is held to the VER evidence ladder
+([VER00 §3](VER00-verified-shipping-program.md#3-the-evidence-ladder)), like
+any other shipped code. Each rung counts only when it passes. A rung that has
+not passed is reported as `not-live`, never as a pass. In this spec, and in
+anything published about it, "safe" means a claim whose evidence has passed.
+A claim without that evidence is called **modelled** (argued in the spec) or
+**`not-live`** (not yet built or checked).
+
+**Status on 22 December 2026.** Nothing in this spec is implemented, so every
+v1 claim is `not-live`. The column "v0 today" shows what the existing checked
+v0 engine already has. Stage 2 climbs the VER ladder for SafeX itself: it
+writes each claim as a Warrant `claim` or `bound`, then adds the property
+tests, fuzz targets, independent oracles with negative controls, proofs and
+microbenchmarks that VER00 requires. That work is tracked in GitHub issues.
+
+| Claim | Required evidence (VER rung) | v0 today | v1 |
+|---|---|---|---|
+| Every call terminates, and its work stays within its meter (CWE-1333, CWE-400) | Unit tests, property tests, fuzzing, a `bound` proof at or above the VER00 §9.1 floor for denial-of-service classes, microbenchmarks against the proved bound | Meters implemented. Unit tests and bounded-domain model checks (SAFEX15). No property tests, fuzzing or proof | `not-live` |
+| The `P × K × (N + 1)` cost formula | Proof (E5 bounds), with the formula stated as a concrete inequality | Modelled for `P × (N + 1)` | Modelled |
+| Memory stays within the workspace and thread budgets (CWE-770) | Property tests, fuzzing, `heap` bound proof | Accounted and unit-tested | `not-live` |
+| No recursion on hostile nesting (CWE-674) | Analyzer plus `depth` bound proof | Not established | `not-live` |
+| Every budget breach is a typed error, never a no-match or fallback | Unit tests, property tests, fuzzing with negative controls | Unit-tested | `not-live` |
+| Results equal the specified semantics | Independent oracle (property tests), proof | Bounded-domain conformance (SAFEX05, SAFEX10, SAFEX15) | `not-live` |
+| Deduplication is exact (§5.2, §5.3) | Oracle with mutation controls, proof | v0 opcodes only, bounded-domain | `not-live` |
+| The ambiguity checker never accepts an ambiguous pattern | Brute-force oracle, property tests, proof | Not applicable | `not-live` |
+| The IR decoder rejects every malformed input, allocating nothing first (CWE-502, CWE-789) | Fuzzing, property tests, proof | Not applicable | `not-live` |
+| Program validator accepts only well-formed programs | Negative tests for every rule, fuzzing | SAFEX18 negative tests | `not-live` |
+| The core does no I/O and uses no ambient host service (CWE-22 and related) | Capability audit (E0), analyzer, locked-box observation | Not established | `not-live` |
+| Dialect front ends agree with their engines on the accepted subset | Differential tests only. This claim can never be proved, because the dialects have no formal semantics here | Not applicable | `not-live` |
+
+No README, product page or paper may describe a `not-live` or modelled claim
+as safe or verified.
