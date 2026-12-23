@@ -135,3 +135,33 @@ pub fn date_time(s: &str) -> bool {
     s.find(['T', 't'])
         .is_some_and(|at| full_date(&s[..at]) && full_time(&s[at + 1..]))
 }
+
+/// SemVer 2.0.0 `<numeric identifier>`.
+fn numeric(s: &str) -> bool {
+    digits(s) && (s == "0" || !s.starts_with('0'))
+}
+
+/// `<build identifier>`: any of `[0-9A-Za-z-]`, at least one.
+fn build_identifier(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// `<pre-release identifier>`: all digits means numeric, so no leading zero.
+fn prerelease_identifier(s: &str) -> bool {
+    build_identifier(s) && (!digits(s) || numeric(s))
+}
+
+pub fn semantic_version(s: &str) -> bool {
+    let (s, build) = match s.split_once('+') {
+        Some((v, b)) => (v, Some(b)),
+        None => (s, None),
+    };
+    let (core, pre) = match s.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (s, None),
+    };
+    core.split('.').count() == 3
+        && core.split('.').all(numeric)
+        && pre.is_none_or(|p| p.split('.').all(prerelease_identifier))
+        && build.is_none_or(|b| b.split('.').all(build_identifier))
+}

@@ -1,0 +1,39 @@
+safex 1
+
+# Semantic Versioning 2.0.0, its Backus-Naur form:
+# https://semver.org/spec/v2.0.0.html#backusnaur-form-grammar-for-valid-semver-versions
+#
+#     1.2.3-alpha.1+build.5
+#     major.minor.patch [ "-" pre-release ] [ "+" build ]
+#
+# Numbers have no leading zeros. A pre-release identifier is such a number or
+# holds a non-digit (`01` is neither; `01a` is fine). Build identifiers may
+# have leading zeros. There is no length or size limit: a number here can be
+# too large for any integer type, so a caller who parses one must check.
+# No "v" prefix.
+
+private snippet identifier_character:
+    ascii letter or digit or "-"
+
+private snippet number_identifier:
+    either:
+        "0"
+    or:
+        from "1" to "9", any number of digit
+
+private snippet prerelease_identifier:
+    either:
+        number_identifier
+    or:
+        any number of digit
+        ascii letter or "-"
+        any number of identifier_character
+
+snippet semantic_version:
+    capture major: number_identifier
+    "."
+    capture minor: number_identifier
+    "."
+    capture patch: number_identifier
+    optional ("-", capture prerelease: (prerelease_identifier, any number of (".", prerelease_identifier)))
+    optional ("+", capture build: (at least 1 of identifier_character, any number of (".", at least 1 of identifier_character)))

@@ -106,6 +106,13 @@ RFC 3339 §5.6 and §5.7
 Captures: `year`, `month`, `day`; `hour`, `minute`, `second`, `offset`; under
 `date` and `time` in `date_time`.
 
+### `semantic_version` (`safex-std/semver`)
+
+SemVer 2.0.0 by its grammar <https://semver.org/spec/v2.0.0.html>: no `v`
+prefix, no leading zeros in numbers. No size limit, so a number may not fit any
+integer type. Captures `major`, `minor`, `patch`, and `prerelease` and `build`
+when present.
+
 <!-- built-ins -->
 
 ## Read this before using one
@@ -136,6 +143,8 @@ been shown. Nothing here is proved.
 | `full_date` | 20, 185, 1286 | Only dates on the proleptic Gregorian calendar, years 0000 to 9999 | Every month end of every year (2,425 leap days accepted), against arithmetic | Modelled |
 | `full_time`, `date_time` | 20, 185, 186 | RFC 3339 fields and offsets; leap seconds not checked | §5.8 examples; every two-digit value of each clock field; differential with a control | Modelled |
 | the three | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain` finds no issue | Modelled |
+| `semantic_version` | 20, 185, 186 | Accepts exactly the SemVer 2.0.0 grammar | The specification's examples; all strings to 8 characters over `01a.-+`; differential with a control | Modelled |
+| `semantic_version` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, long failing identifiers included; `explain` finds no issue | Modelled |
 <!-- evidence -->
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The crate | 22 | No host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |

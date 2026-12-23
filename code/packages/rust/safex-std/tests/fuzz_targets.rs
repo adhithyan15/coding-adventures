@@ -278,4 +278,5 @@ targets! {
     short_full_date, long_full_date: full_date;
     short_full_time, long_full_time: full_time;
     short_date_time, long_date_time: date_time;
+    short_semantic_version, long_semantic_version: semantic_version;
 }

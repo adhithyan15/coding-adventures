@@ -101,7 +101,7 @@ macro_rules! modules {
     };
 }
 
-modules!["ipv4", "uuid", "colour", "email", "rfc3339"];
+modules!["ipv4", "uuid", "colour", "email", "rfc3339", "semver"];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,6 +160,11 @@ pub const BUILT_INS: &[BuiltIn] = &[
         name: "date_time",
         module: "safex-std/rfc3339",
         accepts: "an RFC 3339 date-time",
+    },
+    BuiltIn {
+        name: "semantic_version",
+        module: "safex-std/semver",
+        accepts: "a SemVer 2.0.0 version",
     },
 ];
 
