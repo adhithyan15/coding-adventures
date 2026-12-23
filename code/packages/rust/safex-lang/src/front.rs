@@ -133,6 +133,25 @@ pub(crate) fn parse_counted(
     source: &str,
     limits: &SourceLimits,
 ) -> Result<(File, usize), Diagnostics> {
+    parse_stages(source, limits, None)
+}
+
+/// [`parse`], telling `sink` (for source that parses) the token kinds in order
+/// and the grammar rules entered ([`crate::observe`]).
+#[cfg(feature = "observe")]
+pub(crate) fn parse_observed(
+    source: &str,
+    limits: &SourceLimits,
+    sink: &mut dyn FnMut(&str),
+) -> Result<File, Diagnostics> {
+    parse_stages(source, limits, Some(sink)).map(|(file, _)| file)
+}
+
+fn parse_stages(
+    source: &str,
+    limits: &SourceLimits,
+    sink: Option<&mut dyn FnMut(&str)>,
+) -> Result<(File, usize), Diagnostics> {
     check_size(source.len(), limits)?;
     let unsafe_characters = lexsafe::scan(source);
     if !unsafe_characters.is_empty() {
@@ -152,6 +171,15 @@ pub(crate) fn parse_counted(
     check_nesting(&tokens, limits.max_nesting.min(MAX_NESTING), &positions)?;
     reserved_names(&tokens, &positions)?;
     let count = tokens.len();
+    // Held back until the parse succeeds: the fuzzer should not keep broken
+    // text merely for the order of its tokens.
+    let pairs: Vec<String> = match sink {
+        Some(_) => tokens
+            .windows(2)
+            .map(|pair| format!("token:{}>{}", token_kind(&pair[0]), token_kind(&pair[1])))
+            .collect(),
+        None => Vec::new(),
+    };
     let tree = GrammarParser::new(tokens, _grammar::parser_grammar())
         .with_max_depth(MAX_RULE_DEPTH)
         .parse()
@@ -172,11 +200,34 @@ pub(crate) fn parse_counted(
                 Diagnostic::new(Code::Syntax, span, format!("{what} was not expected here"))
             }
         })?;
+    if let Some(sink) = sink {
+        pairs.iter().for_each(|pair| sink(pair));
+        let mut stack = vec![&tree];
+        while let Some(node) = stack.pop() {
+            for child in nodes(node) {
+                sink(&format!("rule:{}>{}", node.rule_name, child.rule_name));
+                stack.push(child);
+            }
+            for word in words(node) {
+                sink(&format!("word:{}>{}", node.rule_name, token_kind(word)));
+            }
+        }
+    }
     let file = Converter {
         positions: &positions,
     }
     .file(&tree)?;
     Ok((file, count))
+}
+
+/// A token's kind, never its text, except for the language's own words.
+#[cfg_attr(not(feature = "observe"), allow(dead_code))]
+fn token_kind(token: &Token) -> &str {
+    match (&token.type_name, token.type_) {
+        (_, TokenType::Keyword) => &token.value,
+        (Some(name), _) => name,
+        (None, _) => "other",
+    }
 }
 
 /// The most bytes of each of the first two words the version check lexes:

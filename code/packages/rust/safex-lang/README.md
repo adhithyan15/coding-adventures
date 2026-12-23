@@ -146,8 +146,17 @@ or modelled.
 
 ```sh
 cargo test -p safex-lang
-cargo +nightly fuzz run parse_source        # from code/packages/rust/safex-lang
+# A long fuzz run, about ten minutes per campaign:
+SAFEX_FUZZ_SECONDS=600 cargo test --release -p safex-lang --test fuzz_targets \
+    long_ -- --ignored --nocapture
 ```
+
+Fuzzing uses the repository's own engine (VER06,
+`coding_adventures_test_bootstrap::fuzz`), on stable Rust. The two targets,
+`parse_source` and `parse_modules`, and the seeds in `tests/fuzz_seeds/` are
+in `tests/fuzz_targets.rs`. A short campaign of each runs with the tests.
+The `observe` feature, which only the crate's own tests turn on, reports what
+the front end did with an input; that is the engine's coverage signal.
 
 The generated tables in `src/_tokens.rs` and `src/_grammar.rs` follow the
 grammar files: `SAFEX_REGENERATE=1 cargo test -p safex-lang --test grammar`.

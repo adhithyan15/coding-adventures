@@ -63,6 +63,9 @@ pub mod lexsafe;
 mod link;
 pub mod loader;
 mod lower;
+#[cfg(feature = "observe")]
+#[doc(hidden)]
+pub mod observe;
 pub mod print;
 pub mod sets;
 

@@ -341,7 +341,7 @@ fn from_vm(e: &CompileError, fallback: Span, lowered: &Lowered) -> Diagnostic {
     d
 }
 
-fn budget(options: &Options) -> Budget {
+pub(crate) fn budget(options: &Options) -> Budget {
     Budget {
         max_nodes: options.vm.max_ast_nodes,
         max_class_ranges: options.vm.max_class_ranges,

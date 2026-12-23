@@ -16,6 +16,13 @@ parser = { path = "../parser" }
 safex-vm = { path = "../safex-vm" }
 coding_adventures_sha256 = { path = "../sha256" }
 
+[features]
+# `observe` reports what the front end did with a source, for the fuzz tests.
+# Only the crate's own dev-dependency on itself turns it on.
+observe = []
+
 [dev-dependencies]
+safex-lang = { path = ".", features = ["observe"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 regex-syntax = "0.8"
 serde_json = "1.0"

@@ -13016,10 +13016,12 @@ name = "safex-lang"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "grammar-tools",
  "lexer",
  "parser",
  "regex-syntax",
+ "safex-lang",
  "safex-vm",
  "serde_json",
 ]
