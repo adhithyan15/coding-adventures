@@ -2862,3 +2862,30 @@ fn a_pad_over_the_text_cap_is_not_built() {
         (format!("{found:?}, {} KiB allocated", bytes / KIB), ())
     });
 }
+
+/// Work per line must not grow with the program unless it is charged: two
+/// thousand stops in the pattern, four hundred thousand lines that each cost
+/// two units.
+#[test]
+fn many_stops_and_many_empty_lines() {
+    let mut ir = Ir::new();
+    let mut steps: Vec<NodeId> = (0..2_000).map(|_| ir.scan_up_to(&["x"], false)).collect();
+    steps.push(ir.literal("x"));
+    let root = ir.seq(&steps);
+    let mut pattern = ir.finish(root, Extent::EachLine(LineFamily::Safex));
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    let limits = Limits {
+        max_vm_workspace_bytes: 1 << 30,
+        ..wide()
+    };
+    let checked = accepted("2,000 stops", &pattern, limits);
+    let text = "\n".repeat(400_000);
+    let found = is_match(
+        "400,000 empty lines under 2,000 stops",
+        run_bound(&limits),
+        &checked,
+        &text,
+    );
+    assert_eq!(found, Ok(false));
+}

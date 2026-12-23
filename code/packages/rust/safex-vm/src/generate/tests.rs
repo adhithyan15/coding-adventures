@@ -1075,3 +1075,11 @@ fn a_long_stop_that_differs_at_once_is_charged_a_byte() {
     let found = generator.first_stop(root.0, &text, 0, &[], &mut working(100_000));
     assert_eq!(found, Ok(Some((5_000, 0))));
 }
+
+/// The same for generation's work count: once every unit is spent, no more.
+#[test]
+fn spent_work_of_every_u64_refuses_another_unit() {
+    let meter = &mut working(u64::MAX);
+    meter.work(u64::MAX).unwrap();
+    assert!(meter.work(1).is_err());
+}

@@ -197,8 +197,11 @@ impl Meter {
 
     /// Charge `units` of work **before** doing it.
     pub(crate) fn work(&mut self, units: u64) -> Result<(), GenerateError> {
-        self.work = self.work.saturating_add(units);
-        if self.work > self.limits.max_work {
+        // A sum past `u64::MAX` is past every limit: the count stays at the
+        // top and the charge is refused.
+        let (work, over) = self.work.overflowing_add(units);
+        self.work = if over { u64::MAX } else { work };
+        if over || work > self.limits.max_work {
             return Err(Self::exceeded(GenerateResource::Work, self.limits.max_work));
         }
         Ok(())

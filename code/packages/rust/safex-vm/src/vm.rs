@@ -169,12 +169,13 @@ impl Meters {
     }
 
     pub(crate) fn charge(&mut self, steps: u64) -> Result<(), MatchError> {
-        // Saturation can only make the total too large, so it fails closed.
-        let next = self.usage.steps.saturating_add(steps);
-        if next > self.step_limit {
-            return Err(exceeded(self.step_resource, self.step_limit));
-        }
-        self.usage.steps = next;
+        // Past `u64::MAX` is past every limit, `u64::MAX` included.
+        self.usage.steps = self
+            .usage
+            .steps
+            .checked_add(steps)
+            .filter(|&next| next <= self.step_limit)
+            .ok_or(exceeded(self.step_resource, self.step_limit))?;
         Ok(())
     }
 
@@ -187,11 +188,12 @@ impl Meters {
 
     /// Charge for reading one scalar.
     pub(crate) fn decode(&mut self) -> Result<(), MatchError> {
-        let next = self.usage.decode_steps.saturating_add(1);
-        if next > self.decode_limit {
-            return Err(exceeded(MatchResource::DecodeSteps, self.decode_limit));
-        }
-        self.usage.decode_steps = next;
+        self.usage.decode_steps = self
+            .usage
+            .decode_steps
+            .checked_add(1)
+            .filter(|&next| next <= self.decode_limit)
+            .ok_or(exceeded(MatchResource::DecodeSteps, self.decode_limit))?;
         Ok(())
     }
 }
@@ -239,6 +241,10 @@ pub(crate) struct Window {
 pub(crate) struct Vm<'a> {
     program: &'a Program,
     text: &'a str,
+    /// `P`, for the bound each search is checked against in a debug build (0
+    /// otherwise). Found once a call: it takes a walk of the program, and a
+    /// call may search every line.
+    per_position: u64,
     max_threads: usize,
     current: Vec<Thread>,
     next: Vec<Thread>,
@@ -348,6 +354,11 @@ impl<'a> Vm<'a> {
         Ok(Self {
             program,
             text,
+            per_position: if cfg!(debug_assertions) {
+                program.weighted_size()
+            } else {
+                0
+            },
             max_threads: limits.max_live_threads,
             current: reserve(n)?,
             next: reserve(n)?,
@@ -783,7 +794,7 @@ impl<'a> Vm<'a> {
         // search, and is left out here.
         debug_assert!(
             meters.usage.steps - meters.scan_steps - before
-                <= self.program.weighted_size().saturating_mul(positions),
+                <= self.per_position.saturating_mul(positions),
             "metered steps exceeded the modelled P x (N + 1) bound"
         );
         if let Some(memo) = &mut self.memo {
@@ -801,6 +812,22 @@ mod tests {
     use crate::lower::lower;
     use crate::trie::Sharing;
     use crate::validate::validate;
+
+    /// Kani's finding: a count that saturated was not above a limit of
+    /// `u64::MAX`, so a spent budget went on accepting charges.
+    #[test]
+    fn a_spent_budget_of_every_u64_refuses_another_step() {
+        let limits = Limits {
+            max_match_steps: u64::MAX,
+            max_decode_steps: u64::MAX,
+            ..Limits::default()
+        };
+        let mut meters = Meters::new(&limits, false);
+        meters.charge(u64::MAX).unwrap();
+        assert!(meters.charge(1).is_err());
+        meters.usage.decode_steps = u64::MAX;
+        assert!(meters.decode().is_err());
+    }
 
     /// All matches by repeated searches, as `find_all` would make them (no
     /// empty matches occur here).
