@@ -2319,6 +2319,7 @@ name = "chief-of-staff-daemon-keyring"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-daemon-config",
+ "chief-of-staff-daemon-secret-file",
  "chief-of-staff-host-runtime",
  "chief-of-staff-tool-api",
  "coding_adventures_ed25519",
@@ -5581,6 +5582,7 @@ version = "0.1.0"
 name = "coding_adventures_vault_sealed_store"
 version = "0.1.0"
 dependencies = [
+ "chief-of-staff-daemon-secret-file",
  "coding_adventures_argon2id",
  "coding_adventures_bounded_json",
  "coding_adventures_chacha20_poly1305",
@@ -5637,7 +5639,7 @@ dependencies = [
 
 [[package]]
 name = "coding_adventures_warrant_grammar"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "coding_adventures_ct_compare",
  "coding_adventures_sha256",
@@ -11908,6 +11910,15 @@ version = "0.4.5"
 dependencies = [
  "grammar-tools",
  "lexer",
+]
+
+[[package]]
+name = "particles2d-pool"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]

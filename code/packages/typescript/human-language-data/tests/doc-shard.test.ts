@@ -146,6 +146,8 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  // Sharded so concurrent TLS changes stop sharing one append point (#22149).
+  "code/packages/rust/tls-platform/CHANGELOG.md": 4,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
@@ -162,6 +164,7 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/ruby/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
   "code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 9,
   "code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md": 2,
+  "code/packages/rust/capability-os-sandbox/CHANGELOG.md": 5,
   "code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md": 4,
   "code/packages/rust/chief-of-staff-agent-stdio-host/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-agent-stdio-protocol/CHANGELOG.md": 2,

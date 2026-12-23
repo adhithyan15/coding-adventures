@@ -3,7 +3,7 @@ package legacy
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"errors"
 	"os"
 	"os/exec"
 	"path"
@@ -233,15 +233,15 @@ func (t *Toolchains) Probe(names []string, osName string, opt ProbeOptions) (res
 	// Without a checkout root the "no binary from the PR" rule cannot be
 	// judged, so there is no way to proceed: fail rather than run unchecked.
 	if opt.Root == "" {
-		return nil, fmt.Errorf("probe: the checkout root is required")
+		return nil, errors.New(msgProbeRootRequired)
 	}
 	r, err := filepath.EvalSymlinks(opt.Root)
 	if err != nil {
-		return nil, fmt.Errorf("probe: %w", err)
+		return nil, wrap(msgProbe, err)
 	}
 	root, err := filepath.Abs(r)
 	if err != nil {
-		return nil, fmt.Errorf("probe: %w", err)
+		return nil, wrap(msgProbe, err)
 	}
 	used, _ := t.selected(names, osName)
 	tools, _ := t.ToolsFor(names, osName, "")
@@ -256,11 +256,11 @@ func (t *Toolchains) Probe(names []string, osName string, opt ProbeOptions) (res
 	}
 	dir, err := os.MkdirTemp("", "kiln-probe-")
 	if err != nil {
-		return nil, fmt.Errorf("probe: %w", err)
+		return nil, wrap(msgProbe, err)
 	}
 	defer func() {
 		if rmErr := removeAll(dir); rmErr != nil && err == nil {
-			res, err = nil, fmt.Errorf("probe: removing its working directory: %w", rmErr)
+			res, err = nil, wrap(msgProbeRemoving, rmErr)
 		}
 	}()
 	env := []string{"PATH=" + pathVar, "LANG=C", "LC_ALL=C", "TZ=UTC", "HOME=" + dir}

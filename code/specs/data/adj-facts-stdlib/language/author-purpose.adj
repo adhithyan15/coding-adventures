@@ -70,6 +70,8 @@
 % feedback_nothing_human_authored, feedback_adj_only_shipped_artifacts.)
 % ============================================================================
 
+% NOTE (#15199): `silent-e-word.adj`, named in comments here
+% has since been deleted; see git history.
 table author_purpose {
     columns purpose, description
 

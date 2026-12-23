@@ -134,13 +134,14 @@
 % reasoning `energy-forms.adj`/`energy-sources.adj`/`energy-form-
 % family.adj` already use for pages hosted at the same domain.)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the "Laws of energy" conservation-law span (the general
-% principle these four examples all illustrate); the `cites` block adds the
-% "Forms of energy" page as a second independently-checkable source, since
-% two of the four rows come from it. Both are primary U.S. government EIA
-% education pages (eia.gov), the same tier `energy-forms.adj` already uses,
-% so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the "Laws of energy"
+% conservation-law span (the general principle these four examples all
+% illustrate); the `cites` block adds the "Forms of energy" page as a second
+% independently-checkable source, since two of the four rows come from it. Both
+% are primary U.S. government EIA education pages (eia.gov), the same tier
+% `energy-forms.adj` already uses, so `trust authoritative`.
 %
 % ----------------------------------------------------------------------------
 % Measured against the pages' bytes (#13934 installment 4n):

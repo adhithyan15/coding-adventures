@@ -13,25 +13,43 @@
       "category": "fs",
       "action": "create",
       "target": "configured operator credential path",
-      "justification": "Claims an absent credential name without overwrite and creates it with owner-only platform security metadata."
+      "justification": "Gives a finished owner-only temporary file the absent credential name by hard link, without overwrite; on Windows creates that name directly with a protected current-user DACL."
     },
     {
       "category": "fs",
       "action": "write",
       "target": "configured operator credential path",
-      "justification": "Writes and synchronizes one freshly generated canonical credential before making it readable."
+      "justification": "Writes and synchronizes one freshly generated canonical credential."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "creator's own temporary file in the configured operator credential directory",
+      "justification": "Unix creates one new owner-only file, exclusively and without following links, to hold the credential until it is complete and can be linked to the final name."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "creator's own temporary file in the configured operator credential directory",
+      "justification": "Unix writes and synchronizes the credential before the file receives the final name."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "creator's own temporary file in the configured operator credential directory",
+      "justification": "Removes only the temporary name this call created, after publication or failure; never the credential name or another creator's file."
     },
     {
       "category": "ffi",
       "action": "call",
-      "target": "libc openat/fstat/fchmod and Windows file/token/security APIs",
+      "target": "libc openat/fstat/fstatat/fchmod/linkat/unlinkat/fsync/geteuid and Windows file/token/security APIs",
       "justification": "Uses handle-relative no-follow file operations and native ownership/access-control inspection unavailable through portable Rust filesystem APIs."
     },
     {
       "category": "time",
       "action": "sleep",
-      "target": "1ms bounded credential publication retry",
-      "justification": "Lets concurrent creators wait up to 250ms for the winning process to finish durable owner-only publication."
+      "target": "1ms bounded Windows credential sharing-violation retry",
+      "justification": "Windows only: lets concurrent creators wait up to about 3s of 1ms sleeps while the winning process holds the new file without sharing."
     }
   ],
   "justification": "OS trust-boundary adapter that durably creates or loads exactly one local bearer credential without following links, inheriting broad access, or overwriting existing content."
