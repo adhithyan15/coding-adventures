@@ -636,10 +636,14 @@ A match of S that lies wholly inside a separator does not count: in
 `letters, repeated, separated by (either "," or ", ")`, the `,` inside `, `
 reaches into no item.
 
+A match of S is a match where it stands: it includes S's look-arounds, so for
+`separated by ("-", before digit)` a consumer doing a plain split at the
+literal `-` can still cut where this check does not.
+
 A split-ambiguous list is error `SFX-AMBIG-004`, whether or not any captured
-result differs. **There is no opt-out in v1**: no setting and no syntax turns
-it into a warning. The diagnostic points at the item and the separator and
-shows a shortest such text with its two splits:
+result differs. **There is no setting that turns it into a warning.** The
+diagnostic points at the item and the separator and shows a short such text
+with its two splits, and any characters that must surround it:
 
 ```text
 error[SFX-AMBIG-004]: this separated list can be split in more than one way: …
@@ -651,10 +655,52 @@ error[SFX-AMBIG-004]: this separated list can be split in more than one way: …
 **Judged by itself.** The list is judged alone, inside any surrounding text:
 characters may stand before it (for `after`) and after it (for `before`). The
 steps around the list might rule such text out, so this can refuse a list that
-is harmless where it stands; it cannot accept one that is not. Lists inside an
-item, and lists written by snippet expansion, are each judged. A list written
-out by hand as `X, any number of (S, X)` is **not** a separated list and is
-judged by §7.1 only.
+is harmless where it stands; it cannot accept a list it judges that is not. Lists inside an
+item, and lists written by snippet expansion, are each judged.
+
+**Lists written out by hand.** `X, any number of (S, X)` is the same list as
+`X, repeated, separated by S`, so it is judged the same way. The shape is
+looked for in the lowered IR, after snippet expansion, with captures removed
+and sequences flattened, so grouping or naming the steps differently does not
+hide it. Recognized, inside any step:
+
+- `X, R of (S, X)` and the mirrored `R of (X, S), X`, where `R` is any
+  repetition or `optional`, with its bounds;
+- further copies of `(S, X)` written out, or repeated again, beside it;
+- `optional (X, …)` around the whole list, and `optional` rounds nested in
+  one another (`optional (S, X, optional (S, X))`);
+- a `separated by` list extended by a repetition just after it,
+  `(X, repeated, separated by S), any number of (S, X)`, or just before it.
+
+X is the longest run that the repeated body shares with the text beside it,
+leaving at least one step for S, and S must be more than copies of X:
+`digit, optional (digit, digit)` is one digit or three, not a list. So a leading or trailing literal can make the
+shape a list whose "items" are that literal; it is judged all the same.
+
+**Not recognized** as that list. Each of these is left to §7.1, or judged as
+some other list, so it can split two ways with no error (at most a `-W`
+warning):
+
+- a `separated by` list joined to hand-written parts in any other way, such
+  as `X, optional (S, (X, repeated, separated by S))`;
+- the `optional` around a hand-written list is not counted in its bounds, so
+  an item that may be empty can read the empty text as no item or one with no
+  error;
+- the two copies of the item match the same text but are not the same steps:
+  `digit, any number of digit` written for `digits` on one side, a literal
+  cut differently (`"ab"` beside `"a", "b"`), or an item that differs at all in
+  its first or last copy;
+- something stands between the item and the repetition, even a step that
+  reads nothing (`X, before ";", any number of (S, X)`, or an optional step);
+- the repeated body is a choice (`any number of (either (",", X) or
+  (";", X))`), or the item is beside the choice that holds the repetition;
+- the repeated body holds two or more rounds (`X, any number of (S, X, S, X)`),
+  or a separator that is only copies of the item (`X, any number of (X, X)`);
+- the repetition of the rounds is itself repeated with a minimum above one;
+- a list of a fixed length with no repetition (`X, S, X`);
+- a list with no item beside the repetition, such as a terminated list
+  (`any number of (X, ";")`), including one made of a repetition inside
+  another step.
 
 **Method.** X and S are lowered to the IR. The list is written out, with its
 bounds, as a nondeterministic automaton that marks where each item begins and
@@ -669,6 +715,7 @@ the distinct look-around sets met.
 
 **Budgets.** All the lists of one pattern share `max_ambiguity_check_steps`
 and `max_ambiguity_check_bytes` (a budget of their own, not what §7.1 left),
+which also pay for finding the hand-written ones,
 and the written list may have at most 131,072 states. A check that does not
 finish is error `SFX-LIM-007`, never silence and never a warning.
 
@@ -730,7 +777,7 @@ All SAFEX00 budgets apply unchanged. v1 adds:
 | Budget | Counts | Error |
 |---|---|---|
 | `max_ambiguity_check_steps` | Work in the §7 product construction, and again for the §7.5 list check | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
-| `max_ambiguity_check_bytes` | Bytes the §7 check may keep | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
+| `max_ambiguity_check_bytes` | Bytes the §7 check may keep, and again for the §7.5 list check | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
 | `max_determinization_states` | States built for `except` and `all of` | `CompileLimit` |
 | `max_choice_expansion` | **Cumulative** branches created by `the same NAME`, `optionally wrapped in` and counter expansion, across the whole pattern, including nested uses that multiply. It is charged in advance, before anything is materialized | `CompileLimit` |
 | `max_parameter_bytes` | The bytes of each parameter value, checked before instantiation | `InputLimit` |
@@ -927,7 +974,9 @@ Modules (SAFEX23) are not part of this milestone.
   needs a window to pass, so where the check cannot finish on a pattern with
   `after`, `before` or `as a whole word`, it is run again with them taken out.
   That only adds readings: a clean answer stands, and a split found is
-  reported as one that **may** be there. `SFX-LIM-007-W` is left for budgets
+  reported as one that **may** be there. A split found in one round probed
+  alone, where the round holds a position test (an anchor, `rest of` or a
+  look-around), is also reported as one that may be there. `SFX-LIM-007-W` is left for budgets
   and the limit of 16 round probes. It concerns harmless splits only; the
   §7.5 check never degrades to a warning.
 - **Changed by §7.5.** Lists that used to compile with `SFX-AMBIG-004-W`, or
