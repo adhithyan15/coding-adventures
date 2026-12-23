@@ -103,7 +103,8 @@ reject it, or know nothing about it, would all "agree". Because posteriors are n
 compared, a `decision` consensus must name at least two competing hypotheses with the
 `{ ... }` form, and a single ground likelihood query is the error `NotComparable`. A
 member's `decision` is usable only when its type is `determinate` **and** its leader has at
-least one matching contribution or proof. A `kickback` (including a tie), or a leader with
+least one active contribution, single or joint, from an observed finding. **A prior is not
+support**, even though the proof records it. A `kickback` (including a tie), or a leader with
 no support, is `abstain`, reported with its reason.
 
 ### 3.3 "Same answer"
@@ -174,6 +175,7 @@ A vote is only worth something if it is a different opinion.
 |---|---|
 | Two members have the same content hash (any names or aliases) | error `DuplicateMember` |
 | Two members' deciding clauses (rules, priors, contributions, formulas, tables reached by the query), in canonical form, are the same set: either their own clauses (when both have some) or their whole set including dependencies | error `DuplicateMember`: a renamed copy or a thin wrapper is one vote |
+| A member has no deciding clause of its own, and its deciding set is a subset of another member's | error `DuplicateMember`: it adds no opinion |
 | One member depends on another, directly, transitively or through a re-export | error `DependentMember` |
 | Members share a dependency but decide with clauses of their own | allowed, listed in `shared`, with a flag when a shared clause appears in the agreeing proofs |
 
@@ -237,7 +239,7 @@ a later proof-format design.
 - unanimous agree, disagree, one abstains, all abstain;
 - `2 of 3`; `k <= n/2`, `k > n`, non-integers, one member and `of n` mismatch rejected;
 - a single ground likelihood query is rejected; members that all `kickback` on one leader
-  do not agree; an unsupported leader abstains; unresolved conflict abstains;
+  do not agree; a member with priors only, and no matching finding, abstains; unresolved conflict abstains;
 - a case clause answering the question is rejected; a rule in an imported helper file is
   rejected;
 - one member errors, truncates, or exhausts its budget: visible and never a vote;
@@ -245,7 +247,8 @@ a later proof-format design.
 - shuffling member order changes nothing but list order;
 - numbers: exact, within, outside, the 1.0/1.4/1.8 chain, unit mismatch;
 - answer sets: equal in another order; subset;
-- duplicates: same hash, copy under a new package name, thin forwarding wrappers,
+- duplicates: same hash, copy under a new package name, thin forwarding wrappers, a pure
+  wrapper beside a member that extends the same common package,
   transitively dependent member; shared dependency reported;
 - root rule with `consensus` rejected;
 - `adj-verify` mutation: alter a package byte or a locked hash, or seed a fault in a
@@ -259,8 +262,7 @@ a later proof-format design.
 2. **A quorum must satisfy `k > n/2`.**
 3. **An erroring or truncated member counts against agreement.** It does not shrink `n`.
 4. **Agreement compares the decision type and the leader only.** Posteriors are not
-   compared. So that this cannot agree vacuously, v1 requires at least two named
-   hypotheses for a likelihood consensus (§3.2). (Binding-query answers are compared as sets, with the optional per-variable
+   compared. (Binding-query answers are compared as sets, with the optional per-variable
    numeric `tolerance` of §2.)
 5. **No root rules shared across members.** Shared logic goes in a common package.
 6. **No declaring or nesting consensus inside packages in v1.**
@@ -268,6 +270,23 @@ a later proof-format design.
    step kind the verifier checks.
 8. **The keyword stays `consensus`,** with the old tier value renamed to `secondary`.
 9. **Consensus does not ship before `adj-verify` checks defeat.**
+
+### 9.1 Added by security review after approval
+
+The owner approved the decisions above. The security review of this spec then added rules
+that only narrow what may count as agreement. They are listed here so they can be
+confirmed or reversed:
+
+- a likelihood consensus needs at least two named hypotheses, written with the new
+  `{ ... }` form, because a single hypothesis would agree vacuously (§3.2). This replaces
+  the single-hypothesis query the earlier draft allowed in v1;
+- only a `determinate` decision with a supported leader, or a conflict-free answer, can
+  agree (§3.2);
+- the case may not answer its own question (`CaseAnswers`, §3.1), and imported helper files
+  fall under the same allow list as the root (§3.1);
+- the duplicate check covers forwarding wrappers and members with no clause of their own
+  (§4);
+- the CLI offers `--require-determinate` (§3.4).
 
 ## 10. Implementation status
 
