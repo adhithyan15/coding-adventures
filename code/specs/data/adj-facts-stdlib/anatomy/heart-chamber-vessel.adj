@@ -42,12 +42,13 @@
 %
 % This is a native `table` (ADJ-TABLES RS-5, a TWO-column table like the
 % parent's own): each `row` lowers to a ground relation
-% `heart_chamber_vessel(chamber, vessel)` carrying the citation, so the
-% lookup above is the ordinary SLD binding query -- the engine returns the
-% vessel WITH its source, on the CPU, with zero model calls, and abstains on
-% anything that is not one of the four chambers (it never invents a vessel).
-% The query also runs BACKWARD -- bind a vessel and recall the chamber it
-% connects to:
+% `heart_chamber_vessel(chamber, vessel)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query -- the
+% engine returns the vessel WITH its source, on the CPU, with zero model calls,
+% and abstains on anything that is not one of the four chambers (it never
+% invents a vessel). The query also runs BACKWARD -- bind a vessel and recall
+% the chamber it connects to:
 %
 %     ? heart_chamber_vessel($C, aortic_valve)  % left_ventricle
 %

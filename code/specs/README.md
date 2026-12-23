@@ -57,10 +57,12 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM04b | TypeScript Board VM Client 03b | Deferred upload/run and language-native hardware facade scope |
 | [BVM04d](BVM04d-go-board-vm-client-03a.md) | Go Board VM Protocol and Session, Slice 03a | Proposed bounded BVM01 codec and HELLO/PING session contract over injected raw-frame transport; no implementation or qualification claim |
 | [BVM04e](BVM04e-go-board-vm-client-03b.md) | Go Board VM Operations, Slice 03b | Proposed bounded CAPS/upload/RUN/STOP operation layer over the injected raw-frame transport; caller-supplied IR only, no implementation or qualification claim |
+| [BVM04f](BVM04f-c-cpp-encoder-input-extents.md) | C and C++ Encoder Input Extents | Valid input extents, empty appends and [15 literal expectations](fixtures/c-cpp-encoder-input-extents-v1/cases.json); source-only contract, no runtime qualification |
 | BVM05 | Board VM Blink MVP | First end-to-end Arduino-style blink scenario |
 | BVM06 | Board VM Target Matrix | Explicit board/ISA/backend support plan |
 | BVM09 | Board VM Protocol Conformance Corpus | Shared deterministic BVM01 protocol vectors and consumer contract |
 | BVM10 | Review-Only Board VM Verification Profiles | Per-package threat and evidence maps with explicit finite domains, assumptions, and open gaps |
+| [BVM10b](BVM10b-bounded-gcov-json-reader.md) | Bounded gcov JSON Report Reader | Proposed bounded gzip/JSON reader and [fixture definitions](fixtures/bounded-gcov-json-reader-v1/cases.json) for complete gcov records; reader and producer validation remain unrun |
 | BVM11 | Board VM Adoption into VER | Staged source-bound evidence roadmap, initial bounded Rust CRC adopter, and explicit tool/evidence limits |
 | [BVM11g](BVM11g-typescript-s7b-subject-adapter-proposal.md) | TypeScript S7b subject-call adapter proposal | Spec-only bounded next step toward generic TypeScript v2 subject invocation; no source loading, session, manifest, or adopter credit |
 | [PF-047b](PF47b-board-vm-browser-wasm-demo.md) | Board VM browser WASM demo | Spec-only contract for a static browser worker over the real in-process LoopbackBoard/FakeHal; no backend, API, radio, MCU, or AOT |

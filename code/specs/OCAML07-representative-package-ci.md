@@ -74,9 +74,17 @@ opam archive mirror" therefore appends
 setup-ocaml and before any `opam install`.  The mirror is content-addressed and
 `--require-checksums` stays on, so every archive is still verified.
 
-The matrix is exactly Linux x64 on `ubuntu-24.04`, macOS arm64 on `macos-15`,
-and Windows x64 using mingw on `windows-2022`.  The workflow checks the runtime
-OS and architecture before package work begins.
+The matrix targets are exactly Linux x64 on `ubuntu-24.04`, macOS arm64 on
+`macos-15`, and Windows x64 using mingw on `windows-2022`.  Linux and Windows
+run on every pull request and push that changes a governed path; macOS arm64
+runs only on the daily `schedule` (`7 8 * * *`, UTC) and on manual
+`workflow_dispatch`, because hosted macOS runners are too scarce to queue one
+per change (OCAML03 "Triggers").  The `include` list is one expression built
+by `ocaml_toolchain_lock.scheduled_matrix_include_expression`; the policy
+validator requires it exactly, requires the daily schedule, and requires the
+concurrency group to include the event so a push to `main` cannot cancel the
+scheduled run.  The workflow checks the runtime OS and architecture before
+package work begins.
 
 ## 3. Representative dependency chain
 

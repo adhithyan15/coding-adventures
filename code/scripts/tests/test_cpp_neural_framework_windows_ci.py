@@ -58,7 +58,10 @@ class CppNeuralWindowsTests(unittest.TestCase):
             self.assertIn("windows-2025", out["build_matrix"])
             self.assertEqual(out["needs_cpp_neural_framework_windows"], "false")
 
-    def test_actual_language_plan_keeps_three_platforms(self):
+    def test_actual_language_plan_keeps_linux_and_windows_and_leaves_macos_to_daily(self):
+        # A C++ change no longer earns a PR macOS leg: macOS coverage for it
+        # comes from the daily cross-OS full build (hosted macOS runners are
+        # too scarce to gate every PR on).
         out = self.plan(
             {
                 "affected_packages": ["cpp/neural-framework"],
@@ -66,8 +69,9 @@ class CppNeuralWindowsTests(unittest.TestCase):
             },
             NEEDS_CPP="true",
         )
-        for os in ("ubuntu-latest", "macos-latest", "windows-2025"):
+        for os in ("ubuntu-latest", "windows-2025"):
             self.assertIn(os, out["build_matrix"])
+        self.assertNotIn("macos-latest", out["build_matrix"])
 
     def test_real_front_bootstrap_and_required_rollup(self):
         ci = bounded.CI

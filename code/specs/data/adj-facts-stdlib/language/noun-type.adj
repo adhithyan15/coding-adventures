@@ -12,10 +12,11 @@
 %       % generic_name_of_an_item_in_a_class_or_group
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `noun_type(type, definition)` carrying the source citation, so
-% the lookup above is the ordinary SLD binding query — the engine returns
-% the definition WITH its source, on the CPU, with zero model calls, and
-% abstains on a noun type that is not one of these six. The query also
+% relation `noun_type(type, definition)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the definition WITH its source, on the CPU, with zero model calls,
+% and abstains on a noun type that is not one of these six. The query also
 % runs BACKWARD — bind a definition and recall the noun type it names:
 %
 %     ? noun_type($T, cannot_be_perceived_by_the_senses)

@@ -18,6 +18,7 @@ code/learning/human-languages/BACKLOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/hindi/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/*/chief-of-staff-*/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/vault-leases/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/malayalam/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/japanese/CHANGELOG.d/*.md whitespace=-blank-at-eof

@@ -646,6 +646,19 @@ unknown, no failed vacuity row, the full-run labels). What BUILD does **not** re
 mutant outside the sample: the full audit is by hand, `cargo run --release -- check-mutation` (about 16 minutes on
 one core), run before a release and whenever a netlist or a claim changes.
 
+## Is the CNF the right CNF? (VER18 6.7; #22226)
+
+The DRAT checker shows a CNF is unsatisfiable; it does not show that it is the CNF of the circuit. Two tests
+close part of that gap, with no solver in either:
+
+* `hw-proof/tests/cnf_encoding.rs` enumerates every assignment of every variable of the CNF of every cell kind,
+  flip-flop kind and gate form (rung `exhaustive`).
+* `tests/cnf_composition.rs` takes the 28 real SAT obligations of `receipts/blocks.txt`, rebuilds each CNF
+  gate by gate from `hw_proof::obligation_aigs`, and requires it to be the encoder's CNF clause for clause, every
+  clause owned by one gate, and the SHA-256 of its DIMACS to be the committed `cnf` digest (rung `tested`).
+
+This narrows `tcb.bitblast.encoding-correct`; it does not discharge it (VER18 6.7 lists what stays open).
+
 ## Honest status words
 
 The strongest words a row can carry are `checked` (a SAT miter whose DRAT certificate our own

@@ -13,10 +13,12 @@
 %     ? circuit_part_role(switch, $Role)      % opens_or_closes
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `circuit_part_role(part, role)` carrying the table's citation, so the
-% lookup above is the ordinary SLD binding query — the engine returns the role
-% WITH its source, on the CPU, with zero model calls, and abstains on a word
-% that is not one of these basic parts (it never invents a role).
+% relation `circuit_part_role(part, role)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the role WITH its source, on the CPU, with zero model calls, and
+% abstains on a word that is not one of these basic parts (it never invents a
+% role).
 %
 % Each basic circuit part and the role / function the source states for it, as
 % a little truth table:

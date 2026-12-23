@@ -29,7 +29,21 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const TEST_SEED: [u8; 32] = [42; 32];
 const TEST_KEY_ID: &str = "prod-test";
+/// A developer key: its ceiling is Tier 1 (`TrustedPackageKey::new` will not
+/// build a higher one).
+const DEVELOPER_KEY_ID: &str = "dev-test";
+const DEVELOPER_SEED: [u8; 32] = [43; 32];
 const HASH_DOMAIN: &[u8] = b"chief-agent-package-v1\0";
+
+/// A per-process counter for temporary names. Tests run in parallel, and
+/// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+/// of them can read the same time: process id and clock alone can name one
+/// path twice. The counter makes every name in this process distinct; the
+/// time keeps names distinct across runs that reuse a pid.
+fn unique_suffix() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 struct TestPackage {
     path: PathBuf,
@@ -43,15 +57,17 @@ impl TestPackage {
 
     fn with_marker(label: &str, marker: Option<(&str, &[u8])>) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "chief-process-supervisor-{label}-{}-{}",
+            "chief-process-supervisor-{label}-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
-        fs::create_dir_all(path.join("code")).unwrap();
-        fs::write(path.join("manifest.json"), b"{\"runtime\":\"typescript\"}").unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::create_dir(path.join("code")).unwrap();
+        fs::write(path.join("manifest.json"), manifest_json(0)).unwrap();
         DenoLaunchPlan::write_launch_script(&path).unwrap();
         fs::write(
             path.join("code/agent_runtime.ts"),
@@ -70,15 +86,16 @@ impl TestPackage {
 
     fn skill(label: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "chief-process-supervisor-{label}-{}-{}",
+            "chief-process-supervisor-{label}-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
-        fs::create_dir_all(&path).unwrap();
-        fs::write(path.join("manifest.json"), b"{\"runtime\":\"skill\"}").unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("manifest.json"), manifest_json(0)).unwrap();
         fs::write(
             path.join("SKILL.md"),
             b"# Weather\n\nDescribe the weather.\n",
@@ -89,6 +106,22 @@ impl TestPackage {
         let (_, secret_key) = generate_keypair(&TEST_SEED);
         fs::write(path.join("SIGNATURE"), sign(&digest, &secret_key)).unwrap();
         Self { path, digest }
+    }
+
+    /// A correctly developer-signed Deno package whose signed `manifest.json`
+    /// holds exactly `manifest`. Only the manifest's content is at issue.
+    fn developer(label: &str, manifest: &[u8]) -> Self {
+        let mut package = Self::new(label, None);
+        fs::write(package.path.join("manifest.json"), manifest).unwrap();
+        fs::write(package.path.join("PUBKEY_ID"), DEVELOPER_KEY_ID).unwrap();
+        package.digest = package_digest(&package.path);
+        let (_, secret_key) = generate_keypair(&DEVELOPER_SEED);
+        fs::write(
+            package.path.join("SIGNATURE"),
+            sign(&package.digest, &secret_key),
+        )
+        .unwrap();
+        package
     }
 
     fn registration(&self, host: &str) -> HostRegistration {
@@ -105,6 +138,14 @@ impl Drop for TestPackage {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
+}
+
+/// A valid signed-manifest body claiming privilege tier `tier`.
+fn manifest_json(tier: u8) -> Vec<u8> {
+    format!(
+        r#"{{"version":1,"agent":"supervised-agent","description":"Process supervisor test agent.","privilege_tier":{tier},"channels":{{"reads":["weather-requests"],"writes":["weather-reports"]}},"capabilities":[],"restart_policy":"always","justification":"Uses only declared encrypted channels."}}"#
+    )
+    .into_bytes()
 }
 
 fn package_digest(path: &Path) -> [u8; 32] {
@@ -221,7 +262,79 @@ fn keyring() -> PackageKeyring {
             .unwrap(),
         )
         .unwrap();
+    let (developer_public_key, _) = generate_keypair(&DEVELOPER_SEED);
     keyring
+        .trust(
+            TrustedPackageKey::new(
+                DEVELOPER_KEY_ID,
+                PackageKeyType::Developer,
+                developer_public_key,
+                PrivilegeTier::Tier1,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    keyring
+}
+
+/// Counts what the supervisor asked for on its way to launching a host. Both
+/// are asked before `Command::spawn`, so zero calls means nothing launched.
+#[derive(Default)]
+struct LaunchProbe {
+    bindings: AtomicU64,
+    sessions: Arc<AtomicU64>,
+}
+
+impl HostLaunchBindingProvider for LaunchProbe {
+    fn launch_bindings(
+        &self,
+        registration: &HostRegistration,
+        runtime: AgentPackageRuntime,
+    ) -> Result<LaunchBindings, LaunchBindingProviderError> {
+        self.bindings.fetch_add(1, Ordering::SeqCst);
+        TestLaunchBindings.launch_bindings(registration, runtime)
+    }
+}
+
+struct CountingSessions(Arc<AtomicU64>, TestSessions);
+
+impl SessionIdSource for CountingSessions {
+    fn next_session(&mut self) -> Result<SessionId, ProcessSupervisorError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        self.1.next_session()
+    }
+}
+
+/// Start `package` and require the typed refusal with nothing launched.
+fn assert_refused_before_launch(package: &TestPackage, expected: ProcessSupervisorError) {
+    let registration = package.registration("refused-host");
+    let probe = Arc::new(LaunchProbe::default());
+    let config = ProcessSupervisorConfig::new(
+        HostProgram::new(
+            env!("CARGO_BIN_EXE_process-supervisor-test-child"),
+            std::iter::empty::<&str>(),
+        )
+        .unwrap(),
+        Duration::from_secs(3),
+        Duration::from_secs(1),
+    )
+    .unwrap();
+    let mut supervisor = ProcessHostSupervisor::new(
+        config,
+        Arc::new(keyring()),
+        probe.clone(),
+        Arc::new(generate_identity_keypair()),
+        Arc::new(TestClock::default()),
+        Box::new(CountingSessions(probe.sessions.clone(), TestSessions(0))),
+    );
+
+    assert_eq!(supervisor.start(&registration), Err(expected));
+    assert_eq!(probe.bindings.load(Ordering::SeqCst), 0);
+    assert_eq!(probe.sessions.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Absent
+    );
 }
 
 #[derive(Default)]
@@ -1357,14 +1470,15 @@ fn the_production_spawn_isolates_the_agents_descriptors() {
     // agent's fd 2 is /dev/null rather than the daemon's own stderr.
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     let scratch = std::env::temp_dir().join(format!(
-        "chief-process-supervisor-descriptors-{}-{}",
+        "chief-process-supervisor-descriptors-{}-{}-{}",
         std::process::id(),
+        unique_suffix(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos()
     ));
-    fs::create_dir_all(&scratch).unwrap();
+    fs::create_dir(&scratch).unwrap();
     let held = fs::File::create(scratch.join("held")).unwrap();
     // SAFETY: `dup` returns a new descriptor, never FD_CLOEXEC, or -1.
     let leak = unsafe { libc::dup(held.as_raw_fd()) };
@@ -1621,4 +1735,34 @@ fn a_host_that_served_requests_then_stopped_leaves_no_pump() {
         SupervisorPhase::Exited { exit_code: Some(0) },
     );
     assert_no_pumps_soon(&supervisor);
+}
+
+/// D18V V-D2a (#22147): a good signature is not permission to claim any tier.
+#[test]
+fn a_manifest_tier_above_the_signing_keys_ceiling_is_refused_before_launch() {
+    let package = TestPackage::developer("over-ceiling", &manifest_json(3));
+    assert_refused_before_launch(&package, ProcessSupervisorError::PackageTierExceeded);
+}
+
+#[test]
+fn a_signed_manifest_that_does_not_parse_is_refused_before_launch() {
+    let package = TestPackage::developer("bad-manifest", b"{\"runtime\":\"typescript\"}");
+    assert_refused_before_launch(&package, ProcessSupervisorError::PackageManifest);
+}
+
+/// The positive control for the two refusals: a developer package exactly at
+/// its ceiling still spawns.
+#[test]
+fn a_manifest_tier_at_the_signing_keys_ceiling_still_spawns() {
+    let package = TestPackage::developer("at-ceiling", &manifest_json(1));
+    let registration = package.registration("ceiling-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(3),
+        Duration::from_secs(1),
+    );
+    supervisor.start(&registration).unwrap();
+    await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+    supervisor.stop(registration.host_name()).unwrap();
 }
