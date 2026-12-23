@@ -11,4 +11,10 @@
   fail a run.
 - One existing test changed: a formula program with no query computes nothing, so
   it is now `nothing_checked` rather than `verified: true`.
+- A ground query with no proof step now fails a run even when other work was
+  checked (`unproven_query`). Withheld formulas are listed in `unchecked`.
+  The precedence search runs only for `functional` predicates and gives up
+  above 256 proofs.
+- A library file with no query checks nothing, so it is now `verified: false`.
+
 

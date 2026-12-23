@@ -604,8 +604,9 @@ impl KnowledgeBase {
     }
 
     /// ADJ73: is this term's predicate functional on its last argument? (Used by
-    /// [`crate::govern::enumerate_governing`] to decide which answers can conflict.)
-    pub(crate) fn is_functional(&self, term: &Term) -> bool {
+    /// [`crate::govern::enumerate_governing`] to decide which answers can conflict,
+    /// and by verifiers to skip a precedence search where none can.)
+    pub fn is_functional(&self, term: &Term) -> bool {
         ClauseIndex::from_term(term)
             .map(|idx| self.functional_predicates.contains(&idx))
             .unwrap_or(false)

@@ -150,3 +150,39 @@ fn a_missing_quote_pin_is_visible_but_does_not_fail() {
     assert!(!out.contains("\"quotes_unverified\":0,"), "{out}");
     assert!(out.contains("\"quotes_unverified\":"), "{out}");
 }
+
+#[test]
+fn a_typo_query_beside_checked_work_still_fails() {
+    for (tag, src) in [
+        ("fc_typo_lr", "prior 0.2 for flu\n? flu\n? typo\n"),
+        ("fc_typo_let", "let x = 1 + 1\n? typo\n"),
+    ] {
+        let (code, out) = verify(tag, src);
+        assert_rejected(code, &out, "unproven_query");
+        assert!(out.contains("\"unproven_queries\":[\"typo\"]"), "{out}");
+    }
+}
+
+#[test]
+fn a_withheld_formula_is_listed_as_unchecked() {
+    let (code, out) = verify(
+        "fc_withheld",
+        "formulabook m {\n formula ratio(a, b) = a / b\n   requires nonzero(b)\n   \
+         source \"x\" trust authoritative\n}\nobserve n(9)\nobserve d(0)\n\
+         ? ratio(n, d)\nprior 0.2 for flu\n? flu\n",
+    );
+    assert_rejected(code, &out, "unchecked_constructs");
+    assert!(out.contains("\"formula_abstention:ratio\""), "{out}");
+}
+
+#[test]
+fn a_conflict_group_too_large_to_resolve_is_unchecked() {
+    let mut src = String::from("functional p(d)\n");
+    for i in 0..300 {
+        src.push_str(&format!("relate p(a{i})\n"));
+    }
+    src.push_str("? p(a0)\n");
+    let (code, out) = verify("fc_large_group", &src);
+    assert_rejected(code, &out, "unchecked_constructs");
+    assert!(out.contains("\"precedence:p(a0)\""), "{out}");
+}

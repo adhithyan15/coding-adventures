@@ -629,19 +629,27 @@ quote that is not in its pinned source.
 | `truncated_search` | a query's search stopped early; see `truncated_queries` |
 | `unchecked_constructs` | the program uses something not re-checked; see `unchecked` |
 | `nothing_checked` | no proof step and no computation was checked |
+| `unproven_query` | other work was checked, but a ground query has no proof step and names no computed value; see `unproven_queries` |
 
 `unchecked` entries: `constraints` (any `symbol` / `constrain` / `solve` /
 `check` / `minimize` / `maximize`), `state_machine:<name>`,
-`lookup:<mode>:<table>` (range, interpolated, nearest), and `precedence:<query>`
-when the search needed to decide defeat stopped early. An empty file, a query
-nothing can prove and a constraints-only program are all rejected.
+`lookup:<mode>:<table>` (range, interpolated, nearest),
+`formula_abstention:<name>` (a withheld formula's `requires` guard is not
+re-evaluated), and `precedence:<query>` when defeat could not be decided. An
+empty file, a ground query nothing can prove (alone or beside other work) and a
+constraints-only program are all rejected. `unproven_queries` lists every query
+with nothing verified about it, including a binding query with no answers; that
+one does not fail a run which checked other work, because its empty answer comes
+from a completed search.
 
 **Defeat is labelled, not failed.** A defeated derivation is still made of sound
 steps. For each query, `precedence` lists every answer to it that is `defeated`
 (with `defeated_by`) or in `conflict`, including when the query names only the
 losing value of a `functional` predicate. `totals.defeated_answers` and
 `totals.conflicting_answers` count them. A defeated conclusion used as a premise
-deeper inside a proof is **not** detected.
+deeper inside a proof is **not** detected. Only `functional` predicates are
+searched for rivals, and a conflict group with more than 256 proofs is left
+undecided, because resolving one costs about the cube of its size.
 
 **A missing pin is visible, not fatal.** An `unverified` quote does not fail a
 run. `totals.quotes_unverified` counts them and `fully_verified` stays `false`

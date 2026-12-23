@@ -368,6 +368,8 @@ fn derived_json(report: &DerivedVerification) -> String {
 ///
 /// ```text
 ///   constraints            symbol / constrain / solve / check / optimize
+///   formula_abstention:<name>  a formula was withheld; its `requires` guard
+///                          is not re-evaluated
 ///   state_machine:<name>   the CLI runs the machine; nothing here replays it
 ///   lookup:<mode>:<table>  range / interpolated / nearest rows are selected
 ///                          and blended in the CLI, not in the engine
@@ -379,6 +381,9 @@ fn unchecked_constructs(lowered: &LoweredProgram) -> Vec<String> {
     }
     for machine in &lowered.state_machines {
         unchecked.push(format!("state_machine:{}", machine.name));
+    }
+    for abstention in &lowered.formula_abstentions {
+        unchecked.push(format!("formula_abstention:{}", abstention.name));
     }
     for lookup in &lowered.range_lookups {
         unchecked.push(format!("lookup:{}:{}", lookup.mode, lookup.table));
@@ -412,43 +417,72 @@ fn widen_last_argument(query: &Term) -> Term {
 }
 
 /// An answer to a query that does not simply govern.
+#[derive(Clone)]
 struct Overruled {
     answer: Term,
     status: &'static str,
     defeated_by: Option<Term>,
 }
 
+/// Most answers a widened search may return before precedence is left
+/// undecided. Resolving a conflict group costs on the order of the cube of its
+/// size, and the program chooses the size.
+const MAX_PRECEDENCE_PROOFS: usize = 256;
+
+/// The identity of a widened query for caching: its shape, with every variable
+/// written by name (ids differ on every widening).
+fn shape(term: &Term) -> String {
+    format!("{term}")
+}
+
 /// Which answers to `query` are defeated or in unresolved conflict (ADJ73).
 ///
 /// Their derivations are still sound steps, so they are labelled rather than
-/// failed. `None` means the widened search stopped early, so the status is
-/// unknown. Only the query's own answers are examined; a defeated conclusion
-/// used as a premise deeper inside a proof is not detected.
-fn overruled_answers(query: &Term, kb: &KnowledgeBase) -> Option<Vec<Overruled>> {
-    let governed = enumerate_governing(&widen_last_argument(query), kb);
-    if governed.dag.truncated {
-        return None;
+/// failed. Only a `functional` predicate can have rivals, so every other query
+/// is answered with an empty list without searching. `None` means the status is
+/// unknown: the widened search stopped early or returned more than
+/// [`MAX_PRECEDENCE_PROOFS`]. Only the query's own answers are examined; a
+/// defeated conclusion used as a premise deeper inside a proof is not detected.
+///
+/// `cache` holds one resolution per widened shape, so many queries over one
+/// conflict group resolve it once.
+fn overruled_answers(
+    query: &Term,
+    kb: &KnowledgeBase,
+    cache: &mut HashMap<String, Option<Vec<Overruled>>>,
+) -> Option<Vec<Overruled>> {
+    if !kb.is_functional(query) {
+        return Some(Vec::new());
     }
-    let asked = |answer: &Term| unify(query, answer, &Substitution::empty()).is_some();
-    Some(
-        governed
-            .answers
-            .into_iter()
-            .filter(|a| asked(&a.term))
-            .filter_map(|a| {
-                let (status, defeated_by) = match a.status {
-                    GovernStatus::Governing => return None,
-                    GovernStatus::Defeated { by } => ("defeated", Some(by)),
-                    GovernStatus::ConflictPeer => ("conflict", None),
-                };
-                Some(Overruled {
-                    answer: a.term,
-                    status,
-                    defeated_by,
+    let widened = widen_last_argument(query);
+    let group = cache.entry(shape(&widened)).or_insert_with(|| {
+        let dag = enumerate_all(&widened, kb);
+        if dag.truncated || dag.proofs.len() > MAX_PRECEDENCE_PROOFS {
+            return None;
+        }
+        let answers = enumerate_governing(&widened, kb).answers;
+        Some(
+            answers
+                .into_iter()
+                .filter_map(|a| {
+                    let (status, defeated_by) = match a.status {
+                        GovernStatus::Governing => return None,
+                        GovernStatus::Defeated { by } => ("defeated", Some(by)),
+                        GovernStatus::ConflictPeer => ("conflict", None),
+                    };
+                    Some(Overruled {
+                        answer: a.term,
+                        status,
+                        defeated_by,
+                    })
                 })
-            })
-            .collect(),
-    )
+                .collect(),
+        )
+    });
+    let asked = |answer: &Term| unify(query, answer, &Substitution::empty()).is_some();
+    group
+        .as_ref()
+        .map(|all| all.iter().filter(|o| asked(&o.answer)).cloned().collect())
 }
 
 #[derive(Default)]
@@ -633,11 +667,17 @@ fn main() -> ExitCode {
     // make the search bail — the same "I stopped looking" / "there is none"
     // conflation the negation re-check treats as a hard failure.
     let mut truncated_queries: Vec<String> = Vec::new();
+    // Queries for which at least one proof step was found to re-check, in
+    // either pass. A query outside this list had nothing verified about it.
+    let mut covered: Vec<Term> = Vec::new();
     for q in &lowered.queries {
         let text = format!("{}", q);
         let dag = enumerate_all(q, &lowered.kb);
         if dag.truncated {
             truncated_queries.push(format!("\"{}\"", query_echo(&text)));
+        }
+        if dag.proofs.iter().any(|proof| !proof.steps.is_empty()) {
+            covered.push(q.clone());
         }
         record("sld", &text, &dag.proofs, &mut totals);
     }
@@ -658,6 +698,14 @@ fn main() -> ExitCode {
     lowered.queries = all_queries;
     for r in &diff.ranked {
         let text = format!("{}", r.hypothesis);
+        if r.result
+            .dag
+            .proofs
+            .iter()
+            .any(|proof| !proof.steps.is_empty())
+        {
+            covered.push(r.hypothesis.clone());
+        }
         record("lr", &text, &r.result.dag.proofs, &mut totals);
     }
 
@@ -784,9 +832,10 @@ fn main() -> ExitCode {
     let mut precedence: Vec<String> = Vec::new();
     let mut defeated_answers = 0usize;
     let mut conflicting_answers = 0usize;
+    let mut groups = HashMap::new();
     for query in &lowered.queries {
         let text = format!("{query}");
-        let Some(overruled) = overruled_answers(query, &lowered.kb) else {
+        let Some(overruled) = overruled_answers(query, &lowered.kb, &mut groups) else {
             unchecked.push(format!("precedence:{text}"));
             continue;
         };
@@ -810,6 +859,31 @@ fn main() -> ExitCode {
         }
     }
 
+    // Queries about which nothing was verified. All are listed; only a GROUND
+    // one fails the run. An empty answer to a binding query is the result of a
+    // completed search (an honest abstention), while a ground hypothesis
+    // nothing can prove is what a misspelled query looks like.
+    let unproven: Vec<&Term> = lowered
+        .queries
+        .iter()
+        .filter(|query| !covered.contains(query))
+        // `let q = …` followed by `? q` asks for a computation, which was
+        // replayed above; it has no proof step of its own.
+        .filter(|query| {
+            let asked = format!("{query}");
+            !lowered
+                .kb
+                .derived_bindings()
+                .iter()
+                .any(|d| d.name == asked)
+        })
+        .collect();
+    let unproven_ground = unproven.iter().any(|query| !contains_var(query));
+    let unproven: Vec<String> = unproven
+        .iter()
+        .map(|query| format!("\"{}\"", query_echo(&format!("{query}"))))
+        .collect();
+
     // §E.5.1: the first reason that applies. A run is `verified` only when none
     // does. A found failure outranks an incomplete check.
     let reason = if narrowings_mismatched > 0 {
@@ -822,6 +896,8 @@ fn main() -> ExitCode {
         Some("unchecked_constructs")
     } else if totals.steps == 0 && totals.computations == 0 {
         Some("nothing_checked")
+    } else if unproven_ground {
+        Some("unproven_query")
     } else {
         None
     };
@@ -847,11 +923,12 @@ fn main() -> ExitCode {
             || totals.query_computations_fully_verified == totals.query_computations)
         && totals.quotes_verified > 0;
     println!(
-        "{{\"verified\":{},\"fully_verified\":{},\"reason\":{},\"unchecked\":[{}],\"precedence\":[{}],\"totals\":{{\"proofs\":{},\"proofs_fully_verified\":{},\"steps\":{},\"rechecked\":{},\"quotes_verified\":{},\"quotes_unverified\":{},\"defeated_answers\":{},\"conflicting_answers\":{},\"computations\":{},\"computations_rechecked\":{},\"computations_fully_verified\":{},\"query_computations\":{},\"query_computations_fully_verified\":{},\"narrowings_rechecked\":{},\"narrowings_unverifiable\":{},\"narrowings_mismatched\":{}}},\"truncated_queries\":[{}],\"computations\":[{}],\"narrowings\":[{}],\"first_failure\":{},\"queries\":[{}]}}",
+        "{{\"verified\":{},\"fully_verified\":{},\"reason\":{},\"unchecked\":[{}],\"unproven_queries\":[{}],\"precedence\":[{}],\"totals\":{{\"proofs\":{},\"proofs_fully_verified\":{},\"steps\":{},\"rechecked\":{},\"quotes_verified\":{},\"quotes_unverified\":{},\"defeated_answers\":{},\"conflicting_answers\":{},\"computations\":{},\"computations_rechecked\":{},\"computations_fully_verified\":{},\"query_computations\":{},\"query_computations_fully_verified\":{},\"narrowings_rechecked\":{},\"narrowings_unverifiable\":{},\"narrowings_mismatched\":{}}},\"truncated_queries\":[{}],\"computations\":[{}],\"narrowings\":[{}],\"first_failure\":{},\"queries\":[{}]}}",
         verified,
         fully,
         reason_json,
         unchecked_json,
+        unproven.join(","),
         precedence.join(","),
         totals.proofs,
         totals.proofs_fully_verified,
