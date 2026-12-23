@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/audio-routing-graph",
+  "source_digest": "2b38cb09fe37b442f88943aac94e85be06465202f773b5c1cb7472b617432a11",
+  "manifest_digest": "c41cc71ee0fb8fc2e65b9d1ba6c80aa9b05c7e54cc35140d507e9605b162336f",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

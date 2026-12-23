@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "audio-routing-graph",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are DAG routing nodes/edges, sample latency counts, delay-line ring buffers, and sample-accurate automation curve breakpoints only"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure headless audio/MIDI/sidechain routing and PDC solver transform: package implements iterative Kahn topological sorting, longest-path PDC compensation, bounded delay-line alignment, and sample-accurate automation interpolation only, no cipher, hash, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: Warrant-bound operations (validate_node_budget_u64, validate_edge_budget_u64, validate_topo_step_u64, advance_pdc_latency_u64, compute_branch_delay_u64, validate_automation_segment_u64, validate_work_budget_u64) execute in O(1) constant time, and RoutingGraph/DelayLine/AutomationLane enforce MAX_NODES = 512, MAX_EDGES = 4096, MAX_PORTS_PER_NODE = 64, MAX_CHANNELS = 16, MAX_LATENCY_SAMPLES = 1048576, MAX_AUTOMATION_POINTS = 65536, MAX_RENDER_BLOCK_FRAMES = 65536, MAX_BEZIER_ITERATIONS = 64, MAX_ALLOC_BYTES = 134217728, and WorkBudget <= MAX_WORK_BUDGET = 268435456 upfront and inside loops, with zero recursion and zero regexes"
+    }
+  }
+}

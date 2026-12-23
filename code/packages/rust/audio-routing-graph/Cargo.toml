@@ -1,0 +1,24 @@
+[package]
+name = "audio-routing-graph"
+version = "0.1.0"
+edition = "2021"
+description = "AUD08: Headless general DAG Audio/MIDI/Sidechain routing graph, automatic Plugin Delay Compensation (PDC) solver, and sample-accurate automation curves"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+coding_adventures_sha256 = { path = "../sha256" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

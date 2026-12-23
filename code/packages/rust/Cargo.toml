@@ -1673,6 +1673,7 @@ members = [
   "audio-mastering-fx",
   "audio-containers",
   "audio-waveform-peaks",
+  "audio-routing-graph",
   "game-render-list",
   "game-asset-pack",
   "lighting2d-visibility",

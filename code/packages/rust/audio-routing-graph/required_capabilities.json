@@ -1,0 +1,8 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/audio-routing-graph",
+  "capabilities": [],
+  "banned_construct_exceptions": [],
+  "justification": "Pure in-memory headless Audio/MIDI/Sidechain DAG routing graph, automatic Plugin Delay Compensation (PDC) solver, delay-line/dry-wet alignment helpers, and sample-accurate parameter automation curves. No filesystem, network, process, clock, randomness, or environment access needed."
+}
