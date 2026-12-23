@@ -810,14 +810,16 @@ what each instruction did; its mutation schedule is weaker than the algebra
 VER06 specifies (§9.4 #7); it cannot stop a hang or see memory exhaustion;
 and no address sanitizer runs (the crate is `forbid(unsafe_code)`).
 
-The long campaigns of 23 December 2026 (each `long_*` test, release build):
+The long campaigns of 23 December 2026 (each `long_*` test, release build with
+`overflow-checks` and `debug-assertions` turned on, one campaign at a time):
 
 | Target | Iterations | Admitted | Edges (target-reported) | Crashes, timeouts, out of memory | Time |
 |---|---|---|---|---|---|
-| `ir_bytes` | 3,000,000 | 1,171 | 3,017 | 0, 0, 0 | 1,013 s |
-| `smith_ops` | 1,000,000 | 1,098 | 3,337 | 0, 0, 0 | 377 s |
-| `differential` | 3,000,000 | 1,289 | 3,427 | 0, 0, 0 | 464 s |
-| `generate` | 500,000 | 1,245 | 3,420 | 0, 0, 0 | 534 s |
+| `ir_bytes` | 3,000,000 | 1,171 | 3,017 | 0, 0, 0 | 511 s |
+| `smith_ops` | 1,000,000 | 1,098 | 3,337 | 0, 0, 0 | 218 s |
+| `differential` | 3,000,000 | 1,289 | 3,427 | 0, 0, 0 | 298 s |
+| `generate` | 500,000 | 1,245 | 3,420 | 0, 0, 0 | 367 s |
+| `budgets` | 1,000,000 | 89 | 145 | 0, 0, 0 | 28 s |
 
 The Kani harnesses (`cargo kani -p safex-vm`, Kani 0.69.0, CBMC 6.11.0):
 
