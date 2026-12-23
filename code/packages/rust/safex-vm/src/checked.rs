@@ -666,6 +666,11 @@ impl CheckedPattern {
                             Cow::Borrowed(b) => b.len(),
                             Cow::Owned(_) => 0,
                         };
+                        // This filter only chooses between joining and
+                        // borrowing: the output budget itself is enforced as
+                        // the text is appended. So one byte more or less here
+                        // changes no result and no error, and no test can
+                        // tell (an equivalent mutant).
                         let after = copied
                             .checked_add(first)
                             .and_then(|n| n.checked_add(s.len()))
