@@ -679,8 +679,14 @@ exactly.
   the old state, repeats the omission, because a second run of the same engine leaves out the
   same slice. Two kinds of decision
   are expected not to re-derive, and are not mismatches: those whose payload was
-  erased, which keep their stored output (8A.5-R3), and those depending on a
-  revoked producer that no correction has yet replaced (8A.4-R2). The replay
+  erased, which keep their stored output (8A.5-R3), and those depending on an
+  output of a revoked producer that is invalid (appended at or after
+  `effective_from_sequence`) or non-reusable (suspect and past its review
+  deadline) and that no correction has yet replaced (8A.4-R2). Every other
+  decision depending on that producer, including one resting on a suspect
+  output still inside its deadline, is compared as usual, though it may also be
+  listed under `producer_revoked_dependency`. The same classes apply to the
+  auditor's comparison (11.1-R11). The replay
   report MUST list and count them under their own classes (`verified_pre_erasure`,
   `payload_erased` or `unverified_erased` for erasure, and
   `producer_revoked_dependency`), verifying each
