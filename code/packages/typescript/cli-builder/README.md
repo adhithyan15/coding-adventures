@@ -405,6 +405,7 @@ Warrant contract: pending (`code/specs/contracts/cli-builder/`).
 
 ### Known gap: direct host calls
 
-`spec-loader.ts` and `validate.ts` import `readFileSync`, and
-`positional-resolver.ts` calls `statSync`, instead of receiving injected
-interfaces. Moving these behind narrow host interfaces belongs to spec VER38.
+`spec-loader.ts` calls `readFileSync` (`validate.ts` imports it without
+using it), and `positional-resolver.ts` calls `statSync`, instead of receiving
+injected interfaces. `required_capabilities.json` declares these reads for now.
+Moving them behind narrow host interfaces belongs to spec VER38.
