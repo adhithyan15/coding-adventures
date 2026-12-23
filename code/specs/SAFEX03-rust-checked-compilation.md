@@ -102,7 +102,9 @@ are `InvalidPattern`. The existing engine's permissive escape-as-literal
 behavior is not inherited by the checked profile. Legacy `Regex::new` and
 `RegexBuilder` remain unchanged by this boundary. (Separately, regex-engine
 0.7.0, issue #22557, made the legacy parser refuse unknown escapes too; it
-still takes escaped ASCII punctuation literally.)
+still takes escaped ASCII punctuation literally. regex-engine 0.8.0 adds
+`\A`, `\z` and the `\x`, `\u`, `\U` code-point escapes to the legacy parser
+only; the checked profile still returns `Unsupported` for all of them.)
 
 ## Evidence and limits
 

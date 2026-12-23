@@ -108,13 +108,36 @@ Effort: S ≈ ½ day, M ≈ 1–2 days, L ≈ several days / multiple PRs.
 ### Phase D — zero-dep regex engine (removes `regex` entirely) — L (PRs D0–D4)
 Build a small zero-dep **Pike VM** (Thompson NFA) regex engine — linear-time, so
 DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
-- **Escape rules (regex-engine 0.7.0, #22557).** Inside a bracket class a
-  shorthand or property escape adds its set to the class, the complement set for
-  `\D \W \S \P{…}`; under `(?i)` a property is case-folded before it is
-  complemented. Apart from the supported classes, assertions and `\n \r \t \f \v
-  \0`, only ASCII punctuation (not `<` `>`) may be escaped; every other escape,
-  and `\b \B \0` inside a class, is a compile error. This is deliberately
-  narrower than `regex`, which also has `\a \A \z \x.. \u.... \< \>`.
+- **Escape rules (regex-engine 0.7.0, #22557; extended in 0.8.0).** These are
+  the legacy `Regex`/`RegexBuilder` rules; the checked profile accepts none of
+  the 0.8.0 additions. Inside a bracket class a shorthand or property escape
+  adds its set to the class, the complement set for `\D \W \S \P{…}`; under
+  `(?i)` a property is case-folded before it is complemented.
+  - **Anchors.** `\A` is the start of the text and `\z` the end of the text,
+    whatever flags are set, `(?m)` included. Both are errors inside a class.
+  - **Code-point escapes**, outside and inside classes, range endpoints
+    included (`[\x00-\x1F]`). Hex digits are case-insensitive. Under `(?i)` the
+    character folds like a literal one.
+
+    | Form | Digits |
+    | --- | --- |
+    | `\xNN` | exactly two |
+    | `\uNNNN` | exactly four |
+    | `\UNNNNNNNN` | exactly eight |
+    | `\x{…}` `\u{…}` `\U{…}` | one to eight |
+
+    Compile errors: surrogates (U+D800–U+DFFF, which are not scalar values and
+    cannot occur in a Rust `str`), values above U+10FFFF, empty braces, a missing
+    `}`, too few digits and non-hex digits. Under `(?-u)`, the two-digit form
+    above `\x7F` is also an error: in `regex` it names a raw byte, which a
+    `&str` matcher cannot match.
+  - **Differences from `regex`.** `regex` takes any number of braced digits if
+    the value fits (leading zeros); this engine stops at eight. `(?m)` is
+    accepted here but does not change `^`/`$`.
+  - Apart from the supported classes, assertions, the forms above and `\n \r \t
+    \f \v \0`, only ASCII punctuation (not `<` `>`) may be escaped; every other
+    escape, and `\b \B \0` inside a class, is a compile error. This is narrower
+    than `regex`, which also has `\a \< \>`.
 - **D0 — ✅ DONE (`is_match` core).** New `code/packages/rust/regex-engine`:
   parser → bytecode → Pike VM. Supports literals, `.`, `\d\D\w\W\s\S` (ASCII),
   `[]`/`[^]` ranges, `()`/`(?:)`, `|`, `*+?` and `{m,n}` (greedy/lazy), `^$`,
