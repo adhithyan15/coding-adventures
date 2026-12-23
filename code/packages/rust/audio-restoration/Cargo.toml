@@ -1,0 +1,14 @@
+[package]
+name = "audio-restoration"
+version = "0.1.0"
+edition = "2021"
+description = "AUD03: Pure audio restoration suite (Spectral Noise Reduction, De-Click/De-Pop, De-Clip, 50/60 Hz Harmonic De-Hummer, Split-Band De-Esser, DC Offset Removal, and RestorationChain)"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+dsp-fft = { path = "../dsp-fft" }
+dsp-stft = { path = "../dsp-stft" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
