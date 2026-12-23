@@ -369,8 +369,15 @@ into two.
 ## 6. Performance and budgets
 
 Work is linear in the input for every built-in, with very different factors.
-Budgets are the VM's defaults: 200,000,000 iteration steps and 100,000 matches
-per call, and 1 MiB of input.
+Budgets are the VM's defaults, and there are **two step budgets**:
+
+| Calls | Step budget per call |
+|---|---|
+| `is_match`, `find` | `max_match_steps` = **100,000,000** |
+| `find_all`, `split`, `replace` | `max_iteration_steps` = **200,000,000** |
+
+A call is also held to 1 MiB of input, and `find_all`, `split` and `replace`
+to 100,000 matches.
 
 **Metered steps a byte** (SAFEX21) on the worst text found for each built-in,
 to the nearest step. They are measurements, **not bounds**, and are not
@@ -386,49 +393,76 @@ parameters, escapes, ports, leap days and so on), and pins every one to a tenth
 of a step. "Bounded" means the format has a longest text, so validating costs
 no more for a longer input.
 
-| Built-in | Validating a whole text | Searching |
-|---|---:|---:|
-| `ipv4_address` | bounded | 29 |
-| `uuid`, `versioned_uuid` | bounded | 36 |
-| `hex_colour` | bounded | 23 |
-| `email_address` | 28 | 52 |
-| `email_address_text` | 17 | 34 |
-| `dot_atom_email_address` | 28 | 59 |
-| `dot_atom_email_address_text` | 17 | 41 |
-| `full_date` | bounded | 38 |
-| `full_date_text` | bounded | 17 |
-| `full_time` | 22 | 63 |
-| `full_time_text` | 11 | 22 |
-| `date_time` | 32 | 125 |
-| `date_time_text` | 11 | 23 |
-| `semantic_version` | 45 | 67 |
-| `semantic_version_text` | 22 | 22 |
-| `unsigned_integer` | 8 | 12 |
-| `integer` | 8 | 14 |
-| `decimal_number` | 8 | 15 |
-| `json_number` | 14 | 20 |
-| `host_name` | bounded | **1,274** |
-| `http_url` | 84 | 93 |
-| `http_url_text` | 45 | 45 |
-| `mime_type` | 58 | 75 |
-| `mime_type_text` | 33 | 51 |
+| Built-in | Validating a whole text | Searching | `explain` P |
+|---|---:|---:|---:|
+| `ipv4_address` | bounded | 29 | 122 |
+| `uuid`, `versioned_uuid` | bounded | 36 | 139, 137 |
+| `hex_colour` | bounded | 23 | 98 |
+| `email_address` | 28 | 52 | 817 |
+| `email_address_text` | 17 | 34 | 781 |
+| `dot_atom_email_address` | 28 | 59 | 844 |
+| `dot_atom_email_address_text` | 17 | 41 | 808 |
+| `full_date` | bounded | 38 | 1,012 |
+| `full_date_text` | bounded | 17 | 946 |
+| `full_time` | 22 | 63 | 164 |
+| `full_time_text` | 11 | 22 | 60 |
+| `date_time` | 32 | 125 | 1,416 |
+| `date_time_text` | 11 | 23 | 1,002 |
+| `semantic_version` | 45 | 67 | 272 |
+| `semantic_version_text` | 22 | 22 | 122 |
+| `unsigned_integer` | 8 | 12 | 16 |
+| `integer` | 8 | 14 | 18 |
+| `decimal_number` | 8 | 15 | 25 |
+| `json_number` | 14 | 20 | 40 |
+| `host_name` | bounded | **1,274** | 326,136 |
+| `http_url` | 84 | 93 | 326,845 |
+| `http_url_text` | 45 | 45 | 326,641 |
+| `mime_type` | 58 | 75 | 212 |
+| `mime_type_text` | 33 | 51 | 146 |
+
+**The `explain` column** is what `explain` states for the built-in searched
+`anywhere in the text`, with the built-in captured; for `whole text` it is
+P + 2. With N the length of the input in **characters**, not bytes:
+
+- `is_match` and `find` need at most P × (N + 1) steps;
+- `find_all`, `split` and `replace` need at most 3 × P × (N + 1) steps, while
+  the memo of dead states fits in the workspace budget (SAFEX21).
+
+This bound is **modelled, not proved**. It is the safe figure for sizing a
+budget. The measured figures in the other columns are the typical worst case:
+far lower for most built-ins, and no promise about a text nobody tried.
+`tests/costs.rs` pins every P.
 
 - **`host_name` in a search is the expensive one:** its 254-character
   look-ahead at every start costs that over a long run of name characters.
-  Under the default budgets `find_all` completes up to **about 157,000 bytes**
-  (about 153 KiB) of such text, **depending on the text** (157,108 bytes of `a`
-  complete; 157,103 of `.` do not), and beyond that returns a typed budget
-  error. Ordinary text, with spaces between names, costs about 30.
+  Under the default budgets, over such text:
+  - `find` and `is_match` complete up to **about 78,000 bytes**: a run of
+    79,000 `a` already ends in `MatchSteps limit exceeded`;
+  - `find_all`, `split` and `replace` complete up to **about 157,000 bytes**
+    (about 153 KiB).
+
+  Both depend a little on the text, and beyond them the call returns a typed
+  budget error. Ordinary text, with spaces between names, costs about 30.
 - `explain` bounds a `host_name` pattern at `326138 x (N + 1)` for a whole
   text or each line, `326136` anywhere in the text and `326137` at the start of
   the text (with the built-in captured).
 - `http_url` has the same look-ahead, so `explain` gives it a bound of the
   same size. It only runs after `://`, and nothing measured comes near it.
+- **Others near a budget at 1 MiB** (1,048,576 bytes):
+  - `date_time` in a search **passes** `max_match_steps`: 125 steps a byte on a
+    long fraction is about 131,000,000, so `find` and `is_match` complete up to
+    about 800,000 bytes of it. `find_all` stays within its budget.
+  - `http_url` comes close. `find_all` costs about 97,800,000 steps on its
+    worst text, within its budget of 200,000,000; the dearest `find` measured
+    is about 88,000,000 of its 100,000,000 (a long port of zeros), and
+    validating that text as a `whole text` costs the same.
+  - No other built-in reached 71,000,000 with `find` or `is_match` on the
+    shapes of `tests/costs.rs` stretched to 1 MiB.
 - **A search with many small matches** can reach the match budget before the
   step budget.
 
 **Guidance.** Validate with `whole text`. To search large untrusted input for
-host names, cut it into pieces first (lines, fields), or set budgets for the
+host names or timestamps, cut it into pieces first (lines, fields), or set budgets for the
 size you accept. A budget running out is an error, never "no match": treat it
 as a refusal.
 
@@ -462,7 +496,7 @@ standard can pass both.
 | Each built-in accepts exactly the language of §4 | Hand-checked vectors; differential against a Rust recognizer written from the standard, on random text and near misses, with a wrong recognizer it must catch; exhaustive sweeps over small alphabets for some | `modelled` |
 | Each `_text` variant has the language of its built-in | Equal lowered IR once capture nodes are removed; differential against the built-in and the recognizer | `modelled` |
 | Work is linear in the input | Metered steps to 512 KiB on hostile shapes; `explain` | `modelled`; no `bound` proof |
-| The §6 figures | `tests/costs.rs` pins every row and the `host_name` cut-off and bounds; the worst shapes came from a search over short repeated units, which is not a maximum | `modelled` |
+| The §6 figures | `tests/costs.rs` pins every row, every `explain` P and the `find` and `find_all` cut-offs; the worst shapes came from every unit of one or two tokens, hill-climbing with restarts (units up to 700 characters) and sweeps over label and run lengths, which finds no maximum | `modelled` |
 | A budget breach is a typed error | Tests of the built-ins under default budgets; the VM's own claim (SAFEX21 §12) | `not-live` |
 | Composing built-ins weakens no check | Tests of seams, windows, repetition and lists | `modelled` |
 | The §5.1 separator table | Every scalar value against each variant's lowered pattern, a witness item for each character held, split round trips for safe separators and counterexamples for unsafe ones | `modelled` |
@@ -480,7 +514,7 @@ standard can pass both.
 | 190, 197 numeric overflow | **Not addressed**: numbers and versions have no size limit | none | The caller's parser must check |
 | 436 interpretation conflict | **Not prevented**: §5.1 states which separators a list may be split at; the compiler does not check it | `tests/separators.rs` | A caller who splits at another one |
 | 248 uncaught exception | The crate denies `unwrap`, `expect` and `panic` outside tests and forbids `unsafe` | Fuzz targets | Dependencies are not covered by those lints |
-| 400, 1333 resource use | Linear VM; budgets; typed errors | Work-against-length tests | §6: large factor for `host_name` searches |
+| 400, 1333 resource use | Linear VM; budgets; typed errors | Work-against-length tests | §6: large factor for `host_name` searches; `date_time` passes the `find` budget inside 1 MiB |
 | 601, 918 redirect and request forgery | **Not addressed**. `host_name` refuses address forms, which closes one bypass of a name check, and no more | Negative vectors | Names that resolve to private addresses; DNS rebinding; `http_url` accepts address hosts by design |
 | 829 untrusted component | Modules are compiled in; `StdLoader` never delegates a `safex-std` name; lock | `tests/loader.rs`, `tests/compose.rs` | A host's own loader without a lock |
 | 22 path traversal | The library opens no file; module names are validated names (SAFEX23 §7.2) | SAFEX23's tests | A host's own loader |

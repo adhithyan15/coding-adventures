@@ -136,14 +136,20 @@ alphabetic. So the last label must **start with a letter**, as in `http_url`.
 address. A search can still find a name *inside* such a text (`x7f` in
 `0x7f.0.0.1`), so validate with `whole text`.
 
-The look-ahead makes the cost factor large. Over long runs of name characters
-`find_all` costs about 1,274 metered steps a byte (`explain` bounds it at
-`326136 x (N + 1)`; a whole-text pattern at `326138 x (N + 1)`), so under the
-default budgets it completes up to about 157,000 bytes (about 153 KiB),
-depending on the text, and beyond that ends in a typed budget error. Text with
-breaks in it is far cheaper (about 30 steps a byte for `example.com `
-repeated). Validating a whole text looks ahead once. SAFEX22 §6 has the
-measured cost of every built-in.
+The look-ahead makes the cost factor large: over long runs of name characters
+a search costs about 1,274 metered steps a byte. There are two default budgets.
+`find` and `is_match` get 100,000,000 steps (`max_match_steps`) and complete up
+to about 78,000 bytes of such text; `find_all`, `split` and `replace` get
+200,000,000 (`max_iteration_steps`) and complete up to about 157,000 bytes
+(about 153 KiB). Both depend a little on the text, and beyond them the call
+ends in a typed budget error. `explain` bounds the search at
+`326136 x (N + 1)` for N characters (a whole-text pattern at
+`326138 x (N + 1)`). Text with breaks in it is far cheaper (about 30 steps a
+byte for `example.com ` repeated). Validating a whole text looks ahead once.
+
+`date_time` in a search also passes the `find` budget before 1 MiB, on a
+fraction of about 800,000 digits. SAFEX22 §6 has the measured cost and the
+`explain` bound of every built-in; size budgets from the bound.
 
 ### `http_url` (`safex-std/url`)
 

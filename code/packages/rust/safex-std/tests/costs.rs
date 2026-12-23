@@ -555,16 +555,98 @@ fn check(
     }
 }
 
-/// `host_name` in a search: the sizes at which the default budget runs out
-/// depend on the text, so SAFEX22 says "about 157,000".
+/// Which budget, if any, stops `find` and `is_match` on this text. Both draw on
+/// `max_match_steps`, half of what `find_all` gets.
+fn runs_out_of_match_steps(pattern: &support::CompiledPattern, text: &str) -> bool {
+    let ran_out = |e: String| {
+        assert!(e.contains("MatchSteps"), "{e}");
+        true
+    };
+    let find = pattern
+        .find(text)
+        .map_or_else(|e| ran_out(format!("{e:?}")), |_| false);
+    let is_match = pattern
+        .is_match(text)
+        .map_or_else(|e| ran_out(format!("{e:?}")), |_| false);
+    assert_eq!(find, is_match, "{} bytes", text.len());
+    find
+}
+
+#[test]
+fn the_default_step_budgets() {
+    let limits = safex_lang::Options::default().vm;
+    assert_eq!(limits.max_match_steps, 100_000_000);
+    assert_eq!(limits.max_iteration_steps, 200_000_000);
+}
+
+/// `host_name` in a search: the sizes at which each default budget runs out
+/// depend on the text, so SAFEX22 says "about 78,000" for `find` and
+/// `is_match` and "about 157,000" for `find_all`.
 #[test]
 fn where_a_host_name_search_runs_out_of_budget() {
     let pattern = search("host_name");
-    let completes = |unit: &str, bytes: usize| pattern.find_all(&unit.repeat(bytes)).is_ok();
-    assert!(completes("a", 157_108));
-    assert!(!completes(".", 157_103));
-    assert!(completes("a", 156_000) && completes(".", 156_000));
-    assert!(!completes("a", 158_000) && !completes(".", 158_000));
+    for unit in ["a", "."] {
+        let text = |bytes: usize| unit.repeat(bytes);
+        assert!(!runs_out_of_match_steps(&pattern, &text(76_000)), "{unit}");
+        assert!(runs_out_of_match_steps(&pattern, &text(80_000)), "{unit}");
+        assert!(pattern.find_all(&text(156_000)).is_ok(), "{unit}");
+        assert!(pattern.find_all(&text(158_000)).is_err(), "{unit}");
+    }
+}
+
+/// `date_time` in a search passes the `find` budget inside the 1 MiB input
+/// limit, on a long fraction, while `find_all` still completes.
+#[test]
+fn where_a_date_time_search_runs_out_of_budget() {
+    let pattern = search("date_time");
+    let text = |bytes: usize| format!("2000-01-01T00:00:00.{}", "0".repeat(bytes - 20));
+    assert!(!runs_out_of_match_steps(&pattern, &text(760_000)));
+    assert!(runs_out_of_match_steps(&pattern, &text(840_000)));
+    assert!(pattern.find_all(&text(1 << 20)).is_ok());
+}
+
+/// The `explain` column of SAFEX22 §6: P for each built-in searched anywhere,
+/// with the built-in captured. A whole-text pattern's is P + 2.
+#[rustfmt::skip]
+const EXPLAINED: &[(&str, u64)] = &[
+    ("ipv4_address", 122), ("uuid", 139), ("versioned_uuid", 137), ("hex_colour", 98),
+    ("email_address", 817), ("email_address_text", 781),
+    ("dot_atom_email_address", 844), ("dot_atom_email_address_text", 808),
+    ("full_date", 1012), ("full_date_text", 946),
+    ("full_time", 164), ("full_time_text", 60),
+    ("date_time", 1416), ("date_time_text", 1002),
+    ("semantic_version", 272), ("semantic_version_text", 122),
+    ("unsigned_integer", 16), ("integer", 18), ("decimal_number", 25), ("json_number", 40),
+    ("host_name", 326_136), ("http_url", 326_845), ("http_url_text", 326_641),
+    ("mime_type", 212), ("mime_type_text", 146),
+];
+
+#[test]
+fn the_explain_bound_of_every_built_in() {
+    use safex_lang::{explain_with, Modules, Options, Parameters};
+    let names: Vec<&str> = safex_std::BUILT_INS.iter().map(|b| b.name()).collect();
+    let pinned: Vec<&str> = EXPLAINED.iter().map(|&(name, _)| name).collect();
+    assert_eq!(names, pinned);
+    let library = safex_std::StdLoader::new();
+    let mut wrong = Vec::new();
+    for &(name, p) in EXPLAINED {
+        let source = support::built_in(name).whole_text_source();
+        for (scope, bound) in [("whole text", p + 2), ("anywhere in the text", p)] {
+            let report = explain_with(
+                &source.replace("whole text", scope),
+                &Parameters::new(),
+                &Options::default(),
+                &Modules::from_loader(&library),
+            )
+            .unwrap_or_else(|e| panic!("{name} {scope}: {e}"));
+            let stated =
+                format!("at most {bound} x (N + 1) steps for N characters; iteration at most 3 x");
+            if !report.contains(&stated) {
+                wrong.push(format!("{name} {scope}: not {bound}: {report}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// What `explain` states. The number depends on the scope, and by a few steps
