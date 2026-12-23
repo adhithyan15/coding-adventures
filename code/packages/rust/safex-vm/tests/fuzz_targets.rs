@@ -1,6 +1,6 @@
 //! # Fuzz targets on the repository's own engine (VER06)
 //!
-//! Four targets, each a way of reading the fuzzer's bytes:
+//! Five targets, each a way of reading the fuzzer's bytes:
 //!
 //! | Target | The bytes become | It fails if |
 //! |---|---|---|
@@ -8,6 +8,7 @@
 //! | `smith_ops` | a valid pattern, mutated | an operation panics, `split` and `find_all` disagree, or a refusal is of an unexpected kind |
 //! | `differential` | a small pattern and text | the VM or the ambiguity check disagrees with the oracle |
 //! | `generate` | two patterns | generation panics or reports a text the oracle contradicts |
+//! | `budgets` | a pattern, a text and one budget set below what the run used | the breach is not that budget's typed error, or a budget equal to the need changes the answer |
 //!
 //! ## The coverage signal
 //!
@@ -30,9 +31,15 @@
 //! The bounded campaigns run with the other tests. The long ones are ignored:
 //!
 //! ```text
-//! SAFEX_FUZZ_ITERATIONS=1000000 cargo test --release -p safex-vm \
-//!     --test fuzz_targets -- --ignored --nocapture long_
+//! SAFEX_FUZZ_ITERATIONS=1000000 cargo test --release -p safex-vm --features trace \
+//!     --config profile.release.overflow-checks=true \
+//!     --config profile.release.debug-assertions=true \
+//!     --test fuzz_targets -- --ignored --nocapture --test-threads=1 long_
 //! ```
+//!
+//! The two `--config` flags matter: a release build otherwise wraps on
+//! overflow and compiles out the crate's `debug_assert!`s, so a campaign
+//! would not see either.
 //!
 //! A failing input is written under the target directory and reported as a
 //! TAP line holding only the target, the kind and a signature.
@@ -60,7 +67,8 @@ use safex_vm::ir::{
     AmbiguityPolicy, CaseMode, LineFamily, MatchPolicy, NotInM1, PositionKind, ValueModifier,
 };
 use safex_vm::{
-    CheckedPattern, Extent, Ir, Limits, NodeId, NodeKind, Operation, Pattern, TemplatePart,
+    CheckedPattern, Extent, Ir, Limits, Match, MatchError, MatchResource, NodeId, NodeKind,
+    Operation, Pattern, TemplatePart, Usage,
 };
 use smith::{feature, Choices, Config, Tree, MUTATIONS};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -759,6 +767,359 @@ fn generate(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
     Ok(())
 }
 
+// --- budgets ------------------------------------------------------------------------
+
+/// What an operation answered.
+#[derive(Debug, PartialEq)]
+enum Answer {
+    Yes(bool),
+    First(Option<Match>),
+    All(Vec<Match>),
+    Pieces(Vec<String>),
+    Text(String),
+}
+
+fn answer(
+    checked: &CheckedPattern,
+    operation: Operation,
+    text: &str,
+    template: &[TemplatePart],
+) -> Result<Answer, MatchError> {
+    Ok(match operation {
+        Operation::Matches => Answer::Yes(checked.is_match(text)?),
+        Operation::Find => Answer::First(checked.find(text)?),
+        Operation::FindAll => Answer::All(checked.find_all(text)?),
+        Operation::Split => {
+            Answer::Pieces(checked.split(text)?.into_iter().map(String::from).collect())
+        }
+        Operation::Replace => Answer::Text(checked.replace(text, template)?),
+    })
+}
+
+/// What the unbreached operation consumed. `split` and `replace` report
+/// nothing of their own; they search as `find_all` does.
+fn consumed(checked: &CheckedPattern, operation: Operation, text: &str) -> Option<Usage> {
+    match operation {
+        Operation::Matches => checked.is_match_with_usage(text).ok().map(|(_, u)| u),
+        Operation::Find => checked.find_with_usage(text).ok().map(|(_, u)| u),
+        _ => checked.find_all_with_usage(text).ok().map(|(_, u)| u),
+    }
+}
+
+/// Every budget a breach is made of.
+const BUDGETS: [&str; 13] = [
+    "steps",
+    "decode",
+    "input",
+    "threads",
+    "workspace",
+    "matches",
+    "output",
+    "results",
+    "template-parts",
+    "compile-steps",
+    "instructions",
+    "nodes",
+    "ambiguity-steps",
+];
+
+/// How a breached run's outcome reaches the caller. The product's is
+/// unchanged; the negative control swallows errors here.
+type Delivery = fn(Result<Answer, MatchError>) -> Result<Answer, MatchError>;
+
+/// Run one operation, then run it again with one budget set **below what the
+/// first run used**. The second must be that budget's typed error, never an
+/// answer (a different one, "no match", or even the same one). Where the need
+/// is measured exactly, a budget equal to it must give the first answer.
+///
+/// The compile-time budgets have no measured need (nodes aside): there a
+/// tightened compile must either give the same answer or refuse with that
+/// budget's diagnostic.
+fn budgets_delivering(
+    data: &[u8],
+    edges: &mut Edges,
+    deliver: Delivery,
+) -> Result<(), &'static str> {
+    let mut c = Bytes(data);
+    let which = BUDGETS[c.pick(BUDGETS.len() as u64) as usize];
+    let pick_operation = c.pick(5);
+    let below_by_one = c.pick(2) == 0;
+    let roll = c.pick(1 << 16);
+    let mut config = Config::default();
+    if c.pick(2) == 0 {
+        config = config.swarm(&mut c);
+    }
+    if c.pick(2) == 0 {
+        config.features |= feature::EQUAL | feature::NESTED;
+    }
+    let extent = smith::extent(&mut c);
+    let text = smith::text(
+        &mut c,
+        &Config {
+            features: config.features | Config::default().features,
+            ..Config::default()
+        },
+        32,
+    );
+    let tree = smith::tree(&mut c, &config);
+    if tree.count() > 60 {
+        return Ok(());
+    }
+    let mut pattern = tree.pattern(extent);
+    if c.pick(4) == 0 {
+        pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    }
+    let generous = limits();
+    let Ok(checked) = CheckedPattern::compile(&pattern, generous) else {
+        return Ok(());
+    };
+
+    // An operation the pattern allows, and that draws on this budget.
+    let candidates: &[Operation] = match which {
+        "matches" => &[Operation::FindAll, Operation::Split, Operation::Replace],
+        "output" => &[Operation::Split, Operation::Replace],
+        "results" => &[Operation::Find, Operation::FindAll, Operation::Split],
+        "template-parts" => &[Operation::Replace],
+        _ => &[
+            Operation::Matches,
+            Operation::Find,
+            Operation::FindAll,
+            Operation::Split,
+            Operation::Replace,
+        ],
+    };
+    let allowed: Vec<Operation> = candidates
+        .iter()
+        .copied()
+        .filter(|&o| checked.allowed_operations().allows(o))
+        .collect();
+    if allowed.is_empty() {
+        return Ok(());
+    }
+    let operation = allowed[pick_operation as usize % allowed.len()];
+    edges.tree(&pattern, true);
+    edges.add(&[which, &format!("{operation:?}")], 0);
+    let template = [
+        TemplatePart::Literal("<".into()),
+        TemplatePart::Literal(">".into()),
+    ];
+    let baseline = match answer(&checked, operation, &text, &template) {
+        Ok(baseline) => baseline,
+        // The generous budgets ran out: already typed, nothing to tighten.
+        Err(MatchError::LimitExceeded { .. }) => return Ok(()),
+        Err(_) => return Err("unexpected-error"),
+    };
+    let Some(usage) = consumed(&checked, operation, &text) else {
+        return Ok(());
+    };
+    // A limit below `need`; `None` if nothing was needed.
+    let below = |need: u64| (need > 0).then(|| if below_by_one { need - 1 } else { roll % need });
+    let matches = checked
+        .allowed_operations()
+        .allows(Operation::FindAll)
+        .then(|| checked.find_all(&text).map(|all| all.len()));
+
+    let compile_budget = match which {
+        "compile-steps" => Some((roll % 400, ["SFX-LIM-004", "SFX-LIM-007"])),
+        "instructions" => Some((roll % 60, ["SFX-LIM-004", "SFX-LIM-007"])),
+        "nodes" => {
+            let Some(tight) = below(pattern.nodes.len() as u64) else {
+                return Ok(());
+            };
+            Some((tight, ["SFX-LIM-002", "SFX-LIM-002"]))
+        }
+        "ambiguity-steps" => Some((roll % 400, ["SFX-LIM-007", "SFX-LIM-007"])),
+        _ => None,
+    };
+    if let Some((tight, expected)) = compile_budget {
+        let mut held = generous;
+        match which {
+            "compile-steps" => held.max_compile_steps = tight,
+            "instructions" => held.max_instructions = tight,
+            "nodes" => held.max_ast_nodes = tight as usize,
+            _ => held.max_ambiguity_check_steps = tight,
+        }
+        return match CheckedPattern::compile(&pattern, held) {
+            Err(e) => {
+                edges.add(&["breach", which], 0);
+                ensure(expected.contains(&e.id.as_str()), "budget-wrong-diagnostic")
+            }
+            Ok(held) => {
+                // The node count is exact, so compiling must have failed.
+                ensure(which != "nodes", "budget-not-enforced")?;
+                let got = deliver(answer(&held, operation, &text, &template));
+                ensure(got.as_ref() == Ok(&baseline), "budget-changed-answer")
+            }
+        };
+    }
+
+    // The run budgets: what was needed, whether that figure is exact for
+    // this operation, the error, and how to set the limit.
+    type Set = fn(&mut Limits, u64);
+    let iterates = matches!(
+        operation,
+        Operation::FindAll | Operation::Split | Operation::Replace
+    );
+    let (need, exact, resource, set): (u64, bool, MatchResource, Set) = match which {
+        "steps" if iterates => (
+            usage.steps,
+            // `replace` also pays for its template.
+            operation != Operation::Replace,
+            MatchResource::IterationSteps,
+            |l, n| l.max_iteration_steps = n,
+        ),
+        "steps" => (usage.steps, true, MatchResource::MatchSteps, |l, n| {
+            l.max_match_steps = n
+        }),
+        "decode" => (
+            usage.decode_steps,
+            true,
+            MatchResource::DecodeSteps,
+            |l, n| l.max_decode_steps = n,
+        ),
+        "input" => (
+            text.len() as u64,
+            true,
+            MatchResource::InputBytes,
+            |l, n| l.max_input_bytes = n as usize,
+        ),
+        "threads" => (
+            usage.peak_threads as u64,
+            true,
+            MatchResource::LiveThreads,
+            |l, n| l.max_live_threads = n as usize,
+        ),
+        // Not exact: an iteration's memo takes what the workspace leaves.
+        "workspace" => (
+            usage.workspace_bytes,
+            false,
+            MatchResource::WorkspaceBytes,
+            |l, n| l.max_vm_workspace_bytes = n,
+        ),
+        "matches" => {
+            let Some(Ok(count)) = matches else {
+                return Ok(());
+            };
+            (count as u64, true, MatchResource::Matches, |l, n| {
+                l.max_matches = n as usize
+            })
+        }
+        "output" => {
+            let bytes = match &baseline {
+                Answer::Pieces(pieces) => pieces.iter().map(String::len).sum(),
+                Answer::Text(out) => out.len(),
+                _ => return Ok(()),
+            };
+            (bytes as u64, true, MatchResource::OutputBytes, |l, n| {
+                l.max_output_bytes = n as usize
+            })
+        }
+        "results" => {
+            // No result at all fits in zero bytes; there is nothing to hold
+            // where nothing matched.
+            let holds_one = match &baseline {
+                Answer::First(found) => found.is_some(),
+                Answer::All(all) => !all.is_empty(),
+                _ => true,
+            };
+            (
+                u64::from(holds_one),
+                false,
+                MatchResource::ResultBytes,
+                |l, n| l.max_result_bytes = n as usize,
+            )
+        }
+        _ => (
+            template.len() as u64,
+            true,
+            MatchResource::TemplateParts,
+            |l, n| l.max_template_parts = n as usize,
+        ),
+    };
+    let Some(tight) = below(need) else {
+        return Ok(());
+    };
+    let mut held = generous;
+    set(&mut held, tight);
+    let breach = MatchError::LimitExceeded {
+        resource,
+        limit: tight,
+    };
+    match CheckedPattern::compile(&pattern, held) {
+        // A program no call could run is refused up front.
+        Err(e) => {
+            edges.add(&["breach", which], 0);
+            ensure(
+                which == "workspace" && e.id.as_str() == "SFX-LIM-006",
+                "budget-wrong-diagnostic",
+            )?;
+        }
+        Ok(held) => {
+            let got = deliver(answer(&held, operation, &text, &template));
+            edges.add(&["breach", which], 0);
+            ensure(got == Err(breach), "budget-not-typed")?;
+        }
+    }
+    if exact {
+        let mut enough = generous;
+        set(&mut enough, need);
+        let enough =
+            CheckedPattern::compile(&pattern, enough).map_err(|_| "budget-refused-enough")?;
+        let got = deliver(answer(&enough, operation, &text, &template));
+        ensure(got.as_ref() == Ok(&baseline), "budget-breached-early")?;
+    }
+    Ok(())
+}
+
+fn budgets(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
+    budgets_delivering(data, edges, |outcome| outcome)
+}
+
+/// Broken on purpose: a budget error is handed on as "no match".
+fn budgets_swallowed(data: &[u8], edges: &mut Edges) -> Result<(), &'static str> {
+    budgets_delivering(data, edges, |outcome| match outcome {
+        Err(MatchError::LimitExceeded { .. }) => Ok(Answer::Yes(false)),
+        other => other,
+    })
+}
+
+/// The negative control of `budgets`: swallowing a breach is caught.
+#[test]
+fn a_swallowed_budget_error_is_caught() {
+    let (report, _, _) = campaign(budgets_swallowed, &seeds("budgets"), 2_000, true);
+    assert!(report
+        .crashes
+        .iter()
+        .any(|crash| crash.kind == FID_FUZZ_CRASH));
+}
+
+/// The target reaches a breach of every budget it names, so none of its
+/// assertions is idle.
+#[test]
+fn every_budget_is_breached() {
+    let mut random = 0x5AFE_2100_0B0D_u64;
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..20_000 {
+        let data: Vec<u8> = (0..96)
+            .map(|_| {
+                random ^= random << 13;
+                random ^= random >> 7;
+                random ^= random << 17;
+                (random >> 24) as u8
+            })
+            .collect();
+        let mut edges = Edges::default();
+        assert_eq!(budgets(&data, &mut edges), Ok(()), "{data:?}");
+        seen.extend(edges.0);
+    }
+    for which in BUDGETS {
+        let mut breach = Edges::default();
+        breach.add(&["breach", which], 0);
+        assert!(seen.contains(&breach.0[0]), "no breach of {which}");
+    }
+}
+
 // --- The campaigns ------------------------------------------------------------------
 
 /// An execution slower than this is reported as a timeout.
@@ -919,6 +1280,17 @@ fn bounded_differential() {
 #[test]
 fn bounded_generate() {
     clean("generate", generate, bounded(4_000));
+}
+
+#[test]
+fn bounded_budgets() {
+    clean("budgets", budgets, bounded(20_000));
+}
+
+#[test]
+#[ignore = "a long campaign, for evidence runs"]
+fn long_budgets() {
+    clean("budgets", budgets, long());
 }
 
 #[test]
