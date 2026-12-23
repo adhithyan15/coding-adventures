@@ -67,7 +67,16 @@ adj-verify PROGRAM.adj [--snapshots DIR]
 It re-unifies every fact and rule, re-runs every negated subgoal to confirm the
 absence is still an absence, re-multiplies every log-odds contribution, and checks
 every quoted span **anchored at its recorded byte offset** in the pinned snapshot.
-It exits **1 when anything failed**, so it composes as a CI gate.
+It exits **1 unless everything was re-checked and held**, so it composes as a CI
+gate. It fails closed: `verified` is `false`, with a `reason`, when nothing was
+checked (an empty file, a query nothing can prove) or when the program uses
+something it does not re-check (`unchecked`: constraints, state machines, range,
+interpolated or nearest lookups). Defeated and conflicting answers are listed
+under `precedence`; quotes it could not check are counted in
+`totals.quotes_unverified`. See ADJ-REASON-MATH §E.5.1.
+
+It is **not independent of the engine**: it parses, lowers, searches and computes
+with the same crates the CLI uses.
 
 `--snapshots DIR` supplies the pinned documents, stored content-addressed: each
 filename is the lowercase SHA-256 hex of its contents, and the bytes are re-hashed
@@ -78,11 +87,11 @@ Two verdicts, deliberately not the same claim:
 
 | Field | Means |
 |---|---|
-| `verified` | every step re-executed |
+| `verified` | something was checked, all of it held, and nothing was left unchecked |
 | `fully_verified` | …**and** every quote was confirmed against a snapshot, over a non-empty trace |
 
-Today's stdlib records `source` labels rather than pinned spans, so it reports
-`verified: true, fully_verified: false`. That gap is the point: it is a standing,
+Today's stdlib records `source` labels rather than pinned spans, so a query over
+it reports `verified: true, fully_verified: false`. That gap is the point: it is a standing,
 machine-readable measure of how much of the corpus is still uncheckable.
 
 `adj-verify` is **not** `adj-replay` (ADJ08). It never invokes a model and never

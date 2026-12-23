@@ -87,6 +87,22 @@ fn outer_core_derives_takes_shape_of_container_with_dual_citations() {
         out.contains("pubs.usgs.gov") && out.contains("grc.nasa.gov"),
         "carries citations from BOTH composed libraries (earth-layers.adj and states-of-matter.adj): {out}"
     );
+    // #15359: the host check above cannot tell which NASA sentence rides
+    // along. Pin the sentences: the rule frames the join, the liquid row
+    // supplies the liquid sentence, and the solid row's sentence, which says
+    // nothing about a liquid, appears nowhere in this answer.
+    assert!(
+        out.contains("We call this property of matter the phase of the matter."),
+        "the rule cites the framing sentence: {out}"
+    );
+    assert!(
+        out.contains("A liquid will take the shape of its container"),
+        "the liquid row's own sentence is carried: {out}"
+    );
+    assert!(
+        !out.contains("A solid holds its shape"),
+        "a liquid answer is not warranted by the sentence about solids: {out}"
+    );
 }
 
 #[test]
