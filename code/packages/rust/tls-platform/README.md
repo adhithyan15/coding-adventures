@@ -21,6 +21,8 @@ TLS choices.
   literals to certificate-verifier IP identities
 - Configurable ALPN protocols, with a `https_default()` helper for `http/1.1`
 - Read/write implementations for the secured stream
+- `handshake_over`, which secures a caller-connected `Read + Write` transport
+  so every socket call can be supervised, for example by a total deadline
 - Redacted endpoint and connection summaries for telemetry
 
 ## What It Does Not Provide

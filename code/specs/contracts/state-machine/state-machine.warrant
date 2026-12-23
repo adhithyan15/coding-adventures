@@ -1,0 +1,911 @@
+-- State machines (spec F01): finite, nondeterministic, pushdown and modal automata.
+-- The language-neutral contract.
+--
+-- Every implementation, in any language, is checked against THIS file.  F01-state-machine.md
+-- explains the automata; README.md beside this file records where the TypeScript package
+-- differs, and the open questions.  This is the contract as the API SHOULD be: strict, bounded,
+-- and free of host authority (no callbacks, clocks, files or streams).
+--
+-- ============================================================================================
+-- 1. THE IDEA
+-- ============================================================================================
+--
+-- A machine is a VALUE: lists of names and rules.  It never changes.  Where a run has got to is
+-- another value (a state name, a PDA configuration, a modal position) that the caller holds and
+-- passes back.  So nothing here has hidden state, a reset, or a history that grows for ever.
+--
+--      definition ---+
+--                    +---> operation ---> next position + which rules fired
+--      position  ----+
+--      input    -----+
+--
+--            "coin"              "push"
+--     locked ------> unlocked ----------> locked       DFA: one rule per (state, symbol)
+--     q0 --a--> {q0, q1}                               NFA: a set of states, plus free moves
+--     (q, "(", top "$") --> push "$","("               PDA: a finite state plus a stack
+--     mode "data" --trigger--> mode "tag"              modal: one DFA per mode
+--
+-- Names are Bytes holding UTF-8 text.  A name is 1..4096 bytes and contains no NUL.  Lists that
+-- stand for sets (states, alphabet, accepting) hold no duplicate.  Where an operation RETURNS a
+-- set, it is sorted by unsigned byte order, so two implementations give equal answers.
+--
+-- ============================================================================================
+-- 2. PORTS (one responsibility each, at most 8 operations: W3706)
+-- ============================================================================================
+--
+--     DfaFactory      dfa_admit, dfa_admit_with
+--     DfaRunner       dfa_step, dfa_run, dfa_run_with, dfa_accepts
+--     DfaAnalysis     dfa_reachable, dfa_is_complete, dfa_diagnose
+--     DfaRenderer     dfa_to_dot, dfa_to_table, dfa_to_ascii
+--     Minimizer       minimize
+--     NfaFactory      nfa_admit, nfa_admit_with
+--     NfaRunner       nfa_closure, nfa_step, nfa_run, nfa_accepts
+--     NfaConverter    nfa_determinize, nfa_determinize_with, state_set_name
+--     NfaRenderer     nfa_to_dot
+--     PdaFactory      pda_admit, pda_admit_with
+--     PdaRunner       pda_start, pda_step, pda_run, pda_run_with, pda_accepts
+--     ModalFactory    modal_admit
+--     ModalRunner     modal_start, modal_process, modal_switch
+--
+-- Every operation that takes a definition first judges it by the admission rules of its factory
+-- and returns the same error: a definition value can be built by hand, so nothing trusts it.
+-- A binding may remember that a frozen private copy was already admitted.
+--
+-- ============================================================================================
+-- 3. ERRORS (append only; SM-001 onwards in declaration order)
+-- ============================================================================================
+--
+--     SM-001  EMPTY_STATE_SET           no states, or a modal machine with no modes
+--     SM-002  EMPTY_ALPHABET            no input symbols, or no stack symbols
+--     SM-003  INVALID_NAME              empty, holds NUL, or is not UTF-8
+--     SM-004  DUPLICATE_NAME            a name twice in states, an alphabet, accepting or modes
+--     SM-005  UNKNOWN_STATE             a state that is not in `states`
+--     SM-006  UNKNOWN_SYMBOL            a symbol that is not in the input alphabet
+--     SM-007  UNKNOWN_STACK_SYMBOL      a symbol that is not in the stack alphabet
+--     SM-008  UNKNOWN_MODE              a mode that is not declared
+--     SM-009  DUPLICATE_TRANSITION      two rules for one key (NFA: the same rule twice)
+--     SM-010  NO_TRANSITION             a run needs a rule that does not exist
+--     SM-011  NAME_COLLISION            a merged state's name is already another state's name
+--     SM-012  ACTIONS_NOT_PRESERVED     minimisation of a DFA that carries action names
+--     SM-013  INVALID_LIMIT             a limit of 0, or above its ceiling
+--     SM-014  STATE_LIMIT_EXCEEDED
+--     SM-015  SYMBOL_LIMIT_EXCEEDED
+--     SM-016  TRANSITION_LIMIT_EXCEEDED
+--     SM-017  NAME_LIMIT_EXCEEDED       a name, given or generated, over 4096 bytes
+--     SM-018  DEFINITION_LIMIT_EXCEEDED all names of a definition together over the budget
+--     SM-019  MODE_LIMIT_EXCEEDED
+--     SM-020  PUSH_LIMIT_EXCEEDED       one PDA rule pushes too many symbols
+--     SM-021  INPUT_LIMIT_EXCEEDED
+--     SM-022  STACK_LIMIT_EXCEEDED
+--     SM-023  EPSILON_LIMIT_EXCEEDED    too many end-of-input moves (a divergent PDA)
+--     SM-024  TRACE_LIMIT_EXCEEDED      a returned trace would be too large
+--     SM-025  WORK_LIMIT_EXCEEDED       a run or conversion would examine too many rules
+--     SM-026  TABLE_LIMIT_EXCEEDED      a table or rendering would be too large
+--
+-- An error is a bare case.  It carries NO message, name, symbol, list or count taken from the
+-- input (CWE-209).  A lane that throws maps each exception identity to one case with a fixed
+-- message.
+--
+-- Which error wins.  (1) Limits passed by the caller (INVALID_LIMIT).  (2) The definition:
+-- emptiness; then counts (states, symbols, transitions, modes); then name sizes and the total;
+-- then name validity; then duplicate names; then each rule in list order (unknown references,
+-- push length, duplicate key), then initial, then accepting.  (3) Position arguments.  (4) The
+-- input length, then EVERY input symbol, before anything runs: a bad symbol is refused even if
+-- the run would have stopped before reaching it.  (5) Run errors in the order met.  A failing
+-- run returns no partial trace and no position.
+--
+-- ============================================================================================
+-- 4. SEMANTICS THE TYPES CANNOT CARRY
+-- ============================================================================================
+--
+-- Budgets.  The definition size is the sum of the byte lengths of every name occurrence in the
+-- definition (for a modal machine, over all modes and switches).  `work` counts the rules
+-- examined while following symbol and epsilon moves from active states.  A trace's size is its
+-- entries; for nfa_run it is the members of all returned sets together.  A table has
+-- states times symbols cells.  A generated name over max_name_bytes is NAME_LIMIT_EXCEEDED, and
+-- a generated definition over the size budget is DEFINITION_LIMIT_EXCEEDED.
+--
+-- Renderers.  dfa_to_table rows are in state order and cells in symbol order; None means no
+-- rule (never a placeholder string).  DOT quotes every name, writing backslash as two
+-- backslashes, a quote as backslash-quote, LF as backslash-n and CR as backslash-r.  The ASCII
+-- table writes each control byte as backslash-x and two hex digits, so a name cannot forge a
+-- row or drive a terminal; its layout is otherwise UNSPECIFIED.  A rendering over
+-- max_render_bytes is TABLE_LIMIT_EXCEEDED.
+--
+-- DFA.  dfa_accepts is false when a needed rule is missing; dfa_step and dfa_run report
+-- NO_TRANSITION.  A step names the rule that fired by its index in `edges`.  An `action` is a
+-- NAME, never code: the caller performs effects after the run, from the returned indices.
+--
+-- Set names (NFA conversion and minimisation).  "{" + members, sorted by bytes, each with
+-- backslash, comma, "{" and "}" prefixed by a backslash, joined by "," + "}".  This is
+-- injective: the set {"a,b"} is "{a\,b}" and the set {"a","b"} is "{a,b}".
+--
+-- Determinisation.  States are exactly the non-empty subsets reachable from the closure of the
+-- initial state, each under its set name (a single state is still wrapped).  An empty successor
+-- set means no rule.  `states`, `alphabet` and `accepting` come back sorted, `edges` sorted by
+-- (source, symbol), with no actions.
+--
+-- Minimisation.  Drop unreachable states.  If the input is partial, complete it with one private
+-- dead state.  Merge equivalent states (Hopcroft).  If the input was partial, drop the class of
+-- the private dead state and every rule into it, unless the initial state is in that class.  A
+-- class of one keeps its name; a larger class takes its set name, over its real members.  If two
+-- classes would get one name, NAME_COLLISION.  Output is sorted as for determinisation.  So a
+-- complete input gives the minimal complete DFA, a partial one the trim minimal DFA, and
+-- minimising twice changes nothing.
+--
+-- PDA.  A rule with `event` None is an END-OF-INPUT move: it may fire only after the last input
+-- symbol has been read, so it never competes with a symbol rule and the machine is
+-- deterministic.  The end-of-input moves run until none applies; the state REACHED THERE decides
+-- acceptance.  A rule pops the top and pushes `stack_push` in order (the last is the new top).
+-- With an empty stack no rule applies.  pda_accepts is false when a needed rule is missing.
+-- A run that needs more than max_epsilon_steps moves is an error, never a verdict.
+--
+-- Modal.  modal_start is the initial mode at its machine's initial state.  modal_switch always
+-- enters the target at that machine's initial state, also when the target is the current mode.
+--
+-- ============================================================================================
+-- 5. CWE MAP
+-- ============================================================================================
+-- Status of every resource and arithmetic class: open.  No binding exists, so nothing here has
+-- been run against an implementation as evidence.
+--     cwe: <id> | <what addresses it> | <what is NOT covered>
+-- cwe: CWE-20  | input blocks; admission order; SM-001..SM-012 | no lane is bound
+-- cwe: CWE-116 | renderer rules; dot_escapes_quotes | only DOT and the ASCII table are specified
+-- cwe: CWE-209 | the error enum has no payload | a claim cannot observe a lane's exception text
+-- cwe: CWE-400 | SM-013..SM-026; bound rows | declared, not proved
+-- cwe: CWE-407 | max_work, bound steps rows, Hopcroft | declared, not proved
+-- cwe: CWE-694 | injective set names; NAME_COLLISION | proof of injectivity is by argument only
+-- cwe: CWE-770 | every list has a ceiling | a caller may hold many machines
+-- cwe: CWE-835 | max_epsilon_steps | declared, not proved
+-- cwe: CWE-674 | bound depth rows | declared, not proved
+--
+-- ============================================================================================
+-- 6. NOT EXPRESSIBLE TODAY (recorded, not faked)
+-- ============================================================================================
+--   G1  fold/map/all/any are unimplemented and models may not recurse, so there is no reference
+--       model of a run, a closure, a subset construction or a minimisation.  Claims and examples
+--       pin behaviour; README.md says which algorithm is meant.
+--   G2  No sets, maps or text type: sets are duplicate-free lists and names are Bytes.
+--   G3  No `port`, `refine` or factory syntax (VER37 `v2 profile interface` is not implemented),
+--       so ports are the groups above and opaque handles are not used.
+--   G4  A claim cannot observe allocation, work done, or exception text.
+warrant state_machine v1
+  error SmError = EMPTY_STATE_SET | EMPTY_ALPHABET | INVALID_NAME | DUPLICATE_NAME | UNKNOWN_STATE | UNKNOWN_SYMBOL | UNKNOWN_STACK_SYMBOL | UNKNOWN_MODE | DUPLICATE_TRANSITION | NO_TRANSITION | NAME_COLLISION | ACTIONS_NOT_PRESERVED | INVALID_LIMIT | STATE_LIMIT_EXCEEDED | SYMBOL_LIMIT_EXCEEDED | TRANSITION_LIMIT_EXCEEDED | NAME_LIMIT_EXCEEDED | DEFINITION_LIMIT_EXCEEDED | MODE_LIMIT_EXCEEDED | PUSH_LIMIT_EXCEEDED | INPUT_LIMIT_EXCEEDED | STACK_LIMIT_EXCEEDED | EPSILON_LIMIT_EXCEEDED | TRACE_LIMIT_EXCEEDED | WORK_LIMIT_EXCEEDED | TABLE_LIMIT_EXCEEDED
+
+  record Edge(source: Bytes, symbol: Bytes, target: Bytes, action: Option<Bytes>)
+  record Dfa(states: List<Bytes>, alphabet: List<Bytes>, edges: List<Edge>, initial: Bytes, accepting: List<Bytes>)
+  -- An NFA edge with symbol None is an epsilon move.  "" is not a symbol.
+  record NfaEdge(source: Bytes, symbol: Option<Bytes>, target: Bytes)
+  record Nfa(states: List<Bytes>, alphabet: List<Bytes>, edges: List<NfaEdge>, initial: Bytes, accepting: List<Bytes>)
+  record PdaRule(source: Bytes, event: Option<Bytes>, stack_read: Bytes, target: Bytes, stack_push: List<Bytes>)
+  record Pda(states: List<Bytes>, input_alphabet: List<Bytes>, stack_alphabet: List<Bytes>, rules: List<PdaRule>, initial: Bytes, initial_stack: Bytes, accepting: List<Bytes>)
+  record Mode(name: Bytes, machine: Dfa)
+  record ModeEdge(from_mode: Bytes, trigger: Bytes, to_mode: Bytes)
+  record Modal(modes: List<Mode>, switches: List<ModeEdge>, initial_mode: Bytes)
+
+  record Limits(max_states: Nat, max_symbols: Nat, max_transitions: Nat, max_name_bytes: Nat, max_definition_bytes: Nat)
+  record DfaStep(transition: Nat, state: Bytes)
+  record DfaRun(state: Bytes, transitions: List<Nat>)
+  record Cell(state: Bytes, symbol: Bytes)
+  record Diagnosis(unreachable: List<Bytes>, unreachable_accepting: List<Bytes>, missing: List<Cell>)
+  record Row(state: Bytes, targets: List<Option<Bytes>>)
+  -- A stack is listed bottom first.
+  record PdaConfig(state: Bytes, stack: List<Bytes>)
+  record PdaStep(rule: Nat, config: PdaConfig)
+  record PdaRun(config: PdaConfig, rules: List<Nat>)
+  record ModalPosition(mode: Bytes, state: Bytes)
+
+  -- ---- ceilings: also the defaults; a caller may only lower them ---------------------------
+  model max_states() -> Nat = 4096
+  model max_symbols() -> Nat = 256
+  model max_transitions() -> Nat = 65536
+  model max_name_bytes() -> Nat = 4096
+  model max_definition_bytes() -> Nat = 4194304
+  model max_modes() -> Nat = 64
+  model max_switches() -> Nat = 4096
+  model max_push() -> Nat = 16
+  model max_input_symbols() -> Nat = 1048576
+  model max_stack_depth() -> Nat = 65536
+  model max_epsilon_steps() -> Nat = 65536
+  model max_trace_members() -> Nat = 1048576
+  model max_work() -> Nat = 16777216
+  model max_table_cells() -> Nat = 65536
+  model max_render_bytes() -> Nat = 4194304
+  model default_limits() -> Limits = Limits(4096, 256, 65536, 4096, 4194304)
+
+  -- ---- reference models -------------------------------------------------------------------
+  -- One name, escaped as a set member.  (A whole set cannot be folded: G1.)
+  model set1(a: Bytes) -> Bytes = concat(concat(b"7b", a), b"7d")
+  model set2(a: Bytes, b: Bytes) -> Bytes = concat(concat(concat(concat(b"7b", a), b"2c"), b), b"7d")
+  -- The admission verdict on the sizes of a definition, in the order of section 3.
+  model admit_counts(states: Nat, symbols: Nat, transitions: Nat) -> Result<Nat, SmError> = (if states == 0 then Err(SmError.EMPTY_STATE_SET) else (if symbols == 0 then Err(SmError.EMPTY_ALPHABET) else (if states > 4096 then Err(SmError.STATE_LIMIT_EXCEEDED) else (if symbols > 256 then Err(SmError.SYMBOL_LIMIT_EXCEEDED) else (if transitions > 65536 then Err(SmError.TRANSITION_LIMIT_EXCEEDED) else Ok(states))))))
+  -- The stack after one rule, or STACK_LIMIT_EXCEEDED, judged BEFORE pushing.
+  model admit_push(depth: Nat, push: Nat) -> Result<Int, SmError> = (if push > 16 then Err(SmError.PUSH_LIMIT_EXCEEDED) else (if depth + push > 65537 then Err(SmError.STACK_LIMIT_EXCEEDED) else Ok(depth + push - 1)))
+
+  -- ---- operations ---------------------------------------------------------------------
+  op dfa_admit(d: Dfa) -> Result<Dfa, SmError>
+  op dfa_admit_with(d: Dfa, limits: Limits) -> Result<Dfa, SmError>
+  op dfa_step(d: Dfa, state: Bytes, symbol: Bytes) -> Result<DfaStep, SmError>
+  op dfa_run(d: Dfa, from: Bytes, symbols: List<Bytes>) -> Result<DfaRun, SmError>
+  op dfa_run_with(d: Dfa, from: Bytes, symbols: List<Bytes>, max_input: Nat) -> Result<DfaRun, SmError>
+  op dfa_accepts(d: Dfa, symbols: List<Bytes>) -> Result<Bool, SmError>
+  op dfa_reachable(d: Dfa) -> Result<List<Bytes>, SmError>
+  op dfa_is_complete(d: Dfa) -> Result<Bool, SmError>
+  op dfa_diagnose(d: Dfa) -> Result<Diagnosis, SmError>
+  op dfa_to_dot(d: Dfa) -> Result<Bytes, SmError>
+  op dfa_to_table(d: Dfa) -> Result<List<Row>, SmError>
+  op dfa_to_ascii(d: Dfa) -> Result<Bytes, SmError>
+  op minimize(d: Dfa) -> Result<Dfa, SmError>
+  op nfa_admit(n: Nfa) -> Result<Nfa, SmError>
+  op nfa_admit_with(n: Nfa, limits: Limits) -> Result<Nfa, SmError>
+  op nfa_closure(n: Nfa, from: List<Bytes>) -> Result<List<Bytes>, SmError>
+  op nfa_step(n: Nfa, current: List<Bytes>, symbol: Bytes) -> Result<List<Bytes>, SmError>
+  op nfa_run(n: Nfa, symbols: List<Bytes>) -> Result<List<List<Bytes>>, SmError>
+  op nfa_accepts(n: Nfa, symbols: List<Bytes>) -> Result<Bool, SmError>
+  op nfa_determinize(n: Nfa) -> Result<Dfa, SmError>
+  op nfa_determinize_with(n: Nfa, max_dfa_states: Nat, work: Nat) -> Result<Dfa, SmError>
+  op state_set_name(members: List<Bytes>) -> Result<Bytes, SmError>
+  op nfa_to_dot(n: Nfa) -> Result<Bytes, SmError>
+  op pda_admit(p: Pda) -> Result<Pda, SmError>
+  op pda_admit_with(p: Pda, limits: Limits) -> Result<Pda, SmError>
+  op pda_start(p: Pda) -> Result<PdaConfig, SmError>
+  op pda_step(p: Pda, config: PdaConfig, symbol: Bytes) -> Result<PdaStep, SmError>
+  op pda_run(p: Pda, symbols: List<Bytes>) -> Result<PdaRun, SmError>
+  op pda_run_with(p: Pda, symbols: List<Bytes>, max_depth: Nat, max_moves: Nat) -> Result<PdaRun, SmError>
+  op pda_accepts(p: Pda, symbols: List<Bytes>) -> Result<Bool, SmError>
+  op modal_admit(m: Modal) -> Result<Modal, SmError>
+  op modal_start(m: Modal) -> Result<ModalPosition, SmError>
+  op modal_process(m: Modal, position: ModalPosition, symbol: Bytes) -> Result<ModalPosition, SmError>
+  op modal_switch(m: Modal, position: ModalPosition, trigger: Bytes) -> Result<ModalPosition, SmError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  -- Automata here handle public data only: run time depends on the input.
+  labels dfa_admit:
+    d public
+  labels dfa_admit_with:
+    d public
+    limits public
+  labels dfa_step:
+    d public
+    state public
+    symbol public
+  labels dfa_run:
+    d public
+    from public
+    symbols public
+  labels dfa_run_with:
+    d public
+    from public
+    symbols public
+    max_input public
+  labels dfa_accepts:
+    d public
+    symbols public
+  labels dfa_reachable:
+    d public
+  labels dfa_is_complete:
+    d public
+  labels dfa_diagnose:
+    d public
+  labels dfa_to_dot:
+    d public
+  labels dfa_to_table:
+    d public
+  labels dfa_to_ascii:
+    d public
+  labels minimize:
+    d public
+  labels nfa_admit:
+    n public
+  labels nfa_admit_with:
+    n public
+    limits public
+  labels nfa_closure:
+    n public
+    from public
+  labels nfa_step:
+    n public
+    current public
+    symbol public
+  labels nfa_run:
+    n public
+    symbols public
+  labels nfa_accepts:
+    n public
+    symbols public
+  labels nfa_determinize:
+    n public
+  labels nfa_determinize_with:
+    n public
+    max_dfa_states public
+    work public
+  labels state_set_name:
+    members public
+  labels nfa_to_dot:
+    n public
+  labels pda_admit:
+    p public
+  labels pda_admit_with:
+    p public
+    limits public
+  labels pda_start:
+    p public
+  labels pda_step:
+    p public
+    config public
+    symbol public
+  labels pda_run:
+    p public
+    symbols public
+  labels pda_run_with:
+    p public
+    symbols public
+    max_depth public
+    max_moves public
+  labels pda_accepts:
+    p public
+    symbols public
+  labels modal_admit:
+    m public
+  labels modal_start:
+    m public
+  labels modal_process:
+    m public
+    position public
+    symbol public
+  labels modal_switch:
+    m public
+    position public
+    trigger public
+
+  -- ---- hostile input shapes (E4): every argument is untrusted -----------------------------
+  input dfa_admit.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_admit_with.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_admit_with.limits:
+    hostile
+    ensures no_panic, terminates
+  input dfa_step.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_step.state:
+    hostile
+    ensures no_panic, terminates
+  input dfa_step.symbol:
+    hostile
+    ensures no_panic, terminates
+  input dfa_run.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_run.from:
+    hostile
+    ensures no_panic, terminates
+  input dfa_run.symbols:
+    hostile
+    ensures no_panic, terminates
+  input dfa_run_with.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_run_with.from:
+    hostile
+    ensures no_panic, terminates
+  input dfa_run_with.symbols:
+    hostile
+    ensures no_panic, terminates
+  input dfa_run_with.max_input:
+    hostile
+    rejects max_input == 0 with SmError.INVALID_LIMIT
+    rejects max_input > 1048576 with SmError.INVALID_LIMIT
+    ensures no_panic, terminates
+  input dfa_accepts.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_accepts.symbols:
+    hostile
+    ensures no_panic, terminates
+  input dfa_reachable.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_is_complete.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_diagnose.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_to_dot.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_to_table.d:
+    hostile
+    ensures no_panic, terminates
+  input dfa_to_ascii.d:
+    hostile
+    ensures no_panic, terminates
+  input minimize.d:
+    hostile
+    ensures no_panic, terminates
+  input nfa_admit.n:
+    hostile
+    ensures no_panic, terminates
+  input nfa_admit_with.n:
+    hostile
+    ensures no_panic, terminates
+  input nfa_admit_with.limits:
+    hostile
+    ensures no_panic, terminates
+  input nfa_closure.n:
+    hostile
+    ensures no_panic, terminates
+  input nfa_closure.from:
+    hostile
+    ensures no_panic, terminates
+  input nfa_step.n:
+    hostile
+    ensures no_panic, terminates
+  input nfa_step.current:
+    hostile
+    ensures no_panic, terminates
+  input nfa_step.symbol:
+    hostile
+    ensures no_panic, terminates
+  input nfa_run.n:
+    hostile
+    ensures no_panic, terminates
+  input nfa_run.symbols:
+    hostile
+    ensures no_panic, terminates
+  input nfa_accepts.n:
+    hostile
+    ensures no_panic, terminates
+  input nfa_accepts.symbols:
+    hostile
+    ensures no_panic, terminates
+  input nfa_determinize.n:
+    hostile
+    ensures no_panic, terminates
+  input nfa_determinize_with.n:
+    hostile
+    ensures no_panic, terminates
+  input nfa_determinize_with.max_dfa_states:
+    hostile
+    rejects max_dfa_states == 0 with SmError.INVALID_LIMIT
+    rejects max_dfa_states > 4096 with SmError.INVALID_LIMIT
+    ensures no_panic, terminates
+  input nfa_determinize_with.work:
+    hostile
+    rejects work == 0 with SmError.INVALID_LIMIT
+    rejects work > 16777216 with SmError.INVALID_LIMIT
+    ensures no_panic, terminates
+  input state_set_name.members:
+    hostile
+    ensures no_panic, terminates
+  input nfa_to_dot.n:
+    hostile
+    ensures no_panic, terminates
+  input pda_admit.p:
+    hostile
+    ensures no_panic, terminates
+  input pda_admit_with.p:
+    hostile
+    ensures no_panic, terminates
+  input pda_admit_with.limits:
+    hostile
+    ensures no_panic, terminates
+  input pda_start.p:
+    hostile
+    ensures no_panic, terminates
+  input pda_step.p:
+    hostile
+    ensures no_panic, terminates
+  input pda_step.config:
+    hostile
+    ensures no_panic, terminates
+  input pda_step.symbol:
+    hostile
+    ensures no_panic, terminates
+  input pda_run.p:
+    hostile
+    ensures no_panic, terminates
+  input pda_run.symbols:
+    hostile
+    ensures no_panic, terminates
+  input pda_run_with.p:
+    hostile
+    ensures no_panic, terminates
+  input pda_run_with.symbols:
+    hostile
+    ensures no_panic, terminates
+  input pda_run_with.max_depth:
+    hostile
+    rejects max_depth == 0 with SmError.INVALID_LIMIT
+    rejects max_depth > 65536 with SmError.INVALID_LIMIT
+    ensures no_panic, terminates
+  input pda_run_with.max_moves:
+    hostile
+    rejects max_moves == 0 with SmError.INVALID_LIMIT
+    rejects max_moves > 65536 with SmError.INVALID_LIMIT
+    ensures no_panic, terminates
+  input pda_accepts.p:
+    hostile
+    ensures no_panic, terminates
+  input pda_accepts.symbols:
+    hostile
+    ensures no_panic, terminates
+  input modal_admit.m:
+    hostile
+    ensures no_panic, terminates
+  input modal_start.m:
+    hostile
+    ensures no_panic, terminates
+  input modal_process.m:
+    hostile
+    ensures no_panic, terminates
+  input modal_process.position:
+    hostile
+    ensures no_panic, terminates
+  input modal_process.symbol:
+    hostile
+    ensures no_panic, terminates
+  input modal_switch.m:
+    hostile
+    ensures no_panic, terminates
+  input modal_switch.position:
+    hostile
+    ensures no_panic, terminates
+  input modal_switch.trigger:
+    hostile
+    ensures no_panic, terminates
+
+  -- ---- resource bounds (E5): declarations until a prover or harness checks them -----------
+  -- The constants are the ceilings: admission refuses anything larger before doing more work
+  -- than reading the definition.  `depth <= 8`: no recursion that grows with input (CWE-674).
+  bound dfa_admit:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound dfa_admit_with:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound dfa_step:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound dfa_run:
+    steps <= 16 * len(symbols) + 8 * 4194304
+    heap <= 16 * len(symbols) + 8 * 4194304
+    depth <= 8
+  bound dfa_run_with:
+    steps <= 16 * len(symbols) + 8 * 4194304
+    heap <= 16 * len(symbols) + 8 * 4194304
+    depth <= 8
+  bound dfa_accepts:
+    steps <= 16 * len(symbols) + 8 * 4194304
+    heap <= 16 * len(symbols) + 8 * 4194304
+    depth <= 8
+  bound dfa_reachable:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound dfa_is_complete:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound dfa_diagnose:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound dfa_to_dot:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound dfa_to_table:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound dfa_to_ascii:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound minimize:
+    steps <= 64 * 4096 * 256 * 13 + 8 * 4194304
+    heap <= 64 * 4096 * 256 + 8 * 4194304
+    depth <= 8
+  bound nfa_admit:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound nfa_admit_with:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound nfa_closure:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound nfa_step:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound nfa_run:
+    steps <= 8 * 16777216 + 8 * 4194304
+    heap <= 64 * 1048576 + 8 * 4194304
+    depth <= 8
+  bound nfa_accepts:
+    steps <= 8 * 16777216 + 8 * 4194304
+    heap <= 64 * 1048576 + 8 * 4194304
+    depth <= 8
+  bound nfa_determinize:
+    steps <= 8 * 16777216 + 8 * 4194304
+    heap <= 64 * 1048576 + 8 * 4194304
+    depth <= 8
+  bound nfa_determinize_with:
+    steps <= 8 * 16777216 + 8 * 4194304
+    heap <= 64 * 1048576 + 8 * 4194304
+    depth <= 8
+  bound state_set_name:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound nfa_to_dot:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound pda_admit:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound pda_admit_with:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound pda_start:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound pda_step:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound pda_run:
+    steps <= 64 * len(symbols) + 64 * 65536 + 8 * 4194304
+    heap <= 16 * len(symbols) + 16 * 65536 + 8 * 4194304
+    depth <= 8
+  bound pda_run_with:
+    steps <= 64 * len(symbols) + 64 * 65536 + 8 * 4194304
+    heap <= 16 * len(symbols) + 16 * 65536 + 8 * 4194304
+    depth <= 8
+  bound pda_accepts:
+    steps <= 64 * len(symbols) + 64 * 65536 + 8 * 4194304
+    heap <= 16 * len(symbols) + 16 * 65536 + 8 * 4194304
+    depth <= 8
+  bound modal_admit:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound modal_start:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound modal_process:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+  bound modal_switch:
+    steps <= 64 * 4194304
+    heap <= 8 * 4194304
+    depth <= 8
+
+  -- ---- the machines the examples use ------------------------------------------------
+  model turnstile() -> Dfa = Dfa([b"6c6f636b6564", b"756e6c6f636b6564"], [b"636f696e", b"70757368"], [Edge(b"6c6f636b6564", b"636f696e", b"756e6c6f636b6564", None), Edge(b"6c6f636b6564", b"70757368", b"6c6f636b6564", None), Edge(b"756e6c6f636b6564", b"636f696e", b"756e6c6f636b6564", None), Edge(b"756e6c6f636b6564", b"70757368", b"6c6f636b6564", None)], b"6c6f636b6564", [b"756e6c6f636b6564"])
+  model partial() -> Dfa = Dfa([b"61", b"62"], [b"78"], [Edge(b"61", b"78", b"62", None)], b"61", [b"62"])
+  model contains_ab() -> Nfa = Nfa([b"7130", b"7131", b"7132"], [b"61", b"62"], [NfaEdge(b"7130", Some(b"61"), b"7130"), NfaEdge(b"7130", Some(b"61"), b"7131"), NfaEdge(b"7130", Some(b"62"), b"7130"), NfaEdge(b"7131", Some(b"62"), b"7132"), NfaEdge(b"7132", Some(b"61"), b"7132"), NfaEdge(b"7132", Some(b"62"), b"7132")], b"7130", [b"7132"])
+  model comma_names() -> Nfa = Nfa([b"73", b"612c62", b"61", b"62", b"66"], [b"78", b"79"], [NfaEdge(b"73", Some(b"78"), b"612c62"), NfaEdge(b"73", Some(b"79"), b"61"), NfaEdge(b"73", Some(b"79"), b"62"), NfaEdge(b"61", Some(b"78"), b"66")], b"73", [b"66"])
+  model eps_chain() -> Nfa = Nfa([b"70", b"71", b"72"], [b"61"], [NfaEdge(b"70", None, b"71"), NfaEdge(b"71", None, b"72"), NfaEdge(b"72", None, b"70")], b"70", [b"72"])
+  model parens() -> Pda = Pda([b"7130", b"616363657074"], [b"28", b"29"], [b"28", b"24"], [PdaRule(b"7130", Some(b"28"), b"24", b"7130", [b"24", b"28"]), PdaRule(b"7130", Some(b"28"), b"28", b"7130", [b"28", b"28"]), PdaRule(b"7130", Some(b"29"), b"28", b"7130", []), PdaRule(b"7130", None, b"24", b"616363657074", [])], b"7130", b"24", [b"616363657074"])
+  model drain() -> Pda = Pda([b"71", b"70", b"66"], [b"61", b"62"], [b"24", b"41"], [PdaRule(b"71", Some(b"61"), b"24", b"71", [b"24", b"41"]), PdaRule(b"71", Some(b"61"), b"41", b"71", [b"41", b"41"]), PdaRule(b"71", Some(b"62"), b"41", b"70", [b"41"]), PdaRule(b"70", None, b"41", b"70", []), PdaRule(b"70", None, b"24", b"66", [b"24"])], b"71", b"24", [b"66"])
+  model spin() -> Pda = Pda([b"71"], [b"61"], [b"24"], [PdaRule(b"71", None, b"24", b"71", [b"24"])], b"71", b"24", [b"71"])
+  model two_modes() -> Modal = Modal([Mode(b"64617461", Dfa([b"30", b"31"], [b"78"], [Edge(b"30", b"78", b"31", None), Edge(b"31", b"78", b"30", None)], b"30", [])), Mode(b"746167", Dfa([b"696e"], [b"74"], [Edge(b"696e", b"74", b"696e", None)], b"696e", [b"696e"]))], [ModeEdge(b"64617461", b"6f70656e", b"746167"), ModeEdge(b"746167", b"636c6f7365", b"64617461")], b"64617461")
+
+  -- ---- examples (E1) ------------------------------------------------------------------
+  example counts_ok:
+    admit_counts(1, 1, 0) == Ok(1)
+  example counts_no_states:
+    admit_counts(0, 0, 0) == Err(SmError.EMPTY_STATE_SET)
+  example counts_no_alphabet:
+    admit_counts(1, 0, 0) == Err(SmError.EMPTY_ALPHABET)
+  example counts_states_over:
+    admit_counts(4097, 1, 0) == Err(SmError.STATE_LIMIT_EXCEEDED)
+  example counts_symbols_over:
+    admit_counts(4096, 257, 0) == Err(SmError.SYMBOL_LIMIT_EXCEEDED)
+  example counts_transitions_over:
+    admit_counts(4096, 256, 65537) == Err(SmError.TRANSITION_LIMIT_EXCEEDED)
+  example push_pop:
+    admit_push(5, 0) == Ok(4)
+  example push_at_depth_ceiling:
+    admit_push(65536, 1) == Ok(65536)
+  example push_over_depth:
+    admit_push(65536, 2) == Err(SmError.STACK_LIMIT_EXCEEDED)
+  example push_over_rule:
+    admit_push(1, 17) == Err(SmError.PUSH_LIMIT_EXCEEDED)
+  example set_name_one:
+    set1(b"7130") == b"7b71307d"
+  example set_name_two:
+    set2(b"61", b"62") == b"7b612c627d"
+  example dfa_admits_turnstile:
+    dfa_admit(turnstile()) == Ok(turnstile())
+  example dfa_step_coin:
+    dfa_step(turnstile(), b"6c6f636b6564", b"636f696e") == Ok(DfaStep(0, b"756e6c6f636b6564"))
+  example dfa_run_two:
+    dfa_run(turnstile(), b"6c6f636b6564", [b"636f696e", b"70757368"]) == Ok(DfaRun(b"6c6f636b6564", [0, 3]))
+  example dfa_run_empty:
+    dfa_run(turnstile(), b"756e6c6f636b6564", []) == Ok(DfaRun(b"756e6c6f636b6564", []))
+  example dfa_run_bad_symbol:
+    dfa_run(turnstile(), b"6c6f636b6564", [b"636f696e", b"6b69636b"]) == Err(SmError.UNKNOWN_SYMBOL)
+  example dfa_run_unknown_state:
+    dfa_run(turnstile(), b"6f70656e", []) == Err(SmError.UNKNOWN_STATE)
+  example dfa_run_input_budget:
+    dfa_run_with(turnstile(), b"6c6f636b6564", [b"636f696e", b"70757368"], 1) == Err(SmError.INPUT_LIMIT_EXCEEDED)
+  example dfa_run_zero_budget:
+    dfa_run_with(turnstile(), b"6c6f636b6564", [], 0) == Err(SmError.INVALID_LIMIT)
+  example dfa_run_missing_rule:
+    dfa_run(partial(), b"61", [b"78", b"78"]) == Err(SmError.NO_TRANSITION)
+  example dfa_accepts_coin:
+    dfa_accepts(turnstile(), [b"636f696e"]) == Ok(true)
+  example dfa_accepts_coin_push:
+    dfa_accepts(turnstile(), [b"636f696e", b"70757368"]) == Ok(false)
+  example dfa_accepts_missing_rule_is_false:
+    dfa_accepts(partial(), [b"78", b"78"]) == Ok(false)
+  example dfa_accepts_bad_symbol_after_dead_end:
+    dfa_accepts(partial(), [b"78", b"78", b"6e6f7065"]) == Err(SmError.UNKNOWN_SYMBOL)
+  example dfa_no_states:
+    dfa_admit(Dfa([], [b"78"], [], b"61", [])) == Err(SmError.EMPTY_STATE_SET)
+  example dfa_no_alphabet:
+    dfa_admit(Dfa([b"61"], [], [], b"61", [])) == Err(SmError.EMPTY_ALPHABET)
+  example dfa_empty_symbol:
+    dfa_admit(Dfa([b"61"], [b""], [], b"61", [])) == Err(SmError.INVALID_NAME)
+  example dfa_nul_in_state:
+    dfa_admit(Dfa([b"610062"], [b"78"], [], b"610062", [])) == Err(SmError.INVALID_NAME)
+  example dfa_duplicate_state:
+    dfa_admit(Dfa([b"61", b"61"], [b"78"], [], b"61", [])) == Err(SmError.DUPLICATE_NAME)
+  example dfa_unknown_initial:
+    dfa_admit(Dfa([b"61"], [b"78"], [], b"7a", [])) == Err(SmError.UNKNOWN_STATE)
+  example dfa_unknown_accepting:
+    dfa_admit(Dfa([b"61"], [b"78"], [], b"61", [b"7a"])) == Err(SmError.UNKNOWN_STATE)
+  example dfa_unknown_target:
+    dfa_admit(Dfa([b"61"], [b"78"], [Edge(b"61", b"78", b"7a", None)], b"61", [])) == Err(SmError.UNKNOWN_STATE)
+  example dfa_unknown_edge_symbol:
+    dfa_admit(Dfa([b"61"], [b"78"], [Edge(b"61", b"79", b"61", None)], b"61", [])) == Err(SmError.UNKNOWN_SYMBOL)
+  example dfa_two_rules_one_key:
+    dfa_admit(Dfa([b"61", b"62"], [b"78"], [Edge(b"61", b"78", b"61", None), Edge(b"61", b"78", b"62", None)], b"61", [])) == Err(SmError.DUPLICATE_TRANSITION)
+  example dfa_lowered_state_limit:
+    dfa_admit_with(turnstile(), Limits(1, 256, 65536, 4096, 4194304)) == Err(SmError.STATE_LIMIT_EXCEEDED)
+  example dfa_raised_limit:
+    dfa_admit_with(turnstile(), Limits(4097, 256, 65536, 4096, 4194304)) == Err(SmError.INVALID_LIMIT)
+  example dfa_reachable_partial:
+    dfa_reachable(Dfa([b"61", b"62", b"63"], [b"78"], [Edge(b"61", b"78", b"62", None)], b"61", [])) == Ok([b"61", b"62"])
+  example dfa_turnstile_complete:
+    dfa_is_complete(turnstile()) == Ok(true)
+  example dfa_partial_incomplete:
+    dfa_is_complete(partial()) == Ok(false)
+  example dfa_diagnose_partial:
+    dfa_diagnose(partial()) == Ok(Diagnosis([], [], [Cell(b"62", b"78")]))
+  example dfa_table_partial:
+    dfa_to_table(partial()) == Ok([Row(b"61", [Some(b"62")]), Row(b"62", [None])])
+  example dot_escapes_quotes:
+    dfa_to_dot(Dfa([b"612262"], [b"78"], [], b"612262", [])) == Ok(b"6469677261706820444641207b0a2020202072616e6b6469723d4c523b0a0a202020205f5f7374617274205b73686170653d706f696e742c2077696474683d302e325d3b0a202020205f5f7374617274202d3e2022615c2262223b0a0a2020202022615c226222205b73686170653d636972636c655d3b0a0a7d")
+  example nfa_accepts_ab:
+    nfa_accepts(contains_ab(), [b"62", b"61", b"62"]) == Ok(true)
+  example nfa_rejects_ba:
+    nfa_accepts(contains_ab(), [b"62", b"61"]) == Ok(false)
+  example nfa_closure_cycle:
+    nfa_closure(eps_chain(), [b"71"]) == Ok([b"70", b"71", b"72"])
+  example nfa_step_ab:
+    nfa_step(contains_ab(), [b"7130"], b"61") == Ok([b"7130", b"7131"])
+  example nfa_run_ab:
+    nfa_run(contains_ab(), [b"61", b"62"]) == Ok([[b"7130"], [b"7130", b"7131"], [b"7130", b"7132"]])
+  example nfa_bad_symbol_after_death:
+    nfa_accepts(comma_names(), [b"79", b"79", b"7a7a"]) == Err(SmError.UNKNOWN_SYMBOL)
+  example nfa_step_unknown_state:
+    nfa_step(contains_ab(), [b"7a7a"], b"61") == Err(SmError.UNKNOWN_STATE)
+  example nfa_duplicate_edge:
+    nfa_admit(Nfa([b"61"], [b"78"], [NfaEdge(b"61", Some(b"78"), b"61"), NfaEdge(b"61", Some(b"78"), b"61")], b"61", [])) == Err(SmError.DUPLICATE_TRANSITION)
+  example set_name_of_a_comma_name:
+    state_set_name([b"612c62"]) == Ok(b"7b615c2c627d")
+  example set_name_of_two_names:
+    state_set_name([b"62", b"61"]) == Ok(b"7b612c627d")
+  example determinize_keeps_comma_names_apart:
+    match nfa_determinize(comma_names()) with Ok(d) -> dfa_accepts(d, [b"79", b"78"]) == Ok(true) | Err(e) -> false
+  example determinize_contains_ab:
+    match nfa_determinize(contains_ab()) with Ok(d) -> dfa_accepts(d, [b"61", b"61", b"62", b"61"]) == Ok(true) | Err(e) -> false
+  example determinize_over_state_budget:
+    nfa_determinize_with(contains_ab(), 2, 16777216) == Err(SmError.STATE_LIMIT_EXCEEDED)
+  example determinize_over_work_budget:
+    nfa_determinize_with(contains_ab(), 4096, 1) == Err(SmError.WORK_LIMIT_EXCEEDED)
+  example minimize_merges:
+    minimize(Dfa([b"61", b"62", b"63"], [b"78"], [Edge(b"61", b"78", b"62", None), Edge(b"62", b"78", b"63", None), Edge(b"63", b"78", b"63", None)], b"61", [b"62", b"63"])) == Ok(Dfa([b"61", b"7b622c637d"], [b"78"], [Edge(b"61", b"78", b"7b622c637d", None), Edge(b"7b622c637d", b"78", b"7b622c637d", None)], b"61", [b"7b622c637d"]))
+  example minimize_refuses_name_collision:
+    minimize(Dfa([b"69", b"70", b"71", b"7b702c717d"], [b"61", b"62"], [Edge(b"69", b"61", b"70", None), Edge(b"69", b"62", b"7b702c717d", None), Edge(b"70", b"61", b"71", None), Edge(b"71", b"61", b"70", None)], b"69", [b"70", b"71", b"7b702c717d"])) == Err(SmError.NAME_COLLISION)
+  example minimize_partial_is_trim:
+    minimize(Dfa([b"69", b"78", b"79", b"64656164"], [b"61", b"62"], [Edge(b"69", b"61", b"78", None), Edge(b"69", b"62", b"79", None), Edge(b"78", b"61", b"64656164", None)], b"69", [b"69"])) == Ok(Dfa([b"69"], [b"61", b"62"], [], b"69", [b"69"]))
+  example minimize_refuses_actions:
+    minimize(Dfa([b"61"], [b"78"], [Edge(b"61", b"78", b"61", Some(b"6c6f67"))], b"61", [])) == Err(SmError.ACTIONS_NOT_PRESERVED)
+  example pda_start_parens:
+    pda_start(parens()) == Ok(PdaConfig(b"7130", [b"24"]))
+  example pda_step_open:
+    pda_step(parens(), PdaConfig(b"7130", [b"24"]), b"28") == Ok(PdaStep(0, PdaConfig(b"7130", [b"24", b"28"])))
+  example pda_run_pair:
+    pda_run(parens(), [b"28", b"29"]) == Ok(PdaRun(PdaConfig(b"616363657074", []), [0, 2, 3]))
+  example pda_accepts_nested:
+    pda_accepts(parens(), [b"28", b"28", b"29", b"29"]) == Ok(true)
+  example pda_accepts_empty:
+    pda_accepts(parens(), []) == Ok(true)
+  example pda_rejects_open:
+    pda_accepts(parens(), [b"28", b"28", b"29"]) == Ok(false)
+  example pda_rejects_extra_close:
+    pda_accepts(parens(), [b"28", b"29", b"29"]) == Ok(false)
+  example pda_unknown_symbol:
+    pda_accepts(parens(), [b"78"]) == Err(SmError.UNKNOWN_SYMBOL)
+  example pda_step_without_rule:
+    pda_step(parens(), PdaConfig(b"7130", [b"24"]), b"29") == Err(SmError.NO_TRANSITION)
+  example pda_long_drain_accepts:
+    pda_accepts(drain(), [b"61", b"61", b"61", b"61", b"61", b"61", b"61", b"61", b"61", b"61", b"61", b"61", b"62"]) == Ok(true)
+  example pda_divergent_accepts:
+    pda_accepts(spin(), []) == Err(SmError.EPSILON_LIMIT_EXCEEDED)
+  example pda_divergent_run:
+    pda_run(spin(), []) == Err(SmError.EPSILON_LIMIT_EXCEEDED)
+  example pda_depth_budget:
+    pda_run_with(parens(), [b"28", b"28"], 2, 65536) == Err(SmError.STACK_LIMIT_EXCEEDED)
+  example pda_unknown_target:
+    pda_admit(Pda([b"71"], [b"61"], [b"24"], [PdaRule(b"71", Some(b"61"), b"24", b"7a", [b"24"])], b"71", b"24", [])) == Err(SmError.UNKNOWN_STATE)
+  example pda_unknown_event:
+    pda_admit(Pda([b"71"], [b"61"], [b"24"], [PdaRule(b"71", Some(b"7a"), b"24", b"71", [b"24"])], b"71", b"24", [])) == Err(SmError.UNKNOWN_SYMBOL)
+  example pda_unknown_push:
+    pda_admit(Pda([b"71"], [b"61"], [b"24"], [PdaRule(b"71", Some(b"61"), b"24", b"71", [b"5a"])], b"71", b"24", [])) == Err(SmError.UNKNOWN_STACK_SYMBOL)
+  example pda_duplicate_rule:
+    pda_admit(Pda([b"71"], [b"61"], [b"24"], [PdaRule(b"71", Some(b"61"), b"24", b"71", [b"24"]), PdaRule(b"71", Some(b"61"), b"24", b"71", [])], b"71", b"24", [])) == Err(SmError.DUPLICATE_TRANSITION)
+  example pda_push_too_long:
+    pda_admit(Pda([b"71"], [b"61"], [b"24"], [PdaRule(b"71", Some(b"61"), b"24", b"71", [b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24", b"24"])], b"71", b"24", [])) == Err(SmError.PUSH_LIMIT_EXCEEDED)
+  example modal_starts_at_initial:
+    modal_start(two_modes()) == Ok(ModalPosition(b"64617461", b"30"))
+  example modal_process_in_mode:
+    modal_process(two_modes(), ModalPosition(b"64617461", b"30"), b"78") == Ok(ModalPosition(b"64617461", b"31"))
+  example modal_switch_enters_initial:
+    modal_switch(two_modes(), ModalPosition(b"746167", b"696e"), b"636c6f7365") == Ok(ModalPosition(b"64617461", b"30"))
+  example modal_no_switch:
+    modal_switch(two_modes(), ModalPosition(b"64617461", b"30"), b"636c6f7365") == Err(SmError.NO_TRANSITION)
+  example modal_unknown_mode:
+    modal_process(two_modes(), ModalPosition(b"7a7a", b"30"), b"78") == Err(SmError.UNKNOWN_MODE)
+  example modal_state_of_another_mode:
+    modal_process(two_modes(), ModalPosition(b"64617461", b"696e"), b"78") == Err(SmError.UNKNOWN_STATE)
+  example modal_no_modes:
+    modal_admit(Modal([], [], b"61")) == Err(SmError.EMPTY_STATE_SET)
+
+  -- ---- claims (E3, E5) -------------------------------------------------------------------
+  claim dfa_accepts_is_deterministic:
+    forall d: Dfa, w: List<Bytes>. dfa_accepts(d, w) == dfa_accepts(d, w)
+  claim run_and_accepts_agree_on_failure:
+    forall d: Dfa, w: List<Bytes>. match dfa_run(d, d.initial, w) with Ok(r) -> len(r.transitions) == len(w) | Err(e) -> (match e with SmError.NO_TRANSITION -> dfa_accepts(d, w) == Ok(false) | _ -> dfa_accepts(d, w) == Err(e))
+  claim determinize_preserves_the_language:
+    forall n: Nfa, w: List<Bytes>. match nfa_determinize(n) with Ok(d) -> dfa_accepts(d, w) == nfa_accepts(n, w) | Err(e) -> true
+  claim minimize_preserves_the_language:
+    forall d: Dfa, w: List<Bytes>. match minimize(d) with Ok(m) -> dfa_accepts(m, w) == dfa_accepts(d, w) | Err(e) -> true
+  claim minimize_never_grows:
+    forall d: Dfa. match minimize(d) with Ok(m) -> len(m.states) <= len(d.states) | Err(e) -> true
+  claim minimize_is_idempotent:
+    forall d: Dfa. match minimize(d) with Ok(m) -> minimize(m) == Ok(m) | Err(e) -> true
+  claim pda_run_decides_accepts:
+    forall p: Pda, w: List<Bytes>. match pda_run(p, w) with Ok(r) -> (exists b: Bool. pda_accepts(p, w) == Ok(b)) | Err(e) -> (match e with SmError.NO_TRANSITION -> pda_accepts(p, w) == Ok(false) | _ -> pda_accepts(p, w) == Err(e))
+  claim pda_stack_stays_bounded:
+    forall p: Pda, w: List<Bytes>. match pda_run(p, w) with Ok(r) -> len(r.config.stack) <= 65536 | Err(e) -> true
+  claim determinize_stays_bounded:
+    forall n: Nfa. match nfa_determinize(n) with Ok(d) -> len(d.states) <= 4096 | Err(e) -> true
+  claim modal_switch_is_repeatable:
+    forall m: Modal, p: ModalPosition, t: Bytes. modal_switch(m, p, t) == modal_switch(m, p, t)
