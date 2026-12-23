@@ -2,6 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/directed-graph-test-cli",
-  "capabilities": [],
-  "justification": "Test program. Its tests and hooks call no filesystem, network, process, environment or console API; loading modules, running tests, measuring coverage and printing results are done by the Node runtime."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "../../../packages/typescript/directed-graph/src/**",
+      "justification": "hooks/coverage-guard.mjs lists the package's source files so that one missing from the coverage report fails the run. It reads no file contents."
+    }
+  ],
+  "justification": "Test program. Apart from that listing, its tests and hooks call no filesystem, network, process, environment or console API; loading modules, running tests, measuring coverage and printing results are done by the Node runtime."
 }
