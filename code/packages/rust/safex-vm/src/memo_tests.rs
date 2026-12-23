@@ -4,7 +4,7 @@
 //! states and not, and requires the same answers. The same comparison is then
 //! pointed at deliberately broken memos, which it must catch.
 
-use crate::ir::{AmbiguityPolicy, LineFamily, NodeKind};
+use crate::ir::{AmbiguityPolicy, LineFamily, MatchPolicy, NodeKind};
 use crate::memo::Rule;
 use crate::support::generate::Gen;
 use crate::support::smith::{self, Choices, Config, Tree};
@@ -62,6 +62,18 @@ fn text(c: &mut dyn Choices) -> String {
 /// Case `index`: a smith tree as it comes, or (on odd indices) inside the
 /// shape that makes searches read past their matches: `a* b | c`.
 fn case(index: u64) -> Option<(CheckedPattern, String)> {
+    case_under(MatchPolicy::LeftmostLongest, index)
+}
+
+fn under(policy: MatchPolicy, mut pattern: Pattern) -> Pattern {
+    if policy == MatchPolicy::LeftmostFirst {
+        pattern.policies.match_policy = policy;
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    }
+    pattern
+}
+
+fn case_under(policy: MatchPolicy, index: u64) -> Option<(CheckedPattern, String)> {
     let mut c = Seeded(SplitMix64::new(
         SEED.wrapping_add(index.wrapping_mul(0x9E37_79B9_7F4A_7C15)),
     ));
@@ -83,7 +95,7 @@ fn case(index: u64) -> Option<(CheckedPattern, String)> {
         0 => Extent::EachLine(LineFamily::Safex),
         _ => Extent::Search,
     };
-    let checked = compile(tree.pattern(extent))?;
+    let checked = compile(under(policy, tree.pattern(extent)))?;
     let text = text(&mut c);
     Some((checked, text))
 }
@@ -108,6 +120,10 @@ fn results(checked: &CheckedPattern, rule: Rule, text: &str) -> String {
 
 /// Patterns that read far past their matches, with the texts that make them.
 fn hostile() -> Vec<(CheckedPattern, String)> {
+    hostile_under(MatchPolicy::LeftmostLongest)
+}
+
+fn hostile_under(policy: MatchPolicy) -> Vec<(CheckedPattern, String)> {
     let mut c = Seeded(SplitMix64::new(SEED ^ 0xFF));
     let letter = |l: char| Tree::Literal(l.to_string());
     let any = || Tree::Set(vec![(0, 0xD7FF), (0xE000, 0x10_FFFF)]);
@@ -163,7 +179,8 @@ fn hostile() -> Vec<(CheckedPattern, String)> {
                     _ => 'a',
                 });
             }
-            let checked = compile(tree.pattern(Extent::Search)).expect("compiles");
+            let pattern = under(policy, tree.pattern(Extent::Search));
+            let checked = compile(pattern).expect("compiles");
             out.push((checked, input));
         }
     }
@@ -263,4 +280,39 @@ fn a_memo_that_runs_out_of_room_changes_no_result() {
     }
     println!("memo: {compared} tight runs, {partial} with a partial memo");
     assert!(partial > 100, "{partial}");
+}
+
+/// Under leftmost-first a match cuts only threads of **lower** priority, and
+/// none matches after the last one recorded. So every state visited past the
+/// match's end was followed until it died, and is dead for later searches too.
+/// An argument, not a proof; this is its test.
+#[test]
+fn remembering_dead_states_changes_no_result_under_leftmost_first() {
+    let policy = MatchPolicy::LeftmostFirst;
+    let mut compared = 0;
+    let mut remembered = 0;
+    let mut caught = 0_u64;
+    let cases = (0..2 * CASES)
+        .filter_map(|index| case_under(policy, index))
+        .chain(hostile_under(policy));
+    for (index, (checked, text)) in cases.enumerate() {
+        compared += 1;
+        let truth = results(&checked, Rule::Off, &text);
+        assert_eq!(
+            results(&checked, Rule::Sound, &text),
+            truth,
+            "seed {SEED:#x} case {index}: {text:?}"
+        );
+        let usage = checked.find_all_under(Rule::Sound, &text).expect("runs").1;
+        remembered += u64::from(usage.memo_bytes > 0);
+        // The control: a memo that forgets which offset it marked.
+        caught += u64::from(results(&checked, Rule::IgnorePosition, &text) != truth);
+    }
+    println!(
+        "memo, leftmost-first: {compared} cases compared, {remembered} recorded a dead state, \
+         the broken memo differed on {caught}"
+    );
+    assert!(compared >= 20_000, "{compared}");
+    assert!(remembered > compared / 10, "{remembered}");
+    assert!(caught > 100, "{caught}");
 }

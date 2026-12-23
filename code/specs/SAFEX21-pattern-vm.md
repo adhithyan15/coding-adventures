@@ -210,6 +210,27 @@ The core rejects inconsistent combinations (`SFX-IR-007`):
   captures. Under longest-match, ambiguous submatches have no single defined
   answer.
 
+**When `leftmost-first` may be used.** Only by a front end whose source
+language already gives order a meaning:
+- a lexer front end compiling an ordered token table (`.tokens`), where an
+  earlier rule takes priority over a later one;
+- a regex dialect front end (§7).
+
+SafeX source (SAFEX20) never selects it. It requires `ambiguity: report`
+(`SFX-IR-007` otherwise), because the check has nothing to reject: the result
+is defined by priority. The compiled pattern records
+`AmbiguityAnalysis::NotApplicable`, which is not a claim of unambiguity.
+
+**What it means exactly.** Among matches at the leftmost start, the one found
+on the highest-priority path: the earlier branch of a `Choice`, and for a
+greedy `Repeat`, one more round before leaving. A round that matches nothing
+leaves an unbounded repetition with the priority of the branch it took. This
+is what the `rust-regex` dialect does, and `safex-vm` lays such loops out as
+that crate does: `x*` over a nullable `x` as `(x+)?`, and `x{n,}` with `n > 0`
+looping on its last required copy. Backtracking engines differ among
+themselves on empty rounds; a front end for one of them must state the
+difference. Lazy repetition is not implemented (`SFX-M1-001`).
+
 The policies are recorded on the `CheckedPattern`, and `explain` prints them.
 A consumer or a CI rule can then require SafeX policies rather than a
 dialect's.
@@ -335,6 +356,12 @@ for every match is quadratic in `N`. The VM therefore remembers failures
   input. That is a typed `DecodeSteps` error, never a wrong or partial answer.
   A `replace` also charges one step per template part per match to the same
   `max_iteration_steps` meter the searches draw on.
+- **Under `leftmost-first`** the same memo is used. A match discards only
+  threads of lower priority than the one that made it, and the result `[s, e)`
+  is the last match recorded, so every thread alive past `e` was followed
+  until it died without reaching `Match`. Its states are therefore dead for
+  later searches. This is an argument, not a proof; tests compare results with
+  the memo on and off, with a broken memo as the control.
 - **The gate.** A mark says something about an (instruction, offset) pair
   alone, so it is sound only while no instruction reads a thread's history.
   `safex-vm` decides this with an exhaustive match over its opcodes: a program
@@ -348,6 +375,9 @@ the program. `compile` computes them and refuses a program that no call could
 run (`SFX-LIM-006`, the SAFEX00 workspace limit); every call checks the same
 number again before it allocates, and takes the memo's room from what is left.
 The memo's queue is charged for its capacity, not its length.
+
+**Keyword tries** are not used under `leftmost-first`: sharing prefixes would
+change which branch is tried first.
 
 **Keyword tries.** Building them is priced before lowering, per word and per
 byte, against `max_compile_steps` (`SFX-LIM-004`).
@@ -693,6 +723,10 @@ For `after` / `before` windows and word boundaries:
 | CWE-400/770 (memory) | Fixed lists, admitted with the workspace | Counting allocator in the hostile suite | `not-live` |
 | CWE-674 (recursion) | A window holds no window; simulation uses a list | Nesting refused (`SFX-IR-003`) | `not-live` |
 | CWE-129/125 (indexing) | Program validator checks each window's code stays inside it; no `unsafe` | Fuzzing | `not-live` |
+
+For `leftmost-first`, the meters and limits are unchanged (CWE-1333, CWE-400).
+Its semantics is tested against the `regex` crate on generated patterns; the
+memo's soundness under it is tested, not proved. All `not-live`.
 
 | Claim | Required evidence (VER rung) | v0 today | v1 |
 |---|---|---|---|

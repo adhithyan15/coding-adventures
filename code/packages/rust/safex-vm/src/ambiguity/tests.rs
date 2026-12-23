@@ -503,6 +503,7 @@ fn judge(case: &Case, rules: Rules, stats: &mut Stats) -> Result<(), String> {
     );
     match analysis {
         AmbiguityAnalysis::NotAnalysed => stats.not_analysed += 1,
+        AmbiguityAnalysis::NotApplicable => panic!("these cases are leftmost-longest"),
         AmbiguityAnalysis::Unambiguous => {
             stats.unambiguous += 1;
             if let Some(text) = &case.brute {

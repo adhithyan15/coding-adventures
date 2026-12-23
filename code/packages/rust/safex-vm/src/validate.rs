@@ -110,14 +110,19 @@ pub(crate) fn canonical_ranges(ranges: &[(u32, u32)]) -> bool {
 }
 
 fn check_header(pattern: &Pattern) -> Result<(), CompileError> {
-    use DiagnosticId::{NotSupportedInM1, UnknownVersion};
+    use DiagnosticId::{InconsistentPolicies, NotSupportedInM1, UnknownVersion};
     let fail = |id, explanation| Err(CompileError::global(id, explanation));
     if pattern.ir_version != IR_VERSION {
         return fail(UnknownVersion, "unknown IR version");
     }
     let p = pattern.policies;
-    if p.match_policy != MatchPolicy::LeftmostLongest {
-        return fail(NotSupportedInM1, "only leftmost-longest is supported");
+    // Under leftmost-first the order of the branches answers every question
+    // the ambiguity check asks, so there is nothing for it to reject.
+    if p.match_policy == MatchPolicy::LeftmostFirst && p.ambiguity != AmbiguityPolicy::Report {
+        return fail(
+            InconsistentPolicies,
+            "leftmost-first needs ambiguity: report",
+        );
     }
     if p.lazy_repetition != LazyRepetition::Forbid {
         return fail(NotSupportedInM1, "lazy repetition is not supported");
@@ -323,10 +328,17 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 max,
                 lazy,
             } => {
-                // M1 has only leftmost-longest, under which lazy is
-                // contradictory.
+                // Lazy is contradictory under leftmost-longest, and not yet
+                // built under leftmost-first.
                 if *lazy {
-                    return fail(Id::InconsistentPolicies, "lazy needs leftmost-first");
+                    return match pattern.policies.match_policy {
+                        MatchPolicy::LeftmostLongest => {
+                            fail(Id::InconsistentPolicies, "lazy needs leftmost-first")
+                        }
+                        MatchPolicy::LeftmostFirst => {
+                            fail(Id::NotSupportedInM1, "lazy repetition is not supported")
+                        }
+                    };
                 }
                 if max.is_some_and(|max| max < *min) {
                     return fail(Id::MalformedIr, "repetition minimum exceeds maximum");
@@ -377,7 +389,9 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 if !seen_names.insert(name.as_slice()) {
                     return fail(Id::MalformedIr, "duplicate capture name");
                 }
-                if pattern.policies.ambiguity != AmbiguityPolicy::Reject {
+                if pattern.policies.match_policy == MatchPolicy::LeftmostLongest
+                    && pattern.policies.ambiguity != AmbiguityPolicy::Reject
+                {
                     return fail(
                         Id::InconsistentPolicies,
                         "leftmost-longest with captures needs ambiguity: reject",

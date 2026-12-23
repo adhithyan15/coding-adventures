@@ -157,6 +157,7 @@ fn show_compile(result: &Result<CheckedPattern, CompileError>) -> String {
         Ok(p) => match p.ambiguity_analysis() {
             AmbiguityAnalysis::Unambiguous => "ok".into(),
             AmbiguityAnalysis::NotAnalysed => "ok, ambiguity not analysed".into(),
+            AmbiguityAnalysis::NotApplicable => "ok, leftmost-first".into(),
             AmbiguityAnalysis::Ambiguous(a) => format!("ok, reports {}", a.id.as_str()),
         },
         Err(e) => format!("{} ({})", e.id.as_str(), e.explanation),
@@ -888,7 +889,7 @@ fn malformed_arenas_and_unsupported_nodes() {
     refused("unknown IR version", &old, base, "SFX-IR-002");
     let mut first = raw(vec![empty()], 0);
     first.policies.match_policy = MatchPolicy::LeftmostFirst;
-    refused("leftmost-first", &first, base, "SFX-M1-001");
+    refused("leftmost-first under reject", &first, base, "SFX-IR-007");
     let mut lazy = raw(vec![empty()], 0);
     lazy.policies.lazy_repetition = LazyRepetition::Allow;
     refused("lazy policy", &lazy, base, "SFX-M1-001");
@@ -1911,4 +1912,35 @@ fn word_boundaries_over_a_megabyte() {
     assert!(all.is_empty());
     let bound = modelled_step_bound(checked.weighted_size(), text.chars().count() as u64).unwrap();
     assert!(usage.steps <= bound, "{} > {bound}", usage.steps);
+}
+
+// --- Leftmost-first ----------------------------------------------------------
+
+/// The higher-priority branch reads to the end of the text and fails, at every
+/// start. The memo keeps `find_all` linear under this policy too.
+#[test]
+fn leftmost_first_iteration_stays_linear() {
+    let base = Limits::default();
+    let mut steps = Vec::new();
+    for n in [25_000, 50_000] {
+        let mut p = reporting(pattern(Extent::Search, |ir| {
+            let a = ir.literal("a");
+            let many = ir.repeat(a, 0, None);
+            let b = ir.literal("b");
+            let long = ir.seq(&[many, b]);
+            let short = ir.literal("a");
+            ir.choice(&[long, short])
+        }));
+        p.policies.match_policy = MatchPolicy::LeftmostFirst;
+        let checked = accepted("a*b|a leftmost-first", &p, base);
+        let text = "a".repeat(n);
+        let (all, usage) = case("a*b|a leftmost-first", run_bound(&base), || {
+            let r = checked.find_all_with_usage(&text);
+            (show(&r), r)
+        })
+        .unwrap();
+        assert_eq!(all.len(), n);
+        steps.push(usage.steps);
+    }
+    assert!(steps[1] < 3 * steps[0], "not linear: {steps:?}");
 }

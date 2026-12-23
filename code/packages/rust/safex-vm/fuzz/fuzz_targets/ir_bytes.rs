@@ -8,7 +8,9 @@ mod common;
 
 use common::{limits, operations, Bytes};
 use libfuzzer_sys::fuzz_target;
-use safex_vm::ir::{AmbiguityPolicy, CaseMode, LineFamily, NotInM1, PositionKind, ValueModifier};
+use safex_vm::ir::{
+    AmbiguityPolicy, CaseMode, LineFamily, MatchPolicy, NotInM1, PositionKind, ValueModifier,
+};
 use safex_vm::{CheckedPattern, Extent, Ir, NodeId, NodeKind};
 
 /// Mostly an unused earlier node (so that trees happen), sometimes anything.
@@ -176,6 +178,9 @@ fuzz_target!(|data: &[u8]| {
     let mut pattern = ir.finish(root, extent);
     if report {
         pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    }
+    if b.byte() < 64 {
+        pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
     }
     if b.byte() == 255 {
         pattern.ir_version = u32::from(b.byte());

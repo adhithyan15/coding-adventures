@@ -171,6 +171,11 @@ fn inconsistent_policies_are_sfx_ir_007() {
     report.policies.ambiguity = AmbiguityPolicy::Report;
     assert_eq!(id(&report), "SFX-IR-007");
 
+    // Leftmost-first answers by order; `reject` would have nothing to mean.
+    let mut first = literal();
+    first.policies.match_policy = MatchPolicy::LeftmostFirst;
+    assert_eq!(id(&first), "SFX-IR-007");
+
     // Without captures, `report` and `api` scope are consistent.
     let mut fine = literal();
     fine.policies.ambiguity = AmbiguityPolicy::Report;
@@ -221,9 +226,6 @@ fn everything_outside_m1_is_refused() {
         extent: Extent::EachLine(LineFamily::SafexUnicode),
         ..literal()
     });
-    let mut p = literal();
-    p.policies.match_policy = MatchPolicy::LeftmostFirst;
-    cases.push(p);
     let mut p = literal();
     p.policies.lazy_repetition = LazyRepetition::Allow;
     cases.push(p);

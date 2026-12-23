@@ -15,6 +15,7 @@ mod smith;
 use common::{limits, Bytes};
 use libfuzzer_sys::fuzz_target;
 use oracle::{all_matches, conflict, Policy};
+use safex_vm::ir::{AmbiguityPolicy, MatchPolicy};
 use safex_vm::{CheckedPattern, Operation};
 use smith::{Choices, Config, Tree, MUTATIONS};
 
@@ -62,7 +63,21 @@ fuzz_target!(|data: &[u8]| {
     if tree.count() > 60 {
         return;
     }
-    let pattern = tree.pattern(extent);
+    let mut pattern = tree.pattern(extent);
+    // Under leftmost-first the oracle's first parse is the rule only where no
+    // round of a repetition is empty, so there the run is checked for crashes
+    // and budgets; `tests/leftmost_first.rs` compares results with `regex`.
+    if c.pick(4) == 0 {
+        pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+        if let Ok(checked) = CheckedPattern::compile(&pattern, limits()) {
+            let _ = checked.find(&text);
+            if checked.allowed_operations().allows(Operation::FindAll) {
+                let _ = checked.find_all(&text);
+            }
+        }
+        return;
+    }
     // The crate compiles and runs every case; only the oracle is skipped when
     // it would be the thing that hangs.
     let oracle_can = parses(&tree) <= ORACLE_LIMIT;

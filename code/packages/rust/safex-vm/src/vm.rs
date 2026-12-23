@@ -25,6 +25,13 @@
 //! because successors are appended in the list's order and the new start
 //! thread is appended last. So "first to arrive wins" is the rule.
 //!
+//! ## Leftmost-first
+//!
+//! The same thread list, one rule changed. The list is also ordered by
+//! priority, so when a thread matches, every thread **after** it is dropped
+//! and those before it run on; the last match recorded is the answer
+//! (`a|ab` on `ab` answers `a`, `ab|a` answers `ab`).
+//!
 //! ## Leftmost-longest
 //!
 //! When a thread matches we remember `(start, end)`, replacing it only for an
@@ -58,6 +65,7 @@
 //! "already has a thread" checks are proportional to charged work.
 
 use crate::error::{MatchError, MatchResource};
+use crate::ir::MatchPolicy;
 use crate::limits::Limits;
 use crate::memo::{Memo, Rule};
 use crate::program::{is_word, Assertion, Inst, Program};
@@ -231,6 +239,9 @@ pub(crate) struct Vm<'a> {
     generation: u64,
     stack: Vec<(usize, Slots)>,
     best: Option<Found>,
+    /// Under `leftmost-first`: a match was just recorded, so every thread of
+    /// lower priority than the one that made it is to be dropped.
+    cut: bool,
     /// Only during an iteration that may search more than once.
     memo: Option<Memo>,
     /// One per `text up to` table.
@@ -325,6 +336,7 @@ impl<'a> Vm<'a> {
             generation: 0,
             stack: reserve(2 * n + 1)?,
             best: None,
+            cut: false,
             memo: None,
             scanners,
             looks: crate::look::Scratch::new(program)?,
@@ -470,10 +482,15 @@ impl<'a> Vm<'a> {
                     self.stack.push((pc + 1, slots));
                 }
                 Inst::Match => {
-                    let better = self
-                        .best
-                        .as_ref()
-                        .is_none_or(|b| start < b.start || (start == b.start && at > b.end));
+                    // Under leftmost-first the threads still running are all
+                    // of higher priority than any that matched before, so the
+                    // newest match is the one.
+                    let first = self.program.policies.match_policy == MatchPolicy::LeftmostFirst;
+                    let better = first
+                        || self
+                            .best
+                            .as_ref()
+                            .is_none_or(|b| start < b.start || (start == b.start && at > b.end));
                     if better {
                         if let Some(memo) = &mut self.memo {
                             memo.extended();
@@ -483,6 +500,11 @@ impl<'a> Vm<'a> {
                             end: at,
                             slots,
                         });
+                    }
+                    if first {
+                        // What is left on the stack has lower priority.
+                        self.stack.clear();
+                        self.cut = true;
                     }
                 }
                 #[cfg(test)]
@@ -523,6 +545,9 @@ impl<'a> Vm<'a> {
         self.add(meters, 0, at, None, at)?;
 
         loop {
+            // The threads of lower priority than a match are those not yet
+            // stepped; the list being built holds only higher ones.
+            self.cut = false;
             std::mem::swap(&mut self.current, &mut self.next);
             self.next.clear();
             if window.first_is_enough && self.best.is_some() {
@@ -568,6 +593,9 @@ impl<'a> Vm<'a> {
                 };
                 if let Some(pc) = on {
                     self.add(meters, pc, thread.start, thread.slots, after)?;
+                    if self.cut {
+                        break;
+                    }
                 }
             }
             self.current = threads;

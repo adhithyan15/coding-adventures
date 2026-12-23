@@ -490,6 +490,13 @@ only unambiguous patterns (§7).
 
 No SafeX rule depends on the order in which branches or steps are written.
 
+**The one exception is not SafeX source.** The pattern IR also has a
+`leftmost-first` policy, in which the order of branches decides (SAFEX21
+§4.2). A `.safex` pattern cannot select it. It exists for front ends whose
+input already means "the first one wins": the token table of a lexer, and the
+regex front end. Such a pattern has **not** passed the check of §7 and must
+not be described as unambiguous.
+
 ## 7. The ambiguity check
 
 ### 7.1 What is checked

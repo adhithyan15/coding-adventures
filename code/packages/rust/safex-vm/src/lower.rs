@@ -30,7 +30,7 @@
 //! past the line's end; inside one line, those two assertions hold only at
 //! its two ends.
 
-use crate::ir::{Extent, NodeKind, Pattern, PositionKind};
+use crate::ir::{Extent, MatchPolicy, NodeKind, Pattern, PositionKind};
 use crate::program::{Assertion, Inst, Look, Program, ISA_VERSION};
 use crate::scan::Stops;
 use crate::trie::{partition, Sharing, Trie};
@@ -158,6 +158,40 @@ fn scan_fragment(table: usize, stops: &Stops) -> Option<Fragment> {
     Some(out)
 }
 
+/// Which nodes can match without consuming.
+///
+/// It matters under `leftmost-first` only, where an unbounded repetition is
+/// laid out as the `regex` crate lays it out, so that a round which matched
+/// nothing leaves the loop **with the priority of the branch it took**:
+///
+/// ```text
+/// x*  x not nullable:  L: Split(B, END)  B: x  Jmp L
+/// x*  x nullable:         Split(B, END)  B: x  Split(B, END)     i.e. (x+)?
+/// x{n,}, n > 0:        x ... x  L: x  Split(L, END)
+/// ```
+///
+/// With the first layout a nullable `x` would jump back to an instruction
+/// already visited at this position, die there, and hand the match to a branch
+/// of **lower** priority.
+fn nullable(pattern: &Pattern) -> Vec<bool> {
+    let mut out: Vec<bool> = Vec::with_capacity(pattern.nodes.len());
+    // Children come before parents.
+    for node in &pattern.nodes {
+        let empty = match &node.kind {
+            NodeKind::Literal { text, .. } => text.is_empty(),
+            NodeKind::Set { .. } => false,
+            NodeKind::Seq(c) => c.iter().all(|c| out[c.0]),
+            NodeKind::Choice(c) => c.iter().any(|c| out[c.0]),
+            NodeKind::Repeat { child, min, .. } => *min == 0 || out[child.0],
+            NodeKind::Capture { child, .. } => out[child.0],
+            NodeKind::ScanUpTo { include, .. } => !include,
+            NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => true,
+        };
+        out.push(empty);
+    }
+    out
+}
+
 /// Which nodes lie inside a window.
 fn in_windows(pattern: &Pattern) -> Vec<bool> {
     let mut inside = vec![false; pattern.nodes.len()];
@@ -220,7 +254,9 @@ fn shared_sizes(
     // The check's form leaves windows out altogether: it takes every one to
     // pass.
     let unwindowed = form == Form::Check && facts.has_context;
-    if sharing == Sharing::Off && fragments.is_empty() && !unwindowed {
+    // Leftmost-first loops have their own shape ([`Loop`]).
+    let first = pattern.policies.match_policy == MatchPolicy::LeftmostFirst;
+    if sharing == Sharing::Off && fragments.is_empty() && !unwindowed && !first {
         return Some((sizes, tries));
     }
     let windowed = in_windows(pattern);
@@ -278,6 +314,8 @@ fn shared_sizes(
             } => {
                 let (each, min) = (of(child.0)?, u64::from(*min));
                 let extra = match max {
+                    // The last required copy is the loop: one more `Split`.
+                    None if first && min > 0 => 1,
                     None => each.checked_add(2)?,
                     Some(max) => each
                         .checked_add(1)?
@@ -384,6 +422,8 @@ fn lower_form(
     let (sizes, tries) = shared_sizes(pattern, facts, sharing, &fragments, form)?;
     let windowed = in_windows(pattern);
     let mut looks: Vec<Look> = Vec::new();
+    let first = pattern.policies.match_policy == MatchPolicy::LeftmostFirst;
+    let can_be_empty = nullable(pattern);
     // Refused before any copy is written.
     if form == Form::Check && sizes.get(pattern.root.0)?.checked_add(3)? > max_instructions {
         return None;
@@ -503,11 +543,20 @@ fn lower_form(
                 let mandatory = each.checked_mul(usize::try_from(*min).ok()?)?;
                 let mut at = start.checked_add(mandatory)?;
                 match max {
+                    None if first && *min > 0 => {
+                        let last = at.checked_sub(each)?;
+                        next.push(Task::Emit(Inst::Split(last, end), index, end));
+                    }
                     None => {
                         let body = at.checked_add(1)?;
+                        let again = if first && can_be_empty[child.0] {
+                            Inst::Split(body, end)
+                        } else {
+                            Inst::Jmp(at)
+                        };
                         next.push(Task::Emit(Inst::Split(body, end), index, end));
                         next.push(Task::Node(child.0, reversed));
-                        next.push(Task::Emit(Inst::Jmp(at), index, end));
+                        next.push(Task::Emit(again, index, end));
                     }
                     Some(max) => {
                         for _ in *min..*max {

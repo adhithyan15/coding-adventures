@@ -36,6 +36,7 @@
 
 use crate::ambiguity::{self, AmbiguityAnalysis};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
+use crate::ir::MatchPolicy;
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
 use crate::lower::{lower, lower_for_check};
@@ -146,7 +147,9 @@ impl CheckedPattern {
         };
         // The check reads the branches as written; the VM runs them shared.
         let (checked, layout) = lowered(Sharing::Off)?;
-        let (program, _) = lowered(sharing)?;
+        // A trie changes which branch is tried first.
+        let first = pattern.policies.match_policy == MatchPolicy::LeftmostFirst;
+        let (program, _) = lowered(if first { Sharing::Off } else { sharing })?;
         // A pattern whose every call would fail on workspace is refused now,
         // not at each call. The VM checks the same number again before it
         // allocates.
@@ -158,7 +161,9 @@ impl CheckedPattern {
         }
         // With `text up to`, the check reads a form of its own, which writes
         // the automata out; the witness is confirmed against the VM's.
-        let ambiguity = if facts.scans.is_empty() && !facts.has_context {
+        let ambiguity = if first {
+            AmbiguityAnalysis::NotApplicable
+        } else if facts.scans.is_empty() && !facts.has_context {
             ambiguity::analyse(pattern, (&checked, &layout), (&checked, &layout), &limits)?
         } else {
             match lower_for_check(pattern, &facts, limits.max_instructions) {

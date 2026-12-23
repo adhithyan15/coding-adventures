@@ -65,6 +65,9 @@ pub enum AmbiguityAnalysis {
     Ambiguous(Box<Ambiguity>),
     /// The budget ran out. This is not the same as "no ambiguity found".
     NotAnalysed,
+    /// Under `leftmost-first` the question does not arise: the first
+    /// alternative, and the longer repetition, win by definition.
+    NotApplicable,
 }
 
 /// A step of the pattern involved in an ambiguity.
@@ -182,7 +185,8 @@ fn analyse_forms(
 /// What `ambiguity: reject` does with an analysis: only "unambiguous" passes.
 pub(crate) fn reject(analysis: &AmbiguityAnalysis) -> Result<(), CompileError> {
     match analysis {
-        AmbiguityAnalysis::Unambiguous => Ok(()),
+        // The header check allows leftmost-first only under `report`.
+        AmbiguityAnalysis::Unambiguous | AmbiguityAnalysis::NotApplicable => Ok(()),
         AmbiguityAnalysis::NotAnalysed => Err(CompileError::global(
             DiagnosticId::AmbiguityCheckLimit,
             "the ambiguity check ran out of budget, so the pattern was not analysed",

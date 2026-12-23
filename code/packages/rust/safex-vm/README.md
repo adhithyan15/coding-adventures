@@ -19,7 +19,7 @@ formula is **modelled**. Do not describe it as verified.
 | Named captures outside repetition | Captures in repetition, value modifiers |
 | Text and line positions (CR LF, LF, CR), ASCII word boundaries | Declared word sets, other line families |
 | Exact case | Case folding |
-| Leftmost-longest | Leftmost-first, lazy repetition |
+| Leftmost-longest (default), leftmost-first | Lazy repetition |
 
 There is no serialized IR and no parser yet.
 
@@ -36,6 +36,13 @@ run.
 `ir.context(behind, negated, child)` tests the text beside the position without
 consuming it; the child may match at most `max_context_chars` characters.
 `PositionKind::WordBoundary` uses the ASCII word set `0-9 A-Z _ a-z` only.
+
+## Match policy
+
+The default is leftmost-longest, and a pattern is accepted only if it is
+unambiguous. Token tables and the regex front end may instead set
+`match_policy: LeftmostFirst` with `ambiguity: Report`: the earlier branch
+wins, as in the `regex` crate. No ambiguity check runs for such a pattern.
 
 ## The ambiguity check
 

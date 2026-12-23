@@ -9,7 +9,7 @@ mod smith;
 
 use common::{limits, operations, Bytes};
 use libfuzzer_sys::fuzz_target;
-use safex_vm::ir::AmbiguityPolicy;
+use safex_vm::ir::{AmbiguityPolicy, MatchPolicy};
 use safex_vm::CheckedPattern;
 use smith::{Choices, Config, MUTATIONS};
 
@@ -46,6 +46,10 @@ fuzz_target!(|data: &[u8]| {
     let mut pattern = tree.pattern(extent);
     // Captures need `reject`.
     if report && !format!("{tree:?}").contains("Capture") {
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    }
+    if c.pick(4) == 0 {
+        pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
         pattern.policies.ambiguity = AmbiguityPolicy::Report;
     }
     match CheckedPattern::compile(&pattern, limits()) {
