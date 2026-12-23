@@ -416,9 +416,18 @@ jobs:
               done < "$BUILD_FILE"
               test -s "$PROGRAM_DIR/lcov.info"
               # Node names sources relative to the program; the judge looks
-              # for code/packages/typescript/<name>/src/.
+              # for code/packages/typescript/<name>/src/. Only records for
+              # this package's own src/ are handed over: a tests file, another
+              # package, or a path that climbs with ".." is dropped, and a
+              # report with nothing left stops the publish.
               sed 's#^SF:\.\./\.\./\.\./packages/#SF:code/packages/#' \
-                "$PROGRAM_DIR/lcov.info" > "$RUNNER_TEMP/cov/lcov.info"
+                "$PROGRAM_DIR/lcov.info" |
+                awk -v prefix="SF:code/packages/typescript/${PKG_NAME}/src/" '
+                  /^SF:/ { keep = (index($0, prefix) == 1 && index($0, "..") == 0) }
+                  keep { print }
+                  /^end_of_record/ { keep = 0 }
+                ' > "$RUNNER_TEMP/cov/lcov.info"
+              grep -q '^SF:' "$RUNNER_TEMP/cov/lcov.info"
             else
               (cd "$PKG_DIR" && npx --no-install vitest run --coverage --coverage.reporter=lcov \
                 --coverage.reportsDirectory="$RUNNER_TEMP/cov")

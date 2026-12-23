@@ -13,7 +13,9 @@ table rather than counted as 0 %.
 
 **Fix.** Load the package's entry point before the tests (`--import`), and add a
 second test reporter that reads the `test:coverage` event and throws unless
-every expected source file is listed. See
+every source file is listed. Take the list from the
+disk, not from a hand-written array: a new file nothing imports is otherwise
+invisible to both. See
 `code/programs/typescript/state-machine-test-cli/hooks/coverage-guard.mjs`.
 
 **Next time.** When gating coverage, run the negative control where the include

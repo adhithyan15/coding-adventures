@@ -1072,6 +1072,31 @@ class CoverageStepTests(unittest.TestCase):
         self.assertEqual((status, vitest), (0, False))
         self.assertEqual(rg.lcov_line_coverage(lcov, f"{self.PKG}/src/", self.PKG), (2, 2))
 
+    @staticmethod
+    def records(*sources: str) -> str:
+        """A BUILD line writing one two-line lcov record per source path."""
+        body = "".join(f"SF:{source}\\nLF:2\\nLH:2\\nend_of_record\\n" for source in sources)
+        return f"printf '{body}' > lcov.info\n"
+
+    STRAYS = (
+        "../../../packages/typescript/other/src/a.ts",
+        "../../../packages/typescript/demo/tests/a.ts",
+        "../../../packages/typescript/demo/src/../../other/src/a.ts",
+        "tests/a.test.ts",
+        "/abs/code/packages/typescript/demo/src/a.ts",
+    )
+
+    def test_stray_records_never_reach_the_judge(self) -> None:
+        own = "../../../packages/typescript/demo/src/a.ts"
+        status, lcov, _vitest = self.run_step({"demo-test-cli": self.records(*self.STRAYS, own)})
+        self.assertEqual(status, 0)
+        self.assertEqual(lcov, "SF:code/packages/typescript/demo/src/a.ts\nLF:2\nLH:2\nend_of_record\n")
+
+    def test_a_report_of_only_strays_stops_the_publish(self) -> None:
+        status, lcov, _vitest = self.run_step({"demo-test-cli": self.records(*self.STRAYS)})
+        self.assertNotEqual(status, 0)
+        self.assertIsNone(lcov)
+
     def test_a_failing_program_stops_the_publish(self) -> None:
         # The planted control: coverage was written, then a later line failed.
         status, lcov, vitest = self.run_step({"demo-test-cli": self.LCOV + "false\ntrue\n"})
