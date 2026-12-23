@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "Reads the caller-named .adj program and its relative imports through the rooted FsProvider (absolute paths and NUL rejected, canonicalized under the program root; regular files only, at most 8 MiB each, through bounded-source-file). adj-verify and adj-formula-audit also read pinned snapshots from the caller-named --snapshots directory. No writes, creates, deletes, or directory listing."
+      "justification": "Reads the caller-named .adj program and its relative imports through the rooted FsProvider (absolute paths and NUL rejected, canonicalized under the program root; regular files only, at most 8 MiB each, through bounded-source-file; adj-formula-audit and adj-formula-inventory use their own 64 MiB readers). adj-verify and adj-formula-audit also read pinned snapshots from the caller-named --snapshots directory. No writes, creates, deletes, or directory listing."
     },
     {
       "category": "stdout",

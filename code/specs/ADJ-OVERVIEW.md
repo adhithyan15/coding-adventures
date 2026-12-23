@@ -297,8 +297,9 @@ ADJ_DEMO_ENDPOINT=http://127.0.0.1:11434 \
 ## Reading imported files
 
 `adj-lang` performs no I/O: the application injects an `ImportProvider`. The
-filesystem provider used by the command-line tools enforces, for the root
-program and every import:
+filesystem provider used by `adj-lang-cli` and `adj-verify` enforces, for the
+root program and every import (`adj-formula-audit` shares its path rules but,
+like `adj-formula-inventory`, has its own reader capped at 64 MiB):
 
 - the literal is relative, and the resolved, symlink-free path stays under the
   root program's directory;
