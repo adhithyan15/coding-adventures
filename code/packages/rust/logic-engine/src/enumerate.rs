@@ -190,6 +190,22 @@ impl SearchBudget {
         subst.term_nodes(usize::try_from(self.work).unwrap_or(usize::MAX))
     }
 
+    /// Unify, paying for the walk itself when the search is budgeted.
+    fn unify(
+        &mut self,
+        a: &Term,
+        b: &Term,
+        subst: &Substitution,
+    ) -> Result<Option<Substitution>, ResolutionLimitExceeded> {
+        if !self.limited() {
+            return Ok(unify(a, b, subst));
+        }
+        logic_core::unify_within(a, b, subst, &mut self.work).map_err(|_| {
+            self.work = 0;
+            ResolutionLimitExceeded
+        })
+    }
+
     /// Charge for attempting a clause: its own terms, which are renamed, and
     /// the bindings unification copies.
     fn attempt<'t>(
@@ -364,7 +380,7 @@ fn solve(
         budget.attempt(bindings, std::iter::once(&fact.term))?;
         let mut renames = HashMap::new();
         let renamed = rename_term(&fact.term, &mut renames);
-        if let Some(s) = unify(&resolved, &renamed, subst) {
+        if let Some(s) = budget.unify(&resolved, &renamed, subst)? {
             let step = ProofStep {
                 goal: resolved.clone(),
                 origin: DerivationOrigin::FromFact(fact.id),
@@ -389,7 +405,7 @@ fn solve(
             .map(|lit| rename_literal(lit, &mut renames))
             .collect();
 
-        if let Some(s) = unify(&resolved, &renamed_head, subst) {
+        if let Some(s) = budget.unify(&resolved, &renamed_head, subst)? {
             // The body is proved one level DEEPER than the rule step that
             // introduces it. That single `+ 1` is what turns the flat step
             // vector into a reconstructable tree (see `ProofStep::depth`).

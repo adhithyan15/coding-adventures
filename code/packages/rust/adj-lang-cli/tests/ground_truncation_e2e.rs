@@ -164,3 +164,59 @@ fn a_large_goal_is_charged_on_every_attempt() {
     assert_eq!(code, 0, "{}", &out[..out.len().min(400)]);
     assert!(out.contains("\"truncated_queries\":[\"q\"]"), "{out}");
 }
+
+fn run_within(tag: &str, src: &str, seconds: u64) -> String {
+    let dir = scratch(tag);
+    let program = dir.join("case.adj");
+    std::fs::write(&program, src).unwrap();
+    let report = dir.join("report.json");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
+        .arg(&program)
+        .stdout(std::fs::File::create(&report).unwrap())
+        .spawn()
+        .expect("spawn adj-lang-cli");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+    while child.try_wait().expect("poll").is_none() {
+        if std::time::Instant::now() > deadline {
+            child.kill().expect("kill");
+            child.wait().expect("reap");
+            panic!("adj-lang-cli did not finish");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::fs::read_to_string(&report).unwrap()
+}
+
+/// Shared bindings describe a term exponentially larger than the program, and
+/// one unification can walk all of it.
+#[test]
+fn a_doubling_binding_chain_is_cut_off_inside_unification() {
+    let n = 30;
+    let list = |f: &dyn Fn(usize) -> String| (1..=n).map(f).collect::<Vec<_>>().join(", ");
+    let src = format!(
+        "rule {{ head: r({}) when: seed({}) }}\nrule {{ head: top when: r({}) }}\n? top\n",
+        list(&|i| format!("$Z{i}, $Z{i}")),
+        list(&|i| format!("$Z{i}")),
+        list(&|i| format!("$X{i}, f($X{}, $X{})", i - 1, i - 1)),
+    );
+    let out = run_within("gt_double", &src, 20);
+    assert!(out.contains("\"truncated_queries\":[\"top\"]"), "{out}");
+}
+
+/// Binding many variables in one clause head costs each one once, not the whole
+/// substitution each time.
+#[test]
+fn a_wide_clause_head_unifies_in_linear_time() {
+    let xs: Vec<String> = (0..1_000).map(|i| format!("$X{i}")).collect();
+    let xs = xs.join(", ");
+    let ones = vec!["a"; 1_000].join(", ");
+    let mut src = format!(
+        "rule {{ head: big({xs}, z) when: seed({xs}) }}\n\
+         rule {{ head: top when: n($I), big({ones}, y) }}\n"
+    );
+    for i in 0..2_000 {
+        src.push_str(&format!("observe n(c{i})\n"));
+    }
+    src.push_str("? top\n");
+    run_within("gt_wide_head", &src, 20);
+}
