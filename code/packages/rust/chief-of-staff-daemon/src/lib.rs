@@ -49,7 +49,9 @@ use chief_of_staff_host_data_plane::{
     ModelToolDispatcher, UnavailableHostDataPlaneService,
 };
 use chief_of_staff_host_runtime::PackageKeyring;
-use chief_of_staff_net_fetch::{Fetcher, NetFetch, Resolver, Transport};
+use chief_of_staff_net_fetch::{
+    Fetcher, MonotonicClock as FetchMonotonicClock, NetFetch, Resolver, Transport,
+};
 use chief_of_staff_orchestrator_core::OrchestratorCore;
 use chief_of_staff_pipeline_bindings::PipelineId;
 use chief_of_staff_process_supervisor::{
@@ -789,6 +791,22 @@ struct AgentToolInputs {
     fetcher: Arc<dyn Fetcher>,
 }
 
+/// The daemon's monotonic process clock, as `net.fetch` reads it (D18V V-R5).
+///
+/// `net.fetch` ships no clock of its own. Reading time is this binary's
+/// authority (`time:read`), and this adapter is how it is lent to the fetch.
+struct FetchClock(Arc<dyn MonotonicClock>);
+
+impl FetchMonotonicClock for FetchClock {
+    fn now(&self) -> std::time::Duration {
+        std::time::Duration::from_nanos(self.0.now_ns())
+    }
+}
+
+fn fetch_clock(clock: Arc<dyn MonotonicClock>) -> Arc<dyn FetchMonotonicClock> {
+    Arc::new(FetchClock(clock))
+}
+
 /// Where the composition gets its [`AgentToolInputs`].
 enum AgentToolSource {
     /// [`run`] already loaded them at startup (D18V V-D1).
@@ -967,11 +985,13 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
 
     let keyring =
         Arc::new(load_package_keyring(config.keyring(), home).map_err(ChiefDaemonError::Keyring)?);
+    // One process clock: restart windows and `net.fetch` deadlines read it.
+    let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
     // V-D1: before anything serves. A vault that fails to load stops startup.
     let agent_tools = AgentToolInputs {
         keyring: Arc::clone(&keyring),
         vault: load_chief_vault_runtime(&config, home)?,
-        fetcher: Arc::new(NetFetch::production()),
+        fetcher: Arc::new(NetFetch::production(fetch_clock(Arc::clone(&clock)))),
     };
     let credential =
         load_or_create_credential(&credential_path).map_err(ChiefDaemonError::Credential)?;
@@ -1023,7 +1043,6 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
     })
     .map_err(ChiefDaemonError::Reconciliation)?;
     let schedule = ReconcileSchedule::new(interval).map_err(ChiefDaemonError::Runtime)?;
-    let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
     let launch_bindings = Arc::new(DurableHostLaunchBindings::new(Arc::clone(&backend)));
     let needs_smart_home_controller = config.smart_home().is_some()
         || !config.data_plane().ollama_models().is_empty()
@@ -1349,7 +1368,8 @@ pub fn compose_host_data_plane(
     home: &Path,
     backend: Arc<dyn StorageBackend>,
 ) -> Result<Arc<dyn HostDataPlaneDispatcher>, ChiefDaemonError> {
-    compose_host_data_plane_with_fetcher(config, home, backend, NetFetch::production())
+    let clock = fetch_clock(Arc::new(SystemMonotonicClock::new()));
+    compose_host_data_plane_with_fetcher(config, home, backend, NetFetch::production(clock))
 }
 
 /// [`compose_host_data_plane`] with the `net.fetch` resolver and transport
@@ -1442,7 +1462,9 @@ fn compose_data_plane_service(
         home,
         controller,
         Arc::new(SystemUnixTimeClock),
-        AgentToolSource::FromConfig(Arc::new(NetFetch::production())),
+        AgentToolSource::FromConfig(Arc::new(NetFetch::production(fetch_clock(Arc::new(
+            SystemMonotonicClock::new(),
+        ))))),
     )
 }
 
