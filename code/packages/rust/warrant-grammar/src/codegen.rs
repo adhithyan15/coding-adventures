@@ -125,9 +125,10 @@ pub enum CodegenErrorKind {
     /// W0809 for a gated profile other than `hardware`: today `profile machine`
     /// (VER04y 2), whose sentence names `machine`.
     UnsupportedLaneFor(Lane, crate::parser::Profile),
-    /// A `machine` or `refines` declaration reached an evaluator before the machine
-    /// checker exists (VER04y slice 3): W0815 or W0816 under `profile machine`,
-    /// W0814 in any other profile.  Fail closed: nothing in such a document is run.
+    /// A `machine` or `refines` declaration reached the evaluator, which does not run
+    /// them until VER04y slice 4 (the checker reads them since slice 3): W0815 or
+    /// W0816 under `profile machine`, W0814 in any other profile.  Fail closed:
+    /// nothing in such a document is run.
     MachineNotChecked(String),
 }
 
@@ -808,7 +809,7 @@ pub struct Evaluator<'a> {
     /// (VER04w 9.1).  `None` for every other document and for `new_hardware`.
     refusal: Option<LaneRefusal>,
     /// VER04y slice 2, fail closed: set when the document holds a `machine` or
-    /// `refines` declaration, which nothing checks until slice 3.  Every fallible
+    /// `refines` declaration, which nothing evaluates until slice 4.  Every fallible
     /// call returns it, so an unchecked claim can never be reported as passing.
     unchecked: Option<CodegenError>,
     /// The gated profile (`hardware` or `machine`) of the document, whichever entry built the evaluator
@@ -2911,7 +2912,7 @@ fn unchecked_machine_refusal(file: &WarrantFile<'_>) -> Option<CodegenError> {
     Some(CodegenError {
         code,
         kind: CodegenErrorKind::MachineNotChecked(format!(
-            "`{which}` declarations are parsed but not yet checked (VER04y slice 3)"
+            "`{which}` declarations are checked but not yet evaluated (VER04y slice 4)"
         )),
         span,
     })
