@@ -116,8 +116,13 @@ impl Budget {
 
     /// Charge memory the check is about to hold on to. It is never refunded,
     /// so the total bounds the peak.
+    ///
+    /// Callers size requests with saturating arithmetic, so a request of
+    /// `usize::MAX` means "does not fit": it is over every budget, one of
+    /// `u64::MAX` included.
     pub(super) fn keep(&mut self, bytes: usize) -> Result<(), Exhausted> {
-        match self.bytes_left.checked_sub(bytes as u64) {
+        let fits = (bytes != usize::MAX).then_some(bytes as u64);
+        match fits.and_then(|bytes| self.bytes_left.checked_sub(bytes)) {
             Some(left) => {
                 self.bytes_left = left;
                 Ok(())
@@ -129,8 +134,11 @@ impl Budget {
         }
     }
 
+    /// Charge work. As for [`Self::keep`], `u64::MAX` is a saturated count,
+    /// over every budget.
     pub(super) fn charge(&mut self, steps: u64) -> Result<(), Exhausted> {
-        match self.left.checked_sub(steps) {
+        let fits = (steps != u64::MAX).then_some(steps);
+        match fits.and_then(|steps| self.left.checked_sub(steps)) {
             Some(left) => {
                 self.left = left;
                 Ok(())

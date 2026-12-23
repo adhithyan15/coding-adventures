@@ -408,13 +408,10 @@ fn product(
         // The node and its key, three times over for growing containers, and
         // the shared kernels.
         let more = 3 * (size_of::<Node>() + size_of::<State>()) + kernels * size_of::<u32>() + 64;
-        bytes = bytes.saturating_add(more as u64);
-        if bytes > limits.max_state_bytes {
-            return Err(Meter::exceeded(
-                GenerateResource::StateBytes,
-                limits.max_state_bytes,
-            ));
-        }
+        bytes = bytes
+            .checked_add(more as u64)
+            .filter(|&total| total <= limits.max_state_bytes)
+            .ok_or_else(|| Meter::exceeded(GenerateResource::StateBytes, limits.max_state_bytes))?;
         seen.try_reserve(1)
             .map_err(|_| GenerateError::AllocationFailed)?;
         nodes

@@ -108,14 +108,12 @@ pub(super) fn representatives(
     // A cut and a class for each end of each range, and a few more.
     let segments = 2 * ranges + 4;
     let mut bytes = 0_u64;
-    let mut charge = |more: usize, meter: &Meter| {
-        bytes = bytes.saturating_add(more as u64);
-        if bytes > meter.limits().max_state_bytes {
-            return Err(Meter::exceeded(
-                GenerateResource::StateBytes,
-                meter.limits().max_state_bytes,
-            ));
-        }
+    let mut charge = |more: usize, meter: &Meter| -> Result<(), GenerateError> {
+        let limit = meter.limits().max_state_bytes;
+        bytes = bytes
+            .checked_add(more as u64)
+            .filter(|&total| total <= limit)
+            .ok_or_else(|| Meter::exceeded(GenerateResource::StateBytes, limit))?;
         Ok(())
     };
     charge(segments * 2 * size_of::<u32>(), meter)?;

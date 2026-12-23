@@ -819,7 +819,9 @@ fn lower_form(
         if let Inst::Look(i) = program.insts[pc] {
             let look = *program.looks.get(i)?;
             let cost = program.look_cost(pc, look.exit, look.chars);
-            program.looks[i].cost = cost;
+            // A cost past `u64` is refused by the program validator, which
+            // runs next.
+            program.looks[i].cost = cost.unwrap_or(u64::MAX);
         }
     }
     Some((program, layout))

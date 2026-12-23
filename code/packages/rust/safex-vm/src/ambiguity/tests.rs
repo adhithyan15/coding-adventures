@@ -1096,3 +1096,14 @@ fn indexing_the_leaves_changes_no_answer() {
     }
     println!("indexed: {stats:?}");
 }
+
+/// The check's sizes saturate, and a saturated size is over every budget: it
+/// used to be charged against a budget of `u64::MAX`, and accepted.
+#[test]
+fn a_saturated_size_is_over_a_budget_of_every_u64() {
+    let budget = || super::search::Budget::new(u64::MAX, u64::MAX);
+    assert!(budget().keep(usize::MAX).is_err());
+    assert!(budget().charge(u64::MAX).is_err());
+    assert!(budget().keep(usize::MAX - 1).is_ok());
+    assert!(budget().charge(u64::MAX - 1).is_ok());
+}

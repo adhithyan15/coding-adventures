@@ -42,15 +42,15 @@ pub(crate) struct Scratch {
 
 impl Scratch {
     /// The bytes [`Scratch::new`] reserves for `program`.
-    pub(crate) fn bytes(program: &Program) -> u64 {
+    pub(crate) fn bytes(program: &Program) -> Option<u64> {
         if program.looks.is_empty() {
-            return 0;
+            return Some(0);
         }
         let word = std::mem::size_of::<usize>() as u64;
         let code = program.longest_look() as u64;
         // `seen` is one word an instruction; the stack holds each round's
         // starts and two successors of each instruction run.
-        (program.insts.len() as u64 + 4 * code + 1).saturating_mul(word)
+        (program.insts.len() as u64 + 4 * code + 1).checked_mul(word)
     }
 
     pub(crate) fn new(program: &Program) -> Result<Self, MatchError> {

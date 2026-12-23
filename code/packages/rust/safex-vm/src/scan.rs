@@ -78,14 +78,13 @@ fn longest(ends: &[(u32, u32)]) -> (u32, u32) {
 /// An upper bound on the table's entries for `words`, to be charged **before**
 /// [`Stops::build`] allocates it: one state per character plus the start, and
 /// one column per distinct character plus one.
-pub(crate) fn table_cost(words: &[String]) -> u64 {
+pub(crate) fn table_cost(words: &[String]) -> Option<u64> {
     let chars = words.iter().map(|w| w.chars().count() as u64).sum::<u64>();
     let mut distinct: Vec<char> = words.iter().flat_map(|w| w.chars()).collect();
     distinct.sort_unstable();
     distinct.dedup();
-    chars
-        .saturating_add(1)
-        .saturating_mul(distinct.len() as u64 + 1)
+    // `None`: past `u64`, so past every limit.
+    chars.checked_add(1)?.checked_mul(distinct.len() as u64 + 1)
 }
 
 impl Stops {
@@ -350,7 +349,7 @@ mod tests {
     fn the_table_is_priced_before_it_is_built() {
         let set = words(&["abc", "cab"]);
         let stops = Stops::build(&set).unwrap();
-        assert!(table_cost(&set) >= stops.table.len() as u64);
-        assert_eq!(table_cost(&set), 7 * 4);
+        assert!(table_cost(&set).unwrap() >= stops.table.len() as u64);
+        assert_eq!(table_cost(&set), Some(7 * 4));
     }
 }

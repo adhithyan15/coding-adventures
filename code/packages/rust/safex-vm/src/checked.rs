@@ -160,7 +160,7 @@ impl CheckedPattern {
         // A pattern whose every call would fail on workspace is refused now,
         // not at each call. The VM checks the same number again before it
         // allocates.
-        if workspace_bytes(&program) > limits.max_vm_workspace_bytes {
+        if workspace_bytes(&program).is_none_or(|bytes| bytes > limits.max_vm_workspace_bytes) {
             return Err(CompileError::global(
                 DiagnosticId::WorkspaceLimit,
                 "matching this program would exceed max_vm_workspace_bytes",
@@ -415,8 +415,14 @@ impl CheckedPattern {
     /// reserved fallibly.
     fn to_match(&self, found: &Found, total: &mut usize) -> Result<Match, MatchError> {
         let count = self.capture_names.len();
-        let slots = count.saturating_mul(std::mem::size_of::<Option<Range<usize>>>());
-        self.result(total, std::mem::size_of::<Match>().saturating_add(slots))?;
+        let more = count
+            .checked_mul(std::mem::size_of::<Option<Range<usize>>>())
+            .and_then(|slots| slots.checked_add(std::mem::size_of::<Match>()))
+            .ok_or(MatchError::LimitExceeded {
+                resource: MatchResource::ResultBytes,
+                limit: self.limits.max_result_bytes as u64,
+            })?;
+        self.result(total, more)?;
         let mut captures = Vec::new();
         captures
             .try_reserve_exact(count)
@@ -660,8 +666,11 @@ impl CheckedPattern {
                             Cow::Borrowed(b) => b.len(),
                             Cow::Owned(_) => 0,
                         };
-                        let after = copied.saturating_add(first).saturating_add(s.len());
-                        if after <= self.limits.max_output_bytes {
+                        let after = copied
+                            .checked_add(first)
+                            .and_then(|n| n.checked_add(s.len()))
+                            .filter(|&after| after <= self.limits.max_output_bytes);
+                        if let Some(after) = after {
                             let mut owned = match std::mem::take(joined) {
                                 Cow::Owned(owned) => owned,
                                 Cow::Borrowed(borrowed) => {

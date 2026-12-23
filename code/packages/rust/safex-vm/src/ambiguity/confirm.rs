@@ -95,7 +95,8 @@ fn walk(
     budget: &mut Budget,
 ) -> Result<Vec<Reading>, Exhausted> {
     let mut visits: Vec<Visit> = Vec::new();
-    budget.keep(usize::try_from(crate::look::Scratch::bytes(program)).map_err(|_| Exhausted)?)?;
+    let scratch = crate::look::Scratch::bytes(program).and_then(|n| usize::try_from(n).ok());
+    budget.keep(scratch.ok_or(Exhausted)?)?;
     let mut looks = crate::look::Scratch::new(program).map_err(|_| Exhausted)?;
     // The first reader and its slots.
     budget.keep(size_of::<Reader>() + (program.slot_count + 5) * size_of::<usize>())?;

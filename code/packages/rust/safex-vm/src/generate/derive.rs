@@ -383,7 +383,9 @@ pub(super) fn write(
                 made(node, Variant::Rounds(rounds));
                 // A repetition of nothing writes nothing, however often.
                 meter.work(u64::from(rounds))?;
-                if stack.len().saturating_add(rounds as usize) > cap.saturating_add(1 << 16) {
+                // (The limit side may saturate: past `usize::MAX` it is no limit.)
+                let pending = stack.len().checked_add(rounds as usize);
+                if pending.is_none_or(|n| n > cap.saturating_add(1 << 16)) {
                     return Ok(None);
                 }
                 stack.extend((0..rounds).map(|_| Task::Node(child.0)));
@@ -420,7 +422,8 @@ pub(super) fn write(
             NodeKind::SameText { name } => {
                 if let Some(&(start, end)) = captured.get(name) {
                     meter.work((end - start) as u64)?;
-                    if out.len().saturating_add(end - start) > cap {
+                    let length = out.len().checked_add(end - start);
+                    if length.is_none_or(|n| n > cap) {
                         return Ok(None);
                     }
                     let again = out[start..end].to_owned();
@@ -438,7 +441,7 @@ pub(super) fn write(
                     _ => 1 + draw(&mut rng, u64::from((*depth).min(3))) as u32,
                 };
                 let levels = levels.min(*depth) as usize;
-                if levels.saturating_mul(2) > cap {
+                if levels.checked_mul(2).is_none_or(|n| n > cap) {
                     return Ok(None);
                 }
                 meter.work(2 * levels as u64)?;
@@ -541,7 +544,11 @@ pub(super) fn window(
         root: NodeId(index[&node]),
     };
     // Compiling reads what was copied several times over.
-    meter.work(COMPILE_WORK.saturating_add(copied.saturating_mul(8)))?;
+    let cost = copied
+        .checked_mul(8)
+        .and_then(|read| read.checked_add(COMPILE_WORK))
+        .ok_or_else(|| Meter::exceeded(super::GenerateResource::Work, meter.limits().max_work))?;
+    meter.work(cost)?;
     Ok(CheckedPattern::compile(&alone, limits).ok())
 }
 

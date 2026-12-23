@@ -290,14 +290,16 @@ impl Program {
     }
 
     /// The cost of one test of the window whose instruction is at `pc`.
-    pub(crate) fn look_cost(&self, pc: usize, exit: usize, chars: u32) -> u64 {
+    /// `None` if it does not fit a `u64`: no step budget covers it, so
+    /// [`Self::validate`] refuses the program.
+    pub(crate) fn look_cost(&self, pc: usize, exit: usize, chars: u32) -> Option<u64> {
         self.insts
             .get(pc + 1..exit)
             .unwrap_or(&[])
             .iter()
-            .fold(0_u64, |sum, &i| sum.saturating_add(self.weight(i)))
-            .saturating_mul(u64::from(chars) + 1)
-            .saturating_add(1)
+            .try_fold(0_u64, |sum, &i| sum.checked_add(self.weight(i)))?
+            .checked_mul(u64::from(chars) + 1)?
+            .checked_add(1)
     }
 
     /// Is window `i`, at `pc`, one that the VM can run: code of its own that
@@ -311,7 +313,7 @@ impl Program {
             && look.exit < self.insts.len()
             && look.chars <= limits.max_context_chars
             && self.insts[look.exit - 1] == Inst::Match
-            && look.cost == self.look_cost(pc, look.exit, look.chars)
+            && Some(look.cost) == self.look_cost(pc, look.exit, look.chars)
             && code.clone().all(|at| match self.insts[at] {
                 Inst::Char(_) | Inst::Assert(_) => true,
                 Inst::Match => at + 1 == look.exit,
@@ -345,7 +347,10 @@ impl Program {
             .chain(self.tables.iter().map(|t| t.len() as u64))
             .chain(self.scans.iter().map(|s| s.table.len() as u64))
             .sum();
-        if (len as u64).saturating_add(ranges).saturating_add(1) > limits.max_compile_steps {
+        let work = (len as u64)
+            .checked_add(ranges)
+            .and_then(|n| n.checked_add(1));
+        if work.is_none_or(|work| work > limits.max_compile_steps) {
             return limit("program validation exceeds the compile budget");
         }
         if self.bytes() > limits.max_program_bytes {

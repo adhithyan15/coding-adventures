@@ -402,3 +402,32 @@ fn a_pattern_no_call_could_run_is_refused_at_compile_time() {
     assert_eq!(refused.id.as_str(), "SFX-LIM-006", "{refused}");
     assert!(refused.explanation.contains("max_vm_workspace_bytes"));
 }
+
+/// **A size past `u64::MAX` is over a limit of `u64::MAX`.** The sizes used to
+/// saturate, and a saturated size is not *greater* than a maximal limit, so
+/// lowering was attempted and the refusal blamed the compiler (`SFX-INT-001`).
+///
+/// The pattern is `"a"` under nested exact repetitions. Three or five
+/// `{u32::MAX}` overflow the instruction count itself; two overflow only the
+/// step count; `{u32::MAX}` then `{2^30}` overflows only the byte price.
+#[test]
+fn sizes_past_u64_max_are_over_maximal_limits() {
+    let limits = Limits {
+        max_repeat: u32::MAX,
+        max_compile_steps: u64::MAX,
+        max_instructions: u64::MAX,
+        max_program_bytes: u64::MAX,
+        ..Limits::default()
+    };
+    let most = u32::MAX;
+    for counts in [&[most; 3][..], &[most; 5], &[most; 2], &[most, 1 << 30]] {
+        let p = pattern(|ir| {
+            let mut n = ir.literal("a");
+            for &count in counts {
+                n = ir.repeat(n, count, Some(count));
+            }
+            n
+        });
+        assert_eq!(id_with(&p, limits), "SFX-LIM-004", "{counts:?}");
+    }
+}

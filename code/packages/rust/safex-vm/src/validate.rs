@@ -170,10 +170,11 @@ fn check_reference(
     limit: u64,
 ) -> Result<(), DiagnosticId> {
     let mut charge = || {
-        *steps = steps.saturating_add(1);
-        (*steps <= limit)
-            .then_some(())
-            .ok_or(DiagnosticId::CompileLimit)
+        *steps = steps
+            .checked_add(1)
+            .filter(|&next| next <= limit)
+            .ok_or(DiagnosticId::CompileLimit)?;
+        Ok(())
     };
     // `mark[a] = (reference, i)`: child `i` of `a` leads to `reference`.
     let mut at = reference;
@@ -364,11 +365,16 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
             return fail(Id::ParseLimit, "nesting is too deep");
         }
         has_capture[index] = kids.iter().any(|c| has_capture[c.0]);
+        // **A size or a count past its type is over its limit**, whatever the
+        // limit: saturating would leave it *equal* to a maximal one, and let
+        // it through. `None` below means "does not fit".
         let sum = |table: &[u64]| {
             kids.iter()
-                .fold(0_u64, |total, c| total.saturating_add(table[c.0]))
+                .try_fold(0_u64, |total, c| total.checked_add(table[c.0]))
         };
-        // Children come before parents, so theirs are known.
+        // Children come before parents, so theirs are known. These alone
+        // saturate: they are compared with `u32` limits only, which a
+        // saturated count passes.
         max_chars[index] = match &node.kind {
             NodeKind::Literal { text, .. } => Some(text.chars().count() as u64),
             NodeKind::Set { .. } => Some(1),
@@ -407,20 +413,20 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     return fail(Id::MalformedIr, "a literal must not be empty");
                 }
                 let scalars = text.chars().count() as u64;
-                (scalars, scalars)
+                (Some(scalars), Some(scalars))
             }
             NodeKind::Set { ranges } => {
-                class_ranges = class_ranges.saturating_add(ranges.len());
-                if class_ranges > limits.max_class_ranges {
-                    return fail(Id::ParseLimit, "too many set ranges");
-                }
+                class_ranges = match class_ranges.checked_add(ranges.len()) {
+                    Some(total) if total <= limits.max_class_ranges => total,
+                    _ => return fail(Id::ParseLimit, "too many set ranges"),
+                };
                 if !canonical_ranges(ranges) {
                     return fail(
                         Id::MalformedIr,
                         "set ranges must be sorted, apart, non-empty scalar ranges",
                     );
                 }
-                (1, 0)
+                (Some(1), Some(0))
             }
             NodeKind::Context { child, .. } => {
                 if !windowable[child.0] {
@@ -437,13 +443,13 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 }
                 has_context = true;
                 // The instruction, the code, and its `Match`.
-                (size[child.0].saturating_add(2), work[child.0])
+                (size[child.0].checked_add(2), Some(work[child.0]))
             }
             NodeKind::ScanUpTo { stops, include } => {
-                scan_entries = scan_entries.saturating_add(table_cost(stops));
-                if scan_entries > limits.max_compile_steps {
-                    return fail(Id::CompileLimit, "the stops are too large to compile");
-                }
+                scan_entries = match table_cost(stops).and_then(|n| scan_entries.checked_add(n)) {
+                    Some(total) if total <= limits.max_compile_steps => total,
+                    _ => return fail(Id::CompileLimit, "the stops are too large to compile"),
+                };
                 let stops_built = match Stops::build(stops) {
                     Ok(built) => built,
                     Err(StopError::Empty) => {
@@ -465,7 +471,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 };
                 scan_index[index] = scans.len();
                 scans.push(stops_built);
-                (1 + after, after)
+                (Some(1 + after), Some(after))
             }
             NodeKind::Seq(_) => (sum(&size), sum(&work)),
             NodeKind::Choice(c) => {
@@ -474,9 +480,13 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 }
                 let jumps = 2 * (c.len() as u64 - 1);
                 if let Some((words, _)) = partition(pattern, c) {
-                    trie_steps = trie_steps.saturating_add(construction_cost(&words));
+                    let cost = construction_cost(&words);
+                    let Some(total) = cost.and_then(|n| trie_steps.checked_add(n)) else {
+                        return fail(Id::CompileLimit, "lowering would take too many steps");
+                    };
+                    trie_steps = total;
                 }
-                (sum(&size).saturating_add(jumps), sum(&work))
+                (sum(&size).and_then(|n| n.checked_add(jumps)), sum(&work))
             }
             NodeKind::Repeat {
                 child,
@@ -509,18 +519,20 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     );
                 }
                 let (min, child) = (u64::from(*min), child.0);
-                let mandatory = size[child].saturating_mul(min);
+                let mandatory = size[child].checked_mul(min);
                 let (extra, copies) = match max {
-                    None => (size[child].saturating_add(2), min + 1),
+                    None => (size[child].checked_add(2), min + 1),
                     Some(max) => {
                         let optional = u64::from(*max) - min;
-                        let each = size[child].saturating_add(1);
-                        (each.saturating_mul(optional), u64::from(*max))
+                        let each = size[child].checked_add(1);
+                        (each.and_then(|n| n.checked_mul(optional)), u64::from(*max))
                     }
                 };
                 (
-                    mandatory.saturating_add(extra),
-                    work[child].saturating_add(1).saturating_mul(copies),
+                    mandatory.zip(extra).and_then(|(a, b)| a.checked_add(b)),
+                    work[child]
+                        .checked_add(1)
+                        .and_then(|n| n.checked_mul(copies)),
                 )
             }
             NodeKind::Capture {
@@ -532,10 +544,10 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     return fail(Id::NotSupportedInM1, "capture modifiers are not supported");
                 }
                 let bytes = name.iter().map(String::len).sum::<usize>();
-                name_bytes = name_bytes.saturating_add(bytes);
-                if name_bytes > limits.max_name_bytes {
-                    return fail(Id::ParseLimit, "capture names are too long");
-                }
+                name_bytes = match name_bytes.checked_add(bytes) {
+                    Some(total) if total <= limits.max_name_bytes => total,
+                    _ => return fail(Id::ParseLimit, "capture names are too long"),
+                };
                 if name.is_empty() || !name.iter().all(|s| valid_segment(s)) {
                     return fail(
                         Id::MalformedIr,
@@ -554,13 +566,14 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                         "leftmost-longest with captures needs ambiguity: reject",
                     );
                 }
-                if (capture_names.len() + 1).saturating_mul(2) > limits.max_capture_slots {
+                let slots = (capture_names.len() + 1).checked_mul(2);
+                if slots.is_none_or(|slots| slots > limits.max_capture_slots) {
                     return fail(Id::CompileLimit, "too many captures");
                 }
                 has_capture[index] = true;
                 capture_index[index] = capture_names.len();
                 capture_names.push(name.clone());
-                (size[child.0].saturating_add(2), work[child.0])
+                (size[child.0].checked_add(2), Some(work[child.0]))
             }
             NodeKind::Position(kind) => match kind {
                 PositionKind::StartOfText
@@ -568,7 +581,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 | PositionKind::WordBoundary
                 | PositionKind::NotWordBoundary
                 | PositionKind::StartOfLine(LineFamily::Safex)
-                | PositionKind::EndOfLine(LineFamily::Safex) => (1, 0),
+                | PositionKind::EndOfLine(LineFamily::Safex) => (Some(1), Some(0)),
                 _ => return fail(Id::NotSupportedInM1, "this position is not supported"),
             },
             NodeKind::SameText { name } => {
@@ -615,7 +628,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 referenced.insert(capture);
                 // One instruction. The work is that of the copy of the
                 // capture which the ambiguity check writes out.
-                (1, work[capture])
+                (Some(1), Some(work[capture]))
             }
             NodeKind::Nested {
                 open,
@@ -646,32 +659,41 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     );
                 };
                 // The content without the delimiters is a table of its own.
-                class_ranges = class_ranges.saturating_add(ranges.len());
-                if class_ranges > limits.max_class_ranges {
-                    return fail(Id::ParseLimit, "too many set ranges");
-                }
+                class_ranges = match class_ranges.checked_add(ranges.len()) {
+                    Some(total) if total <= limits.max_class_ranges => total,
+                    _ => return fail(Id::ParseLimit, "too many set ranges"),
+                };
+                // At most 7 per level of a `u32` depth: it always fits.
                 let size = nested_size(u64::from(*levels), !ranges.is_empty());
-                (size, size)
+                (Some(size), Some(size))
             }
             NodeKind::NotInM1(_) => {
                 return fail(Id::NotSupportedInM1, "this node kind is not supported")
             }
         };
-        size[index] = node_size;
-        work[index] = node_work.saturating_add(1);
-        if work[index] > limits.max_compile_steps {
+        let Some(steps) = node_work
+            .and_then(|n| n.checked_add(1))
+            .filter(|&n| n <= limits.max_compile_steps)
+        else {
             return fail(Id::CompileLimit, "lowering would take too many steps");
-        }
+        };
         // Three instructions are left for the extent anchors and `Match`.
-        if node_size.saturating_add(3) > limits.max_instructions {
+        let Some(instructions) = node_size.filter(|n| {
+            n.checked_add(3)
+                .is_some_and(|n| n <= limits.max_instructions)
+        }) else {
             return fail(Id::CompileLimit, "the program would be too large");
-        }
+        };
+        size[index] = instructions;
+        work[index] = steps;
     }
 
     // Tries and automata are built once per node, on top of the lowering
     // actions.
-    let built = trie_steps.saturating_add(scan_entries);
-    if work[root].saturating_add(built) > limits.max_compile_steps {
+    let steps = trie_steps
+        .checked_add(scan_entries)
+        .and_then(|built| work[root].checked_add(built));
+    if steps.is_none_or(|steps| steps > limits.max_compile_steps) {
         return Err(CompileError::global(
             DiagnosticId::CompileLimit,
             "lowering would take too many steps",
@@ -681,12 +703,18 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     // Price the program's memory before any of it exists: the instructions
     // (body, two anchors, `Match`), the ranges, and one table header per set.
     let instruction = std::mem::size_of::<Inst>() as u64;
+    let tables = (class_ranges as u64).checked_mul(8 + 16);
     let bytes = size[root]
-        .saturating_add(3)
-        .saturating_mul(instruction)
-        .saturating_add((class_ranges as u64).saturating_mul(8 + 16))
-        .saturating_add(scans.iter().map(Stops::bytes).sum::<u64>());
-    if bytes > limits.max_program_bytes {
+        .checked_add(3)
+        .and_then(|n| n.checked_mul(instruction))
+        .zip(tables)
+        .and_then(|(code, tables)| code.checked_add(tables))
+        .and_then(|n| {
+            scans
+                .iter()
+                .try_fold(n, |sum, stops| sum.checked_add(stops.bytes()))
+        });
+    if bytes.is_none_or(|bytes| bytes > limits.max_program_bytes) {
         return Err(CompileError::global(
             DiagnosticId::CompileLimit,
             "the program would be too large in bytes",

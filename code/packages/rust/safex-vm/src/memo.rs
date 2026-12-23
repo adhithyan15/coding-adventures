@@ -148,7 +148,7 @@ impl Marks {
                 // Grow by doubling, chosen here so that the charge is known
                 // before the allocation.
                 let target = needed.max(capacity.saturating_mul(2));
-                let cost = SLOT_BYTES.saturating_mul((target - capacity) as u64);
+                let cost = SLOT_BYTES.checked_mul((target - capacity) as u64)?;
                 if cost > room
                     || self
                         .tables

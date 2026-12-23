@@ -308,15 +308,16 @@ pub(crate) struct Vm<'a> {
 }
 
 /// What the scanners of a text of `length` bytes add to the workspace.
-fn scanner_bytes(program: &Program, length: usize) -> u64 {
+fn scanner_bytes(program: &Program, length: usize) -> Option<u64> {
     let each = (length / 64 + 1) * std::mem::size_of::<u64>() + std::mem::size_of::<Scanner>();
-    (program.scans.len() as u64).saturating_mul(each as u64)
+    (program.scans.len() as u64).checked_mul(each as u64)
 }
 
 /// The bytes one call's workspace takes for `program`, before the scanners'
 /// bit per input byte. It depends only on the program, so [`crate::CheckedPattern::compile`] refuses a pattern whose
-/// every call would fail, and each call reports it in [`Usage`].
-pub(crate) fn workspace_bytes(program: &Program) -> u64 {
+/// every call would fail, and each call reports it in [`Usage`]. `None` if it does
+/// not fit a `u64`: that is over every budget.
+pub(crate) fn workspace_bytes(program: &Program) -> Option<u64> {
     let n = program.insts.len();
     let word = std::mem::size_of::<usize>() as u64;
     let slot_vector = if program.slot_count == 0 {
@@ -334,10 +335,10 @@ pub(crate) fn workspace_bytes(program: &Program) -> u64 {
         + 2 * std::mem::size_of::<(usize, Slots)>() as u64
         + 3 * slot_vector;
     (n as u64)
-        .saturating_mul(per_inst)
-        .saturating_add(4 * slot_vector)
-        .saturating_add(std::mem::size_of::<(usize, Slots)>() as u64)
-        .saturating_add(looks)
+        .checked_mul(per_inst)?
+        .checked_add(4 * slot_vector)?
+        .checked_add(std::mem::size_of::<(usize, Slots)>() as u64)?
+        .checked_add(looks?)
 }
 
 fn reserve<T>(capacity: usize) -> Result<Vec<T>, MatchError> {
@@ -356,13 +357,14 @@ impl<'a> Vm<'a> {
         meters: &mut Meters,
     ) -> Result<Self, MatchError> {
         let n = program.insts.len();
-        let needed = workspace_bytes(program).saturating_add(scanner_bytes(program, text.len()));
-        if needed > limits.max_vm_workspace_bytes {
-            return Err(exceeded(
+        let needed = workspace_bytes(program)
+            .zip(scanner_bytes(program, text.len()))
+            .and_then(|(search, scanners)| search.checked_add(scanners))
+            .filter(|&needed| needed <= limits.max_vm_workspace_bytes)
+            .ok_or(exceeded(
                 MatchResource::WorkspaceBytes,
                 limits.max_vm_workspace_bytes,
-            ));
-        }
+            ))?;
         meters.usage.workspace_bytes = needed;
         let mut seen = reserve(n)?;
         seen.resize(n, 0);
@@ -516,13 +518,13 @@ impl<'a> Vm<'a> {
         // And an entry for every state met before, which the table keeps.
         let entry = 3 * std::mem::size_of::<(State, u64)>() as u64;
         let entries = self.states.len() as u64 + u64::from(known.is_none());
-        let needed = self
-            .workspace
-            .saturating_add(each.saturating_mul(self.live_states + 1))
-            .saturating_add(entry.saturating_mul(entries));
-        if needed > self.max_workspace {
-            return Err(exceeded(MatchResource::WorkspaceBytes, self.max_workspace));
-        }
+        let needed = each
+            .checked_mul(self.live_states + 1)
+            .and_then(|threads| self.workspace.checked_add(threads))
+            .zip(entry.checked_mul(entries))
+            .and_then(|(sum, table)| sum.checked_add(table))
+            .filter(|&needed| needed <= self.max_workspace)
+            .ok_or(exceeded(MatchResource::WorkspaceBytes, self.max_workspace))?;
         meters.usage.workspace_bytes = meters.usage.workspace_bytes.max(needed);
         if known.is_none() {
             self.states
