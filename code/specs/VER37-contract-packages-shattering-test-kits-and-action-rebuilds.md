@@ -75,6 +75,7 @@ and the change logs act as an append only log with things like tombstones".
 | D17 | "Export a factory in the implementation package and have the interface be in the contracts package." One package per implementation of a contract; concrete classes are not exported. | §6.1, §7.5 |
 | D18 | The canonical `.warrant` source lives in `code/specs/contracts/<contract>/`. | §3.1 |
 | D19 | "I want to eventually retire required_capabilities.json but for historical reasons we need it here. But in the future, you would import file::env into Warrant or have Warrant files specifically for that so that the interface you get injected for accessing the file system and others is very narrow and you cannot do anything outside of that." | §12.1 |
+| D20 | "I am definitely interesting in building my own versions of typed Lua dialect and then Perl." Answers r2's Q6: no adopted dialect; our own, Lua first. | §11 L-lua, L-perl |
 
 ## 2. Package roles, naming and dependency rules
 
@@ -1024,8 +1025,8 @@ Each slice lands with tests and at least one negative control. **OR** marks owne
 | K9 | `hyrum-diagnosis` | A3 and A4 verdicts as specified | A4's last negative control gives H1, not H2 | |
 | P3 | §9.2 in full: A3, A4, and A1–A2 at action level | as specified | all §9.2 negative controls | yes |
 | B1 | Blog pilot spec, from its measurement | owner review | — | yes |
-| L-perl | Perl typed dialect for contracts (`Type::Tiny` recommended, RPerl the alternative), emitter, scan, lints | that lane's §9.2 | its negative controls | yes |
-| L-lua | Lua typed dialect (LuaCATS annotations checked by `lua-language-server` recommended; Teal or Luau the alternatives), emitter, scan, lints | that lane's §9.2 | its negative controls | yes |
+| L-perl | our own typed Perl dialect (D20), after L-lua: grammar, checker, emitter, scan, lints | that lane's §9.2 | its negative controls | yes |
+| L-lua | our own typed Lua dialect (D20), compiling to plain Lua: grammar, checker, emitter, scan, lints; its own spec comes first | that lane's §9.2 | its negative controls | yes |
 | L* | Each other language: emitter, scan and lints, the proof step (D13) | that language's §9.2 | its negative controls | yes |
 | C* | Host capabilities in Warrant (§12.1), deferred | its own spec | that spec's controls | yes |
 
@@ -1075,12 +1076,7 @@ generator (CLAUDE.md rules 17–19), and a `node-fs` implementation declares its
 
 ## 13. Open questions for the owner
 
-The recommended answer is assumed until the owner says otherwise. D15 to D19 answer r1's five
-questions.
-
-| # | Question | Recommendation |
-|---|---|---|
-| Q6 | **Which typed dialect for Perl and Lua?** No Teal, Luau or RPerl code was found in the repo. | LuaCATS for Lua (no build step, stays plain Lua) and `Type::Tiny` for Perl; decide in their own slices. |
+None are open. D15 to D19 answered r1's five questions, and D20 answered r2's Q6.
 
 ### Contradictions with existing specs
 
