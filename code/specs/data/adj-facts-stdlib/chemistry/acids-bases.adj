@@ -88,15 +88,20 @@
 %     CsOH (caesium hydroxide, added this cycle)
 %     Sr(OH)2 (strontium hydroxide, added this cycle)
 %
-% The `source` below and its `cites` are the page's own sentences about which
-% acids and which bases that table lists. They do not name the substances; the
-% names are in the table's cells, transcribed above.
+% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
+% `trust` below hold that single source's table caption plus two representative
+% verbatim entries (one acid, one base); every other row's verbatim name is
+% listed above, so each substance→class pair remains independently checkable.
 % LibreTexts is a SECONDARY teaching reference (a college/intro course text, not
 % a primary standards body), so `trust consensus` — the honest tier for a
 % teaching summary, per the standard-library trust convention.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================
+% CITATIONS (#14070). This note supersedes what the header above says the
+% envelope holds. The `source` and `cites` below are the page's own sentences
+% about which acids and which bases its table lists. They do not name the
+% substances: the names are in the table's cells, transcribed above.
 
 table acid_or_base {
     columns substance, classification

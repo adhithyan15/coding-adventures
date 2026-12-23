@@ -69,15 +69,20 @@
 % dispensing verbs already covered — so they are omitted to keep one distinct
 % verb per row rather than padded in.)
 %
-% Each row carries its own description sentence as `source`; the envelope
-% repeats the beaker's. The sentences do not name the tool: the name is the
-% heading above the sentence on the page, and a heading plus a sentence is not
-% quoted as one span (#13934).
+% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
+% `trust` below hold that single page's title and three representative verbatim
+% sentences; every other row's verbatim span is listed above, so each use-verb
+% remains independently checkable. LibreTexts is a SECONDARY teaching reference
 % (a college course lab text, not a primary standards body), so `trust
 % consensus` — the honest tier for a teaching summary, per the standard-library
 % trust convention. (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================
+% CITATIONS (#14070). This note supersedes what the header above says the
+% envelope holds. Each row carries its own description sentence as `source`, and
+% the envelope repeats the beaker's. The sentences do not name the tool: the
+% name is the heading above the sentence on the page, and a heading plus a
+% sentence is not quoted as one span (#13934).
 
 table equipment_use {
     columns equipment, purpose

@@ -4,7 +4,7 @@
 % ============================================================================
 % A sibling to the already-shipped `food-groups.adj` (`food_group(food,
 % food_group)`, which sorts every vegetable into the SAME coarse `vegetables`
-% bucket). That table's own header already quotes, VERBATIM, a finer USDA
+% bucket). That table's own header already gives a finer USDA
 % classification for the SAME five vegetables — MyPlate doesn't just call
 % them "vegetables", it lists each one under one of its named subgroups —
 % but the one-bucket-per-food schema had no room for it:
@@ -39,14 +39,14 @@
 % different schema decoding the subgroup half of that already-verified
 % quote. `trust authoritative` — the same tier `food-groups.adj` already
 % carries (USDA MyPlate, a primary U.S. government source).
-% UNVERIFIABLE (#13902): the `source` string below is a summary written by this
-% library's author, not text quoted from the page, and it could not be checked:
-% www.myplate.gov did not allow its robots.txt to be read. Do not treat it as a
-% verbatim span.
-%
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% UNVERIFIABLE (#13902). This note supersedes what the header above says about
+% the quote. The `source` string below is a summary written by this library's
+% author, not text quoted from the page, and it could not be checked:
+% www.myplate.gov did not allow its robots.txt to be read. Do not treat it as a
+% verbatim span.
 
 table vegetable_subgroup {
     columns vegetable, subgroup

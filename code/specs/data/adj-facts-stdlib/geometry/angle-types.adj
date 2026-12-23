@@ -76,15 +76,20 @@
 %   https://math.libretexts.org/Bookshelves/Geometry/Elementary_College_Geometry_(Africk)/01:_Lines_Angles_and_Triangles/1.03:_Angle_Classifications
 %   (Mathematics LibreTexts — Elementary College Geometry, Africk)
 %
-% The degree signs in the list above are for reading. The page writes each
-% value in TeX, and the `source` strings in the table quote the page's own
-% characters, for example `\(0^{\circ}\)`. The envelope holds the acute
-% sentence; every other row carries its own. The
+% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
+% `trust` below hold the single cleanest span: the LibreTexts statement that
+% fixes the first row (acute → between_0_and_90). Every OTHER row's verbatim
+% span is listed above, so each condition remains independently checkable. The
 % source is a Mathematics LibreTexts teaching text (an open educational
 % resource, not a primary standards body), so `trust consensus`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% CITATIONS (#15354). This note supersedes what the header above says about the
+% spans. The degree signs up there are for reading. The page writes each value
+% in TeX, and the `source` strings below quote the page's own characters, for
+% example `\(0^{\circ}\)`. The envelope holds the acute sentence; every other
+% row carries its own.
 
 table angle_condition {
     columns angle_type, condition

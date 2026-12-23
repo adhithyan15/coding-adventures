@@ -71,16 +71,22 @@
 % pH fact set wants. The neutral point pure_water → 7.0 is independently
 % corroborated by primary U.S. government sources (USGS Water Science School and
 % EPA both state pure water has "a pH of 7.0"), but this table's ONE provenance
-% envelope holds the LibreTexts source that fixes ALL thirteen rows in text.
+% envelope holds a sentence from the LibreTexts page whose table lists the rows.
 %
-% The `source` below is the page's sentence introducing its table of typical pH
-% values. It states no individual value: those are in the table's cells, listed
-% above, and whether a table row may be quoted as one span is open (#13934).
+% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
+% `trust` below hold that single source's caption and two representative verbatim
+% rows; every other row's verbatim value is listed above, so each pH remains
+% independently checkable. LibreTexts is a SECONDARY teaching reference (a
 % college course text, not a primary standards body), so `trust consensus` — the
 % honest tier for a teaching summary, per the standard-library trust convention.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================
+% CITATIONS (#14070). This note supersedes what the header above says the
+% envelope holds. The `source` below is the page's sentence introducing its
+% table of typical pH values. It states no individual value: those are in the
+% table's cells, listed above, and whether a table row may be quoted as one
+% span is open (#13934).
 
 table substance_ph {
     columns substance, ph
