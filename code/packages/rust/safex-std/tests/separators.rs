@@ -408,7 +408,7 @@ fn the_compiler_does_not_report_an_unsafe_separator() {
     assert_eq!(codes("http_url_text", ","), ["SFX-AMBIG-004-W"]);
     // Nothing at all: the list does have only one reading.
     assert!(codes("full_time_text", ":").is_empty());
-    assert!(codes("semantic_version_text", "+").is_empty());
+    assert_eq!(codes("semantic_version_text", "+"), ["SFX-AMBIG-004-W"]);
     assert!(codes("email_address_text", "|").is_empty());
 }
 
