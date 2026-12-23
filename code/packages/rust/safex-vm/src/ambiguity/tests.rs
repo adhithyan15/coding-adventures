@@ -383,13 +383,15 @@ fn the_search_stays_within_its_quadratic_bound() {
 fn class_positions_agree_with_the_vm() {
     let befores = [
         ("", Before::Start),
-        ("x", Before::Other),
+        ("x", Before::Word),
+        ("-", Before::Other),
         ("\r", Before::Cr),
         ("\n", Before::Lf),
     ];
     let afters = [
         ("", After::End),
-        ("y", After::Other),
+        ("y", After::Word),
+        ("é", After::Other),
         ("\r", After::Cr),
         ("\n", After::Lf),
     ];
@@ -398,6 +400,8 @@ fn class_positions_agree_with_the_vm() {
         Assertion::EndOfText,
         Assertion::StartOfLine,
         Assertion::EndOfLine,
+        Assertion::WordBoundary,
+        Assertion::NotWordBoundary,
     ] {
         for (left, before) in befores {
             for (right, after) in afters {

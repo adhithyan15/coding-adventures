@@ -133,6 +133,27 @@ impl<'a> Oracle<'a> {
         }
     }
 
+    /// Where the line holding `at` starts, under `each line`; 0 otherwise.
+    fn window_start(&self, at: usize) -> usize {
+        match self.pattern.extent {
+            Extent::EachLine(_) => self
+                .line_starts
+                .iter()
+                .copied()
+                .rev()
+                .find(|&start| start <= at)
+                .unwrap_or(0),
+            _ => 0,
+        }
+    }
+
+    /// SafeX's word characters, written out again.
+    fn word_at(&self, i: usize) -> bool {
+        self.chars
+            .get(i)
+            .is_some_and(|&c| matches!(c, '0'..='9' | 'A'..='Z' | '_' | 'a'..='z'))
+    }
+
     fn none(&self) -> Caps {
         vec![None; self.captures]
     }
@@ -209,6 +230,10 @@ impl<'a> Oracle<'a> {
                     PositionKind::EndOfText => at == self.chars.len(),
                     PositionKind::StartOfLine(_) => self.line_starts.contains(&at),
                     PositionKind::EndOfLine(_) => self.line_ends.contains(&at),
+                    PositionKind::WordBoundary | PositionKind::NotWordBoundary => {
+                        let differ = (at > 0 && self.word_at(at - 1)) != self.word_at(at);
+                        differ == (*kind == PositionKind::WordBoundary)
+                    }
                     other => panic!("oracle: unsupported position {other:?}"),
                 };
                 if holds {
@@ -230,6 +255,23 @@ impl<'a> Oracle<'a> {
                 if let Some((j, length)) = first {
                     let end = if *include { j + length } else { j };
                     out.push((end, self.none(), Branches::new()));
+                }
+            }
+            // Does some text ending here, or starting here, match the child?
+            NodeKind::Context {
+                behind,
+                negated,
+                child,
+            } => {
+                let found = if *behind {
+                    (self.window_start(at)..=at)
+                        .any(|from| self.parses(*child, from).iter().any(|p| p.0 == at))
+                } else {
+                    let limit = self.window_end(at);
+                    self.parses(*child, at).iter().any(|p| p.0 <= limit)
+                };
+                if found != *negated {
+                    out.push((at, self.none(), Branches::new()));
                 }
             }
             NodeKind::NotInM1(kind) => panic!("oracle: unsupported node {kind:?}"),

@@ -15,6 +15,7 @@
 //! | `max_decode_steps`, `max_match_steps`, `max_live_threads`, `max_vm_workspace_bytes` | runtime work and memory | while matching |
 //! | `max_iteration_steps`, `max_matches` | `find_all`, `split`, `replace` | across the whole call |
 //! | `max_output_bytes` | large `split` and `replace` results | before appending |
+//! | `max_context_chars` | a long `after` / `before` window | validation |
 //! | `max_template_parts` | huge `replace` templates | before the template is read |
 //! | `max_result_bytes` | many matches with many captures | before each result is built |
 //!
@@ -94,6 +95,9 @@ pub struct Limits {
     pub max_result_bytes: usize,
     /// Parts in a `replace` template.
     pub max_template_parts: usize,
+    /// The longest text an `after` or `before` window may match, in
+    /// characters.
+    pub max_context_chars: u32,
 }
 
 impl Default for Limits {
@@ -119,6 +123,7 @@ impl Default for Limits {
             max_matches: 100_000,
             max_output_bytes: 4_194_304,
             max_result_bytes: 67_108_864,
+            max_context_chars: 256,
             max_template_parts: 4_096,
         }
     }

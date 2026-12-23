@@ -861,7 +861,6 @@ fn malformed_arenas_and_unsupported_nodes() {
 
     for kind in [
         NotInM1::Empty,
-        NotInM1::Context,
         NotInM1::SameChoice,
         NotInM1::SameCount,
         NotInM1::SameText,
@@ -1844,4 +1843,72 @@ fn text_up_to_does_not_rescan_between_searches() {
         steps.push(usage.steps);
     }
     assert!(steps[1] < 3 * steps[0], "not linear: {steps:?}");
+}
+
+// --- Windows -----------------------------------------------------------------
+
+/// The longest window, open at every position: the meter counts all of its
+/// work, so a large input is a typed error and a small one is answered.
+#[test]
+fn the_longest_window_at_every_position() {
+    let base = Limits::default();
+    for behind in [false, true] {
+        let name = if behind { "after 256" } else { "before 256" };
+        let p = pattern(Extent::Search, |ir| {
+            let a = ir.literal("a");
+            let many = ir.repeat(a, 256, Some(256));
+            let b = ir.literal("b");
+            let (first, second) = if behind { (b, many) } else { (many, b) };
+            let far = ir.seq(&[first, second]);
+            let window = ir.context(behind, false, far);
+            let x = ir.literal("a");
+            ir.seq(&[window, x])
+        });
+        // 257 characters is one more than a window may match.
+        refused(name, &p, base, "SFX-LIM-003");
+        let p = pattern(Extent::Search, |ir| {
+            let a = ir.literal("a");
+            let many = ir.repeat(a, 255, Some(255));
+            let b = ir.literal("b");
+            let (first, second) = if behind { (b, many) } else { (many, b) };
+            let far = ir.seq(&[first, second]);
+            let window = ir.context(behind, false, far);
+            let x = ir.literal("a");
+            ir.seq(&[window, x])
+        });
+        let checked = accepted(name, &p, base);
+        let long = "a".repeat(1 << 20);
+        let r = run(name, run_bound(&base), || checked.find(&long));
+        assert_eq!(resource(r), "MatchSteps", "{name}");
+        let short = "a".repeat(2_000);
+        let (found, usage) = case(name, run_bound(&base), || {
+            let r = checked.find_with_usage(&short);
+            (show(&r), r)
+        })
+        .unwrap();
+        assert!(found.is_none());
+        let bound = modelled_step_bound(checked.weighted_size(), 2_000).unwrap();
+        assert!(usage.steps <= bound, "{name}: {} > {bound}", usage.steps);
+    }
+}
+
+#[test]
+fn word_boundaries_over_a_megabyte() {
+    let base = Limits::default();
+    let p = pattern(Extent::Search, |ir| {
+        let start = ir.position(PositionKind::WordBoundary);
+        let word = ir.literal("zz");
+        let end = ir.position(PositionKind::WordBoundary);
+        ir.seq(&[start, word, end])
+    });
+    let checked = accepted("whole word", &p, base);
+    let text = "a é\r\n_".repeat((1 << 20) / 7);
+    let (all, usage) = case("whole word", run_bound(&base), || {
+        let r = checked.find_all_with_usage(&text);
+        (show(&r), r)
+    })
+    .unwrap();
+    assert!(all.is_empty());
+    let bound = modelled_step_bound(checked.weighted_size(), text.chars().count() as u64).unwrap();
+    assert!(usage.steps <= bound, "{} > {bound}", usage.steps);
 }

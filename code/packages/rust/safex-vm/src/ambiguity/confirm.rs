@@ -85,15 +85,18 @@ struct Reading {
 }
 
 /// Walk `text` and return up to two readings with different captures that
-/// accept its first `covered` bytes. A `text up to` looks at all of it.
+/// run from `begin` and accept at `covered`. A `text up to` or a position test
+/// may look at all of the text.
 fn walk(
     program: &Program,
     text: &str,
-    covered: usize,
+    (begin, covered): (usize, usize),
     force: Option<Force>,
     budget: &mut Budget,
 ) -> Result<Vec<Reading>, Exhausted> {
     let mut visits: Vec<Visit> = Vec::new();
+    budget.keep(usize::try_from(crate::look::Scratch::bytes(program)).map_err(|_| Exhausted)?)?;
+    let mut looks = crate::look::Scratch::new(program).map_err(|_| Exhausted)?;
     // The first reader and its slots.
     budget.keep(size_of::<Reader>() + (program.slot_count + 5) * size_of::<usize>())?;
     let mut waiting = vec![Reader {
@@ -103,7 +106,7 @@ fn walk(
         visit: NO_PARENT,
     }];
     let mut accepted: Vec<Reader> = Vec::new();
-    let mut at = 0;
+    let mut at = begin;
     // The most readers any position has had: what the per-position lists and
     // `seen` entries take is reused from position to position.
     let mut widest = 0;
@@ -192,6 +195,14 @@ fn walk(
                 Inst::Assert(assertion) => {
                     if holds(assertion, text, at) {
                         stack.push(go(reader.pc + 1));
+                    }
+                }
+                Inst::Look(window) => {
+                    let passes = looks.test(program, text, reader.pc, window, at, |cost| {
+                        budget.charge(cost)
+                    })?;
+                    if passes {
+                        stack.push(go(program.looks[window].exit));
                     }
                 }
                 Inst::Save(slot) => {
@@ -356,7 +367,7 @@ pub(super) fn classify(
 fn vm_matches(
     program: &Program,
     text: &str,
-    covered: usize,
+    (begin, covered): (usize, usize),
     budget: &mut Budget,
 ) -> Result<(), Failure> {
     // The witness is already bounded by the check's budget, and the lists by
@@ -370,7 +381,7 @@ fn vm_matches(
     };
     let mut meters = Meters::new(&limits, false);
     let window = Window {
-        from: 0,
+        from: begin,
         to: text.len(),
         unanchored: false,
         first_is_enough: false,
@@ -383,7 +394,7 @@ fn vm_matches(
         .keep(usize::try_from(meters.usage.workspace_bytes).map_err(|_| Failure::OutOfBudget)?)?;
     match found {
         // With text past the covered part, the longest match may use it.
-        Some(f) if f.start == 0 && f.end >= covered => Ok(()),
+        Some(f) if f.start == begin && f.end >= covered => Ok(()),
         _ => Err(Failure::Unconfirmed),
     }
 }
@@ -419,11 +430,11 @@ pub(super) fn confirm(
 ) -> Result<Ambiguity, Failure> {
     let text = found.witness.as_str();
     budget.charge(1 + text.len() as u64)?;
-    let covered = found.covered;
-    vm_matches(program, text, covered, budget)?;
+    let span = (found.begin, found.covered);
+    vm_matches(program, text, span, budget)?;
     let (id, steps, a, b) = match found.overlap {
         None => {
-            let mut readings = walk(program, text, covered, None, budget)?.into_iter();
+            let mut readings = walk(program, text, span, None, budget)?.into_iter();
             let (Some(a), Some(b)) = (readings.next(), readings.next()) else {
                 return Err(Failure::Unconfirmed);
             };
@@ -451,7 +462,7 @@ pub(super) fn confirm(
                     from: offset(from),
                     to: offset(to),
                 };
-                walk(program, text, covered, Some(force), budget)?
+                walk(program, text, span, Some(force), budget)?
                     .into_iter()
                     .next()
                     .ok_or(Failure::Unconfirmed)

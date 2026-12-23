@@ -41,8 +41,12 @@ pub mod feature {
     pub const BREAKS: u32 = 1 << 10;
     pub const UNICODE: u32 = 1 << 11;
     pub const SCAN: u32 = 1 << 12;
+    /// Word boundaries, and a space for them to lie beside.
+    pub const WORD: u32 = 1 << 13;
+    /// `after` and `before` windows.
+    pub const CONTEXT: u32 = 1 << 14;
     /// How many bits there are.
-    pub const COUNT: u32 = 13;
+    pub const COUNT: u32 = 15;
     pub const ALL: u32 = (1 << COUNT) - 1;
 }
 
@@ -102,6 +106,8 @@ pub enum Tree {
     Position(PositionKind),
     /// `text up to` the stops, and whether it consumes one.
     Scan(Vec<String>, bool),
+    /// A window: `(behind, negated, what is looked for)`.
+    Context(bool, bool, Box<Tree>),
 }
 
 impl Tree {
@@ -134,6 +140,10 @@ impl Tree {
                 stops: stops.clone(),
                 include: *include,
             }),
+            Self::Context(behind, negated, child) => {
+                let id = child.emit(ir);
+                ir.context(*behind, *negated, id)
+            }
         }
     }
 
@@ -146,7 +156,7 @@ impl Tree {
     pub fn children(&self) -> Vec<&Tree> {
         match self {
             Self::Seq(c) | Self::Choice(c) => c.iter().collect(),
-            Self::Repeat(c, ..) | Self::Capture(_, c) => vec![c],
+            Self::Repeat(c, ..) | Self::Capture(_, c) | Self::Context(_, _, c) => vec![c],
             _ => Vec::new(),
         }
     }
@@ -154,7 +164,7 @@ impl Tree {
     pub fn children_mut(&mut self) -> Vec<&mut Tree> {
         match self {
             Self::Seq(c) | Self::Choice(c) => c.iter_mut().collect(),
-            Self::Repeat(c, ..) | Self::Capture(_, c) => vec![c],
+            Self::Repeat(c, ..) | Self::Capture(_, c) | Self::Context(_, _, c) => vec![c],
             _ => Vec::new(),
         }
     }
@@ -180,8 +190,25 @@ impl Tree {
         None
     }
 
+    /// Make a window's content one a window may hold.
+    fn windowed(&mut self) {
+        match self {
+            Tree::Capture(_, child) | Tree::Context(_, _, child) => {
+                *self = std::mem::replace(&mut **child, Tree::Seq(Vec::new()));
+                return self.windowed();
+            }
+            Tree::Scan(stops, _) => *self = Tree::Literal(stops[0].clone()),
+            Tree::Repeat(_, min, max @ None) => *max = Some(*min + 1),
+            _ => {}
+        }
+        for child in self.children_mut() {
+            child.windowed();
+        }
+    }
+
     /// Make a rewritten tree valid again: drop captures that ended up inside
-    /// a repetition that can run twice, and give every capture its own name.
+    /// a repetition that can run twice, give every capture its own name, and
+    /// take out of windows what they may not hold.
     pub fn sanitize(&mut self) {
         fn walk(t: &mut Tree, repeated: bool, next: &mut usize) {
             if let Tree::Capture(name, child) = t {
@@ -192,6 +219,9 @@ impl Tree {
                 }
                 *next += 1;
                 *name = format!("c{next}");
+            }
+            if let Tree::Context(_, _, child) = t {
+                child.windowed();
             }
             let repeated =
                 repeated || matches!(t, Tree::Repeat(_, _, max) if max.is_none_or(|m| m > 1));
@@ -206,6 +236,7 @@ impl Tree {
 fn letter(c: &mut dyn Choices, config: &Config) -> char {
     let pick = c.below(16);
     match pick {
+        11 if config.has(feature::WORD) => ' ',
         12 | 13 if config.has(feature::BREAKS) => ['\n', '\r'][(pick - 12) as usize],
         14 if config.has(feature::UNICODE) => '\u{301}',
         15 if config.has(feature::UNICODE) => '\u{10FFFF}',
@@ -260,7 +291,28 @@ fn scan(c: &mut dyn Choices, config: &Config) -> Tree {
 
 fn leaf(c: &mut dyn Choices, config: &Config) -> Tree {
     for _ in 0..8 {
-        match c.below(10) {
+        match c.below(12) {
+            10 if config.has(feature::WORD) => {
+                return Tree::Position(if c.below(3) == 0 {
+                    PositionKind::NotWordBoundary
+                } else {
+                    PositionKind::WordBoundary
+                });
+            }
+            11 if config.has(feature::CONTEXT) => {
+                let inside = Config {
+                    depth: 2,
+                    bound: config.bound.min(3),
+                    features: config.features
+                        & !(feature::CAPTURE
+                            | feature::SCAN
+                            | feature::CONTEXT
+                            | feature::UNBOUNDED),
+                    ..*config
+                };
+                let child = node(c, &inside, inside.depth);
+                return Tree::Context(c.below(2) == 0, c.below(2) == 0, Box::new(child));
+            }
             8 if config.has(feature::SCAN) => return scan(c, config),
             // Mostly followed by its stop, as `text up to X` is in SafeX.
             9 if config.has(feature::SCAN) => {

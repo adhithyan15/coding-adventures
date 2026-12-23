@@ -35,6 +35,7 @@ mod cost;
 mod error;
 pub mod ir;
 mod limits;
+mod look;
 mod lower;
 mod memo;
 #[cfg(test)]

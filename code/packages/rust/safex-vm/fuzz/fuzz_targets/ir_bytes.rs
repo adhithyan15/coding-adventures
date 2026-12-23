@@ -134,12 +134,18 @@ fuzz_target!(|data: &[u8]| {
                     modifier: ValueModifier::Raw,
                 }
             }
-            14 => NodeKind::Position(match b.pick(6) {
+            14 if b.byte() < 64 => NodeKind::Context {
+                behind: b.byte() < 128,
+                negated: b.byte() < 128,
+                child: child(&mut b, &mut free, index),
+            },
+            14 => NodeKind::Position(match b.pick(7) {
                 0 => PositionKind::StartOfText,
                 1 => PositionKind::EndOfText,
                 2 => PositionKind::StartOfLine(line(&mut b)),
                 3 => PositionKind::EndOfLine(line(&mut b)),
                 4 => PositionKind::WordBoundary,
+                5 => PositionKind::NotWordBoundary,
                 _ => PositionKind::EndBeforeFinalNewline(line(&mut b)),
             }),
             _ => match b.byte() {

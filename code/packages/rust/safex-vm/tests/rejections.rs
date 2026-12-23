@@ -182,7 +182,6 @@ fn inconsistent_policies_are_sfx_ir_007() {
 fn everything_outside_m1_is_refused() {
     let excluded = [
         NotInM1::Empty,
-        NotInM1::Context,
         NotInM1::SameChoice,
         NotInM1::SameCount,
         NotInM1::SameText,
@@ -211,8 +210,6 @@ fn everything_outside_m1_is_refused() {
         })
     }));
     for kind in [
-        PositionKind::WordBoundary,
-        PositionKind::NotWordBoundary,
         PositionKind::EndBeforeFinalNewline(LineFamily::Lf),
         PositionKind::StartOfLine(LineFamily::Lf),
         PositionKind::EndOfLine(LineFamily::Ecmascript),

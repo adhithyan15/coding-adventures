@@ -158,7 +158,7 @@ impl CheckedPattern {
         }
         // With `text up to`, the check reads a form of its own, which writes
         // the automata out; the witness is confirmed against the VM's.
-        let ambiguity = if facts.scans.is_empty() {
+        let ambiguity = if facts.scans.is_empty() && !facts.has_context {
             ambiguity::analyse(pattern, (&checked, &layout), (&checked, &layout), &limits)?
         } else {
             match lower_for_check(pattern, &facts, limits.max_instructions) {

@@ -50,6 +50,41 @@ pub(crate) enum Assertion {
     EndOfText,
     StartOfLine,
     EndOfLine,
+    WordBoundary,
+    NotWordBoundary,
+}
+
+impl Assertion {
+    /// The ranges of the word set, which the meter charges for.
+    const WORD_RANGES: u64 = 4;
+
+    pub(crate) fn cost(self) -> u64 {
+        match self {
+            Self::WordBoundary | Self::NotWordBoundary => 1 + Self::WORD_RANGES,
+            _ => 1,
+        }
+    }
+}
+
+/// Is `b` a word character? SafeX's set is ASCII, so the byte next to a
+/// position answers for the character there: a byte of a longer character is
+/// never one.
+pub(crate) fn is_word(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// One `after` / `before` window. Its code follows its instruction and ends
+/// with `Match`, at `exit - 1`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Look {
+    pub behind: bool,
+    pub negated: bool,
+    /// Where the thread goes on when the test holds.
+    pub exit: usize,
+    /// The longest text the code matches, in characters.
+    pub chars: u32,
+    /// The most one test can cost: `1 + (chars + 1) × weight of the code`.
+    pub cost: u64,
 }
 
 /// One instruction.
@@ -66,6 +101,8 @@ pub(crate) enum Inst {
     /// `text up to` table `i`: go on, consuming nothing, if a stop begins
     /// here; otherwise consume one scalar and stay.
     Scan(usize),
+    /// `after` / `before` window `i`: a zero-width test.
+    Look(usize),
     /// Only in the program the ambiguity check reads ([`crate::lower::Form`]),
     /// never in one the VM runs: "a stop of table `i` begins here", where its
     /// automaton is in state `q`. The check carries it forward until the text
@@ -100,6 +137,8 @@ impl Inst {
             | Inst::Switch(_)
             // Where the next stop begins is a fact about the text alone.
             | Inst::Scan(_)
+            // A window is a fact about the text next to the position.
+            | Inst::Look(_)
             | Inst::Match => true,
             // Never run by the VM.
             Inst::Oblige(..) => false,
@@ -127,6 +166,8 @@ pub(crate) struct Program {
     pub tables: Vec<Box<[(char, u32)]>>,
     /// For each `Scan`: the automaton of its stops.
     pub scans: Vec<Stops>,
+    /// For each `Look`.
+    pub looks: Vec<Look>,
     /// May this program hold `Oblige`? Only the ambiguity check's may.
     pub obliging: bool,
     pub slot_count: usize,
@@ -145,6 +186,8 @@ impl Program {
             // Per position: running the thread, and one step of the
             // automaton that answers it.
             Inst::Scan(i) => 1 + self.scans.get(i).map_or(0, Stops::step_cost),
+            Inst::Look(i) => self.looks.get(i).map_or(1, |l| l.cost),
+            Inst::Assert(a) => a.cost(),
             _ => 1,
         }
     }
@@ -153,7 +196,8 @@ impl Program {
     /// for `Scan`, whose automaton is charged where it reads.
     pub(crate) fn thread_cost(&self, inst: Inst) -> u64 {
         match inst {
-            Inst::Scan(_) => 1,
+            // A window is charged as it runs, like a scan.
+            Inst::Scan(_) | Inst::Look(_) => 1,
             _ => self.weight(inst),
         }
     }
@@ -186,7 +230,54 @@ impl Program {
             .map(|t| std::mem::size_of_val(&**t) + std::mem::size_of::<Box<[(char, u32)]>>())
             .sum();
         let scans: u64 = self.scans.iter().map(Stops::bytes).sum();
-        (insts + classes + tables) as u64 + scans
+        let looks = std::mem::size_of_val(&*self.looks);
+        (insts + classes + tables + looks) as u64 + scans
+    }
+
+    /// Instructions of the longest window's code.
+    pub(crate) fn longest_look(&self) -> usize {
+        self.insts
+            .iter()
+            .enumerate()
+            .filter_map(|(pc, &inst)| match inst {
+                Inst::Look(i) => Some(self.looks.get(i)?.exit.saturating_sub(pc + 1)),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The cost of one test of the window whose instruction is at `pc`.
+    pub(crate) fn look_cost(&self, pc: usize, exit: usize, chars: u32) -> u64 {
+        self.insts
+            .get(pc + 1..exit)
+            .unwrap_or(&[])
+            .iter()
+            .fold(0_u64, |sum, &i| sum.saturating_add(self.weight(i)))
+            .saturating_mul(u64::from(chars) + 1)
+            .saturating_add(1)
+    }
+
+    /// Is window `i`, at `pc`, one that the VM can run: code of its own that
+    /// only reads, tests and branches within itself, ending with `Match`?
+    fn look_is_well_formed(&self, pc: usize, i: usize, limits: &Limits) -> bool {
+        let Some(look) = self.looks.get(i) else {
+            return false;
+        };
+        let code = pc + 1..look.exit;
+        look.exit > pc + 1
+            && look.exit < self.insts.len()
+            && look.chars <= limits.max_context_chars
+            && self.insts[look.exit - 1] == Inst::Match
+            && look.cost == self.look_cost(pc, look.exit, look.chars)
+            && code.clone().all(|at| match self.insts[at] {
+                Inst::Char(_) | Inst::Assert(_) => true,
+                Inst::Match => at + 1 == look.exit,
+                Inst::Class(c) => c < self.classes.len(),
+                Inst::Jmp(t) => code.contains(&t),
+                Inst::Split(a, b) => code.contains(&a) && code.contains(&b),
+                _ => false,
+            })
     }
 
     /// Check version, counts, targets, slots, payloads and the extent anchors.
@@ -239,6 +330,17 @@ impl Program {
             return bad("the program does not end in Match");
         }
         let mut saved = vec![false; self.slot_count];
+        // The `Match` that ends each window's code.
+        let mut window_ends = vec![false; len];
+        for look in &self.looks {
+            if let Some(end) = look
+                .exit
+                .checked_sub(1)
+                .and_then(|i| window_ends.get_mut(i))
+            {
+                *end = true;
+            }
+        }
         for (pc, &inst) in self.insts.iter().enumerate() {
             match inst {
                 Inst::Split(a, b) if a >= len || b >= len => return bad("split target outside"),
@@ -246,6 +348,9 @@ impl Program {
                 Inst::Switch(i) if i >= self.tables.len() => return bad("no such switch table"),
                 Inst::Class(i) if i >= self.classes.len() => return bad("no such class"),
                 Inst::Scan(i) if i >= self.scans.len() => return bad("no such scan"),
+                Inst::Look(i) if !self.look_is_well_formed(pc, i, limits) => {
+                    return bad("a window is malformed")
+                }
                 Inst::Oblige(i, q)
                     if !self.obliging
                         || self.scans.get(i).is_none_or(|s| q as usize >= s.ends.len()) =>
@@ -256,7 +361,9 @@ impl Program {
                     Some(flag) => *flag = true,
                     None => return bad("no such capture slot"),
                 },
-                Inst::Match if pc + 1 != len => return bad("Match before the end"),
+                Inst::Match if pc + 1 != len && !window_ends[pc] => {
+                    return bad("Match before the end")
+                }
                 _ => {}
             }
         }
@@ -300,6 +407,7 @@ mod tests {
             classes: Vec::new(),
             tables: Vec::new(),
             scans: Vec::new(),
+            looks: Vec::new(),
             obliging: false,
             slot_count: 0,
         }

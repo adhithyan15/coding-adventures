@@ -162,6 +162,11 @@ fn analyse_forms(
             match confirm::confirm(pattern, run, run_layout, &found, &mut budget) {
                 Ok(ambiguity) => AmbiguityAnalysis::Ambiguous(Box::new(ambiguity)),
                 Err(confirm::Failure::OutOfBudget) => AmbiguityAnalysis::NotAnalysed,
+                // The search takes every window to pass, so what it finds may
+                // not happen: the pattern was not analysed, and is refused.
+                Err(confirm::Failure::Unconfirmed) if !run.looks.is_empty() => {
+                    AmbiguityAnalysis::NotAnalysed
+                }
                 Err(confirm::Failure::Unconfirmed) => {
                     return Err(CompileError::global(
                         DiagnosticId::CompilerInvariant,

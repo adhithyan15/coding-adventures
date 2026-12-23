@@ -57,6 +57,10 @@ pub(crate) struct Validated {
     pub scan_index: Vec<usize>,
     /// The automata, in arena order.
     pub scans: Vec<Stops>,
+    /// For each node, the most characters it can match; `None` for no bound.
+    pub max_chars: Vec<Option<u64>>,
+    /// Does the pattern have `after` or `before` windows?
+    pub has_context: bool,
 }
 
 /// Children of a node, in order.
@@ -71,6 +75,7 @@ pub(crate) fn children(kind: &NodeKind) -> &[NodeId] {
         | NodeKind::Position(_)
         | NodeKind::ScanUpTo { .. }
         | NodeKind::NotInM1(_) => &[],
+        NodeKind::Context { child, .. } => std::slice::from_ref(child),
     }
 }
 
@@ -176,6 +181,10 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     let mut trie_steps = 0_u64;
     let mut scan_index = vec![0_usize; count];
     let mut scans: Vec<Stops> = Vec::new();
+    let mut max_chars: Vec<Option<u64>> = vec![Some(0); count];
+    // May this node stand inside a window?
+    let mut windowable = vec![false; count];
+    let mut has_context = false;
     // What has been and will be spent on the automata of `text up to`.
     let mut scan_entries = 0_u64;
 
@@ -200,6 +209,34 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
             kids.iter()
                 .fold(0_u64, |total, c| total.saturating_add(table[c.0]))
         };
+        // Children come before parents, so theirs are known.
+        max_chars[index] = match &node.kind {
+            NodeKind::Literal { text, .. } => Some(text.chars().count() as u64),
+            NodeKind::Set { .. } => Some(1),
+            NodeKind::Seq(c) => c
+                .iter()
+                .try_fold(0_u64, |sum, c| Some(sum.saturating_add(max_chars[c.0]?))),
+            NodeKind::Choice(c) => c
+                .iter()
+                .try_fold(0_u64, |most, c| Some(most.max(max_chars[c.0]?))),
+            NodeKind::Repeat { child, max, .. } => match (max_chars[child.0], max) {
+                (Some(0), _) => Some(0),
+                (Some(chars), Some(max)) => Some(chars.saturating_mul((*max).into())),
+                _ => None,
+            },
+            NodeKind::Capture { child, .. } => max_chars[child.0],
+            NodeKind::ScanUpTo { .. } => None,
+            NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => Some(0),
+        };
+        windowable[index] = matches!(
+            node.kind,
+            NodeKind::Literal { .. }
+                | NodeKind::Set { .. }
+                | NodeKind::Seq(_)
+                | NodeKind::Choice(_)
+                | NodeKind::Repeat { .. }
+                | NodeKind::Position(_)
+        ) && children(&node.kind).iter().all(|c| windowable[c.0]);
         let (node_size, node_work) = match &node.kind {
             NodeKind::Literal { text, case } => {
                 if *case != CaseMode::Exact {
@@ -223,6 +260,23 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     );
                 }
                 (1, 0)
+            }
+            NodeKind::Context { child, .. } => {
+                if !windowable[child.0] {
+                    return fail(
+                        Id::Placement,
+                        "a window holds only literals, sets, sequences, choices, repetition \
+                         and positions",
+                    );
+                }
+                if max_chars[child.0]
+                    .is_none_or(|chars| chars > u64::from(limits.max_context_chars))
+                {
+                    return fail(Id::RepeatLimit, "a window may match too long a text");
+                }
+                has_context = true;
+                // The instruction, the code, and its `Match`.
+                (size[child.0].saturating_add(2), work[child.0])
             }
             NodeKind::ScanUpTo { stops, include } => {
                 scan_entries = scan_entries.saturating_add(table_cost(stops));
@@ -340,6 +394,8 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
             NodeKind::Position(kind) => match kind {
                 PositionKind::StartOfText
                 | PositionKind::EndOfText
+                | PositionKind::WordBoundary
+                | PositionKind::NotWordBoundary
                 | PositionKind::StartOfLine(LineFamily::Safex)
                 | PositionKind::EndOfLine(LineFamily::Safex) => (1, 0),
                 _ => return fail(Id::NotSupportedInM1, "this position is not supported"),
@@ -390,5 +446,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         capture_names,
         scan_index,
         scans,
+        max_chars,
+        has_context,
     })
 }

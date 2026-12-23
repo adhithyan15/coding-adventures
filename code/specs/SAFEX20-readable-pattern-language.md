@@ -661,7 +661,7 @@ All SAFEX00 budgets apply unchanged. v1 adds:
 | `max_parameter_bytes` | The bytes of each parameter value, checked before instantiation | `InputLimit` |
 | `max_counter_value` | The largest count for `the same count of` | `RepetitionLimit` |
 | `max_same_text_length` | The compiler-derived maximum length of a `the same text as` capture (§7.3) | `RepetitionLimit` |
-| `max_context_chars` | The longest `after`/`before` context | `RepetitionLimit` |
+| `max_context_chars` | The longest `after`/`before` context (`safex-vm` default: 256 characters) | `RepetitionLimit` |
 | `max_nesting_depth_match` | The depth bound of `nested` | `RepetitionLimit` |
 | `max_capture_slots`, `max_iteration_steps`, `max_matches`, `max_output_bytes` | As SAFEX00; mandatory once captures, `find all` and `replace` ship | As SAFEX00 |
 

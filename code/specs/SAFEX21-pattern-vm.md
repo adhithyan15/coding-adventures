@@ -267,6 +267,15 @@ The line families are a closed enum:
 
 A word-set table is a canonical set of ranges.
 
+**In `safex-vm` (M3)** the word boundary has no table: the word set is fixed to
+the ASCII set `0-9 A-Z _ a-z`. Every other character, including every letter
+outside ASCII, is not a word character, and neither is the edge of the text.
+`\b` holds where exactly one of the two neighbours is a word character. It is
+equivalent to a one-character look behind and ahead; it is a single assertion,
+charged 5 (one plus the four ranges). Declared word sets
+(`where word characters are SET`) and Unicode word sets are not implemented,
+so a `.tokens` grammar that relies on a Unicode `\b` cannot be expressed yet.
+
 **Case modes** for `Literal` are a closed enum: `exact`, `ascii-fold`, and
 `unicode-simple-fold(version)`. A dialect whose case rule is none of these
 must reject the case-insensitive construct.
@@ -421,6 +430,30 @@ The ambiguity check does not read `Scan`. It reads a second lowering in which
 each scan is written out as its automaton with an internal `Oblige`
 instruction (SAFEX20 §7.4); a program the VM runs cannot contain `Oblige`, and
 its witness is confirmed against the program the VM runs.
+
+**As built for `Look` (`safex-vm`, M3).** There are no window rings. A `Look`
+is followed in the program by the code of its child, ending in `Match`; for a
+backward window the code is reversed. A thread that reaches the `Look` runs
+that code over the input itself, outward from its position, one list of
+threads per character, at most `L + 1` rounds. It is charged per instruction
+run, and weighs `1 + (L + 1) × (weight of the code)`, where `L` is that
+window's own longest text. The instruction deduplication means this happens at
+most once per `Look` per position. The characters a window reads are not
+counted in `max_decode_steps`. Under `each-line` a window stops at a line
+break. There is no `max_context_chars` header field: each `Look` carries its
+length, which the program validator checks against the limit. The child of a
+window is never lowered as a keyword trie, and unbounded repetition of
+anything that can consume is refused (`SFX-LIM-003`).
+
+**The ambiguity check and windows.** The check takes every `Look` to pass.
+Removing a test can only add readings, so a pattern it accepts is unambiguous.
+The reverse does not hold: a witness it finds may be one a window forbids. Each
+witness is confirmed against the program with its windows, and one that fails
+makes the pattern **not analysed** (`SFX-LIM-007`), which is refused under
+`ambiguity: reject`. So a pattern that is unambiguous **only because of** a
+window can be refused. Word boundaries are not approximated: the check tells
+word characters apart, and looks for ambiguity in matches that begin or end
+next to one.
 
 same future, so deduplication is designed to be exact. Each `Scan` automaton
 examines each position once (cost factor 1). Each `Look` runs at most `L`
@@ -651,6 +684,15 @@ modelled. For `text up to` they are:
 | CWE-1333 (super-linear time) | One forward pass per stop set; the meter | 1 MiB with no stop and with a near-stop everywhere; a repeated scan that never stops, linear over `find_all` | Modelled |
 | CWE-400/770 (memory) | Table priced before building; bits charged per call | Counting allocator in the hostile suite | `not-live` |
 | CWE-129/125 (indexing) | Table shape checked by the program validator; no `unsafe` | Malformed tables refused; fuzzing | `not-live` |
+
+For `after` / `before` windows and word boundaries:
+
+| Weakness | What is meant to prevent it | Tests that ran | Status |
+|---|---|---|---|
+| CWE-1333 (super-linear time) | Bounded length; factor `L` in the weight; every instruction metered | The longest window at every position of 1 MiB ends in a typed error; small inputs stay within the modelled bound | Modelled |
+| CWE-400/770 (memory) | Fixed lists, admitted with the workspace | Counting allocator in the hostile suite | `not-live` |
+| CWE-674 (recursion) | A window holds no window; simulation uses a list | Nesting refused (`SFX-IR-003`) | `not-live` |
+| CWE-129/125 (indexing) | Program validator checks each window's code stays inside it; no `unsafe` | Fuzzing | `not-live` |
 
 | Claim | Required evidence (VER rung) | v0 today | v1 |
 |---|---|---|---|

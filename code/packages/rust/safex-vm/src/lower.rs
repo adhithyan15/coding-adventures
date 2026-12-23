@@ -31,7 +31,7 @@
 //! its two ends.
 
 use crate::ir::{Extent, NodeKind, Pattern, PositionKind};
-use crate::program::{Assertion, Inst, Program, ISA_VERSION};
+use crate::program::{Assertion, Inst, Look, Program, ISA_VERSION};
 use crate::scan::Stops;
 use crate::trie::{partition, Sharing, Trie};
 use crate::validate::Validated;
@@ -158,6 +158,22 @@ fn scan_fragment(table: usize, stops: &Stops) -> Option<Fragment> {
     Some(out)
 }
 
+/// Which nodes lie inside a window.
+fn in_windows(pattern: &Pattern) -> Vec<bool> {
+    let mut inside = vec![false; pattern.nodes.len()];
+    // Parents come after children.
+    for index in (0..pattern.nodes.len()).rev() {
+        let kind = &pattern.nodes[index].kind;
+        let marks = inside[index] || matches!(kind, NodeKind::Context { .. });
+        if marks {
+            for child in crate::validate::children(kind) {
+                inside[child.0] = true;
+            }
+        }
+    }
+    inside
+}
+
 /// Instructions of the choice of stops that `including` adds.
 fn stops_choice_size(words: &[String]) -> Option<u64> {
     let chars = words.iter().map(|w| w.chars().count() as u64).sum::<u64>();
@@ -195,14 +211,19 @@ fn shared_sizes(
     facts: &Validated,
     sharing: Sharing,
     fragments: &[Fragment],
+    form: Form,
 ) -> Option<(Vec<u64>, Vec<Option<Trie>>)> {
     let count = pattern.nodes.len();
     let mut sizes = facts.size.clone();
     let mut tries: Vec<Option<Trie>> = Vec::new();
     tries.resize_with(count, || None);
-    if sharing == Sharing::Off && fragments.is_empty() {
+    // The check's form leaves windows out altogether: it takes every one to
+    // pass.
+    let unwindowed = form == Form::Check && facts.has_context;
+    if sharing == Sharing::Off && fragments.is_empty() && !unwindowed {
         return Some((sizes, tries));
     }
+    let windowed = in_windows(pattern);
     // Parents come after children, so walking backwards sees a parent first.
     let mut emitted = vec![false; count];
     *emitted.get_mut(pattern.root.0)? = true;
@@ -226,7 +247,8 @@ fn shared_sizes(
                 .iter()
                 .try_fold(0_u64, |sum, c| sum.checked_add(of(c.0)?))?,
             NodeKind::Choice(children) => {
-                let shared = if sharing == Sharing::Off {
+                // A reversed window cannot read a trie.
+                let shared = if sharing == Sharing::Off || windowed[index] {
                     None
                 } else {
                     partition(pattern, children)
@@ -263,6 +285,10 @@ fn shared_sizes(
                 };
                 each.checked_mul(min)?.checked_add(extra)?
             }
+            NodeKind::Context { child, .. } => match form {
+                Form::Check => 0,
+                Form::Run => sizes[child.0].checked_add(2)?,
+            },
             NodeKind::ScanUpTo { stops, include } => {
                 let scan = match fragments.get(facts.scan_index[index]) {
                     Some(fragment) => fragment.insts.len() as u64,
@@ -283,7 +309,7 @@ fn shared_sizes(
 
 /// What remains to be emitted.
 enum Task {
-    Node(usize),
+    Node(usize, bool),
     /// The trie of a choice, whose code ends at `usize`.
     Trie(usize, usize),
     /// An instruction that belongs to a node whose code ends at `usize`.
@@ -355,7 +381,9 @@ fn lower_form(
             .map(|(i, stops)| scan_fragment(i, stops))
             .collect::<Option<Vec<_>>>()?,
     };
-    let (sizes, tries) = shared_sizes(pattern, facts, sharing, &fragments)?;
+    let (sizes, tries) = shared_sizes(pattern, facts, sharing, &fragments, form)?;
+    let windowed = in_windows(pattern);
+    let mut looks: Vec<Look> = Vec::new();
     // Refused before any copy is written.
     if form == Form::Check && sizes.get(pattern.root.0)?.checked_add(3)? > max_instructions {
         return None;
@@ -380,9 +408,10 @@ fn lower_form(
     // The two anchors and `Match` are attributed to the root.
     layout.origin.resize(insts.len(), (root, insts.len()));
 
-    let mut stack = vec![Task::Node(pattern.root.0)];
+    let mut stack = vec![Task::Node(pattern.root.0, false)];
     while let Some(task) = stack.pop() {
-        let index = match task {
+        // `reversed`: inside an `after` window, where code reads backward.
+        let (index, reversed) = match task {
             Task::Trie(node, end) => {
                 let trie = tries.get(node)?.as_ref()?;
                 let after = insts.len().checked_add(trie.len())?;
@@ -395,13 +424,16 @@ fn lower_form(
                 layout.origin.push((node, end));
                 continue;
             }
-            Task::Node(index) => index,
+            Task::Node(index, reversed) => (index, reversed),
         };
         let start = insts.len();
         let size = |node: usize| usize::try_from(sizes[node]).ok();
         // Tasks in emission order; pushed reversed.
         let mut next = Vec::new();
         match &pattern.nodes.get(index)?.kind {
+            NodeKind::Literal { text, .. } if reversed => {
+                insts.extend(text.chars().rev().map(Inst::Char));
+            }
             NodeKind::Literal { text, .. } => insts.extend(text.chars().map(Inst::Char)),
             NodeKind::Set { ranges } => {
                 let class = *class_of[index].get_or_insert_with(|| {
@@ -410,7 +442,12 @@ fn lower_form(
                 });
                 insts.push(Inst::Class(class));
             }
-            NodeKind::Seq(children) => next.extend(children.iter().map(|c| Task::Node(c.0))),
+            NodeKind::Seq(children) => {
+                next.extend(children.iter().map(|c| Task::Node(c.0, reversed)));
+                if reversed {
+                    next.reverse();
+                }
+            }
             NodeKind::Choice(children) => {
                 let end = start.checked_add(size(index)?)?;
                 // A branch is a child, or (`None`) the trie of the literals.
@@ -427,7 +464,7 @@ fn lower_form(
                 // The trie's end is where its code falls through to: the next
                 // instruction, `Jmp end` or `end` itself.
                 let code = |branch: &Option<usize>| match branch {
-                    Some(child) => Task::Node(*child),
+                    Some(child) => Task::Node(*child, reversed),
                     None => Task::Trie(index, end),
                 };
                 for branch in rest {
@@ -446,7 +483,9 @@ fn lower_form(
                 }
                 next.push(code(last));
                 entries.push(at);
-                if entries.len() > 1 {
+                // The check never enters a window, so its choices are not
+                // sites; both forms then number the sites alike.
+                if entries.len() > 1 && !windowed[index] {
                     layout.sites.push(Site {
                         node: index,
                         start,
@@ -460,21 +499,21 @@ fn lower_form(
             } => {
                 let each = size(child.0)?;
                 let end = start.checked_add(size(index)?)?;
-                next.extend((0..*min).map(|_| Task::Node(child.0)));
+                next.extend((0..*min).map(|_| Task::Node(child.0, reversed)));
                 let mandatory = each.checked_mul(usize::try_from(*min).ok()?)?;
                 let mut at = start.checked_add(mandatory)?;
                 match max {
                     None => {
                         let body = at.checked_add(1)?;
                         next.push(Task::Emit(Inst::Split(body, end), index, end));
-                        next.push(Task::Node(child.0));
+                        next.push(Task::Node(child.0, reversed));
                         next.push(Task::Emit(Inst::Jmp(at), index, end));
                     }
                     Some(max) => {
                         for _ in *min..*max {
                             let body = at.checked_add(1)?;
                             next.push(Task::Emit(Inst::Split(body, end), index, end));
-                            next.push(Task::Node(child.0));
+                            next.push(Task::Node(child.0, reversed));
                             at = body.checked_add(each)?;
                         }
                     }
@@ -484,7 +523,7 @@ fn lower_form(
                 let slot = facts.capture_index[index].checked_mul(2)?;
                 let end = start.checked_add(size(index)?)?;
                 next.push(Task::Emit(Inst::Save(slot), index, end));
-                next.push(Task::Node(child.0));
+                next.push(Task::Node(child.0, reversed));
                 next.push(Task::Emit(Inst::Save(slot.checked_add(1)?), index, end));
             }
             NodeKind::Position(kind) => insts.push(Inst::Assert(match kind {
@@ -492,8 +531,30 @@ fn lower_form(
                 PositionKind::EndOfText => Assertion::EndOfText,
                 PositionKind::StartOfLine(_) => Assertion::StartOfLine,
                 PositionKind::EndOfLine(_) => Assertion::EndOfLine,
+                PositionKind::WordBoundary => Assertion::WordBoundary,
+                PositionKind::NotWordBoundary => Assertion::NotWordBoundary,
                 _ => return None,
             })),
+            NodeKind::Context {
+                behind,
+                negated,
+                child,
+            } => {
+                if form == Form::Run {
+                    let end = start.checked_add(size(index)?)?;
+                    insts.push(Inst::Look(looks.len()));
+                    looks.push(Look {
+                        behind: *behind,
+                        negated: *negated,
+                        exit: end,
+                        chars: u32::try_from((*facts.max_chars.get(child.0)?)?).ok()?,
+                        // Priced once its code exists.
+                        cost: 0,
+                    });
+                    next.push(Task::Node(child.0, *behind));
+                    next.push(Task::Emit(Inst::Match, index, end));
+                }
+            }
             NodeKind::ScanUpTo { stops, include } => {
                 let table = facts.scan_index[index];
                 match fragments.get(table) {
@@ -529,7 +590,7 @@ fn lower_form(
     insts.extend(close.map(Inst::Assert));
     insts.push(Inst::Match);
     layout.origin.resize(insts.len(), (root, insts.len()));
-    let program = Program {
+    let mut program = Program {
         version: ISA_VERSION,
         extent: pattern.extent,
         policies: pattern.policies,
@@ -537,9 +598,17 @@ fn lower_form(
         classes,
         tables,
         scans: facts.scans.clone(),
+        looks,
         obliging: form == Form::Check,
         slot_count: facts.capture_names.len().checked_mul(2)?,
     };
+    for pc in 0..program.insts.len() {
+        if let Inst::Look(i) = program.insts[pc] {
+            let look = *program.looks.get(i)?;
+            let cost = program.look_cost(pc, look.exit, look.chars);
+            program.looks[i].cost = cost;
+        }
+    }
     Some((program, layout))
 }
 

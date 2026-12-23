@@ -74,7 +74,7 @@
 use super::graph::Graph;
 use crate::ir::Extent;
 use crate::lower::Layout;
-use crate::program::{Assertion, Inst, Program};
+use crate::program::{is_word, Assertion, Inst, Program};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasherDefault;
@@ -190,6 +190,8 @@ pub(super) struct Overlap {
 #[derive(Debug)]
 pub(super) struct Found {
     pub witness: String,
+    /// Where in `witness` both readings begin.
+    pub begin: usize,
     /// The bytes of `witness` the two readings cover. Anything after is there
     /// only to meet a `text up to`.
     pub covered: usize,
@@ -220,6 +222,9 @@ pub(super) enum Before {
     Start,
     Cr,
     Lf,
+    /// A word character. Told apart from `Other` only in a program that tests
+    /// for word boundaries.
+    Word,
     Other,
 }
 
@@ -229,13 +234,31 @@ pub(super) enum After {
     End,
     Cr,
     Lf,
+    /// As [`Before::Word`].
+    Word,
     Other,
 }
+
+/// The class of `c`; `words` says whether word characters are a class of their
+/// own.
+fn class_of(words: bool, c: char) -> After {
+    match c {
+        '\r' => After::Cr,
+        '\n' => After::Lf,
+        _ if words && u8::try_from(c).is_ok_and(is_word) => After::Word,
+        _ => After::Other,
+    }
+}
+
+/// The word set, most readable first ([`is_word`]).
+const WORD_RANGES: [(u32, u32); 4] = [(97, 122), (48, 57), (65, 90), (95, 95)];
 
 /// The position tests, on classes instead of on a text. A unit test checks
 /// this against the VM's own `holds` for every combination.
 pub(super) fn holds(assertion: Assertion, before: Before, after: After) -> bool {
     match assertion {
+        Assertion::WordBoundary => (before == Before::Word) != (after == After::Word),
+        Assertion::NotWordBoundary => (before == Before::Word) == (after == After::Word),
         Assertion::StartOfText => before == Before::Start,
         Assertion::EndOfText => after == After::End,
         Assertion::StartOfLine => {
@@ -456,6 +479,8 @@ struct Search<'a> {
     set_ids: HashMap<Rc<[Obligation]>, SetId, Fixed>,
     /// What a witness must go on with for the accepted pair's obligations.
     tail: String,
+    /// Does the program test for word boundaries?
+    words: bool,
 }
 
 /// An accepting conflict, if one was reached: its overlap, or `None` inside
@@ -465,6 +490,12 @@ type Accept = Option<Option<Matched>>;
 impl<'a> Search<'a> {
     fn new(program: &'a Program, graph: &'a Graph, budget: &'a mut Budget, rules: Rules) -> Self {
         let length = graph.insts.len();
+        let words = program.insts.iter().any(|i| {
+            matches!(
+                i,
+                Inst::Assert(Assertion::WordBoundary | Assertion::NotWordBoundary)
+            )
+        });
         let mut site_at = vec![None; length];
         for (index, site) in graph.sites.iter().enumerate() {
             site_at[site.start] = Some(index);
@@ -488,6 +519,7 @@ impl<'a> Search<'a> {
             sets: vec![Rc::from(Vec::new())],
             set_ids: HashMap::default(),
             tail: String::new(),
+            words,
         }
     }
 
@@ -593,12 +625,10 @@ impl<'a> Search<'a> {
             let held = queue[id].0;
             for c in self.relevant(held)? {
                 self.budget.charge(1)?;
-                let class = match c {
-                    '\r' => After::Cr,
-                    '\n' => After::Lf,
-                    _ => After::Other,
-                };
-                if (in_line && class != After::Other) || (id == 0 && class != after) {
+                let class = class_of(self.words, c);
+                if (in_line && matches!(class, After::Cr | After::Lf))
+                    || (id == 0 && class != after)
+                {
                     continue;
                 }
                 let Some(next) = self.advance(held, c)? else {
@@ -696,7 +726,7 @@ impl<'a> Search<'a> {
                 Inst::Char(_) | Inst::Class(_) => out.leaves.push((Leaf::Consume(pc), saved)),
                 // Only the program the VM runs has these, never the one
                 // checked. Fail closed if one ever appears.
-                Inst::Switch(_) | Inst::Scan(_) => return Err(Exhausted),
+                Inst::Switch(_) | Inst::Scan(_) | Inst::Look(_) => return Err(Exhausted),
                 Inst::Oblige(table, state) => {
                     let mut marks = (*saved).clone();
                     self.budget.keep(
@@ -849,11 +879,7 @@ impl<'a> Search<'a> {
         };
         match self.graph.insts[pc] {
             Inst::Char(c) => {
-                let class = match c {
-                    '\r' => After::Cr,
-                    '\n' => After::Lf,
-                    _ => After::Other,
-                };
+                let class = class_of(self.words, c);
                 self.budget.charge(1)?;
                 if class != after {
                     return Ok(());
@@ -916,11 +942,7 @@ impl<'a> Search<'a> {
         // costs less than remembering it.
         if let (Inst::Char(x), Inst::Char(y)) = (self.graph.insts[a], self.graph.insts[b]) {
             self.budget.charge(1)?;
-            let class = match x {
-                '\r' => After::Cr,
-                '\n' => After::Lf,
-                _ => After::Other,
-            };
+            let class = class_of(self.words, x);
             return Ok((x == y && class == after && !avoided(x)).then_some(x));
         }
         if let Some(&known) = self.common.get(&(a, b, after)).filter(|_| avoid.is_empty()) {
@@ -947,14 +969,23 @@ impl<'a> Search<'a> {
                     After::Cr if has(13) && !avoided('\r') => best = Some((0, '\r')),
                     After::Lf if has(10) && !avoided('\n') => best = Some((0, '\n')),
                     After::Cr | After::Lf => {}
-                    After::Other => {
+                    After::Word | After::Other => {
+                        let words = self.words;
+                        let preferred: &[(u32, u32)] = if after == After::Word {
+                            &WORD_RANGES
+                        } else {
+                            &preferred
+                        };
                         // The most readable class first, then the lowest.
                         let limit = best.map_or(preferred.len(), |(rank, _)| rank);
                         for (rank, &(from, to)) in preferred.iter().enumerate().take(limit) {
                             let mut c = low.max(from);
-                            // Step over the two line breaks, which have
-                            // classes of their own, and what is avoided.
-                            while c == 10 || c == 13 || char::from_u32(c).is_some_and(avoided) {
+                            // Step over the characters of other classes
+                            // (line breaks and, where they matter, word
+                            // characters) and what is avoided.
+                            while char::from_u32(c)
+                                .is_some_and(|c| class_of(words, c) != after || avoided(c))
+                            {
                                 self.budget.charge(1)?;
                                 c += 1;
                             }
@@ -1028,11 +1059,7 @@ impl<'a> Search<'a> {
         let other = self.shared_char(pcs.0, pcs.1, after, &relevant)?;
         for &c in relevant.iter().chain(other.iter()) {
             self.budget.charge(1)?;
-            let class = match c {
-                '\r' => After::Cr,
-                '\n' => After::Lf,
-                _ => After::Other,
-            };
+            let class = class_of(self.words, c);
             if class != after || !(self.accepts_char(pcs.0, c)? && self.accepts_char(pcs.1, c)?) {
                 continue;
             }
@@ -1067,6 +1094,7 @@ impl<'a> Search<'a> {
         let before = match after {
             After::Cr => Before::Cr,
             After::Lf => Before::Lf,
+            After::Word => Before::Word,
             _ => Before::Other,
         };
         // The readers are interchangeable, except while armed.
@@ -1126,6 +1154,17 @@ impl<'a> Search<'a> {
                             // Unmet ones: the text goes on past the match.
                             if owed == 0 {
                                 if after == After::End {
+                                    return Ok(conflict);
+                                }
+                                // Except a word test: a match that may end
+                                // inside the text can be followed by one.
+                                if after == After::Word
+                                    && matches!(
+                                        self.program.extent,
+                                        Extent::Search | Extent::AtStart
+                                    )
+                                {
+                                    self.tail = "a".into();
                                     return Ok(conflict);
                                 }
                             } else if after != After::End {
@@ -1348,7 +1387,7 @@ impl<'a> Search<'a> {
                     Inst::Split(first, second) => stack.extend([second, first]),
                     Inst::Assert(_) | Inst::Save(_) | Inst::Oblige(..) => stack.push(pc + 1),
                     Inst::Match => {}
-                    Inst::Switch(_) | Inst::Scan(_) => return Err(Exhausted),
+                    Inst::Switch(_) | Inst::Scan(_) | Inst::Look(_) => return Err(Exhausted),
                     #[cfg(test)]
                     Inst::RecallStart => return Err(Exhausted),
                 }
@@ -1371,10 +1410,12 @@ impl<'a> Search<'a> {
 
     fn run(&mut self) -> Result<Option<Found>, Exhausted> {
         // Inside one line there are no break characters.
-        let afters: &[After] = if matches!(self.program.extent, Extent::EachLine(_)) {
-            &[After::End, After::Other]
-        } else {
-            &[After::End, After::Cr, After::Lf, After::Other]
+        let lines = matches!(self.program.extent, Extent::EachLine(_));
+        let afters: &[After] = match (lines, self.words) {
+            (true, false) => &[After::End, After::Other],
+            (true, true) => &[After::End, After::Word, After::Other],
+            (false, false) => &[After::End, After::Cr, After::Lf, After::Other],
+            (false, true) => &[After::End, After::Cr, After::Lf, After::Word, After::Other],
         };
         self.push(State {
             pcs: (0, 0),
@@ -1385,12 +1426,27 @@ impl<'a> Search<'a> {
             depth: 0,
             oblige: 0,
         })?;
+        // The other position tests only pass more easily at the start of the
+        // text. A word test does not: a match that may begin inside the text
+        // can also follow a word character.
+        if self.words && self.program.extent == Extent::Search {
+            self.push(State {
+                pcs: (0, 0),
+                before: Before::Word,
+                mode: Mode::Same,
+                parent: 0,
+                read: None,
+                // The word character the witness starts with.
+                depth: 1,
+                oblige: 0,
+            })?;
+        }
         // `states` is also the queue: it is in breadth-first order.
         let mut id = 0;
         while id < self.states.len() {
             for &after in afters {
                 if let Some(overlap) = self.expand(id, after)? {
-                    let mut witness = self.witness(id)?;
+                    let (mut witness, begin) = self.witness(id)?;
                     let covered = witness.len();
                     witness
                         .try_reserve(self.tail.len())
@@ -1398,6 +1454,7 @@ impl<'a> Search<'a> {
                     witness.push_str(&self.tail);
                     return Ok(Some(Found {
                         witness,
+                        begin,
                         covered,
                         overlap: overlap.map(Matched::overlap),
                     }));
@@ -1408,7 +1465,9 @@ impl<'a> Search<'a> {
         Ok(None)
     }
 
-    fn witness(&mut self, mut id: usize) -> Result<String, Exhausted> {
+    /// The text read on the way to state `id`, and where the match begins in
+    /// it: after the word character, if the path assumed one.
+    fn witness(&mut self, mut id: usize) -> Result<(String, usize), Exhausted> {
         // `depth` scalars, held once reversed and once as the string.
         let depth = self.states[id].depth as usize;
         self.budget
@@ -1419,11 +1478,13 @@ impl<'a> Search<'a> {
             reversed.push(c);
             id = self.states[id].parent as usize;
         }
+        let begin = usize::from(self.states[id].before == Before::Word);
         let mut out = String::new();
-        out.try_reserve_exact(reversed.len() * 4)
+        out.try_reserve_exact(reversed.len() * 4 + begin)
             .map_err(|_| Exhausted)?;
+        out.extend(std::iter::repeat_n('a', begin));
         out.extend(reversed.into_iter().rev());
-        Ok(out)
+        Ok((out, begin))
     }
 }
 
@@ -1482,14 +1543,17 @@ pub(super) fn search(
     {
         return (Verdict::OutOfBudget, Size::default());
     }
-    // `P²` pairs, 4 values of "read last" and 2 free modes, plus 4 per pair
+    // `P²` pairs, 5 values of "read last" and 2 free modes, plus 4 per pair
     // of instructions for every pair of branches.
     let square = length.saturating_mul(length);
-    let bound = graph.sites.iter().fold(square.saturating_mul(8), |sum, s| {
-        let n = s.entries.len();
-        let pairs = n.saturating_mul(n.saturating_sub(1)) / 2;
-        sum.saturating_add(square.saturating_mul(4).saturating_mul(pairs))
-    });
+    let bound = graph
+        .sites
+        .iter()
+        .fold(square.saturating_mul(10), |sum, s| {
+            let n = s.entries.len();
+            let pairs = n.saturating_mul(n.saturating_sub(1)) / 2;
+            sum.saturating_add(square.saturating_mul(4).saturating_mul(pairs))
+        });
     let mut search = Search::new(program, &graph, budget, rules);
     let found = search.run();
     let size = Size {

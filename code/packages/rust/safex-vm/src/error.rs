@@ -21,6 +21,8 @@ pub enum DiagnosticId {
     MalformedIr,
     /// `SFX-IR-002`: unknown IR or instruction-set version.
     UnknownVersion,
+    /// `SFX-IR-003`: a node inside a context that may not hold it.
+    Placement,
     /// `SFX-IR-004`: a capture inside a repetition.
     CaptureInRepetition,
     /// `SFX-IR-007`: an inconsistent policy combination.
@@ -33,7 +35,8 @@ pub enum DiagnosticId {
     NotSupportedInM1,
     /// `SFX-LIM-002`: the IR exceeds a size or depth budget.
     ParseLimit,
-    /// `SFX-LIM-003`: a repetition bound is too large.
+    /// `SFX-LIM-003`: a repetition bound, or the longest text of a window, is
+    /// too large.
     RepeatLimit,
     /// `SFX-LIM-004`: lowering would exceed a compile budget.
     CompileLimit,
@@ -60,6 +63,7 @@ impl DiagnosticId {
         match self {
             Self::MalformedIr => "SFX-IR-001",
             Self::UnknownVersion => "SFX-IR-002",
+            Self::Placement => "SFX-IR-003",
             Self::CaptureInRepetition => "SFX-IR-004",
             Self::InconsistentPolicies => "SFX-IR-007",
             Self::OverlappingStops => "SFX-PRIM-004",

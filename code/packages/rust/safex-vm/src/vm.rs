@@ -60,7 +60,7 @@
 use crate::error::{MatchError, MatchResource};
 use crate::limits::Limits;
 use crate::memo::{Memo, Rule};
-use crate::program::{Assertion, Inst, Program};
+use crate::program::{is_word, Assertion, Inst, Program};
 use std::rc::Rc;
 
 /// An unset capture slot.
@@ -189,7 +189,10 @@ pub(crate) fn holds(assertion: Assertion, text: &str, at: usize) -> bool {
     let bytes = text.as_bytes();
     let before = at.checked_sub(1).and_then(|i| bytes.get(i)).copied();
     let after = bytes.get(at).copied();
+    let word = |byte: Option<u8>| byte.is_some_and(is_word);
     match assertion {
+        Assertion::WordBoundary => word(before) != word(after),
+        Assertion::NotWordBoundary => word(before) == word(after),
         Assertion::StartOfText => at == 0,
         Assertion::EndOfText => at == text.len(),
         Assertion::StartOfLine => {
@@ -232,6 +235,8 @@ pub(crate) struct Vm<'a> {
     memo: Option<Memo>,
     /// One per `text up to` table.
     scanners: Vec<Scanner>,
+    /// What `after` / `before` windows are run in.
+    looks: crate::look::Scratch,
     /// The window of the search being run.
     from: usize,
     to: usize,
@@ -260,6 +265,7 @@ pub(crate) fn workspace_bytes(program: &Program) -> u64 {
     // Two lists, the seen marks, the closure stack (two successors per
     // instruction), and at most one live slot vector per list entry, per
     // `Save` executed at a position, and for the best match.
+    let looks = crate::look::Scratch::bytes(program);
     let per_inst = 2 * std::mem::size_of::<Thread>() as u64
         + 8
         + 2 * std::mem::size_of::<(usize, Slots)>() as u64
@@ -268,6 +274,7 @@ pub(crate) fn workspace_bytes(program: &Program) -> u64 {
         .saturating_mul(per_inst)
         .saturating_add(4 * slot_vector)
         .saturating_add(std::mem::size_of::<(usize, Slots)>() as u64)
+        .saturating_add(looks)
 }
 
 fn reserve<T>(capacity: usize) -> Result<Vec<T>, MatchError> {
@@ -320,6 +327,7 @@ impl<'a> Vm<'a> {
             best: None,
             memo: None,
             scanners,
+            looks: crate::look::Scratch::new(program)?,
             from: 0,
             to: text.len(),
             workspace: needed,
@@ -430,6 +438,16 @@ impl<'a> Vm<'a> {
             meters.charge(self.program.thread_cost(inst))?;
             match inst {
                 Inst::Scan(_) => self.stack.push((pc + 1, slots)),
+                Inst::Look(window) => {
+                    let passes =
+                        self.looks
+                            .test(self.program, self.text, pc, window, at, |cost| {
+                                meters.charge(cost)
+                            })?;
+                    if passes {
+                        self.stack.push((self.program.looks[window].exit, slots));
+                    }
+                }
                 // The VM's program has none; a thread that met one would die.
                 Inst::Oblige(..) => {}
                 Inst::Jmp(target) => self.stack.push((target, slots)),
@@ -632,6 +650,7 @@ mod tests {
             classes: vec![vec![(0, 0x7F)].into_boxed_slice()],
             tables: Vec::new(),
             scans: Vec::new(),
+            looks: Vec::new(),
             obliging: false,
             slot_count: 2,
         };

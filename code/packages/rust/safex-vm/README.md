@@ -15,9 +15,9 @@ formula is **modelled**. Do not describe it as verified.
 
 | Built | Not built (rejected with `SFX-M1-001`) |
 |---|---|
-| Literals, sets, sequence, choice, greedy repetition, `text up to` literal stops | Anchored stops, `Context`, equality nodes, `Nested`, `Intersect`, `Except`, `Param`, `Empty` |
+| Literals, sets, sequence, choice, greedy repetition, `text up to` literal stops, `after` / `before` windows | Anchored stops, equality nodes, `Nested`, `Intersect`, `Except`, `Param`, `Empty` |
 | Named captures outside repetition | Captures in repetition, value modifiers |
-| Text and line positions (CR LF, LF, CR) | Word boundaries, other line families |
+| Text and line positions (CR LF, LF, CR), ASCII word boundaries | Declared word sets, other line families |
 | Exact case | Case folding |
 | Leftmost-longest | Leftmost-first, lazy repetition |
 
@@ -30,6 +30,12 @@ stop begins, and with `include` the stop too. If no stop begins, the step does
 not match. No stop may be a prefix of or occur inside another
 (`SFX-PRIM-004`). It reads the input once per stop set however many searches
 run.
+
+## Windows and word boundaries
+
+`ir.context(behind, negated, child)` tests the text beside the position without
+consuming it; the child may match at most `max_context_chars` characters.
+`PositionKind::WordBoundary` uses the ASCII word set `0-9 A-Z _ a-z` only.
 
 ## The ambiguity check
 

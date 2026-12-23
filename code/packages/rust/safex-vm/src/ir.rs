@@ -185,9 +185,12 @@ pub enum PositionKind {
     StartOfLine(LineFamily),
     /// The end of the input, or just before a line break.
     EndOfLine(LineFamily),
-    /// Not in M1.
+    /// Exactly one of the characters around the position is a **word
+    /// character**: an ASCII letter, an ASCII digit or `_`
+    /// (`0-9 A-Z _ a-z`, and nothing else, so `é` is not one). The ends of
+    /// the text count as not being one.
     WordBoundary,
-    /// Not in M1.
+    /// Not a [`PositionKind::WordBoundary`].
     NotWordBoundary,
     /// Not in M1.
     EndBeforeFinalNewline(LineFamily),
@@ -201,8 +204,6 @@ pub enum NotInM1 {
     /// The `Empty` node. (An empty [`NodeKind::Seq`] also matches the empty
     /// string, and is supported.)
     Empty,
-    /// `Context` (lookaround).
-    Context,
     /// `SameChoice`.
     SameChoice,
     /// `SameCount`.
@@ -277,6 +278,22 @@ pub enum NodeKind {
         stops: Vec<String>,
         /// Consume the stop too (`text up to and including`).
         include: bool,
+    },
+    /// `after` / `not after` / `before` / `not before` (SAFEX20 §4.7, §9): a
+    /// zero-width test of the text next to the position. It holds when some
+    /// text ending here (`behind`) or starting here matches `child`, or, when
+    /// `negated`, when none does.
+    ///
+    /// `child` is literals, sets, sequences, choices, greedy repetition and
+    /// positions, of at most `max_context_chars` characters. Under `each line`
+    /// it never looks across a line break.
+    Context {
+        /// Look before the position (`after`), not after it (`before`).
+        behind: bool,
+        /// Hold when `child` does **not** match there.
+        negated: bool,
+        /// What is looked for.
+        child: NodeId,
     },
     /// A node kind M1 rejects.
     NotInM1(NotInM1),
@@ -395,6 +412,15 @@ impl Ir {
         self.add(NodeKind::ScanUpTo {
             stops: stops.iter().map(|&s| s.to_owned()).collect(),
             include,
+        })
+    }
+
+    /// A lookaround window; see [`NodeKind::Context`].
+    pub fn context(&mut self, behind: bool, negated: bool, child: NodeId) -> NodeId {
+        self.add(NodeKind::Context {
+            behind,
+            negated,
+            child,
         })
     }
 

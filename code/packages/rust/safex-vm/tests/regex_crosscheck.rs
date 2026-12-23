@@ -52,7 +52,7 @@ fn render(pattern: &Pattern, node: NodeId) -> String {
             other => panic!("{other:?}"),
         }
         .to_owned(),
-        NodeKind::ScanUpTo { .. } => panic!("not generated here"),
+        NodeKind::ScanUpTo { .. } | NodeKind::Context { .. } => panic!("not generated here"),
         NodeKind::NotInM1(kind) => panic!("{kind:?}"),
     }
 }
