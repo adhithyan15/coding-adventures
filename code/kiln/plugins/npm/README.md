@@ -15,7 +15,16 @@ bytes and returns values.
 | `ts-node-test` | exec | `tsc -p tsconfig.<action>.json`, then `node --test` |
 
 Actions named `install:<dep>` and `dep:<dep>` run in the sibling directory the
-manifest names as `file:../<dep>`.
+manifest names as `file:../<dep>`. A `dep:` action declares its dependency's
+`tsconfig.json`, not its sources: the pack adds exactly the paths in `files`.
+
+## The compiler's list
+
+Every configuration an action compiles with states `files`, and neither it nor
+anything it `extends` has `include`, `exclude` or `references`. The list equals
+the TypeScript inputs of the actions that use it; every `source` file is read by
+a build, every `test` file by a test action, and everything under `src/` is a
+`source`. Otherwise planning fails with `compile-list-mismatch`.
 
 ## The test gate
 

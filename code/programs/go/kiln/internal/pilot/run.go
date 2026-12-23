@@ -54,7 +54,9 @@ type Report struct {
 	Passed    bool              `json:"passed"`
 	Tools     map[string]string `json:"tools"`
 	ToolRoots []string          `json:"tool_roots"`
-	Actions   []ActionReport    `json:"actions"`
+	// Failures are about the package as a whole, before any action.
+	Failures []kp.Failure   `json:"failures"`
+	Actions  []ActionReport `json:"actions"`
 }
 
 // Run plans, runs and judges a package.  An error means the run could not be
@@ -66,6 +68,13 @@ func Run(ctx context.Context, c Config) (Report, error) {
 		return Report{}, err
 	}
 	report := Report{Schema: ReportSchema, Package: c.Package, Pack: p.packName, Passed: true}
+	if len(p.unaccounted) > 0 {
+		report.Passed, report.Failures = false, p.unaccounted
+		for _, f := range p.unaccounted {
+			_ = c.Report.Problem("FAIL " + f.Code + ": " + f.Detail)
+		}
+		return report, nil
+	}
 	t, err := probeTools(ctx, c, p.fragment)
 	if err != nil {
 		return Report{}, err

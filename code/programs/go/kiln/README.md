@@ -245,6 +245,22 @@ every file is hashed before and after, and the pack's `Judge` gives the verdict.
 Exit 0 means every action passed, 1 that something did not, 2 a usage error.
 There is no skipping: the flag is required.
 
+### Kiln accounts for every file
+
+Kiln's inputs and outputs are listed by path (KILN22 sections 3.4 and 3.6).
+Each tracked file of the package has an `@file:<path>` record with a role
+(`source`, `test`, `config` or `doc`); only the log's own files are exempt. A
+`null` value is a tombstone: the same pull request deletes the file, and adding
+it back needs a change that names the tombstone. Action inputs and outputs are
+exact paths; the one pattern is the fetch's dependency directory.
+
+Before anything runs, the tracked files are compared with the records:
+`undeclared-file`, `declared-file-missing`, `tombstoned-file-present`. The pack
+holds each compiler configuration's `files` to the declared sources
+(`compile-list-mismatch`). A declared output that is not written, or a written
+file that is not listed, fails the action, and so does a file the judge read
+that differs from the bytes that were staged (`judged-bytes-differ`).
+
 | piece | job |
 |---|---|
 | `internal/pilot` | the core: replay, plan, stage, run, judge. No host access; a test enforces the imports |

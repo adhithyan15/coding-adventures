@@ -76,8 +76,8 @@ func newHost() fakeHost {
 	return fakeHost{kinds: map[string]kp.EntryKind{}, files: map[string]string{
 		"package.json":                  `{"name":"@coding-adventures/lz77","devDependencies":{"typescript":"^5"}}`,
 		"package-lock.json":             `{}`,
-		"tsconfig.json":                 `{}`,
-		"tsconfig.unit.json":            `{"compilerOptions":{"outDir":"dist-unit","rootDir":"."},"files":["tests/lz77.test.ts","tests/hostile_headers.test.ts"],"include":[]}`,
+		"tsconfig.json":                 `{"files":["src/lz77.ts","src/index.ts"],"include":[]}`,
+		"tsconfig.unit.json":            `{"compilerOptions":{"outDir":"dist-unit","rootDir":"."},"files":["src/index.ts","src/lz77.ts","tests/lz77.test.ts","tests/hostile_headers.test.ts"],"include":[]}`,
 		"src/index.ts":                  barrelText,
 		"src/lz77.ts":                   "export const compress = 1;\n",
 		"tests/lz77.test.ts":            "import { describe } from \"node:test\";\n",
@@ -89,10 +89,10 @@ func declared() []kp.Declared {
 	manifest := []string{"package.json", "package-lock.json"}
 	with := func(extra ...string) []string { return append(extra, manifest...) }
 	return []kp.Declared{
-		{Name: "build", Rule: ruleBuild, Inputs: with("src/**/*.ts", "tsconfig.json"), Uses: []string{"install"}, Outputs: []string{"dist/**"}},
+		{Name: "build", Rule: ruleBuild, Inputs: with("src/index.ts", "src/lz77.ts", "tsconfig.json"), Uses: []string{"install"}, Outputs: []string{"dist/index.js", "dist/lz77.js"}},
 		{Name: "install", Rule: ruleInstall, Inputs: manifest, Outputs: []string{"node_modules/**"}},
-		{Name: "unit", Rule: ruleTest, Uses: []string{"install"}, Outputs: []string{"dist-unit/**"}, Tests: names,
-			Inputs: with("src/**/*.ts", "tests/hostile_headers.test.ts", "tests/lz77.test.ts", "tsconfig.json", "tsconfig.unit.json")},
+		{Name: "unit", Rule: ruleTest, Uses: []string{"install"}, Outputs: []string{"dist-unit/src/lz77.js"}, Tests: names,
+			Inputs: with("src/index.ts", "src/lz77.ts", "tests/hostile_headers.test.ts", "tests/lz77.test.ts", "tsconfig.json", "tsconfig.unit.json")},
 	}
 }
 

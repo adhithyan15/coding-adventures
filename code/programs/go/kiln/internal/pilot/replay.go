@@ -35,6 +35,7 @@ const (
 	maxHistory    = 16 << 20
 	maxList       = 4096
 	actionPrefix  = "@actions:action:"
+	filePrefix    = "@file:"
 	recordsPrefix = "pilot/"
 	recipeKey     = "@recipe"
 )
@@ -264,6 +265,53 @@ func stringList(value any, limit int, allowEmpty bool) ([]string, error) {
 	return out, nil
 }
 
+// The roles of a file record.  A null value removes the file (a tombstone),
+// and only a later record that names the tombstone brings the path back.
+const (
+	RoleSource = "source"
+	RoleTest   = "test"
+	RoleConfig = "config"
+	RoleDoc    = "doc"
+)
+
+var segmentName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+// validateFile checks a record of a file Kiln accounts for.
+func validateFile(value any) error {
+	o, err := exact(value, "role")
+	if err != nil {
+		return err
+	}
+	switch o["role"] {
+	case RoleSource, RoleTest, RoleConfig, RoleDoc:
+		return nil
+	}
+	return errors.New("a file is source, test, config or doc")
+}
+
+// filePath names one file relative to the package: no pattern and no way out.
+func filePath(p string) error {
+	if len(p) > 200 {
+		return errors.New("invalid file path")
+	}
+	for _, part := range strings.Split(p, "/") {
+		if !segmentName.MatchString(part) || part == "." || part == ".." {
+			return errors.New("invalid file path")
+		}
+	}
+	return nil
+}
+
+// pattern reports whether a path is a glob.
+func pattern(p string) bool { return strings.ContainsAny(p, "*?[") }
+
+// fetchOutput is the one pattern an action may declare: the dependency
+// directory its rule's pack says a fetch fills.
+func fetchOutput(path, allowed string) bool {
+	before, ok := strings.CutSuffix("/"+path, "/"+allowed)
+	return allowed != "" && ok && !pattern(before)
+}
+
 // relativePattern is a path or glob relative to the package; ".." may only
 // lead it.
 func relativePattern(p string) error {
@@ -290,7 +338,7 @@ func prose(value any) bool {
 	return ok && strings.TrimFunc(s, isSpace) != "" && len(s) <= 8192
 }
 
-func validateAction(value any) error {
+func validateAction(value any, fetched map[string]string) error {
 	o, err := exact(value, "rule", "inputs", "uses", "outputs", "tests", "removed_tests", "why")
 	if err != nil {
 		return err
@@ -313,6 +361,10 @@ func validateAction(value any) error {
 			case "inputs", "outputs":
 				if err := relativePattern(v); err != nil {
 					return err
+				}
+				rule := o["rule"].(string) // checked above
+				if pattern(v) && (l.field == "inputs" || !fetchOutput(v, fetched[rule])) {
+					return errors.New("an action lists each file; " + v + " is a pattern")
 				}
 			case "uses":
 				if !actionName.MatchString(v) {
@@ -406,7 +458,7 @@ type change struct {
 	value    any
 }
 
-func validateChange(value any) (change, error) {
+func validateChange(value any, fetched map[string]string) (change, error) {
 	o, err := exact(value, "key", "previous", "value")
 	if err != nil {
 		return change{}, err
@@ -416,7 +468,12 @@ func validateChange(value any) (change, error) {
 		return change{}, errors.New("a change has no key")
 	}
 	isAction := strings.HasPrefix(key, actionPrefix)
+	isFile := strings.HasPrefix(key, filePrefix)
 	switch {
+	case isFile:
+		if err := filePath(key[len(filePrefix):]); err != nil {
+			return change{}, err
+		}
 	case isAction:
 		if !actionName.MatchString(key[len(actionPrefix):]) {
 			return change{}, errors.New("invalid action name")
@@ -439,9 +496,13 @@ func validateChange(value any) (change, error) {
 	switch {
 	case key == recipeKey:
 		err = validateRecipe(c.value)
+	case isFile && c.value == nil && len(c.previous) == 0:
+		err = errors.New("a tombstone must name what it removes")
 	case c.value == nil:
 	case isAction:
-		err = validateAction(c.value)
+		err = validateAction(c.value, fetched)
+	case isFile:
+		err = validateFile(c.value)
 	default:
 		var f map[string]any
 		if f, err = exact(c.value, "sha256", "mode"); err == nil {
@@ -457,8 +518,10 @@ func validateChange(value any) (change, error) {
 
 // Replay reduces a package's shards, keyed by file name within its change
 // directory.  Names under "pilot/" are records, not shards, and are ignored,
-// as is every other name that does not start "kiln-".
-func Replay(shards map[string][]byte, pkg string, allowForks bool) (State, error) {
+// as is every other name that does not start "kiln-".  fetched maps a rule to
+// the only pattern its outputs may declare; it comes from the packs, so that
+// this package knows no tool.
+func Replay(shards map[string][]byte, pkg string, allowForks bool, fetched map[string]string) (State, error) {
 	names := make([]string, 0, len(shards))
 	total := 0
 	for name, data := range shards {
@@ -485,7 +548,7 @@ func Replay(shards map[string][]byte, pkg string, allowForks bool) (State, error
 		if name != "kiln-"+sum(data)+".json" {
 			return State{}, errors.New("shard filename digest does not match its bytes: " + name)
 		}
-		if err := addShard(groups, data, pkg); err != nil {
+		if err := addShard(groups, data, pkg, fetched); err != nil {
 			return State{}, errors.New(name + ": " + err.Error())
 		}
 		digests = append(digests, sum(data))
@@ -517,7 +580,7 @@ func Replay(shards map[string][]byte, pkg string, allowForks bool) (State, error
 	return state, nil
 }
 
-func addShard(groups map[string]map[string]change, data []byte, pkg string) error {
+func addShard(groups map[string]map[string]change, data []byte, pkg string, fetched map[string]string) error {
 	doc, err := decode(data)
 	if err != nil {
 		return err
@@ -538,7 +601,7 @@ func addShard(groups map[string]map[string]change, data []byte, pkg string) erro
 	}
 	keys := map[string]bool{}
 	for _, raw := range changes {
-		c, err := validateChange(raw)
+		c, err := validateChange(raw, fetched)
 		if err != nil {
 			return err
 		}

@@ -5,6 +5,10 @@
   it and judges it through a compiled-in pack. There is no skipping.
 - The change log reducer in Go, checked against the Python one by shared
   vectors, and `@actions:action:<name>` keys in both.
+- `@file:<path>` records with roles and `null` tombstones in both reducers.
+  Action inputs and outputs are exact paths.
+- The `undeclared-file`, `declared-file-missing`, `tombstoned-file-present` and
+  `judged-bytes-differ` checks.
 - A core string check: no core source names a language or its tools.
 
 ### Changed

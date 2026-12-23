@@ -352,10 +352,12 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 	// not fail to create a file, make the directory and retry (which a tracer
 	// cannot follow).
 	for _, o := range run.outputs {
-		if prefix, ok := strings.CutSuffix(o, "/**"); ok {
-			if err := dir.MkdirAll(prefix); err != nil {
-				return run, err
-			}
+		prefix, pattern := strings.CutSuffix(o, "/**")
+		if !pattern {
+			prefix = path.Dir(o)
+		}
+		if err := dir.MkdirAll(prefix); err != nil {
+			return run, err
 		}
 	}
 	env := environment(c, t, dir.Tmp(), a)
@@ -395,6 +397,24 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 	}
 	for _, f := range changed(before, run.after, run.outputs) {
 		run.verdict.Fail(f.Code, f.Detail)
+	}
+	if a.Kind == kp.Exec {
+		for _, o := range run.outputs {
+			if run.after[o].Kind != RegularFile {
+				run.verdict.Fail("declared-output-missing", o)
+			}
+		}
+	}
+	// The bytes judged must be the bytes that ran.
+	staged := make([]string, 0, len(run.inputs))
+	for n := range run.inputs {
+		staged = append(staged, n)
+	}
+	sort.Strings(staged)
+	for _, n := range staged {
+		if read, ok := p.view.seen[n]; ok && read != run.inputs[n] {
+			run.verdict.Fail("judged-bytes-differ", n)
+		}
 	}
 	// The core's own floor, whatever the pack says: every argv ran, exited 0
 	// and printed no more than is kept.

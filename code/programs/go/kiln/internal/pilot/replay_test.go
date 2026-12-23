@@ -33,7 +33,7 @@ func TestReplayAgreesWithPython(t *testing.T) {
 			for name, text := range v.Shards {
 				shards[name] = []byte(text)
 			}
-			got, err := Replay(shards, v.Package, v.Forks)
+			got, err := Replay(shards, v.Package, v.Forks, map[string]string{"npm-ci": "node_modules/**"})
 			if v.State == nil {
 				if err == nil {
 					t.Fatal("Python refuses this and Go accepted it")
@@ -57,14 +57,14 @@ func TestReplayAgreesWithPython(t *testing.T) {
 
 func TestReplayLimits(t *testing.T) {
 	big := []byte(strings.Repeat(" ", maxShard+1))
-	if _, err := Replay(map[string][]byte{"kiln-x.json": big}, "p", false); err == nil {
+	if _, err := Replay(map[string][]byte{"kiln-x.json": big}, "p", false, nil); err == nil {
 		t.Error("a huge shard")
 	}
 	many := map[string][]byte{}
 	for i := 0; i <= maxShards; i++ {
 		many[strings.Repeat("a", 1)+string(rune('A'+i%26))+strings.Repeat("b", i/26)] = nil
 	}
-	if _, err := Replay(many, "p", false); err == nil {
+	if _, err := Replay(many, "p", false, nil); err == nil {
 		t.Error("too many shards")
 	}
 	deep := strings.Repeat("[", 64)

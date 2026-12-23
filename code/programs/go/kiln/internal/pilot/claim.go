@@ -33,6 +33,9 @@ type planned struct {
 	fragment kp.Fragment
 	actions  map[string]kp.Action
 	view     *reader
+	// unaccounted are files the log and the tree disagree about.  Nothing
+	// runs while there are any.
+	unaccounted []kp.Failure
 }
 
 // packageDir turns "<language>/<name>" into a repository path.
@@ -71,22 +74,36 @@ func plan(c Config) (planned, error) {
 	if len(files) == 0 {
 		return p, errors.New("no tracked files under " + p.dir)
 	}
-	state, err := Replay(shards, c.Package, false)
+	fetched := map[string]string{}
+	for _, pack := range c.Packs {
+		for rule, output := range pack.Describe().Fetched {
+			fetched[rule] = output
+		}
+	}
+	state, err := Replay(shards, c.Package, false, fetched)
 	if err != nil {
 		return p, err
 	}
 	if p.declared, err = declarations(state); err != nil {
 		return p, err
 	}
+	roles, tombstoned := fileRoles(state)
+	regular := func(name string) bool {
+		f, err := c.Texts.Open(name)
+		return err == nil && f.Close() == nil
+	}
+	if p.unaccounted, err = account(p.dir, p.tracked, p.declared, roles, tombstoned, regular); err != nil || len(p.unaccounted) > 0 {
+		return p, err
+	}
 	declared := sortedDeclared(p.declared)
-	view := &reader{texts: c.Texts, dir: p.dir, files: files}
+	view := &reader{texts: c.Texts, dir: p.dir, files: files, seen: map[string]string{}}
 	for _, d := range declared {
 		view.inputs = append(view.inputs, d.Inputs...)
 	}
 	if p.pack, p.packName, err = claim(c.Packs, files, view); err != nil {
 		return p, err
 	}
-	if p.fragment, err = p.pack.Expand(kp.Declaration{Actions: declared}, view); err != nil {
+	if p.fragment, err = p.pack.Expand(kp.Declaration{Actions: declared, Files: roles}, view); err != nil {
 		return p, err
 	}
 	if p.actions, err = checkFragment(p.declared, p.fragment); err != nil {
@@ -173,7 +190,7 @@ func checkFragment(declared map[string]kp.Declared, f kp.Fragment) (map[string]k
 		if _, dup := actions[a.Name]; !ok || dup {
 			return nil, errors.New("the pack returned an action that was not declared once: " + a.Name)
 		}
-		if a.Rule != d.Rule || !same(a.Uses, d.Uses) || !same(a.Inputs, d.Inputs) || !same(a.Outputs, d.Outputs) || !same(a.Tests, d.Tests) {
+		if a.Rule != d.Rule || !same(a.Uses, d.Uses) || !declaredInputs(d, a.Inputs) || !same(a.Outputs, d.Outputs) || !same(a.Tests, d.Tests) {
 			return nil, errors.New("the pack changed the declaration of " + a.Name)
 		}
 		if len(a.Argv) == 0 {
@@ -183,6 +200,11 @@ func checkFragment(declared map[string]kp.Declared, f kp.Fragment) (map[string]k
 			if len(argv) == 0 || !known[argv[0]] {
 				return nil, errors.New("action " + a.Name + " starts a program that is not a declared tool")
 			}
+		}
+		// What an action makes is listed file by file.  A fetch fills a
+		// dependency directory, whose contents the lockfile lists.
+		if a.Kind == kp.Exec && strings.ContainsAny(strings.Join(a.Outputs, "\n"), "*?[") {
+			return nil, errors.New("action " + a.Name + ": an output is one file, not a pattern")
 		}
 		if a.Kind != kp.Fetch && (a.Kind != kp.Exec || a.Network) {
 			return nil, errors.New("action " + a.Name + ": only a fetch may use the network")
@@ -197,6 +219,28 @@ func checkFragment(declared map[string]kp.Declared, f kp.Fragment) (map[string]k
 		return nil, errors.New("no action runs any test; a package cannot pass untested")
 	}
 	return actions, nil
+}
+
+// declaredInputs holds a pack to the declared inputs.  The one addition is to
+// a "dep:" action, whose dependency lists its own files: they may only lie
+// under a directory outside the package that the declaration already names.
+func declaredInputs(d kp.Declared, inputs []string) bool {
+	if !strings.HasPrefix(d.Name, "dep:") || len(inputs) <= len(d.Inputs) {
+		return same(d.Inputs, inputs)
+	}
+	if !same(d.Inputs, inputs[:len(d.Inputs)]) {
+		return false
+	}
+	for _, added := range inputs[len(d.Inputs):] {
+		under := false
+		for _, in := range d.Inputs {
+			under = under || (strings.HasPrefix(in, "../") && strings.HasPrefix(added, path.Dir(in)+"/"))
+		}
+		if !under || pattern(added) || path.Clean(added) != added {
+			return false
+		}
+	}
+	return true
 }
 
 func same(a, b []string) bool {
@@ -267,6 +311,9 @@ type reader struct {
 	dir    string
 	files  kp.FileList
 	inputs []string
+	// seen is the hash of every file a pack read, so that what was judged can
+	// be held to what was staged and run.
+	seen map[string]string
 }
 
 func (r *reader) allowed(rel string) bool {
@@ -328,7 +375,17 @@ func (r *reader) ReadFile(rel string) ([]byte, error) {
 	if path.Clean(rel) != rel || !r.allowed(rel) {
 		return nil, errors.New(rel + " is neither in the package nor a declared input")
 	}
-	return readText(r.texts, full)
+	data, err := readText(r.texts, full)
+	if err != nil {
+		return nil, err
+	}
+	// Two reads that differ leave a hash no staged file can have.
+	if before, again := r.seen[full]; again && before != sum(data) {
+		r.seen[full] = "changed while being read"
+	} else if !again {
+		r.seen[full] = sum(data)
+	}
+	return data, nil
 }
 
 // Glob lists the package's own files matching a pattern.

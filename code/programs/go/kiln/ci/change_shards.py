@@ -14,6 +14,12 @@ MAX_HISTORY = 16 << 20
 # KILN22 section 3.4: a package also declares its ACTIONS in the same log, as
 # keys "@actions:action:<name>".  Run records and revocations are not shards;
 # they live under pilot/ and this reducer never looks at them.
+FILE_PREFIX = "@file:"
+SEGMENT = re.compile(r"[A-Za-z0-9_.-]+")
+# The one rule whose outputs may be a pattern: a fetch fills a dependency
+# directory, and the lockfile (a listed input) fixes what goes in it.
+FETCH_RULE, FETCH_OUTPUT = "npm-ci", "node_modules/**"
+GLOB = ("*", "?", "[")
 ACTION_PREFIX = "@actions:action:"
 ACTION_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?\Z")
 RECORDS_DIR = "pilot/"
@@ -122,11 +128,38 @@ def validate_action(action):
     _strings(action["removed_tests"], "removed_tests", 512)
     for pattern in action["inputs"] + action["outputs"]:
         _relative_pattern(pattern)
+    for path in action["inputs"]:
+        if any(c in path for c in GLOB):
+            raise ValueError("an input is one file, not a pattern")
+    for path in action["outputs"]:
+        if any(c in path for c in GLOB) and not (
+                action["rule"] == FETCH_RULE
+                and ("/" + path).endswith("/" + FETCH_OUTPUT)
+                and not any(c in path[:-len(FETCH_OUTPUT)] for c in GLOB)):
+            raise ValueError("an output is one file, except a fetch's dependency directory")
     if any(not ACTION_NAME.fullmatch(use) for use in action["uses"]):
         raise ValueError("invalid action name in uses")
     why = action["why"]
     if not isinstance(why, str) or not why.strip() or len(why.encode()) > 8192:
         raise ValueError("an action must say why it exists")
+
+
+def validate_file(value):
+    """A file Kiln accounts for.  Its removal is a null value, not this."""
+    exact(value, ("role",))
+    if value["role"] not in ("source", "test", "config", "doc"):
+        raise ValueError("a file is source, test, config or doc")
+
+
+def _file_path(path):
+    """One file, relative to the package: no pattern and no way out of it."""
+    if len(path) > 200 or any(not SEGMENT.fullmatch(p) or p in {".", ".."}
+                              for p in path.split("/")):
+        raise ValueError("invalid file path")
+
+
+def is_file_key(key):
+    return isinstance(key, str) and key.startswith(FILE_PREFIX)
 
 
 def is_action_key(key):
@@ -139,6 +172,8 @@ def validate_change(change):
     if is_action_key(key):
         if not ACTION_NAME.fullmatch(key[len(ACTION_PREFIX):]):
             raise ValueError("invalid action name")
+    elif is_file_key(key):
+        _file_path(key[len(FILE_PREFIX):])
     elif key != "@recipe":
         flat_name(key)
     if (not isinstance(previous, list) or len(previous) > 64
@@ -150,6 +185,11 @@ def validate_change(change):
     elif is_action_key(key):
         if value is not None:
             validate_action(value)
+    elif is_file_key(key):
+        if value is not None:
+            validate_file(value)
+        elif not previous:
+            raise ValueError("a tombstone must name what it removes")
     elif value is not None:
         exact(value, ("sha256", "mode"))
         if (not isinstance(value["sha256"], str) or not HEX.fullmatch(value["sha256"])
@@ -335,8 +375,8 @@ def changes_for(state, files, recipe):
     desired = {name: file_fact(data) for name, data in files.items()} | {"@recipe": recipe}
     changes = []
     for key in sorted(set(desired) | set(state["heads"])):
-        if is_action_key(key):
-            continue  # A file comparison never tombstones an action.
+        if key.startswith("@") and key != "@recipe":
+            continue  # A content comparison never removes a declaration.
         value = desired.get(key)
         if key not in state["heads"] or state["values"].get(key) != value or len(state["heads"][key]) != 1:
             changes.append({"key": key, "previous": state["heads"].get(key, []), "value": value})

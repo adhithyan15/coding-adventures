@@ -14,6 +14,10 @@
 //	ts-build      exec   tsc -p tsconfig.json
 //	ts-node-test  exec   tsc -p tsconfig.<action>.json, then the test runner
 //
+// The compiler gets exactly the "files" of its configuration, and Expand holds
+// that list to the declarations (compile-list-mismatch).  No pattern, and no
+// import, adds a file: one that is not an input is not staged.
+//
 // An action named "dep:<name>" or "install:<name>" runs in the sibling
 // directory that the package's manifest references as "file:../<name>".
 //
@@ -70,6 +74,10 @@ const (
 	minPercent = 95
 
 	compiler = "node_modules/typescript/bin/tsc"
+
+	// dependencies is the one pattern an action may declare as an output:
+	// the directory the install fills, as fixed by the lockfile.
+	dependencies = "node_modules/**"
 )
 
 // locateManager evaluates to the path of the package manager's entry script,
@@ -93,7 +101,8 @@ func New() Pack { return Pack{} }
 
 // Describe names the pack and its rules.
 func (Pack) Describe() kp.Description {
-	return kp.Description{Name: "npm", Version: "1", Rules: []string{ruleInstall, ruleBuild, ruleTest}}
+	return kp.Description{Name: "npm", Version: "1", Rules: []string{ruleInstall, ruleBuild, ruleTest},
+		Fetched: map[string]string{ruleInstall: dependencies}}
 }
 
 // manifest is the part of package.json the pack reads.
@@ -207,6 +216,7 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 			installs[d.Name] = dir
 		}
 	}
+	compile := compilation{lists: compileLists{}, configs: map[string][]string{}, built: map[string]bool{}, tested: map[string]bool{}}
 	for _, d := range decl.Actions {
 		dir, err := directoryOf(d.Name, deps)
 		if err != nil {
@@ -221,9 +231,9 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 		case ruleInstall:
 			err = install(&a, d, dir, deps)
 		case ruleBuild:
-			err = build(&a, d, dir)
+			err = build(&a, d, dir, read, compile)
 		case ruleTest:
-			err = test(&a, d, dir, read)
+			err = test(&a, d, dir, read, compile)
 		default:
 			err = errors.New("unknown rule " + d.Rule)
 		}
@@ -234,6 +244,9 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 			return kp.Fragment{}, errors.New("action " + d.Name + ": " + err.Error())
 		}
 		frag.Actions = append(frag.Actions, a)
+	}
+	if err := compile.lists.check(decl.Files, compile.configs, compile.built, compile.tested); err != nil {
+		return kp.Fragment{}, err
 	}
 	return frag, nil
 }
@@ -262,7 +275,7 @@ func install(a *kp.Action, d kp.Declared, dir string, deps map[string]string) er
 	a.Kind, a.Network = kp.Fetch, true
 	a.PassEnv = []string{"NODE_EXTRA_CA_CERTS"}
 	a.Argv = [][]string{{"node", "{npm-cli}", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}}
-	want := path.Join(dir, "node_modules") + "/**"
+	want := path.Join(dir, dependencies)
 	if len(d.Outputs) != 1 || d.Outputs[0] != want {
 		return errors.New("outputs must be exactly " + want)
 	}
@@ -280,24 +293,194 @@ func install(a *kp.Action, d kp.Declared, dir string, deps map[string]string) er
 	return need(d, files...)
 }
 
-func build(a *kp.Action, d kp.Declared, dir string) error {
+func build(a *kp.Action, d kp.Declared, dir string, read kp.Reader, c compilation) error {
 	a.Argv = [][]string{{"node", compiler, "-p", "tsconfig.json"}}
-	return need(d, path.Join(dir, "package.json"), path.Join(dir, "package-lock.json"), path.Join(dir, "tsconfig.json"))
+	config := path.Join(dir, "tsconfig.json")
+	if err := need(d, path.Join(dir, "package.json"), path.Join(dir, "package-lock.json"), config); err != nil {
+		return err
+	}
+	cfg, err := readConfig(d, config, read)
+	if err != nil {
+		return err
+	}
+	if dir != "." {
+		return dependencySources(a, d, dir, cfg)
+	}
+	c.note(d, config, cfg.Files, c.built)
+	return nil
 }
 
-// testConfig is the part of a test tsconfig the pack checks.
-type testConfig struct {
+// dependencySources adds to a "dep:" action the files its dependency's
+// configuration lists.  That list is the one source of truth, so the
+// declaration does not copy it.
+func dependencySources(a *kp.Action, d kp.Declared, dir string, cfg compilerConfig) error {
+	if !strings.HasPrefix(d.Name, "dep:") {
+		return errors.New("only a dep: action builds another directory")
+	}
+	for _, in := range d.Inputs {
+		if strings.HasPrefix(in, dir+"/") && isSource(in) {
+			return mismatch(in + " is listed by the dependency, not by this declaration")
+		}
+	}
+	inputs := append([]string(nil), d.Inputs...)
+	for _, f := range cfg.Files {
+		if f == "" || f != path.Clean(f) || path.IsAbs(f) || f == ".." || strings.HasPrefix(f, "../") ||
+			strings.ContainsAny(f, "*?[") || !isSource(f) {
+			return mismatch(path.Join(dir, "tsconfig.json") + ` "files" may only list sources inside the dependency, not ` + f)
+		}
+		inputs = append(inputs, path.Join(dir, f))
+	}
+	a.Inputs = inputs
+	return nil
+}
+
+// compilerConfig is the part of a compiler configuration the pack checks.
+type compilerConfig struct {
 	Files           []string `json:"files"`
 	Include         []string `json:"include"`
+	Exclude         []string `json:"exclude"`
+	Extends         string   `json:"extends"`
+	References      []any    `json:"references"`
 	CompilerOptions struct {
 		OutDir  string `json:"outDir"`
 		RootDir string `json:"rootDir"`
 	} `json:"compilerOptions"`
 }
 
+// compileLists gathers, for each compiler configuration of the package, the
+// TypeScript files of the package declared as inputs of the actions that
+// compile with it.
+type compileLists map[string]map[string]bool
+
+func isSource(name string) bool {
+	for _, ext := range []string{".ts", ".tsx", ".mts", ".cts"} {
+		if strings.HasSuffix(name, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+func mismatch(detail string) error { return errors.New("compile-list-mismatch: " + detail) }
+
+// readConfig reads one configuration and everything it extends.  Neither may
+// name files by pattern: the list the compiler gets is the "files" one.
+func readConfig(d kp.Declared, config string, read kp.Reader) (compilerConfig, error) {
+	var first compilerConfig
+	seen := map[string]bool{}
+	for at := config; at != ""; {
+		var cfg compilerConfig
+		if seen[at] || len(seen) == 8 {
+			return first, mismatch(config + " extends itself or too many")
+		}
+		if err := need(d, at); err != nil {
+			return first, err
+		}
+		data, err := read.ReadFile(at)
+		if err != nil {
+			return first, err
+		}
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			return first, errors.New(at + " is not plain JSON: " + err.Error())
+		}
+		if len(cfg.Include) != 0 || len(cfg.Exclude) != 0 || len(cfg.References) != 0 {
+			return first, mismatch(at + ` may not have "include", "exclude" or "references"`)
+		}
+		if len(seen) == 0 {
+			first = cfg
+		}
+		seen[at] = true
+		parent := cfg.Extends
+		if parent == "" {
+			break
+		}
+		if !strings.HasPrefix(parent, "./") && !strings.HasPrefix(parent, "../") || !strings.HasSuffix(parent, ".json") {
+			return first, mismatch(at + " must extend a .json file by relative path")
+		}
+		at = path.Join(path.Dir(at), parent)
+	}
+	if len(first.Files) == 0 {
+		return first, mismatch(config + ` must state "files"`)
+	}
+	return first, nil
+}
+
+// add records that an action compiles with config, and which of the package's
+// sources it declares.
+func (l compileLists) add(d kp.Declared, dir, config string) {
+	if l[config] == nil {
+		l[config] = map[string]bool{}
+	}
+	for _, in := range d.Inputs {
+		if rel, ours := inPackage(dir, in); ours && isSource(rel) {
+			l[config][rel] = true
+		}
+	}
+}
+
+// inPackage gives an input's path within the package at dir.
+func inPackage(dir, in string) (string, bool) {
+	if dir != "." {
+		return strings.CutPrefix(in, dir+"/")
+	}
+	return in, !strings.HasPrefix(in, "../")
+}
+
+// compilation is what the declared actions compile, gathered for check.
+type compilation struct {
+	lists         compileLists
+	configs       map[string][]string // configuration -> its "files"
+	built, tested map[string]bool     // package files a build or a test reads
+}
+
+func (c compilation) note(d kp.Declared, config string, files []string, read map[string]bool) {
+	c.configs[config] = files
+	c.lists.add(d, ".", config)
+	for _, in := range d.Inputs {
+		read[in] = true
+	}
+}
+
+// check holds each configuration's "files" to the declarations, and the file
+// records to what is compiled.
+func (l compileLists) check(files map[string]string, configs map[string][]string, built, tested map[string]bool) error {
+	for _, config := range sortedKeys(l) {
+		var want []string
+		for f := range l[config] {
+			want = append(want, f)
+		}
+		got := append([]string(nil), configs[config]...)
+		sort.Strings(want)
+		sort.Strings(got)
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			return mismatch(config + ` "files" must list exactly the declared sources: ` + strings.Join(want, ", "))
+		}
+	}
+	for _, f := range sortedKeys(files) {
+		switch {
+		case strings.HasPrefix(f, "src/") && files[f] != "source":
+			return mismatch(f + " is under src/ and must have the role source")
+		case files[f] == "source" && !built[f]:
+			return mismatch(f + " is a source that no build reads")
+		case files[f] == "test" && isSource(f) && !tested[f]:
+			return mismatch(f + " is a test that no test action reads")
+		}
+	}
+	return nil
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 // test compiles exactly the declared test files and runs them with the two
 // coverage floors.
-func test(a *kp.Action, d kp.Declared, dir string, read kp.Reader) error {
+func test(a *kp.Action, d kp.Declared, dir string, read kp.Reader, c compilation) error {
 	if dir != "." {
 		return errors.New("tests run in the package itself")
 	}
@@ -308,15 +491,11 @@ func test(a *kp.Action, d kp.Declared, dir string, read kp.Reader) error {
 	if err := need(d, "package.json", "package-lock.json", "tsconfig.json", config); err != nil {
 		return err
 	}
-	if len(d.Outputs) != 1 || !strings.HasSuffix(d.Outputs[0], "/**") {
-		return errors.New("outputs must be one directory pattern")
-	}
-	out := strings.TrimSuffix(d.Outputs[0], "/**")
 	var files []string
 	for _, in := range d.Inputs {
 		if strings.HasSuffix(in, ".test.ts") {
-			if strings.ContainsAny(in, "*?") || !strings.HasPrefix(in, "tests/") {
-				return errors.New("test files must be named one by one under tests/, not " + in)
+			if !strings.HasPrefix(in, "tests/") {
+				return errors.New("test files live under tests/, not " + in)
 			}
 			files = append(files, in)
 		}
@@ -325,26 +504,19 @@ func test(a *kp.Action, d kp.Declared, dir string, read kp.Reader) error {
 		return errors.New("no test files are declared")
 	}
 	sort.Strings(files)
-	data, err := read.ReadFile(config)
+	cfg, err := readConfig(d, config, read)
 	if err != nil {
 		return err
 	}
-	var cfg testConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return errors.New(config + " is not plain JSON: " + err.Error())
+	c.note(d, config, cfg.Files, c.tested)
+	out := cfg.CompilerOptions.OutDir
+	if out == "" || out != path.Clean(out) || out == "." || strings.HasPrefix(out, "..") || cfg.CompilerOptions.RootDir != "." {
+		return errors.New(config + ` must set rootDir "." and an outDir inside the package`)
 	}
-	listed := append([]string(nil), cfg.Files...)
-	sort.Strings(listed)
-	if strings.Join(listed, "\n") != strings.Join(files, "\n") {
-		return errors.New(config + ` "files" must list exactly the declared test files`)
-	}
-	for _, inc := range cfg.Include {
-		if strings.Contains(inc, "tests") {
-			return errors.New(config + ` "include" must not add tests`)
+	for _, o := range d.Outputs {
+		if !strings.HasPrefix(o, out+"/") {
+			return errors.New("every output is under " + out + ", not " + o)
 		}
-	}
-	if cfg.CompilerOptions.OutDir != out || cfg.CompilerOptions.RootDir != "." {
-		return errors.New(config + ` must set rootDir "." and outDir "` + out + `"`)
 	}
 	// Both include patterns are needed: with source maps the runtime applies
 	// them to the compiled path and to the mapped one, and either alone gives

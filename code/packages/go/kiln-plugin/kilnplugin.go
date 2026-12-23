@@ -38,6 +38,9 @@ type Description struct {
 	Name    string
 	Version string
 	Rules   []string
+	// Fetched maps a fetch rule to the only pattern its outputs may declare,
+	// such as a dependency directory a lockfile fills.
+	Fetched map[string]string
 }
 
 // EntryKind is what a directory entry is.  Links are never followed.
@@ -119,6 +122,9 @@ type Declared struct {
 // Declaration is every declared action of one package.
 type Declaration struct {
 	Actions []Declared
+	// Files is every declared file of the package: path to role (source, test,
+	// config or doc).
+	Files map[string]string
 }
 
 // Tool is a program the pack needs, with the exact version it was pinned to.

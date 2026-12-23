@@ -1,7 +1,7 @@
 {
   "schema": "kiln-change/1",
   "package": "typescript/lz77",
-  "note": "Declare lz77's install, build and unit actions (KILN22 slice 1). Test names are those of the node:test files at this commit.",
+  "note": "lz77's declarations for the Kiln pilot: every action input and output by name, and a role for every file of the package.",
   "changes": [
     {
       "key": "@actions:action:install",
@@ -27,7 +27,8 @@
       "value": {
         "rule": "ts-build",
         "inputs": [
-          "src/**/*.ts",
+          "src/index.ts",
+          "src/lz77.ts",
           "tsconfig.json",
           "package.json",
           "package-lock.json"
@@ -36,7 +37,10 @@
           "install"
         ],
         "outputs": [
-          "dist/**"
+          "dist/index.d.ts",
+          "dist/index.js",
+          "dist/lz77.d.ts",
+          "dist/lz77.js"
         ],
         "tests": [],
         "removed_tests": [],
@@ -49,7 +53,8 @@
       "value": {
         "rule": "ts-node-test",
         "inputs": [
-          "src/**/*.ts",
+          "src/index.ts",
+          "src/lz77.ts",
           "tests/hostile_headers.test.ts",
           "tests/lz77.test.ts",
           "tsconfig.json",
@@ -61,7 +66,14 @@
           "install"
         ],
         "outputs": [
-          "dist-unit/**"
+          "dist-unit/src/index.js",
+          "dist-unit/src/index.js.map",
+          "dist-unit/src/lz77.js",
+          "dist-unit/src/lz77.js.map",
+          "dist-unit/tests/hostile_headers.test.js",
+          "dist-unit/tests/hostile_headers.test.js.map",
+          "dist-unit/tests/lz77.test.js",
+          "dist-unit/tests/lz77.test.js.map"
         ],
         "tests": [
           "lz77 hostile headers > max count header only",
@@ -106,6 +118,90 @@
         ],
         "removed_tests": [],
         "why": "Unit tests with the 95% line and branch gate."
+      }
+    },
+    {
+      "key": "@file:BUILD",
+      "previous": [],
+      "value": {
+        "role": "config"
+      }
+    },
+    {
+      "key": "@file:CHANGELOG.md",
+      "previous": [],
+      "value": {
+        "role": "doc"
+      }
+    },
+    {
+      "key": "@file:README.md",
+      "previous": [],
+      "value": {
+        "role": "doc"
+      }
+    },
+    {
+      "key": "@file:package.json",
+      "previous": [],
+      "value": {
+        "role": "config"
+      }
+    },
+    {
+      "key": "@file:package-lock.json",
+      "previous": [],
+      "value": {
+        "role": "config"
+      }
+    },
+    {
+      "key": "@file:tsconfig.json",
+      "previous": [],
+      "value": {
+        "role": "config"
+      }
+    },
+    {
+      "key": "@file:tsconfig.test.json",
+      "previous": [],
+      "value": {
+        "role": "config"
+      }
+    },
+    {
+      "key": "@file:tsconfig.unit.json",
+      "previous": [],
+      "value": {
+        "role": "config"
+      }
+    },
+    {
+      "key": "@file:src/index.ts",
+      "previous": [],
+      "value": {
+        "role": "source"
+      }
+    },
+    {
+      "key": "@file:src/lz77.ts",
+      "previous": [],
+      "value": {
+        "role": "source"
+      }
+    },
+    {
+      "key": "@file:tests/hostile_headers.test.ts",
+      "previous": [],
+      "value": {
+        "role": "test"
+      }
+    },
+    {
+      "key": "@file:tests/lz77.test.ts",
+      "previous": [],
+      "value": {
+        "role": "test"
       }
     }
   ]

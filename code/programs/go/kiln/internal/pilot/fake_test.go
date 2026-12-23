@@ -146,7 +146,9 @@ type fakePack struct {
 	judge     func(a kp.Action, r kp.TestRunResult, read kp.Reader, list kp.Lister, v *kp.Verdict)
 }
 
-func (p fakePack) Describe() kp.Description { return kp.Description{Name: p.name} }
+func (p fakePack) Describe() kp.Description {
+	return kp.Description{Name: p.name, Fetched: map[string]string{"fetch": "deps/**"}}
+}
 
 func (p fakePack) Claim(kp.FileList, kp.Reader) (kp.Claim, bool) { return kp.Claim{}, p.claims }
 
@@ -178,8 +180,15 @@ func (p fakePack) Judge(a kp.Action, r kp.TestRunResult, read kp.Reader, list kp
 	return v, p.judgeErr
 }
 
-// shard writes one change file for the given actions.
-func shard(pkg string, actions map[string]map[string]any) (string, string) {
+// shard writes one change file for the given actions.  The files the standard
+// world tracks are declared too, and any in files.
+func shard(pkg string, actions map[string]map[string]any, files ...map[string]string) (string, string) {
+	records := map[string]string{"README": RoleDoc, "m": RoleConfig, "src/a": RoleSource}
+	for _, more := range files {
+		for n, role := range more {
+			records[n] = role
+		}
+	}
 	var names []string
 	for n := range actions {
 		names = append(names, n)
@@ -193,7 +202,19 @@ func shard(pkg string, actions map[string]map[string]any) (string, string) {
 		}
 		changes = append(changes, map[string]any{"key": actionPrefix + n, "previous": []string{}, "value": value})
 	}
+	for _, n := range sortedKeys(records) {
+		changes = append(changes, map[string]any{"key": filePrefix + n, "previous": []string{},
+			"value": map[string]any{"role": records[n]}})
+	}
 	data, _ := json.Marshal(map[string]any{"schema": "kiln-change/1", "package": pkg, "note": "n", "changes": changes})
+	return "kiln-" + sum(data) + ".json", string(data)
+}
+
+// tombstone writes the shard that removes a file shard declared with role.
+func tombstone(pkg, name, role string) (string, string) {
+	declared := map[string]any{"key": filePrefix + name, "previous": []any{}, "value": map[string]any{"role": role}}
+	data, _ := json.Marshal(map[string]any{"schema": "kiln-change/1", "package": pkg, "note": "n",
+		"changes": []any{map[string]any{"key": filePrefix + name, "previous": []string{sum(canonical(declared))}, "value": nil}}})
 	return "kiln-" + sum(data) + ".json", string(data)
 }
 
@@ -203,12 +224,21 @@ func action(rule string, inputs, uses, outputs, tests []string) map[string]any {
 		"tests": list(tests), "removed_tests": []string{}, "why": "w"}
 }
 
+func sortedKeys(m map[string]string) []string {
+	var keys []string
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 const root = "code/packages/x/y/"
 
 func actions() map[string]map[string]any {
 	return map[string]map[string]any{
 		"get":  action("fetch", []string{"m"}, nil, []string{"deps/**"}, nil),
-		"test": action("check", []string{"m", "src/**", "../../x/z/f"}, []string{"get"}, []string{"out/**"}, []string{"t"}),
+		"test": action("check", []string{"m", "src/a", "../../x/z/f"}, []string{"get"}, []string{"out/r"}, []string{"t"}),
 	}
 }
 

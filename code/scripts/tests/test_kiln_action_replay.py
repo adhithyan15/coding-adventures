@@ -25,8 +25,8 @@ DIGEST = "a" * 64
 
 
 def action(**over):
-    value = {"rule": "r", "inputs": ["src/**", "../x/f"], "uses": ["install", "dep:pbt"],
-             "outputs": ["out/**"], "tests": ["suite > caf\u00e9 \"q\" \\ \u2028 \U0001F600"],
+    value = {"rule": "r", "inputs": ["src/a", "../x/f"], "uses": ["install", "dep:pbt"],
+             "outputs": ["out/r"], "tests": ["suite > caf\u00e9 \"q\" \\ \u2028 \U0001F600"],
              "removed_tests": [], "why": "because"}
     value.update(over)
     return value
@@ -55,8 +55,41 @@ def cases():
     file_value = {"sha256": DIGEST, "mode": 420}
     recipe = {"inputs": ["*.go"], "outputs": ["a"], "tools": ["go"],
               "build": [["go", "x"]], "test": [["go", "y"]]}
+    def ident(c):
+        return change_shards.digest(change_shards.canonical(c))
+
+    # The table of KILN22 section 3.4: A declares a file, T is its tombstone.
+    def file_change(value, *previous):
+        return change("@file:src/old.ts", value, [ident(p) for p in previous])
+
+    declare = file_change({"role": "source"})
+    tombstone = file_change(None, declare)
+    again = file_change({"role": "source"}, tombstone)
+    unnamed = file_change({"role": "test"})
+    concurrent = file_change({"role": "config"}, declare)
+    resolved = file_change({"role": "doc"}, concurrent, tombstone)
+    missing = change("@file:src/old.ts", None, [DIGEST])
+
+    def filed(path, value):
+        return named(shard([change("@file:" + path, value)]))
+
+    def acted(**over):
+        return named(shard([change(ACTION, action(**over))]))
+
+    record = {"role": "doc"}
     good = {
         "nothing": {},
+        "declare": named(shard([declare])),
+        "tombstone": named(shard([declare]), shard([tombstone])),
+        "re-add": named(shard([declare]), shard([tombstone]), shard([again])),
+        "copied-back declaration": named(shard([declare]), shard([tombstone]),
+                                         shard([declare], note="copied")),
+        "the fork resolved": named(shard([declare]), shard([tombstone]),
+                                   shard([concurrent]), shard([resolved])),
+        "every role": named(shard([change("@file:" + r, {"role": r})
+                                   for r in ("source", "test", "config", "doc")])),
+        "a fetch output": acted(rule="npm-ci", outputs=["node_modules/**"]),
+        "a dependency's fetch output": acted(rule="npm-ci", outputs=["../pbt/node_modules/**"]),
         "one action": named(shard([one])),
         "a removed action": named(shard([one]), shard([change(ACTION, None, [first])])),
         "a settled fork": named(shard([one]), shard([left]), shard([right]), shard([merged])),
@@ -65,6 +98,33 @@ def cases():
         "other names are ignored": {**named(shard([one])), "_meta.md": b"# x"},
     }
     bad = {
+        "re-add not naming the tombstone": named(
+            shard([declare]), shard([tombstone]), shard([unnamed])),
+        "tombstone of nothing": filed("x", None),
+        "concurrent delete and change": named(
+            shard([declare]), shard([tombstone]), shard([concurrent])),
+        "tombstone with a missing predecessor": named(shard([missing])),
+        "glob input": acted(inputs=["src/**"]),
+        "star input": acted(inputs=["src/*.ts"]),
+        "class input": acted(inputs=["src/[a].ts"]),
+        "question input": acted(inputs=["src/?.ts"]),
+        "glob output": acted(outputs=["dist/**"]),
+        "another rule's fetch pattern": acted(outputs=["node_modules/**"]),
+        "fetch with another pattern": acted(rule="npm-ci", outputs=["dist/**"]),
+        "fetch with a lookalike": acted(rule="npm-ci", outputs=["x_node_modules/**"]),
+        "fetch under a pattern": acted(rule="npm-ci", outputs=["*/node_modules/**"]),
+        "file role": filed("x", {"role": "other"}),
+        "file without role": filed("x", {}),
+        "file unknown field": filed("x", {**record, "why": "w"}),
+        "file pattern": filed("src/*.ts", record),
+        "file class": filed("src/[a].ts", record),
+        "file space": filed("src/a b.ts", record),
+        "file leaves": filed("../x", record),
+        "file dot": filed("./x", record),
+        "file absolute": filed("/x", record),
+        "file empty": filed("", record),
+        "file backslash": filed("a\\b", record),
+        "file too long": filed("a" * 201, record),
         "unsettled fork": named(shard([one]), shard([left]), shard([right])),
         "missing predecessor": named(shard([left])),
         "wrong name": {"kiln-" + DIGEST + ".json": shard([one])},

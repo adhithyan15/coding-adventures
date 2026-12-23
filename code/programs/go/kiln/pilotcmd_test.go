@@ -58,37 +58,88 @@ func (r cachedRunner) Run(ctx context.Context, c pilot.Command) (pilot.Output, e
 // leafTests are the names the fixture declares.
 var leafTests = []string{"leaf > knows the sign", "leaf > adds a list"}
 
-func leafActions(tests []string) map[string]map[string]any {
+func leafActions(tests []string, extra ...string) map[string]map[string]any {
 	manifest := []string{"package.json", "package-lock.json"}
-	with := func(extra ...string) []string { return append(extra, manifest...) }
+	with := func(files ...string) []string { return append(files, manifest...) }
 	action := func(rule string, inputs, uses, outputs, tests []string) map[string]any {
 		return map[string]any{"rule": rule, "inputs": inputs, "uses": uses, "outputs": outputs,
 			"tests": tests, "removed_tests": []string{}, "why": "fixture"}
 	}
 	none := []string{}
+	sources := append([]string{"src/index.ts", "src/leaf.ts"}, extra...)
+	var built, compiled []string
+	for _, f := range sources {
+		name := strings.TrimSuffix(f, ".ts")
+		built = append(built, "dist/"+strings.TrimPrefix(name, "src/")+".js")
+		compiled = append(compiled, "dist-unit/"+name+".js", "dist-unit/"+name+".js.map")
+	}
+	for _, f := range built {
+		built = append(built, strings.TrimSuffix(f, ".js")+".d.ts")
+	}
+	compiled = append(compiled, "dist-unit/tests/leaf.test.js", "dist-unit/tests/leaf.test.js.map")
+	unit := append(append([]string{}, sources...), "tests/leaf.test.ts", "tsconfig.json", "tsconfig.unit.json")
 	return map[string]map[string]any{
 		"install": action("npm-ci", manifest, none, []string{"node_modules/**"}, none),
-		"build": action("ts-build", with("src/**/*.ts", "tsconfig.json"), []string{"install"},
-			[]string{"dist/**"}, none),
-		"unit": action("ts-node-test", with("src/**/*.ts", "tests/leaf.test.ts", "tsconfig.json", "tsconfig.unit.json"),
-			[]string{"install"}, []string{"dist-unit/**"}, tests),
+		"build":   action("ts-build", with(append(append([]string{}, sources...), "tsconfig.json")...), []string{"install"}, built, none),
+		"unit":    action("ts-node-test", with(unit...), []string{"install"}, compiled, tests),
 	}
 }
 
-// writeShard records actions the way a person's tool would: one file named
-// after its own bytes.
-func writeShard(t *testing.T, dir, pkg string, actions map[string]map[string]any) {
-	t.Helper()
-	var changes []any
-	for name, value := range actions {
-		changes = append(changes, map[string]any{"key": "@actions:action:" + name, "previous": []string{}, "value": value})
+// leafFiles is every file of the fixture, with its role.
+var leafFiles = map[string]string{"README.md": "doc", "package.json": "config", "package-lock.json": "config",
+	"tsconfig.json": "config", "tsconfig.unit.json": "config",
+	"src/index.ts": "source", "src/leaf.ts": "source", "tests/leaf.test.ts": "test"}
+
+// roles is leafFiles with changes.
+func roles(more map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range leafFiles {
+		out[k] = v
 	}
+	for k, v := range more {
+		out[k] = v
+	}
+	return out
+}
+
+// writeChanges writes one shard, named after its own bytes.
+func writeChanges(t *testing.T, dir, pkg string, changes []any) {
+	t.Helper()
 	data, err := json.Marshal(map[string]any{"schema": "kiln-change/1", "package": pkg, "note": "fixture", "changes": changes})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := sha256.Sum256(data)
 	writeFixture(t, filepath.Join(dir, "CHANGELOG.d", "kiln-"+hex.EncodeToString(h[:])+".json"), string(data))
+}
+
+// tombstone removes a file the fixture's first shard declared.  The
+// predecessor is that change's identity: the digest of its sorted-key JSON.
+func (l leaf) tombstone(name string) {
+	l.t.Helper()
+	declared, err := json.Marshal(map[string]any{"key": "@file:" + name, "previous": []string{},
+		"value": map[string]any{"role": leafFiles[name]}})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	h := sha256.Sum256(declared)
+	writeChanges(l.t, l.dir, leafPackage, []any{map[string]any{"key": "@file:" + name,
+		"previous": []string{hex.EncodeToString(h[:])}, "value": nil}})
+}
+
+// writeShard records actions the way a person's tool would: one file named
+// after its own bytes.
+func writeShard(t *testing.T, dir, pkg string, actions map[string]map[string]any, files map[string]string) {
+	t.Helper()
+	var changes []any
+	for name, value := range actions {
+		changes = append(changes, map[string]any{"key": "@actions:action:" + name, "previous": []string{}, "value": value})
+	}
+	for name, role := range files {
+		changes = append(changes, map[string]any{"key": "@file:" + name, "previous": []string{},
+			"value": map[string]any{"role": role}})
+	}
+	writeChanges(t, dir, pkg, changes)
 }
 
 func writeFixture(t *testing.T, path, data string) {
@@ -141,7 +192,7 @@ func newLeaf(t *testing.T) leaf {
 	root := t.TempDir()
 	dir := filepath.Join(root, "code", "packages", "typescript", "pilot-leaf")
 	copyTree(t, filepath.Join("testdata", "pilot-leaf"), dir)
-	writeShard(t, dir, leafPackage, leafActions(leafTests))
+	writeShard(t, dir, leafPackage, leafActions(leafTests), leafFiles)
 	return leaf{t, root, dir}
 }
 
@@ -166,6 +217,25 @@ func (l leaf) append(name, more string) {
 		l.t.Fatal(err)
 	}
 	l.write(name, string(data)+more)
+}
+
+// redeclare replaces the fixture's log.
+func (l leaf) redeclare(actions map[string]map[string]any, files map[string]string) {
+	l.t.Helper()
+	if err := os.RemoveAll(filepath.Join(l.dir, "CHANGELOG.d")); err != nil {
+		l.t.Fatal(err)
+	}
+	writeShard(l.t, l.dir, leafPackage, actions, files)
+}
+
+// declareSource adds a source to the configurations and the log, properly.
+func (l leaf) declareSource(name, text string) {
+	l.t.Helper()
+	l.write(name, text)
+	for _, config := range []string{"tsconfig.json", "tsconfig.unit.json"} {
+		l.replace(config, `"src/leaf.ts"`, `"src/leaf.ts", "`+name+`"`)
+	}
+	l.redeclare(leafActions(leafTests, name), roles(map[string]string{name: "source"}))
 }
 
 // runLeaf runs the command and returns its exit code and everything printed.
@@ -252,7 +322,7 @@ func TestPilotNegativeControls(t *testing.T) {
 			l.replace(testFile, "import { sign, total }", "import { sign, total, pick }")
 			l.replace(testFile, "assert.equal(total", "assert.equal(pick(0), 0);\n    assert.equal(total")
 		}},
-		{"a source missing from coverage", "source-not-measured", func(l leaf) { l.write("src/other.ts", "export const other = 1;\n") }},
+		{"a source missing from coverage", "source-not-measured", func(l leaf) { l.declareSource("src/other.ts", "export const other = 1;\n") }},
 		{"no measured file loaded", "unparseable-coverage", func(l leaf) {
 			l.write(testFile, "import { describe, test as it } from \"node:test\";\ndescribe(\"leaf\", () => {\n  it(\"knows the sign\", () => {});\n  it(\"adds a list\", () => {});\n});\n")
 		}},
@@ -276,6 +346,37 @@ func TestPilotNegativeControls(t *testing.T) {
 		{"a test that reads README.md", "test-failed", func(l leaf) {
 			l.replace(testFile, "import assert", "import { readFileSync } from \"node:fs\";\nimport assert")
 			l.replace(testFile, "assert.deepEqual(", "readFileSync(\"README.md\");\n    assert.deepEqual(")
+		}},
+		{"an orphan in a source subfolder", "undeclared-file: src/sub/orphan.ts", func(l leaf) { l.write("src/sub/orphan.ts", "export const o = 1;\n") }},
+		{"a declared file that is gone", "declared-file-missing", func(l leaf) {
+			if err := os.Remove(filepath.Join(l.dir, "README.md")); err != nil {
+				l.t.Fatal(err)
+			}
+		}},
+		{"a tombstoned file that is still there", "tombstoned-file-present: README.md", func(l leaf) { l.tombstone("README.md") }},
+		{"one file more for the compiler", "compile-list-mismatch", func(l leaf) {
+			l.replace("tsconfig.json", `"src/leaf.ts"`, `"src/leaf.ts", "src/extra.ts"`)
+		}},
+		{"one file less for the compiler", "compile-list-mismatch", func(l leaf) {
+			l.replace("tsconfig.json", `"src/index.ts",`, "")
+		}},
+		{"a non-empty include", "compile-list-mismatch", func(l leaf) {
+			l.replace("tsconfig.json", `"include": []`, `"include": ["src"]`)
+		}},
+		{"an import of a file that is not an input", "Cannot find module '../../shared.js'", func(l leaf) {
+			l.write("../shared.ts", "export const shared = 1;\n")
+			l.append("src/leaf.ts", "export { shared } from \"../../shared.js\";\n")
+		}},
+		{"an output written but not listed", "undeclared-output", func(l leaf) {
+			actions := leafActions(leafTests)
+			built := actions["build"]["outputs"].([]string)
+			actions["build"]["outputs"] = built[:len(built)-1]
+			l.redeclare(actions, leafFiles)
+		}},
+		{"a declared output that is not made", "declared-output-missing", func(l leaf) {
+			actions := leafActions(leafTests)
+			actions["build"]["outputs"] = append(actions["build"]["outputs"].([]string), "dist/nothing.js")
+			l.redeclare(actions, leafFiles)
 		}},
 		{"a test that was not declared", "test-undeclared", func(l leaf) {
 			l.replace(testFile, "  it(\"adds", "  it(\"new\", () => {});\n\n  it(\"adds")
@@ -347,10 +448,11 @@ func TestPilotSiblingDependency(t *testing.T) {
 	actions["install:pilot-helper"] = map[string]any{"rule": "npm-ci", "inputs": manifest, "uses": []string{},
 		"outputs": []string{helper("node_modules/**")}, "tests": []string{}, "removed_tests": []string{}, "why": "fixture"}
 	actions["dep:pilot-helper"] = map[string]any{"rule": "ts-build",
-		"inputs": append([]string{helper("tsconfig.json"), helper("src/**")}, manifest...),
-		"uses":   []string{"install:pilot-helper"}, "outputs": []string{helper("dist/**")},
-		"tests": []string{}, "removed_tests": []string{}, "why": "fixture"}
-	writeShard(t, l.dir, leafPackage, actions)
+		"inputs":  append([]string{helper("tsconfig.json")}, manifest...),
+		"uses":    []string{"install:pilot-helper"},
+		"outputs": []string{helper("dist/index.js"), helper("dist/index.d.ts")},
+		"tests":   []string{}, "removed_tests": []string{}, "why": "fixture"}
+	writeShard(t, l.dir, leafPackage, actions, roles(map[string]string{"tests/leaf.test.ts": "test"}))
 	code, out := runLeaf(t, l.root, leafPackage, pilotPacks(), nil)
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, out)

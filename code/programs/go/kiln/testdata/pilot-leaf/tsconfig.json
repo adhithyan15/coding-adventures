@@ -10,5 +10,9 @@
     "rootDir": "src",
     "declaration": true
   },
-  "include": ["src"]
+  "include": [],
+  "files": [
+    "src/index.ts",
+    "src/leaf.ts"
+  ]
 }

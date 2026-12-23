@@ -27,7 +27,7 @@ func TestDescribeAndClaim(t *testing.T) {
 }
 
 func TestExpand(t *testing.T) {
-	frag, err := New().Expand(kp.Declaration{Actions: declared()}, newHost())
+	frag, err := New().Expand(kp.Declaration{Actions: declared(), Files: roles()}, newHost())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,18 +53,104 @@ func TestExpand(t *testing.T) {
 	}
 }
 
-func TestExpandSibling(t *testing.T) {
+func roles() map[string]string {
+	return map[string]string{"src/index.ts": "source", "src/lz77.ts": "source", "tsconfig.json": "config",
+		"tests/lz77.test.ts": "test", "tests/hostile_headers.test.ts": "test"}
+}
+
+// sibling is a world with a "dep:" action for a neighbouring package.
+func sibling() (fakeHost, []kp.Declared) {
 	h := newHost()
 	h.files["package.json"] = `{"dependencies":{"x":"^1"},"devDependencies":{"@c/pbt":"file:../pbt"}}`
+	h.files["../pbt/tsconfig.json"] = `{"extends":"../tsconfig.base.json","files":["src/i.ts"]}`
+	h.files["../tsconfig.base.json"] = `{}`
 	d := declared()
 	d[1].Inputs = append(d[1].Inputs, "../pbt/package.json")
 	d = append(d, kp.Declared{Name: "install:pbt", Rule: ruleInstall, Outputs: []string{"../pbt/node_modules/**"},
 		Inputs: []string{"../pbt/package.json", "../pbt/package-lock.json"}},
 		kp.Declared{Name: "dep:pbt", Rule: ruleBuild, Uses: []string{"install:pbt"},
-			Inputs: []string{"../pbt/package.json", "../pbt/package-lock.json", "../pbt/tsconfig.json"}})
-	frag, err := New().Expand(kp.Declaration{Actions: d}, h)
-	if err != nil || frag.Actions[4].Dir != "../pbt" {
+			Inputs: []string{"../pbt/package.json", "../pbt/package-lock.json", "../pbt/tsconfig.json", "../tsconfig.base.json"}})
+	return h, d
+}
+
+// A dependency's file list is its configuration's "files", and only that.
+func TestExpandSibling(t *testing.T) {
+	h, d := sibling()
+	frag, err := New().Expand(kp.Declaration{Actions: d, Files: roles()}, h)
+	if err != nil {
 		t.Fatal(err)
+	}
+	dep := frag.Actions[4]
+	if dep.Dir != "../pbt" || len(dep.Inputs) != 5 || dep.Inputs[4] != "../pbt/src/i.ts" {
+		t.Fatal(dep)
+	}
+	for name, c := range map[string]struct {
+		config string
+		change func([]kp.Declared)
+	}{
+		"copies the list": {change: func(d []kp.Declared) { d[4].Inputs = append(d[4].Inputs, "../pbt/src/i.ts") }},
+		"no list":         {config: `{}`},
+		"a pattern":       {config: `{"files":["src/*.ts"]}`},
+		"leaves":          {config: `{"files":["../other/i.ts"]}`},
+		"not a source":    {config: `{"files":["secrets.json"]}`},
+		"include":         {config: `{"files":["src/i.ts"],"include":["src"]}`},
+		"not a dep name":  {change: func(d []kp.Declared) { d[3].Name, d[4].Name = "install:pbt", "also:pbt" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, d := sibling()
+			if c.config != "" {
+				h.files["../pbt/tsconfig.json"] = c.config
+			}
+			if c.change != nil {
+				c.change(d)
+			}
+			if _, err := New().Expand(kp.Declaration{Actions: d, Files: roles()}, h); err == nil {
+				t.Fatal("expanded")
+			}
+		})
+	}
+}
+
+// The "files" of a configuration are the declared sources, one for one, and
+// every file record is compiled by the action its role asks for.
+func TestCompileListMismatch(t *testing.T) {
+	built := `"files":["src/index.ts","src/lz77.ts"]`
+	for name, c := range map[string]struct {
+		build string
+		base  string
+		roles func(map[string]string)
+	}{
+		"one path more":         {build: `{"files":["src/index.ts","src/lz77.ts","src/extra.ts"]}`},
+		"one path less":         {build: `{"files":["src/index.ts"]}`},
+		"no list":               {build: `{}`},
+		"include":               {build: `{` + built + `,"include":["src"]}`},
+		"exclude":               {build: `{` + built + `,"exclude":["x"]}`},
+		"references":            {build: `{` + built + `,"references":[{"path":"x"}]}`},
+		"include in the base":   {build: `{` + built + `,"extends":"./tsconfig.base.json"}`, base: `{"include":["src"]}`},
+		"base not an input":     {build: `{` + built + `,"extends":"./other.json"}`},
+		"base from a package":   {build: `{` + built + `,"extends":"@x/base"}`},
+		"extends itself":        {build: `{` + built + `,"extends":"./tsconfig.json"}`},
+		"src with another role": {roles: func(r map[string]string) { r["src/lz77.ts"] = "doc" }},
+		"a source not built":    {roles: func(r map[string]string) { r["lib/x.ts"] = "source" }},
+		"a test not run":        {roles: func(r map[string]string) { r["tests/other.test.ts"] = "test" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, d, r := newHost(), declared(), roles()
+			if c.build != "" {
+				h.files["tsconfig.json"] = c.build
+			}
+			if c.base != "" {
+				h.files["tsconfig.base.json"] = c.base
+				d[0].Inputs = append(d[0].Inputs, "tsconfig.base.json")
+			}
+			if c.roles != nil {
+				c.roles(r)
+			}
+			_, err := New().Expand(kp.Declaration{Actions: d, Files: r}, h)
+			if err == nil || !(strings.Contains(err.Error(), "compile-list-mismatch") || strings.Contains(err.Error(), "must be a declared input")) {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -75,7 +161,8 @@ func TestExpandRefusals(t *testing.T) {
 	}
 	set := func(file, text string) func(fakeHost) { return func(h fakeHost) { h.files[file] = text } }
 	config := func(body string) func(fakeHost) { return set("tsconfig.unit.json", body) }
-	both := `"files":["tests/lz77.test.ts","tests/hostile_headers.test.ts"]`
+	all := `"files":["src/index.ts","src/lz77.ts","tests/lz77.test.ts","tests/hostile_headers.test.ts"]`
+	out := `"compilerOptions":{"outDir":"dist-unit","rootDir":"."}`
 	for name, c := range map[string]change{
 		"no manifest":           {host: func(h fakeHost) { delete(h.files, "package.json") }},
 		"a far dependency":      {host: set("package.json", `{"dependencies":{"a":"file:../../a"}}`)},
@@ -87,18 +174,20 @@ func TestExpandRefusals(t *testing.T) {
 		"install writes more":   {decl: func(d []kp.Declared) { d[1].Outputs = []string{"**"} }},
 		"install without lock":  {decl: func(d []kp.Declared) { d[1].Inputs = []string{"package.json"} }},
 		"build without config":  {decl: func(d []kp.Declared) { d[0].Inputs = []string{"package.json"} }},
+		"build config missing":  {host: func(h fakeHost) { delete(h.files, "tsconfig.json") }},
 		"no test names":         {decl: func(d []kp.Declared) { d[2].Tests = nil }},
 		"config not an input":   {decl: func(d []kp.Declared) { d[2].Inputs = []string{"package.json"} }},
-		"two outputs":           {decl: func(d []kp.Declared) { d[2].Outputs = []string{"a/**", "b/**"} }},
-		"globbed tests":         {decl: func(d []kp.Declared) { d[2].Inputs = append(d[2].Inputs, "tests/*.test.ts") }},
+		"output outside":        {decl: func(d []kp.Declared) { d[2].Outputs = []string{"dist/x.js"} }},
+		"a test elsewhere":      {decl: func(d []kp.Declared) { d[2].Inputs = append(d[2].Inputs, "src/a.test.ts") }},
 		"no test files": {decl: func(d []kp.Declared) {
 			d[2].Inputs = []string{"package.json", "package-lock.json", "tsconfig.json", "tsconfig.unit.json"}
 		}},
 		"config missing":      {host: func(h fakeHost) { delete(h.files, "tsconfig.unit.json") }},
 		"config not JSON":     {host: config("//")},
-		"config lists fewer":  {host: config(`{"files":["tests/lz77.test.ts"]}`)},
-		"config adds tests":   {host: config(`{` + both + `,"include":["tests/**"]}`)},
-		"config writes there": {host: config(`{` + both + `,"compilerOptions":{"outDir":"dist","rootDir":"."}}`)},
+		"config lists fewer":  {host: config(`{"files":["tests/lz77.test.ts"],"include":[],` + out + `}`)},
+		"config lists more":   {host: config(`{` + strings.Replace(all, "]", `,"src/extra.ts"]`, 1) + `,"include":[],` + out + `}`)},
+		"config adds tests":   {host: config(`{` + all + `,"include":["tests/**"],` + out + `}`)},
+		"config writes there": {host: config(`{` + all + `,"include":[],"compilerOptions":{"outDir":"../x","rootDir":"."}}`)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, d := newHost(), declared()

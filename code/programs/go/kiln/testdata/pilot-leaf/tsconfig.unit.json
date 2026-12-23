@@ -1,12 +1,19 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "rootDir": ".",
     "outDir": "dist-unit",
     "sourceMap": true,
-    "noEmitOnError": true
+    "noEmitOnError": true,
+    "declaration": false
   },
-  "files": ["tests/leaf.test.ts"],
+  "files": [
+    "src/index.ts",
+    "src/leaf.ts",
+    "tests/leaf.test.ts"
+  ],
   "include": []
 }
