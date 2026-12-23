@@ -102,9 +102,11 @@ fn cases() -> Vec<Case> {
         ),
         case(Code::AmbiguousStepsW, p("optional spaces\nspaces"), "spaces"),
         case(Code::AmbiguousRepetitionW, p("any number of digits"), "digits"),
+        // A list the look-ahead keeps to one item. The check for harmless
+        // splits sets the look-ahead aside, so it says "may".
         case(
             Code::AmbiguousSeparatorW,
-            p("letters, repeated, separated by optional \"-\""),
+            p("(letters, before \".\"), repeated, separated by optional \";\"\n\".\""),
             "letters",
         ),
         case(Code::WarningsNotAnalysed, p("\"a\"\n\"b\"\n\"c\""), "p:")
@@ -315,4 +317,18 @@ fn every_construct_the_vm_lacks_says_so() {
     let source = "pattern p:\n    each line (Unicode line breaks)\n    digits\n";
     let e = compile(source, None, &Parameters::new(), &Options::default()).unwrap_err();
     assert_eq!(e.codes(), [Code::NotYetSupported]);
+}
+
+/// Each capture inside a repetition is reported by name, so that two findings
+/// are never the same line.
+#[test]
+fn a_capture_in_a_repetition_is_named() {
+    let source = "pattern p:\n    whole text\n    \
+        (capture local: letters, \"@\", capture domain: letters), repeated, separated by \",\"\n";
+    let found =
+        compile(source, None, &Parameters::new(), &Options::default()).expect_err("refused");
+    let lines: Vec<String> = found.0.iter().map(ToString::to_string).collect();
+    assert_eq!(found.codes(), [Code::CaptureInRepetition; 2]);
+    assert!(lines[0].contains("\"local\""), "{lines:?}");
+    assert!(lines[1].contains("\"domain\""), "{lines:?}");
 }

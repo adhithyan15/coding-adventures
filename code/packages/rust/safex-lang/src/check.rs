@@ -504,7 +504,11 @@ impl<'a> Checker<'a> {
                         Diagnostic::new(
                             Code::CaptureInRepetition,
                             name.span,
-                            "a capture cannot sit inside something that matches more than once",
+                            format!(
+                                "the capture {} cannot sit inside something that matches \
+                                 more than once",
+                                quoted(shown(&name.text))
+                            ),
                         )
                         .with_help("describe one item as its own pattern and use `find all`"),
                     );

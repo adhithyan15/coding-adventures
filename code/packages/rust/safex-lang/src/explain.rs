@@ -8,8 +8,8 @@
 use crate::ast::*;
 use crate::check::max_chars;
 use crate::compiler::{
-    analyse, compared, file_rules, rounds_to_probe, Options, Parameters, Unchecked, MAX_COMPARED,
-    MAX_ROUND_PROBES,
+    analyse, compared, file_rules, has_list, rounds_to_probe, Options, Parameters, Unchecked,
+    MAX_COMPARED, MAX_ROUND_PROBES,
 };
 use crate::diag::{Code, Diagnostic, Diagnostics};
 use crate::link::{hidden, Library};
@@ -388,7 +388,7 @@ pub fn explain_with(
             let steps = &linked.pattern.steps;
             let compared = compared(steps).len().min(MAX_COMPARED);
             let rounds = rounds_to_probe(steps).len().min(MAX_ROUND_PROBES);
-            2 + (compared + rounds) as u64
+            2 + (compared + rounds + usize::from(has_list(steps))) as u64
         })
         .sum();
     let share =

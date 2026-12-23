@@ -45,13 +45,15 @@ fn low1_a_split_inside_a_repetition_is_not_called_clean() {
         let out = explained(&body, &Options::default());
         assert!(!out.contains("none found"), "{out}");
     }
-    // A round that depends on its surroundings cannot be probed alone.
-    let out = explained(
-        "any number of (\"-\", not after \"q\", optional \"b\")",
-        &Options::default(),
-    );
-    assert!(out.contains("NOT ANALYSED"), "{out}");
-    assert!(!out.contains("none found"), "{out}");
+    // A round that looks around is probed with the look-around set aside:
+    // here that settles it, one reading and nothing left unanalysed.
+    let looking = "any number of (\"-\", not after \"q\", optional \"b\")";
+    assert!(warnings(looking).is_empty());
+    assert!(explained(looking, &Options::default()).contains("issues: none found"));
+    // And where the round then splits two ways, it says that it may.
+    let looking = "any number of (\"-\", not after \"q\", optional \"a\", optional \"a\")";
+    assert_eq!(warnings(looking), ["SFX-AMBIG-003-W"]);
+    assert!(explained(looking, &Options::default()).contains("may be split"));
 }
 
 #[test]

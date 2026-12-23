@@ -21,7 +21,8 @@ fn explained(source: &str) -> String {
 }
 
 /// `aaaaa` is `a, aa a, a` and `a, aaa a`: two derivations, told apart only
-/// by where one round ends and the next begins.
+/// by where one round ends and the next begins. The separator can hold an
+/// item's text, so since SAFEX20 §7.5 these are refused, not warned about.
 #[test]
 fn low1_a_split_between_later_rounds_is_not_called_clean() {
     for body in [
@@ -30,7 +31,9 @@ fn low1_a_split_between_later_rounds_is_not_called_clean() {
         "\"a\", repeated, separated by between 1 and 2 of \"a\"",
     ] {
         let source = whole(body);
-        assert!(!warnings(&source).is_empty(), "no warning: {body}");
+        let refused = compile(&source, None, &Parameters::new(), &Options::default())
+            .expect_err("split two ways");
+        assert_eq!(refused.codes(), [Code::AmbiguousSeparator], "{body}");
         let text = explained(&source);
         assert!(!text.contains("issues: none found"), "{body}\n{text}");
     }

@@ -2,7 +2,7 @@
 
 mod support;
 
-use safex_lang::{compile, parse, print, Options, Parameters, SourceLimits};
+use safex_lang::{compile, parse, print, Code, Options, Parameters, SourceLimits};
 use safex_vm::{CheckedPattern, Limits};
 use support::meaning::{self, ScopeG, Smith};
 use support::Writer;
@@ -227,6 +227,10 @@ fn compare(cases: u64, change: impl Fn(&mut safex_vm::Pattern)) -> (u64, u64, u6
         ..Options::default()
     };
     let (mut accepted, mut refused, mut inputs_run, mut differences) = (0, 0, 0, 0);
+    // Lists the front end refuses because they split two ways. The IR has no
+    // separated list, so the VM cannot be asked (`tests/separated_law.rs`
+    // judges that verdict against brute force).
+    let mut split = 0;
     for seed in 0..cases {
         let mut smith = Smith::new(seed);
         let steps = smith.steps();
@@ -266,6 +270,16 @@ fn compare(cases: u64, change: impl Fn(&mut safex_vm::Pattern)) -> (u64, u64, u6
                     differences += 1;
                 }
             }
+            (Err(ours), Ok(_))
+                if ours.0[0].code == Code::AmbiguousSeparator
+                    && ours.0[0].message.starts_with("this separated list") =>
+            {
+                eprintln!(
+                    "SPLIT {seed}: {}\n{source}END",
+                    ours.0[0].help.clone().unwrap()
+                );
+                split += 1;
+            }
             (ours, theirs) => {
                 differences += 1;
                 if differences < 8 {
@@ -278,6 +292,10 @@ fn compare(cases: u64, change: impl Fn(&mut safex_vm::Pattern)) -> (u64, u64, u6
             }
         }
     }
+    if split > 0 {
+        println!("{split} of {cases} refused as a list that splits two ways");
+    }
+    assert!(split * 20 < cases, "{split}");
     (accepted, refused, inputs_run, differences)
 }
 

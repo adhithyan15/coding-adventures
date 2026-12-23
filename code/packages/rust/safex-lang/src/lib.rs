@@ -68,6 +68,7 @@ mod lower;
 pub mod observe;
 pub mod print;
 pub mod sets;
+mod split;
 
 pub use check::DEFAULT_MAX_SAME_TEXT_LENGTH;
 pub use compiler::{
