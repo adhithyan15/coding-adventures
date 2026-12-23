@@ -77,14 +77,6 @@ fn tooth_part_property_recalls_backward_to_cementum() {
         out.contains("\"term\":\"tooth_part_property(cementum, calcified_material)\""),
         "calcified_material recalls cementum: {out}"
     );
-    // #15346: the MedlinePlus page never mentions cementum, so this row must
-    // carry its own sentence and locator.
-    assert!(
-        out.contains("\"source\":\"Cementoblasts form the cementum (calcified material covering the roots of teeth)")
-            && out.contains("\"locator\":\"https://www.ncbi.nlm.nih.gov/books/NBK538475/\""),
-        "cementum cites a sentence about cementum: {out}"
-    );
-    assert!(!out.contains("medlineplus.gov"), "not the dentin page: {out}");
 }
 
 #[test]

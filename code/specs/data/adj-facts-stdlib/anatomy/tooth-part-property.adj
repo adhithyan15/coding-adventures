@@ -53,22 +53,12 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
-%
-% The cementum row has its own `source` and `locator` (#15346): the MedlinePlus
-% page the envelope cites does not mention cementum. Its sentence is the one
-% `tooth-parts.adj` already ships as a `cites`, copied from there. It was NOT
-% re-read from the page on 2026-12-22, because NCBI answered with a browser
-% check, which was not bypassed.
-% ============================================================================
 
 table tooth_part_property {
     columns part, property
 
     row (dentin, harder_than_bone)
-    row (cementum, calcified_material) {
-        source "Cementoblasts form the cementum (calcified material covering the roots of teeth), osteoblasts give rise to the alveolar bone around the roots of the teeth, and fibroblasts develop the periodontal ligaments, which connect teeth to the alveolar bone through the cementum."
-        locator "https://www.ncbi.nlm.nih.gov/books/NBK538475/"
-    }
+    row (cementum, calcified_material)
 
     source "Just beneath the enamel is dentin, a substance harder than bone."
     locator "https://medlineplus.gov/ency/article/002214.htm"
