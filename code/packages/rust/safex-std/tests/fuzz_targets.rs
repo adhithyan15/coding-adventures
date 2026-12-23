@@ -270,4 +270,6 @@ macro_rules! targets {
 
 targets! {
     short_ipv4_address, long_ipv4_address: ipv4_address;
+    short_uuid, long_uuid: uuid;
+    short_versioned_uuid, long_versioned_uuid: versioned_uuid;
 }

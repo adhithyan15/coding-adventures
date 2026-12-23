@@ -64,6 +64,14 @@ RFC 3986 §3.2.2 <https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2>.
 It does not accept the other spellings `inet_aton` takes (`127.1`,
 `0x7f.0.0.1`, octal), which is why they are not valid here.
 
+### `uuid`, `versioned_uuid` (`safex-std/uuid`)
+
+`8-4-4-4-12` hexadecimal digits, RFC 9562 §4
+<https://www.rfc-editor.org/rfc/rfc9562#section-4>. Either case, as the ABNF
+says; nothing is normalized, so compare values, not texts. No braces, `urn:`
+prefix or unhyphenated form. `uuid` takes any value, Nil and Max included;
+`versioned_uuid` wants the RFC's variant and a version from 1 to 8.
+
 <!-- built-ins -->
 
 ## Read this before using one
@@ -86,6 +94,8 @@ been shown. Nothing here is proved.
 | Tier 1 sets | 20, 185 | The named sets and operators mean what SAFEX20 §4.4 says (not the Unicode categories, which `safex-lang` tests) | `tests/sets.rs`, every scalar value | Modelled |
 | `ipv4_address` | 20, 185, 186, 1389 | Accepts exactly RFC 3986 `IPv4address`, so no leading zero is read as octal elsewhere | Vectors; all 2,441,406 strings to 9 characters over `0125.`; every octet spelling to 4 digits in each place; two oracles (hand-written and `std::net::Ipv4Addr`) on random and near-miss text | Modelled |
 | `ipv4_address` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, validation and search; `explain` finds no issue | Modelled |
+| `uuid`, `versioned_uuid` | 20, 185, 186 | Accepts exactly the form; the versioned one checks version and variant | RFC 9562 appendix A vectors; every byte-valued character in each of 36 places; random and near-miss differential with controls | Modelled |
+| `uuid`, `versioned_uuid` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB; `explain` finds no issue | Modelled |
 <!-- evidence -->
 | The loader | 22, 829 | A `safex-std/` name is never passed to another loader | `tests/loader.rs` | Modelled |
 | The crate | 22 | No host I/O | `required_capabilities.json` declares none; no capability audit has run | `not-live` |

@@ -101,7 +101,7 @@ macro_rules! modules {
     };
 }
 
-modules!["ipv4"];
+modules!["ipv4", "uuid"];
 
 /// One thing this library can validate: a public snippet of a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,11 +115,23 @@ pub struct BuiltIn {
 }
 
 /// Every built-in.
-pub const BUILT_INS: &[BuiltIn] = &[BuiltIn {
-    name: "ipv4_address",
-    module: "safex-std/ipv4",
-    accepts: "IPv4 in dotted decimal (RFC 3986 dec-octet)",
-}];
+pub const BUILT_INS: &[BuiltIn] = &[
+    BuiltIn {
+        name: "ipv4_address",
+        module: "safex-std/ipv4",
+        accepts: "IPv4 in dotted decimal (RFC 3986 dec-octet)",
+    },
+    BuiltIn {
+        name: "uuid",
+        module: "safex-std/uuid",
+        accepts: "the RFC 9562 textual form, any version",
+    },
+    BuiltIn {
+        name: "versioned_uuid",
+        module: "safex-std/uuid",
+        accepts: "RFC 9562 variant, versions 1 to 8",
+    },
+];
 
 impl BuiltIn {
     /// The built-in of this name.

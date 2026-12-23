@@ -20,3 +20,20 @@ fn octet(s: &str) -> bool {
 pub fn ipv4_address(s: &str) -> bool {
     s.split('.').count() == 4 && s.split('.').all(octet)
 }
+
+/// RFC 9562 §4: groups of 8, 4, 4, 4 and 12 hexadecimal digits.
+pub fn uuid(s: &str) -> bool {
+    let groups: Vec<&str> = s.split('-').collect();
+    groups.iter().map(|g| g.len()).eq([8, 4, 4, 4, 12])
+        && groups
+            .iter()
+            .all(|g| g.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// The same, with a version of 1 to 8 and the variant bits `10`, read off the
+/// 128-bit value.
+pub fn versioned_uuid(s: &str) -> bool {
+    uuid(s)
+        && u128::from_str_radix(&s.replace('-', ""), 16)
+            .is_ok_and(|v| (1..=8).contains(&((v >> 76) & 0xF)) && (v >> 62) & 0b11 == 0b10)
+}
