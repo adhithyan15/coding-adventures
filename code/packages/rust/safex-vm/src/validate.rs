@@ -112,6 +112,16 @@ pub(crate) fn single(text: &str) -> Option<char> {
     chars.next().filter(|_| chars.next().is_none())
 }
 
+/// A part of a range, if anything is left of it.
+type Part = Option<(u32, u32)>;
+
+/// The parts of a range below and above `delimiter`, which is in it.
+fn without((low, high): (u32, u32), delimiter: u32) -> (Part, Part) {
+    let below = (low < delimiter).then(|| (low, delimiter - 1));
+    let above = (delimiter < high).then(|| (delimiter + 1, high));
+    (below, above)
+}
+
 /// The content of a `nested` as ranges, **without** its two delimiters: a
 /// delimiter is never content. `None` if the node is not a set or a
 /// one-character literal. The result may be empty.
@@ -133,9 +143,7 @@ pub(crate) fn content_ranges(
             .iter()
             .position(|&(low, high)| (low..=high).contains(&delimiter))
         {
-            let (low, high) = ranges.remove(at);
-            let below = (low < delimiter).then(|| (low, delimiter - 1));
-            let above = (delimiter < high).then(|| (delimiter + 1, high));
+            let (below, above) = without(ranges.remove(at), delimiter);
             ranges.splice(at..at, below.into_iter().chain(above));
         }
     }
@@ -248,6 +256,55 @@ fn check_header(pattern: &Pattern) -> Result<(), CompileError> {
     Ok(())
 }
 
+/// The rules of [`tree_shape`], over one slot of `parent` for each node (all
+/// `None` to start) and the children of each. It allocates nothing, so that
+/// Kani can take it for every small arena.
+fn check_tree<'a>(
+    parent: &mut [Option<(usize, usize)>],
+    root: usize,
+    children_of: impl Fn(usize) -> &'a [NodeId],
+) -> Result<(), &'static str> {
+    let count = parent.len();
+    for index in 0..count {
+        for (position, child) in children_of(index).iter().enumerate() {
+            if child.0 >= index {
+                return Err("a child must come before its parent");
+            }
+            if parent[child.0].replace((index, position)).is_some() {
+                return Err("a node is used twice");
+            }
+        }
+    }
+    if root >= count || parent[root].is_some() {
+        return Err("the root is missing or has a parent");
+    }
+    if parent
+        .iter()
+        .enumerate()
+        .any(|(i, p)| i != root && p.is_none())
+    {
+        return Err("a node is not reachable from the root");
+    }
+    Ok(())
+}
+
+/// Is the arena one tree? Every child comes before its parent, every node but
+/// the root has exactly one parent, and the root has none, so there are no
+/// cycles and no shared subtrees. Returns, for each node, its parent and its
+/// position among the parent's children.
+fn tree_shape(pattern: &Pattern) -> Result<Vec<Option<(usize, usize)>>, CompileError> {
+    let count = pattern.nodes.len();
+    let malformed = |why| CompileError::global(DiagnosticId::MalformedIr, why);
+
+    let mut parent: Vec<Option<(usize, usize)>> = vec![None; count];
+    check_tree(&mut parent, pattern.root.0, |index| {
+        children(&pattern.nodes[index].kind)
+    })
+    .map_err(malformed)?;
+
+    Ok(parent)
+}
+
 /// Check the whole pattern. On success the facts lowering needs are returned.
 pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, CompileError> {
     check_header(pattern)?;
@@ -258,31 +315,9 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
             "too many IR nodes",
         ));
     }
-    let malformed = |why| CompileError::global(DiagnosticId::MalformedIr, why);
 
-    // Tree shape. `parent[i]` is (parent index, position among its children).
-    let mut parent: Vec<Option<(usize, usize)>> = vec![None; count];
-    for (index, node) in pattern.nodes.iter().enumerate() {
-        for (position, child) in children(&node.kind).iter().enumerate() {
-            if child.0 >= index {
-                return Err(malformed("a child must come before its parent"));
-            }
-            if parent[child.0].replace((index, position)).is_some() {
-                return Err(malformed("a node is used twice"));
-            }
-        }
-    }
+    let parent = tree_shape(pattern)?;
     let root = pattern.root.0;
-    if root >= count || parent[root].is_some() {
-        return Err(malformed("the root is missing or has a parent"));
-    }
-    if parent
-        .iter()
-        .enumerate()
-        .any(|(i, p)| i != root && p.is_none())
-    {
-        return Err(malformed("a node is not reachable from the root"));
-    }
 
     let mut size = vec![0_u64; count];
     let mut work = vec![0_u64; count];
@@ -670,3 +705,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         referenced: referenced.into_iter().collect(),
     })
 }
+
+#[cfg(kani)]
+#[path = "validate_proofs.rs"]
+mod proofs;

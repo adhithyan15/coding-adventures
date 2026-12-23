@@ -307,4 +307,4 @@ cargo test -p safex-vm
   forbids `unsafe`).
 - `tests/z3_crosscheck.rs` (ignored; needs `z3`): the ambiguity check against
   an SMT formulation on small patterns.
-- `cargo kani -p safex-vm`: bounded proof harnesses (`src/*_proofs.rs`).
+- `cargo kani -p safex-vm`: bounded proof harnesses (`src/*proofs.rs`).

@@ -33,6 +33,8 @@ mod alphabet;
 mod compare;
 mod derive;
 mod near;
+#[cfg(kani)]
+mod proofs;
 #[cfg(test)]
 mod tests;
 mod worst;

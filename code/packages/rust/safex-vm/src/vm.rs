@@ -844,6 +844,10 @@ impl<'a> Vm<'a> {
     }
 }
 
+#[cfg(kani)]
+#[path = "vm_proofs.rs"]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use super::*;

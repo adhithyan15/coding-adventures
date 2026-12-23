@@ -9,6 +9,8 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rustc-check-cfg=cfg(safex_unoptimised)");
+    // Set by `cargo kani`, which compiles the bounded proof harnesses.
+    println!("cargo:rustc-check-cfg=cfg(kani)");
     if std::env::var("OPT_LEVEL").is_ok_and(|level| level == "0") {
         println!("cargo:rustc-cfg=safex_unoptimised");
     }

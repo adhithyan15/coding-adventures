@@ -674,9 +674,7 @@ impl Generator {
         let NodeKind::ScanUpTo { stops, .. } = &self.pattern.nodes[node].kind else {
             return Ok(None);
         };
-        let next = breaks.partition_point(|&at| at < from);
-        let limit = breaks.get(next).copied().unwrap_or(text.len());
-        let rest = &text[from..limit];
+        let rest = &text[from..line_limit(breaks, from, text.len())];
         for (at, _) in rest.char_indices() {
             let here = &rest.as_bytes()[at..];
             for (which, stop) in stops.iter().enumerate() {
@@ -695,9 +693,16 @@ impl Generator {
     }
 }
 
+/// Where the line that `from` is on ends: at the first of `breaks` (sorted, as
+/// [`line_breaks`] makes them) at or after `from`, or at `length`.
+pub(super) fn line_limit(breaks: &[usize], from: usize, length: usize) -> usize {
+    let next = breaks.partition_point(|&at| at < from);
+    breaks.get(next).copied().unwrap_or(length)
+}
+
 /// Where the line breaks of `text` are. One reading of it, charged, serves
 /// every stop that waits on a line.
-fn line_breaks(text: &str, meter: &mut Meter) -> Result<Vec<usize>, GenerateError> {
+pub(super) fn line_breaks(text: &str, meter: &mut Meter) -> Result<Vec<usize>, GenerateError> {
     meter.work(1 + text.len() as u64)?;
     #[cfg(test)]
     {
