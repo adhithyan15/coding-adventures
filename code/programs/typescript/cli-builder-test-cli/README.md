@@ -40,9 +40,9 @@ program's `BUILD` in `publish.yml` and passes that file to the release gate.
 The guard exists because Node treats a coverage report that matched no files as
 100 %, and leaves a file nothing imports out of the report altogether. The guard
 reads the package's hand-written source list (`"files"` in its `tsconfig.json`)
-and requires every entry in the report. The package's `BUILD` checks that list
-against `src/`. `types.ts` is excluded there because it declares types only, so there is
-nothing to load or to measure.
+and requires every entry in the report, except `types.ts`: the guard skips it
+because it declares types only, so there is nothing to load or to measure. The
+package's `BUILD` separately checks that list against `src/`, with no exceptions.
 
 The list is interim: the package's Kiln change-log declarations take it over
 when the package joins Kiln (KILN22 slice 2 onward), with tombstones for removed

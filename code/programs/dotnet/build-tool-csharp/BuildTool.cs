@@ -410,7 +410,7 @@ public static class ToolchainDetection
     public static string ToolchainForLanguage(string language) =>
         language switch
         {
-            "wasm" => "rust",
+            "wasm" or "adj" => "rust",
             "c" or "cpp" => "cpp",
             "csharp" or "fsharp" or "dotnet" => "dotnet",
             _ when CanonicalToolchainSet.Contains(language) => language,
@@ -660,7 +660,7 @@ public static class Discovery
     {
         "python", "ruby", "go", "typescript", "rust", "elixir", "lua", "perl",
         "swift", "dart", "haskell", "wasm", "java", "kotlin", "c", "cpp",
-        "csharp", "fsharp", "dotnet", "ocaml", "starlark", "mosaic", "twig",
+        "csharp", "fsharp", "dotnet", "ocaml", "starlark", "mosaic", "twig", "adj",
     };
 
     private static IReadOnlyList<string> ReadLinesFromContent(string content) =>
@@ -707,7 +707,25 @@ public static class Discovery
     public static string InferPackageName(string directoryPath, string language)
     {
         var baseName = Path.GetFileName(directoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        return TryGetDiscoveryBucket(directoryPath, out _, out var isProgram) && isProgram
+        var found = TryGetDiscoveryBucket(directoryPath, out _, out var isProgram);
+        // ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their whole path
+        // below packages/adj, so facts/physics and formulas/physics stay distinct.
+        if (language == "adj" && found && !isProgram)
+        {
+            var parts = directoryPath
+                .Replace('\\', '/')
+                .Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var boundary = Array.FindLastIndex(
+                parts,
+                parts.Length - 2,
+                part => part is "packages" or "programs");
+            if (parts.Length > boundary + 2)
+            {
+                return $"{language}/{string.Join('/', parts[(boundary + 2)..])}";
+            }
+        }
+
+        return found && isProgram
             ? $"{language}/programs/{baseName}"
             : $"{language}/{baseName}";
     }

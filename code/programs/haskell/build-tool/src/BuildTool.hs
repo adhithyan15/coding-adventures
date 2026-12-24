@@ -1086,7 +1086,12 @@ inferRelativePackageName path current =
         -- makeRelative returns "." for membership at the configured root
         -- itself. Classification stays relative, but the identity's basename
         -- always comes from the actual directory, including that root case.
-     in identityPrefix ++ takeFileName current
+        -- ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their
+        -- whole path below packages/adj.
+        below = drop 2 (splitDirectories (normalise path))
+     in if language == "adj" && not isProgram && not (null below)
+            then "adj/" ++ intercalate "/" below
+            else identityPrefix ++ takeFileName current
 
 getBuildFile :: FilePath -> IO (Maybe FilePath)
 getBuildFile directory = do
@@ -2934,6 +2939,9 @@ repositoryPackagePath pkg =
         [language, "programs", name]
             | language == packageLanguage pkg && not (null name) ->
                 validateIdentity ("code/programs/" ++ language ++ "/" ++ name)
+        "adj" : segments@(_ : _ : _)
+            | packageLanguage pkg == "adj" && all (not . null) segments ->
+                validateIdentity ("code/packages/" ++ packageName pkg)
         _ -> sourceHashFailure "SOURCE_HASH_PATH_INVALID"
   where
     validateIdentity identity = do

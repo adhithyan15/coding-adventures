@@ -278,6 +278,7 @@ func TestToolchainForPackageLanguage(t *testing.T) {
 		"ocaml":   "ocaml",
 		"c":       "cpp",
 		"cpp":     "cpp",
+		"adj":     "rust",
 		"unknown": "unknown",
 	}
 

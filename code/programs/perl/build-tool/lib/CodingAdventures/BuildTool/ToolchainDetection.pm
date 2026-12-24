@@ -125,7 +125,7 @@ sub _selected_front {
 
 sub _toolchain_for_language {
     my ($language) = @_;
-    return 'rust' if $language eq 'wasm';
+    return 'rust' if $language eq 'wasm' || $language eq 'adj';
     return 'cpp' if $language eq 'c' || $language eq 'cpp';
     return 'dotnet' if $language eq 'csharp' || $language eq 'fsharp' || $language eq 'dotnet';
     return $language if $CANONICAL_TOOLCHAIN_SET{$language};
