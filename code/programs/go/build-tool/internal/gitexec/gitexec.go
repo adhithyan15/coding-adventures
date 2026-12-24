@@ -70,7 +70,40 @@
 //	                              lines between them into context a hunk
 //	                              classifier reads as the hunk's toolchain
 //
-// The environment is the inherited one, plus:
+// # Which git, and with what environment (issue #22197)
+//
+// This package neither looks git up nor reads the build tool's own
+// environment. The composer (main) resolves git once, as an absolute path
+// with every symlink resolved and refused if it lies inside the
+// repository, and builds the environment from nothing with the
+// source-control adapter's gitadapter.Environment (KILN19 §6.1). It passes
+// both down as a Git value, the same program and environment the change
+// list's adapter uses:
+//
+//	main ─ resolveGit, gitadapter.Environment ─▶ gitexec.Git{Program, Env}
+//	          │                                     │
+//	          ▼                                     ├─▶ gitdiff: -G pass, ci.yml patch
+//	   gitadapter.Git (the change list)             └─▶ validator: ls-files
+//
+// Before, every call ran a bare "git": PATH was searched again each time,
+// and the inherited environment could redirect the answer without any
+// program running. GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE point git at
+// another repository or index; GIT_OBJECT_DIRECTORY and
+// GIT_ALTERNATE_OBJECT_DIRECTORIES at other objects; GIT_CONFIG_COUNT,
+// GIT_CONFIG_KEY_*, GIT_CONFIG_PARAMETERS and GIT_CONFIG_GLOBAL add
+// configuration; GIT_EXEC_PATH swaps git's helper programs. A redirected
+// git can succeed with a smaller answer, which these passes would read as
+// "less to build". Now none of those can reach git: the environment holds
+// only what the composer put in it.
+//
+// The zero Git fails closed: a Program that is not absolute gives a Cmd
+// whose Run returns ErrNoProgram, without searching PATH, and every caller
+// treats a failed git as "no answer" and builds more (or, for a
+// validator, reports the failure). A nil Env is an empty environment,
+// never "inherit".
+//
+// On top of whatever environment the composer gives, these are always
+// appended (Go's exec keeps the last value of a repeated key, so they win):
 //
 //	GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
 //	GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
@@ -81,8 +114,11 @@
 //	GIT_GRAFT_FILE=/dev/null   .git/info/grafts cannot rewrite ancestry,
 //	                           which would move the merge base forward and
 //	                           hide committed changes from the change list
-//	GIT_TEST_COMMIT_GRAPH=0    an inherited truthy value would turn the
-//	                           commit-graph back on over core.commitGraph
+//	GIT_TEST_COMMIT_GRAPH=0    a truthy value would turn the commit-graph
+//	                           back on over core.commitGraph
+//
+// The adapter's environment already carries all but the last; repeating
+// them keeps this package's guarantees independent of the composer.
 //
 // These settings cover what repository configuration and info files can
 // do. They are not a defence against someone who can rewrite .git outright:
@@ -106,18 +142,21 @@
 // The -c settings that blank fetch-time programs stay as a second layer, in
 // case a later change lets a fetch through.
 //
-// Later entries win in Go's exec, so these override anything inherited.
-//
-// The user's own system and global configuration are still read: they
-// belong to whoever runs the build tool (for example safe.directory), not
-// to the repository being built. The fully neutral, injected port that
-// replaces this package is go/source-control (KILN19, issue #21781).
+// The environment the composer builds names no system or global
+// configuration (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL=/dev/null), so the
+// operator's own settings, safe.directory included, are not read either,
+// exactly as for the change list (#22198). The fully neutral, injected port
+// that will replace this package is go/source-control (KILN19, issue
+// #21781); these passes still need port questions of their own (a KILN18
+// "tracked files" question for ls-files, line-level questions for -G and
+// the ci.yml patch).
 package gitexec
 
 import (
 	"context"
-	"os"
+	"errors"
 	"os/exec"
+	"path/filepath"
 )
 
 // nullDevice is the empty hooks directory. Git for Windows maps this
@@ -145,7 +184,7 @@ var diffArgs = []string{
 	"--inter-hunk-context=0",
 }
 
-// hardenedEnv is appended to the inherited environment.
+// hardenedEnv is appended to the composer's environment.
 var hardenedEnv = []string{
 	"GIT_NO_LAZY_FETCH=1",
 	"GIT_ALLOW_PROTOCOL=",
@@ -176,10 +215,33 @@ func Args(subcommand string, args ...string) []string {
 	return append(out, args...)
 }
 
-// Env returns the environment git runs with: the inherited one, overridden
-// by the hardening variables.
-func Env() []string {
-	return append(os.Environ(), hardenedEnv...)
+// msgNoProgram is ErrNoProgram's text.
+const msgNoProgram = "gitexec: no absolute git program was given"
+
+// ErrNoProgram is what running a command from a Git without an absolute
+// Program returns. No PATH lookup is made.
+var ErrNoProgram = errors.New(msgNoProgram)
+
+// Git is the one git the build tool's direct passes run, as the composer
+// resolved it. It is a value: copy it freely; it holds no authority beyond
+// naming the program and its environment.
+type Git struct {
+	// Program is git's absolute path, resolved once by the composer.
+	// Anything else makes every command fail with ErrNoProgram.
+	Program string
+	// Env is the complete starting environment, built from nothing by the
+	// composer (gitadapter.Environment for the repository the commands run
+	// in). Nothing from the build tool's own environment is added. Nil is
+	// an empty environment.
+	Env []string
+}
+
+// Environment returns the environment git runs with: a copy of g.Env,
+// then the hardening variables, which therefore win.
+func (g Git) Environment() []string {
+	env := make([]string, 0, len(g.Env)+len(hardenedEnv))
+	env = append(env, g.Env...)
+	return append(env, hardenedEnv...)
 }
 
 // Command returns a git command that runs subcommand in dir, hardened as
@@ -187,15 +249,23 @@ func Env() []string {
 //
 // Standard input is left nil, which Go connects to the null device, so a
 // configuration include of /dev/stdin cannot read the build tool's input.
-func Command(dir, subcommand string, args ...string) *exec.Cmd {
-	return CommandContext(context.Background(), dir, subcommand, args...)
+func (g Git) Command(dir, subcommand string, args ...string) *exec.Cmd {
+	return g.CommandContext(context.Background(), dir, subcommand, args...)
 }
 
 // CommandContext is Command bound to ctx: git is killed when ctx ends. A
 // configuration include pointed at a FIFO otherwise blocks git forever.
-func CommandContext(ctx context.Context, dir, subcommand string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", Args(subcommand, args...)...)
+//
+// A Program that is not absolute is never searched for on PATH: the
+// returned Cmd carries ErrNoProgram, which its Run, Output or Start
+// returns.
+func (g Git) CommandContext(ctx context.Context, dir, subcommand string, args ...string) *exec.Cmd {
+	argv := Args(subcommand, args...)
+	if !filepath.IsAbs(g.Program) {
+		return &exec.Cmd{Path: g.Program, Args: append([]string{g.Program}, argv...), Dir: dir, Env: g.Environment(), Err: ErrNoProgram}
+	}
+	cmd := exec.CommandContext(ctx, g.Program, argv...)
 	cmd.Dir = dir
-	cmd.Env = Env()
+	cmd.Env = g.Environment()
 	return cmd
 }

@@ -231,13 +231,13 @@ func TestValidateNoExecutedMetadataUsesTheIndex(t *testing.T) {
 	git("init", "-q")
 	write("code/packages/rust/ok/BUILD", "cargo run -- --check assurance_report.json\n")
 	git("add", ".")
-	if err := ValidateNoExecutedMetadata(root); err != nil {
+	if err := ValidateNoExecutedMetadata(hostGit(t, root), root); err != nil {
 		t.Fatalf("data-only BUILD rejected: %v", err)
 	}
 	write("code/packages/rust/bad/BUILD", "sh evidence/run.sh\n")
 	write("code/packages/rust/untracked/BUILD", "sh evidence/run.sh\n")
 	git("add", "code/packages/rust/bad/BUILD")
-	err := ValidateNoExecutedMetadata(root)
+	err := ValidateNoExecutedMetadata(hostGit(t, root), root)
 	if err == nil || !strings.Contains(err.Error(), "code/packages/rust/bad/BUILD") || strings.Contains(err.Error(), "untracked") {
 		t.Fatalf("error = %v", err)
 	}
@@ -253,7 +253,7 @@ func TestRepositoryExecutesNoMetadata(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(root, "code", "specs", "12-build-system.md")); statErr != nil {
 		t.Fatalf("repository root not found at %s", root)
 	}
-	if err := ValidateNoExecutedMetadata(root); err != nil {
+	if err := ValidateNoExecutedMetadata(hostGit(t, root), root); err != nil {
 		t.Fatal(err)
 	}
 }

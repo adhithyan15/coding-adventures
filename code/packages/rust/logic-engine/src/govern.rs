@@ -350,6 +350,17 @@ pub fn enumerate_governing_within(
     if dag.truncated || dag.proofs.len() > max_proofs {
         return None;
     }
+    // A caller reads every step's goal under the proof's final bindings. A
+    // goal that was small when it was solved can be exponentially large by
+    // then, so writing each one out is charged and bounded here.
+    for proof in &dag.proofs {
+        for step in &proof.steps {
+            budget.measure(&step.goal, &proof.bindings).ok()?;
+            if let DerivationOrigin::FromNegation { goal } = &step.origin {
+                budget.measure(goal, &proof.bindings).ok()?;
+            }
+        }
+    }
     let (result, order_truncated) = govern(query, dag, kb, budget, order);
     (!order_truncated).then_some(result)
 }
