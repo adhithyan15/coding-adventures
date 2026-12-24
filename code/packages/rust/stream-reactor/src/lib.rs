@@ -160,8 +160,9 @@ pub struct ConnectionPolicy {
     pub peer_full_reply: Vec<u8>,
 }
 
-/// Pause after a failed `accept`. The listener stays readable while the cause
-/// lasts (no file descriptors, say), so without it the loop would spin.
+/// How soon to try again after a failed `accept`. Readiness is reported once
+/// (edge-triggered) on some platforms, so the connection still waiting would
+/// otherwise be left there until another one arrived.
 const ACCEPT_RETRY_PAUSE: Duration = Duration::from_millis(10);
 
 #[derive(Clone)]
@@ -328,6 +329,8 @@ pub struct StreamReactor<P, S = ()> {
     accept_connections: bool,
     stream_options: StreamOptions,
     policy: ConnectionPolicy,
+    /// The last `accept` failed: try again without waiting to be told.
+    accept_again: bool,
     state_init: StateInit<S>,
     handler: StatefulHandler<S>,
     on_close: CloseHandler<S>,
@@ -423,6 +426,7 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
             accept_connections: options.accept_connections,
             stream_options: options.stream,
             policy: ConnectionPolicy::default(),
+            accept_again: false,
             state_init: Arc::new(init),
             handler: Arc::new(handler),
             on_close: Arc::new(on_close),
@@ -465,7 +469,12 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
         let mut events = Vec::new();
         while !self.stop_flag.load(Ordering::SeqCst) {
             self.drain_mailbox()?;
-            match self.platform.poll(Some(self.poll_timeout), &mut events) {
+            let wait = if self.accept_again {
+                self.poll_timeout.min(ACCEPT_RETRY_PAUSE)
+            } else {
+                self.poll_timeout
+            };
+            match self.platform.poll(Some(wait), &mut events) {
                 Ok(()) => {}
                 Err(PlatformError::Interrupted) => continue,
                 Err(error) => return Err(error),
@@ -505,6 +514,10 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
                 }
             }
             self.drain_mailbox()?;
+            if self.accept_again {
+                self.accept_again = false;
+                self.accept_ready()?;
+            }
             self.enforce_deadlines()?;
         }
         self.shutdown_all()
@@ -518,7 +531,7 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
                 Ok(Some(accepted)) => accepted,
                 Ok(None) => return Ok(()),
                 Err(_) => {
-                    std::thread::sleep(ACCEPT_RETRY_PAUSE);
+                    self.accept_again = true;
                     return Ok(());
                 }
             };
@@ -2059,12 +2072,14 @@ mod accept_fault_tests {
         failures: usize,
     }
 
+    // The receiver is passed in so that the macro body can name it.
     macro_rules! delegate {
         ($($name:ident[$me:tt: $st:ty]($($a:ident: $t:ty),*) -> $r:ty;)*) => {
             $(fn $name($me: $st $(, $a: $t)*) -> $r { $me.real.$name($($a),*) })*
         };
     }
 
+    #[allow(clippy::needless_arbitrary_self_type)]
     impl TransportPlatform for Flaky {
         fn accept(
             &mut self,
