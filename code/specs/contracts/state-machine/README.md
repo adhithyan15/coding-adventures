@@ -58,16 +58,20 @@ against. "Run" means observed by executing the package; "read" means found by re
 
 ### Wrong answers and hangs
 
-| # | TypeScript today | Where | Contract | Evidence |
-|---|---|---|---|---|
-| B1 | **`toDfa` changes the language.** Set names join members with `,` unescaped, so `{"a,b"}` and `{"a","b"}` become one DFA state | `nfa.ts:592-594`, used at 433-515 | injective names | run: NFA accepts `y x`, its DFA rejects it |
-| B2 | **`minimize` changes the language.** A merged name `{p,q}` can equal an existing state `{p,q}`; the two are silently fused | `minimize.ts:144-150` | `NAME_COLLISION` | run: input rejects `b`, output accepts it |
-| B3 | **`processSequence` of a PDA can loop for ever** on an end-of-input cycle; stack and trace grow until the process dies | `pda.ts:349` | `EPSILON_LIMIT_EXCEEDED` | run: heap out of memory, exit 134 |
-| B4 | **`accepts` cuts the same loop silently** at `rules + 1` moves. A legitimate longer drain is judged false, and `processSequence` of the same input ends in an accepting state. A divergent machine gets a verdict | `pda.ts:390-402` | one rule for both; budget is an error | run: `accepts` false, `processSequence` final state accepting |
-| B5 | The PDA does not validate its rules: unknown source or target state, input symbol, and stack symbols are all accepted, so `currentState` can leave `states` | `pda.ts:170-211` | `UNKNOWN_*` | run |
-| B6 | The input symbol `"\0null"` collides with the end-of-input key, so `process("\0null")` fires an epsilon rule | `pda.ts:439-440`, 323-330 | NUL is `INVALID_NAME`; unknown symbol refused | run |
-| B7 | Keys are `state NUL event` with no NUL check, so different pairs share a key; a key with no NUL at all is split wrongly and accepted | `types.ts:139-141`, `dfa.ts:174-177`, `modal.ts:127-131` | rules are records; NUL refused | run |
-| B8 | `minimize` is not minimal for partial DFAs: a missing rule and a rule into a dead state are treated as different, and dead states stay | `minimize.ts:233-245` | trim result for partial input | run |
+B1 to B8 were fixed in `typescript/state-machine` (issue #22603), each with a regression test in
+`state-machine-test-cli`. Line numbers elsewhere in this file, and the 74-example table below,
+still describe the package before those fixes.
+
+| # | Was | Now | What still differs from the contract |
+|---|---|---|---|
+| B1 | `toDfa` fused `{"a,b"}` and `{"a","b"}` | set names are escaped as specified | names still sort by UTF-16 units (L14) |
+| B2 | `minimize` fused a merged class with a state of the same name | throws `NAME_COLLISION` | a thrown `Error`, not the enum |
+| B3 | `processSequence` looped on an end-of-input cycle until out of memory | loop detected, or 65,536 moves: `EpsilonLimitError` | the input symbols already read stay applied (L10) |
+| B4 | `accepts` cut the loop at `rules + 1` and gave a verdict | same planner and same error as `processSequence` | the budget cannot be lowered by a caller |
+| B5 | PDA rules unvalidated | unknown states and symbols refused; rules copied | push length and duplicate names unchecked |
+| B6 | input `"\0null"` fired an epsilon rule | the rule index cannot be spelled by a string | `process` of an unknown symbol is "no transition", not `UNKNOWN_SYMBOL` (L11) |
+| B7 | NUL in names let two pairs share a key | NUL refused; a key needs exactly one separator | `""` and name sizes unchecked |
+| B8 | `minimize` not minimal for partial DFAs | trim result, as specified | Moore refinement, not Hopcroft (U2) |
 
 ### Unbounded or superlinear
 
@@ -196,4 +200,4 @@ binding exists. Each test names the bug to plant as its negative control.
 | Q9 | Should F01's "effectful transducers" be in this contract? | no; the TypeScript package has none | Leave for its own contract when a package implements it. |
 | Q10 | 34 operations in one document; VER37 ports are not implemented | ports are comment groups | Split into `port` blocks when `v2 profile interface` exists. |
 
-B1 to B4 are bugs in shipped code and should be filed and fixed without waiting for the rest.
+B1 to B8 are fixed (above); the rest waits for the hardening slice that binds the contract.
