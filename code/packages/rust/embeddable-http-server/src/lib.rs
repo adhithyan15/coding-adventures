@@ -332,6 +332,9 @@ impl HttpConnectionState {
         if body_len > self.limits.max_request_body_bytes {
             return Err(HttpServerError::RequestBodyTooLarge);
         }
+        if self.policy.strict_framing {
+            check_host(&parsed.head)?;
+        }
 
         let mut send: &'static [u8] = b"";
         if !self.head_accepted {
@@ -396,9 +399,20 @@ fn check_framing(head: &[u8], parsed: &RequestHead) -> Result<(), HttpServerErro
     if values("Content-Length").any(|v| v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit())) {
         return Err(HttpServerError::BadContentLength);
     }
-    match values("Host").count() {
+    Ok(())
+}
+
+/// The `Host` half of strict framing. It runs after the body length is
+/// judged, so that an oversized request is called oversized.
+fn check_host(parsed: &RequestHead) -> Result<(), HttpServerError> {
+    let hosts = parsed
+        .headers
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case("Host"))
+        .count();
+    match hosts {
         1 => Ok(()),
-        0 if version == (1, 0) => Ok(()),
+        0 if (parsed.version.major, parsed.version.minor) == (1, 0) => Ok(()),
         0 => Err(HttpServerError::MissingHost),
         _ => Err(HttpServerError::RepeatedHost),
     }
@@ -1643,6 +1657,12 @@ mod policy_tests {
         assert_eq!(reply.matches("100 Continue").count(), 1);
         assert_eq!(reply.matches("200 OK").count(), 1);
         assert_eq!(seen, 1);
+    }
+
+    #[test]
+    fn an_oversized_body_is_called_that_before_the_host_is_judged() {
+        let head = "POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n";
+        assert!(run(strict(), &[head]).0.contains("too large"));
     }
 
     #[test]
