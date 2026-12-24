@@ -18,6 +18,8 @@
 export type { ValidationResult } from "./validate.js";
 export type { ParseError } from "./errors.js";
 export type { ParserOptions } from "./parser.js";
+export type { Limits } from "./limits.js";
+export type { SpecLimitCode } from "./errors.js";
 // Every type these two modules declare is public. `export type *` says so in
 // one line each, so a new type cannot be forgotten here.
 export type * from "./types.js";
@@ -30,4 +32,5 @@ export { PositionalResolver, coerceValue } from "./positional-resolver.js";
 export { FlagValidator } from "./flag-validator.js";
 export { HelpGenerator } from "./help-generator.js";
 export { validateSpecText, validateSpecObject } from "./validate.js";
-export { CliBuilderError, SpecError, ParseErrors } from "./errors.js";
+export { CliBuilderError, SpecError, SpecLimitError, ParseErrors } from "./errors.js";
+export { DEFAULT_LIMITS } from "./limits.js";

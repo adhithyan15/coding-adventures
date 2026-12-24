@@ -16,15 +16,36 @@
  * @module node.host
  */
 
-import { readFileSync, statSync } from "fs";
+import { closeSync, openSync, readSync, statSync } from "fs";
+import { DEFAULT_LIMITS } from "./limits.js";
 import type { PathKind } from "./types.js";
 
 /**
- * Read a spec file as UTF-8 text. Errors are Node's own; `api.host.ts` turns
- * them into `SpecError`.
+ * Read a spec file as UTF-8 text, but no more of it than `maxBytes` + 1
+ * bytes: the loader then sees that it is too long without the whole of an
+ * enormous (or endless, `/dev/zero`) file being held in memory. Errors are
+ * Node's own; `api.host.ts` turns them into `SpecError`.
  */
-export function readSpecFile(path: string): string {
-  return readFileSync(path, "utf-8");
+export function readSpecFile(
+  path: string,
+  maxBytes: number = DEFAULT_LIMITS.maxSpecBytes,
+): string {
+  const chunk = Buffer.alloc(65536);
+  const chunks: Buffer[] = [];
+  let total = 0;
+  const file = openSync(path, "r");
+  try {
+    while (total <= maxBytes) {
+      const wanted = Math.min(chunk.length, maxBytes + 1 - total);
+      const got = readSync(file, chunk, 0, wanted, null);
+      if (got === 0) break;
+      chunks.push(Buffer.from(chunk.subarray(0, got)));
+      total += got;
+    }
+  } finally {
+    closeSync(file);
+  }
+  return Buffer.concat(chunks).toString("utf-8");
 }
 
 /**

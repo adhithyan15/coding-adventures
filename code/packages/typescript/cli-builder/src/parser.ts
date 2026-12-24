@@ -58,6 +58,8 @@ import { PositionalResolver, coerceValue } from "./positional-resolver.js";
 import { FlagValidator } from "./flag-validator.js";
 import { BUILTIN_HELP, BUILTIN_VERSION, HelpGenerator } from "./help-generator.js";
 import { ParseErrors } from "./errors.js";
+import { resolveLimits, utf8Length } from "./limits.js";
+import type { Limits } from "./limits.js";
 import type { ParseError } from "./errors.js";
 import type {
   CliSpec,
@@ -107,18 +109,30 @@ function levenshtein(a: string, b: string): number {
   return dp[idx(m, n)];
 }
 
-/** The longest unknown command worth a suggestion: a 64-byte name, plus 2. */
-const MAX_SUGGESTION_LENGTH = 66;
-
 /**
  * Return the best fuzzy suggestion from `candidates` for `target`,
  * or undefined if no match has distance ≤ 2.
+ *
+ * The work is bounded however long the token or the list is: a long token is
+ * not compared at all, only the first `maxSuggestionCandidates` names are
+ * looked at, and a name whose length differs by more than 2 cannot be within
+ * distance 2, so its table is never built. `charge` hears the size of every
+ * table that is built, which is how the tests count the work.
  */
-function bestMatch(target: string, candidates: string[]): string | undefined {
+function bestMatch(
+  target: string,
+  candidates: string[],
+  limits: Readonly<Limits>,
+  charge: ((cells: number) => void) | undefined,
+): string | undefined {
   let best: string | undefined;
   let bestDist = 3; // threshold: only suggest if distance ≤ 2
+  if (target.length > limits.maxSuggestionBytes) return best;
 
-  for (const cand of candidates) {
+  for (const cand of candidates.slice(0, limits.maxSuggestionCandidates)) {
+    if (cand.length > limits.maxSuggestionBytes) continue;
+    if (Math.abs(cand.length - target.length) >= bestDist) continue;
+    charge?.((target.length + 1) * (cand.length + 1));
     const dist = levenshtein(target, cand);
     if (dist < bestDist) {
       bestDist = dist;
@@ -127,6 +141,64 @@ function bestMatch(target: string, candidates: string[]): string | undefined {
   }
 
   return best;
+}
+
+// ---------------------------------------------------------------------------
+// The bounded list of diagnostics
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse errors, up to a maximum. A command line of thousands of bad arguments
+ * reports the first few and says that there were more.
+ */
+class Diagnostics {
+  readonly list: ParseError[] = [];
+  truncated = false;
+  private readonly _max: number;
+
+  constructor(max: number) {
+    this._max = max;
+  }
+
+  /** True when another error would be dropped, so need not be worked out. */
+  get full(): boolean {
+    return this.list.length >= this._max;
+  }
+
+  get length(): number {
+    return this.list.length;
+  }
+
+  push(error: ParseError): void {
+    if (this.full) this.truncated = true;
+    else this.list.push(error);
+  }
+}
+
+/**
+ * Refuse a command line that is too long to work on, before any of it is
+ * read. One error, of type "argv_limit_exceeded".
+ */
+function checkArgvLimits(args: string[], limits: Readonly<Limits>, program: string): void {
+  const refuse = (message: string): never => {
+    throw new ParseErrors([
+      { errorType: "argv_limit_exceeded", message, context: [program] },
+    ]);
+  };
+  if (args.length > limits.maxArgs) {
+    refuse(`Too many arguments: more than ${limits.maxArgs}`);
+  }
+  let total = 0;
+  for (const arg of args) {
+    const bytes = utf8Length(arg, limits.maxArgBytes);
+    if (bytes > limits.maxArgBytes) {
+      refuse(`An argument is longer than ${limits.maxArgBytes} bytes`);
+    }
+    total += bytes;
+    if (total > limits.maxArgvBytes) {
+      refuse(`The arguments are longer than ${limits.maxArgvBytes} bytes in all`);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -182,6 +254,13 @@ export interface ParserOptions {
    * with `path_check_unavailable`.
    */
   pathKind?: PathKindFn;
+  /** Overrides of the defaults in limits.ts. */
+  limits?: Partial<Limits>;
+  /**
+   * Told the size of every edit-distance table built for a suggestion. For
+   * measuring the parser's work; it does not change the result.
+   */
+  onSuggestionWork?: (cells: number) => void;
 }
 
 /**
@@ -203,6 +282,7 @@ export class Parser {
   private readonly _specSource: CliSpec | SpecLoader;
   private readonly _argv: string[];
   private readonly _options: ParserOptions;
+  private readonly _limits: Readonly<Limits>;
 
   /**
    * @param spec - A loaded spec, or a loader that will produce one.
@@ -213,6 +293,7 @@ export class Parser {
     this._specSource = spec;
     this._argv = argv;
     this._options = options;
+    this._limits = resolveLimits(options.limits);
   }
 
   /**
@@ -266,6 +347,7 @@ export class Parser {
     }
 
     const program = spec.name;
+    checkArgvLimits(workingArgv, this._limits, program);
 
     // --- Phases 1 and 2: one pass over the arguments ---
     const {
@@ -311,7 +393,8 @@ export class Parser {
     errors.push(...flagErrors);
 
     if (errors.length > 0) {
-      throw new ParseErrors(errors);
+      const max = this._limits.maxDiagnostics;
+      throw new ParseErrors(errors.slice(0, max), errors.length > max);
     }
 
     // Fill in defaults for any flags not present in parsedFlags
@@ -373,7 +456,7 @@ export class Parser {
     // command, that each of them still exists there.
     const supplied = new Set<FlagDef>();
     const positionalTokens: string[] = [];
-    const errors: ParseError[] = [];
+    const errors = new Diagnostics(this._limits.maxDiagnostics);
     // v1.1: Track which flags were explicitly set by the user.
     // Every time a flag token is consumed, its ID is appended here.
     const explicitFlags: string[] = [];
@@ -599,12 +682,14 @@ export class Parser {
               }
 
               const flag = classifier.lookupByLong(classified.name);
-              if (!flag) {
+              if (!flag && errors.full) {
+                errors.truncated = true; // no suggestion worth working out
+              } else if (!flag) {
                 const candidates = activeFlags
                   .flatMap((f) => [f.long, ...(f.longAliases ?? [])])
                   .filter((name) => name !== undefined)
                   .map((name) => `--${name}`);
-                const suggestion = bestMatch(`--${classified.name}`, candidates);
+                const suggestion = this._suggest(`--${classified.name}`, candidates);
                 errors.push({
                   errorType: "unknown_flag",
                   message: `Unknown flag '--${classified.name}'${suggestion ? `. Did you mean '${suggestion}'?` : ""}`,
@@ -721,6 +806,10 @@ export class Parser {
             }
 
             case "UNKNOWN_FLAG": {
+              if (errors.full) {
+                errors.truncated = true;
+                break;
+              }
               const candidates = activeFlags.flatMap((f) => {
                 const parts: string[] = [];
                 if (f.short) parts.push(`-${f.short}`);
@@ -728,7 +817,7 @@ export class Parser {
                 if (f.singleDashLong) parts.push(`-${f.singleDashLong}`);
                 return parts;
               });
-              const suggestion = bestMatch(classified.raw, candidates);
+              const suggestion = this._suggest(classified.raw, candidates);
               errors.push({
                 errorType: "unknown_flag",
                 message: `Unknown flag '${classified.raw}'${suggestion ? `. Did you mean '${suggestion}'?` : ""}`,
@@ -771,7 +860,7 @@ export class Parser {
 
     // If there are scan errors, throw them now
     if (errors.length > 0) {
-      throw new ParseErrors(errors);
+      throw new ParseErrors(errors.list, errors.truncated);
     }
 
     return {
@@ -788,18 +877,21 @@ export class Parser {
   // Helpers
   // ---------------------------------------------------------------------------
 
+  /** `bestMatch` under this parser's limits and meter. */
+  private _suggest(target: string, candidates: string[]): string | undefined {
+    return bestMatch(target, candidates, this._limits, this._options.onSuggestionWork);
+  }
+
   /** The error for a subcommand_first line that names no known command. */
   private _unknownCommand(
     token: string,
     commands: CommandDef[],
     context: string[],
   ): ParseError {
-    // The edit distance costs token length times name length, so a token too
-    // long to be a near miss is not compared (the contract's may_suggest).
-    const suggestion =
-      token.length <= MAX_SUGGESTION_LENGTH
-        ? bestMatch(token, commands.flatMap((c) => [c.name, ...c.aliases]))
-        : undefined;
+    const suggestion = this._suggest(
+      token,
+      commands.flatMap((c) => [c.name, ...c.aliases]),
+    );
     return {
       errorType: "unknown_command",
       message: `Unknown command '${token}'${suggestion ? `. Did you mean '${suggestion}'?` : ""}`,
@@ -835,7 +927,7 @@ export class Parser {
     flag: FlagDef,
     value: unknown,
     parsedFlags: Map<string, unknown>,
-    errors: ParseError[],
+    errors: Diagnostics,
     context: string[],
   ): void {
     if (flag.repeatable) {

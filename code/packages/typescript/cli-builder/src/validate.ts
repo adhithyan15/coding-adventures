@@ -43,6 +43,7 @@
 
 import { SpecLoader } from "./spec-loader.js";
 import { SpecError } from "./errors.js";
+import type { Limits } from "./limits.js";
 
 // ---------------------------------------------------------------------------
 // ValidationResult -- the return type for both validation functions
@@ -104,8 +105,11 @@ export function validateWithLoader(loader: SpecLoader): ValidationResult {
  * }
  * ```
  */
-export function validateSpecText(specText: string): ValidationResult {
-  return validateWithLoader(new SpecLoader(specText));
+export function validateSpecText(
+  specText: string,
+  options: { limits?: Partial<Limits> } = {},
+): ValidationResult {
+  return validateWithLoader(new SpecLoader(specText, options));
 }
 
 // ---------------------------------------------------------------------------
@@ -138,9 +142,10 @@ export function validateSpecText(specText: string): ValidationResult {
  */
 export function validateSpecObject(
   raw: Record<string, unknown>,
+  options: { limits?: Partial<Limits> } = {},
 ): ValidationResult {
   // loadFromObject() never looks at the text, so there is none to give.
-  const loader = new SpecLoader("");
+  const loader = new SpecLoader("", options);
   try {
     loader.loadFromObject(raw);
     return { valid: true, errors: [] };

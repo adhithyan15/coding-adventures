@@ -23,6 +23,15 @@ import { PositionalResolver as CoreResolver } from "@coding-adventures/cli-build
 import { SpecLoader as CoreSpecLoader } from "@coding-adventures/cli-builder/src/spec-loader.js";
 import { validateSpecText } from "@coding-adventures/cli-builder/src/validate.js";
 import { SpecError, ParseErrors } from "@coding-adventures/cli-builder/src/errors.js";
+import { SpecLimitError, CliBuilderError } from "@coding-adventures/cli-builder/src/errors.js";
+import {
+  DEFAULT_LIMITS,
+  resolveLimits,
+  utf8Length,
+} from "@coding-adventures/cli-builder/src/limits.js";
+import type { Limits } from "@coding-adventures/cli-builder/src/limits.js";
+import { validateSpecObject } from "@coding-adventures/cli-builder/src/validate.js";
+import { readSpecFile } from "@coding-adventures/cli-builder/src/node.host.js";
 import type { PathKind } from "@coding-adventures/cli-builder/src/types.js";
 import {
   BUILTIN_HELP,
@@ -244,5 +253,293 @@ describe("loading from a file or from text", () => {
       ]);
     }
     expect(validateSpecText(specText()).valid).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CWE-400 and CWE-674: limits
+// ---------------------------------------------------------------------------
+
+/** The SpecLimitError that loading `spec` must throw. */
+function limitError(spec: unknown, limits?: Partial<Limits>): SpecLimitError {
+  try {
+    if (typeof spec === "string") new CoreSpecLoader(spec, { limits }).load();
+    else new CoreSpecLoader("", { limits }).loadFromObject(spec as Record<string, unknown>);
+  } catch (e) {
+    if (e instanceof SpecLimitError) return e;
+    throw e;
+  }
+  throw new Error("expected SpecLimitError, but the spec loaded");
+}
+
+/** A minimal spec object with the given additions. */
+const specObject = (extra: Record<string, unknown>): Record<string, unknown> =>
+  JSON.parse(specText(extra)) as Record<string, unknown>;
+
+const flag = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  long: id,
+  description: "d",
+  type: "boolean",
+  ...extra,
+});
+
+const command = (name: string, extra: Record<string, unknown> = {}) => ({
+  id: name,
+  name,
+  description: "d",
+  ...extra,
+});
+
+const many = <T>(n: number, make: (i: number) => T): T[] =>
+  Array.from({ length: n }, (_, i) => make(i));
+
+/** `depth` commands, one inside the next. Built from the inside out. */
+function nestedCommands(depth: number): Record<string, unknown>[] {
+  let commands: Record<string, unknown>[] = [];
+  for (let i = depth; i > 0; i--) commands = [command(`c${i}`, { commands })];
+  return commands;
+}
+
+describe("the default limits are the contract's (section 4)", () => {
+  it("names each number", () => {
+    expect([
+      DEFAULT_LIMITS.maxSpecBytes,
+      DEFAULT_LIMITS.maxJsonDepth,
+      DEFAULT_LIMITS.maxCommandDepth,
+      DEFAULT_LIMITS.maxCommands,
+      DEFAULT_LIMITS.maxFlagsPerScope,
+      DEFAULT_LIMITS.maxFlags,
+      DEFAULT_LIMITS.maxArgs,
+      DEFAULT_LIMITS.maxArgBytes,
+      DEFAULT_LIMITS.maxArgvBytes,
+      DEFAULT_LIMITS.maxDiagnostics,
+    ]).toEqual([262144, 32, 8, 512, 256, 2048, 4096, 32768, 1048576, 16]);
+    expect(Object.isFrozen(DEFAULT_LIMITS)).toBe(true);
+  });
+
+  it("refuses an override that would turn a limit off by accident", () => {
+    for (const bad of [0, -1, 1.5, Number.NaN, Infinity]) {
+      expect(() => resolveLimits({ maxArgs: bad })).toThrow(CliBuilderError);
+    }
+    expect(() => resolveLimits({ maxArg: 5 } as never)).toThrow(CliBuilderError);
+    expect(() => resolveLimits({ maxCommandDepth: 100000 })).toThrow(CliBuilderError);
+    expect(resolveLimits({ maxArgs: undefined }).maxArgs).toBe(4096);
+    expect(resolveLimits({ maxArgs: 5 }).maxArgs).toBe(5);
+  });
+
+  it("counts UTF-8 bytes", () => {
+    expect(utf8Length("a\u00e9\u20ac\u{1F600}", 100)).toBe(1 + 2 + 3 + 4);
+    expect(utf8Length("abcdef", 2)).toBe(6);
+  });
+});
+
+describe("spec size and counts are limited (CWE-400)", () => {
+  it("refuses text above 262144 bytes before parsing it", () => {
+    const text = specText() + " ".repeat(262144);
+    expect(limitError(text).code).toBe("SPEC_TOO_LARGE");
+    expect(validateSpecText(text).valid).toBe(false);
+    const atLimit = specText().padEnd(262144, " ");
+    expect(validateSpecText(atLimit).valid).toBe(true);
+  });
+
+  it("reads no more of a spec file than the limit and one byte", () => {
+    const path = fileURLToPath(new URL("./fixtures/valid-spec.json", import.meta.url));
+    expect(readSpecFile(path, 10).length).toBe(11);
+    expect(readSpecFile(path).length > 11).toBe(true);
+    const message = specMessage(() =>
+      new SpecLoader(path, { limits: { maxSpecBytes: 10 } }).load(),
+    );
+    expect(message).toContain("more than 10 bytes");
+  });
+
+  const cases: Array<[string, keyof Limits, Record<string, unknown>]> = [
+    ["flags in one list", "maxFlagsPerScope", { flags: many(257, (i) => flag(`f${i}`)) }],
+    [
+      "flags in one effective scope",
+      "maxFlagsPerScope",
+      {
+        global_flags: many(200, (i) => flag(`g${i}`)),
+        commands: [command("c", { flags: many(57, (i) => flag(`f${i}`)) })],
+      },
+    ],
+    [
+      "flags in all",
+      "maxFlags",
+      { commands: many(9, (c) => command(`c${c}`, { flags: many(256, (i) => flag(`f${i}`)) })) },
+    ],
+    ["commands", "maxCommands", { commands: many(513, (i) => command(`c${i}`)) }],
+    [
+      "arguments",
+      "maxArgumentsPerScope",
+      { arguments: many(33, (i) => ({ id: `a${i}`, name: "A", description: "d", type: "string" })) },
+    ],
+    [
+      "enum values",
+      "maxEnumValues",
+      { flags: [flag("e", { type: "enum", enum_values: many(65, (i) => `v${i}`) })] },
+    ],
+    [
+      "command aliases",
+      "maxAliases",
+      { commands: [command("c", { aliases: many(17, (i) => `a${i}`) })] },
+    ],
+    ["long aliases", "maxAliases", { flags: [flag("f", { long_aliases: many(17, (i) => `a${i}`) })] }],
+    ["references", "maxIdReferences", { flags: [flag("f", { requires: many(65, () => "f") })] }],
+    [
+      "group members",
+      "maxIdReferences",
+      { mutually_exclusive_groups: [{ id: "g", flag_ids: many(65, () => "f") }] },
+    ],
+    [
+      "exclusive groups",
+      "maxExclusiveGroups",
+      { mutually_exclusive_groups: many(33, (i) => ({ id: `g${i}`, flag_ids: [] })) },
+    ],
+    ["name bytes", "maxNameBytes", { flags: [flag("f", { long: "a".repeat(65) })] }],
+    ["command name bytes", "maxNameBytes", { commands: [command("a".repeat(65))] }],
+    ["string bytes", "maxStringBytes", { flags: [flag("f", { description: "a".repeat(1025) })] }],
+    ["key bytes", "maxStringBytes", { ["k".repeat(1025)]: 1 }],
+  ];
+  for (const [what, limit, extra] of cases) {
+    it(`refuses too many ${what}`, () => {
+      const error = limitError(specObject(extra));
+      expect(error.limit).toBe(limit);
+      expect(error.code).toBe("SPEC_LIMIT_EXCEEDED");
+    });
+  }
+
+  it("lets a caller raise a limit", () => {
+    const spec = specObject({ flags: many(300, (i) => flag(`f${i}`)) });
+    expect(
+      validateSpecObject(spec, { limits: { maxFlagsPerScope: 300, maxFlags: 300 } }).valid,
+    ).toBe(true);
+  });
+});
+
+describe("deep specs get a typed error, not a stack overflow (CWE-674)", () => {
+  it("loads commands 8 deep and refuses 9", () => {
+    expect(validateSpecObject(specObject({ commands: nestedCommands(8) })).valid).toBe(true);
+    const error = limitError(specObject({ commands: nestedCommands(9) }));
+    expect([error.code, error.limit]).toEqual(["SPEC_TOO_DEEP", "maxCommandDepth"]);
+  });
+
+  it("refuses 100000 nested commands given as an object", () => {
+    const spec = { ...specObject({}), commands: nestedCommands(100000) };
+    const error = limitError(spec, { maxSpecBytes: 10_000_000 });
+    expect(error.code).toBe("SPEC_TOO_DEEP");
+  });
+
+  it("refuses 100000 nested commands given as text", () => {
+    // Written by hand: JSON.stringify would itself overflow on this.
+    const open = '{"id":"c","name":"c","description":"d","commands":[';
+    const text =
+      specText().slice(0, -1) +
+      ',"commands":[' +
+      open.repeat(100000) +
+      "]}".repeat(100000) +
+      "]}";
+    expect(limitError(text).code).toBe("SPEC_TOO_LARGE");
+    expect(limitError(text, { maxSpecBytes: 10_000_000 }).code).toBe("SPEC_TOO_DEEP");
+  });
+
+  it("refuses a 100000-deep default value and an object that contains itself", () => {
+    let deep: unknown = "x";
+    for (let i = 0; i < 100000; i++) deep = [deep];
+    expect(limitError({ ...specObject({}), x: deep }).code).toBe("SPEC_TOO_DEEP");
+    const cycle: unknown[] = [];
+    cycle.push(cycle);
+    expect(limitError({ ...specObject({}), x: cycle }).code).toBe("SPEC_TOO_DEEP");
+  });
+
+  it("refuses a hand-built object with more values than a spec could hold", () => {
+    const shared = many(100, () => 1);
+    const spec = { ...specObject({}), x: many(100, () => shared) };
+    expect(limitError(spec, { maxSpecBytes: 1000 }).code).toBe("SPEC_TOO_LARGE");
+  });
+});
+
+const PARSER_SPEC = specText({
+  flags: many(200, (i) => flag(`flag-number-${i}`)),
+  arguments: [
+    { id: "rest", name: "R", description: "d", type: "string", variadic: true, required: false },
+  ],
+});
+
+/** Parse with a counter on the suggestion work. */
+function metered(args: string[], limits?: Partial<Limits>) {
+  let cells = 0;
+  const parser = new CoreParser(new CoreSpecLoader(PARSER_SPEC), ["t", ...args], {
+    limits,
+    onSuggestionWork: (n) => {
+      cells += n;
+    },
+  });
+  return { error: parseErrors(() => parser.parse()), cells: () => cells };
+}
+
+describe("a long or bad command line costs bounded work (CWE-400)", () => {
+  it("refuses a 100000-character unknown flag with a typed error", () => {
+    const { error, cells } = metered([`--${"a".repeat(100000)}`]);
+    expect(error.errors.map((e) => e.errorType)).toEqual(["argv_limit_exceeded"]);
+    expect(cells()).toBe(0);
+    expect(error.message.length < 100).toBe(true);
+  });
+
+  it("offers it no suggestion even when the caller admits it", () => {
+    const { error, cells } = metered([`--${"a".repeat(100000)}`], { maxArgBytes: 200000 });
+    expect(error.errors.map((e) => e.errorType)).toEqual(["unknown_flag"]);
+    expect(cells()).toBe(0);
+  });
+
+  it("refuses 40000 unknown flags with a typed error", () => {
+    const args = many(40000, () => "--flag-numbr-1");
+    const { error, cells } = metered(args);
+    expect(error.errors[0].errorType).toBe("argv_limit_exceeded");
+    expect(cells()).toBe(0);
+  });
+
+  it("works out at most 16 suggestions for 40000 admitted unknown flags", () => {
+    for (const spelling of ["--flag-numbr-1", "-flag-numbr-1x"]) {
+      const { error, cells } = metered(many(40000, () => spelling), { maxArgs: 40000 });
+      expect(error.errors.length).toBe(16);
+      expect(error.truncated).toBe(true);
+      expect(error.message).toContain("more errors are not shown");
+      // 40000 bad flags cost exactly what 16 do.
+      const sixteen = metered(many(16, () => spelling), { maxArgs: 40000 }).cells();
+      expect(cells()).toBe(sixteen);
+    }
+  });
+
+  it("compares no more than maxSuggestionCandidates names", () => {
+    // Near no name, so every name of a similar length is compared.
+    const typed = [`--${"z".repeat(14)}`];
+    const all = metered(typed).cells();
+    const some = metered(typed, { maxSuggestionCandidates: 20 }).cells();
+    expect(some > 0 && some < all / 4).toBe(true);
+  });
+
+  it("limits the bytes of all arguments together", () => {
+    const { error } = metered(many(40, () => "a".repeat(32768)));
+    expect(error.errors[0].message).toContain("in all");
+  });
+
+  it("reports at most 16 problems from positional values and constraints", () => {
+    const spec = specText({
+      arguments: [{ id: "n", name: "N", description: "d", type: "integer", variadic: true }],
+    });
+    const error = parseErrors(() =>
+      new CoreParser(new CoreSpecLoader(spec), ["t", ...many(100, () => "x")]).parse(),
+    );
+    expect(error.errors.length).toBe(16);
+    expect(error.truncated).toBe(true);
+  });
+
+  it("is linear on one long stack of flags", () => {
+    const spec = specText({ flags: [flag("v", { short: "v" })] });
+    const error = parseErrors(() =>
+      new CoreParser(new CoreSpecLoader(spec), ["t", `-${"v".repeat(32000)}`]).parse(),
+    );
+    expect(error.errors.length).toBe(16);
   });
 });

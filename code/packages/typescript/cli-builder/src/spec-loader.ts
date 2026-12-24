@@ -36,11 +36,18 @@
  * 10. No id, long name or command name is `__proto__`, `prototype` or
  *    `constructor` (CWE-1321).
  *
+ * Before any of these, the text's size and the whole spec's depth and string
+ * lengths are checked (spec-guard.ts); while the rules run, every list and
+ * the command tree are counted against limits.ts.
+ *
  * @module spec-loader
  */
 
 import { Graph } from "@coding-adventures/directed-graph";
-import { SpecError } from "./errors.js";
+import { SpecError, SpecLimitError } from "./errors.js";
+import { resolveLimits, utf8Length } from "./limits.js";
+import type { Limits } from "./limits.js";
+import { checkSpecShape } from "./spec-guard.js";
 import type {
   ArgDef,
   CliSpec,
@@ -97,9 +104,14 @@ function refuseReserved(name: string, what: string, path: string): void {
 export class SpecLoader {
   private readonly _specText: string;
   private _cached: CliSpec | null = null;
+  protected readonly limits: Readonly<Limits>;
+  /** Totals over the whole command tree, reset for each parse. */
+  private _commandCount = 0;
+  private _flagCount = 0;
 
-  constructor(specText: string) {
+  constructor(specText: string, options: { limits?: Partial<Limits> } = {}) {
     this._specText = specText;
+    this.limits = resolveLimits(options.limits);
   }
 
   /**
@@ -130,6 +142,14 @@ export class SpecLoader {
 
     // --- Step 1: Get the text and parse it ---
     const text = this.readSpecText();
+    const maxBytes = this.limits.maxSpecBytes;
+    if (utf8Length(text, maxBytes) > maxBytes) {
+      throw new SpecLimitError(
+        "SPEC_TOO_LARGE",
+        "maxSpecBytes",
+        `Failed to read ${this.describeSource()}: more than ${maxBytes} bytes`,
+      );
+    }
     let raw: Record<string, unknown>;
     try {
       raw = JSON.parse(text) as Record<string, unknown>;
@@ -166,6 +186,10 @@ export class SpecLoader {
 
   /** Parse and validate the top-level spec object. */
   private _parseSpec(raw: Record<string, unknown>): CliSpec {
+    checkSpecShape(raw, this.limits);
+    this._commandCount = 0;
+    this._flagCount = 0;
+
     // Rule 1: version check
     const specVersion = raw["cli_builder_spec_version"];
     if (specVersion !== "1.0") {
@@ -176,6 +200,7 @@ export class SpecLoader {
 
     // Required top-level fields
     const name = this._requireString(raw, "name");
+    this._checkName(name, "spec");
     const description = this._requireString(raw, "description");
 
     // Optional fields with defaults
@@ -208,6 +233,7 @@ export class SpecLoader {
       raw["commands"],
       "commands",
       globalFlags,
+      1,
     );
     const mutuallyExclusiveGroups = this._parseExclusiveGroups(
       raw["mutually_exclusive_groups"],
@@ -275,6 +301,8 @@ export class SpecLoader {
    * single_dash_long, which the classifier tries on the same token).
    */
   private _checkSpellings(spec: CliSpec, scope: FlagDef[], scopeName: string): void {
+    this._checkCount(scope.length, "maxFlagsPerScope", `flags in scope "${scopeName}"`);
+
     const ids = new Set<string>();
     const spellings = new Map<string, string>(); // spelling -> who claimed it
 
@@ -336,6 +364,9 @@ export class SpecLoader {
     if (!Array.isArray(raw)) {
       throw new SpecError(`${fieldPath} must be an array`);
     }
+    this._checkCount(raw.length, "maxFlagsPerScope", `entries in ${fieldPath}`);
+    this._flagCount += raw.length;
+    this._checkCount(this._flagCount, "maxFlags", "flags in the spec");
 
     const flags: FlagDef[] = [];
     const seenIds = new Set<string>();
@@ -403,6 +434,14 @@ export class SpecLoader {
         ? raw["single_dash_long"]
         : undefined;
 
+    for (const n of [id, short, long, singleDashLong, raw["value_name"]]) {
+      this._checkName(n, path);
+    }
+    for (const field of ["enum_values"]) this._checkList(raw, field, "maxEnumValues", path);
+    for (const field of ["conflicts_with", "requires", "required_unless"]) {
+      this._checkList(raw, field, "maxIdReferences", path);
+    }
+    this._checkList(raw, "long_aliases", "maxAliases", path);
     refuseReserved(id, "flag id", path);
     if (long !== undefined) refuseReserved(long, "long name", path);
     const longAliases = this._parseLongAliases(raw["long_aliases"], long, path);
@@ -498,6 +537,7 @@ export class SpecLoader {
           `${path}.long_aliases entries must be non-empty names without a leading "-" or any "="`,
         );
       }
+      this._checkName(alias, path);
       refuseReserved(alias, "long alias", path);
     }
     return [...(raw as string[])];
@@ -509,6 +549,7 @@ export class SpecLoader {
     if (!Array.isArray(raw)) {
       throw new SpecError(`${fieldPath} must be an array`);
     }
+    this._checkCount(raw.length, "maxArgumentsPerScope", `entries in ${fieldPath}`);
 
     const args: ArgDef[] = [];
     const seenIds = new Set<string>();
@@ -541,6 +582,9 @@ export class SpecLoader {
         : this._requireString(raw, "name", path);
     const description = this._requireString(raw, "description", path);
     const type = this._parseValueType(raw["type"], path);
+    for (const n of [id, display_name]) this._checkName(n, path);
+    this._checkList(raw, "enum_values", "maxEnumValues", path);
+    this._checkList(raw, "required_unless_flag", "maxIdReferences", path);
     refuseReserved(id, "argument id", path);
     const required = raw["required"] !== false; // defaults to true
     const variadic = raw["variadic"] === true;
@@ -585,11 +629,21 @@ export class SpecLoader {
     raw: unknown,
     fieldPath: string,
     globalFlags: FlagDef[],
+    depth: number,
   ): CommandDef[] {
     if (raw === undefined || raw === null) return [];
     if (!Array.isArray(raw)) {
       throw new SpecError(`${fieldPath} must be an array`);
     }
+    if (raw.length > 0 && depth > this.limits.maxCommandDepth) {
+      throw new SpecLimitError(
+        "SPEC_TOO_DEEP",
+        "maxCommandDepth",
+        `Commands are nested more than ${this.limits.maxCommandDepth} deep`,
+      );
+    }
+    this._commandCount += raw.length;
+    this._checkCount(this._commandCount, "maxCommands", "commands in the spec");
 
     const commands: CommandDef[] = [];
     const seenIds = new Set<string>();
@@ -597,7 +651,7 @@ export class SpecLoader {
 
     for (let i = 0; i < raw.length; i++) {
       const item = raw[i] as Record<string, unknown>;
-      const cmd = this._parseCommandDef(item, `${fieldPath}[${i}]`, globalFlags);
+      const cmd = this._parseCommandDef(item, `${fieldPath}[${i}]`, globalFlags, depth);
 
       // Rule 2: no duplicate command IDs or names among siblings
       if (seenIds.has(cmd.id)) {
@@ -626,6 +680,7 @@ export class SpecLoader {
     raw: Record<string, unknown>,
     path: string,
     globalFlags: FlagDef[],
+    depth: number,
   ): CommandDef {
     const id = this._requireString(raw, "id", path);
     const name = this._requireString(raw, "name", path);
@@ -635,6 +690,8 @@ export class SpecLoader {
       : [];
     const inheritGlobalFlags = raw["inherit_global_flags"] !== false;
 
+    this._checkList(raw, "aliases", "maxAliases", path);
+    for (const n of [id, name, ...aliases]) this._checkName(n, path);
     refuseReserved(id, "command id", path);
     for (const n of [name, ...aliases]) refuseReserved(n, "command name", path);
 
@@ -646,6 +703,7 @@ export class SpecLoader {
       raw["commands"],
       `${path}.commands`,
       globalFlags,
+      depth + 1,
     );
     const mutuallyExclusiveGroups = this._parseExclusiveGroups(
       raw["mutually_exclusive_groups"],
@@ -682,6 +740,7 @@ export class SpecLoader {
     if (!Array.isArray(raw)) {
       throw new SpecError(`${fieldPath} must be an array`);
     }
+    this._checkCount(raw.length, "maxExclusiveGroups", `entries in ${fieldPath}`);
 
     const groups: ExclusiveGroup[] = [];
     const validIds = new Set(scopeFlags.map((f) => f.id));
@@ -695,6 +754,7 @@ export class SpecLoader {
           `${fieldPath}[${i}] missing required field "flag_ids"`,
         );
       }
+      this._checkList(item, "flag_ids", "maxIdReferences", `${fieldPath}[${i}]`);
       const flagIds = item["flag_ids"] as string[];
 
       // Rule 5: all flag_ids must reference valid flags in scope
@@ -773,6 +833,42 @@ export class SpecLoader {
   // ---------------------------------------------------------------------------
   // Low-level helpers
   // ---------------------------------------------------------------------------
+
+  /** Refuse `count` above the named limit. `what` names the things counted. */
+  private _checkCount(count: number, limit: keyof Limits, what: string): void {
+    if (count > this.limits[limit]) {
+      throw new SpecLimitError(
+        "SPEC_LIMIT_EXCEEDED",
+        limit,
+        `Too many ${what}: more than ${this.limits[limit]}`,
+      );
+    }
+  }
+
+  /** `_checkCount` for a list field; anything that is not a list has no count. */
+  private _checkList(
+    raw: Record<string, unknown>,
+    field: string,
+    limit: keyof Limits,
+    path: string,
+  ): void {
+    const value = raw[field];
+    if (Array.isArray(value)) {
+      this._checkCount(value.length, limit, `entries in ${path}.${field}`);
+    }
+  }
+
+  /** Refuse a name longer than `maxNameBytes`. Absent names are not judged. */
+  private _checkName(name: unknown, path: string): void {
+    const max = this.limits.maxNameBytes;
+    if (typeof name === "string" && utf8Length(name, max) > max) {
+      throw new SpecLimitError(
+        "SPEC_LIMIT_EXCEEDED",
+        "maxNameBytes",
+        `A name at ${path} is longer than ${max} bytes`,
+      );
+    }
+  }
 
   /** Require a string field on a raw object. Throws SpecError if missing. */
   private _requireString(

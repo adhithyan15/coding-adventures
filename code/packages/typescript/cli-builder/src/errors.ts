@@ -92,6 +92,27 @@ export class SpecError extends CliBuilderError {
   }
 }
 
+/** Which of the contract's three size refusals a `SpecLimitError` is. */
+export type SpecLimitCode = "SPEC_TOO_LARGE" | "SPEC_TOO_DEEP" | "SPEC_LIMIT_EXCEEDED";
+
+/**
+ * A spec that is too big, too deep, or has too much of something. It is a
+ * `SpecError`, with the machine-readable `code` and the name of the limit
+ * (see limits.ts) that a caller would raise.
+ */
+export class SpecLimitError extends SpecError {
+  public readonly code: SpecLimitCode;
+  public readonly limit: string;
+
+  constructor(code: SpecLimitCode, limit: string, message: string) {
+    super(message);
+    this.name = "SpecLimitError";
+    this.code = code;
+    this.limit = limit;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // ParseError — one entry in the error list
 // ---------------------------------------------------------------------------
@@ -168,20 +189,28 @@ export interface ParseError {
  * ```
  */
 export class ParseErrors extends CliBuilderError {
-  /** All errors collected during this parse attempt. */
+  /**
+   * The errors collected during this parse attempt, at most
+   * `Limits.maxDiagnostics` of them.
+   */
   public readonly errors: ParseError[];
 
-  constructor(errors: ParseError[]) {
+  /** True when more errors were found than `errors` holds. */
+  public readonly truncated: boolean;
+
+  constructor(errors: ParseError[], truncated = false) {
     // Build a combined message so that the Error.message property is useful
     // even if the caller doesn't inspect the individual errors.
     const summary =
       errors.length === 1
         ? errors[0].message
         : `${errors.length} parse errors:\n` +
-          errors.map((e) => `  - ${e.message}`).join("\n");
+          errors.map((e) => `  - ${e.message}`).join("\n") +
+          (truncated ? "\n  (more errors are not shown)" : "");
     super(summary);
     this.name = "ParseErrors";
     this.errors = errors;
+    this.truncated = truncated;
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }

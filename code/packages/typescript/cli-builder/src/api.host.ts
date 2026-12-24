@@ -27,19 +27,20 @@ import { SpecLoader as CoreSpecLoader } from "./spec-loader.js";
 import { validateWithLoader } from "./validate.js";
 import type { ValidationResult } from "./validate.js";
 import type { ArgDef, CliSpec, PathKindFn } from "./types.js";
+import type { Limits } from "./limits.js";
 
 /** A `SpecLoader` over a file. The file is read on the first `load()`. */
 export class SpecLoader extends CoreSpecLoader {
   private readonly _filePath: string;
 
-  constructor(specFilePath: string) {
-    super("");
+  constructor(specFilePath: string, options: { limits?: Partial<Limits> } = {}) {
+    super("", options);
     this._filePath = specFilePath;
   }
 
   protected override readSpecText(): string {
     try {
-      return readSpecFile(this._filePath);
+      return readSpecFile(this._filePath, this.limits.maxSpecBytes);
     } catch (e) {
       // Node's message repeats the path; its short code says what happened.
       const code = (e as NodeJS.ErrnoException).code;
@@ -62,7 +63,7 @@ export class Parser extends CoreParser {
     argv: string[],
     options: ParserOptions = {},
   ) {
-    super(typeof spec === "string" ? new SpecLoader(spec) : spec, argv, {
+    super(typeof spec === "string" ? new SpecLoader(spec, options) : spec, argv, {
       ...options,
       pathKind: options.pathKind ?? nodePathKind,
     });
@@ -98,6 +99,9 @@ export function coerceValue(
  * if (!result.valid) reporter.problem(result.errors[0]);
  * ```
  */
-export function validateSpec(specFilePath: string): ValidationResult {
-  return validateWithLoader(new SpecLoader(specFilePath));
+export function validateSpec(
+  specFilePath: string,
+  options: { limits?: Partial<Limits> } = {},
+): ValidationResult {
+  return validateWithLoader(new SpecLoader(specFilePath, options));
 }
