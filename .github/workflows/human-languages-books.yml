@@ -239,6 +239,8 @@ jobs:
               'code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.d/*.md'
               'code/packages/rust/embeddable-tcp-server/CHANGELOG.d/*.md'
               'code/packages/rust/native-event-core/CHANGELOG.d/*.md'
+              'code/packages/rust/smart-home-core/CHANGELOG.d/*.md'
+              'code/packages/rust/smart-home-platform-http/CHANGELOG.d/*.md'
               'code/packages/rust/smart-home-runtime/CHANGELOG.d/*.md'
               'code/packages/rust/tls-platform/CHANGELOG.d/*.md'
               'code/packages/rust/vault-leases/CHANGELOG.d/*.md'
@@ -427,6 +429,8 @@ jobs:
             code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md \
             code/packages/rust/embeddable-tcp-server/CHANGELOG.md \
             code/packages/rust/native-event-core/CHANGELOG.md \
+            code/packages/rust/smart-home-core/CHANGELOG.md \
+            code/packages/rust/smart-home-platform-http/CHANGELOG.md \
             code/packages/rust/smart-home-runtime/CHANGELOG.md \
             code/packages/rust/tls-platform/CHANGELOG.md \
             code/packages/rust/vault-leases/CHANGELOG.md \

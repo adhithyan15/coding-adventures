@@ -21,8 +21,6 @@ The commands and output below were checked with Node 22.23.5 on Linux.
 From the repository root, install the locked dependencies in dependency order:
 
 ```bash
-npm ci --ignore-scripts --prefix code/packages/typescript/test-bootstrap
-npm run build --prefix code/packages/typescript/test-bootstrap
 npm ci --ignore-scripts --prefix code/packages/typescript/directed-graph
 npm ci --ignore-scripts --prefix code/packages/typescript/state-machine
 npm ci --ignore-scripts --prefix code/packages/typescript/cli-builder
