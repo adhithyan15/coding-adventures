@@ -1,0 +1,1 @@
+- Key generation from 32-byte seed

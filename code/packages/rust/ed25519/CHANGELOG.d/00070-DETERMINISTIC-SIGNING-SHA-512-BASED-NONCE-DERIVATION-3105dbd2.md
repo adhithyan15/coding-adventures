@@ -1,0 +1,1 @@
+- Deterministic signing (SHA-512-based nonce derivation)

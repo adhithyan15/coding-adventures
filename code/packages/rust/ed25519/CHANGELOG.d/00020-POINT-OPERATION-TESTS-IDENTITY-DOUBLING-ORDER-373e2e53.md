@@ -1,0 +1,1 @@
+- Point operation tests (identity, doubling, order)

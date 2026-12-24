@@ -1,0 +1,1 @@
+- Point encoding and decoding (32-byte compressed format)

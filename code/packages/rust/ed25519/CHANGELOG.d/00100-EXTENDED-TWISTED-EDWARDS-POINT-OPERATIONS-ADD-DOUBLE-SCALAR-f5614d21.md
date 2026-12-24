@@ -1,0 +1,1 @@
+- Extended twisted Edwards point operations (add, double, scalar multiply)
