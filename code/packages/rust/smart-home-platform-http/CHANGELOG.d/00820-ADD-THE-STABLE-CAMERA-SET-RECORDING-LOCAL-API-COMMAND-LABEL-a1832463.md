@@ -1,0 +1,1 @@
+- Add the stable `camera_set_recording` local API command label.

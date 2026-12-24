@@ -4,6 +4,10 @@
     "rootDir": "./src",
     "outDir": "./dist"
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["tests", "dist", "node_modules"]
+  "files": [
+    "src/index.ts",
+    "src/graph.ts",
+    "src/labeled-graph.ts",
+    "src/visualization.ts"
+  ]
 }

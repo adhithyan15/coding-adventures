@@ -409,6 +409,15 @@ Tool call
 The router should separate "request accepted by bridge" from "device definitely
 changed state." Smart home networks are lossy and eventually consistent.
 
+It must also separate "request accepted for dispatch" from "nothing can
+dispatch this". A caller that owns an integration records optimistic state,
+returns `accepted`, and then performs the device I/O. A caller with no
+integration connected must return `not_dispatched`, record the result for audit
+(counted as a failure), and leave the state cache unchanged. The Chief of Staff
+`smart_home.command` tool is such a caller today: no integration is composed
+behind it, so it never reports `accepted` and `get_state` never returns a
+commanded value on its account.
+
 ### Integration Supervisor
 
 Each integration runs under a supervisor tree.
