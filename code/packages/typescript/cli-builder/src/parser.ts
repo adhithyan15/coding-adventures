@@ -60,6 +60,7 @@ import { BUILTIN_HELP, BUILTIN_VERSION, HelpGenerator } from "./help-generator.j
 import { ParseErrors } from "./errors.js";
 import { resolveLimits, utf8Length } from "./limits.js";
 import type { Limits } from "./limits.js";
+import { quoteTyped } from "./text-safety.js";
 import type { ParseError } from "./errors.js";
 import type {
   CliSpec,
@@ -690,12 +691,9 @@ export class Parser {
                   .filter((name) => name !== undefined)
                   .map((name) => `--${name}`);
                 const suggestion = this._suggest(`--${classified.name}`, candidates);
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '--${classified.name}'${suggestion ? `. Did you mean '${suggestion}'?` : ""}`,
-                  suggestion,
-                  context: fullPath(),
-                });
+                errors.push(
+                  this._unknownFlag(`--${classified.name}`, fullPath(), suggestion),
+                );
               } else if (flag.type === "boolean" || flag.type === "count") {
                 setSwitch(flag);
               } else {
@@ -713,11 +711,7 @@ export class Parser {
 
               const flag = classifier.lookupByLong(classified.name);
               if (!flag) {
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '--${classified.name}'`,
-                  context: fullPath(),
-                });
+                errors.push(this._unknownFlag(`--${classified.name}`, fullPath()));
               } else {
                 setAttached(flag, classified.value);
               }
@@ -727,11 +721,7 @@ export class Parser {
             case "SINGLE_DASH_LONG": {
               const flag = classifier.lookupBySingleDashLong(classified.name);
               if (!flag) {
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '-${classified.name}'`,
-                  context: fullPath(),
-                });
+                errors.push(this._unknownFlag(`-${classified.name}`, fullPath()));
               } else if (flag.type === "boolean" || flag.type === "count") {
                 setSwitch(flag);
               } else {
@@ -744,11 +734,7 @@ export class Parser {
             case "SHORT_FLAG": {
               const flag = classifier.lookupByShort(classified.char);
               if (!flag) {
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '-${classified.char}'`,
-                  context: fullPath(),
-                });
+                errors.push(this._unknownFlag(`-${classified.char}`, fullPath()));
               } else if (flag.type === "boolean" || flag.type === "count") {
                 setSwitch(flag);
               } else {
@@ -761,11 +747,7 @@ export class Parser {
             case "SHORT_FLAG_WITH_VALUE": {
               const flag = classifier.lookupByShort(classified.char);
               if (!flag) {
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '-${classified.char}'`,
-                  context: fullPath(),
-                });
+                errors.push(this._unknownFlag(`-${classified.char}`, fullPath()));
               } else {
                 setAttached(flag, classified.value);
               }
@@ -818,12 +800,7 @@ export class Parser {
                 return parts;
               });
               const suggestion = this._suggest(classified.raw, candidates);
-              errors.push({
-                errorType: "unknown_flag",
-                message: `Unknown flag '${classified.raw}'${suggestion ? `. Did you mean '${suggestion}'?` : ""}`,
-                suggestion,
-                context: fullPath(),
-              });
+              errors.push(this._unknownFlag(classified.raw, fullPath(), suggestion));
               break;
             }
           }
@@ -877,6 +854,34 @@ export class Parser {
   // Helpers
   // ---------------------------------------------------------------------------
 
+  /**
+   * The error for a flag the spec does not declare. `typed` is the flag as
+   * typed, without any attached `=value`.
+   */
+  private _unknownFlag(
+    typed: string,
+    context: string[],
+    suggestion?: string,
+  ): ParseError {
+    return {
+      errorType: "unknown_flag",
+      message: `Unknown flag ${this._quote(typed)}${this._didYouMean(suggestion)}`,
+      suggestion,
+      value: typed,
+      context,
+    };
+  }
+
+  /** A typed name, safe to put in a message (see text-safety.ts). */
+  private _quote(typed: string): string {
+    return quoteTyped(typed, this._limits.maxSuggestionBytes);
+  }
+
+  /** The end of a message that has a suggestion, which comes from the spec. */
+  private _didYouMean(suggestion: string | undefined): string {
+    return suggestion ? `. Did you mean '${suggestion}'?` : "";
+  }
+
   /** `bestMatch` under this parser's limits and meter. */
   private _suggest(target: string, candidates: string[]): string | undefined {
     return bestMatch(target, candidates, this._limits, this._options.onSuggestionWork);
@@ -894,8 +899,9 @@ export class Parser {
     );
     return {
       errorType: "unknown_command",
-      message: `Unknown command '${token}'${suggestion ? `. Did you mean '${suggestion}'?` : ""}`,
+      message: `Unknown command ${this._quote(token)}${this._didYouMean(suggestion)}`,
       suggestion,
+      value: token,
       context,
     };
   }

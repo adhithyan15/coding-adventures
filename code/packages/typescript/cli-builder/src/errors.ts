@@ -137,6 +137,11 @@ export class SpecLimitError extends SpecError {
  * - `suggestion` — Optional corrective hint, e.g., a fuzzy match for a
  *   typo'd flag name. Only present when the library can make a useful guess.
  *
+ * - `value` — What the person typed, when the error is about something they
+ *   typed. It is raw: it may be a password, and may hold control characters,
+ *   so a consumer that shows or logs it decides how (CWE-209, CWE-150). No
+ *   `message` contains a typed value.
+ *
  * - `context` — The `command_path` at the point where the error was detected,
  *   e.g., `["git", "remote", "add"]`. Helps the user understand which
  *   subcommand's rules triggered the error.
@@ -158,6 +163,8 @@ export interface ParseError {
   readonly message: string;
   /** Optional fuzzy-match suggestion or corrective hint. */
   readonly suggestion?: string;
+  /** What was typed, raw and unescaped. Never part of `message`. */
+  readonly value?: string;
   /** The command_path where this error was detected. */
   readonly context: string[];
 }

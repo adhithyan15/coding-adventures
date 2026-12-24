@@ -326,7 +326,9 @@ describe("coerceValue — enum type", () => {
     expect("error" in result).toBe(true);
     if ("error" in result) {
       expect(result.error.errorType).toBe("invalid_enum_value");
-      expect(result.error.message).toContain("xml");
+      // The typed value is a field, never part of the message (CWE-209).
+      expect(result.error.value).toBe("xml");
+      expect(result.error.message.includes("xml")).toBe(false);
       expect(result.error.message).toContain("json");
     }
   });

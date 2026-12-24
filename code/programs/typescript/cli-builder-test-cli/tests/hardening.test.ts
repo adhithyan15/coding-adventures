@@ -32,6 +32,11 @@ import {
 import type { Limits } from "@coding-adventures/cli-builder/src/limits.js";
 import { validateSpecObject } from "@coding-adventures/cli-builder/src/validate.js";
 import { readSpecFile } from "@coding-adventures/cli-builder/src/node.host.js";
+import {
+  escapeText,
+  findUnsafe,
+  quoteTyped,
+} from "@coding-adventures/cli-builder/src/text-safety.js";
 import type { PathKind } from "@coding-adventures/cli-builder/src/types.js";
 import {
   BUILTIN_HELP,
@@ -541,5 +546,105 @@ describe("a long or bad command line costs bounded work (CWE-400)", () => {
       new CoreParser(new CoreSpecLoader(spec), ["t", `-${"v".repeat(32000)}`]).parse(),
     );
     expect(error.errors.length).toBe(16);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CWE-209: errors do not echo what was typed
+// ---------------------------------------------------------------------------
+
+/** ESC, a newline and a right-to-left override, between ordinary letters. */
+const NASTY = "a\u001b[2J\nb\u202ec";
+
+const TYPED_SPEC = specText({
+  flags: [
+    { id: "n", long: "int", short: "n", description: "d", type: "integer" },
+    { id: "f", long: "float", description: "d", type: "float" },
+    { id: "e", long: "enum", description: "d", type: "enum", enum_values: ["on", "off"] },
+    { id: "p", long: "file", description: "d", type: "file" },
+    { id: "d", long: "dir", description: "d", type: "directory" },
+  ],
+});
+
+/** The errors of parsing `args` against TYPED_SPEC with the given pathKind. */
+function typedErrors(args: string[], pathKind?: () => PathKind): ParseErrors {
+  return parseErrors(() =>
+    new CoreParser(new CoreSpecLoader(TYPED_SPEC), ["t", ...args], { pathKind }).parse(),
+  );
+}
+
+describe("errors do not echo typed values (CWE-209)", () => {
+  const cases: Array<[string, string[], PathKind | undefined]> = [
+    ["an integer", [`--int=${NASTY}`], undefined],
+    ["an unsafe integer", ["--int", "9007199254740993"], undefined],
+    ["a float", ["--float", NASTY], undefined],
+    ["an enum value", ["--enum", NASTY], undefined],
+    ["a missing file", ["--file", NASTY], "missing"],
+    ["a missing directory", ["--dir", NASTY], "missing"],
+    ["a wrong kind of path", ["--file", NASTY], "directory"],
+    ["a path nothing can check", ["--file", NASTY], undefined],
+  ];
+  for (const [what, args, kind] of cases) {
+    it(`keeps ${what} out of the message and in the value field`, () => {
+      const error = typedErrors(args, kind && (() => kind));
+      const typed = args[args.length - 1].replace("--int=", "");
+      expect(error.errors[0].value).toBe(typed);
+      expect(error.message.includes(typed)).toBe(false);
+      expect(findUnsafe(error.message)).toBe(undefined);
+    });
+  }
+
+  it("gives two different bad values the same message", () => {
+    expect(typedErrors(["--int", "hunter2"]).message).toBe(
+      typedErrors(["--int", "swordfish"]).message,
+    );
+  });
+
+  for (const spelling of [`--${NASTY}`, `-${NASTY}`, "-\u001b"]) {
+    it(`escapes the unknown flag ${JSON.stringify(spelling)}`, () => {
+      const error = typedErrors([spelling]);
+      expect(error.errors[0].errorType).toBe("unknown_flag");
+      expect(error.errors[0].value).toBe(spelling);
+      expect(findUnsafe(error.message)).toBe(undefined);
+    });
+  }
+
+  it("names an unknown flag without its attached value", () => {
+    const error = typedErrors(["--pasword=hunter2"]);
+    expect(error.message).toBe("Unknown flag '--pasword'");
+    expect(error.errors[0].value).toBe("--pasword");
+  });
+
+  it("does not show a long unknown flag at all", () => {
+    const error = typedErrors([`--${"s".repeat(1000)}`]);
+    expect(error.message).toBe("Unknown flag (too long to show)");
+  });
+
+  it("escapes an unknown command", () => {
+    const spec = specText({
+      parsing_mode: "subcommand_first",
+      commands: [command("commit")],
+    });
+    const error = parseErrors(() =>
+      new CoreParser(new CoreSpecLoader(spec), ["t", NASTY]).parse(),
+    );
+    expect(error.message).toBe("Unknown command 'a\\u001b[2J\\nb\\u202ec'");
+    expect(error.errors[0].value).toBe(NASTY);
+  });
+
+  it("escapes every unsafe character and leaves the rest", () => {
+    const unsafe = [
+      0, 9, 10, 13, 27, 127, 155, 0x61c, 0x200b, 0x200d, 0x200e, 0x2028, 0x202e,
+      0x2060, 0x2069, 0xfeff, 0xe0041,
+    ].map((c) => String.fromCodePoint(c));
+    for (const char of unsafe) {
+      expect(findUnsafe(`x${char}y`) === undefined).toBe(false);
+      expect(findUnsafe(escapeText(`x${char}y`))).toBe(undefined);
+    }
+    expect(findUnsafe("\u001b")).toBe("U+001B");
+    expect(escapeText("\t\r\n")).toBe("\\t\\r\\n");
+    const safe = "plain \u00e9 \u2013 \u{1F600}";
+    expect(escapeText(safe)).toBe(safe);
+    expect(quoteTyped("--x", 66)).toBe("'--x'");
   });
 });

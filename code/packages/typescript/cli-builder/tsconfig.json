@@ -17,6 +17,7 @@
     "src/parser.ts",
     "src/positional-resolver.ts",
     "src/spec-loader.ts",
+    "src/text-safety.ts",
     "src/token-classifier.ts",
     "src/types.ts",
     "src/validate.ts"

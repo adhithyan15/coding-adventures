@@ -81,13 +81,13 @@ function checkPath(
   pathKind: PathKindFn | undefined,
 ): { value: unknown } | { error: ParseError } {
   const refuse = (errorType: string, message: string) => ({
-    error: { errorType, message, context },
+    error: { errorType, message, value: raw, context },
   });
   const noun = wanted === "file" ? "File" : "Directory";
   const notFound = () =>
     refuse(
       "invalid_value",
-      `${noun} not found or not accessible: "${raw}" (for argument "${argId}")`,
+      `${noun} not found or not accessible (for argument "${argId}")`,
     );
 
   // The empty string names nothing, so there is nothing to ask about.
@@ -107,7 +107,7 @@ function checkPath(
   }
   if (kind === wanted) return { value: raw };
   if (kind === "missing") return notFound();
-  return refuse("invalid_value", `"${raw}" is not a ${wanted} (for argument "${argId}")`);
+  return refuse("invalid_value", `The value for argument "${argId}" is not a ${wanted}`);
 }
 
 /**
@@ -154,7 +154,8 @@ export function coerceValue(
         return {
           error: {
             errorType: "invalid_value",
-            message: `Invalid integer for "${argId}": '${raw}'`,
+            message: `Invalid integer for "${argId}"`,
+            value: raw,
             context,
           },
         };
@@ -177,7 +178,8 @@ export function coerceValue(
         return {
           error: {
             errorType: "invalid_value",
-            message: `Integer value for "${argId}" is outside the safe range (${Number.MIN_SAFE_INTEGER} to ${Number.MAX_SAFE_INTEGER}): '${raw}'`,
+            message: `Integer value for "${argId}" is outside the safe range (${Number.MIN_SAFE_INTEGER} to ${Number.MAX_SAFE_INTEGER})`,
+            value: raw,
             context,
           },
         };
@@ -192,7 +194,8 @@ export function coerceValue(
         return {
           error: {
             errorType: "invalid_value",
-            message: `Invalid float for "${argId}": '${raw}'`,
+            message: `Invalid float for "${argId}"`,
+            value: raw,
             context,
           },
         };
@@ -223,7 +226,8 @@ export function coerceValue(
         return {
           error: {
             errorType: "invalid_enum_value",
-            message: `Invalid value '${raw}' for "${argId}". Must be one of: ${enumValues.join(", ")}`,
+            message: `Invalid value for "${argId}". Must be one of: ${enumValues.join(", ")}`,
+            value: raw,
             context,
           },
         };
