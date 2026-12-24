@@ -34,7 +34,7 @@ export const testBootstrapCliSpec: CliSpec = {
     {
       id: "sabotage",
       long: "sabotage",
-      description: "Intentional fault-injection sabotage mode for harness verification",
+      description: "Intentional fault-injection sabotage mode; test files accept only never-pass",
       type: "enum",
       required: false,
       default: "none",
