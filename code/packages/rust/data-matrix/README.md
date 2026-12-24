@@ -26,11 +26,20 @@ input bytes
   → symbol selection   (smallest symbol whose capacity ≥ codeword count)
   → pad to capacity    (scrambled-pad codewords fill unused slots)
   → RS blocks + ECC    (GF(256)/0x12D, b=1 convention)
-  → interleave blocks  (data round-robin then ECC round-robin)
-  → grid init          (L-finder + timing border + alignment borders)
+  → interleave ECC     (data keeps its order; check symbols round-robin)
+  → grid init          (a finder + clock frame around every data region)
   → Utah placement     (diagonal codeword placement, no masking!)
   → ModuleGrid
 ```
+
+## Verifying that symbols scan
+
+`tests/reference_symbols.rs` compares every module of all 30 sizes with a second,
+independent implementation (own GF(256) arithmetic, own size table, placement
+ported from ISO/IEC 16022 Annex F), and pins three golden symbols that were
+decoded by Apple's Vision barcode detector. Version 0.2.0 passed its size and
+codeword tests while producing unreadable symbols, so change the encoder only
+with these module-level tests in place.
 
 ## Key differences from QR Code
 
@@ -66,7 +75,7 @@ assert!(scene.width > 0.0);
 ```rust
 use data_matrix::{DataMatrixOptions, SymbolShape};
 
-// Square only (default — 30 sizes from 10×10 to 144×144):
+// Square only (default — 24 sizes from 10×10 to 144×144):
 let opts = DataMatrixOptions { shape: SymbolShape::Square };
 
 // Rectangular only (6 sizes: 8×18, 8×32, 12×26, 12×36, 16×36, 16×48):
