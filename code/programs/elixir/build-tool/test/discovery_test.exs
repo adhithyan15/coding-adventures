@@ -593,4 +593,18 @@ defmodule BuildTool.DiscoveryTest do
     end)
     |> Enum.sort_by(& &1["name"])
   end
+  # ADJ rulebook packages are named by their whole path below packages/adj.
+  describe "ADJ rulebook packages" do
+    test "same-basename packages stay distinct" do
+      for {path, name} <- [
+            {"/repo/code/packages/adj/facts/physics", "adj/facts/physics"},
+            {"/repo/code/packages/adj/formulas/physics", "adj/formulas/physics"},
+            {"/repo/code/packages/adj/facts/python", "adj/facts/python"}
+          ] do
+        assert Discovery.infer_language(path) == "adj"
+        assert Discovery.infer_package_name(path, "adj") == name
+      end
+    end
+  end
+
 end

@@ -126,7 +126,8 @@ defmodule BuildTool.Discovery do
     "kotlin",
     "mosaic",
     "starlark",
-    "twig"
+    "twig",
+    "adj"
   ]
 
   # ---------------------------------------------------------------------------
@@ -261,7 +262,28 @@ defmodule BuildTool.Discovery do
   def infer_package_name(path, language) do
     case package_boundary(path) do
       {"programs", _bucket} -> language <> "/programs/" <> Path.basename(path)
+      {"packages", "adj"} when language == "adj" -> adj_package_name(path)
       _ -> language <> "/" <> Path.basename(path)
+    end
+  end
+
+  # ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their whole path
+  # below packages/adj, so facts/physics and formulas/physics stay distinct.
+  defp adj_package_name(path) do
+    parts = path |> String.replace("\\", "/") |> String.split("/", trim: true)
+
+    # Everything after the final packages/adj pair.
+    below =
+      parts
+      |> Enum.reverse()
+      |> Enum.chunk_every(2, 1, [])
+      |> Enum.take_while(&(&1 != ["adj", "packages"]))
+      |> Enum.map(&hd/1)
+      |> Enum.reverse()
+
+    case below do
+      [] -> "adj/" <> Path.basename(path)
+      segments -> "adj/" <> Enum.join(segments, "/")
     end
   end
 
