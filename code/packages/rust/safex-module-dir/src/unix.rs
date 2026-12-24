@@ -87,18 +87,75 @@ impl Root {
                 ));
             }
         }
-        if u64::try_from(stat.st_size).map_or(true, |size| size > max_bytes as u64) {
-            return Err(LoadError::TooLarge);
-        }
-        // The file may grow after the size was read, so the read is capped too.
-        let mut bytes = Vec::new();
-        File::from(file)
-            .take((max_bytes as u64).saturating_add(1))
-            .read_to_end(&mut bytes)
-            .map_err(|_| LoadError::Refused("it cannot be read".to_owned()))?;
-        if bytes.len() > max_bytes {
-            return Err(LoadError::TooLarge);
-        }
-        Ok(bytes)
+        contents(File::from(file), stat.st_size, max_bytes)
+    }
+}
+
+/// The bytes of `file`, whose size was `size` when it was asked.
+///
+/// Two checks, and each is needed. The **size** refuses a large file before a
+/// byte of it is read. The **cap** bounds what is read anyway, because the file
+/// may have grown since the size was asked.
+fn contents(
+    file: impl Read,
+    size: impl TryInto<u64>,
+    max_bytes: usize,
+) -> Result<Vec<u8>, LoadError> {
+    if size.try_into().map_or(true, |size| size > max_bytes as u64) {
+        return Err(LoadError::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    file.take((max_bytes as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|_| LoadError::Refused("it cannot be read".to_owned()))?;
+    if bytes.len() > max_bytes {
+        return Err(LoadError::TooLarge);
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::OpenOptions;
+    use std::io::{Seek, SeekFrom, Write};
+
+    /// A file of this test's own, with `length` bytes, removed at once: the
+    /// handle keeps it.
+    fn file(name: &str, length: usize) -> File {
+        let path = std::env::temp_dir().join(format!("smd-{name}-{}", std::process::id()));
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .expect("a fresh file");
+        std::fs::remove_file(&path).expect("removed");
+        file.write_all(&vec![b'x'; length]).expect("written");
+        file.rewind().expect("rewound");
+        file
+    }
+
+    /// The file grows after its size was asked. How far the handle was read
+    /// shows the cap: without it the whole file would be read, whatever the
+    /// answer.
+    #[test]
+    fn a_file_that_grows_after_its_size_was_asked_is_read_only_to_the_cap() {
+        let mut grown = file("grown", 3);
+        let size = fstat(&grown).expect("stat").st_size;
+        grown.seek(SeekFrom::End(0)).expect("the end");
+        grown.write_all(&vec![b'y'; 100_000]).expect("appended");
+        grown.rewind().expect("rewound");
+        assert_eq!(contents(&grown, size, 10), Err(LoadError::TooLarge));
+        assert_eq!(grown.stream_position().expect("a position"), 11);
+    }
+
+    /// A file that was already too large when asked is not read at all.
+    #[test]
+    fn a_file_too_large_by_its_size_is_not_read() {
+        let mut large = file("large", 100);
+        let size = fstat(&large).expect("stat").st_size;
+        assert_eq!(contents(&large, size, 10), Err(LoadError::TooLarge));
+        assert_eq!(large.stream_position().expect("a position"), 0);
     }
 }
