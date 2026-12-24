@@ -1,6 +1,6 @@
 //! # What `explain` reports
 
-use safex_regex::{explain, Exposure, ApiMode, Code, Explanation, FindingKind, Options, Overlap};
+use safex_regex::{explain, ApiMode, Code, Explanation, Exposure, FindingKind, Options, Overlap};
 
 fn kinds(report: &Explanation) -> Vec<&'static str> {
     report.findings.iter().map(|f| f.kind.as_str()).collect()
