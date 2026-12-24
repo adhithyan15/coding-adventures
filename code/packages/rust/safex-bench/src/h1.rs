@@ -304,6 +304,7 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
         }
         tried += 1;
         let pattern = &corpus[index];
+        // A failed engine passes this test and is then reported by `agree`.
         if pattern.len() > 200 || engines(pattern).is_err() {
             not_expressible += 1;
             continue;

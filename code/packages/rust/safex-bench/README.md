@@ -11,6 +11,9 @@ sh bench.sh full  /path/outside/the/repo     # final numbers, quiet machine only
 sh bench.sh smoke /path/outside/the/repo     # checks the harness only
 ```
 
+`bench.sh` refuses an output directory that is, or is under, a directory with a
+`.git` entry. It does not ask git, and a refused run creates nothing.
+
 It needs the corpora (default `~/src/safex-corpora`, or `CORPORA=`), and for
 `FEATURES=pcre2,re2` (the default) Homebrew's PCRE2 and RE2 with a C++
 compiler. It writes `candidates.jsonl` (corpus patterns: never commit it),
@@ -24,7 +27,7 @@ A full run screens every FSE'18 pattern under PCRE2 and can take hours.
 | | Question | Method |
 |---|---|---|
 | H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over PikeVM time at most 1.5 |
-| H2 | Is it safer? | Corpus patterns on which PCRE2 grows faster than linear: does SafeX reject them, or run them linearly? Every SafeX run is checked against `P x (N + 1)` steps |
+| H2 | Is it safer? | Corpus patterns on which PCRE2 grows faster than linear or reaches a limit: does SafeX reject them, or run them linearly? Every SafeX run is checked against `P x (N + 1)` steps |
 | H4 | Fewer bugs? | Standard vectors against SafeX's built-ins and against hand-written corpus validators, with Wilson intervals |
 
 Medians carry 95% intervals from order statistics.
@@ -43,6 +46,11 @@ otherwise.
 
 ## Limits of what it shows
 
+- PCRE2's match limit applies to each start position, not to a whole search:
+  an N-character text can cost about N times the limit, so the screen can be
+  slow on one pattern. A limit hit counts as a finding, but it is not a
+  measured growth; `of_those_at_its_limit` says how many there were. A pattern
+  on which PCRE2 failed and showed no growth is counted apart, not as linear.
 - The FSE'18 artifact ships patterns and **no attack strings**. H2 generates
   them from common characters and the pattern's literals, so a slow pattern can
   be missed.

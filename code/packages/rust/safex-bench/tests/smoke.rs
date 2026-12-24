@@ -2,7 +2,9 @@
 //! corpus or a clock: the patterns are written here and time is a counter.
 
 use safex_bench::clock::{measure, Clock, Sampling};
-use safex_bench::engines::{agree, engines, Engine, Span, WORKLOAD_CHECK_BYTES};
+use safex_bench::engines::{
+    agree, engines, shim_answer, Engine, Failed, Latch, Span, WORKLOAD_CHECK_BYTES,
+};
 use safex_bench::h1::WORKLOADS;
 use safex_bench::h2::{self, Backtracker, Bounds, Ecosystem, Outcome};
 use safex_bench::h4;
@@ -142,7 +144,7 @@ fn the_screen_tells_quadratic_from_linear() {
             cost,
         };
         let found = h2::screen(&mut clock, config, "a*b", &mut engine);
-        assert_eq!(found.is_some(), slow);
+        assert_eq!(found.unwrap().is_some(), slow);
     }
 }
 
@@ -199,4 +201,54 @@ fn the_report_marks_a_smoke_run() {
     assert!(report::markdown(&results).contains("None of these numbers"));
     let full = json!({ "mode": "full", "machine": {} });
     assert!(!report::markdown(&full).contains("Smoke run"));
+}
+
+#[test]
+fn a_shim_error_is_never_a_non_match() {
+    assert_eq!(shim_answer("x", 1), Ok(true));
+    assert_eq!(shim_answer("x", 0), Ok(false));
+    for code in [-1, 2, i32::MIN] {
+        assert!(shim_answer("x", code).is_err(), "{code}");
+    }
+    // After a failure the object is not called again, whatever it would say.
+    let mut latch = Latch::default();
+    assert_eq!(latch.answer("x", 0), Ok(false));
+    assert!(latch.check("x").is_ok());
+    assert!(latch.answer("x", -1).is_err());
+    assert!(latch.check("x").is_err());
+    let mut all = engines("zz").unwrap();
+    all.push(Box::new(Failed {
+        name: "re2",
+        why: "re2 failed".to_owned(),
+    }));
+    // "a" does not match: a failed engine must still not agree.
+    assert_eq!(agree(&mut all, "a"), Err("re2 failed".to_owned()));
+}
+
+/// A backtracker that always fails, for one test of the screen.
+struct Broken;
+
+impl Backtracker for Broken {
+    fn search(&mut self, _: &str) -> Outcome {
+        Outcome::Error
+    }
+}
+
+#[test]
+fn an_engine_error_is_not_a_linear_pattern() {
+    let config = h2::Config {
+        families: 4,
+        short: 100,
+        floor_ns: 1,
+    };
+    let found = h2::screen(&mut Fake::new(1), config, "a*b", &mut Broken);
+    assert_eq!(found.unwrap_err(), h2::ScreenFailed);
+
+    let corpus = vec![(Ecosystem::Pypi, "a*b".to_owned())];
+    let factory = |_: &str| Some(Box::new(Broken) as Box<dyn Backtracker>);
+    let result = h2::run(&mut Fake::new(1), config, &corpus, Some(&factory));
+    let b = &result["backtracker"];
+    assert_eq!(b["screened"], 0);
+    assert_eq!(b["not_screened_engine_error"], 1);
+    assert_eq!(b["controls"]["passed"], false);
 }

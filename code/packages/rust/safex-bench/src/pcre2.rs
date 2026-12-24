@@ -1,9 +1,13 @@
 //! PCRE2, the backtracking engine of the safety comparison (H2). Built only
 //! with the `pcre2` feature.
 //!
-//! Every match runs under PCRE2's own match, depth and heap limits, so an
-//! exponential pattern ends in a typed outcome and not in a hang. JIT is not
-//! used: the limits are those of the interpreter.
+//! Every match runs under PCRE2's own match, depth and heap limits. They do
+//! **not** bound a whole search: in an unanchored search the match limit's
+//! count restarts from zero at each start position (`pcre2api`, under
+//! `pcre2_set_match_limit`). A search of an N-character text can therefore do
+//! about N times the limit before it ends. The limits keep one start position
+//! from running for ever; they do not make a search quick. JIT is not used: the
+//! limits are those of the interpreter.
 
 use std::ffi::{c_int, c_void};
 use std::ptr::{null, NonNull};

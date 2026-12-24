@@ -1,11 +1,11 @@
 //! RE2 through the shim in `re2_shim.cc`. Built only with the `re2` feature.
 
-use crate::engines::{Engine, Span};
+use crate::engines::{shim_answer, Engine, Latch, Span};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::NonNull;
 
 extern "C" {
-    fn safex_re2_new(pattern: *const c_char, len: usize) -> *mut c_void;
+    fn safex_re2_new(pattern: *const c_char, len: usize, out: *mut *mut c_void) -> c_int;
     fn safex_re2_delete(re: *mut c_void);
     fn safex_re2_is_match(re: *mut c_void, text: *const c_char, len: usize) -> c_int;
     fn safex_re2_find(
@@ -19,25 +19,44 @@ extern "C" {
 }
 
 /// One compiled RE2 pattern, freed on drop.
+///
+/// After a failed call it is never touched again: every later call fails, and
+/// it is leaked instead of freed (see `re2_shim.cc`).
 pub struct Re2 {
     re: NonNull<c_void>,
+    failed: Latch,
 }
 
 impl Re2 {
-    pub fn new(pattern: &str) -> Result<Self, String> {
+    /// `Ok(None)` if RE2 rejects the pattern.
+    ///
+    /// # Errors
+    ///
+    /// If the engine itself failed.
+    pub fn new(pattern: &str) -> Result<Option<Self>, String> {
+        let mut re = std::ptr::null_mut();
         // SAFETY: the pointer and length describe `pattern`, which outlives
-        // the call; RE2 copies what it keeps.
-        let re = unsafe { safex_re2_new(pattern.as_ptr().cast(), pattern.len()) };
+        // the call; RE2 copies what it keeps; `re` is valid for a write.
+        let code = unsafe { safex_re2_new(pattern.as_ptr().cast(), pattern.len(), &mut re) };
+        if !shim_answer("RE2", code)? {
+            return Ok(None);
+        }
         NonNull::new(re)
-            .map(|re| Self { re })
-            .ok_or_else(|| "RE2 rejects the pattern".to_owned())
+            .map(|re| {
+                Some(Self {
+                    re,
+                    failed: Latch::default(),
+                })
+            })
+            .ok_or_else(|| "RE2 compiled nothing".to_owned())
     }
 
-    fn find_from(&self, text: &str, from: usize) -> Option<Span> {
+    fn find_from(&mut self, text: &str, from: usize) -> Result<Option<Span>, String> {
+        self.failed.check("RE2")?;
         let (mut start, mut end) = (0, 0);
         // SAFETY: `re` is live, the text outlives the call, `from` is at most
         // its length, and `start` and `end` are valid for writes.
-        let found = unsafe {
+        let code = unsafe {
             safex_re2_find(
                 self.re.as_ptr(),
                 text.as_ptr().cast(),
@@ -47,14 +66,16 @@ impl Re2 {
                 &mut end,
             )
         };
-        (found != 0).then_some((start, end))
+        Ok(self.failed.answer("RE2", code)?.then_some((start, end)))
     }
 }
 
 impl Drop for Re2 {
     fn drop(&mut self) {
-        // SAFETY: made by `safex_re2_new` and freed only here.
-        unsafe { safex_re2_delete(self.re.as_ptr()) }
+        if self.failed.check("RE2").is_ok() {
+            // SAFETY: made by `safex_re2_new` and freed only here.
+            unsafe { safex_re2_delete(self.re.as_ptr()) }
+        }
     }
 }
 
@@ -64,12 +85,15 @@ impl Engine for Re2 {
     }
 
     fn is_match(&mut self, text: &str) -> Result<bool, String> {
+        self.failed.check("RE2")?;
         // SAFETY: as in `find_from`.
-        Ok(unsafe { safex_re2_is_match(self.re.as_ptr(), text.as_ptr().cast(), text.len()) != 0 })
+        let code =
+            unsafe { safex_re2_is_match(self.re.as_ptr(), text.as_ptr().cast(), text.len()) };
+        self.failed.answer("RE2", code)
     }
 
     fn find(&mut self, text: &str) -> Result<Option<Span>, String> {
-        Ok(self.find_from(text, 0))
+        self.find_from(text, 0)
     }
 
     /// Iteration follows the rule Rust `regex` and SafeX use: after an empty
@@ -80,7 +104,7 @@ impl Engine for Re2 {
         let mut from = 0;
         let mut last_end = None;
         while from <= text.len() {
-            let Some((start, end)) = self.find_from(text, from) else {
+            let Some((start, end)) = self.find_from(text, from)? else {
                 break;
             };
             let empty = start == end;

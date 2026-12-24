@@ -20,6 +20,61 @@ pub trait Engine {
     fn find_all(&mut self, text: &str) -> Result<Vec<Span>, String>;
 }
 
+/// What a status from a C shim means: 1 is yes and 0 is no. Anything else is
+/// a failed call, so that an engine error is never read as "no match".
+pub fn shim_answer(engine: &str, code: i32) -> Result<bool, String> {
+    match code {
+        1 => Ok(true),
+        0 => Ok(false),
+        other => Err(format!("{engine} failed (status {other})")),
+    }
+}
+
+/// Remembers that a shim call failed, after which the object behind it must
+/// not be called again.
+#[derive(Default)]
+pub struct Latch(bool);
+
+impl Latch {
+    /// Ask before each call.
+    pub fn check(&self, engine: &str) -> Result<(), String> {
+        if self.0 {
+            return Err(format!("{engine} failed earlier and is not used again"));
+        }
+        Ok(())
+    }
+
+    /// [`shim_answer`], remembering a failure.
+    pub fn answer(&mut self, engine: &str, code: i32) -> Result<bool, String> {
+        let answer = shim_answer(engine, code);
+        self.0 |= answer.is_err();
+        answer
+    }
+}
+
+/// Stands for an engine that could not be built because it failed, not
+/// because it refused the pattern. Every call fails, so [`agree`] reports it
+/// and the pattern is not passed over as one the engine cannot express.
+pub struct Failed {
+    pub name: &'static str,
+    pub why: String,
+}
+
+impl Engine for Failed {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn is_match(&mut self, _: &str) -> Result<bool, String> {
+        Err(self.why.clone())
+    }
+    fn find(&mut self, _: &str) -> Result<Option<Span>, String> {
+        Err(self.why.clone())
+    }
+    fn find_all(&mut self, _: &str) -> Result<Vec<Span>, String> {
+        Err(self.why.clone())
+    }
+}
+
 /// SafeX's limits for the benchmark. The default budgets are sized for
 /// untrusted calls and would stop a long haystack with a typed error; the
 /// report records that they are raised.
@@ -171,8 +226,10 @@ pub fn engines(pattern: &str) -> Result<Vec<Box<dyn Engine>>, String> {
         out.push(Box::new(hybrid));
     }
     #[cfg(feature = "re2")]
-    if let Ok(re2) = crate::re2::Re2::new(pattern) {
-        out.push(Box::new(re2));
+    match crate::re2::Re2::new(pattern) {
+        Ok(Some(re2)) => out.push(Box::new(re2)),
+        Ok(None) => {}
+        Err(why) => out.push(Box::new(Failed { name: "re2", why })),
     }
     Ok(out)
 }

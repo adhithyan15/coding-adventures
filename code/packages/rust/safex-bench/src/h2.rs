@@ -75,12 +75,18 @@ pub struct SuperLinear {
 }
 
 /// The first attack family on which `engine` grows faster than linear.
+///
+/// # Errors
+///
+/// If no family showed growth but a search failed: the screen then says
+/// nothing about the pattern, which is not the same as finding it linear.
 pub fn screen(
     clock: &mut dyn Clock,
     config: Config,
     pattern: &str,
     engine: &mut dyn Backtracker,
-) -> Option<SuperLinear> {
+) -> Result<Option<SuperLinear>, ScreenFailed> {
+    let mut failed = false;
     for family in attack_families(pattern, config.families) {
         let short = attack(&family, config.short);
         let long = attack(&family, 4 * config.short);
@@ -90,25 +96,40 @@ pub fn screen(
         } else {
             timed(clock, engine, &long)
         };
+        if first == Outcome::Error || second == Outcome::Error {
+            // Its time is that of failing, so it shows no growth either way.
+            failed = true;
+            continue;
+        }
         let hit_limit = first == Outcome::Limit || second == Outcome::Limit;
         let grows = |s: u64, l: u64| l >= config.floor_ns && l as f64 > SUPER_LINEAR * s as f64;
         // A second reading, so that one preemption does not make a finding.
         let again = !hit_limit && grows(short_ns, long_ns) && {
-            let (_, s) = timed(clock, engine, &short);
-            let (_, l) = timed(clock, engine, &long);
-            grows(s, l)
+            let (a, s) = timed(clock, engine, &short);
+            let (b, l) = timed(clock, engine, &long);
+            let errored = a == Outcome::Error || b == Outcome::Error;
+            failed |= errored;
+            !errored && grows(s, l)
         };
         if hit_limit || again {
-            return Some(SuperLinear {
+            return Ok(Some(SuperLinear {
                 family,
                 hit_limit,
                 short_ns,
                 long_ns,
-            });
+            }));
         }
     }
-    None
+    if failed {
+        Err(ScreenFailed)
+    } else {
+        Ok(None)
+    }
 }
+
+/// A search of the screen ended in an engine error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenFailed;
 
 /// The running totals of the bound check.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -168,7 +189,12 @@ fn options(ecosystem: Ecosystem) -> Options<'static> {
 /// linear on. If the screen cannot tell them apart, its findings mean nothing.
 fn controls(clock: &mut dyn Clock, config: Config, factory: &Factory<'_>) -> Value {
     let mut finds = |pattern: &str| {
-        factory(pattern).map(|mut e| screen(clock, config, pattern, e.as_mut()).is_some())
+        // A failed screen is `None`, which passes neither control.
+        factory(pattern).and_then(|mut e| {
+            screen(clock, config, pattern, e.as_mut())
+                .ok()
+                .map(|found| found.is_some())
+        })
     };
     let (bad, good) = (finds("^(a+)+$"), finds("^a+$"));
     json!({
@@ -188,6 +214,7 @@ pub fn run(
 ) -> Value {
     let mut bounds = Bounds::default();
     let mut screened = 0_u64;
+    let mut screen_failed = 0_u64;
     let mut not_backtracker = 0_u64;
     let mut translated = 0_u64;
     let mut super_linear = 0_u64;
@@ -214,8 +241,15 @@ pub fn run(
             not_backtracker += 1;
             continue;
         };
+        let found = match screen(clock, config, pattern, engine.as_mut()) {
+            Ok(found) => found,
+            Err(ScreenFailed) => {
+                screen_failed += 1;
+                continue;
+            }
+        };
         screened += 1;
-        let Some(found) = screen(clock, config, pattern, engine.as_mut()) else {
+        let Some(found) = found else {
             continue;
         };
         super_linear += 1;
@@ -269,6 +303,7 @@ pub fn run(
         "backtracker": backtracker.map(|factory| json!({
             "controls": controls(clock, config, factory),
             "screened": screened,
+            "not_screened_engine_error": screen_failed,
             "not_accepted_by_it": not_backtracker,
             "super_linear": super_linear,
             "of_those_at_its_limit": at_limit,

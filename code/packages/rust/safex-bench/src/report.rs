@@ -184,6 +184,13 @@ fn h2(out: &mut String, h: &Value) {
         );
     }
     pairs(out, &h["backtracker"]);
+    let _ = writeln!(
+        out,
+        "\n`super_linear` counts patterns whose time grew more than 8 times over a four times \
+         longer text, or on which PCRE2 reached one of its limits (`of_those_at_its_limit`). A \
+         limit is not a measured growth. The match limit applies to each start position, not to \
+         a whole search, so it does not bound a search's time."
+    );
 }
 
 fn h4(out: &mut String, h: &Value) {
