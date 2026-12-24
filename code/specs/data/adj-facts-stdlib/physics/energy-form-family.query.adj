@@ -6,8 +6,8 @@
 % potential or kinetic?": it states no physics fact of its own — it only
 % `import`s the grounded table and asks binding queries. The engine resolves
 % each `?` against the `energy_form_family` rows and returns the family + the
-% table's source/locator/trust. A form the source does not classify abstains
-% honestly — the engine never invents a family.
+% table's source/locator/trust and the row's two corroborations. A form the
+% source does not classify abstains honestly — the engine never invents a family.
 %
 % Run (from this directory so the relative import resolves):
 %     ../../../../packages/rust/target/debug/adj-lang-cli energy-form-family.query.adj
@@ -17,4 +17,4 @@ import "energy-form-family.adj"
 
 ? energy_form_family(chemical, $Family)   % expect potential
 ? energy_form_family($Form, kinetic)      % reverse bind — expect one of: radiant, thermal, motion, electrical
-? energy_form_family(sound, $Family)      % expect abstain — sound energy is not one of energy-forms.adj's eight tabled forms
+? energy_form_family(sound, $Family)      % expect abstain — sound energy is not one of energy-form-family.adj's eight tabled forms

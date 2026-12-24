@@ -91,41 +91,38 @@
 %
 % Distinct from the sibling `meteorology/cloud-type.adj`, which
 % answers a completely different question (what WEATHER does a cloud's
-% presence indicate?) from the SAME NWS page's separate weather-indication
-% sentences, not the altitude-deck sentences this table uses (three of them
-% since installment 4k split the weld) — the two tables
-% do not overlap even though `altocumulus` happens to be named (as an
+% presence indicate?) from separate weather-indication sentences of the
+% weather.gov page this table used before #15199, not the altitude-deck
+% sentences this table uses (three of them since installment 4k split the
+% weld) — the two tables do not overlap even though `altocumulus` happens to be named (as an
 % abstention target, for an unrelated reason) in both files. (See
 % ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% SOURCES REPLACED (#15199). This note supersedes what the header above says
+% about sources, spans and rows. The old pages refused automated access, so the
+% table's sentences were re-taken from pages that allow it. `trust` is unchanged.
 
 table cloud_altitude {
     columns cloud, altitude
 
-    row (cirrus, high) {
-        source "The three main types of high clouds are cirrus, cirrostratus, and cirrocumulus."
-    }
-    row (cirrostratus, high) {
-        source "The three main types of high clouds are cirrus, cirrostratus, and cirrocumulus."
-    }
-    row (cirrocumulus, high) {
-        source "The three main types of high clouds are cirrus, cirrostratus, and cirrocumulus."
-    }
+    row (cirrus, high)
+    row (cirrostratus, high)
+    row (cirrocumulus, high)
     row (altostratus, middle) {
-        source "The two main type of mid-level clouds are altostratus and altocumulus."
+        source "Altocumulus (Ac), altostratus (As), and nimbostratus (Ns) are mid-level clouds composed primarily of water droplets."
     }
     row (altocumulus, middle) {
-        source "The two main type of mid-level clouds are altostratus and altocumulus."
+        source "Altocumulus (Ac), altostratus (As), and nimbostratus (Ns) are mid-level clouds composed primarily of water droplets."
     }
     row (stratus, low) {
-        source "The two main types of low clouds include stratus, which develop horizontally, and cumulus, which develop vertically."
+        source "Cumulus (Cu), stratocumulus (Sc), stratus (St), and cumulonimbus (Cb) are low clouds composed of water droplets."
     }
     row (cumulus, low) {
-        source "The two main types of low clouds include stratus, which develop horizontally, and cumulus, which develop vertically."
+        source "Cumulus (Cu), stratocumulus (Sc), stratus (St), and cumulonimbus (Cb) are low clouds composed of water droplets."
     }
 
-    source "Clouds are classified according to their height above and appearance (texture) from the ground."
-    locator "https://www.weather.gov/lmk/cloud_classification"
+    source "Cirrus (Ci), cirrocumulus (Cc), and cirrostratus (Cs) are high level clouds."
+    locator "https://www.noaa.gov/jetstream/clouds/ten-basic-clouds"
     trust authoritative
 }

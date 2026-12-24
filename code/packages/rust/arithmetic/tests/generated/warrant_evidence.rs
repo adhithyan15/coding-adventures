@@ -1119,15 +1119,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1136,14 +1215,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1155,9 +1248,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1166,6 +1260,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1666,8 +1787,19 @@ fn acceptance_probe(seed: u64, tys: &[Ty], admit: Admit) -> Result<(), String> {
     acceptance_verdict(admitted, ACCEPT_PROBE)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1678,6 +1810,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let rescue = tys.iter().all(|t| exact_support(*t)) && within_budget(tys);
     let pool: std::cell::RefCell<Option<Vec<Vec<V>>>> = std::cell::RefCell::new(None);
     let probed = Cell::new(false);
@@ -1701,8 +1834,6 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
             let mut slot = pool.borrow_mut();
             let set = slot.get_or_insert_with(|| {
                 let set = admissible_set(tys, admit);
-                // Rescued cases repeat members of a small set: say how small, so
-                // the case count is not read as that many distinct cases.
                 eprintln!(
                     "# property {tag}: rescued by enumeration, {} distinct admissible case(s)",
                     set.len()
@@ -1724,7 +1855,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1733,7 +1864,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1765,15 +1919,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1788,6 +1948,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1796,16 +1957,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1817,12 +1992,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1879,6 +2087,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -2436,268 +2650,1540 @@ fn model_binop(b_n: V) -> V {
 }
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_half_adder_0_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_half_adder_0_0(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_half_adder_0_0("half_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_half_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)]))))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_half_adder_0_0(fault: Fault) -> bool {
-    V::Bool(op_half_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_half_adder_0_0(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_half_adder_0_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_half_adder_0_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_half_adder_0_1("half_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_half_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_half_adder_0_1(fault: Fault) -> bool {
-    V::Bool(op_half_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_half_adder_0_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_half_adder_1_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_half_adder_1_0(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_half_adder_1_0("half_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_half_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_half_adder_1_0(fault: Fault) -> bool {
-    V::Bool(op_half_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_half_adder_1_0(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_half_adder_1_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_half_adder_1_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_half_adder_1_1("half_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_half_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_half_adder_1_1(fault: Fault) -> bool {
-    V::Bool(op_half_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_half_adder_1_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_0_0_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_0_0_0(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_0_0_0("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_0_0_0(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_0_0_0(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_0_0_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_0_0_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_0_0_1("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_0_0_1(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_0_0_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_0_1_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_0_1_0(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_0_1_0("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_0_1_0(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_0_1_0(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_0_1_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_0_1_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_0_1_1("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_0_1_1(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_0_1_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_1_0_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_1_0_0(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_1_0_0("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_1_0_0(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_1_0_0(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_1_0_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_1_0_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_1_0_1("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_1_0_1(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_1_0_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_1_1_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_1_1_0(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_1_1_0("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_1_1_0(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 0i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_1_1_0(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_1_1_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_1_1_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_1_1_1("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_1_1_1(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_1_1_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_half_adder_two_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_half_adder_two_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_half_adder_two_rejected("half_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_half_adder(&[], &[V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 0i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_half_adder_two_rejected(fault: Fault) -> bool {
-    V::Bool(op_half_adder(&[], &[V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 0i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_half_adder_two_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_half_adder_second_input_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_half_adder_second_input_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_half_adder_second_input_rejected("half_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_half_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 255i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_half_adder_second_input_rejected(fault: Fault) -> bool {
-    V::Bool(op_half_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 255i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_half_adder_second_input_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_carry_in_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_carry_in_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_carry_in_rejected("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 2i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_carry_in_rejected(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 2i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_carry_in_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_full_adder_first_input_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_full_adder_first_input_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_full_adder_first_input_rejected("full_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_full_adder(&[], &[V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_full_adder_first_input_rejected(fault: Fault) -> bool {
-    V::Bool(op_full_adder(&[], &[V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_full_adder_first_input_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_5_plus_3_overflows_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_5_plus_3_overflows_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_5_plus_3_overflows_in_4_bits("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Bytes(vec![0x01, 0x01, 0x00, 0x00])], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Fixed(F::U8, 0i128), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_5_plus_3_overflows_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Bytes(vec![0x01, 0x01, 0x00, 0x00])], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Fixed(F::U8, 0i128), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_5_plus_3_overflows_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_7_plus_1_overflows_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_7_plus_1_overflows_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_7_plus_1_overflows_in_4_bits("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00])], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Fixed(F::U8, 0i128), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_7_plus_1_overflows_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00])], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Fixed(F::U8, 0i128), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_7_plus_1_overflows_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_15_plus_1_carries_out_of_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_15_plus_1_carries_out_of_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_15_plus_1_carries_out_of_4_bits("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00])], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Fixed(F::U8, 1i128), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_15_plus_1_carries_out_of_4_bits(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00])], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Fixed(F::U8, 1i128), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_15_plus_1_carries_out_of_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_8_plus_8_carries_and_overflows_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_8_plus_8_carries_and_overflows_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_8_plus_8_carries_and_overflows_in_4_bits("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Bytes(vec![0x00, 0x00, 0x00, 0x01])], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Fixed(F::U8, 1i128), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_8_plus_8_carries_and_overflows_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Bytes(vec![0x00, 0x00, 0x00, 0x01])], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Fixed(F::U8, 1i128), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_8_plus_8_carries_and_overflows_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_2_plus_3_is_5_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_2_plus_3_is_5_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_2_plus_3_is_5_in_4_bits("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x00, 0x01, 0x00, 0x00]), V::Bytes(vec![0x01, 0x01, 0x00, 0x00])], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x01, 0x00, 0x01, 0x00])), V::Fixed(F::U8, 0i128), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_2_plus_3_is_5_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x00, 0x01, 0x00, 0x00]), V::Bytes(vec![0x01, 0x01, 0x00, 0x00])], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x01, 0x00, 0x01, 0x00])), V::Fixed(F::U8, 0i128), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_2_plus_3_is_5_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_255_plus_1_carries_out_of_8_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_255_plus_1_carries_out_of_8_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_255_plus_1_carries_out_of_8_bits("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])), V::Fixed(F::U8, 1i128), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_255_plus_1_carries_out_of_8_bits(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])), V::Fixed(F::U8, 1i128), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_255_plus_1_carries_out_of_8_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_127_plus_1_overflows_in_8_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_127_plus_1_overflows_in_8_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_127_plus_1_overflows_in_8_bits("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01])), V::Fixed(F::U8, 0i128), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_127_plus_1_overflows_in_8_bits(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01])), V::Fixed(F::U8, 0i128), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_127_plus_1_overflows_in_8_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_one_bit_one_plus_one(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_one_bit_one_plus_one(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_one_bit_one_plus_one("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01]), V::Bytes(vec![0x01])], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00])), V::Fixed(F::U8, 1i128), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_one_bit_one_plus_one(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01]), V::Bytes(vec![0x01])], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00])), V::Fixed(F::U8, 1i128), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_one_bit_one_plus_one(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_with_carry_15_plus_0_plus_1_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_with_carry_15_plus_0_plus_1_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_with_carry_15_plus_0_plus_1_in_4_bits("ripple_carry_adder_with_carry", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder_with_carry(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00]), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Fixed(F::U8, 1i128), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_with_carry_15_plus_0_plus_1_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder_with_carry(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00]), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Fixed(F::U8, 1i128), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_with_carry_15_plus_0_plus_1_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_with_carry_7_plus_0_plus_1_overflows(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_with_carry_7_plus_0_plus_1_overflows(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_with_carry_7_plus_0_plus_1_overflows("ripple_carry_adder_with_carry", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder_with_carry(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00]), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Fixed(F::U8, 0i128), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_with_carry_7_plus_0_plus_1_overflows(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder_with_carry(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00]), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Fixed(F::U8, 0i128), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_with_carry_7_plus_0_plus_1_overflows(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_with_carry_15_plus_15_plus_1_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_with_carry_15_plus_15_plus_1_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_with_carry_15_plus_15_plus_1_in_4_bits("ripple_carry_adder_with_carry", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder_with_carry(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x01, 0x01, 0x01, 0x01])), V::Fixed(F::U8, 1i128), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_with_carry_15_plus_15_plus_1_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder_with_carry(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Con("RippleCarryResult", 0, "RippleCarryResult", vec![model_fwd(V::Bytes(vec![0x01, 0x01, 0x01, 0x01])), V::Fixed(F::U8, 1i128), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_with_carry_15_plus_15_plus_1_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_unequal_lengths_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_unequal_lengths_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_unequal_lengths_rejected("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x00]), V::Bytes(vec![0x01])], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_unequal_lengths_rejected(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x00]), V::Bytes(vec![0x01])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_unequal_lengths_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_empty_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_empty_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_empty_rejected("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(Vec::new()), V::Bytes(Vec::new())], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_empty_rejected(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(Vec::new()), V::Bytes(Vec::new())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_empty_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_non_bit_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_non_bit_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_non_bit_rejected("ripple_carry_adder", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x02]), V::Bytes(vec![0x00, 0x00])], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_non_bit_rejected(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(vec![0x01, 0x02]), V::Bytes(vec![0x00, 0x00])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_non_bit_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_with_carry_empty_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_with_carry_empty_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_with_carry_empty_rejected("ripple_carry_adder_with_carry", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder_with_carry(&[], &[V::Bytes(Vec::new()), V::Bytes(Vec::new()), V::Fixed(F::U8, 0i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_with_carry_empty_rejected(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder_with_carry(&[], &[V::Bytes(Vec::new()), V::Bytes(Vec::new()), V::Fixed(F::U8, 0i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_with_carry_empty_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ripple_with_carry_carry_in_two_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ripple_with_carry_carry_in_two_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ripple_with_carry_carry_in_two_rejected("ripple_carry_adder_with_carry", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ripple_carry_adder_with_carry(&[], &[V::Bytes(vec![0x01, 0x00]), V::Bytes(vec![0x00, 0x00]), V::Fixed(F::U8, 2i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ripple_with_carry_carry_in_two_rejected(fault: Fault) -> bool {
-    V::Bool(op_ripple_carry_adder_with_carry(&[], &[V::Bytes(vec![0x01, 0x00]), V::Bytes(vec![0x00, 0x00]), V::Fixed(F::U8, 2i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ripple_with_carry_carry_in_two_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_add_3_plus_5_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_add_3_plus_5_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_add_3_plus_5_in_4_bits("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x00, 0x00]), V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_add_3_plus_5_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x00, 0x00]), V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_add_3_plus_5_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_add_zero_sets_the_zero_flag(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_add_zero_sets_the_zero_flag(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_add_zero_sets_the_zero_flag("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x00, 0x00]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Bool(true), V::Bool(false), V::Bool(false), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_add_zero_sets_the_zero_flag(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x00, 0x00]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Bool(true), V::Bool(false), V::Bool(false), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_add_zero_sets_the_zero_flag(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_add_15_plus_1_carries_and_is_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_add_15_plus_1_carries_and_is_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_add_15_plus_1_carries_and_is_zero("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_add_15_plus_1_carries_and_is_zero(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_add_15_plus_1_carries_and_is_zero(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_add_7_plus_1_overflows_and_is_negative(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_add_7_plus_1_overflows_and_is_negative(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_add_7_plus_1_overflows_and_is_negative("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_add_7_plus_1_overflows_and_is_negative(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_add_7_plus_1_overflows_and_is_negative(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_add_8_plus_8_carries_and_overflows(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_add_8_plus_8_carries_and_overflows(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_add_8_plus_8_carries_and_overflows("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_add_8_plus_8_carries_and_overflows(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_add_8_plus_8_carries_and_overflows(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_sub_5_minus_3_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_sub_5_minus_3_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_sub_5_minus_3_in_4_bits("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Bytes(vec![0x01, 0x01, 0x00, 0x00]), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x00, 0x00])), V::Bool(false), V::Bool(true), V::Bool(false), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_sub_5_minus_3_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Bytes(vec![0x01, 0x01, 0x00, 0x00]), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x00, 0x00])), V::Bool(false), V::Bool(true), V::Bool(false), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_sub_5_minus_3_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_sub_5_minus_5_is_zero_with_carry(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_sub_5_minus_5_is_zero_with_carry(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_sub_5_minus_5_is_zero_with_carry("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_sub_5_minus_5_is_zero_with_carry(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00])), V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_sub_5_minus_5_is_zero_with_carry(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_sub_3_minus_5_borrows(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_sub_3_minus_5_borrows(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_sub_3_minus_5_borrows("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x00, 0x00]), V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x01, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_sub_3_minus_5_borrows(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x00, 0x00]), V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x01, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_sub_3_minus_5_borrows(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_sub_8_minus_1_overflows(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_sub_8_minus_1_overflows(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_sub_8_minus_1_overflows("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00]), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x01, 0x01, 0x01, 0x00])), V::Bool(false), V::Bool(true), V::Bool(false), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_sub_8_minus_1_overflows(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Bytes(vec![0x01, 0x00, 0x00, 0x00]), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x01, 0x01, 0x01, 0x00])), V::Bool(false), V::Bool(true), V::Bool(false), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_sub_8_minus_1_overflows(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_sub_7_minus_8_overflows(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_sub_7_minus_8_overflows(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_sub_7_minus_8_overflows("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x01, 0x01, 0x01, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(true)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_sub_7_minus_8_overflows(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x00]), V::Bytes(vec![0x00, 0x00, 0x00, 0x01]), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x01, 0x01, 0x01, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(true)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_sub_7_minus_8_overflows(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_and_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_and_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_and_in_4_bits("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x01, 0x01]), V::Bytes(vec![0x00, 0x01, 0x00, 0x01]), V::Con("AluOp", 2, "And", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_and_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x01, 0x01]), V::Bytes(vec![0x00, 0x01, 0x00, 0x01]), V::Con("AluOp", 2, "And", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_and_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_or_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_or_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_or_in_4_bits("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x01, 0x01]), V::Bytes(vec![0x00, 0x01, 0x00, 0x01]), V::Con("AluOp", 3, "Or", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x01, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_or_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x01, 0x01]), V::Bytes(vec![0x00, 0x01, 0x00, 0x01]), V::Con("AluOp", 3, "Or", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x01, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_or_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_xor_in_4_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_xor_in_4_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_xor_in_4_bits("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x01, 0x01]), V::Bytes(vec![0x00, 0x01, 0x00, 0x01]), V::Con("AluOp", 4, "Xor", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x01, 0x00])), V::Bool(false), V::Bool(false), V::Bool(false), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_xor_in_4_bits(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x00, 0x00, 0x01, 0x01]), V::Bytes(vec![0x00, 0x01, 0x00, 0x01]), V::Con("AluOp", 4, "Xor", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x01, 0x00])), V::Bool(false), V::Bool(false), V::Bool(false), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_xor_in_4_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_not_in_8_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_not_in_8_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_not_in_8_bits("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), V::Con("AluOp", 5, "Not", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_not_in_8_bits(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), V::Con("AluOp", 5, "Not", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_not_in_8_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_not_ignores_an_empty_b(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_not_ignores_an_empty_b(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_not_ignores_an_empty_b("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Bytes(Vec::new()), V::Con("AluOp", 5, "Not", vec![])], fault)) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x00, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_not_ignores_an_empty_b(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x00, 0x01, 0x00]), V::Bytes(Vec::new()), V::Con("AluOp", 5, "Not", vec![])], fault) == V::Ok(Box::new(V::Con("AluResult", 0, "AluResult", vec![model_fwd(V::Bytes(vec![0x00, 0x01, 0x00, 0x01])), V::Bool(false), V::Bool(false), V::Bool(true), V::Bool(false)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_not_ignores_an_empty_b(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_unequal_lengths_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_unequal_lengths_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_unequal_lengths_rejected("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x01, 0x00, 0x00]), V::Bytes(vec![0x01, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_unequal_lengths_rejected(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x01, 0x00, 0x00]), V::Bytes(vec![0x01, 0x00]), V::Con("AluOp", 0, "Add", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_unequal_lengths_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_empty_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_empty_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_empty_rejected("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(Vec::new()), V::Bytes(Vec::new()), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_empty_rejected(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(Vec::new()), V::Bytes(Vec::new()), V::Con("AluOp", 0, "Add", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_empty_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_empty_not_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_empty_not_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_empty_not_rejected("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(Vec::new()), V::Bytes(Vec::new()), V::Con("AluOp", 5, "Not", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_empty_not_rejected(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(Vec::new()), V::Bytes(Vec::new()), V::Con("AluOp", 5, "Not", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_empty_not_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_non_bit_in_a_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_non_bit_in_a_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_non_bit_in_a_rejected("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x02, 0x00]), V::Bytes(vec![0x00, 0x00]), V::Con("AluOp", 2, "And", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_non_bit_in_a_rejected(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x02, 0x00]), V::Bytes(vec![0x00, 0x00]), V::Con("AluOp", 2, "And", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_non_bit_in_a_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_non_bit_in_b_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_non_bit_in_b_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_non_bit_in_b_rejected("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x00, 0x00]), V::Bytes(vec![0x00, 0x03]), V::Con("AluOp", 3, "Or", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_non_bit_in_b_rejected(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x00, 0x00]), V::Bytes(vec![0x00, 0x03]), V::Con("AluOp", 3, "Or", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_non_bit_in_b_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_alu_non_bit_in_a_rejected_by_not(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_alu_non_bit_in_a_rejected_by_not(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_alu_non_bit_in_a_rejected_by_not("alu", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_alu(&[], &[V::Bytes(vec![0x02, 0x01]), V::Bytes(Vec::new()), V::Con("AluOp", 5, "Not", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_alu_non_bit_in_a_rejected_by_not(fault: Fault) -> bool {
-    V::Bool(op_alu(&[], &[V::Bytes(vec![0x02, 0x01]), V::Bytes(Vec::new()), V::Con("AluOp", 5, "Not", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_alu_non_bit_in_a_rejected_by_not(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_HALF_ADDER_TRUTH_TABLE_NAMES: &[&str] = &["a", "b"];
@@ -2713,38 +4199,84 @@ fn claim_half_adder_truth_table_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_half_adder_truth_table_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_half_adder(&[], &[model_b2u(b_a.clone()), model_b2u(b_b.clone())], fault) == V::Ok(Box::new(V::Tup(vec![model_b2u(V::Bool(b_a.clone() != b_b.clone())), model_b2u(V::Bool(b_a.clone().truthy() && b_b.clone().truthy()))])))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_half_adder_truth_table(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_half_adder_truth_table(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_half_adder_truth_table(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_half_adder_truth_table("half_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_half_adder(&[], &[model_b2u(b_a.clone()), model_b2u(b_b.clone())], fault)) == V::Ok(Box::new(V::Tup(vec![model_b2u(V::Bool(b_a.clone() != b_b.clone())), model_b2u(V::Bool(b_a.clone().truthy() && b_b.clone().truthy()))])))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_half_adder_truth_table_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_half_adder_truth_table(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_half_adder_truth_table_holds(env: &[V], fault: Fault) -> bool {
+    claim_half_adder_truth_table_exh_case(env, fault).positive()
+}
+
+fn exh_half_adder_truth_table_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_HALF_ADDER_TRUTH_TABLE_TYS, claim_half_adder_truth_table_admit, claim_half_adder_truth_table_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_HALF_ADDER_TRUTH_TABLE_TYS, claim_half_adder_truth_table_admit, |env, case_fault| V::__warrant_d202_claim_eval_half_adder_truth_table(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_half_adder_truth_table(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_half_adder_truth_table_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_half_adder_truth_table_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/half_adder_truth_table", CLAIM_HALF_ADDER_TRUTH_TABLE_TYS, claim_half_adder_truth_table_admit, |env, case_fault| V::__warrant_d202_claim_eval_half_adder_truth_table(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_half_adder_truth_table(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/half_adder_truth_table", CLAIM_HALF_ADDER_TRUTH_TABLE_TYS, claim_half_adder_truth_table_admit, claim_half_adder_truth_table_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_half_adder_truth_table_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_half_adder_truth_table(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_half_adder_truth_table_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/half_adder_truth_table", CLAIM_HALF_ADDER_TRUTH_TABLE_TYS, claim_half_adder_truth_table_admit, claim_half_adder_truth_table_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/half_adder_truth_table", CLAIM_HALF_ADDER_TRUTH_TABLE_TYS, claim_half_adder_truth_table_admit, |env, case_fault| V::__warrant_d202_claim_eval_half_adder_truth_table(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_half_adder_truth_table(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_half_adder_truth_table_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2761,38 +4293,84 @@ fn claim_half_adder_counts_ones_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_half_adder_counts_ones_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_half_adder(&[], &[model_b2u(b_a.clone()), model_b2u(b_b.clone())], fault) == V::Ok(Box::new(V::Tup(vec![V::bitop('&', &V::arith(&model_b2u(b_a.clone()), &model_b2u(b_b.clone()), '+'), &V::Fixed(F::U8, 1i128)), V::shift("shr", &V::arith(&model_b2u(b_a.clone()), &model_b2u(b_b.clone()), '+'), &V::Int(1i128))])))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_half_adder_counts_ones(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_half_adder_counts_ones(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_half_adder_counts_ones(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_half_adder_counts_ones("half_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_half_adder(&[], &[model_b2u(b_a.clone()), model_b2u(b_b.clone())], fault)) == V::Ok(Box::new(V::Tup(vec![V::bitop('&', &V::arith(&model_b2u(b_a.clone()), &model_b2u(b_b.clone()), '+'), &V::Fixed(F::U8, 1i128)), V::shift("shr", &V::arith(&model_b2u(b_a.clone()), &model_b2u(b_b.clone()), '+'), &V::Int(1i128))])))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_half_adder_counts_ones_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_half_adder_counts_ones(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_half_adder_counts_ones_holds(env: &[V], fault: Fault) -> bool {
+    claim_half_adder_counts_ones_exh_case(env, fault).positive()
+}
+
+fn exh_half_adder_counts_ones_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_HALF_ADDER_COUNTS_ONES_TYS, claim_half_adder_counts_ones_admit, claim_half_adder_counts_ones_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_HALF_ADDER_COUNTS_ONES_TYS, claim_half_adder_counts_ones_admit, |env, case_fault| V::__warrant_d202_claim_eval_half_adder_counts_ones(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_half_adder_counts_ones(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_half_adder_counts_ones_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_half_adder_counts_ones_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/half_adder_counts_ones", CLAIM_HALF_ADDER_COUNTS_ONES_TYS, claim_half_adder_counts_ones_admit, |env, case_fault| V::__warrant_d202_claim_eval_half_adder_counts_ones(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_half_adder_counts_ones(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/half_adder_counts_ones", CLAIM_HALF_ADDER_COUNTS_ONES_TYS, claim_half_adder_counts_ones_admit, claim_half_adder_counts_ones_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_half_adder_counts_ones_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_half_adder_counts_ones(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_half_adder_counts_ones_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/half_adder_counts_ones", CLAIM_HALF_ADDER_COUNTS_ONES_TYS, claim_half_adder_counts_ones_admit, claim_half_adder_counts_ones_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/half_adder_counts_ones", CLAIM_HALF_ADDER_COUNTS_ONES_TYS, claim_half_adder_counts_ones_admit, |env, case_fault| V::__warrant_d202_claim_eval_half_adder_counts_ones(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_half_adder_counts_ones(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_half_adder_counts_ones_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2809,38 +4387,84 @@ fn claim_half_adder_rejects_non_bit_admit(env: &[V]) -> bool {
     true && V::Bool(V::compare(&b_a.clone(), &V::Fixed(F::U8, 1i128), ">").truthy() || V::compare(&b_b.clone(), &V::Fixed(F::U8, 1i128), ">").truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_half_adder_rejects_non_bit_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_half_adder(&[], &[b_a.clone(), b_b.clone()], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_half_adder_rejects_non_bit(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_half_adder_rejects_non_bit(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_half_adder_rejects_non_bit(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_half_adder_rejects_non_bit("half_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_half_adder(&[], &[b_a.clone(), b_b.clone()], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_half_adder_rejects_non_bit_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_half_adder_rejects_non_bit(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_half_adder_rejects_non_bit_holds(env: &[V], fault: Fault) -> bool {
+    claim_half_adder_rejects_non_bit_exh_case(env, fault).positive()
+}
+
+fn exh_half_adder_rejects_non_bit_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_HALF_ADDER_REJECTS_NON_BIT_TYS, claim_half_adder_rejects_non_bit_admit, claim_half_adder_rejects_non_bit_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_HALF_ADDER_REJECTS_NON_BIT_TYS, claim_half_adder_rejects_non_bit_admit, |env, case_fault| V::__warrant_d202_claim_eval_half_adder_rejects_non_bit(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_half_adder_rejects_non_bit(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_half_adder_rejects_non_bit_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_half_adder_rejects_non_bit_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/half_adder_rejects_non_bit", CLAIM_HALF_ADDER_REJECTS_NON_BIT_TYS, claim_half_adder_rejects_non_bit_admit, |env, case_fault| V::__warrant_d202_claim_eval_half_adder_rejects_non_bit(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_half_adder_rejects_non_bit(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/half_adder_rejects_non_bit", CLAIM_HALF_ADDER_REJECTS_NON_BIT_TYS, claim_half_adder_rejects_non_bit_admit, claim_half_adder_rejects_non_bit_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_half_adder_rejects_non_bit_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_half_adder_rejects_non_bit(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_half_adder_rejects_non_bit_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/half_adder_rejects_non_bit", CLAIM_HALF_ADDER_REJECTS_NON_BIT_TYS, claim_half_adder_rejects_non_bit_admit, claim_half_adder_rejects_non_bit_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/half_adder_rejects_non_bit", CLAIM_HALF_ADDER_REJECTS_NON_BIT_TYS, claim_half_adder_rejects_non_bit_admit, |env, case_fault| V::__warrant_d202_claim_eval_half_adder_rejects_non_bit(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_half_adder_rejects_non_bit(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_half_adder_rejects_non_bit_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2858,39 +4482,85 @@ fn claim_full_adder_truth_table_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_full_adder_truth_table_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    let b_c = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_full_adder(&[], &[model_b2u(b_a.clone()), model_b2u(b_b.clone()), model_b2u(b_c.clone())], fault) == V::Ok(Box::new(V::Tup(vec![model_b2u(V::Bool(V::Bool(b_a.clone() != b_b.clone()) != b_c.clone())), model_b2u(V::Bool(V::Bool(b_a.clone().truthy() && b_b.clone().truthy()).truthy() || V::Bool(b_c.clone().truthy() && V::Bool(b_a.clone() != b_b.clone()).truthy()).truthy()))])))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_full_adder_truth_table(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_full_adder_truth_table(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_full_adder_truth_table(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+    let b_c = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_full_adder_truth_table("full_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_full_adder(&[], &[model_b2u(b_a.clone()), model_b2u(b_b.clone()), model_b2u(b_c.clone())], fault)) == V::Ok(Box::new(V::Tup(vec![model_b2u(V::Bool(V::Bool(b_a.clone() != b_b.clone()) != b_c.clone())), model_b2u(V::Bool(V::Bool(b_a.clone().truthy() && b_b.clone().truthy()).truthy() || V::Bool(b_c.clone().truthy() && V::Bool(b_a.clone() != b_b.clone()).truthy()).truthy()))])))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_full_adder_truth_table_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_full_adder_truth_table(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_full_adder_truth_table_holds(env: &[V], fault: Fault) -> bool {
+    claim_full_adder_truth_table_exh_case(env, fault).positive()
+}
+
+fn exh_full_adder_truth_table_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_FULL_ADDER_TRUTH_TABLE_TYS, claim_full_adder_truth_table_admit, claim_full_adder_truth_table_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_FULL_ADDER_TRUTH_TABLE_TYS, claim_full_adder_truth_table_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_truth_table(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_full_adder_truth_table(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_full_adder_truth_table_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_full_adder_truth_table_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/full_adder_truth_table", CLAIM_FULL_ADDER_TRUTH_TABLE_TYS, claim_full_adder_truth_table_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_truth_table(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_full_adder_truth_table(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/full_adder_truth_table", CLAIM_FULL_ADDER_TRUTH_TABLE_TYS, claim_full_adder_truth_table_admit, claim_full_adder_truth_table_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_full_adder_truth_table_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_full_adder_truth_table(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_full_adder_truth_table_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/full_adder_truth_table", CLAIM_FULL_ADDER_TRUTH_TABLE_TYS, claim_full_adder_truth_table_admit, claim_full_adder_truth_table_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/full_adder_truth_table", CLAIM_FULL_ADDER_TRUTH_TABLE_TYS, claim_full_adder_truth_table_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_truth_table(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_full_adder_truth_table(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_full_adder_truth_table_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2908,39 +4578,85 @@ fn claim_full_adder_counts_ones_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_full_adder_counts_ones_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    let b_c = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_full_adder(&[], &[model_b2u(b_a.clone()), model_b2u(b_b.clone()), model_b2u(b_c.clone())], fault) == V::Ok(Box::new(V::Tup(vec![V::bitop('&', &V::arith(&V::arith(&model_b2u(b_a.clone()), &model_b2u(b_b.clone()), '+'), &model_b2u(b_c.clone()), '+'), &V::Fixed(F::U8, 1i128)), V::shift("shr", &V::arith(&V::arith(&model_b2u(b_a.clone()), &model_b2u(b_b.clone()), '+'), &model_b2u(b_c.clone()), '+'), &V::Int(1i128))])))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_full_adder_counts_ones(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_full_adder_counts_ones(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_full_adder_counts_ones(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+    let b_c = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_full_adder_counts_ones("full_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_full_adder(&[], &[model_b2u(b_a.clone()), model_b2u(b_b.clone()), model_b2u(b_c.clone())], fault)) == V::Ok(Box::new(V::Tup(vec![V::bitop('&', &V::arith(&V::arith(&model_b2u(b_a.clone()), &model_b2u(b_b.clone()), '+'), &model_b2u(b_c.clone()), '+'), &V::Fixed(F::U8, 1i128)), V::shift("shr", &V::arith(&V::arith(&model_b2u(b_a.clone()), &model_b2u(b_b.clone()), '+'), &model_b2u(b_c.clone()), '+'), &V::Int(1i128))])))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_full_adder_counts_ones_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_full_adder_counts_ones(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_full_adder_counts_ones_holds(env: &[V], fault: Fault) -> bool {
+    claim_full_adder_counts_ones_exh_case(env, fault).positive()
+}
+
+fn exh_full_adder_counts_ones_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_FULL_ADDER_COUNTS_ONES_TYS, claim_full_adder_counts_ones_admit, claim_full_adder_counts_ones_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_FULL_ADDER_COUNTS_ONES_TYS, claim_full_adder_counts_ones_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_counts_ones(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_full_adder_counts_ones(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_full_adder_counts_ones_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_full_adder_counts_ones_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/full_adder_counts_ones", CLAIM_FULL_ADDER_COUNTS_ONES_TYS, claim_full_adder_counts_ones_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_counts_ones(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_full_adder_counts_ones(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/full_adder_counts_ones", CLAIM_FULL_ADDER_COUNTS_ONES_TYS, claim_full_adder_counts_ones_admit, claim_full_adder_counts_ones_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_full_adder_counts_ones_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_full_adder_counts_ones(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_full_adder_counts_ones_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/full_adder_counts_ones", CLAIM_FULL_ADDER_COUNTS_ONES_TYS, claim_full_adder_counts_ones_admit, claim_full_adder_counts_ones_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/full_adder_counts_ones", CLAIM_FULL_ADDER_COUNTS_ONES_TYS, claim_full_adder_counts_ones_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_counts_ones(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_full_adder_counts_ones(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_full_adder_counts_ones_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2958,39 +4674,85 @@ fn claim_full_adder_rejects_non_bit_a_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_full_adder_rejects_non_bit_a_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_x = env[1].clone();
-    let b_y = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_full_adder(&[], &[model_junk(b_j.clone()), model_b2u(b_x.clone()), model_b2u(b_y.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_full_adder_rejects_non_bit_a(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_full_adder_rejects_non_bit_a(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_full_adder_rejects_non_bit_a(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_x = env[1].clone();
+    let b_y = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_full_adder_rejects_non_bit_a("full_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_full_adder(&[], &[model_junk(b_j.clone()), model_b2u(b_x.clone()), model_b2u(b_y.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_full_adder_rejects_non_bit_a_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_a(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_full_adder_rejects_non_bit_a_holds(env: &[V], fault: Fault) -> bool {
+    claim_full_adder_rejects_non_bit_a_exh_case(env, fault).positive()
+}
+
+fn exh_full_adder_rejects_non_bit_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_FULL_ADDER_REJECTS_NON_BIT_A_TYS, claim_full_adder_rejects_non_bit_a_admit, claim_full_adder_rejects_non_bit_a_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_FULL_ADDER_REJECTS_NON_BIT_A_TYS, claim_full_adder_rejects_non_bit_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_a(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_full_adder_rejects_non_bit_a(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_full_adder_rejects_non_bit_a_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_full_adder_rejects_non_bit_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/full_adder_rejects_non_bit_a", CLAIM_FULL_ADDER_REJECTS_NON_BIT_A_TYS, claim_full_adder_rejects_non_bit_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_a(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_full_adder_rejects_non_bit_a(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/full_adder_rejects_non_bit_a", CLAIM_FULL_ADDER_REJECTS_NON_BIT_A_TYS, claim_full_adder_rejects_non_bit_a_admit, claim_full_adder_rejects_non_bit_a_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_full_adder_rejects_non_bit_a_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_full_adder_rejects_non_bit_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_full_adder_rejects_non_bit_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/full_adder_rejects_non_bit_a", CLAIM_FULL_ADDER_REJECTS_NON_BIT_A_TYS, claim_full_adder_rejects_non_bit_a_admit, claim_full_adder_rejects_non_bit_a_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/full_adder_rejects_non_bit_a", CLAIM_FULL_ADDER_REJECTS_NON_BIT_A_TYS, claim_full_adder_rejects_non_bit_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_a(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_full_adder_rejects_non_bit_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_full_adder_rejects_non_bit_a_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3008,39 +4770,85 @@ fn claim_full_adder_rejects_non_bit_b_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_full_adder_rejects_non_bit_b_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_x = env[1].clone();
-    let b_y = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_full_adder(&[], &[model_b2u(b_x.clone()), model_junk(b_j.clone()), model_b2u(b_y.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_full_adder_rejects_non_bit_b(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_full_adder_rejects_non_bit_b(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_full_adder_rejects_non_bit_b(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_x = env[1].clone();
+    let b_y = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_full_adder_rejects_non_bit_b("full_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_full_adder(&[], &[model_b2u(b_x.clone()), model_junk(b_j.clone()), model_b2u(b_y.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_full_adder_rejects_non_bit_b_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_b(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_full_adder_rejects_non_bit_b_holds(env: &[V], fault: Fault) -> bool {
+    claim_full_adder_rejects_non_bit_b_exh_case(env, fault).positive()
+}
+
+fn exh_full_adder_rejects_non_bit_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_FULL_ADDER_REJECTS_NON_BIT_B_TYS, claim_full_adder_rejects_non_bit_b_admit, claim_full_adder_rejects_non_bit_b_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_FULL_ADDER_REJECTS_NON_BIT_B_TYS, claim_full_adder_rejects_non_bit_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_b(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_full_adder_rejects_non_bit_b(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_full_adder_rejects_non_bit_b_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_full_adder_rejects_non_bit_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/full_adder_rejects_non_bit_b", CLAIM_FULL_ADDER_REJECTS_NON_BIT_B_TYS, claim_full_adder_rejects_non_bit_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_b(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_full_adder_rejects_non_bit_b(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/full_adder_rejects_non_bit_b", CLAIM_FULL_ADDER_REJECTS_NON_BIT_B_TYS, claim_full_adder_rejects_non_bit_b_admit, claim_full_adder_rejects_non_bit_b_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_full_adder_rejects_non_bit_b_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_full_adder_rejects_non_bit_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_full_adder_rejects_non_bit_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/full_adder_rejects_non_bit_b", CLAIM_FULL_ADDER_REJECTS_NON_BIT_B_TYS, claim_full_adder_rejects_non_bit_b_admit, claim_full_adder_rejects_non_bit_b_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/full_adder_rejects_non_bit_b", CLAIM_FULL_ADDER_REJECTS_NON_BIT_B_TYS, claim_full_adder_rejects_non_bit_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_b(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_full_adder_rejects_non_bit_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_full_adder_rejects_non_bit_b_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3058,39 +4866,85 @@ fn claim_full_adder_rejects_non_bit_carry_in_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_full_adder_rejects_non_bit_carry_in_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_x = env[1].clone();
-    let b_y = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_full_adder(&[], &[model_b2u(b_x.clone()), model_b2u(b_y.clone()), model_junk(b_j.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_full_adder_rejects_non_bit_carry_in(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_full_adder_rejects_non_bit_carry_in(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_full_adder_rejects_non_bit_carry_in(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_x = env[1].clone();
+    let b_y = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_full_adder_rejects_non_bit_carry_in("full_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_full_adder(&[], &[model_b2u(b_x.clone()), model_b2u(b_y.clone()), model_junk(b_j.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_full_adder_rejects_non_bit_carry_in_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_carry_in(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_full_adder_rejects_non_bit_carry_in_holds(env: &[V], fault: Fault) -> bool {
+    claim_full_adder_rejects_non_bit_carry_in_exh_case(env, fault).positive()
+}
+
+fn exh_full_adder_rejects_non_bit_carry_in_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_FULL_ADDER_REJECTS_NON_BIT_CARRY_IN_TYS, claim_full_adder_rejects_non_bit_carry_in_admit, claim_full_adder_rejects_non_bit_carry_in_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_FULL_ADDER_REJECTS_NON_BIT_CARRY_IN_TYS, claim_full_adder_rejects_non_bit_carry_in_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_carry_in(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_full_adder_rejects_non_bit_carry_in(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_full_adder_rejects_non_bit_carry_in_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_full_adder_rejects_non_bit_carry_in_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/full_adder_rejects_non_bit_carry_in", CLAIM_FULL_ADDER_REJECTS_NON_BIT_CARRY_IN_TYS, claim_full_adder_rejects_non_bit_carry_in_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_carry_in(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_full_adder_rejects_non_bit_carry_in(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/full_adder_rejects_non_bit_carry_in", CLAIM_FULL_ADDER_REJECTS_NON_BIT_CARRY_IN_TYS, claim_full_adder_rejects_non_bit_carry_in_admit, claim_full_adder_rejects_non_bit_carry_in_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_full_adder_rejects_non_bit_carry_in_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_full_adder_rejects_non_bit_carry_in(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_full_adder_rejects_non_bit_carry_in_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/full_adder_rejects_non_bit_carry_in", CLAIM_FULL_ADDER_REJECTS_NON_BIT_CARRY_IN_TYS, claim_full_adder_rejects_non_bit_carry_in_admit, claim_full_adder_rejects_non_bit_carry_in_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/full_adder_rejects_non_bit_carry_in", CLAIM_FULL_ADDER_REJECTS_NON_BIT_CARRY_IN_TYS, claim_full_adder_rejects_non_bit_carry_in_admit, |env, case_fault| V::__warrant_d202_claim_eval_full_adder_rejects_non_bit_carry_in(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_full_adder_rejects_non_bit_carry_in(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_full_adder_rejects_non_bit_carry_in_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3107,38 +4961,84 @@ fn claim_ripple_carry_adder_1_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_1_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a0 = env[0].clone();
-    let b_b0 = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[model_bv1(model_pk1(b_a0.clone())), model_bv1(model_pk1(b_b0.clone()))], fault) == V::Ok(Box::new(model_rc_model(model_pk1(b_a0.clone()), model_pk1(b_b0.clone()), V::Fixed(F::U8, 0i128), V::Int(1i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_1_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_1_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a0 = env[0].clone();
+    let b_b0 = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_1_bit_exhaustive("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[model_bv1(model_pk1(b_a0.clone())), model_bv1(model_pk1(b_b0.clone()))], fault)) == V::Ok(Box::new(model_rc_model(model_pk1(b_a0.clone()), model_pk1(b_b0.clone()), V::Fixed(F::U8, 0i128), V::Int(1i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_1_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_1_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_1_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_1_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_1_bit_exhaustive_admit, claim_ripple_carry_adder_1_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_1_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_1_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_1_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_1_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_1_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_1_bit_exhaustive_admit, claim_ripple_carry_adder_1_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_1_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_1_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_1_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_1_bit_exhaustive_admit, claim_ripple_carry_adder_1_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_1_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_1_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_1_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_1_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3156,39 +5056,85 @@ fn claim_ripple_carry_adder_with_carry_1_bit_exhaustive_admit(env: &[V]) -> bool
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_1_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a0 = env[0].clone();
-    let b_b0 = env[1].clone();
-    let b_c = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_bv1(model_pk1(b_a0.clone())), model_bv1(model_pk1(b_b0.clone())), model_b2u(b_c.clone())], fault) == V::Ok(Box::new(model_rc_model(model_pk1(b_a0.clone()), model_pk1(b_b0.clone()), model_b2u(b_c.clone()), V::Int(1i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_1_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_1_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a0 = env[0].clone();
+    let b_b0 = env[1].clone();
+    let b_c = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_1_bit_exhaustive("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_bv1(model_pk1(b_a0.clone())), model_bv1(model_pk1(b_b0.clone())), model_b2u(b_c.clone())], fault)) == V::Ok(Box::new(model_rc_model(model_pk1(b_a0.clone()), model_pk1(b_b0.clone()), model_b2u(b_c.clone()), V::Int(1i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_with_carry_1_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_1_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_1_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_1_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_1_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_1_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_1_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_1_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_1_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_1_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_1_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_1_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_1_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_1_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_1_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_1_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_1_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_1_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_1_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_1_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_1_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_1_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_1_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3207,40 +5153,86 @@ fn claim_ripple_carry_adder_2_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_2_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_2_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_2_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_b0 = env[2].clone();
     let b_b1 = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[model_bv2(model_pk2(b_a0.clone(), b_a1.clone())), model_bv2(model_pk2(b_b0.clone(), b_b1.clone()))], fault) == V::Ok(Box::new(model_rc_model(model_pk2(b_a0.clone(), b_a1.clone()), model_pk2(b_b0.clone(), b_b1.clone()), V::Fixed(F::U8, 0i128), V::Int(2i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_2_bit_exhaustive("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[model_bv2(model_pk2(b_a0.clone(), b_a1.clone())), model_bv2(model_pk2(b_b0.clone(), b_b1.clone()))], fault)) == V::Ok(Box::new(model_rc_model(model_pk2(b_a0.clone(), b_a1.clone()), model_pk2(b_b0.clone(), b_b1.clone()), V::Fixed(F::U8, 0i128), V::Int(2i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_ripple_carry_adder_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_ripple_carry_adder_2_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_2_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_2_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_2_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_2_bit_exhaustive_admit, claim_ripple_carry_adder_2_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_2_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_2_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_2_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_2_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_2_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_2_bit_exhaustive_admit, claim_ripple_carry_adder_2_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_2_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_2_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_2_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_2_bit_exhaustive_admit, claim_ripple_carry_adder_2_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_2_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_2_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_2_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_2_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3260,41 +5252,87 @@ fn claim_ripple_carry_adder_with_carry_2_bit_exhaustive_admit(env: &[V]) -> bool
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_2_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_2_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_2_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_b0 = env[2].clone();
     let b_b1 = env[3].clone();
     let b_c = env[4].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_bv2(model_pk2(b_a0.clone(), b_a1.clone())), model_bv2(model_pk2(b_b0.clone(), b_b1.clone())), model_b2u(b_c.clone())], fault) == V::Ok(Box::new(model_rc_model(model_pk2(b_a0.clone(), b_a1.clone()), model_pk2(b_b0.clone(), b_b1.clone()), model_b2u(b_c.clone()), V::Int(2i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_2_bit_exhaustive("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_bv2(model_pk2(b_a0.clone(), b_a1.clone())), model_bv2(model_pk2(b_b0.clone(), b_b1.clone())), model_b2u(b_c.clone())], fault)) == V::Ok(Box::new(model_rc_model(model_pk2(b_a0.clone(), b_a1.clone()), model_pk2(b_b0.clone(), b_b1.clone()), model_b2u(b_c.clone()), V::Int(2i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_ripple_carry_adder_with_carry_2_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_2_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_2_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_2_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_2_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_2_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_2_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_2_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_2_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_2_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_2_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_2_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_2_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_2_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_2_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_2_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_2_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_2_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_2_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_2_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_2_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_2_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_2_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3315,42 +5353,88 @@ fn claim_ripple_carry_adder_3_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_3_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_3_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_3_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
     let b_b0 = env[3].clone();
     let b_b1 = env[4].clone();
     let b_b2 = env[5].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[model_bv3(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone())), model_bv3(model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()))], fault) == V::Ok(Box::new(model_rc_model(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone()), model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()), V::Fixed(F::U8, 0i128), V::Int(3i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_3_bit_exhaustive("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[model_bv3(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone())), model_bv3(model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()))], fault)) == V::Ok(Box::new(model_rc_model(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone()), model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()), V::Fixed(F::U8, 0i128), V::Int(3i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_ripple_carry_adder_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_ripple_carry_adder_3_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_3_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_3_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_3_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_3_bit_exhaustive_admit, claim_ripple_carry_adder_3_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_3_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_3_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_3_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_3_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_3_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_3_bit_exhaustive_admit, claim_ripple_carry_adder_3_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_3_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_3_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_3_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_3_bit_exhaustive_admit, claim_ripple_carry_adder_3_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_3_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_3_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_3_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_3_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3372,8 +5456,25 @@ fn claim_ripple_carry_adder_with_carry_3_bit_exhaustive_admit(env: &[V]) -> bool
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_3_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_3_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_3_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
@@ -3381,34 +5482,63 @@ fn claim_ripple_carry_adder_with_carry_3_bit_exhaustive_holds(env: &[V], fault: 
     let b_b1 = env[4].clone();
     let b_b2 = env[5].clone();
     let b_c = env[6].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_bv3(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone())), model_bv3(model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone())), model_b2u(b_c.clone())], fault) == V::Ok(Box::new(model_rc_model(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone()), model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()), model_b2u(b_c.clone()), V::Int(3i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_3_bit_exhaustive("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_bv3(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone())), model_bv3(model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone())), model_b2u(b_c.clone())], fault)) == V::Ok(Box::new(model_rc_model(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone()), model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()), model_b2u(b_c.clone()), V::Int(3i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_ripple_carry_adder_with_carry_3_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_3_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_3_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_3_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_3_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_3_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_3_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_3_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_3_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_3_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_3_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_3_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_3_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_3_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_3_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_3_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_3_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_3_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_3_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_3_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_3_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_3_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_3_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3431,8 +5561,25 @@ fn claim_ripple_carry_adder_4_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_4_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_4_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
@@ -3441,34 +5588,63 @@ fn claim_ripple_carry_adder_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> b
     let b_b1 = env[5].clone();
     let b_b2 = env[6].clone();
     let b_b3 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()))], fault) == V::Ok(Box::new(model_rc_model(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Fixed(F::U8, 0i128), V::Int(4i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_4_bit_exhaustive("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()))], fault)) == V::Ok(Box::new(model_rc_model(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Fixed(F::U8, 0i128), V::Int(4i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_ripple_carry_adder_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_ripple_carry_adder_4_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_4_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_4_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_4_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_4_bit_exhaustive_admit, claim_ripple_carry_adder_4_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_4_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_4_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_4_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_4_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_4_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_4_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_4_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_4_bit_exhaustive_admit, claim_ripple_carry_adder_4_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_4_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_4_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_4_bit_exhaustive_admit, claim_ripple_carry_adder_4_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_4_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_4_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_4_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_4_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3491,8 +5667,25 @@ fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_admit(env: &[V]) -
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
@@ -3501,34 +5694,63 @@ fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_holds(env: &[V], f
     let b_b1 = env[5].clone();
     let b_b2 = env[6].clone();
     let b_b3 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Fixed(F::U8, 0i128)], fault) == V::Ok(Box::new(model_rc_model(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Fixed(F::U8, 0i128), V::Int(4i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Fixed(F::U8, 0i128)], fault)) == V::Ok(Box::new(model_rc_model(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Fixed(F::U8, 0i128), V::Int(4i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault: Fault) -> (Verdict, Stats) {
+fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_0_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_admit, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_0_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_0_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_0_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_admit, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_0_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_admit, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_0_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3551,8 +5773,25 @@ fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_admit(env: &[V]) -
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
@@ -3561,34 +5800,63 @@ fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_holds(env: &[V], f
     let b_b1 = env[5].clone();
     let b_b2 = env[6].clone();
     let b_b3 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(model_rc_model(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Fixed(F::U8, 1i128), V::Int(4i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(model_rc_model(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Fixed(F::U8, 1i128), V::Int(4i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault: Fault) -> (Verdict, Stats) {
+fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_1_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_admit, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_1_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_1_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_1_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_admit, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_1_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_admit, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_4_BIT_EXHAUSTIVE_CIN_1_TYS, claim_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3605,38 +5873,84 @@ fn claim_ripple_carry_adder_8_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone())], fault) == V::Ok(Box::new(model_rc_model(b_a.clone(), b_b.clone(), V::Fixed(F::U8, 0i128), V::Int(8i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_8_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_8_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_8_bit_exhaustive("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone())], fault)) == V::Ok(Box::new(model_rc_model(b_a.clone(), b_b.clone(), V::Fixed(F::U8, 0i128), V::Int(8i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_8_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_8_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_8_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_8_bit_exhaustive_admit, claim_ripple_carry_adder_8_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_8_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_8_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_8_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_8_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_8_bit_exhaustive_admit, claim_ripple_carry_adder_8_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_8_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_8_bit_exhaustive_admit, claim_ripple_carry_adder_8_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_8_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_8_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_8_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3654,39 +5968,85 @@ fn claim_ripple_carry_adder_with_carry_8_bit_exhaustive_admit(env: &[V]) -> bool
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    let b_c = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), model_b2u(b_c.clone())], fault) == V::Ok(Box::new(model_rc_model(b_a.clone(), b_b.clone(), model_b2u(b_c.clone()), V::Int(8i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_8_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_8_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+    let b_c = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_8_bit_exhaustive("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), model_b2u(b_c.clone())], fault)) == V::Ok(Box::new(model_rc_model(b_a.clone(), b_b.clone(), model_b2u(b_c.clone()), V::Int(8i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_with_carry_8_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_8_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_8_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_8_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_8_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_8_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_8_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_8_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_8_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_8_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_8_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_8_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_8_bit_exhaustive_admit, claim_ripple_carry_adder_with_carry_8_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_8_bit_exhaustive", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_8_BIT_EXHAUSTIVE_TYS, claim_ripple_carry_adder_with_carry_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_8_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_8_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3703,38 +6063,84 @@ fn claim_ripple_carry_adder_equals_with_carry_zero_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_equals_with_carry_zero_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone())], fault) == op_ripple_carry_adder_with_carry(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Fixed(F::U8, 0i128)], fault)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_equals_with_carry_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_equals_with_carry_zero(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_equals_with_carry_zero(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_equals_with_carry_zero("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone())], fault)) == V::__warrant_d202_claim_after_adapter_ripple_carry_adder_equals_with_carry_zero("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Fixed(F::U8, 0i128)], fault))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_equals_with_carry_zero_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_equals_with_carry_zero(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_equals_with_carry_zero_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_equals_with_carry_zero_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_equals_with_carry_zero_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_EQUALS_WITH_CARRY_ZERO_TYS, claim_ripple_carry_adder_equals_with_carry_zero_admit, claim_ripple_carry_adder_equals_with_carry_zero_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_EQUALS_WITH_CARRY_ZERO_TYS, claim_ripple_carry_adder_equals_with_carry_zero_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_equals_with_carry_zero(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_equals_with_carry_zero(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_equals_with_carry_zero_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_equals_with_carry_zero_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_equals_with_carry_zero", CLAIM_RIPPLE_CARRY_ADDER_EQUALS_WITH_CARRY_ZERO_TYS, claim_ripple_carry_adder_equals_with_carry_zero_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_equals_with_carry_zero(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_equals_with_carry_zero(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_equals_with_carry_zero", CLAIM_RIPPLE_CARRY_ADDER_EQUALS_WITH_CARRY_ZERO_TYS, claim_ripple_carry_adder_equals_with_carry_zero_admit, claim_ripple_carry_adder_equals_with_carry_zero_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_equals_with_carry_zero_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_equals_with_carry_zero(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_equals_with_carry_zero_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_equals_with_carry_zero", CLAIM_RIPPLE_CARRY_ADDER_EQUALS_WITH_CARRY_ZERO_TYS, claim_ripple_carry_adder_equals_with_carry_zero_admit, claim_ripple_carry_adder_equals_with_carry_zero_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_equals_with_carry_zero", CLAIM_RIPPLE_CARRY_ADDER_EQUALS_WITH_CARRY_ZERO_TYS, claim_ripple_carry_adder_equals_with_carry_zero_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_equals_with_carry_zero(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_equals_with_carry_zero(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_equals_with_carry_zero_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3751,38 +6157,84 @@ fn claim_ripple_carry_adder_16_bit_sampled_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone()))], fault) == V::Ok(Box::new(model_rc16_model(model_lo16(b_a.clone()), model_lo16(b_b.clone()), V::Fixed(F::U8, 0i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_16_bit_sampled(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_16_bit_sampled(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_16_bit_sampled("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone()))], fault)) == V::Ok(Box::new(model_rc16_model(model_lo16(b_a.clone()), model_lo16(b_b.clone()), V::Fixed(F::U8, 0i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_16_bit_sampled_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_16_bit_sampled(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_16_bit_sampled_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_16_bit_sampled_admit, claim_ripple_carry_adder_16_bit_sampled_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_16_bit_sampled(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_16_bit_sampled", CLAIM_RIPPLE_CARRY_ADDER_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_16_bit_sampled(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_16_bit_sampled", CLAIM_RIPPLE_CARRY_ADDER_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_16_bit_sampled_admit, claim_ripple_carry_adder_16_bit_sampled_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_16_bit_sampled", CLAIM_RIPPLE_CARRY_ADDER_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_16_bit_sampled_admit, claim_ripple_carry_adder_16_bit_sampled_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_16_bit_sampled", CLAIM_RIPPLE_CARRY_ADDER_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_16_bit_sampled(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_16_bit_sampled_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3800,39 +6252,85 @@ fn claim_ripple_carry_adder_with_carry_16_bit_sampled_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    let b_c = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), model_b2u(b_c.clone())], fault) == V::Ok(Box::new(model_rc16_model(model_lo16(b_a.clone()), model_lo16(b_b.clone()), model_b2u(b_c.clone()))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_16_bit_sampled(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_16_bit_sampled(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+    let b_c = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_16_bit_sampled("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), model_b2u(b_c.clone())], fault)) == V::Ok(Box::new(model_rc16_model(model_lo16(b_a.clone()), model_lo16(b_b.clone()), model_b2u(b_c.clone()))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_with_carry_16_bit_sampled_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_16_bit_sampled(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_16_bit_sampled_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_with_carry_16_bit_sampled_admit, claim_ripple_carry_adder_with_carry_16_bit_sampled_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_with_carry_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_16_bit_sampled(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_16_bit_sampled", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_with_carry_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_16_bit_sampled(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_16_bit_sampled", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_with_carry_16_bit_sampled_admit, claim_ripple_carry_adder_with_carry_16_bit_sampled_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_16_bit_sampled", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_with_carry_16_bit_sampled_admit, claim_ripple_carry_adder_with_carry_16_bit_sampled_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_16_bit_sampled", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_16_BIT_SAMPLED_TYS, claim_ripple_carry_adder_with_carry_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_16_bit_sampled(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_16_bit_sampled_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3849,38 +6347,84 @@ fn claim_ripple_carry_adder_rejects_unequal_lengths_admit(env: &[V]) -> bool {
     true && V::Bool(b_a.clone().length() != b_b.clone().length()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[b_a.clone(), b_b.clone()], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_rejects_unequal_lengths(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_rejects_unequal_lengths(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_rejects_unequal_lengths("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[b_a.clone(), b_b.clone()], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_rejects_unequal_lengths_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_unequal_lengths(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_rejects_unequal_lengths_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_rejects_unequal_lengths_admit, claim_ripple_carry_adder_rejects_unequal_lengths_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_unequal_lengths(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_rejects_unequal_lengths", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_unequal_lengths(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_rejects_unequal_lengths", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_rejects_unequal_lengths_admit, claim_ripple_carry_adder_rejects_unequal_lengths_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_rejects_unequal_lengths", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_rejects_unequal_lengths_admit, claim_ripple_carry_adder_rejects_unequal_lengths_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_rejects_unequal_lengths", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_unequal_lengths(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_rejects_unequal_lengths_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3896,37 +6440,83 @@ fn claim_ripple_carry_adder_rejects_an_empty_a_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_rejects_an_empty_a_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[V::Bytes(Vec::new()), b_b.clone()], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_rejects_an_empty_a(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_rejects_an_empty_a(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_rejects_an_empty_a(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_rejects_an_empty_a("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[V::Bytes(Vec::new()), b_b.clone()], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_rejects_an_empty_a_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_an_empty_a(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_rejects_an_empty_a_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_rejects_an_empty_a_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_rejects_an_empty_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_rejects_an_empty_a_admit, claim_ripple_carry_adder_rejects_an_empty_a_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_rejects_an_empty_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_an_empty_a(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_rejects_an_empty_a(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_rejects_an_empty_a_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_rejects_an_empty_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_rejects_an_empty_a", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_rejects_an_empty_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_an_empty_a(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_rejects_an_empty_a(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_rejects_an_empty_a", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_rejects_an_empty_a_admit, claim_ripple_carry_adder_rejects_an_empty_a_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_rejects_an_empty_a_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_rejects_an_empty_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_rejects_an_empty_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_rejects_an_empty_a", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_rejects_an_empty_a_admit, claim_ripple_carry_adder_rejects_an_empty_a_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_rejects_an_empty_a", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_rejects_an_empty_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_an_empty_a(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_rejects_an_empty_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_rejects_an_empty_a_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3943,38 +6533,84 @@ fn claim_ripple_carry_adder_rejects_non_bit_in_a_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_rejects_non_bit_in_a_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_k = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[model_junkvec(b_j.clone(), b_k.clone()), model_bv8(V::Fixed(F::U8, 0i128))], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_rejects_non_bit_in_a(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_rejects_non_bit_in_a(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_a(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_k = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_rejects_non_bit_in_a("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[model_junkvec(b_j.clone(), b_k.clone()), model_bv8(V::Fixed(F::U8, 0i128))], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_rejects_non_bit_in_a_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_a(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_rejects_non_bit_in_a_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_rejects_non_bit_in_a_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_rejects_non_bit_in_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_rejects_non_bit_in_a_admit, claim_ripple_carry_adder_rejects_non_bit_in_a_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_rejects_non_bit_in_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_a(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_rejects_non_bit_in_a(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_rejects_non_bit_in_a_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_rejects_non_bit_in_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_rejects_non_bit_in_a", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_rejects_non_bit_in_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_a(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_rejects_non_bit_in_a(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_rejects_non_bit_in_a", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_rejects_non_bit_in_a_admit, claim_ripple_carry_adder_rejects_non_bit_in_a_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_rejects_non_bit_in_a_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_rejects_non_bit_in_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_rejects_non_bit_in_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_rejects_non_bit_in_a", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_rejects_non_bit_in_a_admit, claim_ripple_carry_adder_rejects_non_bit_in_a_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_rejects_non_bit_in_a", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_rejects_non_bit_in_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_a(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_rejects_non_bit_in_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_rejects_non_bit_in_a_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3991,38 +6627,84 @@ fn claim_ripple_carry_adder_rejects_non_bit_in_b_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_rejects_non_bit_in_b_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_k = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder(&[], &[model_bv8(V::Fixed(F::U8, 0i128)), model_junkvec(b_j.clone(), b_k.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_rejects_non_bit_in_b(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_rejects_non_bit_in_b(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_b(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_k = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_rejects_non_bit_in_b("ripple_carry_adder", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder(&[], &[model_bv8(V::Fixed(F::U8, 0i128)), model_junkvec(b_j.clone(), b_k.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_rejects_non_bit_in_b_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_b(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_rejects_non_bit_in_b_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_rejects_non_bit_in_b_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_rejects_non_bit_in_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_rejects_non_bit_in_b_admit, claim_ripple_carry_adder_rejects_non_bit_in_b_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_rejects_non_bit_in_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_b(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_rejects_non_bit_in_b(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_rejects_non_bit_in_b_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_rejects_non_bit_in_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_rejects_non_bit_in_b", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_rejects_non_bit_in_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_b(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_rejects_non_bit_in_b(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_rejects_non_bit_in_b", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_rejects_non_bit_in_b_admit, claim_ripple_carry_adder_rejects_non_bit_in_b_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_rejects_non_bit_in_b_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_rejects_non_bit_in_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_rejects_non_bit_in_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_rejects_non_bit_in_b", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_rejects_non_bit_in_b_admit, claim_ripple_carry_adder_rejects_non_bit_in_b_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_rejects_non_bit_in_b", CLAIM_RIPPLE_CARRY_ADDER_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_rejects_non_bit_in_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_rejects_non_bit_in_b(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_rejects_non_bit_in_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_rejects_non_bit_in_b_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4040,39 +6722,85 @@ fn claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_admit(env: &[V]) 
     true && V::Bool(b_a.clone().length() != b_b.clone().length()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    let b_c = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[b_a.clone(), b_b.clone(), model_b2u(b_c.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_unequal_lengths(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_unequal_lengths(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+    let b_c = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_unequal_lengths("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[b_a.clone(), b_b.clone(), model_b2u(b_c.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_unequal_lengths(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_admit, claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_unequal_lengths(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_rejects_unequal_lengths", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_unequal_lengths(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_rejects_unequal_lengths", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_admit, claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_unequal_lengths", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_admit, claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_unequal_lengths", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_UNEQUAL_LENGTHS_TYS, claim_ripple_carry_adder_with_carry_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_unequal_lengths(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4089,38 +6817,84 @@ fn claim_ripple_carry_adder_with_carry_rejects_an_empty_a_admit(env: &[V]) -> bo
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_rejects_an_empty_a_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    let b_c = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[V::Bytes(Vec::new()), b_b.clone(), model_b2u(b_c.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_an_empty_a(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_rejects_an_empty_a(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_an_empty_a(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+    let b_c = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_an_empty_a("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[V::Bytes(Vec::new()), b_b.clone(), model_b2u(b_c.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_with_carry_rejects_an_empty_a_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_an_empty_a(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_rejects_an_empty_a_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_rejects_an_empty_a_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_rejects_an_empty_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_with_carry_rejects_an_empty_a_admit, claim_ripple_carry_adder_with_carry_rejects_an_empty_a_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_with_carry_rejects_an_empty_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_an_empty_a(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_rejects_an_empty_a(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_rejects_an_empty_a_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_rejects_an_empty_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_rejects_an_empty_a", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_with_carry_rejects_an_empty_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_an_empty_a(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_rejects_an_empty_a(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_rejects_an_empty_a", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_with_carry_rejects_an_empty_a_admit, claim_ripple_carry_adder_with_carry_rejects_an_empty_a_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_rejects_an_empty_a_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_rejects_an_empty_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_rejects_an_empty_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_an_empty_a", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_with_carry_rejects_an_empty_a_admit, claim_ripple_carry_adder_with_carry_rejects_an_empty_a_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_an_empty_a", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_AN_EMPTY_A_TYS, claim_ripple_carry_adder_with_carry_rejects_an_empty_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_an_empty_a(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_rejects_an_empty_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_rejects_an_empty_a_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4138,39 +6912,85 @@ fn claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_admit(env: &[V]) -> 
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_k = env[1].clone();
-    let b_c = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_junkvec(b_j.clone(), b_k.clone()), model_bv8(V::Fixed(F::U8, 0i128)), model_b2u(b_c.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_non_bit_in_a(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_a(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_k = env[1].clone();
+    let b_c = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_non_bit_in_a("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_junkvec(b_j.clone(), b_k.clone()), model_bv8(V::Fixed(F::U8, 0i128)), model_b2u(b_c.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_a(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_admit, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_a(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_in_a", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_a(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_in_a", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_admit, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_in_a", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_admit, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_in_a", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_A_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_a(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4188,39 +7008,85 @@ fn claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_admit(env: &[V]) -> 
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_k = env[1].clone();
-    let b_c = env[2].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_bv8(V::Fixed(F::U8, 0i128)), model_junkvec(b_j.clone(), b_k.clone()), model_b2u(b_c.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_non_bit_in_b(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_b(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_k = env[1].clone();
+    let b_c = env[2].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_non_bit_in_b("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_bv8(V::Fixed(F::U8, 0i128)), model_junkvec(b_j.clone(), b_k.clone()), model_b2u(b_c.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_b(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_admit, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_b(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_in_b", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_b(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_in_b", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_admit, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_in_b", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_admit, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_in_b", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_IN_B_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_in_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_in_b(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4237,38 +7103,84 @@ fn claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_admit(env: &[V])
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_a = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ripple_carry_adder_with_carry(&[], &[model_bv4(b_a.clone()), model_bv4(V::bit_not(&b_a.clone())), model_junk(b_j.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_a = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ripple_carry_adder_with_carry_rejects_non_bit_carry_in("ripple_carry_adder_with_carry", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ripple_carry_adder_with_carry(&[], &[model_bv4(b_a.clone()), model_bv4(V::bit_not(&b_a.clone())), model_junk(b_j.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_holds(env: &[V], fault: Fault) -> bool {
+    claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_exh_case(env, fault).positive()
+}
+
+fn exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_CARRY_IN_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_admit, claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_CARRY_IN_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_carry_in", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_CARRY_IN_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_carry_in", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_CARRY_IN_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_admit, claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_carry_in", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_CARRY_IN_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_admit, claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/ripple_carry_adder_with_carry_rejects_non_bit_carry_in", CLAIM_RIPPLE_CARRY_ADDER_WITH_CARRY_REJECTS_NON_BIT_CARRY_IN_TYS, claim_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_admit, |env, case_fault| V::__warrant_d202_claim_eval_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4285,38 +7197,84 @@ fn claim_alu_add_1_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_add_1_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a0 = env[0].clone();
-    let b_b0 = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv1(model_pk1(b_a0.clone())), model_bv1(model_pk1(b_b0.clone())), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(model_al_add(model_pk1(b_a0.clone()), model_pk1(b_b0.clone()), V::Int(1i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_add_1_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_add_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_add_1_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a0 = env[0].clone();
+    let b_b0 = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_add_1_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv1(model_pk1(b_a0.clone())), model_bv1(model_pk1(b_b0.clone())), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(model_al_add(model_pk1(b_a0.clone()), model_pk1(b_b0.clone()), V::Int(1i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_add_1_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_add_1_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_add_1_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_add_1_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_add_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_ADD_1_BIT_EXHAUSTIVE_TYS, claim_alu_add_1_bit_exhaustive_admit, claim_alu_add_1_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_ADD_1_BIT_EXHAUSTIVE_TYS, claim_alu_add_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_1_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_add_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_add_1_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_add_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_add_1_bit_exhaustive", CLAIM_ALU_ADD_1_BIT_EXHAUSTIVE_TYS, claim_alu_add_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_1_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_add_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_add_1_bit_exhaustive", CLAIM_ALU_ADD_1_BIT_EXHAUSTIVE_TYS, claim_alu_add_1_bit_exhaustive_admit, claim_alu_add_1_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_add_1_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_add_1_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_add_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_add_1_bit_exhaustive", CLAIM_ALU_ADD_1_BIT_EXHAUSTIVE_TYS, claim_alu_add_1_bit_exhaustive_admit, claim_alu_add_1_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_add_1_bit_exhaustive", CLAIM_ALU_ADD_1_BIT_EXHAUSTIVE_TYS, claim_alu_add_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_1_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_add_1_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_add_1_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4335,40 +7293,86 @@ fn claim_alu_add_2_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_add_2_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_add_2_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_add_2_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_b0 = env[2].clone();
     let b_b1 = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv2(model_pk2(b_a0.clone(), b_a1.clone())), model_bv2(model_pk2(b_b0.clone(), b_b1.clone())), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(model_al_add(model_pk2(b_a0.clone(), b_a1.clone()), model_pk2(b_b0.clone(), b_b1.clone()), V::Int(2i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_add_2_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv2(model_pk2(b_a0.clone(), b_a1.clone())), model_bv2(model_pk2(b_b0.clone(), b_b1.clone())), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(model_al_add(model_pk2(b_a0.clone(), b_a1.clone()), model_pk2(b_b0.clone(), b_b1.clone()), V::Int(2i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_add_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_add_2_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_add_2_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_add_2_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_add_2_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_add_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_ADD_2_BIT_EXHAUSTIVE_TYS, claim_alu_add_2_bit_exhaustive_admit, claim_alu_add_2_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_ADD_2_BIT_EXHAUSTIVE_TYS, claim_alu_add_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_2_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_add_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_add_2_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_add_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_add_2_bit_exhaustive", CLAIM_ALU_ADD_2_BIT_EXHAUSTIVE_TYS, claim_alu_add_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_2_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_add_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_add_2_bit_exhaustive", CLAIM_ALU_ADD_2_BIT_EXHAUSTIVE_TYS, claim_alu_add_2_bit_exhaustive_admit, claim_alu_add_2_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_add_2_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_add_2_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_add_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_add_2_bit_exhaustive", CLAIM_ALU_ADD_2_BIT_EXHAUSTIVE_TYS, claim_alu_add_2_bit_exhaustive_admit, claim_alu_add_2_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_add_2_bit_exhaustive", CLAIM_ALU_ADD_2_BIT_EXHAUSTIVE_TYS, claim_alu_add_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_2_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_add_2_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_add_2_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4389,42 +7393,88 @@ fn claim_alu_add_3_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_add_3_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_add_3_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_add_3_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
     let b_b0 = env[3].clone();
     let b_b1 = env[4].clone();
     let b_b2 = env[5].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv3(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone())), model_bv3(model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone())), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(model_al_add(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone()), model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()), V::Int(3i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_add_3_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv3(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone())), model_bv3(model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone())), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(model_al_add(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone()), model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()), V::Int(3i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_add_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_add_3_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_add_3_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_add_3_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_add_3_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_add_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_ADD_3_BIT_EXHAUSTIVE_TYS, claim_alu_add_3_bit_exhaustive_admit, claim_alu_add_3_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_ADD_3_BIT_EXHAUSTIVE_TYS, claim_alu_add_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_3_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_add_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_add_3_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_add_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_add_3_bit_exhaustive", CLAIM_ALU_ADD_3_BIT_EXHAUSTIVE_TYS, claim_alu_add_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_3_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_add_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_add_3_bit_exhaustive", CLAIM_ALU_ADD_3_BIT_EXHAUSTIVE_TYS, claim_alu_add_3_bit_exhaustive_admit, claim_alu_add_3_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_add_3_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_add_3_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_add_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_add_3_bit_exhaustive", CLAIM_ALU_ADD_3_BIT_EXHAUSTIVE_TYS, claim_alu_add_3_bit_exhaustive_admit, claim_alu_add_3_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_add_3_bit_exhaustive", CLAIM_ALU_ADD_3_BIT_EXHAUSTIVE_TYS, claim_alu_add_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_3_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_add_3_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_add_3_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4447,8 +7497,25 @@ fn claim_alu_add_4_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_add_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_add_4_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_add_4_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
@@ -4457,34 +7524,63 @@ fn claim_alu_add_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
     let b_b1 = env[5].clone();
     let b_b2 = env[6].clone();
     let b_b3 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(model_al_add(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_add_4_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(model_al_add(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_add_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_add_4_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_add_4_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_add_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_add_4_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_add_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_ADD_4_BIT_EXHAUSTIVE_TYS, claim_alu_add_4_bit_exhaustive_admit, claim_alu_add_4_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_ADD_4_BIT_EXHAUSTIVE_TYS, claim_alu_add_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_4_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_add_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_add_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_add_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_add_4_bit_exhaustive", CLAIM_ALU_ADD_4_BIT_EXHAUSTIVE_TYS, claim_alu_add_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_4_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_add_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_add_4_bit_exhaustive", CLAIM_ALU_ADD_4_BIT_EXHAUSTIVE_TYS, claim_alu_add_4_bit_exhaustive_admit, claim_alu_add_4_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_add_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_add_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_add_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_add_4_bit_exhaustive", CLAIM_ALU_ADD_4_BIT_EXHAUSTIVE_TYS, claim_alu_add_4_bit_exhaustive_admit, claim_alu_add_4_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_add_4_bit_exhaustive", CLAIM_ALU_ADD_4_BIT_EXHAUSTIVE_TYS, claim_alu_add_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_4_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_add_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_add_4_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4501,38 +7597,84 @@ fn claim_alu_add_8_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_add_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(model_al_add(b_a.clone(), b_b.clone(), V::Int(8i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_add_8_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_add_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_add_8_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_add_8_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(model_al_add(b_a.clone(), b_b.clone(), V::Int(8i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_add_8_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_add_8_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_add_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_add_8_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_add_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_ADD_8_BIT_EXHAUSTIVE_TYS, claim_alu_add_8_bit_exhaustive_admit, claim_alu_add_8_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_ADD_8_BIT_EXHAUSTIVE_TYS, claim_alu_add_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_8_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_add_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_add_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_add_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_add_8_bit_exhaustive", CLAIM_ALU_ADD_8_BIT_EXHAUSTIVE_TYS, claim_alu_add_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_8_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_add_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_add_8_bit_exhaustive", CLAIM_ALU_ADD_8_BIT_EXHAUSTIVE_TYS, claim_alu_add_8_bit_exhaustive_admit, claim_alu_add_8_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_add_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_add_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_add_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_add_8_bit_exhaustive", CLAIM_ALU_ADD_8_BIT_EXHAUSTIVE_TYS, claim_alu_add_8_bit_exhaustive_admit, claim_alu_add_8_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_add_8_bit_exhaustive", CLAIM_ALU_ADD_8_BIT_EXHAUSTIVE_TYS, claim_alu_add_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_8_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_add_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_add_8_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4549,38 +7691,84 @@ fn claim_alu_sub_1_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_sub_1_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a0 = env[0].clone();
-    let b_b0 = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv1(model_pk1(b_a0.clone())), model_bv1(model_pk1(b_b0.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(model_al_sub(model_pk1(b_a0.clone()), model_pk1(b_b0.clone()), V::Int(1i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_sub_1_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_sub_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_sub_1_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a0 = env[0].clone();
+    let b_b0 = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_sub_1_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv1(model_pk1(b_a0.clone())), model_bv1(model_pk1(b_b0.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(model_al_sub(model_pk1(b_a0.clone()), model_pk1(b_b0.clone()), V::Int(1i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_sub_1_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_sub_1_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_sub_1_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_sub_1_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_sub_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_SUB_1_BIT_EXHAUSTIVE_TYS, claim_alu_sub_1_bit_exhaustive_admit, claim_alu_sub_1_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_SUB_1_BIT_EXHAUSTIVE_TYS, claim_alu_sub_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_1_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_sub_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_sub_1_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_sub_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_sub_1_bit_exhaustive", CLAIM_ALU_SUB_1_BIT_EXHAUSTIVE_TYS, claim_alu_sub_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_1_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_sub_1_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_sub_1_bit_exhaustive", CLAIM_ALU_SUB_1_BIT_EXHAUSTIVE_TYS, claim_alu_sub_1_bit_exhaustive_admit, claim_alu_sub_1_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_sub_1_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_sub_1_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_sub_1_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_sub_1_bit_exhaustive", CLAIM_ALU_SUB_1_BIT_EXHAUSTIVE_TYS, claim_alu_sub_1_bit_exhaustive_admit, claim_alu_sub_1_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_sub_1_bit_exhaustive", CLAIM_ALU_SUB_1_BIT_EXHAUSTIVE_TYS, claim_alu_sub_1_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_1_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_sub_1_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_sub_1_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4599,40 +7787,86 @@ fn claim_alu_sub_2_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_sub_2_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_sub_2_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_sub_2_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_b0 = env[2].clone();
     let b_b1 = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv2(model_pk2(b_a0.clone(), b_a1.clone())), model_bv2(model_pk2(b_b0.clone(), b_b1.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(model_al_sub(model_pk2(b_a0.clone(), b_a1.clone()), model_pk2(b_b0.clone(), b_b1.clone()), V::Int(2i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_sub_2_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv2(model_pk2(b_a0.clone(), b_a1.clone())), model_bv2(model_pk2(b_b0.clone(), b_b1.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(model_al_sub(model_pk2(b_a0.clone(), b_a1.clone()), model_pk2(b_b0.clone(), b_b1.clone()), V::Int(2i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_sub_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_sub_2_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_sub_2_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_sub_2_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_sub_2_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_sub_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_SUB_2_BIT_EXHAUSTIVE_TYS, claim_alu_sub_2_bit_exhaustive_admit, claim_alu_sub_2_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_SUB_2_BIT_EXHAUSTIVE_TYS, claim_alu_sub_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_2_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_sub_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_sub_2_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_sub_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_sub_2_bit_exhaustive", CLAIM_ALU_SUB_2_BIT_EXHAUSTIVE_TYS, claim_alu_sub_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_2_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_sub_2_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_sub_2_bit_exhaustive", CLAIM_ALU_SUB_2_BIT_EXHAUSTIVE_TYS, claim_alu_sub_2_bit_exhaustive_admit, claim_alu_sub_2_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_sub_2_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_sub_2_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_sub_2_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_sub_2_bit_exhaustive", CLAIM_ALU_SUB_2_BIT_EXHAUSTIVE_TYS, claim_alu_sub_2_bit_exhaustive_admit, claim_alu_sub_2_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_sub_2_bit_exhaustive", CLAIM_ALU_SUB_2_BIT_EXHAUSTIVE_TYS, claim_alu_sub_2_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_2_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_sub_2_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_sub_2_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4653,42 +7887,88 @@ fn claim_alu_sub_3_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_sub_3_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_sub_3_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_sub_3_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
     let b_b0 = env[3].clone();
     let b_b1 = env[4].clone();
     let b_b2 = env[5].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv3(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone())), model_bv3(model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(model_al_sub(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone()), model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()), V::Int(3i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_sub_3_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv3(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone())), model_bv3(model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(model_al_sub(model_pk3(b_a0.clone(), b_a1.clone(), b_a2.clone()), model_pk3(b_b0.clone(), b_b1.clone(), b_b2.clone()), V::Int(3i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_sub_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_sub_3_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_sub_3_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_sub_3_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_sub_3_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_sub_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_SUB_3_BIT_EXHAUSTIVE_TYS, claim_alu_sub_3_bit_exhaustive_admit, claim_alu_sub_3_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_SUB_3_BIT_EXHAUSTIVE_TYS, claim_alu_sub_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_3_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_sub_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_sub_3_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_sub_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_sub_3_bit_exhaustive", CLAIM_ALU_SUB_3_BIT_EXHAUSTIVE_TYS, claim_alu_sub_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_3_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_sub_3_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_sub_3_bit_exhaustive", CLAIM_ALU_SUB_3_BIT_EXHAUSTIVE_TYS, claim_alu_sub_3_bit_exhaustive_admit, claim_alu_sub_3_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_sub_3_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_sub_3_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_sub_3_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_sub_3_bit_exhaustive", CLAIM_ALU_SUB_3_BIT_EXHAUSTIVE_TYS, claim_alu_sub_3_bit_exhaustive_admit, claim_alu_sub_3_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_sub_3_bit_exhaustive", CLAIM_ALU_SUB_3_BIT_EXHAUSTIVE_TYS, claim_alu_sub_3_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_3_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_sub_3_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_sub_3_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4711,8 +7991,25 @@ fn claim_alu_sub_4_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_sub_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_sub_4_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_sub_4_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
@@ -4721,34 +8018,63 @@ fn claim_alu_sub_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
     let b_b1 = env[5].clone();
     let b_b2 = env[6].clone();
     let b_b3 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(model_al_sub(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_sub_4_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(model_al_sub(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_sub_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_sub_4_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_sub_4_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_sub_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_sub_4_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_sub_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_SUB_4_BIT_EXHAUSTIVE_TYS, claim_alu_sub_4_bit_exhaustive_admit, claim_alu_sub_4_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_SUB_4_BIT_EXHAUSTIVE_TYS, claim_alu_sub_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_4_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_sub_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_sub_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_sub_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_sub_4_bit_exhaustive", CLAIM_ALU_SUB_4_BIT_EXHAUSTIVE_TYS, claim_alu_sub_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_4_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_sub_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_sub_4_bit_exhaustive", CLAIM_ALU_SUB_4_BIT_EXHAUSTIVE_TYS, claim_alu_sub_4_bit_exhaustive_admit, claim_alu_sub_4_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_sub_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_sub_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_sub_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_sub_4_bit_exhaustive", CLAIM_ALU_SUB_4_BIT_EXHAUSTIVE_TYS, claim_alu_sub_4_bit_exhaustive_admit, claim_alu_sub_4_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_sub_4_bit_exhaustive", CLAIM_ALU_SUB_4_BIT_EXHAUSTIVE_TYS, claim_alu_sub_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_4_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_sub_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_sub_4_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4765,38 +8091,84 @@ fn claim_alu_sub_8_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_sub_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(model_al_sub(b_a.clone(), b_b.clone(), V::Int(8i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_sub_8_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_sub_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_sub_8_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_sub_8_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(model_al_sub(b_a.clone(), b_b.clone(), V::Int(8i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_sub_8_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_sub_8_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_sub_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_sub_8_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_sub_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_SUB_8_BIT_EXHAUSTIVE_TYS, claim_alu_sub_8_bit_exhaustive_admit, claim_alu_sub_8_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_SUB_8_BIT_EXHAUSTIVE_TYS, claim_alu_sub_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_8_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_sub_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_sub_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_sub_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_sub_8_bit_exhaustive", CLAIM_ALU_SUB_8_BIT_EXHAUSTIVE_TYS, claim_alu_sub_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_8_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_sub_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_sub_8_bit_exhaustive", CLAIM_ALU_SUB_8_BIT_EXHAUSTIVE_TYS, claim_alu_sub_8_bit_exhaustive_admit, claim_alu_sub_8_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_sub_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_sub_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_sub_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_sub_8_bit_exhaustive", CLAIM_ALU_SUB_8_BIT_EXHAUSTIVE_TYS, claim_alu_sub_8_bit_exhaustive_admit, claim_alu_sub_8_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_sub_8_bit_exhaustive", CLAIM_ALU_SUB_8_BIT_EXHAUSTIVE_TYS, claim_alu_sub_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_8_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_sub_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_sub_8_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4819,8 +8191,25 @@ fn claim_alu_and_4_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_and_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_and_4_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_and_4_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
@@ -4829,34 +8218,63 @@ fn claim_alu_and_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
     let b_b1 = env[5].clone();
     let b_b2 = env[6].clone();
     let b_b3 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 2, "And", vec![])], fault) == V::Ok(Box::new(model_al_and(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_and_4_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 2, "And", vec![])], fault)) == V::Ok(Box::new(model_al_and(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_and_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_and_4_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_and_4_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_and_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_and_4_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_and_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_AND_4_BIT_EXHAUSTIVE_TYS, claim_alu_and_4_bit_exhaustive_admit, claim_alu_and_4_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_AND_4_BIT_EXHAUSTIVE_TYS, claim_alu_and_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_4_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_and_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_and_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_and_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_and_4_bit_exhaustive", CLAIM_ALU_AND_4_BIT_EXHAUSTIVE_TYS, claim_alu_and_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_4_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_and_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_and_4_bit_exhaustive", CLAIM_ALU_AND_4_BIT_EXHAUSTIVE_TYS, claim_alu_and_4_bit_exhaustive_admit, claim_alu_and_4_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_and_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_and_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_and_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_and_4_bit_exhaustive", CLAIM_ALU_AND_4_BIT_EXHAUSTIVE_TYS, claim_alu_and_4_bit_exhaustive_admit, claim_alu_and_4_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_and_4_bit_exhaustive", CLAIM_ALU_AND_4_BIT_EXHAUSTIVE_TYS, claim_alu_and_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_4_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_and_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_and_4_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4873,38 +8291,84 @@ fn claim_alu_and_8_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_and_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 2, "And", vec![])], fault) == V::Ok(Box::new(model_al_and(b_a.clone(), b_b.clone(), V::Int(8i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_and_8_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_and_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_and_8_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_and_8_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 2, "And", vec![])], fault)) == V::Ok(Box::new(model_al_and(b_a.clone(), b_b.clone(), V::Int(8i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_and_8_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_and_8_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_and_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_and_8_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_and_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_AND_8_BIT_EXHAUSTIVE_TYS, claim_alu_and_8_bit_exhaustive_admit, claim_alu_and_8_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_AND_8_BIT_EXHAUSTIVE_TYS, claim_alu_and_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_8_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_and_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_and_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_and_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_and_8_bit_exhaustive", CLAIM_ALU_AND_8_BIT_EXHAUSTIVE_TYS, claim_alu_and_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_8_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_and_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_and_8_bit_exhaustive", CLAIM_ALU_AND_8_BIT_EXHAUSTIVE_TYS, claim_alu_and_8_bit_exhaustive_admit, claim_alu_and_8_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_and_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_and_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_and_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_and_8_bit_exhaustive", CLAIM_ALU_AND_8_BIT_EXHAUSTIVE_TYS, claim_alu_and_8_bit_exhaustive_admit, claim_alu_and_8_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_and_8_bit_exhaustive", CLAIM_ALU_AND_8_BIT_EXHAUSTIVE_TYS, claim_alu_and_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_8_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_and_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_and_8_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4927,8 +8391,25 @@ fn claim_alu_or_4_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_or_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_or_4_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_or_4_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
@@ -4937,34 +8418,63 @@ fn claim_alu_or_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
     let b_b1 = env[5].clone();
     let b_b2 = env[6].clone();
     let b_b3 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 3, "Or", vec![])], fault) == V::Ok(Box::new(model_al_or(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_or_4_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 3, "Or", vec![])], fault)) == V::Ok(Box::new(model_al_or(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_or_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_or_4_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_or_4_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_or_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_or_4_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_or_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_OR_4_BIT_EXHAUSTIVE_TYS, claim_alu_or_4_bit_exhaustive_admit, claim_alu_or_4_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_OR_4_BIT_EXHAUSTIVE_TYS, claim_alu_or_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_4_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_or_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_or_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_or_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_or_4_bit_exhaustive", CLAIM_ALU_OR_4_BIT_EXHAUSTIVE_TYS, claim_alu_or_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_4_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_or_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_or_4_bit_exhaustive", CLAIM_ALU_OR_4_BIT_EXHAUSTIVE_TYS, claim_alu_or_4_bit_exhaustive_admit, claim_alu_or_4_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_or_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_or_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_or_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_or_4_bit_exhaustive", CLAIM_ALU_OR_4_BIT_EXHAUSTIVE_TYS, claim_alu_or_4_bit_exhaustive_admit, claim_alu_or_4_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_or_4_bit_exhaustive", CLAIM_ALU_OR_4_BIT_EXHAUSTIVE_TYS, claim_alu_or_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_4_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_or_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_or_4_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -4981,38 +8491,84 @@ fn claim_alu_or_8_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_or_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 3, "Or", vec![])], fault) == V::Ok(Box::new(model_al_or(b_a.clone(), b_b.clone(), V::Int(8i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_or_8_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_or_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_or_8_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_or_8_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 3, "Or", vec![])], fault)) == V::Ok(Box::new(model_al_or(b_a.clone(), b_b.clone(), V::Int(8i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_or_8_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_or_8_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_or_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_or_8_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_or_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_OR_8_BIT_EXHAUSTIVE_TYS, claim_alu_or_8_bit_exhaustive_admit, claim_alu_or_8_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_OR_8_BIT_EXHAUSTIVE_TYS, claim_alu_or_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_8_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_or_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_or_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_or_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_or_8_bit_exhaustive", CLAIM_ALU_OR_8_BIT_EXHAUSTIVE_TYS, claim_alu_or_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_8_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_or_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_or_8_bit_exhaustive", CLAIM_ALU_OR_8_BIT_EXHAUSTIVE_TYS, claim_alu_or_8_bit_exhaustive_admit, claim_alu_or_8_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_or_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_or_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_or_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_or_8_bit_exhaustive", CLAIM_ALU_OR_8_BIT_EXHAUSTIVE_TYS, claim_alu_or_8_bit_exhaustive_admit, claim_alu_or_8_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_or_8_bit_exhaustive", CLAIM_ALU_OR_8_BIT_EXHAUSTIVE_TYS, claim_alu_or_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_8_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_or_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_or_8_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5035,8 +8591,25 @@ fn claim_alu_xor_4_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_xor_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_xor_4_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_xor_4_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
@@ -5045,34 +8618,63 @@ fn claim_alu_xor_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
     let b_b1 = env[5].clone();
     let b_b2 = env[6].clone();
     let b_b3 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 4, "Xor", vec![])], fault) == V::Ok(Box::new(model_al_xor(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_xor_4_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone())), V::Con("AluOp", 4, "Xor", vec![])], fault)) == V::Ok(Box::new(model_al_xor(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), model_pk4(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone()), V::Int(4i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_xor_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_xor_4_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_xor_4_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_xor_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_xor_4_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_xor_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_XOR_4_BIT_EXHAUSTIVE_TYS, claim_alu_xor_4_bit_exhaustive_admit, claim_alu_xor_4_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_XOR_4_BIT_EXHAUSTIVE_TYS, claim_alu_xor_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_4_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_xor_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_xor_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_xor_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_xor_4_bit_exhaustive", CLAIM_ALU_XOR_4_BIT_EXHAUSTIVE_TYS, claim_alu_xor_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_4_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_xor_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_xor_4_bit_exhaustive", CLAIM_ALU_XOR_4_BIT_EXHAUSTIVE_TYS, claim_alu_xor_4_bit_exhaustive_admit, claim_alu_xor_4_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_xor_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_xor_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_xor_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_xor_4_bit_exhaustive", CLAIM_ALU_XOR_4_BIT_EXHAUSTIVE_TYS, claim_alu_xor_4_bit_exhaustive_admit, claim_alu_xor_4_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_xor_4_bit_exhaustive", CLAIM_ALU_XOR_4_BIT_EXHAUSTIVE_TYS, claim_alu_xor_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_4_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_xor_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_xor_4_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5089,38 +8691,84 @@ fn claim_alu_xor_8_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_xor_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 4, "Xor", vec![])], fault) == V::Ok(Box::new(model_al_xor(b_a.clone(), b_b.clone(), V::Int(8i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_xor_8_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_xor_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_xor_8_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_xor_8_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(b_b.clone()), V::Con("AluOp", 4, "Xor", vec![])], fault)) == V::Ok(Box::new(model_al_xor(b_a.clone(), b_b.clone(), V::Int(8i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_xor_8_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_xor_8_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_xor_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_xor_8_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_xor_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_XOR_8_BIT_EXHAUSTIVE_TYS, claim_alu_xor_8_bit_exhaustive_admit, claim_alu_xor_8_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_XOR_8_BIT_EXHAUSTIVE_TYS, claim_alu_xor_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_8_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_xor_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_xor_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_xor_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_xor_8_bit_exhaustive", CLAIM_ALU_XOR_8_BIT_EXHAUSTIVE_TYS, claim_alu_xor_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_8_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_xor_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_xor_8_bit_exhaustive", CLAIM_ALU_XOR_8_BIT_EXHAUSTIVE_TYS, claim_alu_xor_8_bit_exhaustive_admit, claim_alu_xor_8_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_xor_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_xor_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_xor_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_xor_8_bit_exhaustive", CLAIM_ALU_XOR_8_BIT_EXHAUSTIVE_TYS, claim_alu_xor_8_bit_exhaustive_admit, claim_alu_xor_8_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_xor_8_bit_exhaustive", CLAIM_ALU_XOR_8_BIT_EXHAUSTIVE_TYS, claim_alu_xor_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_8_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_xor_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_xor_8_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5139,40 +8787,86 @@ fn claim_alu_not_4_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_not_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_not_4_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_not_4_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a0 = env[0].clone();
     let b_a1 = env[1].clone();
     let b_a2 = env[2].clone();
     let b_a3 = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(V::Fixed(F::U8, 0i128)), V::Con("AluOp", 5, "Not", vec![])], fault) == V::Ok(Box::new(model_al_not(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), V::Int(4i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_not_4_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv4(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone())), model_bv4(V::Fixed(F::U8, 0i128)), V::Con("AluOp", 5, "Not", vec![])], fault)) == V::Ok(Box::new(model_al_not(model_pk4(b_a0.clone(), b_a1.clone(), b_a2.clone(), b_a3.clone()), V::Int(4i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_alu_not_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+fn claim_alu_not_4_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_not_4_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_not_4_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_not_4_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_not_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_NOT_4_BIT_EXHAUSTIVE_TYS, claim_alu_not_4_bit_exhaustive_admit, claim_alu_not_4_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_NOT_4_BIT_EXHAUSTIVE_TYS, claim_alu_not_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_4_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_not_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_not_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_not_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_not_4_bit_exhaustive", CLAIM_ALU_NOT_4_BIT_EXHAUSTIVE_TYS, claim_alu_not_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_4_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_not_4_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_not_4_bit_exhaustive", CLAIM_ALU_NOT_4_BIT_EXHAUSTIVE_TYS, claim_alu_not_4_bit_exhaustive_admit, claim_alu_not_4_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_not_4_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_not_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_not_4_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_not_4_bit_exhaustive", CLAIM_ALU_NOT_4_BIT_EXHAUSTIVE_TYS, claim_alu_not_4_bit_exhaustive_admit, claim_alu_not_4_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_not_4_bit_exhaustive", CLAIM_ALU_NOT_4_BIT_EXHAUSTIVE_TYS, claim_alu_not_4_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_4_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_not_4_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_not_4_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5188,37 +8882,83 @@ fn claim_alu_not_8_bit_exhaustive_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_not_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(V::Fixed(F::U8, 0i128)), V::Con("AluOp", 5, "Not", vec![])], fault) == V::Ok(Box::new(model_al_not(b_a.clone(), V::Int(8i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_not_8_bit_exhaustive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_not_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_not_8_bit_exhaustive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_not_8_bit_exhaustive("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv8(b_a.clone()), model_bv8(V::Fixed(F::U8, 0i128)), V::Con("AluOp", 5, "Not", vec![])], fault)) == V::Ok(Box::new(model_al_not(b_a.clone(), V::Int(8i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_not_8_bit_exhaustive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_not_8_bit_exhaustive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_not_8_bit_exhaustive_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_not_8_bit_exhaustive_exh_case(env, fault).positive()
+}
+
+fn exh_alu_not_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_NOT_8_BIT_EXHAUSTIVE_TYS, claim_alu_not_8_bit_exhaustive_admit, claim_alu_not_8_bit_exhaustive_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_NOT_8_BIT_EXHAUSTIVE_TYS, claim_alu_not_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_8_bit_exhaustive(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_not_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_not_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_not_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_not_8_bit_exhaustive", CLAIM_ALU_NOT_8_BIT_EXHAUSTIVE_TYS, claim_alu_not_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_8_bit_exhaustive(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_not_8_bit_exhaustive(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_not_8_bit_exhaustive", CLAIM_ALU_NOT_8_BIT_EXHAUSTIVE_TYS, claim_alu_not_8_bit_exhaustive_admit, claim_alu_not_8_bit_exhaustive_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_not_8_bit_exhaustive_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_not_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_not_8_bit_exhaustive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_not_8_bit_exhaustive", CLAIM_ALU_NOT_8_BIT_EXHAUSTIVE_TYS, claim_alu_not_8_bit_exhaustive_admit, claim_alu_not_8_bit_exhaustive_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_not_8_bit_exhaustive", CLAIM_ALU_NOT_8_BIT_EXHAUSTIVE_TYS, claim_alu_not_8_bit_exhaustive_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_8_bit_exhaustive(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_not_8_bit_exhaustive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_not_8_bit_exhaustive_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5235,38 +8975,84 @@ fn claim_alu_not_ignores_b_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_not_ignores_b_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv8(b_a.clone()), b_b.clone(), V::Con("AluOp", 5, "Not", vec![])], fault) == V::Ok(Box::new(model_al_not(b_a.clone(), V::Int(8i128))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_not_ignores_b(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_not_ignores_b(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_not_ignores_b(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_not_ignores_b("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv8(b_a.clone()), b_b.clone(), V::Con("AluOp", 5, "Not", vec![])], fault)) == V::Ok(Box::new(model_al_not(b_a.clone(), V::Int(8i128))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_not_ignores_b_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_not_ignores_b(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_not_ignores_b_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_not_ignores_b_exh_case(env, fault).positive()
+}
+
+fn exh_alu_not_ignores_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_NOT_IGNORES_B_TYS, claim_alu_not_ignores_b_admit, claim_alu_not_ignores_b_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_NOT_IGNORES_B_TYS, claim_alu_not_ignores_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_ignores_b(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_not_ignores_b(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_not_ignores_b_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_not_ignores_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_not_ignores_b", CLAIM_ALU_NOT_IGNORES_B_TYS, claim_alu_not_ignores_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_ignores_b(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_not_ignores_b(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_not_ignores_b", CLAIM_ALU_NOT_IGNORES_B_TYS, claim_alu_not_ignores_b_admit, claim_alu_not_ignores_b_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_not_ignores_b_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_not_ignores_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_not_ignores_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_not_ignores_b", CLAIM_ALU_NOT_IGNORES_B_TYS, claim_alu_not_ignores_b_admit, claim_alu_not_ignores_b_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_not_ignores_b", CLAIM_ALU_NOT_IGNORES_B_TYS, claim_alu_not_ignores_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_ignores_b(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_not_ignores_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_not_ignores_b_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5283,38 +9069,84 @@ fn claim_alu_add_16_bit_sampled_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_add_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 0, "Add", vec![])], fault) == V::Ok(Box::new(model_al16_add(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_add_16_bit_sampled(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_add_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_add_16_bit_sampled(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_add_16_bit_sampled("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::Ok(Box::new(model_al16_add(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_add_16_bit_sampled_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_add_16_bit_sampled(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_add_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_add_16_bit_sampled_exh_case(env, fault).positive()
+}
+
+fn exh_alu_add_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_ADD_16_BIT_SAMPLED_TYS, claim_alu_add_16_bit_sampled_admit, claim_alu_add_16_bit_sampled_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_ADD_16_BIT_SAMPLED_TYS, claim_alu_add_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_16_bit_sampled(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_add_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_add_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_add_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_add_16_bit_sampled", CLAIM_ALU_ADD_16_BIT_SAMPLED_TYS, claim_alu_add_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_16_bit_sampled(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_add_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_add_16_bit_sampled", CLAIM_ALU_ADD_16_BIT_SAMPLED_TYS, claim_alu_add_16_bit_sampled_admit, claim_alu_add_16_bit_sampled_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_add_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_add_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_add_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_add_16_bit_sampled", CLAIM_ALU_ADD_16_BIT_SAMPLED_TYS, claim_alu_add_16_bit_sampled_admit, claim_alu_add_16_bit_sampled_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_add_16_bit_sampled", CLAIM_ALU_ADD_16_BIT_SAMPLED_TYS, claim_alu_add_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_16_bit_sampled(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_add_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_add_16_bit_sampled_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5331,38 +9163,84 @@ fn claim_alu_sub_16_bit_sampled_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_sub_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::Ok(Box::new(model_al16_sub(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_sub_16_bit_sampled(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_sub_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_sub_16_bit_sampled(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_sub_16_bit_sampled("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::Ok(Box::new(model_al16_sub(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_sub_16_bit_sampled_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_sub_16_bit_sampled(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_sub_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_sub_16_bit_sampled_exh_case(env, fault).positive()
+}
+
+fn exh_alu_sub_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_SUB_16_BIT_SAMPLED_TYS, claim_alu_sub_16_bit_sampled_admit, claim_alu_sub_16_bit_sampled_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_SUB_16_BIT_SAMPLED_TYS, claim_alu_sub_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_16_bit_sampled(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_sub_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_sub_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_sub_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_sub_16_bit_sampled", CLAIM_ALU_SUB_16_BIT_SAMPLED_TYS, claim_alu_sub_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_16_bit_sampled(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_sub_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_sub_16_bit_sampled", CLAIM_ALU_SUB_16_BIT_SAMPLED_TYS, claim_alu_sub_16_bit_sampled_admit, claim_alu_sub_16_bit_sampled_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_sub_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_sub_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_sub_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_sub_16_bit_sampled", CLAIM_ALU_SUB_16_BIT_SAMPLED_TYS, claim_alu_sub_16_bit_sampled_admit, claim_alu_sub_16_bit_sampled_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_sub_16_bit_sampled", CLAIM_ALU_SUB_16_BIT_SAMPLED_TYS, claim_alu_sub_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_16_bit_sampled(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_sub_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_sub_16_bit_sampled_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5379,38 +9257,84 @@ fn claim_alu_and_16_bit_sampled_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_and_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 2, "And", vec![])], fault) == V::Ok(Box::new(model_al16_and(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_and_16_bit_sampled(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_and_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_and_16_bit_sampled(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_and_16_bit_sampled("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 2, "And", vec![])], fault)) == V::Ok(Box::new(model_al16_and(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_and_16_bit_sampled_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_and_16_bit_sampled(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_and_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_and_16_bit_sampled_exh_case(env, fault).positive()
+}
+
+fn exh_alu_and_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_AND_16_BIT_SAMPLED_TYS, claim_alu_and_16_bit_sampled_admit, claim_alu_and_16_bit_sampled_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_AND_16_BIT_SAMPLED_TYS, claim_alu_and_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_16_bit_sampled(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_and_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_and_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_and_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_and_16_bit_sampled", CLAIM_ALU_AND_16_BIT_SAMPLED_TYS, claim_alu_and_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_16_bit_sampled(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_and_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_and_16_bit_sampled", CLAIM_ALU_AND_16_BIT_SAMPLED_TYS, claim_alu_and_16_bit_sampled_admit, claim_alu_and_16_bit_sampled_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_and_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_and_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_and_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_and_16_bit_sampled", CLAIM_ALU_AND_16_BIT_SAMPLED_TYS, claim_alu_and_16_bit_sampled_admit, claim_alu_and_16_bit_sampled_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_and_16_bit_sampled", CLAIM_ALU_AND_16_BIT_SAMPLED_TYS, claim_alu_and_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_16_bit_sampled(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_and_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_and_16_bit_sampled_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5427,38 +9351,84 @@ fn claim_alu_or_16_bit_sampled_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_or_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 3, "Or", vec![])], fault) == V::Ok(Box::new(model_al16_or(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_or_16_bit_sampled(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_or_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_or_16_bit_sampled(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_or_16_bit_sampled("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 3, "Or", vec![])], fault)) == V::Ok(Box::new(model_al16_or(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_or_16_bit_sampled_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_or_16_bit_sampled(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_or_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_or_16_bit_sampled_exh_case(env, fault).positive()
+}
+
+fn exh_alu_or_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_OR_16_BIT_SAMPLED_TYS, claim_alu_or_16_bit_sampled_admit, claim_alu_or_16_bit_sampled_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_OR_16_BIT_SAMPLED_TYS, claim_alu_or_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_16_bit_sampled(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_or_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_or_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_or_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_or_16_bit_sampled", CLAIM_ALU_OR_16_BIT_SAMPLED_TYS, claim_alu_or_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_16_bit_sampled(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_or_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_or_16_bit_sampled", CLAIM_ALU_OR_16_BIT_SAMPLED_TYS, claim_alu_or_16_bit_sampled_admit, claim_alu_or_16_bit_sampled_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_or_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_or_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_or_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_or_16_bit_sampled", CLAIM_ALU_OR_16_BIT_SAMPLED_TYS, claim_alu_or_16_bit_sampled_admit, claim_alu_or_16_bit_sampled_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_or_16_bit_sampled", CLAIM_ALU_OR_16_BIT_SAMPLED_TYS, claim_alu_or_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_16_bit_sampled(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_or_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_or_16_bit_sampled_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5475,38 +9445,84 @@ fn claim_alu_xor_16_bit_sampled_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_xor_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 4, "Xor", vec![])], fault) == V::Ok(Box::new(model_al16_xor(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_xor_16_bit_sampled(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_xor_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_xor_16_bit_sampled(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_xor_16_bit_sampled("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 4, "Xor", vec![])], fault)) == V::Ok(Box::new(model_al16_xor(model_lo16(b_a.clone()), model_lo16(b_b.clone()))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_xor_16_bit_sampled_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_xor_16_bit_sampled(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_xor_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_xor_16_bit_sampled_exh_case(env, fault).positive()
+}
+
+fn exh_alu_xor_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_XOR_16_BIT_SAMPLED_TYS, claim_alu_xor_16_bit_sampled_admit, claim_alu_xor_16_bit_sampled_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_XOR_16_BIT_SAMPLED_TYS, claim_alu_xor_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_16_bit_sampled(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_xor_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_xor_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_xor_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_xor_16_bit_sampled", CLAIM_ALU_XOR_16_BIT_SAMPLED_TYS, claim_alu_xor_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_16_bit_sampled(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_xor_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_xor_16_bit_sampled", CLAIM_ALU_XOR_16_BIT_SAMPLED_TYS, claim_alu_xor_16_bit_sampled_admit, claim_alu_xor_16_bit_sampled_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_xor_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_xor_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_xor_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_xor_16_bit_sampled", CLAIM_ALU_XOR_16_BIT_SAMPLED_TYS, claim_alu_xor_16_bit_sampled_admit, claim_alu_xor_16_bit_sampled_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_xor_16_bit_sampled", CLAIM_ALU_XOR_16_BIT_SAMPLED_TYS, claim_alu_xor_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_16_bit_sampled(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_xor_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_xor_16_bit_sampled_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5523,38 +9539,84 @@ fn claim_alu_not_16_bit_sampled_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_not_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 5, "Not", vec![])], fault) == V::Ok(Box::new(model_al16_not(model_lo16(b_a.clone()))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_not_16_bit_sampled(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_not_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_not_16_bit_sampled(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_not_16_bit_sampled("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_wv16(model_lo16(b_a.clone())), model_wv16(model_lo16(b_b.clone())), V::Con("AluOp", 5, "Not", vec![])], fault)) == V::Ok(Box::new(model_al16_not(model_lo16(b_a.clone()))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_not_16_bit_sampled_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_not_16_bit_sampled(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_not_16_bit_sampled_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_not_16_bit_sampled_exh_case(env, fault).positive()
+}
+
+fn exh_alu_not_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_NOT_16_BIT_SAMPLED_TYS, claim_alu_not_16_bit_sampled_admit, claim_alu_not_16_bit_sampled_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_NOT_16_BIT_SAMPLED_TYS, claim_alu_not_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_16_bit_sampled(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_not_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_not_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_not_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_not_16_bit_sampled", CLAIM_ALU_NOT_16_BIT_SAMPLED_TYS, claim_alu_not_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_16_bit_sampled(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_not_16_bit_sampled(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_not_16_bit_sampled", CLAIM_ALU_NOT_16_BIT_SAMPLED_TYS, claim_alu_not_16_bit_sampled_admit, claim_alu_not_16_bit_sampled_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_not_16_bit_sampled_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_not_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_not_16_bit_sampled_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_not_16_bit_sampled", CLAIM_ALU_NOT_16_BIT_SAMPLED_TYS, claim_alu_not_16_bit_sampled_admit, claim_alu_not_16_bit_sampled_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_not_16_bit_sampled", CLAIM_ALU_NOT_16_BIT_SAMPLED_TYS, claim_alu_not_16_bit_sampled_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_not_16_bit_sampled(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_not_16_bit_sampled(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_not_16_bit_sampled_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5571,38 +9633,84 @@ fn claim_alu_rejects_empty_a_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_rejects_empty_a_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    let b_i = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[V::Bytes(Vec::new()), b_b.clone(), model_anyop(b_i.clone())], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_rejects_empty_a(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_rejects_empty_a(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_rejects_empty_a(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+    let b_i = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_rejects_empty_a("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[V::Bytes(Vec::new()), b_b.clone(), model_anyop(b_i.clone())], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_rejects_empty_a_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_rejects_empty_a(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_rejects_empty_a_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_rejects_empty_a_exh_case(env, fault).positive()
+}
+
+fn exh_alu_rejects_empty_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_REJECTS_EMPTY_A_TYS, claim_alu_rejects_empty_a_admit, claim_alu_rejects_empty_a_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_REJECTS_EMPTY_A_TYS, claim_alu_rejects_empty_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_rejects_empty_a(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_rejects_empty_a(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_rejects_empty_a_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_rejects_empty_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_rejects_empty_a", CLAIM_ALU_REJECTS_EMPTY_A_TYS, claim_alu_rejects_empty_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_rejects_empty_a(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_rejects_empty_a(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_rejects_empty_a", CLAIM_ALU_REJECTS_EMPTY_A_TYS, claim_alu_rejects_empty_a_admit, claim_alu_rejects_empty_a_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_rejects_empty_a_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_rejects_empty_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_rejects_empty_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_rejects_empty_a", CLAIM_ALU_REJECTS_EMPTY_A_TYS, claim_alu_rejects_empty_a_admit, claim_alu_rejects_empty_a_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_rejects_empty_a", CLAIM_ALU_REJECTS_EMPTY_A_TYS, claim_alu_rejects_empty_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_rejects_empty_a(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_rejects_empty_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_rejects_empty_a_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5619,38 +9727,84 @@ fn claim_alu_add_rejects_unequal_lengths_admit(env: &[V]) -> bool {
     true && V::Bool(b_a.clone().length() != b_b.clone().length()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_add_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 0, "Add", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_add_rejects_unequal_lengths(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_add_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_add_rejects_unequal_lengths(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_add_rejects_unequal_lengths("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 0, "Add", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_add_rejects_unequal_lengths_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_add_rejects_unequal_lengths(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_add_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_add_rejects_unequal_lengths_exh_case(env, fault).positive()
+}
+
+fn exh_alu_add_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_ADD_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_add_rejects_unequal_lengths_admit, claim_alu_add_rejects_unequal_lengths_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_ADD_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_add_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_rejects_unequal_lengths(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_add_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_add_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_add_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_add_rejects_unequal_lengths", CLAIM_ALU_ADD_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_add_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_rejects_unequal_lengths(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_add_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_add_rejects_unequal_lengths", CLAIM_ALU_ADD_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_add_rejects_unequal_lengths_admit, claim_alu_add_rejects_unequal_lengths_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_add_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_add_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_add_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_add_rejects_unequal_lengths", CLAIM_ALU_ADD_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_add_rejects_unequal_lengths_admit, claim_alu_add_rejects_unequal_lengths_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_add_rejects_unequal_lengths", CLAIM_ALU_ADD_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_add_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_add_rejects_unequal_lengths(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_add_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_add_rejects_unequal_lengths_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5667,38 +9821,84 @@ fn claim_alu_sub_rejects_unequal_lengths_admit(env: &[V]) -> bool {
     true && V::Bool(b_a.clone().length() != b_b.clone().length()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_sub_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 1, "Sub", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_sub_rejects_unequal_lengths(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_sub_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_sub_rejects_unequal_lengths(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_sub_rejects_unequal_lengths("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 1, "Sub", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_sub_rejects_unequal_lengths_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_sub_rejects_unequal_lengths(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_sub_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_sub_rejects_unequal_lengths_exh_case(env, fault).positive()
+}
+
+fn exh_alu_sub_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_SUB_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_sub_rejects_unequal_lengths_admit, claim_alu_sub_rejects_unequal_lengths_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_SUB_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_sub_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_rejects_unequal_lengths(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_sub_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_sub_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_sub_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_sub_rejects_unequal_lengths", CLAIM_ALU_SUB_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_sub_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_rejects_unequal_lengths(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_sub_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_sub_rejects_unequal_lengths", CLAIM_ALU_SUB_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_sub_rejects_unequal_lengths_admit, claim_alu_sub_rejects_unequal_lengths_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_sub_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_sub_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_sub_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_sub_rejects_unequal_lengths", CLAIM_ALU_SUB_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_sub_rejects_unequal_lengths_admit, claim_alu_sub_rejects_unequal_lengths_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_sub_rejects_unequal_lengths", CLAIM_ALU_SUB_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_sub_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_sub_rejects_unequal_lengths(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_sub_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_sub_rejects_unequal_lengths_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5715,38 +9915,84 @@ fn claim_alu_and_rejects_unequal_lengths_admit(env: &[V]) -> bool {
     true && V::Bool(b_a.clone().length() != b_b.clone().length()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_and_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 2, "And", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_and_rejects_unequal_lengths(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_and_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_and_rejects_unequal_lengths(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_and_rejects_unequal_lengths("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 2, "And", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_and_rejects_unequal_lengths_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_and_rejects_unequal_lengths(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_and_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_and_rejects_unequal_lengths_exh_case(env, fault).positive()
+}
+
+fn exh_alu_and_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_AND_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_and_rejects_unequal_lengths_admit, claim_alu_and_rejects_unequal_lengths_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_AND_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_and_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_rejects_unequal_lengths(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_and_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_and_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_and_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_and_rejects_unequal_lengths", CLAIM_ALU_AND_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_and_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_rejects_unequal_lengths(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_and_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_and_rejects_unequal_lengths", CLAIM_ALU_AND_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_and_rejects_unequal_lengths_admit, claim_alu_and_rejects_unequal_lengths_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_and_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_and_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_and_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_and_rejects_unequal_lengths", CLAIM_ALU_AND_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_and_rejects_unequal_lengths_admit, claim_alu_and_rejects_unequal_lengths_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_and_rejects_unequal_lengths", CLAIM_ALU_AND_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_and_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_and_rejects_unequal_lengths(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_and_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_and_rejects_unequal_lengths_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5763,38 +10009,84 @@ fn claim_alu_or_rejects_unequal_lengths_admit(env: &[V]) -> bool {
     true && V::Bool(b_a.clone().length() != b_b.clone().length()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_or_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 3, "Or", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_or_rejects_unequal_lengths(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_or_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_or_rejects_unequal_lengths(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_or_rejects_unequal_lengths("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 3, "Or", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_or_rejects_unequal_lengths_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_or_rejects_unequal_lengths(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_or_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_or_rejects_unequal_lengths_exh_case(env, fault).positive()
+}
+
+fn exh_alu_or_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_OR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_or_rejects_unequal_lengths_admit, claim_alu_or_rejects_unequal_lengths_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_OR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_or_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_rejects_unequal_lengths(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_or_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_or_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_or_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_or_rejects_unequal_lengths", CLAIM_ALU_OR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_or_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_rejects_unequal_lengths(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_or_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_or_rejects_unequal_lengths", CLAIM_ALU_OR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_or_rejects_unequal_lengths_admit, claim_alu_or_rejects_unequal_lengths_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_or_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_or_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_or_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_or_rejects_unequal_lengths", CLAIM_ALU_OR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_or_rejects_unequal_lengths_admit, claim_alu_or_rejects_unequal_lengths_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_or_rejects_unequal_lengths", CLAIM_ALU_OR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_or_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_or_rejects_unequal_lengths(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_or_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_or_rejects_unequal_lengths_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5811,38 +10103,84 @@ fn claim_alu_xor_rejects_unequal_lengths_admit(env: &[V]) -> bool {
     true && V::Bool(b_a.clone().length() != b_b.clone().length()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_xor_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 4, "Xor", vec![])], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_xor_rejects_unequal_lengths(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_xor_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_xor_rejects_unequal_lengths(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_b = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_xor_rejects_unequal_lengths("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[b_a.clone(), b_b.clone(), V::Con("AluOp", 4, "Xor", vec![])], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_xor_rejects_unequal_lengths_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_xor_rejects_unequal_lengths(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_xor_rejects_unequal_lengths_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_xor_rejects_unequal_lengths_exh_case(env, fault).positive()
+}
+
+fn exh_alu_xor_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_XOR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_xor_rejects_unequal_lengths_admit, claim_alu_xor_rejects_unequal_lengths_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_XOR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_xor_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_rejects_unequal_lengths(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_xor_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_xor_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_xor_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_xor_rejects_unequal_lengths", CLAIM_ALU_XOR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_xor_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_rejects_unequal_lengths(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_xor_rejects_unequal_lengths(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_xor_rejects_unequal_lengths", CLAIM_ALU_XOR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_xor_rejects_unequal_lengths_admit, claim_alu_xor_rejects_unequal_lengths_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_xor_rejects_unequal_lengths_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_xor_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_xor_rejects_unequal_lengths_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_xor_rejects_unequal_lengths", CLAIM_ALU_XOR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_xor_rejects_unequal_lengths_admit, claim_alu_xor_rejects_unequal_lengths_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_xor_rejects_unequal_lengths", CLAIM_ALU_XOR_REJECTS_UNEQUAL_LENGTHS_TYS, claim_alu_xor_rejects_unequal_lengths_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_xor_rejects_unequal_lengths(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_xor_rejects_unequal_lengths(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_xor_rejects_unequal_lengths_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5859,38 +10197,84 @@ fn claim_alu_rejects_non_bit_in_a_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_rejects_non_bit_in_a_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_k = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_junkvec(b_j.clone(), b_k.clone()), model_bv8(V::Fixed(F::U8, 0i128)), model_anyop(V::to_nat(&V::shift("shr", &V::wrap(F::U8, &b_k.clone()), &V::Int(3i128))))], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_rejects_non_bit_in_a(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_rejects_non_bit_in_a(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_rejects_non_bit_in_a(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_k = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_rejects_non_bit_in_a("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_junkvec(b_j.clone(), b_k.clone()), model_bv8(V::Fixed(F::U8, 0i128)), model_anyop(V::to_nat(&V::shift("shr", &V::wrap(F::U8, &b_k.clone()), &V::Int(3i128))))], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_rejects_non_bit_in_a_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_rejects_non_bit_in_a(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_rejects_non_bit_in_a_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_rejects_non_bit_in_a_exh_case(env, fault).positive()
+}
+
+fn exh_alu_rejects_non_bit_in_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_REJECTS_NON_BIT_IN_A_TYS, claim_alu_rejects_non_bit_in_a_admit, claim_alu_rejects_non_bit_in_a_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_REJECTS_NON_BIT_IN_A_TYS, claim_alu_rejects_non_bit_in_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_rejects_non_bit_in_a(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_rejects_non_bit_in_a(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_rejects_non_bit_in_a_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_rejects_non_bit_in_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_rejects_non_bit_in_a", CLAIM_ALU_REJECTS_NON_BIT_IN_A_TYS, claim_alu_rejects_non_bit_in_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_rejects_non_bit_in_a(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_rejects_non_bit_in_a(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_rejects_non_bit_in_a", CLAIM_ALU_REJECTS_NON_BIT_IN_A_TYS, claim_alu_rejects_non_bit_in_a_admit, claim_alu_rejects_non_bit_in_a_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_rejects_non_bit_in_a_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_rejects_non_bit_in_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_rejects_non_bit_in_a_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_rejects_non_bit_in_a", CLAIM_ALU_REJECTS_NON_BIT_IN_A_TYS, claim_alu_rejects_non_bit_in_a_admit, claim_alu_rejects_non_bit_in_a_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_rejects_non_bit_in_a", CLAIM_ALU_REJECTS_NON_BIT_IN_A_TYS, claim_alu_rejects_non_bit_in_a_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_rejects_non_bit_in_a(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_rejects_non_bit_in_a(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_rejects_non_bit_in_a_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -5907,38 +10291,84 @@ fn claim_alu_rejects_non_bit_in_b_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_alu_rejects_non_bit_in_b_holds(env: &[V], fault: Fault) -> bool {
-    let b_j = env[0].clone();
-    let b_k = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_alu(&[], &[model_bv8(V::Fixed(F::U8, 0i128)), model_junkvec(b_j.clone(), b_k.clone()), model_binop(V::to_nat(&V::shift("shr", &V::wrap(F::U8, &b_k.clone()), &V::Int(3i128))))], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_alu_rejects_non_bit_in_b(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_alu_rejects_non_bit_in_b(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_alu_rejects_non_bit_in_b(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_j = env[0].clone();
+    let b_k = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_alu_rejects_non_bit_in_b("alu", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_alu(&[], &[model_bv8(V::Fixed(F::U8, 0i128)), model_junkvec(b_j.clone(), b_k.clone()), model_binop(V::to_nat(&V::shift("shr", &V::wrap(F::U8, &b_k.clone()), &V::Int(3i128))))], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_alu_rejects_non_bit_in_b_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_alu_rejects_non_bit_in_b(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_alu_rejects_non_bit_in_b_holds(env: &[V], fault: Fault) -> bool {
+    claim_alu_rejects_non_bit_in_b_exh_case(env, fault).positive()
+}
+
+fn exh_alu_rejects_non_bit_in_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ALU_REJECTS_NON_BIT_IN_B_TYS, claim_alu_rejects_non_bit_in_b_admit, claim_alu_rejects_non_bit_in_b_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ALU_REJECTS_NON_BIT_IN_B_TYS, claim_alu_rejects_non_bit_in_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_rejects_non_bit_in_b(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_alu_rejects_non_bit_in_b(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_alu_rejects_non_bit_in_b_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_alu_rejects_non_bit_in_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/arithmetic/alu_rejects_non_bit_in_b", CLAIM_ALU_REJECTS_NON_BIT_IN_B_TYS, claim_alu_rejects_non_bit_in_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_rejects_non_bit_in_b(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_alu_rejects_non_bit_in_b(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/arithmetic/alu_rejects_non_bit_in_b", CLAIM_ALU_REJECTS_NON_BIT_IN_B_TYS, claim_alu_rejects_non_bit_in_b_admit, claim_alu_rejects_non_bit_in_b_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_alu_rejects_non_bit_in_b_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_alu_rejects_non_bit_in_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_alu_rejects_non_bit_in_b_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/arithmetic/alu_rejects_non_bit_in_b", CLAIM_ALU_REJECTS_NON_BIT_IN_B_TYS, claim_alu_rejects_non_bit_in_b_admit, claim_alu_rejects_non_bit_in_b_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/arithmetic/alu_rejects_non_bit_in_b", CLAIM_ALU_REJECTS_NON_BIT_IN_B_TYS, claim_alu_rejects_non_bit_in_b_admit, |env, case_fault| V::__warrant_d202_claim_eval_alu_rejects_non_bit_in_b(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_alu_rejects_non_bit_in_b(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_alu_rejects_non_bit_in_b_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -6041,984 +10471,1408 @@ fn op_alu(_w: &[u64], args: &[V], fault: Fault) -> V {
     v
 }
 
-fn neg_ex_half_adder_0_0(fault: Fault) -> Verdict {
-    example_verdict(example_half_adder_0_0(fault))
-}
-
-fn neg_ex_half_adder_0_1(fault: Fault) -> Verdict {
-    example_verdict(example_half_adder_0_1(fault))
-}
-
-fn neg_ex_half_adder_1_0(fault: Fault) -> Verdict {
-    example_verdict(example_half_adder_1_0(fault))
-}
-
-fn neg_ex_half_adder_1_1(fault: Fault) -> Verdict {
-    example_verdict(example_half_adder_1_1(fault))
-}
-
-fn neg_ex_full_adder_0_0_0(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_0_0_0(fault))
-}
-
-fn neg_ex_full_adder_0_0_1(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_0_0_1(fault))
-}
-
-fn neg_ex_full_adder_0_1_0(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_0_1_0(fault))
-}
-
-fn neg_ex_full_adder_0_1_1(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_0_1_1(fault))
-}
-
-fn neg_ex_full_adder_1_0_0(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_1_0_0(fault))
-}
-
-fn neg_ex_full_adder_1_0_1(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_1_0_1(fault))
-}
-
-fn neg_ex_full_adder_1_1_0(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_1_1_0(fault))
-}
-
-fn neg_ex_full_adder_1_1_1(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_1_1_1(fault))
-}
-
-fn neg_ex_half_adder_two_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_half_adder_two_rejected(fault))
-}
-
-fn neg_ex_half_adder_second_input_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_half_adder_second_input_rejected(fault))
-}
-
-fn neg_ex_full_adder_carry_in_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_carry_in_rejected(fault))
-}
-
-fn neg_ex_full_adder_first_input_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_full_adder_first_input_rejected(fault))
-}
-
-fn neg_ex_ripple_5_plus_3_overflows_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_5_plus_3_overflows_in_4_bits(fault))
-}
-
-fn neg_ex_ripple_7_plus_1_overflows_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_7_plus_1_overflows_in_4_bits(fault))
-}
-
-fn neg_ex_ripple_15_plus_1_carries_out_of_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_15_plus_1_carries_out_of_4_bits(fault))
-}
-
-fn neg_ex_ripple_8_plus_8_carries_and_overflows_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_8_plus_8_carries_and_overflows_in_4_bits(fault))
-}
-
-fn neg_ex_ripple_2_plus_3_is_5_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_2_plus_3_is_5_in_4_bits(fault))
-}
-
-fn neg_ex_ripple_255_plus_1_carries_out_of_8_bits(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_255_plus_1_carries_out_of_8_bits(fault))
-}
-
-fn neg_ex_ripple_127_plus_1_overflows_in_8_bits(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_127_plus_1_overflows_in_8_bits(fault))
-}
-
-fn neg_ex_ripple_one_bit_one_plus_one(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_one_bit_one_plus_one(fault))
-}
-
-fn neg_ex_ripple_with_carry_15_plus_0_plus_1_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_with_carry_15_plus_0_plus_1_in_4_bits(fault))
-}
-
-fn neg_ex_ripple_with_carry_7_plus_0_plus_1_overflows(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_with_carry_7_plus_0_plus_1_overflows(fault))
-}
-
-fn neg_ex_ripple_with_carry_15_plus_15_plus_1_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_with_carry_15_plus_15_plus_1_in_4_bits(fault))
-}
-
-fn neg_ex_ripple_unequal_lengths_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_unequal_lengths_rejected(fault))
-}
-
-fn neg_ex_ripple_empty_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_empty_rejected(fault))
-}
-
-fn neg_ex_ripple_non_bit_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_non_bit_rejected(fault))
-}
-
-fn neg_ex_ripple_with_carry_empty_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_with_carry_empty_rejected(fault))
-}
-
-fn neg_ex_ripple_with_carry_carry_in_two_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ripple_with_carry_carry_in_two_rejected(fault))
-}
-
-fn neg_ex_alu_add_3_plus_5_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_alu_add_3_plus_5_in_4_bits(fault))
-}
-
-fn neg_ex_alu_add_zero_sets_the_zero_flag(fault: Fault) -> Verdict {
-    example_verdict(example_alu_add_zero_sets_the_zero_flag(fault))
-}
-
-fn neg_ex_alu_add_15_plus_1_carries_and_is_zero(fault: Fault) -> Verdict {
-    example_verdict(example_alu_add_15_plus_1_carries_and_is_zero(fault))
-}
-
-fn neg_ex_alu_add_7_plus_1_overflows_and_is_negative(fault: Fault) -> Verdict {
-    example_verdict(example_alu_add_7_plus_1_overflows_and_is_negative(fault))
-}
-
-fn neg_ex_alu_add_8_plus_8_carries_and_overflows(fault: Fault) -> Verdict {
-    example_verdict(example_alu_add_8_plus_8_carries_and_overflows(fault))
-}
-
-fn neg_ex_alu_sub_5_minus_3_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_alu_sub_5_minus_3_in_4_bits(fault))
-}
-
-fn neg_ex_alu_sub_5_minus_5_is_zero_with_carry(fault: Fault) -> Verdict {
-    example_verdict(example_alu_sub_5_minus_5_is_zero_with_carry(fault))
-}
-
-fn neg_ex_alu_sub_3_minus_5_borrows(fault: Fault) -> Verdict {
-    example_verdict(example_alu_sub_3_minus_5_borrows(fault))
-}
-
-fn neg_ex_alu_sub_8_minus_1_overflows(fault: Fault) -> Verdict {
-    example_verdict(example_alu_sub_8_minus_1_overflows(fault))
-}
-
-fn neg_ex_alu_sub_7_minus_8_overflows(fault: Fault) -> Verdict {
-    example_verdict(example_alu_sub_7_minus_8_overflows(fault))
-}
-
-fn neg_ex_alu_and_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_alu_and_in_4_bits(fault))
-}
-
-fn neg_ex_alu_or_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_alu_or_in_4_bits(fault))
-}
-
-fn neg_ex_alu_xor_in_4_bits(fault: Fault) -> Verdict {
-    example_verdict(example_alu_xor_in_4_bits(fault))
-}
-
-fn neg_ex_alu_not_in_8_bits(fault: Fault) -> Verdict {
-    example_verdict(example_alu_not_in_8_bits(fault))
-}
-
-fn neg_ex_alu_not_ignores_an_empty_b(fault: Fault) -> Verdict {
-    example_verdict(example_alu_not_ignores_an_empty_b(fault))
-}
-
-fn neg_ex_alu_unequal_lengths_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_alu_unequal_lengths_rejected(fault))
-}
-
-fn neg_ex_alu_empty_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_alu_empty_rejected(fault))
-}
-
-fn neg_ex_alu_empty_not_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_alu_empty_not_rejected(fault))
-}
-
-fn neg_ex_alu_non_bit_in_a_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_alu_non_bit_in_a_rejected(fault))
-}
-
-fn neg_ex_alu_non_bit_in_b_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_alu_non_bit_in_b_rejected(fault))
-}
-
-fn neg_ex_alu_non_bit_in_a_rejected_by_not(fault: Fault) -> Verdict {
-    example_verdict(example_alu_non_bit_in_a_rejected_by_not(fault))
-}
-
-fn neg_exh_half_adder_truth_table(fault: Fault) -> Verdict {
-    exh_half_adder_truth_table(fault).0
-}
-
-fn neg_prop_half_adder_truth_table(fault: Fault) -> Verdict {
-    prop_half_adder_truth_table(fault).0
-}
-
-fn neg_fuz_half_adder_truth_table(fault: Fault) -> Verdict {
-    fuz_half_adder_truth_table(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_half_adder_counts_ones(fault: Fault) -> Verdict {
-    exh_half_adder_counts_ones(fault).0
-}
-
-fn neg_prop_half_adder_counts_ones(fault: Fault) -> Verdict {
-    prop_half_adder_counts_ones(fault).0
-}
-
-fn neg_fuz_half_adder_counts_ones(fault: Fault) -> Verdict {
-    fuz_half_adder_counts_ones(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_half_adder_rejects_non_bit(fault: Fault) -> Verdict {
-    exh_half_adder_rejects_non_bit(fault).0
-}
-
-fn neg_prop_half_adder_rejects_non_bit(fault: Fault) -> Verdict {
-    prop_half_adder_rejects_non_bit(fault).0
-}
-
-fn neg_fuz_half_adder_rejects_non_bit(fault: Fault) -> Verdict {
-    fuz_half_adder_rejects_non_bit(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_full_adder_truth_table(fault: Fault) -> Verdict {
-    exh_full_adder_truth_table(fault).0
-}
-
-fn neg_prop_full_adder_truth_table(fault: Fault) -> Verdict {
-    prop_full_adder_truth_table(fault).0
-}
-
-fn neg_fuz_full_adder_truth_table(fault: Fault) -> Verdict {
-    fuz_full_adder_truth_table(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_full_adder_counts_ones(fault: Fault) -> Verdict {
-    exh_full_adder_counts_ones(fault).0
-}
-
-fn neg_prop_full_adder_counts_ones(fault: Fault) -> Verdict {
-    prop_full_adder_counts_ones(fault).0
-}
-
-fn neg_fuz_full_adder_counts_ones(fault: Fault) -> Verdict {
-    fuz_full_adder_counts_ones(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_full_adder_rejects_non_bit_a(fault: Fault) -> Verdict {
-    exh_full_adder_rejects_non_bit_a(fault).0
-}
-
-fn neg_prop_full_adder_rejects_non_bit_a(fault: Fault) -> Verdict {
-    prop_full_adder_rejects_non_bit_a(fault).0
-}
-
-fn neg_fuz_full_adder_rejects_non_bit_a(fault: Fault) -> Verdict {
-    fuz_full_adder_rejects_non_bit_a(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_full_adder_rejects_non_bit_b(fault: Fault) -> Verdict {
-    exh_full_adder_rejects_non_bit_b(fault).0
-}
-
-fn neg_prop_full_adder_rejects_non_bit_b(fault: Fault) -> Verdict {
-    prop_full_adder_rejects_non_bit_b(fault).0
-}
+fn neg_ex_half_adder_0_0(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_half_adder_0_0(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_half_adder_0_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_half_adder_0_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_half_adder_1_0(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_half_adder_1_0(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_half_adder_1_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_half_adder_1_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_0_0_0(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_0_0_0(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_0_0_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_0_0_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_0_1_0(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_0_1_0(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_0_1_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_0_1_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_1_0_0(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_1_0_0(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_1_0_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_1_0_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_1_1_0(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_1_1_0(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_1_1_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_1_1_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_half_adder_two_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_half_adder_two_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_half_adder_second_input_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_half_adder_second_input_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_carry_in_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_carry_in_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_full_adder_first_input_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_full_adder_first_input_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_5_plus_3_overflows_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_5_plus_3_overflows_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_7_plus_1_overflows_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_7_plus_1_overflows_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_15_plus_1_carries_out_of_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_15_plus_1_carries_out_of_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_8_plus_8_carries_and_overflows_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_8_plus_8_carries_and_overflows_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_2_plus_3_is_5_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_2_plus_3_is_5_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_255_plus_1_carries_out_of_8_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_255_plus_1_carries_out_of_8_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_127_plus_1_overflows_in_8_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_127_plus_1_overflows_in_8_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_one_bit_one_plus_one(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_one_bit_one_plus_one(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_with_carry_15_plus_0_plus_1_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_with_carry_15_plus_0_plus_1_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_with_carry_7_plus_0_plus_1_overflows(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_with_carry_7_plus_0_plus_1_overflows(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_with_carry_15_plus_15_plus_1_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_with_carry_15_plus_15_plus_1_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_unequal_lengths_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_unequal_lengths_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_empty_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_empty_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_non_bit_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_non_bit_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_with_carry_empty_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_with_carry_empty_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ripple_with_carry_carry_in_two_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ripple_with_carry_carry_in_two_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_add_3_plus_5_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_add_3_plus_5_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_add_zero_sets_the_zero_flag(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_add_zero_sets_the_zero_flag(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_add_15_plus_1_carries_and_is_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_add_15_plus_1_carries_and_is_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_add_7_plus_1_overflows_and_is_negative(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_add_7_plus_1_overflows_and_is_negative(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_add_8_plus_8_carries_and_overflows(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_add_8_plus_8_carries_and_overflows(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_sub_5_minus_3_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_sub_5_minus_3_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_sub_5_minus_5_is_zero_with_carry(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_sub_5_minus_5_is_zero_with_carry(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_sub_3_minus_5_borrows(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_sub_3_minus_5_borrows(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_sub_8_minus_1_overflows(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_sub_8_minus_1_overflows(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_sub_7_minus_8_overflows(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_sub_7_minus_8_overflows(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_and_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_and_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_or_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_or_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_xor_in_4_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_xor_in_4_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_not_in_8_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_not_in_8_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_not_ignores_an_empty_b(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_not_ignores_an_empty_b(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_unequal_lengths_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_unequal_lengths_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_empty_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_empty_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_empty_not_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_empty_not_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_non_bit_in_a_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_non_bit_in_a_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_non_bit_in_b_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_non_bit_in_b_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_alu_non_bit_in_a_rejected_by_not(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_alu_non_bit_in_a_rejected_by_not(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_exh_half_adder_truth_table(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_half_adder_truth_table_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_prop_half_adder_truth_table(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_half_adder_truth_table_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_fuz_half_adder_truth_table(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_half_adder_truth_table_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
+}
+
+fn neg_exh_half_adder_counts_ones(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_half_adder_counts_ones_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_prop_half_adder_counts_ones(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_half_adder_counts_ones_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_fuz_half_adder_counts_ones(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_half_adder_counts_ones_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
+}
+
+fn neg_exh_half_adder_rejects_non_bit(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_half_adder_rejects_non_bit_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_prop_half_adder_rejects_non_bit(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_half_adder_rejects_non_bit_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_fuz_half_adder_rejects_non_bit(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_half_adder_rejects_non_bit_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
+}
+
+fn neg_exh_full_adder_truth_table(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_full_adder_truth_table_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_prop_full_adder_truth_table(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_full_adder_truth_table_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_fuz_full_adder_truth_table(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_full_adder_truth_table_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
+}
+
+fn neg_exh_full_adder_counts_ones(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_full_adder_counts_ones_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_prop_full_adder_counts_ones(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_full_adder_counts_ones_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_fuz_full_adder_counts_ones(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_full_adder_counts_ones_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
+}
+
+fn neg_exh_full_adder_rejects_non_bit_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_full_adder_rejects_non_bit_a_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_prop_full_adder_rejects_non_bit_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_full_adder_rejects_non_bit_a_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_fuz_full_adder_rejects_non_bit_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_full_adder_rejects_non_bit_a_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
+}
+
+fn neg_exh_full_adder_rejects_non_bit_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_full_adder_rejects_non_bit_b_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_prop_full_adder_rejects_non_bit_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_full_adder_rejects_non_bit_b_member(::std::option::Option::Some(target_op), fault).2
+}
 
-fn neg_fuz_full_adder_rejects_non_bit_b(fault: Fault) -> Verdict {
-    fuz_full_adder_rejects_non_bit_b(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_full_adder_rejects_non_bit_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_full_adder_rejects_non_bit_b_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_full_adder_rejects_non_bit_carry_in(fault: Fault) -> Verdict {
-    exh_full_adder_rejects_non_bit_carry_in(fault).0
+fn neg_exh_full_adder_rejects_non_bit_carry_in(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_full_adder_rejects_non_bit_carry_in_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_full_adder_rejects_non_bit_carry_in(fault: Fault) -> Verdict {
-    prop_full_adder_rejects_non_bit_carry_in(fault).0
+fn neg_prop_full_adder_rejects_non_bit_carry_in(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_full_adder_rejects_non_bit_carry_in_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_full_adder_rejects_non_bit_carry_in(fault: Fault) -> Verdict {
-    fuz_full_adder_rejects_non_bit_carry_in(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_full_adder_rejects_non_bit_carry_in(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_full_adder_rejects_non_bit_carry_in_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_1_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_1_bit_exhaustive(fault).0
+fn neg_exh_ripple_carry_adder_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_1_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_1_bit_exhaustive(fault).0
+fn neg_prop_ripple_carry_adder_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_1_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_1_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_1_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_1_bit_exhaustive(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_1_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_1_bit_exhaustive(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_1_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_1_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_2_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_2_bit_exhaustive(fault).0
+fn neg_exh_ripple_carry_adder_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_2_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_2_bit_exhaustive(fault).0
+fn neg_prop_ripple_carry_adder_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_2_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_2_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_2_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_2_bit_exhaustive(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_2_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_2_bit_exhaustive(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_2_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_2_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_3_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_3_bit_exhaustive(fault).0
+fn neg_exh_ripple_carry_adder_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_3_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_3_bit_exhaustive(fault).0
+fn neg_prop_ripple_carry_adder_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_3_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_3_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_3_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_3_bit_exhaustive(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_3_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_3_bit_exhaustive(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_3_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_3_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_4_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_4_bit_exhaustive(fault).0
+fn neg_exh_ripple_carry_adder_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_4_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_4_bit_exhaustive(fault).0
+fn neg_prop_ripple_carry_adder_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_4_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_4_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_8_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_8_bit_exhaustive(fault).0
+fn neg_exh_ripple_carry_adder_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_8_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_8_bit_exhaustive(fault).0
+fn neg_prop_ripple_carry_adder_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_8_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_8_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_8_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_8_bit_exhaustive(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_8_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_8_bit_exhaustive(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_8_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_8_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_equals_with_carry_zero(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_equals_with_carry_zero(fault).0
+fn neg_exh_ripple_carry_adder_equals_with_carry_zero(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_equals_with_carry_zero_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_equals_with_carry_zero(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_equals_with_carry_zero(fault).0
+fn neg_prop_ripple_carry_adder_equals_with_carry_zero(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_equals_with_carry_zero_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_equals_with_carry_zero(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_equals_with_carry_zero(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_equals_with_carry_zero(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_equals_with_carry_zero_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_16_bit_sampled(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_16_bit_sampled(fault).0
+fn neg_exh_ripple_carry_adder_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_16_bit_sampled(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_16_bit_sampled(fault).0
+fn neg_prop_ripple_carry_adder_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_16_bit_sampled(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_16_bit_sampled(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_16_bit_sampled_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_16_bit_sampled(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_16_bit_sampled(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_16_bit_sampled(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_16_bit_sampled(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_16_bit_sampled(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_16_bit_sampled(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_16_bit_sampled_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_rejects_unequal_lengths(fault).0
+fn neg_exh_ripple_carry_adder_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_rejects_unequal_lengths(fault).0
+fn neg_prop_ripple_carry_adder_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_rejects_unequal_lengths(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_rejects_an_empty_a(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_rejects_an_empty_a(fault).0
+fn neg_exh_ripple_carry_adder_rejects_an_empty_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_rejects_an_empty_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_rejects_an_empty_a(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_rejects_an_empty_a(fault).0
+fn neg_prop_ripple_carry_adder_rejects_an_empty_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_rejects_an_empty_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_rejects_an_empty_a(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_rejects_an_empty_a(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_rejects_an_empty_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_rejects_an_empty_a_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_rejects_non_bit_in_a(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_rejects_non_bit_in_a(fault).0
+fn neg_exh_ripple_carry_adder_rejects_non_bit_in_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_rejects_non_bit_in_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_rejects_non_bit_in_a(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_rejects_non_bit_in_a(fault).0
+fn neg_prop_ripple_carry_adder_rejects_non_bit_in_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_rejects_non_bit_in_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_rejects_non_bit_in_a(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_rejects_non_bit_in_a(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_rejects_non_bit_in_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_rejects_non_bit_in_a_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_rejects_non_bit_in_b(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_rejects_non_bit_in_b(fault).0
+fn neg_exh_ripple_carry_adder_rejects_non_bit_in_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_rejects_non_bit_in_b_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_rejects_non_bit_in_b(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_rejects_non_bit_in_b(fault).0
+fn neg_prop_ripple_carry_adder_rejects_non_bit_in_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_rejects_non_bit_in_b_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_rejects_non_bit_in_b(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_rejects_non_bit_in_b(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_rejects_non_bit_in_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_rejects_non_bit_in_b_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_rejects_an_empty_a(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_rejects_an_empty_a(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_rejects_an_empty_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_rejects_an_empty_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_rejects_an_empty_a(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_rejects_an_empty_a(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_rejects_an_empty_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_rejects_an_empty_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_rejects_an_empty_a(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_rejects_an_empty_a(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_rejects_an_empty_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_rejects_an_empty_a_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault: Fault) -> Verdict {
-    exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault).0
+fn neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault: Fault) -> Verdict {
-    prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault).0
+fn neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault: Fault) -> Verdict {
-    fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_add_1_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_add_1_bit_exhaustive(fault).0
+fn neg_exh_alu_add_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_add_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_add_1_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_add_1_bit_exhaustive(fault).0
+fn neg_prop_alu_add_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_add_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_add_1_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_add_1_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_add_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_add_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_add_2_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_add_2_bit_exhaustive(fault).0
+fn neg_exh_alu_add_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_add_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_add_2_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_add_2_bit_exhaustive(fault).0
+fn neg_prop_alu_add_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_add_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_add_2_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_add_2_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_add_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_add_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_add_3_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_add_3_bit_exhaustive(fault).0
+fn neg_exh_alu_add_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_add_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_add_3_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_add_3_bit_exhaustive(fault).0
+fn neg_prop_alu_add_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_add_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_add_3_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_add_3_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_add_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_add_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_add_4_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_add_4_bit_exhaustive(fault).0
+fn neg_exh_alu_add_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_add_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_add_4_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_add_4_bit_exhaustive(fault).0
+fn neg_prop_alu_add_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_add_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_add_4_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_add_4_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_add_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_add_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_add_8_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_add_8_bit_exhaustive(fault).0
+fn neg_exh_alu_add_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_add_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_add_8_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_add_8_bit_exhaustive(fault).0
+fn neg_prop_alu_add_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_add_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_add_8_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_add_8_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_add_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_add_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_sub_1_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_sub_1_bit_exhaustive(fault).0
+fn neg_exh_alu_sub_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_sub_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_sub_1_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_sub_1_bit_exhaustive(fault).0
+fn neg_prop_alu_sub_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_sub_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_sub_1_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_sub_1_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_sub_1_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_sub_1_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_sub_2_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_sub_2_bit_exhaustive(fault).0
+fn neg_exh_alu_sub_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_sub_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_sub_2_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_sub_2_bit_exhaustive(fault).0
+fn neg_prop_alu_sub_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_sub_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_sub_2_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_sub_2_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_sub_2_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_sub_2_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_sub_3_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_sub_3_bit_exhaustive(fault).0
+fn neg_exh_alu_sub_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_sub_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_sub_3_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_sub_3_bit_exhaustive(fault).0
+fn neg_prop_alu_sub_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_sub_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_sub_3_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_sub_3_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_sub_3_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_sub_3_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_sub_4_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_sub_4_bit_exhaustive(fault).0
+fn neg_exh_alu_sub_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_sub_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_sub_4_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_sub_4_bit_exhaustive(fault).0
+fn neg_prop_alu_sub_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_sub_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_sub_4_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_sub_4_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_sub_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_sub_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_sub_8_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_sub_8_bit_exhaustive(fault).0
+fn neg_exh_alu_sub_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_sub_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_sub_8_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_sub_8_bit_exhaustive(fault).0
+fn neg_prop_alu_sub_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_sub_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_sub_8_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_sub_8_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_sub_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_sub_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_and_4_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_and_4_bit_exhaustive(fault).0
+fn neg_exh_alu_and_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_and_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_and_4_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_and_4_bit_exhaustive(fault).0
+fn neg_prop_alu_and_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_and_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_and_4_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_and_4_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_and_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_and_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_and_8_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_and_8_bit_exhaustive(fault).0
+fn neg_exh_alu_and_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_and_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_and_8_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_and_8_bit_exhaustive(fault).0
+fn neg_prop_alu_and_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_and_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_and_8_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_and_8_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_and_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_and_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_or_4_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_or_4_bit_exhaustive(fault).0
+fn neg_exh_alu_or_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_or_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_or_4_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_or_4_bit_exhaustive(fault).0
+fn neg_prop_alu_or_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_or_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_or_4_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_or_4_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_or_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_or_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_or_8_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_or_8_bit_exhaustive(fault).0
+fn neg_exh_alu_or_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_or_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_or_8_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_or_8_bit_exhaustive(fault).0
+fn neg_prop_alu_or_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_or_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_or_8_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_or_8_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_or_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_or_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_xor_4_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_xor_4_bit_exhaustive(fault).0
+fn neg_exh_alu_xor_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_xor_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_xor_4_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_xor_4_bit_exhaustive(fault).0
+fn neg_prop_alu_xor_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_xor_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_xor_4_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_xor_4_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_xor_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_xor_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_xor_8_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_xor_8_bit_exhaustive(fault).0
+fn neg_exh_alu_xor_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_xor_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_xor_8_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_xor_8_bit_exhaustive(fault).0
+fn neg_prop_alu_xor_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_xor_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_xor_8_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_xor_8_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_xor_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_xor_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_not_4_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_not_4_bit_exhaustive(fault).0
+fn neg_exh_alu_not_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_not_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_not_4_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_not_4_bit_exhaustive(fault).0
+fn neg_prop_alu_not_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_not_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_not_4_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_not_4_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_not_4_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_not_4_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_not_8_bit_exhaustive(fault: Fault) -> Verdict {
-    exh_alu_not_8_bit_exhaustive(fault).0
+fn neg_exh_alu_not_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_not_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_not_8_bit_exhaustive(fault: Fault) -> Verdict {
-    prop_alu_not_8_bit_exhaustive(fault).0
+fn neg_prop_alu_not_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_not_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_not_8_bit_exhaustive(fault: Fault) -> Verdict {
-    fuz_alu_not_8_bit_exhaustive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_not_8_bit_exhaustive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_not_8_bit_exhaustive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_not_ignores_b(fault: Fault) -> Verdict {
-    exh_alu_not_ignores_b(fault).0
+fn neg_exh_alu_not_ignores_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_not_ignores_b_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_not_ignores_b(fault: Fault) -> Verdict {
-    prop_alu_not_ignores_b(fault).0
+fn neg_prop_alu_not_ignores_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_not_ignores_b_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_not_ignores_b(fault: Fault) -> Verdict {
-    fuz_alu_not_ignores_b(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_not_ignores_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_not_ignores_b_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_add_16_bit_sampled(fault: Fault) -> Verdict {
-    exh_alu_add_16_bit_sampled(fault).0
+fn neg_exh_alu_add_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_add_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_add_16_bit_sampled(fault: Fault) -> Verdict {
-    prop_alu_add_16_bit_sampled(fault).0
+fn neg_prop_alu_add_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_add_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_add_16_bit_sampled(fault: Fault) -> Verdict {
-    fuz_alu_add_16_bit_sampled(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_add_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_add_16_bit_sampled_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_sub_16_bit_sampled(fault: Fault) -> Verdict {
-    exh_alu_sub_16_bit_sampled(fault).0
+fn neg_exh_alu_sub_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_sub_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_sub_16_bit_sampled(fault: Fault) -> Verdict {
-    prop_alu_sub_16_bit_sampled(fault).0
+fn neg_prop_alu_sub_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_sub_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_sub_16_bit_sampled(fault: Fault) -> Verdict {
-    fuz_alu_sub_16_bit_sampled(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_sub_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_sub_16_bit_sampled_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_and_16_bit_sampled(fault: Fault) -> Verdict {
-    exh_alu_and_16_bit_sampled(fault).0
+fn neg_exh_alu_and_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_and_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_and_16_bit_sampled(fault: Fault) -> Verdict {
-    prop_alu_and_16_bit_sampled(fault).0
+fn neg_prop_alu_and_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_and_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_and_16_bit_sampled(fault: Fault) -> Verdict {
-    fuz_alu_and_16_bit_sampled(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_and_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_and_16_bit_sampled_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_or_16_bit_sampled(fault: Fault) -> Verdict {
-    exh_alu_or_16_bit_sampled(fault).0
+fn neg_exh_alu_or_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_or_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_or_16_bit_sampled(fault: Fault) -> Verdict {
-    prop_alu_or_16_bit_sampled(fault).0
+fn neg_prop_alu_or_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_or_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_or_16_bit_sampled(fault: Fault) -> Verdict {
-    fuz_alu_or_16_bit_sampled(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_or_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_or_16_bit_sampled_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_xor_16_bit_sampled(fault: Fault) -> Verdict {
-    exh_alu_xor_16_bit_sampled(fault).0
+fn neg_exh_alu_xor_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_xor_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_xor_16_bit_sampled(fault: Fault) -> Verdict {
-    prop_alu_xor_16_bit_sampled(fault).0
+fn neg_prop_alu_xor_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_xor_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_xor_16_bit_sampled(fault: Fault) -> Verdict {
-    fuz_alu_xor_16_bit_sampled(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_xor_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_xor_16_bit_sampled_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_not_16_bit_sampled(fault: Fault) -> Verdict {
-    exh_alu_not_16_bit_sampled(fault).0
+fn neg_exh_alu_not_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_not_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_not_16_bit_sampled(fault: Fault) -> Verdict {
-    prop_alu_not_16_bit_sampled(fault).0
+fn neg_prop_alu_not_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_not_16_bit_sampled_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_not_16_bit_sampled(fault: Fault) -> Verdict {
-    fuz_alu_not_16_bit_sampled(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_not_16_bit_sampled(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_not_16_bit_sampled_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_rejects_empty_a(fault: Fault) -> Verdict {
-    exh_alu_rejects_empty_a(fault).0
+fn neg_exh_alu_rejects_empty_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_rejects_empty_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_rejects_empty_a(fault: Fault) -> Verdict {
-    prop_alu_rejects_empty_a(fault).0
+fn neg_prop_alu_rejects_empty_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_rejects_empty_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_rejects_empty_a(fault: Fault) -> Verdict {
-    fuz_alu_rejects_empty_a(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_rejects_empty_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_rejects_empty_a_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_add_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    exh_alu_add_rejects_unequal_lengths(fault).0
+fn neg_exh_alu_add_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_add_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_add_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    prop_alu_add_rejects_unequal_lengths(fault).0
+fn neg_prop_alu_add_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_add_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_add_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    fuz_alu_add_rejects_unequal_lengths(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_add_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_add_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_sub_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    exh_alu_sub_rejects_unequal_lengths(fault).0
+fn neg_exh_alu_sub_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_sub_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_sub_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    prop_alu_sub_rejects_unequal_lengths(fault).0
+fn neg_prop_alu_sub_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_sub_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_sub_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    fuz_alu_sub_rejects_unequal_lengths(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_sub_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_sub_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_and_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    exh_alu_and_rejects_unequal_lengths(fault).0
+fn neg_exh_alu_and_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_and_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_and_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    prop_alu_and_rejects_unequal_lengths(fault).0
+fn neg_prop_alu_and_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_and_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_and_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    fuz_alu_and_rejects_unequal_lengths(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_and_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_and_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_or_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    exh_alu_or_rejects_unequal_lengths(fault).0
+fn neg_exh_alu_or_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_or_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_or_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    prop_alu_or_rejects_unequal_lengths(fault).0
+fn neg_prop_alu_or_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_or_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_or_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    fuz_alu_or_rejects_unequal_lengths(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_or_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_or_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_xor_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    exh_alu_xor_rejects_unequal_lengths(fault).0
+fn neg_exh_alu_xor_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_xor_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_xor_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    prop_alu_xor_rejects_unequal_lengths(fault).0
+fn neg_prop_alu_xor_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_xor_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_xor_rejects_unequal_lengths(fault: Fault) -> Verdict {
-    fuz_alu_xor_rejects_unequal_lengths(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_xor_rejects_unequal_lengths(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_xor_rejects_unequal_lengths_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_rejects_non_bit_in_a(fault: Fault) -> Verdict {
-    exh_alu_rejects_non_bit_in_a(fault).0
+fn neg_exh_alu_rejects_non_bit_in_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_rejects_non_bit_in_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_rejects_non_bit_in_a(fault: Fault) -> Verdict {
-    prop_alu_rejects_non_bit_in_a(fault).0
+fn neg_prop_alu_rejects_non_bit_in_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_rejects_non_bit_in_a_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_rejects_non_bit_in_a(fault: Fault) -> Verdict {
-    fuz_alu_rejects_non_bit_in_a(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_rejects_non_bit_in_a(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_rejects_non_bit_in_a_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_alu_rejects_non_bit_in_b(fault: Fault) -> Verdict {
-    exh_alu_rejects_non_bit_in_b(fault).0
+fn neg_exh_alu_rejects_non_bit_in_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_alu_rejects_non_bit_in_b_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_alu_rejects_non_bit_in_b(fault: Fault) -> Verdict {
-    prop_alu_rejects_non_bit_in_b(fault).0
+fn neg_prop_alu_rejects_non_bit_in_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_alu_rejects_non_bit_in_b_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_alu_rejects_non_bit_in_b(fault: Fault) -> Verdict {
-    fuz_alu_rejects_non_bit_in_b(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alu_rejects_non_bit_in_b(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_alu_rejects_non_bit_in_b_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -7951,263 +12805,263 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/alu/missing-error", "negctl", "alu", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 21] = [("alu_add_3_plus_5_in_4_bits", neg_ex_alu_add_3_plus_5_in_4_bits), ("alu_add_zero_sets_the_zero_flag", neg_ex_alu_add_zero_sets_the_zero_flag), ("alu_add_15_plus_1_carries_and_is_zero", neg_ex_alu_add_15_plus_1_carries_and_is_zero), ("alu_add_7_plus_1_overflows_and_is_negative", neg_ex_alu_add_7_plus_1_overflows_and_is_negative), ("alu_add_8_plus_8_carries_and_overflows", neg_ex_alu_add_8_plus_8_carries_and_overflows), ("alu_sub_5_minus_3_in_4_bits", neg_ex_alu_sub_5_minus_3_in_4_bits), ("alu_sub_5_minus_5_is_zero_with_carry", neg_ex_alu_sub_5_minus_5_is_zero_with_carry), ("alu_sub_3_minus_5_borrows", neg_ex_alu_sub_3_minus_5_borrows), ("alu_sub_8_minus_1_overflows", neg_ex_alu_sub_8_minus_1_overflows), ("alu_sub_7_minus_8_overflows", neg_ex_alu_sub_7_minus_8_overflows), ("alu_and_in_4_bits", neg_ex_alu_and_in_4_bits), ("alu_or_in_4_bits", neg_ex_alu_or_in_4_bits), ("alu_xor_in_4_bits", neg_ex_alu_xor_in_4_bits), ("alu_not_in_8_bits", neg_ex_alu_not_in_8_bits), ("alu_not_ignores_an_empty_b", neg_ex_alu_not_ignores_an_empty_b), ("alu_unequal_lengths_rejected", neg_ex_alu_unequal_lengths_rejected), ("alu_empty_rejected", neg_ex_alu_empty_rejected), ("alu_empty_not_rejected", neg_ex_alu_empty_not_rejected), ("alu_non_bit_in_a_rejected", neg_ex_alu_non_bit_in_a_rejected), ("alu_non_bit_in_b_rejected", neg_ex_alu_non_bit_in_b_rejected), ("alu_non_bit_in_a_rejected_by_not", neg_ex_alu_non_bit_in_a_rejected_by_not)];
-        let caught: Vec<&str> = attacking("alu", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 21] = [("alu_add_3_plus_5_in_4_bits", neg_ex_alu_add_3_plus_5_in_4_bits), ("alu_add_zero_sets_the_zero_flag", neg_ex_alu_add_zero_sets_the_zero_flag), ("alu_add_15_plus_1_carries_and_is_zero", neg_ex_alu_add_15_plus_1_carries_and_is_zero), ("alu_add_7_plus_1_overflows_and_is_negative", neg_ex_alu_add_7_plus_1_overflows_and_is_negative), ("alu_add_8_plus_8_carries_and_overflows", neg_ex_alu_add_8_plus_8_carries_and_overflows), ("alu_sub_5_minus_3_in_4_bits", neg_ex_alu_sub_5_minus_3_in_4_bits), ("alu_sub_5_minus_5_is_zero_with_carry", neg_ex_alu_sub_5_minus_5_is_zero_with_carry), ("alu_sub_3_minus_5_borrows", neg_ex_alu_sub_3_minus_5_borrows), ("alu_sub_8_minus_1_overflows", neg_ex_alu_sub_8_minus_1_overflows), ("alu_sub_7_minus_8_overflows", neg_ex_alu_sub_7_minus_8_overflows), ("alu_and_in_4_bits", neg_ex_alu_and_in_4_bits), ("alu_or_in_4_bits", neg_ex_alu_or_in_4_bits), ("alu_xor_in_4_bits", neg_ex_alu_xor_in_4_bits), ("alu_not_in_8_bits", neg_ex_alu_not_in_8_bits), ("alu_not_ignores_an_empty_b", neg_ex_alu_not_ignores_an_empty_b), ("alu_unequal_lengths_rejected", neg_ex_alu_unequal_lengths_rejected), ("alu_empty_rejected", neg_ex_alu_empty_rejected), ("alu_empty_not_rejected", neg_ex_alu_empty_not_rejected), ("alu_non_bit_in_a_rejected", neg_ex_alu_non_bit_in_a_rejected), ("alu_non_bit_in_b_rejected", neg_ex_alu_non_bit_in_b_rejected), ("alu_non_bit_in_a_rejected_by_not", neg_ex_alu_non_bit_in_a_rejected_by_not)];
+        let caught: Vec<&str> = attacking("alu", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("alu", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/alu/missing-error", "negctl", "alu", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 33] = [("alu_add_1_bit_exhaustive", neg_exh_alu_add_1_bit_exhaustive), ("alu_add_2_bit_exhaustive", neg_exh_alu_add_2_bit_exhaustive), ("alu_add_3_bit_exhaustive", neg_exh_alu_add_3_bit_exhaustive), ("alu_add_4_bit_exhaustive", neg_exh_alu_add_4_bit_exhaustive), ("alu_add_8_bit_exhaustive", neg_exh_alu_add_8_bit_exhaustive), ("alu_sub_1_bit_exhaustive", neg_exh_alu_sub_1_bit_exhaustive), ("alu_sub_2_bit_exhaustive", neg_exh_alu_sub_2_bit_exhaustive), ("alu_sub_3_bit_exhaustive", neg_exh_alu_sub_3_bit_exhaustive), ("alu_sub_4_bit_exhaustive", neg_exh_alu_sub_4_bit_exhaustive), ("alu_sub_8_bit_exhaustive", neg_exh_alu_sub_8_bit_exhaustive), ("alu_and_4_bit_exhaustive", neg_exh_alu_and_4_bit_exhaustive), ("alu_and_8_bit_exhaustive", neg_exh_alu_and_8_bit_exhaustive), ("alu_or_4_bit_exhaustive", neg_exh_alu_or_4_bit_exhaustive), ("alu_or_8_bit_exhaustive", neg_exh_alu_or_8_bit_exhaustive), ("alu_xor_4_bit_exhaustive", neg_exh_alu_xor_4_bit_exhaustive), ("alu_xor_8_bit_exhaustive", neg_exh_alu_xor_8_bit_exhaustive), ("alu_not_4_bit_exhaustive", neg_exh_alu_not_4_bit_exhaustive), ("alu_not_8_bit_exhaustive", neg_exh_alu_not_8_bit_exhaustive), ("alu_not_ignores_b", neg_exh_alu_not_ignores_b), ("alu_add_16_bit_sampled", neg_exh_alu_add_16_bit_sampled), ("alu_sub_16_bit_sampled", neg_exh_alu_sub_16_bit_sampled), ("alu_and_16_bit_sampled", neg_exh_alu_and_16_bit_sampled), ("alu_or_16_bit_sampled", neg_exh_alu_or_16_bit_sampled), ("alu_xor_16_bit_sampled", neg_exh_alu_xor_16_bit_sampled), ("alu_not_16_bit_sampled", neg_exh_alu_not_16_bit_sampled), ("alu_rejects_empty_a", neg_exh_alu_rejects_empty_a), ("alu_add_rejects_unequal_lengths", neg_exh_alu_add_rejects_unequal_lengths), ("alu_sub_rejects_unequal_lengths", neg_exh_alu_sub_rejects_unequal_lengths), ("alu_and_rejects_unequal_lengths", neg_exh_alu_and_rejects_unequal_lengths), ("alu_or_rejects_unequal_lengths", neg_exh_alu_or_rejects_unequal_lengths), ("alu_xor_rejects_unequal_lengths", neg_exh_alu_xor_rejects_unequal_lengths), ("alu_rejects_non_bit_in_a", neg_exh_alu_rejects_non_bit_in_a), ("alu_rejects_non_bit_in_b", neg_exh_alu_rejects_non_bit_in_b)];
-        let caught: Vec<&str> = attacking("alu", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 33] = [("alu_add_1_bit_exhaustive", neg_exh_alu_add_1_bit_exhaustive), ("alu_add_2_bit_exhaustive", neg_exh_alu_add_2_bit_exhaustive), ("alu_add_3_bit_exhaustive", neg_exh_alu_add_3_bit_exhaustive), ("alu_add_4_bit_exhaustive", neg_exh_alu_add_4_bit_exhaustive), ("alu_add_8_bit_exhaustive", neg_exh_alu_add_8_bit_exhaustive), ("alu_sub_1_bit_exhaustive", neg_exh_alu_sub_1_bit_exhaustive), ("alu_sub_2_bit_exhaustive", neg_exh_alu_sub_2_bit_exhaustive), ("alu_sub_3_bit_exhaustive", neg_exh_alu_sub_3_bit_exhaustive), ("alu_sub_4_bit_exhaustive", neg_exh_alu_sub_4_bit_exhaustive), ("alu_sub_8_bit_exhaustive", neg_exh_alu_sub_8_bit_exhaustive), ("alu_and_4_bit_exhaustive", neg_exh_alu_and_4_bit_exhaustive), ("alu_and_8_bit_exhaustive", neg_exh_alu_and_8_bit_exhaustive), ("alu_or_4_bit_exhaustive", neg_exh_alu_or_4_bit_exhaustive), ("alu_or_8_bit_exhaustive", neg_exh_alu_or_8_bit_exhaustive), ("alu_xor_4_bit_exhaustive", neg_exh_alu_xor_4_bit_exhaustive), ("alu_xor_8_bit_exhaustive", neg_exh_alu_xor_8_bit_exhaustive), ("alu_not_4_bit_exhaustive", neg_exh_alu_not_4_bit_exhaustive), ("alu_not_8_bit_exhaustive", neg_exh_alu_not_8_bit_exhaustive), ("alu_not_ignores_b", neg_exh_alu_not_ignores_b), ("alu_add_16_bit_sampled", neg_exh_alu_add_16_bit_sampled), ("alu_sub_16_bit_sampled", neg_exh_alu_sub_16_bit_sampled), ("alu_and_16_bit_sampled", neg_exh_alu_and_16_bit_sampled), ("alu_or_16_bit_sampled", neg_exh_alu_or_16_bit_sampled), ("alu_xor_16_bit_sampled", neg_exh_alu_xor_16_bit_sampled), ("alu_not_16_bit_sampled", neg_exh_alu_not_16_bit_sampled), ("alu_rejects_empty_a", neg_exh_alu_rejects_empty_a), ("alu_add_rejects_unequal_lengths", neg_exh_alu_add_rejects_unequal_lengths), ("alu_sub_rejects_unequal_lengths", neg_exh_alu_sub_rejects_unequal_lengths), ("alu_and_rejects_unequal_lengths", neg_exh_alu_and_rejects_unequal_lengths), ("alu_or_rejects_unequal_lengths", neg_exh_alu_or_rejects_unequal_lengths), ("alu_xor_rejects_unequal_lengths", neg_exh_alu_xor_rejects_unequal_lengths), ("alu_rejects_non_bit_in_a", neg_exh_alu_rejects_non_bit_in_a), ("alu_rejects_non_bit_in_b", neg_exh_alu_rejects_non_bit_in_b)];
+        let caught: Vec<&str> = attacking("alu", || runs.iter().find(|(_, f)| is_detected_member(&f("alu", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/alu/missing-error", "negctl", "alu", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 33] = [("alu_add_1_bit_exhaustive", neg_prop_alu_add_1_bit_exhaustive), ("alu_add_2_bit_exhaustive", neg_prop_alu_add_2_bit_exhaustive), ("alu_add_3_bit_exhaustive", neg_prop_alu_add_3_bit_exhaustive), ("alu_add_4_bit_exhaustive", neg_prop_alu_add_4_bit_exhaustive), ("alu_add_8_bit_exhaustive", neg_prop_alu_add_8_bit_exhaustive), ("alu_sub_1_bit_exhaustive", neg_prop_alu_sub_1_bit_exhaustive), ("alu_sub_2_bit_exhaustive", neg_prop_alu_sub_2_bit_exhaustive), ("alu_sub_3_bit_exhaustive", neg_prop_alu_sub_3_bit_exhaustive), ("alu_sub_4_bit_exhaustive", neg_prop_alu_sub_4_bit_exhaustive), ("alu_sub_8_bit_exhaustive", neg_prop_alu_sub_8_bit_exhaustive), ("alu_and_4_bit_exhaustive", neg_prop_alu_and_4_bit_exhaustive), ("alu_and_8_bit_exhaustive", neg_prop_alu_and_8_bit_exhaustive), ("alu_or_4_bit_exhaustive", neg_prop_alu_or_4_bit_exhaustive), ("alu_or_8_bit_exhaustive", neg_prop_alu_or_8_bit_exhaustive), ("alu_xor_4_bit_exhaustive", neg_prop_alu_xor_4_bit_exhaustive), ("alu_xor_8_bit_exhaustive", neg_prop_alu_xor_8_bit_exhaustive), ("alu_not_4_bit_exhaustive", neg_prop_alu_not_4_bit_exhaustive), ("alu_not_8_bit_exhaustive", neg_prop_alu_not_8_bit_exhaustive), ("alu_not_ignores_b", neg_prop_alu_not_ignores_b), ("alu_add_16_bit_sampled", neg_prop_alu_add_16_bit_sampled), ("alu_sub_16_bit_sampled", neg_prop_alu_sub_16_bit_sampled), ("alu_and_16_bit_sampled", neg_prop_alu_and_16_bit_sampled), ("alu_or_16_bit_sampled", neg_prop_alu_or_16_bit_sampled), ("alu_xor_16_bit_sampled", neg_prop_alu_xor_16_bit_sampled), ("alu_not_16_bit_sampled", neg_prop_alu_not_16_bit_sampled), ("alu_rejects_empty_a", neg_prop_alu_rejects_empty_a), ("alu_add_rejects_unequal_lengths", neg_prop_alu_add_rejects_unequal_lengths), ("alu_sub_rejects_unequal_lengths", neg_prop_alu_sub_rejects_unequal_lengths), ("alu_and_rejects_unequal_lengths", neg_prop_alu_and_rejects_unequal_lengths), ("alu_or_rejects_unequal_lengths", neg_prop_alu_or_rejects_unequal_lengths), ("alu_xor_rejects_unequal_lengths", neg_prop_alu_xor_rejects_unequal_lengths), ("alu_rejects_non_bit_in_a", neg_prop_alu_rejects_non_bit_in_a), ("alu_rejects_non_bit_in_b", neg_prop_alu_rejects_non_bit_in_b)];
-        let caught: Vec<&str> = attacking("alu", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 33] = [("alu_add_1_bit_exhaustive", neg_prop_alu_add_1_bit_exhaustive), ("alu_add_2_bit_exhaustive", neg_prop_alu_add_2_bit_exhaustive), ("alu_add_3_bit_exhaustive", neg_prop_alu_add_3_bit_exhaustive), ("alu_add_4_bit_exhaustive", neg_prop_alu_add_4_bit_exhaustive), ("alu_add_8_bit_exhaustive", neg_prop_alu_add_8_bit_exhaustive), ("alu_sub_1_bit_exhaustive", neg_prop_alu_sub_1_bit_exhaustive), ("alu_sub_2_bit_exhaustive", neg_prop_alu_sub_2_bit_exhaustive), ("alu_sub_3_bit_exhaustive", neg_prop_alu_sub_3_bit_exhaustive), ("alu_sub_4_bit_exhaustive", neg_prop_alu_sub_4_bit_exhaustive), ("alu_sub_8_bit_exhaustive", neg_prop_alu_sub_8_bit_exhaustive), ("alu_and_4_bit_exhaustive", neg_prop_alu_and_4_bit_exhaustive), ("alu_and_8_bit_exhaustive", neg_prop_alu_and_8_bit_exhaustive), ("alu_or_4_bit_exhaustive", neg_prop_alu_or_4_bit_exhaustive), ("alu_or_8_bit_exhaustive", neg_prop_alu_or_8_bit_exhaustive), ("alu_xor_4_bit_exhaustive", neg_prop_alu_xor_4_bit_exhaustive), ("alu_xor_8_bit_exhaustive", neg_prop_alu_xor_8_bit_exhaustive), ("alu_not_4_bit_exhaustive", neg_prop_alu_not_4_bit_exhaustive), ("alu_not_8_bit_exhaustive", neg_prop_alu_not_8_bit_exhaustive), ("alu_not_ignores_b", neg_prop_alu_not_ignores_b), ("alu_add_16_bit_sampled", neg_prop_alu_add_16_bit_sampled), ("alu_sub_16_bit_sampled", neg_prop_alu_sub_16_bit_sampled), ("alu_and_16_bit_sampled", neg_prop_alu_and_16_bit_sampled), ("alu_or_16_bit_sampled", neg_prop_alu_or_16_bit_sampled), ("alu_xor_16_bit_sampled", neg_prop_alu_xor_16_bit_sampled), ("alu_not_16_bit_sampled", neg_prop_alu_not_16_bit_sampled), ("alu_rejects_empty_a", neg_prop_alu_rejects_empty_a), ("alu_add_rejects_unequal_lengths", neg_prop_alu_add_rejects_unequal_lengths), ("alu_sub_rejects_unequal_lengths", neg_prop_alu_sub_rejects_unequal_lengths), ("alu_and_rejects_unequal_lengths", neg_prop_alu_and_rejects_unequal_lengths), ("alu_or_rejects_unequal_lengths", neg_prop_alu_or_rejects_unequal_lengths), ("alu_xor_rejects_unequal_lengths", neg_prop_alu_xor_rejects_unequal_lengths), ("alu_rejects_non_bit_in_a", neg_prop_alu_rejects_non_bit_in_a), ("alu_rejects_non_bit_in_b", neg_prop_alu_rejects_non_bit_in_b)];
+        let caught: Vec<&str> = attacking("alu", || runs.iter().find(|(_, f)| is_detected_member(&f("alu", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/alu/missing-error", "negctl", "alu", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 33] = [("alu_add_1_bit_exhaustive", neg_fuz_alu_add_1_bit_exhaustive), ("alu_add_2_bit_exhaustive", neg_fuz_alu_add_2_bit_exhaustive), ("alu_add_3_bit_exhaustive", neg_fuz_alu_add_3_bit_exhaustive), ("alu_add_4_bit_exhaustive", neg_fuz_alu_add_4_bit_exhaustive), ("alu_add_8_bit_exhaustive", neg_fuz_alu_add_8_bit_exhaustive), ("alu_sub_1_bit_exhaustive", neg_fuz_alu_sub_1_bit_exhaustive), ("alu_sub_2_bit_exhaustive", neg_fuz_alu_sub_2_bit_exhaustive), ("alu_sub_3_bit_exhaustive", neg_fuz_alu_sub_3_bit_exhaustive), ("alu_sub_4_bit_exhaustive", neg_fuz_alu_sub_4_bit_exhaustive), ("alu_sub_8_bit_exhaustive", neg_fuz_alu_sub_8_bit_exhaustive), ("alu_and_4_bit_exhaustive", neg_fuz_alu_and_4_bit_exhaustive), ("alu_and_8_bit_exhaustive", neg_fuz_alu_and_8_bit_exhaustive), ("alu_or_4_bit_exhaustive", neg_fuz_alu_or_4_bit_exhaustive), ("alu_or_8_bit_exhaustive", neg_fuz_alu_or_8_bit_exhaustive), ("alu_xor_4_bit_exhaustive", neg_fuz_alu_xor_4_bit_exhaustive), ("alu_xor_8_bit_exhaustive", neg_fuz_alu_xor_8_bit_exhaustive), ("alu_not_4_bit_exhaustive", neg_fuz_alu_not_4_bit_exhaustive), ("alu_not_8_bit_exhaustive", neg_fuz_alu_not_8_bit_exhaustive), ("alu_not_ignores_b", neg_fuz_alu_not_ignores_b), ("alu_add_16_bit_sampled", neg_fuz_alu_add_16_bit_sampled), ("alu_sub_16_bit_sampled", neg_fuz_alu_sub_16_bit_sampled), ("alu_and_16_bit_sampled", neg_fuz_alu_and_16_bit_sampled), ("alu_or_16_bit_sampled", neg_fuz_alu_or_16_bit_sampled), ("alu_xor_16_bit_sampled", neg_fuz_alu_xor_16_bit_sampled), ("alu_not_16_bit_sampled", neg_fuz_alu_not_16_bit_sampled), ("alu_rejects_empty_a", neg_fuz_alu_rejects_empty_a), ("alu_add_rejects_unequal_lengths", neg_fuz_alu_add_rejects_unequal_lengths), ("alu_sub_rejects_unequal_lengths", neg_fuz_alu_sub_rejects_unequal_lengths), ("alu_and_rejects_unequal_lengths", neg_fuz_alu_and_rejects_unequal_lengths), ("alu_or_rejects_unequal_lengths", neg_fuz_alu_or_rejects_unequal_lengths), ("alu_xor_rejects_unequal_lengths", neg_fuz_alu_xor_rejects_unequal_lengths), ("alu_rejects_non_bit_in_a", neg_fuz_alu_rejects_non_bit_in_a), ("alu_rejects_non_bit_in_b", neg_fuz_alu_rejects_non_bit_in_b)];
-        let caught: Vec<&str> = attacking("alu", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 33] = [("alu_add_1_bit_exhaustive", neg_fuz_alu_add_1_bit_exhaustive), ("alu_add_2_bit_exhaustive", neg_fuz_alu_add_2_bit_exhaustive), ("alu_add_3_bit_exhaustive", neg_fuz_alu_add_3_bit_exhaustive), ("alu_add_4_bit_exhaustive", neg_fuz_alu_add_4_bit_exhaustive), ("alu_add_8_bit_exhaustive", neg_fuz_alu_add_8_bit_exhaustive), ("alu_sub_1_bit_exhaustive", neg_fuz_alu_sub_1_bit_exhaustive), ("alu_sub_2_bit_exhaustive", neg_fuz_alu_sub_2_bit_exhaustive), ("alu_sub_3_bit_exhaustive", neg_fuz_alu_sub_3_bit_exhaustive), ("alu_sub_4_bit_exhaustive", neg_fuz_alu_sub_4_bit_exhaustive), ("alu_sub_8_bit_exhaustive", neg_fuz_alu_sub_8_bit_exhaustive), ("alu_and_4_bit_exhaustive", neg_fuz_alu_and_4_bit_exhaustive), ("alu_and_8_bit_exhaustive", neg_fuz_alu_and_8_bit_exhaustive), ("alu_or_4_bit_exhaustive", neg_fuz_alu_or_4_bit_exhaustive), ("alu_or_8_bit_exhaustive", neg_fuz_alu_or_8_bit_exhaustive), ("alu_xor_4_bit_exhaustive", neg_fuz_alu_xor_4_bit_exhaustive), ("alu_xor_8_bit_exhaustive", neg_fuz_alu_xor_8_bit_exhaustive), ("alu_not_4_bit_exhaustive", neg_fuz_alu_not_4_bit_exhaustive), ("alu_not_8_bit_exhaustive", neg_fuz_alu_not_8_bit_exhaustive), ("alu_not_ignores_b", neg_fuz_alu_not_ignores_b), ("alu_add_16_bit_sampled", neg_fuz_alu_add_16_bit_sampled), ("alu_sub_16_bit_sampled", neg_fuz_alu_sub_16_bit_sampled), ("alu_and_16_bit_sampled", neg_fuz_alu_and_16_bit_sampled), ("alu_or_16_bit_sampled", neg_fuz_alu_or_16_bit_sampled), ("alu_xor_16_bit_sampled", neg_fuz_alu_xor_16_bit_sampled), ("alu_not_16_bit_sampled", neg_fuz_alu_not_16_bit_sampled), ("alu_rejects_empty_a", neg_fuz_alu_rejects_empty_a), ("alu_add_rejects_unequal_lengths", neg_fuz_alu_add_rejects_unequal_lengths), ("alu_sub_rejects_unequal_lengths", neg_fuz_alu_sub_rejects_unequal_lengths), ("alu_and_rejects_unequal_lengths", neg_fuz_alu_and_rejects_unequal_lengths), ("alu_or_rejects_unequal_lengths", neg_fuz_alu_or_rejects_unequal_lengths), ("alu_xor_rejects_unequal_lengths", neg_fuz_alu_xor_rejects_unequal_lengths), ("alu_rejects_non_bit_in_a", neg_fuz_alu_rejects_non_bit_in_a), ("alu_rejects_non_bit_in_b", neg_fuz_alu_rejects_non_bit_in_b)];
+        let caught: Vec<&str> = attacking("alu", || runs.iter().find(|(_, f)| is_detected_member(&f("alu", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/full_adder/missing-error", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("full_adder_0_0_0", neg_ex_full_adder_0_0_0), ("full_adder_0_0_1", neg_ex_full_adder_0_0_1), ("full_adder_0_1_0", neg_ex_full_adder_0_1_0), ("full_adder_0_1_1", neg_ex_full_adder_0_1_1), ("full_adder_1_0_0", neg_ex_full_adder_1_0_0), ("full_adder_1_0_1", neg_ex_full_adder_1_0_1), ("full_adder_1_1_0", neg_ex_full_adder_1_1_0), ("full_adder_1_1_1", neg_ex_full_adder_1_1_1), ("full_adder_carry_in_rejected", neg_ex_full_adder_carry_in_rejected), ("full_adder_first_input_rejected", neg_ex_full_adder_first_input_rejected)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("full_adder_0_0_0", neg_ex_full_adder_0_0_0), ("full_adder_0_0_1", neg_ex_full_adder_0_0_1), ("full_adder_0_1_0", neg_ex_full_adder_0_1_0), ("full_adder_0_1_1", neg_ex_full_adder_0_1_1), ("full_adder_1_0_0", neg_ex_full_adder_1_0_0), ("full_adder_1_0_1", neg_ex_full_adder_1_0_1), ("full_adder_1_1_0", neg_ex_full_adder_1_1_0), ("full_adder_1_1_1", neg_ex_full_adder_1_1_1), ("full_adder_carry_in_rejected", neg_ex_full_adder_carry_in_rejected), ("full_adder_first_input_rejected", neg_ex_full_adder_first_input_rejected)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("full_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/full_adder/drop-consumed", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("full_adder_0_0_0", neg_ex_full_adder_0_0_0), ("full_adder_0_0_1", neg_ex_full_adder_0_0_1), ("full_adder_0_1_0", neg_ex_full_adder_0_1_0), ("full_adder_0_1_1", neg_ex_full_adder_0_1_1), ("full_adder_1_0_0", neg_ex_full_adder_1_0_0), ("full_adder_1_0_1", neg_ex_full_adder_1_0_1), ("full_adder_1_1_0", neg_ex_full_adder_1_1_0), ("full_adder_1_1_1", neg_ex_full_adder_1_1_1), ("full_adder_carry_in_rejected", neg_ex_full_adder_carry_in_rejected), ("full_adder_first_input_rejected", neg_ex_full_adder_first_input_rejected)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("full_adder_0_0_0", neg_ex_full_adder_0_0_0), ("full_adder_0_0_1", neg_ex_full_adder_0_0_1), ("full_adder_0_1_0", neg_ex_full_adder_0_1_0), ("full_adder_0_1_1", neg_ex_full_adder_0_1_1), ("full_adder_1_0_0", neg_ex_full_adder_1_0_0), ("full_adder_1_0_1", neg_ex_full_adder_1_0_1), ("full_adder_1_1_0", neg_ex_full_adder_1_1_0), ("full_adder_1_1_1", neg_ex_full_adder_1_1_1), ("full_adder_carry_in_rejected", neg_ex_full_adder_carry_in_rejected), ("full_adder_first_input_rejected", neg_ex_full_adder_first_input_rejected)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("full_adder", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/full_adder/off-by-one-consumed", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("full_adder_0_0_0", neg_ex_full_adder_0_0_0), ("full_adder_0_0_1", neg_ex_full_adder_0_0_1), ("full_adder_0_1_0", neg_ex_full_adder_0_1_0), ("full_adder_0_1_1", neg_ex_full_adder_0_1_1), ("full_adder_1_0_0", neg_ex_full_adder_1_0_0), ("full_adder_1_0_1", neg_ex_full_adder_1_0_1), ("full_adder_1_1_0", neg_ex_full_adder_1_1_0), ("full_adder_1_1_1", neg_ex_full_adder_1_1_1), ("full_adder_carry_in_rejected", neg_ex_full_adder_carry_in_rejected), ("full_adder_first_input_rejected", neg_ex_full_adder_first_input_rejected)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("full_adder_0_0_0", neg_ex_full_adder_0_0_0), ("full_adder_0_0_1", neg_ex_full_adder_0_0_1), ("full_adder_0_1_0", neg_ex_full_adder_0_1_0), ("full_adder_0_1_1", neg_ex_full_adder_0_1_1), ("full_adder_1_0_0", neg_ex_full_adder_1_0_0), ("full_adder_1_0_1", neg_ex_full_adder_1_0_1), ("full_adder_1_1_0", neg_ex_full_adder_1_1_0), ("full_adder_1_1_1", neg_ex_full_adder_1_1_1), ("full_adder_carry_in_rejected", neg_ex_full_adder_carry_in_rejected), ("full_adder_first_input_rejected", neg_ex_full_adder_first_input_rejected)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("full_adder", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/full_adder/swap-components", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("full_adder_0_0_0", neg_ex_full_adder_0_0_0), ("full_adder_0_0_1", neg_ex_full_adder_0_0_1), ("full_adder_0_1_0", neg_ex_full_adder_0_1_0), ("full_adder_0_1_1", neg_ex_full_adder_0_1_1), ("full_adder_1_0_0", neg_ex_full_adder_1_0_0), ("full_adder_1_0_1", neg_ex_full_adder_1_0_1), ("full_adder_1_1_0", neg_ex_full_adder_1_1_0), ("full_adder_1_1_1", neg_ex_full_adder_1_1_1), ("full_adder_carry_in_rejected", neg_ex_full_adder_carry_in_rejected), ("full_adder_first_input_rejected", neg_ex_full_adder_first_input_rejected)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("full_adder_0_0_0", neg_ex_full_adder_0_0_0), ("full_adder_0_0_1", neg_ex_full_adder_0_0_1), ("full_adder_0_1_0", neg_ex_full_adder_0_1_0), ("full_adder_0_1_1", neg_ex_full_adder_0_1_1), ("full_adder_1_0_0", neg_ex_full_adder_1_0_0), ("full_adder_1_0_1", neg_ex_full_adder_1_0_1), ("full_adder_1_1_0", neg_ex_full_adder_1_1_0), ("full_adder_1_1_1", neg_ex_full_adder_1_1_1), ("full_adder_carry_in_rejected", neg_ex_full_adder_carry_in_rejected), ("full_adder_first_input_rejected", neg_ex_full_adder_first_input_rejected)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("full_adder", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/full_adder/missing-error", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_exh_full_adder_truth_table), ("full_adder_counts_ones", neg_exh_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_exh_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_exh_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_exh_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_exh_full_adder_truth_table), ("full_adder_counts_ones", neg_exh_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_exh_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_exh_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_exh_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/full_adder/drop-consumed", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_exh_full_adder_truth_table), ("full_adder_counts_ones", neg_exh_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_exh_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_exh_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_exh_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_exh_full_adder_truth_table), ("full_adder_counts_ones", neg_exh_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_exh_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_exh_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_exh_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/full_adder/off-by-one-consumed", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_exh_full_adder_truth_table), ("full_adder_counts_ones", neg_exh_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_exh_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_exh_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_exh_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_exh_full_adder_truth_table), ("full_adder_counts_ones", neg_exh_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_exh_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_exh_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_exh_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/full_adder/swap-components", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_exh_full_adder_truth_table), ("full_adder_counts_ones", neg_exh_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_exh_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_exh_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_exh_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_exh_full_adder_truth_table), ("full_adder_counts_ones", neg_exh_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_exh_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_exh_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_exh_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/full_adder/missing-error", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_prop_full_adder_truth_table), ("full_adder_counts_ones", neg_prop_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_prop_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_prop_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_prop_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_prop_full_adder_truth_table), ("full_adder_counts_ones", neg_prop_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_prop_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_prop_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_prop_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/full_adder/drop-consumed", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_prop_full_adder_truth_table), ("full_adder_counts_ones", neg_prop_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_prop_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_prop_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_prop_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_prop_full_adder_truth_table), ("full_adder_counts_ones", neg_prop_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_prop_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_prop_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_prop_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/full_adder/off-by-one-consumed", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_prop_full_adder_truth_table), ("full_adder_counts_ones", neg_prop_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_prop_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_prop_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_prop_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_prop_full_adder_truth_table), ("full_adder_counts_ones", neg_prop_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_prop_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_prop_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_prop_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/full_adder/swap-components", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_prop_full_adder_truth_table), ("full_adder_counts_ones", neg_prop_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_prop_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_prop_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_prop_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_prop_full_adder_truth_table), ("full_adder_counts_ones", neg_prop_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_prop_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_prop_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_prop_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/full_adder/missing-error", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_fuz_full_adder_truth_table), ("full_adder_counts_ones", neg_fuz_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_fuz_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_fuz_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_fuz_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_fuz_full_adder_truth_table), ("full_adder_counts_ones", neg_fuz_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_fuz_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_fuz_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_fuz_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/full_adder/drop-consumed", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_fuz_full_adder_truth_table), ("full_adder_counts_ones", neg_fuz_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_fuz_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_fuz_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_fuz_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_fuz_full_adder_truth_table), ("full_adder_counts_ones", neg_fuz_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_fuz_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_fuz_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_fuz_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/full_adder/off-by-one-consumed", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_fuz_full_adder_truth_table), ("full_adder_counts_ones", neg_fuz_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_fuz_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_fuz_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_fuz_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_fuz_full_adder_truth_table), ("full_adder_counts_ones", neg_fuz_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_fuz_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_fuz_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_fuz_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/full_adder/swap-components", "negctl", "full_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("full_adder_truth_table", neg_fuz_full_adder_truth_table), ("full_adder_counts_ones", neg_fuz_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_fuz_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_fuz_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_fuz_full_adder_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("full_adder_truth_table", neg_fuz_full_adder_truth_table), ("full_adder_counts_ones", neg_fuz_full_adder_counts_ones), ("full_adder_rejects_non_bit_a", neg_fuz_full_adder_rejects_non_bit_a), ("full_adder_rejects_non_bit_b", neg_fuz_full_adder_rejects_non_bit_b), ("full_adder_rejects_non_bit_carry_in", neg_fuz_full_adder_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("full_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("full_adder", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/half_adder/missing-error", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("half_adder_0_0", neg_ex_half_adder_0_0), ("half_adder_0_1", neg_ex_half_adder_0_1), ("half_adder_1_0", neg_ex_half_adder_1_0), ("half_adder_1_1", neg_ex_half_adder_1_1), ("half_adder_two_rejected", neg_ex_half_adder_two_rejected), ("half_adder_second_input_rejected", neg_ex_half_adder_second_input_rejected)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("half_adder_0_0", neg_ex_half_adder_0_0), ("half_adder_0_1", neg_ex_half_adder_0_1), ("half_adder_1_0", neg_ex_half_adder_1_0), ("half_adder_1_1", neg_ex_half_adder_1_1), ("half_adder_two_rejected", neg_ex_half_adder_two_rejected), ("half_adder_second_input_rejected", neg_ex_half_adder_second_input_rejected)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("half_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/half_adder/drop-consumed", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("half_adder_0_0", neg_ex_half_adder_0_0), ("half_adder_0_1", neg_ex_half_adder_0_1), ("half_adder_1_0", neg_ex_half_adder_1_0), ("half_adder_1_1", neg_ex_half_adder_1_1), ("half_adder_two_rejected", neg_ex_half_adder_two_rejected), ("half_adder_second_input_rejected", neg_ex_half_adder_second_input_rejected)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("half_adder_0_0", neg_ex_half_adder_0_0), ("half_adder_0_1", neg_ex_half_adder_0_1), ("half_adder_1_0", neg_ex_half_adder_1_0), ("half_adder_1_1", neg_ex_half_adder_1_1), ("half_adder_two_rejected", neg_ex_half_adder_two_rejected), ("half_adder_second_input_rejected", neg_ex_half_adder_second_input_rejected)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("half_adder", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/half_adder/off-by-one-consumed", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("half_adder_0_0", neg_ex_half_adder_0_0), ("half_adder_0_1", neg_ex_half_adder_0_1), ("half_adder_1_0", neg_ex_half_adder_1_0), ("half_adder_1_1", neg_ex_half_adder_1_1), ("half_adder_two_rejected", neg_ex_half_adder_two_rejected), ("half_adder_second_input_rejected", neg_ex_half_adder_second_input_rejected)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("half_adder_0_0", neg_ex_half_adder_0_0), ("half_adder_0_1", neg_ex_half_adder_0_1), ("half_adder_1_0", neg_ex_half_adder_1_0), ("half_adder_1_1", neg_ex_half_adder_1_1), ("half_adder_two_rejected", neg_ex_half_adder_two_rejected), ("half_adder_second_input_rejected", neg_ex_half_adder_second_input_rejected)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("half_adder", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/half_adder/swap-components", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("half_adder_0_0", neg_ex_half_adder_0_0), ("half_adder_0_1", neg_ex_half_adder_0_1), ("half_adder_1_0", neg_ex_half_adder_1_0), ("half_adder_1_1", neg_ex_half_adder_1_1), ("half_adder_two_rejected", neg_ex_half_adder_two_rejected), ("half_adder_second_input_rejected", neg_ex_half_adder_second_input_rejected)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("half_adder_0_0", neg_ex_half_adder_0_0), ("half_adder_0_1", neg_ex_half_adder_0_1), ("half_adder_1_0", neg_ex_half_adder_1_0), ("half_adder_1_1", neg_ex_half_adder_1_1), ("half_adder_two_rejected", neg_ex_half_adder_two_rejected), ("half_adder_second_input_rejected", neg_ex_half_adder_second_input_rejected)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("half_adder", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/half_adder/missing-error", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_exh_half_adder_truth_table), ("half_adder_counts_ones", neg_exh_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_exh_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_exh_half_adder_truth_table), ("half_adder_counts_ones", neg_exh_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_exh_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/half_adder/drop-consumed", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_exh_half_adder_truth_table), ("half_adder_counts_ones", neg_exh_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_exh_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_exh_half_adder_truth_table), ("half_adder_counts_ones", neg_exh_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_exh_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/half_adder/off-by-one-consumed", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_exh_half_adder_truth_table), ("half_adder_counts_ones", neg_exh_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_exh_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_exh_half_adder_truth_table), ("half_adder_counts_ones", neg_exh_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_exh_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/half_adder/swap-components", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_exh_half_adder_truth_table), ("half_adder_counts_ones", neg_exh_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_exh_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_exh_half_adder_truth_table), ("half_adder_counts_ones", neg_exh_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_exh_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/half_adder/missing-error", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_prop_half_adder_truth_table), ("half_adder_counts_ones", neg_prop_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_prop_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_prop_half_adder_truth_table), ("half_adder_counts_ones", neg_prop_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_prop_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/half_adder/drop-consumed", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_prop_half_adder_truth_table), ("half_adder_counts_ones", neg_prop_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_prop_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_prop_half_adder_truth_table), ("half_adder_counts_ones", neg_prop_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_prop_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/half_adder/off-by-one-consumed", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_prop_half_adder_truth_table), ("half_adder_counts_ones", neg_prop_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_prop_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_prop_half_adder_truth_table), ("half_adder_counts_ones", neg_prop_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_prop_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/half_adder/swap-components", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_prop_half_adder_truth_table), ("half_adder_counts_ones", neg_prop_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_prop_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_prop_half_adder_truth_table), ("half_adder_counts_ones", neg_prop_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_prop_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/half_adder/missing-error", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_fuz_half_adder_truth_table), ("half_adder_counts_ones", neg_fuz_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_fuz_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_fuz_half_adder_truth_table), ("half_adder_counts_ones", neg_fuz_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_fuz_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/half_adder/drop-consumed", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_fuz_half_adder_truth_table), ("half_adder_counts_ones", neg_fuz_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_fuz_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_fuz_half_adder_truth_table), ("half_adder_counts_ones", neg_fuz_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_fuz_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/half_adder/off-by-one-consumed", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_fuz_half_adder_truth_table), ("half_adder_counts_ones", neg_fuz_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_fuz_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_fuz_half_adder_truth_table), ("half_adder_counts_ones", neg_fuz_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_fuz_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/half_adder/swap-components", "negctl", "half_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("half_adder_truth_table", neg_fuz_half_adder_truth_table), ("half_adder_counts_ones", neg_fuz_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_fuz_half_adder_rejects_non_bit)];
-        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("half_adder_truth_table", neg_fuz_half_adder_truth_table), ("half_adder_counts_ones", neg_fuz_half_adder_counts_ones), ("half_adder_rejects_non_bit", neg_fuz_half_adder_rejects_non_bit)];
+        let caught: Vec<&str> = attacking("half_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("half_adder", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/ripple_carry_adder/missing-error", "negctl", "ripple_carry_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("ripple_5_plus_3_overflows_in_4_bits", neg_ex_ripple_5_plus_3_overflows_in_4_bits), ("ripple_7_plus_1_overflows_in_4_bits", neg_ex_ripple_7_plus_1_overflows_in_4_bits), ("ripple_15_plus_1_carries_out_of_4_bits", neg_ex_ripple_15_plus_1_carries_out_of_4_bits), ("ripple_8_plus_8_carries_and_overflows_in_4_bits", neg_ex_ripple_8_plus_8_carries_and_overflows_in_4_bits), ("ripple_2_plus_3_is_5_in_4_bits", neg_ex_ripple_2_plus_3_is_5_in_4_bits), ("ripple_255_plus_1_carries_out_of_8_bits", neg_ex_ripple_255_plus_1_carries_out_of_8_bits), ("ripple_127_plus_1_overflows_in_8_bits", neg_ex_ripple_127_plus_1_overflows_in_8_bits), ("ripple_one_bit_one_plus_one", neg_ex_ripple_one_bit_one_plus_one), ("ripple_unequal_lengths_rejected", neg_ex_ripple_unequal_lengths_rejected), ("ripple_empty_rejected", neg_ex_ripple_empty_rejected), ("ripple_non_bit_rejected", neg_ex_ripple_non_bit_rejected)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 11] = [("ripple_5_plus_3_overflows_in_4_bits", neg_ex_ripple_5_plus_3_overflows_in_4_bits), ("ripple_7_plus_1_overflows_in_4_bits", neg_ex_ripple_7_plus_1_overflows_in_4_bits), ("ripple_15_plus_1_carries_out_of_4_bits", neg_ex_ripple_15_plus_1_carries_out_of_4_bits), ("ripple_8_plus_8_carries_and_overflows_in_4_bits", neg_ex_ripple_8_plus_8_carries_and_overflows_in_4_bits), ("ripple_2_plus_3_is_5_in_4_bits", neg_ex_ripple_2_plus_3_is_5_in_4_bits), ("ripple_255_plus_1_carries_out_of_8_bits", neg_ex_ripple_255_plus_1_carries_out_of_8_bits), ("ripple_127_plus_1_overflows_in_8_bits", neg_ex_ripple_127_plus_1_overflows_in_8_bits), ("ripple_one_bit_one_plus_one", neg_ex_ripple_one_bit_one_plus_one), ("ripple_unequal_lengths_rejected", neg_ex_ripple_unequal_lengths_rejected), ("ripple_empty_rejected", neg_ex_ripple_empty_rejected), ("ripple_non_bit_rejected", neg_ex_ripple_non_bit_rejected)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("ripple_carry_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/ripple_carry_adder/field-zero", "negctl", "ripple_carry_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("ripple_5_plus_3_overflows_in_4_bits", neg_ex_ripple_5_plus_3_overflows_in_4_bits), ("ripple_7_plus_1_overflows_in_4_bits", neg_ex_ripple_7_plus_1_overflows_in_4_bits), ("ripple_15_plus_1_carries_out_of_4_bits", neg_ex_ripple_15_plus_1_carries_out_of_4_bits), ("ripple_8_plus_8_carries_and_overflows_in_4_bits", neg_ex_ripple_8_plus_8_carries_and_overflows_in_4_bits), ("ripple_2_plus_3_is_5_in_4_bits", neg_ex_ripple_2_plus_3_is_5_in_4_bits), ("ripple_255_plus_1_carries_out_of_8_bits", neg_ex_ripple_255_plus_1_carries_out_of_8_bits), ("ripple_127_plus_1_overflows_in_8_bits", neg_ex_ripple_127_plus_1_overflows_in_8_bits), ("ripple_one_bit_one_plus_one", neg_ex_ripple_one_bit_one_plus_one), ("ripple_unequal_lengths_rejected", neg_ex_ripple_unequal_lengths_rejected), ("ripple_empty_rejected", neg_ex_ripple_empty_rejected), ("ripple_non_bit_rejected", neg_ex_ripple_non_bit_rejected)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 11] = [("ripple_5_plus_3_overflows_in_4_bits", neg_ex_ripple_5_plus_3_overflows_in_4_bits), ("ripple_7_plus_1_overflows_in_4_bits", neg_ex_ripple_7_plus_1_overflows_in_4_bits), ("ripple_15_plus_1_carries_out_of_4_bits", neg_ex_ripple_15_plus_1_carries_out_of_4_bits), ("ripple_8_plus_8_carries_and_overflows_in_4_bits", neg_ex_ripple_8_plus_8_carries_and_overflows_in_4_bits), ("ripple_2_plus_3_is_5_in_4_bits", neg_ex_ripple_2_plus_3_is_5_in_4_bits), ("ripple_255_plus_1_carries_out_of_8_bits", neg_ex_ripple_255_plus_1_carries_out_of_8_bits), ("ripple_127_plus_1_overflows_in_8_bits", neg_ex_ripple_127_plus_1_overflows_in_8_bits), ("ripple_one_bit_one_plus_one", neg_ex_ripple_one_bit_one_plus_one), ("ripple_unequal_lengths_rejected", neg_ex_ripple_unequal_lengths_rejected), ("ripple_empty_rejected", neg_ex_ripple_empty_rejected), ("ripple_non_bit_rejected", neg_ex_ripple_non_bit_rejected)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("ripple_carry_adder", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/ripple_carry_adder/missing-error", "negctl", "ripple_carry_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_exh_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_exh_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_exh_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_exh_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_exh_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_exh_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_exh_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_exh_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_exh_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_exh_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_exh_ripple_carry_adder_rejects_non_bit_in_b)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_exh_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_exh_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_exh_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_exh_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_exh_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_exh_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_exh_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_exh_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_exh_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_exh_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_exh_ripple_carry_adder_rejects_non_bit_in_b)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/ripple_carry_adder/field-zero", "negctl", "ripple_carry_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_exh_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_exh_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_exh_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_exh_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_exh_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_exh_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_exh_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_exh_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_exh_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_exh_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_exh_ripple_carry_adder_rejects_non_bit_in_b)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_exh_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_exh_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_exh_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_exh_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_exh_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_exh_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_exh_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_exh_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_exh_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_exh_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_exh_ripple_carry_adder_rejects_non_bit_in_b)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/ripple_carry_adder/missing-error", "negctl", "ripple_carry_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_prop_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_prop_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_prop_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_prop_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_prop_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_prop_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_prop_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_prop_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_prop_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_prop_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_prop_ripple_carry_adder_rejects_non_bit_in_b)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_prop_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_prop_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_prop_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_prop_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_prop_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_prop_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_prop_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_prop_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_prop_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_prop_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_prop_ripple_carry_adder_rejects_non_bit_in_b)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/ripple_carry_adder/field-zero", "negctl", "ripple_carry_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_prop_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_prop_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_prop_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_prop_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_prop_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_prop_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_prop_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_prop_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_prop_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_prop_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_prop_ripple_carry_adder_rejects_non_bit_in_b)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_prop_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_prop_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_prop_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_prop_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_prop_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_prop_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_prop_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_prop_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_prop_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_prop_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_prop_ripple_carry_adder_rejects_non_bit_in_b)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/ripple_carry_adder/missing-error", "negctl", "ripple_carry_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_fuz_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_fuz_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_fuz_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_fuz_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_fuz_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_fuz_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_fuz_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_fuz_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_fuz_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_fuz_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_fuz_ripple_carry_adder_rejects_non_bit_in_b)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_fuz_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_fuz_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_fuz_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_fuz_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_fuz_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_fuz_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_fuz_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_fuz_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_fuz_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_fuz_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_fuz_ripple_carry_adder_rejects_non_bit_in_b)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/ripple_carry_adder/field-zero", "negctl", "ripple_carry_adder", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_fuz_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_fuz_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_fuz_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_fuz_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_fuz_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_fuz_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_fuz_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_fuz_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_fuz_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_fuz_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_fuz_ripple_carry_adder_rejects_non_bit_in_b)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 11] = [("ripple_carry_adder_1_bit_exhaustive", neg_fuz_ripple_carry_adder_1_bit_exhaustive), ("ripple_carry_adder_2_bit_exhaustive", neg_fuz_ripple_carry_adder_2_bit_exhaustive), ("ripple_carry_adder_3_bit_exhaustive", neg_fuz_ripple_carry_adder_3_bit_exhaustive), ("ripple_carry_adder_4_bit_exhaustive", neg_fuz_ripple_carry_adder_4_bit_exhaustive), ("ripple_carry_adder_8_bit_exhaustive", neg_fuz_ripple_carry_adder_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_fuz_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_16_bit_sampled", neg_fuz_ripple_carry_adder_16_bit_sampled), ("ripple_carry_adder_rejects_unequal_lengths", neg_fuz_ripple_carry_adder_rejects_unequal_lengths), ("ripple_carry_adder_rejects_an_empty_a", neg_fuz_ripple_carry_adder_rejects_an_empty_a), ("ripple_carry_adder_rejects_non_bit_in_a", neg_fuz_ripple_carry_adder_rejects_non_bit_in_a), ("ripple_carry_adder_rejects_non_bit_in_b", neg_fuz_ripple_carry_adder_rejects_non_bit_in_b)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/ripple_carry_adder_with_carry/missing-error", "negctl", "ripple_carry_adder_with_carry", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("ripple_with_carry_15_plus_0_plus_1_in_4_bits", neg_ex_ripple_with_carry_15_plus_0_plus_1_in_4_bits), ("ripple_with_carry_7_plus_0_plus_1_overflows", neg_ex_ripple_with_carry_7_plus_0_plus_1_overflows), ("ripple_with_carry_15_plus_15_plus_1_in_4_bits", neg_ex_ripple_with_carry_15_plus_15_plus_1_in_4_bits), ("ripple_with_carry_empty_rejected", neg_ex_ripple_with_carry_empty_rejected), ("ripple_with_carry_carry_in_two_rejected", neg_ex_ripple_with_carry_carry_in_two_rejected)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("ripple_with_carry_15_plus_0_plus_1_in_4_bits", neg_ex_ripple_with_carry_15_plus_0_plus_1_in_4_bits), ("ripple_with_carry_7_plus_0_plus_1_overflows", neg_ex_ripple_with_carry_7_plus_0_plus_1_overflows), ("ripple_with_carry_15_plus_15_plus_1_in_4_bits", neg_ex_ripple_with_carry_15_plus_15_plus_1_in_4_bits), ("ripple_with_carry_empty_rejected", neg_ex_ripple_with_carry_empty_rejected), ("ripple_with_carry_carry_in_two_rejected", neg_ex_ripple_with_carry_carry_in_two_rejected)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("ripple_carry_adder_with_carry", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/arithmetic/negctl/example/ripple_carry_adder_with_carry/field-zero", "negctl", "ripple_carry_adder_with_carry", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("ripple_with_carry_15_plus_0_plus_1_in_4_bits", neg_ex_ripple_with_carry_15_plus_0_plus_1_in_4_bits), ("ripple_with_carry_7_plus_0_plus_1_overflows", neg_ex_ripple_with_carry_7_plus_0_plus_1_overflows), ("ripple_with_carry_15_plus_15_plus_1_in_4_bits", neg_ex_ripple_with_carry_15_plus_15_plus_1_in_4_bits), ("ripple_with_carry_empty_rejected", neg_ex_ripple_with_carry_empty_rejected), ("ripple_with_carry_carry_in_two_rejected", neg_ex_ripple_with_carry_carry_in_two_rejected)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("ripple_with_carry_15_plus_0_plus_1_in_4_bits", neg_ex_ripple_with_carry_15_plus_0_plus_1_in_4_bits), ("ripple_with_carry_7_plus_0_plus_1_overflows", neg_ex_ripple_with_carry_7_plus_0_plus_1_overflows), ("ripple_with_carry_15_plus_15_plus_1_in_4_bits", neg_ex_ripple_with_carry_15_plus_15_plus_1_in_4_bits), ("ripple_with_carry_empty_rejected", neg_ex_ripple_with_carry_empty_rejected), ("ripple_with_carry_carry_in_two_rejected", neg_ex_ripple_with_carry_carry_in_two_rejected)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("ripple_carry_adder_with_carry", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/ripple_carry_adder_with_carry/missing-error", "negctl", "ripple_carry_adder_with_carry", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_exh_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_exh_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_exh_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_exh_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_exh_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_exh_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_exh_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_exh_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder_with_carry", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/arithmetic/negctl/exhaustive/ripple_carry_adder_with_carry/field-zero", "negctl", "ripple_carry_adder_with_carry", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_exh_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_exh_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_exh_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_exh_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_exh_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_exh_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_exh_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_exh_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_exh_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_exh_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_exh_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder_with_carry", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/ripple_carry_adder_with_carry/missing-error", "negctl", "ripple_carry_adder_with_carry", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_prop_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_prop_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_prop_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_prop_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_prop_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_prop_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_prop_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_prop_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder_with_carry", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/arithmetic/negctl/property/ripple_carry_adder_with_carry/field-zero", "negctl", "ripple_carry_adder_with_carry", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_prop_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_prop_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_prop_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_prop_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_prop_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_prop_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_prop_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_prop_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_prop_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_prop_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_prop_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder_with_carry", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/ripple_carry_adder_with_carry/missing-error", "negctl", "ripple_carry_adder_with_carry", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_fuz_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_fuz_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_fuz_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_fuz_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_fuz_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_fuz_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder_with_carry", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/arithmetic/negctl/fuzz/ripple_carry_adder_with_carry/field-zero", "negctl", "ripple_carry_adder_with_carry", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_fuz_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_fuz_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_fuz_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
-        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 13] = [("ripple_carry_adder_with_carry_1_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_1_bit_exhaustive), ("ripple_carry_adder_with_carry_2_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_2_bit_exhaustive), ("ripple_carry_adder_with_carry_3_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_3_bit_exhaustive), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0", neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0), ("ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1", neg_fuz_ripple_carry_adder_with_carry_4_bit_exhaustive_cin_1), ("ripple_carry_adder_with_carry_8_bit_exhaustive", neg_fuz_ripple_carry_adder_with_carry_8_bit_exhaustive), ("ripple_carry_adder_equals_with_carry_zero", neg_fuz_ripple_carry_adder_equals_with_carry_zero), ("ripple_carry_adder_with_carry_16_bit_sampled", neg_fuz_ripple_carry_adder_with_carry_16_bit_sampled), ("ripple_carry_adder_with_carry_rejects_unequal_lengths", neg_fuz_ripple_carry_adder_with_carry_rejects_unequal_lengths), ("ripple_carry_adder_with_carry_rejects_an_empty_a", neg_fuz_ripple_carry_adder_with_carry_rejects_an_empty_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_a", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_a), ("ripple_carry_adder_with_carry_rejects_non_bit_in_b", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_in_b), ("ripple_carry_adder_with_carry_rejects_non_bit_carry_in", neg_fuz_ripple_carry_adder_with_carry_rejects_non_bit_carry_in)];
+        let caught: Vec<&str> = attacking("ripple_carry_adder_with_carry", || runs.iter().find(|(_, f)| is_detected_member(&f("ripple_carry_adder_with_carry", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     suite

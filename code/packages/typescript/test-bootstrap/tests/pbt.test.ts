@@ -235,7 +235,6 @@ describe("PBT Engine Conformance Suite (VER05 / pbt-v1)", () => {
             numTests: 10,
             maxRetries,
             maxShrinkSteps: 100,
-            isCi: false,
           };
           const verdict = checkProperty(
             12345n,
@@ -336,11 +335,11 @@ describe("PBT High-Level Generator and Assertions API", () => {
     );
   });
 
-  it("handles panic, CI mode digest, and generator errors", () => {
+  it("handles panic, redaction, and generator errors", () => {
     // Panic in property
     const panicVerdict = checkProperty(
       1n,
-      { numTests: 10 },
+      { numTests: 10, revealCounterexamples: true },
       () => 42,
       () => {
         throw new Error("unexpected explosion");
@@ -352,24 +351,10 @@ describe("PBT High-Level Generator and Assertions API", () => {
       expect(panicVerdict.message).toContain("unexpected explosion");
     }
 
-    // CI mode digest emission
-    const ciVerdict = checkProperty(
-      42n,
-      { numTests: 10, isCi: true },
-      () => 100,
-      () => false,
-      (val) => [val, 5],
-    );
-    expect(ciVerdict.status).toBe("fail");
-    if (ciVerdict.status === "fail") {
-      expect(ciVerdict.failureId).toBe(FID_COUNTEREXAMPLE);
-      expect(ciVerdict.message).toContain("repro-fnv:");
-    }
-
     // Generator error
     const genErrorVerdict = checkProperty(
       1n,
-      { numTests: 10 },
+      { numTests: 10, revealCounterexamples: true },
       () => {
         throw new Error("sampling failure");
       },
@@ -380,6 +365,67 @@ describe("PBT High-Level Generator and Assertions API", () => {
       expect(genErrorVerdict.failureId).toBe(FID_EXHAUSTED);
       expect(genErrorVerdict.message).toContain("sampling failure");
     }
+  });
+
+  // TF01 §7 and VER00 §7.3: a failure message must not carry the input unless
+  // the caller asked for it.  424242 stands for a secret reproducing input.
+  const failures = (options: PbtOptions): string[] => {
+    const falsified = checkProperty(42n, options, () => 424242, () => false, (v) => [v, 0]);
+    const panicked = checkProperty(42n, options, () => 424242, (v) => {
+      throw new Error(`expected ${v} to be 1`);
+    });
+    const generator = checkProperty<number>(42n, options, () => {
+      throw new Error("could not build 424242");
+    }, () => true);
+    let asserted = "";
+    try {
+      assertProperty(new Gen(() => 424242), () => false, options);
+    } catch (err) {
+      asserted = (err as Error).message;
+    }
+    const messages = [falsified, panicked, generator].map((v) => (v.status === "fail" ? v.message : ""));
+    return [...messages, asserted];
+  };
+
+  it("by default a failure carries a digest and never the input", () => {
+    // Neither a truthy non-boolean nor the host's CI variable turns it on.
+    for (const options of [{}, { revealCounterexamples: false }, { revealCounterexamples: "yes" as never }]) {
+      const [falsified, panicked, generator, asserted] = failures(options);
+      expect(falsified).toContain("repro-fnv:");
+      expect(asserted).toContain("repro-fnv:");
+      expect(panicked).toContain("panicked at iteration 1");
+      expect(generator).toContain("generator error at iteration 1");
+      for (const message of [falsified, panicked, generator, asserted]) {
+        expect(message).not.toBe("");
+        expect(message).not.toContain("424242");
+      }
+    }
+  });
+
+  it("an input that cannot be serialised leaks nothing", () => {
+    const circular: { secret: string; self?: unknown } = { secret: "424242" };
+    circular.self = circular;
+    const hostile = {
+      toJSON(): never {
+        throw new Error("toJSON saw 424242");
+      },
+    };
+    for (const input of [circular, hostile]) {
+      for (const revealCounterexamples of [false, true]) {
+        const verdict = checkProperty<unknown>(42n, { revealCounterexamples }, () => input, () => false);
+        const message = verdict.status === "fail" ? verdict.message : "";
+        expect(message).toContain(revealCounterexamples ? "unserializable" : "repro-fnv:");
+        expect(message).not.toContain("424242");
+      }
+    }
+  });
+
+  it("revealCounterexamples: true prints the input, for local debugging", () => {
+    const [falsified, panicked, generator, asserted] = failures({ revealCounterexamples: true });
+    for (const message of [falsified, panicked, generator, asserted]) {
+      expect(message).toContain("424242");
+    }
+    expect(falsified).toContain("initial=424242");
   });
 
   it("validates generator boundary checks and error conditions", () => {
