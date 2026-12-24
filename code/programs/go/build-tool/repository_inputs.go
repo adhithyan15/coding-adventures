@@ -99,17 +99,34 @@ type repositoryInputConsumer struct {
 	globs []string
 }
 
-// D21e's pure generator tests consume exactly these two shared data files.
+// D21e/D21l tests consume the exact shared catalog and actual registry source.
 // Return fresh slices so cache/export callers cannot rewrite shared state.
 const snapshotCatalogSchemaPath = "code/specs/schemas/capability_operations.schema.json"
 const snapshotCatalogDataPath = "code/specs/schemas/capability_operations.v1.json"
 
 func snapshotCatalogRepositoryInputs() []string {
-	return []string{snapshotCatalogSchemaPath, snapshotCatalogDataPath}
+	return []string{
+		"code/packages/typescript/capability-registry/package-lock.json",
+		"code/packages/typescript/capability-registry/package.json",
+		"code/packages/typescript/capability-registry/required_capabilities.json",
+		"code/packages/typescript/capability-registry/src/bytes.ts",
+		"code/packages/typescript/capability-registry/src/errors.ts",
+		"code/packages/typescript/capability-registry/src/host.ts",
+		"code/packages/typescript/capability-registry/src/index.ts",
+		"code/packages/typescript/capability-registry/src/internal.ts",
+		"code/packages/typescript/capability-registry/tsconfig.json",
+		snapshotCatalogSchemaPath,
+		snapshotCatalogDataPath,
+	}
 }
 
 func isSnapshotCatalogInput(changed string) bool {
-	return changed == snapshotCatalogSchemaPath || changed == snapshotCatalogDataPath
+	for _, path := range snapshotCatalogRepositoryInputs() {
+		if changed == path {
+			return true
+		}
+	}
+	return false
 }
 
 // mosaicRepositoryGlobs is exactly isMosaicRepositorySource as globs.
@@ -447,6 +464,18 @@ var (
 	// swift/test-bootstrap's FuzzCorpusConformanceTests (VER06l). Its BUILD
 	// also runs the two Python conformance scripts, which have exact-path rows.
 	pbtV1CorpusPaths = []string{"code/specs/fixtures/pbt-v1"}
+	// pbtInputPaths adds what validates the corpus. The python/test-bootstrap
+	// BUILD runs the independent validator and its falsification tests (issue
+	// #21974 moved pbt conformance out of the repo-wide metadata step), so an
+	// edit to any of these files must select it, or the validator could change
+	// without anything running it. tfv.py is the validator's only import
+	// beyond the standard library (it also appears in testBootstrapPaths).
+	pbtInputPaths = []string{
+		"code/specs/fixtures/pbt-v1",
+		"code/scripts/pbt_conformance.py",
+		"code/scripts/tests/test_pbt_conformance.py",
+		"code/scripts/tfv.py",
+	}
 	// Dart's package tests decode only these JSON corpus files, not TFV.
 	dartPbtV1CasesPath  = "code/specs/fixtures/pbt-v1/cases.json"
 	dartFuzzV1CasesPath = "code/specs/fixtures/fuzz-v1/cases.json"
@@ -2211,7 +2240,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "typescript/capability-ts-generator",
 		language: "typescript",
-		inputs:   "the exact D21 shared snapshot operation catalog and schema",
+		inputs:   "the exact D21 shared snapshot catalog/schema and nine registry fixture source/config/metadata inputs",
 		matches:  isSnapshotCatalogInput,
 		paths:    snapshotCatalogRepositoryInputs(),
 	},
@@ -2788,9 +2817,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/test-bootstrap",
 		language: "python",
-		inputs:   "the shared pbt-v1 property-engine conformance corpus",
-		matches:  isPbtV1Corpus,
-		paths:    pbtV1CorpusPaths,
+		inputs:   "the shared pbt-v1 property-engine conformance corpus and the independent validator its BUILD runs",
+		matches:  isPbtInput,
+		paths:    pbtInputPaths,
 	},
 	{
 		name:     "python/test-bootstrap",
@@ -4689,6 +4718,22 @@ func isCtCompareCorpus(changed string) bool {
 //	code/specs/fixtures/rng-v1/cases.json   → false
 func isPbtV1Corpus(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/pbt-v1/")
+}
+
+// isPbtInput reports whether a changed path is the pbt corpus or one of the
+// files that validates it. The python/test-bootstrap BUILD runs the validator
+// and its falsification tests, so each of these must select that package:
+//
+//	code/specs/fixtures/pbt-v1/cases.json            → true
+//	code/scripts/pbt_conformance.py                  → true
+//	code/scripts/tests/test_pbt_conformance.py       → true
+//	code/scripts/tfv.py                              → true
+//	code/scripts/pbt_conformance.py.bak              → false (exact filenames)
+func isPbtInput(changed string) bool {
+	return isPbtV1Corpus(changed) ||
+		changed == "code/scripts/pbt_conformance.py" ||
+		changed == "code/scripts/tests/test_pbt_conformance.py" ||
+		changed == "code/scripts/tfv.py"
 }
 
 // isFuzzV1Corpus reports whether a changed path is inside the fuzz-v1 corpus

@@ -13,6 +13,7 @@ use ingot4_proofs::flatcheck::{
 use std::fs;
 use std::path::PathBuf;
 
+const BOUNDARY: &str = include_str!("../receipts/boundary.txt");
 const BLOCKS: &str = include_str!("../receipts/blocks.txt");
 const CPU: &str = include_str!("../receipts/cpu.txt");
 const CPU_FRAME: &str = include_str!("../receipts/cpu-frame.txt");
@@ -66,7 +67,7 @@ fn every_cited_netlist_is_the_flattening_of_its_source() {
 fn the_committed_receipts_cite_only_checked_netlists() {
     let rows = check_items(&items().unwrap()).unwrap();
     let mut cited = Vec::new();
-    for text in [BLOCKS, CPU, CPU_FRAME, MUTATION, MUTATION_SAMPLE] {
+    for text in [BLOCKS, CPU, CPU_FRAME, MUTATION, MUTATION_SAMPLE, BOUNDARY] {
         let c = citations(text).unwrap();
         assert!(!c.is_empty());
         cited.extend(c);
@@ -74,8 +75,8 @@ fn the_committed_receipts_cite_only_checked_netlists() {
     let b = bind(&rows, &cited).unwrap();
     assert_eq!(b.bound + b.derived, cited.len());
     // Only the two dbg cuts are outside the check, and each is cited by `netlist` and `module-sha`
-    // on each of its two rows at most.
-    assert!(b.derived > 0 && b.derived <= 8, "{b:?}");
+    // on each of its two proof rows at most, and by `netlist` on its two boundary rows.
+    assert!(b.derived > 0 && b.derived <= 12, "{b:?}");
     for (_, module) in &cited {
         if module.ends_with(DERIVED_SUFFIX) {
             assert!(module.starts_with("ingot4_top_w"), "{module}");
@@ -327,6 +328,32 @@ fn a_derived_netlist_that_is_not_the_dbg_cut_of_its_top_is_refused() {
 
 fn items_without_w8() -> Vec<Item> {
     items().unwrap()
+}
+
+#[test]
+fn a_boundary_receipt_citation_is_bound_like_any_other() {
+    // Its claim lines carry `netlist` and no `module-sha`: allowed under its header only.
+    assert_eq!(citations(BOUNDARY).unwrap().len(), 30);
+    let line = "claim x netlist hnlf-sha256:aa module m\n";
+    assert!(citations(line).unwrap_err().contains("no module-sha"));
+    let c = citations(&format!("hw-boundary 1\n{line}")).unwrap();
+    assert_eq!(c, [("hnlf-sha256:aa".to_string(), "m".to_string())]);
+    // A `module-sha` there is read too, not skipped.
+    let both = "hw-boundary 1\nclaim x netlist hnlf-sha256:aa module m module-sha hnlf-sha256:bb\n";
+    assert_eq!(citations(both).unwrap().len(), 2);
+    // A boundary row on a netlist that did not pass the check is refused by the command.
+    let dir = scratch("boundary");
+    let digest = BOUNDARY
+        .lines()
+        .find(|l| l.contains("module ingot4_alu "))
+        .and_then(|l| l.split_whitespace().nth(3))
+        .unwrap();
+    let forged = BOUNDARY.replace(digest, &format!("hnlf-sha256:{}", "0".repeat(64)));
+    fs::write(dir.join("b.txt"), forged).unwrap();
+    let (code, _, err) = run_flatten(items(), &[dir.join("b.txt")]);
+    assert_eq!(code, 1);
+    assert!(err[0].contains("identity of no netlist"), "{err:?}");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

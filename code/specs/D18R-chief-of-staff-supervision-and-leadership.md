@@ -332,8 +332,27 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   - Daemon shutdown drops the supervisor, which kills and reaps every host,
     `Starting` and `Stopping` ones included.
 
-  The broker launch (P2.6d-2b) still waits for the broker's Ready inside
-  `start`.
+- **Nor for a broker** (issue 22645). `start` starts the agent's broker
+  (P2.6d-2b), spawns the host and returns. The host needs nothing from the
+  broker's Ready, so both processes start at once; what is kept is that the
+  host is *offered* nothing until the broker is verified.
+  - The broker's relay thread sends Bootstrap, waits for Ready and applies
+    the whole Ready check before it relays anything. The host's pump waits for
+    that verdict before it sends the offer, so no package trust, launch binding
+    or request passes to a host whose broker is unverified.
+  - The broker's deadline is its ready timeout, never later than the host's
+    bootstrap deadline.
+  - A broker that misses it, sends anything but a passing Ready, or exits is a
+    launch failure: the next `refresh` kills and reaps host and broker and
+    returns `BrokerLaunch`, classed `start` like any other. Until that refresh
+    a refused broker still runs, as after any other relay fault.
+  - A broker that cannot be started at all (key file, secret directory,
+    confinement, spawn) still fails `start` itself, before a host exists.
+  - `stop` and daemon shutdown end both processes at once during this phase.
+- **Short joins that remain.** Ending a host joins its reader and pump
+  (`READER_JOIN_DEADLINE`, 2 s each) and stops its broker's relay (2 s), after
+  the processes are killed, so they normally finish in milliseconds. A thread
+  still running at its bound is left behind.
 - **Bounds preserved.** Record size, queue capacity, the request budget, one
   outstanding request per host and per-host ordering are unchanged: the pump is
   one thread per host reading one FIFO queue, and the request budget is owned

@@ -1648,4 +1648,5 @@ members = [
   "game-asset-pack",
   "lighting2d-visibility",
   "particles2d-pool",
+  "ui2d-hud-layout",
 ]

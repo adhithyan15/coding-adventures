@@ -175,6 +175,7 @@ jobs:
       cross_os_full: ${{ steps.detect-main.outputs.cross_os_full }}
       build_shards: ${{ steps.detect.outputs.build_shards }}
       pr_sharded: ${{ steps.detect.outputs.pr_sharded }}
+      windows_pr_sharded: ${{ steps.detect.outputs.windows_pr_sharded }}
       build_matrix: ${{ steps.build-matrix.outputs.build_matrix }}
       shard_count: ${{ steps.build-matrix.outputs.shard_count }}
       # CI gate verdicts, one per entry in code/specs/data/ci-gates.json. The
@@ -725,6 +726,7 @@ jobs:
           CROSS_OS_FULL: ${{ steps.detect-main.outputs.cross_os_full }}
           BUILD_SHARDS: ${{ steps.detect.outputs.build_shards }}
           PR_SHARDED: ${{ steps.detect.outputs.pr_sharded }}
+          WINDOWS_PR_SHARDED: ${{ steps.detect.outputs.windows_pr_sharded }}
           NEEDS_SWIFT: ${{ steps.toolchains.outputs.needs_swift }}
           NEEDS_ELIXIR: ${{ steps.toolchains.outputs.needs_elixir }}
           NEEDS_RUST: ${{ steps.toolchains.outputs.needs_rust }}
@@ -787,15 +789,25 @@ jobs:
               # full matrix rather than silently narrowing coverage.
               return None
 
-          def validate_pr_shards(plan):
-            """Validate the persisted Linux partition before making matrix rows."""
-            if not isinstance(plan, dict) or plan.get("pr_sharding_selected") is not True:
-              raise SystemExit("PR shard selection says true but build plan has no selected PR partition")
+          # Each leg adaptive PR sharding may split: (name in messages, plan
+          # selection field, plan partition field, runner of its rows). The two
+          # partitions are independent; each is checked against its own
+          # platform state. There is no macOS leg: pull requests get no macOS row.
+          PR_SHARD_LEGS = {
+            "linux": ("Linux", "pr_sharding_selected", "pr_shards", "ubuntu-latest"),
+            "windows": ("Windows", "windows_pr_sharding_selected", "windows_pr_shards", "windows-2025"),
+          }
+
+          def validate_pr_shards(plan, goos="linux"):
+            """Validate one persisted PR partition before making its matrix rows."""
+            label, selected_key, shards_key, runner = PR_SHARD_LEGS[goos]
+            if not isinstance(plan, dict) or plan.get(selected_key) is not True:
+              raise SystemExit(f"{label} PR shard selection says true but build plan has no selected {label} PR partition")
             if plan.get("schema_version") != 1:
               raise SystemExit("PR shard plan has an unsupported schema version")
             if plan.get("force") is True:
               raise SystemExit("forced build plan cannot select incremental PR shards")
-            state = (plan.get("platform_overrides") or {}).get("linux")
+            state = (plan.get("platform_overrides") or {}).get(goos)
             if state is None:
               affected = plan.get("affected_packages")
               edges = plan.get("dependency_edges", [])
@@ -803,9 +815,9 @@ jobs:
               affected = state.get("affected_packages")
               edges = state.get("dependency_edges", [])
             else:
-              raise SystemExit("malformed Linux platform state in PR shard plan")
+              raise SystemExit(f"malformed {label} platform state in PR shard plan")
             if not isinstance(affected, list) or not affected:
-              raise SystemExit("PR shard plan has a null or empty Linux affected set")
+              raise SystemExit(f"PR shard plan has a null or empty {label} affected set")
             package_entries = plan.get("packages")
             if not isinstance(package_entries, list):
               raise SystemExit("PR shard plan has no package inventory")
@@ -813,21 +825,21 @@ jobs:
             if len(known) != len(package_entries) or None in known:
               raise SystemExit("PR shard plan package inventory is malformed")
             if len(set(affected)) != len(affected) or not set(affected) <= known:
-              raise SystemExit("PR shard plan Linux affected set is malformed")
-            shards = plan.get("pr_shards")
+              raise SystemExit(f"PR shard plan {label} affected set is malformed")
+            shards = plan.get(shards_key)
             if not isinstance(shards, list) or not 2 <= len(shards) <= 3:
-              raise SystemExit("PR shard plan must contain two or three shards")
+              raise SystemExit(f"{label} PR shard plan must contain two or three shards")
             if not isinstance(edges, list):
-              raise SystemExit("PR shard plan Linux dependency edges are malformed")
+              raise SystemExit(f"PR shard plan {label} dependency edges are malformed")
             normalized_edges = []
             for edge in edges:
               if not isinstance(edge, list) or len(edge) != 2 or not set(edge) <= known:
-                raise SystemExit("PR shard plan has an invalid Linux dependency edge")
+                raise SystemExit(f"PR shard plan has an invalid {label} dependency edge")
               normalized_edges.append(edge)
             affected_set = set(affected)
             for before, after in normalized_edges:
               if after in affected_set and before not in affected_set:
-                raise SystemExit(f"Linux affected set omits prerequisite {before} of {after}")
+                raise SystemExit(f"{label} affected set omits prerequisite {before} of {after}")
             assigned_all = []
             entries = []
             for index, shard in enumerate(shards):
@@ -850,8 +862,8 @@ jobs:
               if not isinstance(languages, dict):
                 raise SystemExit(f"PR shard {index} has malformed language metadata")
               entries.append({
-                "os": "ubuntu-latest",
-                "label": f"ubuntu-latest pr-shard-{index + 1}-of-{len(shards)}",
+                "os": runner,
+                "label": f"{runner} pr-shard-{index + 1}-of-{len(shards)}",
                 "sharded": False,
                 "pr_shard": True,
                 "shard_index": index,
@@ -859,8 +871,43 @@ jobs:
                 "languages": sorted(name for name, needed in languages.items() if needed is True),
               })
             if len(assigned_all) != len(set(assigned_all)) or set(assigned_all) != set(affected):
-              raise SystemExit("PR shard assignments do not exactly cover the Linux affected set")
+              raise SystemExit(f"PR shard assignments do not exactly cover the {label} affected set")
             return entries
+
+          # The Windows `Build and test affected packages` step runs only when
+          # one of these is true (see its `if:`). Without that step a Windows
+          # row builds nothing, so splitting it would only multiply setup.
+          WINDOWS_PACKAGE_BUILD_FLAGS = (
+            "NEEDS_SWIFT",
+            "NEEDS_ELIXIR",
+            "NEEDS_DOTNET",
+            "NEEDS_OCAML",
+            "RUN_WINDOWS_OS_SUITES",
+            "RUN_WINDOWS_RECIPES",
+          )
+
+          def windows_pr_rows(plan):
+            """The Windows rows of an incremental PR: shard rows or the one row.
+
+            The persisted partition is checked whenever detect reports it, and
+            a plan that selected one without detect reporting it is rejected,
+            so a disagreement fails here rather than in a worker."""
+            if os.environ.get("WINDOWS_PR_SHARDED") == "true":
+              if plan is None:
+                raise SystemExit("detect selected Windows PR sharding but the persisted build plan is unreadable")
+              shard_rows = validate_pr_shards(plan, "windows")
+              if any(flag(name) for name in WINDOWS_PACKAGE_BUILD_FLAGS):
+                return shard_rows, True
+              return [WINDOWS], False
+            if isinstance(plan, dict) and plan.get("windows_pr_sharding_selected") is True:
+              raise SystemExit("build plan selected Windows PR shards but detect did not report them")
+            return [WINDOWS], False
+
+          def is_primary_windows_row(entry):
+            """Mirror of the one-off Windows step condition
+            `matrix.pr_shard != true || matrix.shard_index == 0`: the unsharded
+            row, Windows PR shard 0, or any cross-OS full-build row."""
+            return entry.get("os") == WINDOWS["os"] and (entry.get("pr_shard") is not True or entry.get("shard_index") == 0)
 
           # NN47 needs actual MSVC evidence, not a green Unix-only roll-up.
           # Use the dependency-aware Windows plan, never a checkpoint/input path.
@@ -957,8 +1004,9 @@ jobs:
           print("vos_core_windows_valid=" + str(vos_core_windows_valid).lower())
 
           pr_sharded = False
+          windows_pr_sharded = False
           if os.environ["FULL_BUILD"] == "true":
-            if os.environ.get("PR_SHARDED") == "true":
+            if os.environ.get("PR_SHARDED") == "true" or os.environ.get("WINDOWS_PR_SHARDED") == "true":
               raise SystemExit("forced full build cannot also select adaptive incremental PR shards")
             shards = json.loads(os.environ.get("BUILD_SHARDS") or "[]")
             entries = [
@@ -1010,22 +1058,36 @@ jobs:
             # daily cross-OS full build above repeats every shard on macOS, so
             # a macOS-only regression is caught there, up to a day later, and
             # fixed forward.
+            windows_candidates, windows_split = windows_pr_rows(plan)
             if needs_windows():
-              entries.append(WINDOWS)
+              entries.extend(windows_candidates)
+              windows_pr_sharded = windows_split
             shard_count = 0
           else:
             entries = [LINUX]
             shard_count = 0
             pr_sharded = False
 
-          if incremental_pr and vos_core_windows_required:
+          if incremental_pr:
+            # The one-off Windows steps (ADJ, MSVC, VOS, Swift, LANG, Venture,
+            # Mosaic XAML, Windows-only Clippy, Warrant) run only on the primary
+            # Windows row. Zero primary rows would skip them on every shard;
+            # two would run them twice.
             windows_rows = [entry for entry in entries if entry.get("os") == WINDOWS["os"]]
-            if len(windows_rows) != 1 or windows_rows[0].get("sharded") is not False or windows_rows[0].get("pr_shard") is not False:
-              raise SystemExit("selected VOS core Windows runtime requires exactly one unsharded Windows PR row")
+            primary_rows = [entry for entry in windows_rows if is_primary_windows_row(entry)]
+            if windows_rows and len(primary_rows) != 1:
+              raise SystemExit("Windows PR rows must contain exactly one primary row for the one-off Windows steps")
+            if any(entry.get("sharded") is not False for entry in windows_rows):
+              raise SystemExit("incremental Windows PR rows must not use full-build shards")
+
+          if incremental_pr and vos_core_windows_required:
+            if len(primary_rows) != 1:
+              raise SystemExit("selected VOS core Windows runtime requires exactly one primary Windows PR row")
 
           print("build_matrix=" + json.dumps(entries, separators=(",", ":")))
           print(f"shard_count={shard_count}")
           print("pr_sharded=" + str(pr_sharded).lower())
+          print("windows_pr_sharded=" + str(windows_pr_sharded).lower())
           PY
 
       - name: Upload build plan
@@ -1103,7 +1165,7 @@ jobs:
 
       - name: Set up Dart for build-tool conformance
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -1285,7 +1347,7 @@ jobs:
 
       - name: Set up Dart for native build-tool contract consumers
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -1585,10 +1647,10 @@ jobs:
           # the build tool selects the crate; this keeps it always on.
           python3 code/scripts/bootstrap_harness_conformance.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_bootstrap_harness_conformance.py'
-          # VER05: the PBT property engine's conformance corpus (pbt-v1) and its
-          # independent reference.
-          python3 code/scripts/pbt_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_pbt_conformance.py'
+          # VER05 pbt-v1 conformance runs at package level from
+          # python/test-bootstrap's BUILD files; the build tool selects
+          # that package when the pbt-v1 corpus, the validator, its
+          # tests, or tfv.py change (issue #21974).
           # VER06: the coverage-guided fuzz engine's conformance corpus (fuzz-v1) and its
           # independent reference.
           python3 code/scripts/fuzz_conformance.py
@@ -1789,7 +1851,7 @@ jobs:
           filter: blob:none
 
       - name: Set up Dart
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
 
       - name: Verify generated fixtures and Dart consumers
         shell: bash
@@ -2518,7 +2580,7 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Dart toolchain
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -2569,7 +2631,7 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Dart toolchain
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -3121,13 +3183,13 @@ jobs:
 
       - name: Set up Dart
         if: needs.detect.outputs.needs_mosaic_flutter_runtime == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
       - name: Set up Flutter
         if: needs.detect.outputs.needs_mosaic_flutter_runtime == 'true'
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.44.0'
           channel: stable
@@ -4760,7 +4822,7 @@ jobs:
           PY
 
       - name: Test ADJ Windows Job containment
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         run: python -m unittest discover -s code/scripts/tests -p test_adj_stdlib_provenance.py -k windows_job -k process_tree -k windows_containment -k job_close_root -k raw_pipe_close -k stuck_stdout -k stuck_drain
 
@@ -4786,7 +4848,7 @@ jobs:
       # A single bootstrap invocation covers these consumers — invoking it twice would
       # double-prepend the MSVC environment.
       - name: Test MSVC environment bootstrap
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         run: python -m unittest discover -s code/scripts/tests -p 'test_setup_msvc_dev_cmd.py'
 
@@ -4796,7 +4858,7 @@ jobs:
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
       - name: Validate bounded C JSON with MSVC
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_c_bounded_json_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_c_bounded_json_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         env:
@@ -4812,7 +4874,7 @@ jobs:
           finally { Pop-Location }
 
       - name: Validate native C dense training with MSVC
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_c_neural_framework_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_c_neural_framework_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         env:
@@ -4829,7 +4891,7 @@ jobs:
           finally { Pop-Location }
 
       - name: Validate bounded C++ JSON with MSVC
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_cpp_bounded_json_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         env:
@@ -4846,7 +4908,7 @@ jobs:
           finally { Pop-Location }
 
       - name: Validate native C++ dense training with MSVC
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_cpp_neural_framework_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_cpp_neural_framework_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         env:
@@ -5088,7 +5150,7 @@ jobs:
 
       - name: Run selected VOS core Rust packages on native Windows
         id: vos-core-windows-runtime
-        if: runner.os == 'Windows' && needs.detect.outputs.vos_core_windows_required == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.vos_core_windows_required == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: bash
         timeout-minutes: 60
         env:
@@ -5134,7 +5196,7 @@ jobs:
           PY
 
       - name: Verify VOS core Windows runtime selector and outcome
-        if: always() && runner.os == 'Windows' && github.event_name == 'pull_request' && needs.detect.outputs.full_build != 'true'
+        if: always() && runner.os == 'Windows' && github.event_name == 'pull_request' && needs.detect.outputs.full_build != 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: bash
         env:
           REQUIRED: ${{ needs.detect.outputs.vos_core_windows_required }}
@@ -5439,7 +5501,7 @@ jobs:
 
       - name: Set up Dart
         if: needs.detect.outputs.needs_dart == 'true' || needs.detect.outputs.needs_mosaic_flutter_runtime == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -5447,7 +5509,7 @@ jobs:
         # macOS too when the SwiftUI lane runs: Flutter on iOS (UI89 §7.7 step 3)
         # builds there, beside the SwiftUI iOS gates.
         if: needs.detect.outputs.needs_mosaic_flutter_runtime == 'true' && (runner.os == 'Linux' || (runner.os == 'macOS' && needs.detect.outputs.needs_mosaic_swift_runtime == 'true'))
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.44.0'
           channel: stable
@@ -5994,7 +6056,7 @@ jobs:
       # Windows BUILD owns this direct negctl unit suite; run it here when the
       # same consumer appears in the detected plan.
       - name: Test Warrant negative-control wrapper on Windows
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         run: |
           $plan = Get-Content build-plan.json -Raw | ConvertFrom-Json
@@ -6008,7 +6070,7 @@ jobs:
       # Print the bounded native D215 relation even when warrant-grammar builds
       # successfully (the build tool captures successful package output).
       - name: Report native Windows Warrant PID relation
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         timeout-minutes: 2
         shell: pwsh
         run: |
@@ -6193,7 +6255,7 @@ jobs:
           }
 
       - name: Build and test affected Swift packages on Windows
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_swift == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_swift == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         run: |
           $planFlag = @()
@@ -6214,7 +6276,7 @@ jobs:
       # Rust-only Windows changes do not enter the general BUILD step. This
       # separate runtime gate must link and launch executables, not just lint.
       - name: Test LANG Windows native execution
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_lang_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_lang_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         working-directory: code/packages/rust
         env:
@@ -6230,7 +6292,7 @@ jobs:
           }
 
       - name: Build and test Venture Windows acceptance
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_venture_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_venture_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         env:
           # GitHub-hosted Windows workers do not provide a reliable interactive
@@ -6268,6 +6330,7 @@ jobs:
 
       - name: Round-trip Rust engine through standard SwiftUI binding
         if: runner.os == 'macOS' && needs.detect.outputs.needs_mosaic_swift_runtime == 'true'
+        id: swift_runtime
         shell: bash
         # 16 minutes before Journal's iOS gate (UI89 §2.4) joined it, about 25
         # after; Engram's (§2.5) adds a second engine and app build, and
@@ -6627,10 +6690,11 @@ jobs:
           # the launch above left; `xcodebuild test` installs the app fresh.
           xcrun simctl uninstall "$ipad" dev.codingadventures.trestle
           trestle_ui_test_log="$RUNNER_TEMP/mosaic-trestle-ios-ui-test.log"
+          trestle_ui_test_result="$RUNNER_TEMP/mosaic-trestle-ios-ui-test.xcresult"
           (
             cd "$ios_linked_output/swiftui/iOS"
             TIMEFORMAT='KILN_TIMING xcodebuild_test app=trestle real_s=%R user_s=%U sys_s=%S'
-            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
+            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" -resultBundlePath "$trestle_ui_test_result" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
           )
           # The count, not just the exit status, as for Journal below.
           grep -q 'Executed 1 test, with 0 failures' "$trestle_ui_test_log"
@@ -6794,6 +6858,17 @@ jobs:
             time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-navigation-split-ios" CODE_SIGNING_ALLOWED=NO build
           )
 
+      - name: Upload failed Trestle iPad UI diagnostics
+        if: failure() && runner.os == 'macOS' && steps.swift_runtime.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: trestle-ipad-ui-failure-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/mosaic-trestle-ios-ui-test.xcresult
+            ${{ runner.temp }}/mosaic-trestle-ios-ui-test.log
+          if-no-files-found: ignore
+          retention-days: 7
+
       # UI89 §7 (steps 3 and 4): Trestle, Journal and Engram through the
       # Flutter backend, on iOS. Each engine is built as iOS dynamic
       # libraries. Flutter's native assets bundle a dylib as a framework, so
@@ -6843,7 +6918,7 @@ jobs:
       # merge, on runners that were already running out of disk.
 
       - name: Build concrete Mosaic TaskApp WinUI shell
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 15
         run: |
@@ -7086,7 +7161,7 @@ jobs:
       # runtime's props on it. Linux cannot run WinUI, so this lane is where
       # the switch is exercised.
       - name: Resize the WinUI layout-variants fixture (UI48 §7.11)
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 15
         run: |
@@ -7144,7 +7219,7 @@ jobs:
           Remove-Item Env:MOSAIC_APP_STATE_PATH -ErrorAction SilentlyContinue
 
       - name: Round-trip Rust engine through standard XAML binding
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -7220,7 +7295,7 @@ jobs:
       # above, so what is tested is what shipped; run here, rather than on
       # Linux, so the save's move-into-place runs on NTFS.
       - name: Check the XAML platform library headless
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -7245,7 +7320,7 @@ jobs:
           }
 
       - name: Upload failed Mosaic TaskApp WinUI diagnostics
-        if: failure() && runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: failure() && runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         uses: actions/upload-artifact@v7
         with:
           name: mosaic-xaml-taskapp-diagnostics
@@ -7283,7 +7358,7 @@ jobs:
       # This is clippy only — no tests. Driving GDI/Direct2D rendering tests on
       # a headless runner is a separate question from linting the source.
       - name: Clippy Windows-only Rust crates
-        if: needs.detect.outputs.needs_rust == 'true' && runner.os == 'Windows'
+        if: needs.detect.outputs.needs_rust == 'true' && runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: bash
         run: |
           set -euo pipefail
@@ -7828,6 +7903,7 @@ jobs:
           VOS_CORE_WINDOWS_PACKAGES: ${{ needs.detect.outputs.vos_core_windows_packages }}
           VOS_CORE_WINDOWS_VALID: ${{ needs.detect.outputs.vos_core_windows_valid }}
           PR_SHARDED: ${{ needs.detect.outputs.pr_sharded }}
+          WINDOWS_PR_SHARDED: ${{ needs.detect.outputs.windows_pr_sharded }}
           MOSAIC_LINUX_RUNTIME_RESULT: ${{ needs['mosaic-linux-runtime'].result }}
           GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED: ${{ needs.detect.outputs.run_go_build_tool_native_resolver }}
           GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT: ${{ needs['go-build-tool-native-resolver'].result }}
@@ -7872,6 +7948,12 @@ jobs:
           esac
           if [ "$PR_SHARDED" = "true" ] && [ "$BUILD_RESULT" != "success" ]; then
             echo "::error::adaptive PR sharding was selected but the aggregate build matrix did not succeed (result: $BUILD_RESULT)"
+            fail=1
+          fi
+          # The aggregate covers every Windows shard: one failed, cancelled or
+          # skipped shard leaves the Windows affected set partly unbuilt.
+          if [ "$WINDOWS_PR_SHARDED" = "true" ] && [ "$BUILD_RESULT" != "success" ]; then
+            echo "::error::adaptive Windows PR sharding was selected but the aggregate build matrix did not succeed (result: $BUILD_RESULT)"
             fail=1
           fi
           if [ "$EVENT_NAME" = "pull_request" ] && [ "$FULL_BUILD" != "true" ]; then
