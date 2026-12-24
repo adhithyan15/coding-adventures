@@ -68,16 +68,36 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_adjudication_no_interpretive_gating.)
 % ============================================================================
+% CITATIONS (#15173). This note supersedes what the header above says about the
+% envelope and the spans: each row other than digestive now carries its own
+% `source` and `locator`. The respiratory and circulatory rows quote sentences
+% that name the system, from SEER and NHLBI rather than the image pages above.
+% The muscular sentence speaks of muscle tissue, not of a "muscular system".
 
 table body_system_function {
     columns system, function
 
     row (digestive, breaks_down_food)
-    row (respiratory, breathing)
-    row (circulatory, moves_blood)
-    row (nervous, controls_body)
-    row (skeletal, supports_body)
-    row (muscular, movement)
+    row (respiratory, breathing) {
+        source "When the respiratory system is mentioned, people generally think of breathing, but breathing is only one of the activities of the respiratory system."
+        locator "https://training.seer.cancer.gov/anatomy/respiratory/"
+    }
+    row (circulatory, moves_blood) {
+        source "Your heart is at the center of your circulatory system. This system is a network of blood vessels, such as arteries, veins, and capillaries, that carries blood to and from all areas of your body."
+        locator "https://www.nhlbi.nih.gov/health/heart"
+    }
+    row (nervous, controls_body) {
+        source "Together, your brain and spinal cord serve as the main \"processing center\" for the entire nervous system, and control all the functions of your body."
+        locator "https://medlineplus.gov/ency/article/007456.htm"
+    }
+    row (skeletal, supports_body) {
+        source "The bones of the skeleton provide support for the soft tissues."
+        locator "https://medlineplus.gov/ency/imagepages/9065.htm"
+    }
+    row (muscular, movement) {
+        source "Muscle tissue is composed primarily of contractile cells. Contractile cells have the ability to produce movement."
+        locator "https://medlineplus.gov/ency/imagepages/9676.htm"
+    }
 
     source "The esophagus, stomach, large and small intestine, aided by the liver, gallbladder and pancreas convert the nutritive components of food into energy and break down the non-nutritive components into waste to be excreted through the large intestine."
     locator "https://medlineplus.gov/ency/imagepages/1090.htm"

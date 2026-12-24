@@ -4,6 +4,7 @@ import copy
 import hashlib
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -908,19 +909,107 @@ class OcamlToolchainWorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(toolchain.ContractError, "action allowlist"):
             toolchain.validate_workflow_text(self.manifest, workflow)
 
-    def test_rejects_target_missing_from_only_fresh_matrix(self) -> None:
-        entry = (
-            "          - target: macos-arm64\n"
-            "            runner: macos-15\n"
-            "            runner-os: macOS\n"
-            "            runner-arch: ARM64\n"
-        )
-        self.assertEqual(2, self.workflow.count(entry))
+    def _matrix_rows(self) -> list[dict[str, str]]:
+        return [
+            {
+                "target": name,
+                "runner": target["runner"],
+                "runner-os": target["runner_os"],
+                "runner-arch": target["runner_arch"],
+            }
+            for name, target in self.manifest["targets"].items()
+        ]
 
+    def test_macos_runs_only_on_the_daily_schedule_and_dispatch(self) -> None:
+        # The expression keeps every target for scheduled/dispatched runs and
+        # drops only macOS for pull requests and pushes.
+        expression = toolchain.scheduled_matrix_include_expression(self._matrix_rows())
+        # The two single-quoted literals are the daily list, then the
+        # per-change list.
+        daily, per_change = (
+            json.loads(literal) for literal in re.findall(r"'(\[[^']*\])'", expression)
+        )
+        self.assertEqual(
+            ["linux-x64", "macos-arm64", "windows-x64"],
+            [row["target"] for row in daily],
+        )
+        self.assertEqual(
+            ["linux-x64", "windows-x64"], [row["target"] for row in per_change]
+        )
+        self.assertIn("github.event_name == 'schedule'", expression)
+        self.assertIn("github.event_name == 'workflow_dispatch'", expression)
+        # Both matrices carry it, and nothing else lists a target statically.
+        self.assertEqual(2, self.workflow.count(f"include: {expression}\n"))
+        self.assertNotIn("- target: macos-arm64", self.workflow)
+
+    def test_rejects_quote_inside_a_matrix_value(self) -> None:
+        rows = self._matrix_rows()
+        rows[0]["runner"] = "ubuntu-24.04' || 'x"
+        with self.assertRaisesRegex(toolchain.ContractError, "single quotes"):
+            toolchain.scheduled_matrix_include_expression(rows)
+
+    def test_rejects_matrix_drift_in_only_one_job(self) -> None:
+        expression = toolchain.scheduled_matrix_include_expression(self._matrix_rows())
+        daily_macos = (
+            '{"target":"macos-arm64","runner":"macos-15",'
+            '"runner-os":"macOS","runner-arch":"ARM64"},'
+        )
+        self.assertEqual(1, expression.count(daily_macos))
+        cases = (
+            # macOS dropped from the daily run of the fresh-solve job only.
+            expression.replace(daily_macos, "", 1),
+            # macOS back on every pull request.
+            expression.replace(
+                "|| '[",
+                "|| '[" + daily_macos,
+                1,
+            ),
+            # The schedule test inverted, so macOS runs on changes instead.
+            expression.replace("== 'schedule'", "!= 'schedule'", 1),
+        )
+        for index, mutated in enumerate(cases):
+            with self.subTest(case=index):
+                self.assertNotEqual(expression, mutated)
+                workflow = self.workflow.replace(expression, mutated, 1)
+                with self.assertRaisesRegex(toolchain.ContractError, "target matrix"):
+                    toolchain.validate_workflow_text(self.manifest, workflow)
+
+    def test_rejects_a_static_three_target_matrix(self) -> None:
+        # The old form ran macOS on every change; it must not come back.
+        expression = toolchain.scheduled_matrix_include_expression(self._matrix_rows())
+        static = "\n" + "".join(
+            f"          - target: {row['target']}\n"
+            f"            runner: {row['runner']}\n"
+            f"            runner-os: {row['runner-os']}\n"
+            f"            runner-arch: {row['runner-arch']}\n"
+            for row in self._matrix_rows()
+        ).rstrip("\n")
+        workflow = self.workflow.replace(f"include: {expression}", "include:" + static, 1)
+        self.assertNotEqual(self.workflow, workflow)
         with self.assertRaisesRegex(toolchain.ContractError, "target matrix"):
-            toolchain.validate_workflow_text(
-                self.manifest, self.workflow.replace(entry, "", 1)
-            )
+            toolchain.validate_workflow_text(self.manifest, workflow)
+
+    def test_rejects_missing_or_changed_daily_schedule(self) -> None:
+        schedule = "  schedule:\n    - cron: '37 7 * * *'\n"
+        self.assertEqual(1, self.workflow.count(schedule))
+        cases = (
+            (self.workflow.replace(schedule, "", 1), "on keys"),
+            (
+                self.workflow.replace("'37 7 * * *'", "'37 7 * * 0'", 1),
+                "on.schedule",
+            ),
+            (
+                self.workflow.replace(
+                    schedule, schedule + "    - cron: '0 * * * *'\n", 1
+                ),
+                "on.schedule",
+            ),
+        )
+        for index, (workflow, message) in enumerate(cases):
+            with self.subTest(case=index), self.assertRaisesRegex(
+                toolchain.ContractError, message
+            ):
+                toolchain.validate_workflow_text(self.manifest, workflow)
 
     def test_rejects_required_commands_hidden_in_comments(self) -> None:
         cases = (

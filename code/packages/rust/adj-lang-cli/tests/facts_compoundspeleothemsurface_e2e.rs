@@ -110,30 +110,12 @@ fn both_premises_citations_survive_the_composition() {
         "the growth-surface premise is cited: {out}"
     );
 
-    // *** A LIMITATION, PINNED DELIBERATELY SO IT IS NOT MISREAD AS A
-    // FEATURE. *** Provenance in this stdlib is attached at TABLE level: a
-    // table's `source` envelope and its `cites` corroborations cover every
-    // row, not the row that happened to match. So the two answers here are
-    // provenanced IDENTICALLY -- the cave_floor answer carries the same
-    // citation list as the cave_ceiling one, with the stalactite sentence
-    // as its primary citation and the stalagmite sentence only as a
-    // corroboration.
-    //
-    // An earlier draft of this test asserted the opposite: that the ceiling
-    // answer traced to the stalactite sentence and the floor answer to the
-    // stalagmite one. That claim was FALSE, and worse, the assertions
-    // "passed" -- both sentences appear in the output of any single
-    // successful use of the growth-surface table, so the test proved
-    // nothing while reading as though it proved per-answer attribution.
-    //
-    // The sharpest way to pin it: ask a question with exactly ONE answer,
-    // about the FLOOR. Under row-level provenance that answer would carry
-    // only the stalagmite sentence. Under table-level provenance it also
-    // carries the stalactite sentence, which is about the ceiling and
-    // played no part in this particular answer. Asserting that keeps the
-    // limitation visible and will fail loudly if row-level provenance ever
-    // lands -- at which point this test and the headers describing
-    // table-level provenance should be revisited together.
+    // Attribution is per row (#13893). The sharpest check is a question with
+    // exactly ONE answer, about the floor: it must cite the stalagmite
+    // sentence and must NOT cite the stalactite one, which is about the
+    // ceiling and played no part. The positive check above comes first for a
+    // reason: a two-answer query contains both sentences whether or not
+    // attribution works, so only the absence here proves anything.
     let dir = scratch("prov_floor");
     place(&dir);
     let program = case(&dir, "compound_speleothem_surface($C, cave_floor)");
@@ -144,10 +126,12 @@ fn both_premises_citations_survive_the_composition() {
         "this query has exactly one answer, about the floor: {out}"
     );
     assert!(
-        out.contains("Stalactites are the most common and most familiar of all speleothems"),
-        "provenance is table-level: a floor-only answer still carries the ceiling row's \
-         sentence. If this ever fails, row-level provenance has landed and the claims in \
-         compound-speleothem-surface.adj's header need revisiting: {out}"
+        out.contains("Stalagmites are convex floor deposits"),
+        "the floor answer cites the stalagmite row's sentence: {out}"
+    );
+    assert!(
+        !out.contains("Stalactites are the most common"),
+        "the floor answer must not carry the ceiling row's sentence: {out}"
     );
 }
 
