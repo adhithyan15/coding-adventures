@@ -211,6 +211,28 @@ DoS-immune on user `re:` patterns, unlike a backtracker. Decomposed:
     holds and whichever other term matches first. Only patterns made from the
     collection itself (the current deck's name, for `deck:current`) are compiled
     when first used, under the same limits.
+  - **Engram search: plain terms (#22643).** A term that is not `re:` costs no
+    match units when it is a plain substring or name, so it must not cost work
+    that grows with the term on every card.
+    - *Prepared once.* Each plain pattern is HTML-entity decoded, folded (ASCII
+      lower case, or the `nc` normalisation) and unescaped **while the query is
+      parsed**, in both forms (as typed and, if different, decoded). This covers
+      text, `nc:`, `sc:`, `w:`, field names and values, deck, preset, note type,
+      template and tag names, and the text of `dupe:`. Glob programs are looked
+      up then too. Matching a card only folds the card's own text. Only names
+      taken from the collection, for `deck:current`, are prepared while
+      matching. Results do not change.
+    - *Bounded entity lookahead.* The decoder looks for the `;` of a named
+      entity only within the longest name in its table plus 2 bytes (from the
+      `&` through the `;`), so decoding is linear. A numeric reference may be
+      any length (leading zeros are accepted), so after `&#` it reads on only
+      while the bytes can occur in a number (`#`, `x`, `X`, `+`, hex digits);
+      `&` is not one, so no byte is read for two references. Every input decodes
+      as it did with an unbounded search.
+    - *No per-term cap.* With patterns prepared once, the work a plain term does
+      on a card is linear in the card's text (a term longer than the text is
+      rejected by its length), so no limit on one term's length is added beyond
+      the 262,144 bytes of the query.
   - **Engram search: errors.** A pattern that is refused at compile time or
     exceeds the budget makes the search return a `SearchError` saying so, never
     an empty or partial result. The card browser shows that message in its
