@@ -125,8 +125,11 @@ var ciWorkflowUnsafeMarkers = []string{
 // If git cannot produce the patch, the answer is every toolchain: an empty
 // patch would read as "no toolchain-scoped change" and leave the edited
 // toolchain setup unexercised, so a failure must not look like that.
-func AnalyzeCIWorkflowChanges(repoRoot, diffBase string) CIWorkflowChange {
-	patch, err := getFileDiff(repoRoot, diffBase, CIWorkflowPath)
+//
+// git is the program and environment the composer resolved (issue
+// #22197); the zero value fails, so the answer is every toolchain.
+func AnalyzeCIWorkflowChanges(git gitexec.Git, repoRoot, diffBase string) CIWorkflowChange {
+	patch, err := getFileDiff(git, repoRoot, diffBase, CIWorkflowPath)
 	if err != nil {
 		return allToolchains()
 	}
@@ -361,7 +364,7 @@ var errUnreadablePatch = errors.New("patch has a file header but no hunk")
 // getFileDiff returns the zero-context patch of one file since diffBase,
 // trying the merge base first and the two tips second. An error means git
 // gave no usable answer, which callers must not read as "no change".
-func getFileDiff(repoRoot, diffBase, relativePath string) (string, error) {
+func getFileDiff(git gitexec.Git, repoRoot, diffBase, relativePath string) (string, error) {
 	// gitexec adds --no-ext-diff and --no-textconv (a patch-mode diff would
 	// otherwise run diff.external or a textconv driver named by the
 	// repository's own config, issue #21793) and --no-color --text (so
@@ -371,7 +374,7 @@ func getFileDiff(repoRoot, diffBase, relativePath string) (string, error) {
 		defer cancel()
 		args := append([]string{"--unified=0"}, revisions...)
 		args = append(args, "--", relativePath)
-		return gitexec.CommandContext(ctx, repoRoot, "diff", args...).Output()
+		return git.CommandContext(ctx, repoRoot, "diff", args...).Output()
 	}
 	out, err := run(diffBase + "...HEAD")
 	if err != nil {
