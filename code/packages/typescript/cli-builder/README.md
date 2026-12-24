@@ -342,7 +342,8 @@ Besides the structural rules in the specification, loading throws `SpecError` wh
   `constructor`;
 - `requires` has a cycle, a flag requiring itself and a cycle among global flags
   included;
-- a string or key holds a control, text-direction or zero-width character
+- a string or key holds a control, text-direction or invisible character (every
+  default-ignorable one, variation selectors included) or a lone surrogate
   (`SpecUnsafeTextError`). TAB, LF and CR are allowed inside a `default`, and
   help shows them as `\t`, `\n`, `\r`;
 - it is over a limit (`SpecLimitError`, with `code` and `limit`).
