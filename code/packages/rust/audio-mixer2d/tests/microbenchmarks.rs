@@ -87,7 +87,7 @@ fn populate_16_voices(mixer: &mut AudioMixer) {
                 release_ticks: 128,
             },
             volume_q8: 200,
-            pan: ((i as i8) * 15).wrapping_sub(60),
+            pan: ((i as i16) * 15 - 120) as i8,
             priority: i as u8,
         };
         mixer.trigger_voice(&spec).expect("trigger");
