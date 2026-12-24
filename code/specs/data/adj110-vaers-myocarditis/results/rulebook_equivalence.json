@@ -29,7 +29,7 @@
   "subclinical_confirmed": 498,
   "subclinical_probable": 2822
  },
- "rulebook_sha256": "25e57f767837d8b00fcc996eead0b0dc49095906abf8cbd36312db236cc1b9e2",
+ "rulebook_sha256": "0b03f05dddcc4e891c39c5b66a247513f6d198530c609a21e35efd4f6659c636",
  "suites": {
   "random": {
    "agree": 20000,
