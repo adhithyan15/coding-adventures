@@ -252,3 +252,18 @@ fn repetitions_standing_together_are_judged() {
     }
     refusal("any number of (\"a,\", \",\"), any number of (\"a,\", \",\"), \"a,\"");
 }
+
+/// Several copies of a DNS-like label over `letter`, which is hundreds of
+/// ranges, joined by a mark. The check that a run fills its item searches the
+/// run's ranges by halves and is charged for that; charged for a look at every
+/// range, three copies ran out of the default budget.
+#[test]
+fn several_labels_over_a_large_set_compile_within_the_budget() {
+    let label = "letter, optional (between 0 and 5 of (letter or \"-\"), letter)";
+    for copies in [3, 4] {
+        let body = vec![label; copies].join(", \"/\", ");
+        if let Err(Diagnostics(found)) = built(&body) {
+            panic!("{copies} copies: {found:?}");
+        }
+    }
+}

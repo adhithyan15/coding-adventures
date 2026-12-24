@@ -952,8 +952,12 @@ fn filling(seq: &[El], of: &[El], budget: &mut Budget) -> Done<bool> {
     else {
         return Ok(false);
     };
-    // Every range or character of `of` is looked for among the run's ranges,
-    // so the work is the product.
+    // Every range or character of `of` is looked for among the run's ranges.
+    // `run` is sorted and merged (`sets::normalize`), so each is found by
+    // halving, in at most `log2(run) + 1` looks: that, and not the whole run,
+    // is what is charged. Charging the product of the two counts refused a
+    // few copies of a DNS-like label of `letter`, which has hundreds of
+    // ranges, for work that was never done.
     let parts: usize = of
         .iter()
         .map(|el| match &el.kind {
@@ -962,11 +966,15 @@ fn filling(seq: &[El], of: &[El], budget: &mut Budget) -> Done<bool> {
             _ => 1,
         })
         .sum();
-    budget.step(parts.saturating_mul(run.len()))?;
-    let held = |c: u32| run.iter().any(|&(a, b)| a <= c && c <= b);
+    let looks = run.len().max(1).ilog2() as usize + 1;
+    budget.step(parts.saturating_mul(looks))?;
     // `run` is sorted and merged, so a range is held whole by one of its
-    // ranges or not at all.
-    let holds = |&(low, high): &(u32, u32)| run.iter().any(|&(a, b)| a <= low && high <= b);
+    // ranges or not at all, and that one is the last to start at or before it.
+    let holds = |&(low, high): &(u32, u32)| {
+        let upto = run.partition_point(|&(a, _)| a <= low);
+        upto > 0 && high <= run[upto - 1].1
+    };
+    let held = |c: u32| holds(&(c, c));
     Ok(*max != Some(1)
         && !of.is_empty()
         && of.iter().all(|el| match &el.kind {
@@ -1019,26 +1027,59 @@ pub(crate) fn hand_written(
 mod tests {
     use super::*;
 
-    /// Each of `of`'s ranges is looked for among all of the run's, so the
-    /// charge is the product of the two counts, not their sum.
+    /// Each of `of`'s ranges is searched for among the run's by halving, so
+    /// the charge is one look per level for each, and it is enough for the
+    /// deepest search: the run has 200 ranges, so at most 8 looks.
     #[test]
-    fn filling_charges_every_range_against_every_range() {
+    fn filling_charges_each_range_one_search_of_the_run() {
         let span = Span { start: 0, end: 0 };
         let ranges = |n: u32| -> Vec<(u32, u32)> { (0..n).map(|i| (3 * i, 3 * i)).collect() };
         let element = |kind| El { kind, span };
+        let run = |n| {
+            [element(Kind::Repeat {
+                min: 0,
+                max: None,
+                body: vec![element(Kind::Set(ranges(n)))],
+            })]
+        };
         let of = [element(Kind::Set(ranges(100)))];
-        let run = [element(Kind::Repeat {
-            min: 0,
-            max: None,
-            body: vec![element(Kind::Set(ranges(200)))],
-        })];
         let mut budget = Budget {
-            steps: 100 * 200,
+            steps: 100 * 8,
             bytes: 0,
         };
-        assert!(filling(&run, &of, &mut budget).expect("just enough"));
+        assert!(filling(&run(200), &of, &mut budget).expect("just enough"));
         assert_eq!(budget.steps, 0);
-        budget.steps = 100 * 200 - 1;
-        assert!(filling(&run, &of, &mut budget).is_err());
+        budget.steps = 100 * 8 - 1;
+        assert!(filling(&run(200), &of, &mut budget).is_err());
+    }
+
+    /// The halving search says what a look at every range would say, at both
+    /// ends of each range, between ranges and outside them all.
+    #[test]
+    fn filling_finds_what_a_search_of_every_range_finds() {
+        let span = Span { start: 0, end: 0 };
+        let element = |kind| El { kind, span };
+        let held: [(u32, u32); 3] = [(2, 4), (7, 7), (10, 12)];
+        for n in 0..=held.len() {
+            let run = [element(Kind::Repeat {
+                min: 0,
+                max: None,
+                body: vec![element(Kind::Set(held[..n].to_vec()))],
+            })];
+            for low in 0..15 {
+                for high in low..15 {
+                    let of = [element(Kind::Set(vec![(low, high)]))];
+                    let mut budget = Budget {
+                        steps: 100,
+                        bytes: 0,
+                    };
+                    assert_eq!(
+                        filling(&run, &of, &mut budget).expect("enough"),
+                        held[..n].iter().any(|&(a, b)| a <= low && high <= b),
+                        "{n} ranges, {low}..={high}"
+                    );
+                }
+            }
+        }
     }
 }
