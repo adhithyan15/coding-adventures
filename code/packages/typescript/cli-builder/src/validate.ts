@@ -41,7 +41,6 @@
  * @module validate
  */
 
-import { readFileSync } from "fs";
 import { SpecLoader } from "./spec-loader.js";
 import { SpecError } from "./errors.js";
 
@@ -66,6 +65,14 @@ export interface ValidationResult {
   valid: boolean;
   /** Human-readable error messages. Empty array when valid. */
   errors: string[];
+}
+
+/**
+ * Turn whatever the loader threw into a failed result. JavaScript can throw
+ * any value, not only an Error (a getter on a hand-built spec object can).
+ */
+function refusal(e: unknown): ValidationResult {
+  return { valid: false, errors: [e instanceof Error ? e.message : String(e)] };
 }
 
 // ---------------------------------------------------------------------------
@@ -105,9 +112,7 @@ export function validateSpec(specFilePath: string): ValidationResult {
     loader.load();
     return { valid: true, errors: [] };
   } catch (e: unknown) {
-    const message =
-      e instanceof Error ? e.message : String(e);
-    return { valid: false, errors: [message] };
+    return refusal(e);
   }
 }
 
@@ -149,8 +154,6 @@ export function validateSpecObject(
     loader.loadFromObject(raw);
     return { valid: true, errors: [] };
   } catch (e: unknown) {
-    const message =
-      e instanceof Error ? e.message : String(e);
-    return { valid: false, errors: [message] };
+    return refusal(e);
   }
 }

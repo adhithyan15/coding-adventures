@@ -1,4 +1,6 @@
 export * from "./types.js";
+export type { BailReason, HostReport, HostTapOut } from "./host-ports.js";
+export { reportLine, tapText } from "./tap-out.js";
 export * from "./verdict.js";
 export * from "./deep_equal.js";
 export * from "./prng.js";
@@ -16,3 +18,4 @@ export * from "./sat.js";
 export * from "./equality.js";
 export * from "./mock.js";
 export * from "./each.js";
+export { ASSERTED_MARKER, NO_ASSERTION_MARKER } from "./sabotage.js";

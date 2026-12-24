@@ -143,6 +143,7 @@ jobs:
               'code/learning/human-languages/spanish/CHANGELOG.d/*.md'
               'code/packages/typescript/human-language-data/CHANGELOG.d/*.md'
               'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
+              'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
@@ -237,6 +238,9 @@ jobs:
               'code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.d/*.md'
               'code/packages/rust/embeddable-tcp-server/CHANGELOG.d/*.md'
+              'code/packages/rust/smart-home-core/CHANGELOG.d/*.md'
+              'code/packages/rust/smart-home-platform-http/CHANGELOG.d/*.md'
+              'code/packages/rust/smart-home-runtime/CHANGELOG.d/*.md'
               'code/packages/rust/tls-platform/CHANGELOG.d/*.md'
               'code/packages/rust/vault-leases/CHANGELOG.d/*.md'
               'code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md'
@@ -245,6 +249,9 @@ jobs:
               'code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.d/*.md'
               'code/packages/typescript/chief-of-staff-sdk/CHANGELOG.d/*.md'
               'CHANGELOG.d/*.md'
+              'code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md'
+              'code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md'
+              'code/programs/swift/build-tool/CHANGELOG.d/*.md'
             )
             # The migration PR must replace the one provisional Script Ductus
             # fragment while establishing its strict plan. The migration base is
@@ -324,6 +331,7 @@ jobs:
             code/learning/human-languages/urdu/session-map.md \
             code/packages/typescript/human-language-data/CHANGELOG.md \
             code/packages/go/storage-leveldb-read-write/CHANGELOG.md \
+            code/packages/go/storage-lsm-run-store/CHANGELOG.md \
             code/packages/typescript/script-ductus/CHANGELOG.md \
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
@@ -419,6 +427,9 @@ jobs:
             code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md \
             code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md \
             code/packages/rust/embeddable-tcp-server/CHANGELOG.md \
+            code/packages/rust/smart-home-core/CHANGELOG.md \
+            code/packages/rust/smart-home-platform-http/CHANGELOG.md \
+            code/packages/rust/smart-home-runtime/CHANGELOG.md \
             code/packages/rust/tls-platform/CHANGELOG.md \
             code/packages/rust/vault-leases/CHANGELOG.md \
             code/packages/rust/vault-sealed-store/CHANGELOG.md \
@@ -426,6 +437,9 @@ jobs:
             code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
             code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md \
             code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md \
+            code/packages/typescript/capability-ts-generator/CHANGELOG.md \
+            code/programs/dotnet/build-tool-csharp/CHANGELOG.md \
+            code/programs/swift/build-tool/CHANGELOG.md \
             CHANGELOG.md)
           if [ -n "$tracked_doc_monoliths" ]; then
             echo "::error::Generated Markdown aggregates must remain untracked:"
@@ -1257,7 +1271,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: needs.publication_preflight.outputs.release == 'true'
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ needs.publication_preflight.outputs.tag }}
           name: ${{ needs.publication_preflight.outputs.name }}

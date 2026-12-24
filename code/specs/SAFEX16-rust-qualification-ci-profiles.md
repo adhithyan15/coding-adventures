@@ -1016,13 +1016,95 @@ identity below is of the lockfile after merging the #21647 and #22132 changes):
 | --- | --- | --- |
 | `code/packages/rust/Cargo.lock` | `cd98b9cf15d821b9b31fdda2aa1d6a6850570f0f` | `5a049bd740dd7396ba71ff65e7c5bdf56cb615ed8d55edaefaee45eb929b0b90` |
 
+### Reviewed diagnostic compatibility profile extension
+
+The next diagnostic compatibility change is additive to the current combined
+profile. Its tracked integration fixture is the 46th explicit profile input.
+The existing profile inputs, all 14 fixed identity slots, 13-name source-test
+inventory, 13-name API-test inventory, two receipt helper tests, all semantic
+counters, full Unicode domain, configuration checks, resource bounds, workflow
+selection and completion verifier remain in force. The one curated diagnostic
+test is registered separately as one compatibility test; it is not counted as
+a source-language or API-domain test.
+
+Keep the profile at three fixed commands. Command 2 adds the dedicated
+`safex_diagnostic_compatibility` integration target to its existing set of
+unfiltered integration targets. The target contains exactly one test function,
+`curated_diagnostics_follow_the_public_safex13_discriminators`. Register its
+Cargo heading and exact expected test event under command 2. The strict parser
+must account for the target's test events and result summary independently,
+require exactly that one passing event, and continue rejecting filtered tests
+for command 2. Do not apply a global test-name filter to command 2 because that
+would suppress tests in its other integration targets. Command 3 continues to
+select the ignored full-Unicode qualification test separately.
+
+The earlier `ast.rs` row in the seven-source current-main table above
+(`8f0b83621ffe1cc259abaca69ca1f2d37515a764` / SHA-256
+`defa660fd090dbce606efb2f04ad815c36ee10296bde13c062812f974eec2eb3`) is a
+historical snapshot and is superseded for this current 46-input diagnostic
+extension. The authoritative identities for this extension are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/regex-engine/src/ast.rs` | `1f3d7ddb1d7b02e57f6920823d480b1dcf7e5257` | `a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e` |
+| `code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs` | `31177c8136059285a48a2c0ef23f0117f744069e` | `81aeb1020fb893d7bf48b8fa1816616ece2cd88d9365bc5bcabb6c04100b55af` |
+
+The checked.rs row in the historical seven-source table above
+(`6b53cd6d9ef3528fd84858546ad4a6effdb797b3` / SHA-256
+`7c84d33c2a00f238193f6b4b2ef2b328ece9cfc000e5c0ddf71b7f22ee74d080`) is also
+superseded for this repair revision. The only planned checked.rs change is the
+existing `#[cfg(test)]` assertion in
+`diagnostics_pin_stable_ids_and_utf8_byte_spans`: replace its expected
+`SourceSpan { start_byte: 0, end_byte: 8 }` for `r"\k<name>"` with the
+independent normative constant `SourceSpan { start_byte: 0, end_byte: 3 }`.
+SAFEX13 defines the named-backreference discriminator as exactly the three
+ASCII bytes backslash, `k`, and `<`; the expected span must remain a literal
+contract value and must not be calculated from the production result. No
+production code in checked.rs changes.
+
+| Input | Git blob | SHA-256 | Fixed identity slot |
+| --- | --- | --- | --- |
+| `code/packages/rust/regex-engine/src/ast.rs` | `1f3d7ddb1d7b02e57f6920823d480b1dcf7e5257` | `a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e` | existing |
+| `code/packages/rust/regex-engine/src/checked.rs` | `0cdcccd6c11975aa5744250516a6b2217e5f54a6` | `d98131e1d1eea70cf8570c71c161413cf845171cca5ba7c90b411201ac693a67` | existing |
+| `code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs` | `31177c8136059285a48a2c0ef23f0117f744069e` | `81aeb1020fb893d7bf48b8fa1816616ece2cd88d9365bc5bcabb6c04100b55af` | none; profile input 46 |
+
+The AST and test-only checked.rs changes replace two of the existing 14 fixed
+identity records; preserve the remaining 12 unchanged. The fixture is the 46th
+current profile input and does not add a fixed identity slot. Preserve command
+count 3, source/API inventories 13/13, compatibility inventory 1, receipt
+additions, all other profile semantics, and the partial-coverage limit. The
+full 46-input identity reconciliation must succeed before running the profile;
+earlier receipts do not qualify the changed source or test.
+
+### Scalar source-frame receipt input closure
+
+The 46-input count and 46th-input wording in the preceding diagnostic-only
+extension describe the prior profile revision and are superseded here.
+The current profile input closure additionally includes
+`code/specs/SAFEX09-source-bound-helper-receipts.md` and
+`code/packages/rust/regex-engine/tests/safex_scalar_receipt.rs`, bringing the
+explicit identity-bearing input count to 48. The fixed identity slots remain
+14, with current AST and test-only checked.rs source identities in their
+existing slots; source/API/curated diagnostic inventories remain 13/13/1 and
+the fixed command count remains 3. These two added files bind the source-frame
+contract and its native receipt test as profile inputs, but do not add a
+command or selector. The 16 `safex_scalar_receipt` tests are package-BUILD
+evidence and must be reported separately from selected command-1/2/3 profile
+results.
+
+The existing SafeX CI gate's `code/packages/rust/regex-engine/**` package path
+already covers the scalar receipt test. Add SAFEX09 to the gate's explicit
+external path list so a change to that normative spec alone also selects the
+existing gate. No workflow or gate-ID change is required.
+
 The bounded import read in `adj-lang-cli` (PR #22584) adds one workspace
 dependency line, `adj-lang-cli` on `bounded-source-file`, and leaves every other
 profile input unchanged. Refresh only the lockfile entry (the identity below is
 of the lockfile after merging the #22131 change, the #22638 change, which
-adds the `particles2d-pool` workspace member, and the #22635 change, which adds
-further workspace members):
+adds the `particles2d-pool` workspace member, the #22635 change, which adds
+further workspace members, and the #22652 change, which adds the
+`ui2d-hud-layout` workspace member):
 
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
-| `code/packages/rust/Cargo.lock` | `c890905a1b4764ab56bf3bd0f5d696fd383a1c5d` | `423e4e1242325364914cafc3a4b98f0f140528bb0b4647783411be997b440945` |
+| `code/packages/rust/Cargo.lock` | `91218c2b3a23e81dec18b444961d4a9248499cbb` | `943e378ed0a54b91a9e8ed1582f20eeb9bf02774b9f5e12f949185c0c1e21e92` |

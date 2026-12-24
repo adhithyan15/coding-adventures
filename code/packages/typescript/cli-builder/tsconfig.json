@@ -4,5 +4,16 @@
     "rootDir": "./src",
     "outDir": "./dist"
   },
-  "include": ["src/**/*.ts"]
+  "files": [
+    "src/index.ts",
+    "src/errors.ts",
+    "src/flag-validator.ts",
+    "src/help-generator.ts",
+    "src/parser.ts",
+    "src/positional-resolver.ts",
+    "src/spec-loader.ts",
+    "src/token-classifier.ts",
+    "src/types.ts",
+    "src/validate.ts"
+  ]
 }

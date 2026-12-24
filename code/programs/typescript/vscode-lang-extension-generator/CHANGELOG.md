@@ -5,6 +5,10 @@ in this file.
 
 ## Unreleased
 
+- `BUILD` no longer installs `test-bootstrap`: `directed-graph` stopped
+  naming it as a dev dependency, so it is no longer a prerequisite and the
+  build tool rejected the reference as undeclared.
+
 - Rewrite `BUILD_windows` for `cmd.exe`. The build tool runs every line
   through `cmd /C`, but the file was written as a PowerShell script, so its
   first line (`$ErrorActionPreference = 'Stop'`) failed and the package could

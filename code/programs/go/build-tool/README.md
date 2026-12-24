@@ -286,8 +286,8 @@ On Windows, use the compiled `.exe`:
 | `-shard-count` | 0 | Split an emitted plan (`-emit-plan`) into this many prerequisite-closed CI shards |
 | `-shard-weights` | (none) | Measured per-package seconds (`ci-package-durations-v1`); selects locality-aware sharding v2 (see below) |
 | `-shard-index` | -1 | With `-plan-file`, run only that shard |
-| `-adaptive-pr-sharding` | false | With `-emit-plan`, opt into evidence-bounded incremental Linux PR shards |
-| `-pr-shard-worker` | false | Require the persisted PR shard plan and `-shard-index`; no discovery fallback |
+| `-adaptive-pr-sharding` | false | With `-emit-plan`, opt into evidence-bounded incremental Linux and Windows PR shards |
+| `-pr-shard-worker` | false | Require the persisted PR shard plan for this OS (`pr_shards` on Linux, `windows_pr_shards` on Windows; rejected on macOS) and `-shard-index`; no discovery fallback |
 | `-prune-leaf-targets` | false | Delete a leaf package's own Cargo `target/` once it has built (CI disk budget) |
 | `-emit-kiln-graph` | (none) | Write the `kiln-legacy-graph/1` export (KILN03 section 2) to this path and exit: every package, all three OSes, implies `-force` and `-language all`. Go-only; the other ports do not implement it |
 | `-emit-kiln-steps` | (none) | Only with `-emit-kiln-graph`: also write the `kiln-legacy-steps/1` export (per package, the lines `executor.EffectiveStepLines` returns for this OS) from the same discovery pass; KILN04 section 4.8 |
@@ -319,6 +319,19 @@ is killed. On Windows the tree kill needs `taskkill`; if it is missing from
 PATH the tool falls back to killing only the shell, so descendants may linger
 (the wait for their pipes is still bounded). See
 `code/specs/12-build-system.md`, "Per-Command Timeout".
+
+### .NET coverage not collected
+
+A .NET package can fail coverlet's threshold with every test passing because
+vstest killed the test host before coverlet.msbuild wrote its hits file at
+exit. Every module then reads 0%. When a FAILED package's last coverlet
+module table reads 0% line and 0% method in every row (or coverlet logged
+`Hits file … not found`), the report prints a `COVERAGE NOT COLLECTED: …`
+line under its `--- FAILED:` header. Under GitHub Actions it also writes an
+`::error title=.NET coverage not collected::` annotation. This is a diagnosis
+only: the package still fails. CI raises `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT`
+to make the race rare; see
+`lessons.d/coverlet-msbuild-flushes-hits-at-process-exit-and-vstest-s-shutdown-timeout.md`.
 
 ### Kiln legacy graph export
 
@@ -404,8 +417,17 @@ never needs a refresh to be scheduled sensibly. See
 For pull requests only, detect may opt into the Linux adaptive pilot. It keeps
 small or unmeasured plans on the existing one-runner path and adds at most three
 Linux workers only when the weighted estimate proves at least a 20% longest-shard
-reduction without more than 30% duplicate serial work. The Mac and Windows PR
-legs remain unsharded and continue to cover their own platform selections.
+reduction without more than 30% duplicate serial work.
+
+The same flag plans the Windows PR leg separately, from the Windows platform
+state (`platform_overrides.windows`), with the same thresholds and up to three
+Windows workers. The durations file is measured on Linux, so Windows reads it
+times 1.3, the Windows/Linux ratio of two daily cross-OS full builds; uniform
+scaling never moves a package between shards, it only shifts the 1,800-second
+floor. A selected Windows split is written as `windows_pr_sharding_selected`
+and `windows_pr_shards` and published as `windows_pr_sharded=true`. A pull
+request never gets a macOS leg; macOS is covered by the daily cross-OS full
+build.
 
 For strict Starlark packages with declared sources, diff selection recognizes
 only the exact recursive build fronts `BUILD`, `BUILD_windows`, `BUILD_mac`,
@@ -744,6 +766,8 @@ below.
 
 The Go build-tool hash for `rust/warrant-grammar` also inventories the direct
 files read by its Warrant evidence tests: top-level `code/specs/*.warrant`,
+every `.warrant` under `code/specs/contracts/` (links there are refused, and any
+changed path under that directory selects the package),
 each immediate Rust package's `evidence.bindings`, and direct `.rs` files in
 the `tests/generated` directory of bound packages. It hashes the four exact
 recursive Warrant grammar/profile/vector trees and the BVMS-43/IR table files
@@ -1176,8 +1200,8 @@ summary.
 
 The main CI workflow uses the same build planner:
 
-- pull requests build affected packages across Linux, macOS, and Windows when
-  the selected languages require those runners;
+- pull requests build affected packages on Linux, and on Windows when the
+  selected languages or suites require it, never on macOS;
 - pushes to `main` run the same incremental, affected-package plan as pull
   requests, so merges do not each consume a full build's worth of runners;
 - a forced sharded full build runs every 6 hours on Linux, plus once a day
@@ -1207,13 +1231,21 @@ for most package code.
 
 The package has no production caller and no filesystem, carrier/sidecar, CLI, SDK, cache, plan, Warrant, or activation authority. Local validation recorded seven top-level tests and 49 named nodes passing, zero skips, 95.4% package statement coverage, vet success, and Windows/amd64 plus Darwin/arm64 compile-only success. These results do not establish native execution, SDK qualification, or whole-repository coverage.
 
-### Shared snapshot catalog inputs (D21e)
+### Shared snapshot catalog and registry fixture inputs (D21e/D21l)
 
-The `typescript/capability-ts-generator` tests consume exactly
-`code/specs/schemas/capability_operations.schema.json` and
-`code/specs/schemas/capability_operations.v1.json`. A raw Git change to either
-selects that existing consumer in its language lane, adds prerequisites without
-dependents, and keeps the exact files in fallback-cache and Kiln graph/plan
-metadata. Missing consumer discovery refuses. These are build-source inputs,
-not runtime capability grants or source-origin authentication. See
-[D21e](../../../specs/D21e-shared-catalog-build-inputs.md) and #22037.
+The `typescript/capability-ts-generator` tests retain the exact D21e catalog
+inputs, `code/specs/schemas/capability_operations.schema.json` and
+`code/specs/schemas/capability_operations.v1.json`. D21l adds the registry's
+five runtime TypeScript sources, package manifest and lock, compiler config,
+and required-capability declaration: nine exact files beside those two inputs.
+The complete eleven-path union is ordered by UTF-8 path bytes and returned as
+fresh owned lists.
+
+A raw Git change to any exact path selects the existing consumer in its language
+lane, including a deleted input, and adds prerequisites without dependents.
+The same files participate in fallback-cache hashing and Kiln graph/plan metadata;
+missing inputs or missing consumer discovery refuse. Lookalike suffixes, siblings
+and nested paths do not acquire this relation. Build-source metadata grants no
+runtime permission and authenticates no source origin. See
+[D21e](../../../specs/D21e-shared-catalog-build-inputs.md),
+[D21l](../../../specs/D21l-registry-fixture-build-inputs.md) and #22037/#22050.

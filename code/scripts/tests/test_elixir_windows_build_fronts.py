@@ -239,6 +239,44 @@ class RepositoryAuditTests(unittest.TestCase):
                 ):
                     report_for(mutated_text)
 
+    def test_windows_pr_shard_rows_require_runner_marker_and_index(self) -> None:
+        contract = audit.load_contract(REPO_ROOT)
+        workflow_text = (REPO_ROOT / audit.WORKFLOW_PATH).read_text(encoding="utf-8")
+        leg = (
+            '"windows": ("Windows", "windows_pr_sharding_selected", '
+            '"windows_pr_shards", "windows-2025"),'
+        )
+        self.assertEqual(workflow_text.count(leg), 1)
+
+        def report_for(text: str) -> dict[str, object]:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                workflow = root / audit.WORKFLOW_PATH
+                workflow.parent.mkdir(parents=True)
+                workflow.write_text(text, encoding="utf-8")
+                return audit._workflow_report(root, contract)
+
+        self.assertEqual(report_for(workflow_text)["pr_windows_runner"], "windows-2025")
+
+        mutations = (
+            ("changed shard runner", leg, leg.replace('"windows-2025"', '"windows-latest"')),
+            ("true shard marker lost", '                "pr_shard": True,\n', '                "pr_shard": False,\n'),
+            ("missing shard marker", '                "pr_shard": True,\n', ""),
+            ("changed shard index", '                "shard_index": index,\n', '                "shard_index": index + 1,\n'),
+            ("missing shard index", '                "shard_index": index,\n', ""),
+            ("row runner not from the leg", '                "os": runner,\n', '                "os": "windows-latest",\n'),
+        )
+        for label, old, new in mutations:
+            with self.subTest(label=label):
+                self.assertEqual(workflow_text.count(old), 1)
+                mutated_text = workflow_text.replace(old, new, 1)
+                self.assertNotEqual(mutated_text, workflow_text)
+                with self.assertRaisesRegex(
+                    audit.AuditError,
+                    "pull-request Windows shard rows differ from the contract",
+                ):
+                    report_for(mutated_text)
+
     def test_markdown_is_a_rendering_of_the_same_report(self) -> None:
         markdown = audit.render_markdown(self.report)
         self.assertIn("| Total Elixir roots | 298 |", markdown)
