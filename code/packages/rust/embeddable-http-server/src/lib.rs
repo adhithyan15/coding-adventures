@@ -13,6 +13,7 @@ use embeddable_tcp_server::{EmbeddableTcpServer, EmbeddableTcpServerOptions, Tcp
 use generic_job_protocol::{JobRequest, JobResult};
 use http1::{parse_request_head, Http1ParseError};
 use http_core::{BodyKind, Header, RequestHead};
+pub use tcp_runtime::ConnectionPolicy;
 use tcp_runtime::{
     PlatformError, ShardedStopHandle, ShardedTcpRuntime, TcpConnectionInfo, TcpHandlerResult,
     TcpRuntime, TcpRuntimeOptions,
@@ -38,6 +39,41 @@ impl Default for HttpServerOptions {
             max_request_body_bytes: DEFAULT_MAX_REQUEST_BODY_BYTES,
         }
     }
+}
+
+/// What to do with a request before its body is read: `Some` refuses it (and
+/// closes the connection), `None` lets it in.
+pub type HeadCheck =
+    Arc<dyn Fn(&TcpConnectionInfo, &RequestHead) -> Option<HttpResponse> + Send + Sync>;
+
+/// Builds the reply for a request the server refuses by itself.
+pub type ErrorResponder = Arc<dyn Fn(&HttpServerError) -> HttpResponse + Send + Sync>;
+
+/// How strict to be with a request. The default is the behaviour this crate
+/// has always had; a server facing an untrusted network turns things on.
+///
+/// ```text
+///  head complete ─► strict framing ─► head_check ─► 100 Continue ─► body ─► handler
+///                      (refuse)         (refuse)
+/// ```
+#[derive(Clone, Default)]
+pub struct HttpPolicy {
+    /// Refuse any request that another HTTP implementation (a proxy in front)
+    /// might delimit differently: the root of request smuggling. Only
+    /// HTTP/1.0 and 1.1; CRLF line ends and no control bytes; header names
+    /// that are tokens joined to their colon; no `Transfer-Encoding`; at most
+    /// one `Content-Length`, of digits only; at most one `Host`, and exactly
+    /// one in HTTP/1.1.
+    pub strict_framing: bool,
+    /// Runs once per request, as soon as the head is in, so that a request
+    /// that will be refused is refused before its body is sent.
+    pub head_check: Option<HeadCheck>,
+    /// Replaces the built-in plain-text replies for refused requests.
+    pub error_response: Option<ErrorResponder>,
+    /// Answer `Expect: 100-continue` once the head is accepted.
+    pub expect_continue: bool,
+    /// Close after the first response; later bytes are ignored.
+    pub one_request_per_connection: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +152,14 @@ pub enum HttpServerError {
     RequestBodyTooLarge,
     UnsupportedChunkedRequestBody,
     UnsupportedUntilEofRequestBody,
+    // The rest arise only with `HttpPolicy::strict_framing`.
+    AmbiguousHead,
+    UnsupportedVersion,
+    TransferEncodingRefused,
+    RepeatedContentLength,
+    BadContentLength,
+    RepeatedHost,
+    MissingHost,
 }
 
 impl fmt::Display for HttpServerError {
@@ -130,6 +174,13 @@ impl fmt::Display for HttpServerError {
             Self::UnsupportedUntilEofRequestBody => {
                 f.write_str("EOF-delimited HTTP request bodies are not supported")
             }
+            Self::AmbiguousHead => f.write_str("malformed request"),
+            Self::UnsupportedVersion => f.write_str("only HTTP/1.0 and HTTP/1.1"),
+            Self::TransferEncodingRefused => f.write_str("transfer-encoding is not supported"),
+            Self::RepeatedContentLength => f.write_str("repeated content-length"),
+            Self::BadContentLength => f.write_str("bad content-length"),
+            Self::RepeatedHost => f.write_str("repeated host"),
+            Self::MissingHost => f.write_str("HTTP/1.1 needs a Host header"),
         }
     }
 }
@@ -144,10 +195,35 @@ impl From<Http1ParseError> for HttpServerError {
 
 pub type HttpHandler = Arc<dyn Fn(HttpRequest) -> HttpResponse + Send + Sync + 'static>;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct HttpConnectionState {
     buffer: Vec<u8>,
     limits: HttpServerLimits,
+    policy: HttpPolicy,
+    /// The head of the request now arriving has passed the policy.
+    head_accepted: bool,
+    /// The connection is being closed: ignore anything else.
+    closing: bool,
+}
+
+impl fmt::Debug for HttpConnectionState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpConnectionState")
+            .field("buffered", &self.buffer.len())
+            .field("limits", &self.limits)
+            .finish()
+    }
+}
+
+/// What the buffered bytes amount to.
+enum Popped {
+    Request(HttpRequest),
+    /// The policy refused the head.
+    Refused(HttpResponse),
+    /// More bytes are needed; `send` goes to the client meanwhile.
+    Wait {
+        send: &'static [u8],
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -158,7 +234,14 @@ struct HttpServerLimits {
 
 impl HttpConnectionState {
     pub fn new(options: &HttpServerOptions) -> Self {
+        Self::with_policy(options, HttpPolicy::default())
+    }
+
+    pub fn with_policy(options: &HttpServerOptions, policy: HttpPolicy) -> Self {
         Self {
+            policy,
+            head_accepted: false,
+            closing: false,
             buffer: Vec::new(),
             limits: HttpServerLimits {
                 max_request_head_bytes: options.max_request_head_bytes.max(1),
@@ -173,33 +256,45 @@ impl HttpConnectionState {
         bytes: &[u8],
         handler: &HttpHandler,
     ) -> TcpHandlerResult {
+        if self.closing {
+            return TcpHandlerResult::default();
+        }
         self.buffer.extend_from_slice(bytes);
         let mut output = Vec::new();
-        let mut close = false;
 
-        loop {
+        while !self.closing {
             match self.pop_request(connection) {
-                Ok(Some(request)) => {
-                    let request_close = request.wants_connection_close();
+                Ok(Popped::Request(request)) => {
+                    let request_close = request.wants_connection_close()
+                        || self.policy.one_request_per_connection;
                     let mut response = handler(request);
                     response.close = response.close || request_close;
-                    close = close || response.close;
+                    self.closing = response.close;
                     output.extend(serialize_response(&response));
-                    if close {
-                        break;
-                    }
                 }
-                Ok(None) => break,
-                Err(error) => {
-                    let response = error_response(error);
+                Ok(Popped::Refused(mut response)) => {
+                    response.close = true;
+                    self.closing = true;
                     output.extend(serialize_response(&response));
-                    close = true;
+                }
+                Ok(Popped::Wait { send }) => {
+                    output.extend_from_slice(send);
                     break;
+                }
+                Err(error) => {
+                    let mut response = match &self.policy.error_response {
+                        Some(respond) => respond(&error),
+                        None => error_response(error),
+                    };
+                    response.close = true;
+                    self.closing = true;
+                    output.extend(serialize_response(&response));
                 }
             }
         }
 
-        if close {
+        if self.closing {
+            self.buffer = Vec::new();
             TcpHandlerResult::write_and_close(output)
         } else if output.is_empty() {
             TcpHandlerResult::default()
@@ -208,10 +303,7 @@ impl HttpConnectionState {
         }
     }
 
-    fn pop_request(
-        &mut self,
-        connection: TcpConnectionInfo,
-    ) -> Result<Option<HttpRequest>, HttpServerError> {
+    fn pop_request(&mut self, connection: TcpConnectionInfo) -> Result<Popped, HttpServerError> {
         if self.buffer.len() > self.limits.max_request_head_bytes
             && !contains_head_terminator(&self.buffer)
         {
@@ -220,12 +312,15 @@ impl HttpConnectionState {
 
         let parsed = match parse_request_head(&self.buffer) {
             Ok(parsed) => parsed,
-            Err(Http1ParseError::IncompleteHead) => return Ok(None),
+            Err(Http1ParseError::IncompleteHead) => return Ok(Popped::Wait { send: b"" }),
             Err(error) => return Err(error.into()),
         };
 
         if parsed.body_offset > self.limits.max_request_head_bytes {
             return Err(HttpServerError::RequestHeadTooLarge);
+        }
+        if self.policy.strict_framing {
+            check_framing(&self.buffer[..parsed.body_offset], &parsed.head)?;
         }
 
         let body_len = match parsed.body_kind {
@@ -238,19 +333,110 @@ impl HttpConnectionState {
             return Err(HttpServerError::RequestBodyTooLarge);
         }
 
-        let required = parsed.body_offset + body_len;
-        if self.buffer.len() < required {
-            return Ok(None);
+        let mut send: &'static [u8] = b"";
+        if !self.head_accepted {
+            if let Some(check) = &self.policy.head_check {
+                if let Some(refusal) = check(&connection, &parsed.head) {
+                    return Ok(Popped::Refused(refusal));
+                }
+            }
+            self.head_accepted = true;
+            let expects = parsed
+                .head
+                .header("Expect")
+                .is_some_and(|value| value.eq_ignore_ascii_case("100-continue"));
+            let version = (parsed.head.version.major, parsed.head.version.minor);
+            if self.policy.expect_continue && expects && version == (1, 1) && body_len > 0 {
+                send = b"HTTP/1.1 100 Continue\r\n\r\n";
+            }
         }
 
+        let required = parsed.body_offset + body_len;
+        if self.buffer.len() < required {
+            return Ok(Popped::Wait { send });
+        }
+
+        // A whole request: a 100 Continue would now be pointless but harmless,
+        // and it is dropped here by not being returned.
         let body = self.buffer[parsed.body_offset..required].to_vec();
         self.buffer.drain(..required);
-        Ok(Some(HttpRequest {
+        self.head_accepted = false;
+        Ok(Popped::Request(HttpRequest {
             connection,
             head: parsed.head,
             body,
         }))
     }
+}
+
+/// The checks behind [`HttpPolicy::strict_framing`]. `head` is the raw bytes
+/// up to and including the blank line.
+fn check_framing(head: &[u8], parsed: &RequestHead) -> Result<(), HttpServerError> {
+    if !is_unambiguous(head) {
+        return Err(HttpServerError::AmbiguousHead);
+    }
+    let version = (parsed.version.major, parsed.version.minor);
+    if version != (1, 0) && version != (1, 1) {
+        return Err(HttpServerError::UnsupportedVersion);
+    }
+    let values = |name: &'static str| {
+        parsed
+            .headers
+            .iter()
+            .filter(move |header| header.name.eq_ignore_ascii_case(name))
+            .map(|header| header.value.as_str())
+    };
+    if values("Transfer-Encoding").next().is_some() {
+        return Err(HttpServerError::TransferEncodingRefused);
+    }
+    if values("Content-Length").count() > 1 {
+        return Err(HttpServerError::RepeatedContentLength);
+    }
+    // `+5` is a number to Rust, not to HTTP.
+    if values("Content-Length").any(|v| v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit())) {
+        return Err(HttpServerError::BadContentLength);
+    }
+    match values("Host").count() {
+        1 => Ok(()),
+        0 if version == (1, 0) => Ok(()),
+        0 => Err(HttpServerError::MissingHost),
+        _ => Err(HttpServerError::RepeatedHost),
+    }
+}
+
+/// Is this a head that every HTTP implementation reads the same way? CRLF line
+/// ends only; a request line of three parts and two spaces; header names that
+/// are tokens, joined to their colon (so no folded lines); no control bytes.
+fn is_unambiguous(head: &[u8]) -> bool {
+    let Some(body) = head.strip_suffix(b"\r\n\r\n") else {
+        return false;
+    };
+    let token = |b: &u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(b);
+    let mut lines = Vec::new();
+    let mut rest = body;
+    while let Some(i) = rest.windows(2).position(|w| w == b"\r\n") {
+        lines.push(&rest[..i]);
+        rest = &rest[i + 2..];
+    }
+    lines.push(rest);
+    let clean = |line: &&[u8]| {
+        line.iter()
+            .all(|&b| b == b'\t' || (b >= 0x20 && b != 0x7f))
+    };
+    let request_line = lines.first().is_some_and(|line| {
+        let parts: Vec<&[u8]> = line.split(|&b| b == b' ').collect();
+        parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.iter().all(u8::is_ascii_graphic))
+    });
+    request_line
+        && lines.iter().all(clean)
+        && lines.iter().skip(1).all(|line| {
+            line.iter()
+                .position(|&b| b == b':')
+                .is_some_and(|i| i > 0 && line[..i].iter().all(token))
+        })
 }
 
 pub struct HttpServer<P> {
@@ -267,6 +453,11 @@ where
 
     pub fn stop_handle(&self) -> tcp_runtime::StopHandle {
         self.runtime.stop_handle()
+    }
+
+    /// Deadlines, per-peer cap and refusal replies for new connections.
+    pub fn set_connection_policy(&mut self, policy: ConnectionPolicy) {
+        self.runtime.set_connection_policy(policy);
     }
 
     pub fn serve(&mut self) -> Result<(), PlatformError> {
@@ -287,13 +478,26 @@ where
     where
         F: Fn(HttpRequest) -> HttpResponse + Send + Sync + 'static,
     {
+        Self::bind_with_policy(platform, address, options, HttpPolicy::default(), handler)
+    }
+
+    pub fn bind_with_policy<F>(
+        platform: P,
+        address: tcp_runtime::BindAddress,
+        options: HttpServerOptions,
+        policy: HttpPolicy,
+        handler: F,
+    ) -> Result<Self, PlatformError>
+    where
+        F: Fn(HttpRequest) -> HttpResponse + Send + Sync + 'static,
+    {
         let handler: HttpHandler = Arc::new(handler);
         let state_options = options.clone();
         let runtime = TcpRuntime::bind_with_state(
             platform,
             address,
             options.tcp,
-            move |_| HttpConnectionState::new(&state_options),
+            move |_| HttpConnectionState::with_policy(&state_options, policy.clone()),
             move |info, state, bytes| state.receive(info, bytes, &handler),
             |_, _| {},
         )?;
@@ -619,7 +823,7 @@ impl MailboxHttpServer {
                 // one (close with an error response).
                 loop {
                     match state.pop_request(info) {
-                        Ok(Some(request)) => match submitter.submit(info.id, request) {
+                        Ok(Popped::Request(request)) => match submitter.submit(info.id, request) {
                             // Keep draining any further buffered requests.
                             Ok(_) => continue,
                             // Pool queue full → shed load with 503 (backpressure),
@@ -632,7 +836,12 @@ impl MailboxHttpServer {
                                 ))
                             }
                         },
-                        Ok(None) => return TcpHandlerResult::default(),
+                        // This server has the default policy, which neither
+                        // refuses a head nor sends anything while waiting.
+                        Ok(Popped::Refused(response)) => {
+                            return TcpHandlerResult::write_and_close(serialize_response(&response))
+                        }
+                        Ok(Popped::Wait { .. }) => return TcpHandlerResult::default(),
                         Err(error) => {
                             return TcpHandlerResult::write_and_close(serialize_response(
                                 &error_response(error),
@@ -686,7 +895,9 @@ impl MailboxHttpServer {
     }
 }
 
-fn serialize_response(response: &HttpResponse) -> Vec<u8> {
+/// The bytes of a response, for replies sent below the request handler (see
+/// [`ConnectionPolicy`]).
+pub fn serialize_response(response: &HttpResponse) -> Vec<u8> {
     let mut output = Vec::new();
     let reason = if response.reason.is_empty() {
         default_reason(response.status)
@@ -729,7 +940,8 @@ fn error_response(error: HttpServerError) -> HttpResponse {
         }
         HttpServerError::UnsupportedChunkedRequestBody
         | HttpServerError::UnsupportedUntilEofRequestBody => (501, "Not Implemented"),
-        HttpServerError::Parse(_) => (400, "Bad Request"),
+        HttpServerError::UnsupportedVersion => (505, "HTTP Version Not Supported"),
+        _ => (400, "Bad Request"),
     };
     HttpResponse::new(status, message.as_bytes())
         .with_header("Content-Type", "text/plain")
@@ -748,10 +960,22 @@ fn default_reason(status: u16) -> &'static str {
         202 => "Accepted",
         204 => "No Content",
         400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
+        405 => "Method Not Allowed",
+        408 => "Request Timeout",
+        409 => "Conflict",
         413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
+        422 => "Unprocessable Entity",
+        426 => "Upgrade Required",
+        429 => "Too Many Requests",
+        431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         501 => "Not Implemented",
+        503 => "Service Unavailable",
+        505 => "HTTP Version Not Supported",
         _ => "OK",
     }
 }
@@ -1334,5 +1558,96 @@ mod tests {
             "pipelined responses must be written in request order despite out-of-order \
              completion (got {bodies:?})",
         );
+    }
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+
+    fn connection() -> TcpConnectionInfo {
+        TcpConnectionInfo {
+            id: tcp_runtime::ConnectionId(1),
+            peer_addr: SocketAddr::from(([127, 0, 0, 1], 5000)),
+            local_addr: SocketAddr::from(([127, 0, 0, 1], 80)),
+        }
+    }
+
+    fn strict() -> HttpPolicy {
+        HttpPolicy {
+            strict_framing: true,
+            head_check: Some(Arc::new(|_, head| {
+                head.header("X-No").map(|_| HttpResponse::new(403, "no"))
+            })),
+            error_response: Some(Arc::new(|error| HttpResponse::new(400, error.to_string()))),
+            expect_continue: true,
+            one_request_per_connection: true,
+        }
+    }
+
+    /// Feed `chunks` to a fresh connection; return what was written, and how
+    /// many requests reached the handler.
+    fn run(policy: HttpPolicy, chunks: &[&str]) -> (String, usize) {
+        let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&seen);
+        let handler: HttpHandler = Arc::new(move |_| {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            HttpResponse::ok("done")
+        });
+        let mut state = HttpConnectionState::with_policy(&HttpServerOptions::default(), policy);
+        let mut out = Vec::new();
+        for chunk in chunks {
+            out.extend(state.receive(connection(), chunk.as_bytes(), &handler).write);
+        }
+        let seen = seen.load(std::sync::atomic::Ordering::SeqCst);
+        (String::from_utf8(out).expect("utf8"), seen)
+    }
+
+    #[test]
+    fn ambiguous_framing_never_reaches_the_handler() {
+        for (request, why) in [
+            ("GET / HTTP/1.1\nHost: a\n\n", "malformed request"),
+            ("GET  / HTTP/1.1\r\nHost: a\r\n\r\n", "malformed request"),
+            ("GET / HTTP/1.1\r\nHost : a\r\n\r\n", "malformed request"),
+            ("GET / HTTP/1.1\r\nHost: a\r\n x\r\n\r\n", "invalid HTTP/1 header"),
+            ("GET / HTTP/1.1\r\nHost: a\u{1}\r\n\r\n", "malformed request"),
+            ("GET / HTTP/2.0\r\nHost: a\r\n\r\n", "HTTP/1.0 and"),
+            ("POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip\r\n\r\n", "transfer-encoding"),
+            ("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\nContent-Length: 0\r\n\r\n", "repeated content-length"),
+            ("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: +0\r\n\r\n", "bad content-length"),
+            ("GET / HTTP/1.1\r\n\r\n", "needs a Host"),
+            ("GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", "repeated host"),
+        ] {
+            let (reply, seen) = run(strict(), &[request]);
+            assert!(reply.contains(why), "{request:?}: {reply}");
+            assert!(reply.contains("Connection: close"), "{reply}");
+            assert_eq!(seen, 0, "{request:?}");
+        }
+        assert_eq!(run(strict(), &["GET / HTTP/1.0\r\n\r\n"]).1, 1);
+    }
+
+    #[test]
+    fn a_refused_head_is_answered_before_its_body_and_without_100() {
+        let head = "POST / HTTP/1.1\r\nHost: a\r\nX-No: 1\r\nExpect: 100-continue\r\nContent-Length: 4\r\n\r\n";
+        let (reply, seen) = run(strict(), &[head, "body"]);
+        assert!(reply.starts_with("HTTP/1.1 403 Forbidden"), "{reply}");
+        assert!(!reply.contains("100 Continue"));
+        assert_eq!(seen, 0);
+    }
+
+    #[test]
+    fn continue_is_sent_once_and_only_one_request_is_served() {
+        let head = "POST / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 4\r\n\r\n";
+        let next = "bodyGET / HTTP/1.1\r\nHost: a\r\n\r\n";
+        let (reply, seen) = run(strict(), &[head, "", next, next]);
+        assert_eq!(reply.matches("100 Continue").count(), 1);
+        assert_eq!(reply.matches("200 OK").count(), 1);
+        assert_eq!(seen, 1);
+    }
+
+    #[test]
+    fn the_default_policy_is_the_old_behaviour() {
+        let two = "GET / HTTP/1.1\n\nGET / HTTP/1.1\n\n";
+        assert_eq!(run(HttpPolicy::default(), &[two]).1, 2);
     }
 }
