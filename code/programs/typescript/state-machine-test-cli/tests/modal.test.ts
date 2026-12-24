@@ -3,9 +3,9 @@
  */
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { DFA } from "../src/dfa.js";
-import { ModalStateMachine } from "../src/modal.js";
-import { transitionKey } from "../src/types.js";
+import { DFA } from "@coding-adventures/state-machine/src/dfa.js";
+import { ModalStateMachine } from "@coding-adventures/state-machine/src/modal.js";
+import { transitionKey } from "@coding-adventures/state-machine/src/types.js";
 
 // ============================================================
 // Helpers — reusable mode DFA definitions
