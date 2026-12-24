@@ -2037,3 +2037,94 @@ mod policy_tests {
         thread.join().expect("server");
     }
 }
+
+#[cfg(all(test, unix))]
+mod accept_fault_tests {
+    use super::*;
+    use std::io::{IoSlice, Read, Write};
+    use std::net::TcpStream;
+    use transport_platform::{
+        AcceptedStream, PlatformCapabilities, PlatformEvent, ReadOutcome, StreamInterest, TimerId,
+        WakeupId, WriteOutcome,
+    };
+
+    #[cfg(target_os = "linux")]
+    type Real = transport_platform::linux::EpollTransportPlatform;
+    #[cfg(not(target_os = "linux"))]
+    type Real = transport_platform::bsd::KqueueTransportPlatform;
+
+    /// The real platform, except that the first `failures` accepts fail.
+    struct Flaky {
+        real: Real,
+        failures: usize,
+    }
+
+    macro_rules! delegate {
+        ($($name:ident[$me:tt: $st:ty]($($a:ident: $t:ty),*) -> $r:ty;)*) => {
+            $(fn $name($me: $st $(, $a: $t)*) -> $r { $me.real.$name($($a),*) })*
+        };
+    }
+
+    impl TransportPlatform for Flaky {
+        fn accept(
+            &mut self,
+            listener: ListenerId,
+        ) -> Result<Option<AcceptedStream>, PlatformError> {
+            if self.failures > 0 {
+                self.failures -= 1;
+                return Err(PlatformError::Io("too many open files".into()));
+            }
+            self.real.accept(listener)
+        }
+
+        delegate! {
+            capabilities[self: &Self]() -> PlatformCapabilities;
+            bind_listener[self: &mut Self](a: BindAddress, o: ListenerOptions) -> Result<ListenerId, PlatformError>;
+            local_addr[self: &Self](l: ListenerId) -> Result<SocketAddr, PlatformError>;
+            set_listener_interest[self: &mut Self](l: ListenerId, r: bool) -> Result<(), PlatformError>;
+            configure_stream[self: &mut Self](s: StreamId, o: StreamOptions) -> Result<(), PlatformError>;
+            set_stream_interest[self: &mut Self](s: StreamId, i: StreamInterest) -> Result<(), PlatformError>;
+            read[self: &mut Self](s: StreamId, b: &mut [u8]) -> Result<ReadOutcome, PlatformError>;
+            write[self: &mut Self](s: StreamId, b: &[u8]) -> Result<WriteOutcome, PlatformError>;
+            write_vectored[self: &mut Self](s: StreamId, b: &[IoSlice<'_>]) -> Result<WriteOutcome, PlatformError>;
+            shutdown_read[self: &mut Self](s: StreamId) -> Result<(), PlatformError>;
+            shutdown_write[self: &mut Self](s: StreamId) -> Result<(), PlatformError>;
+            close_stream[self: &mut Self](s: StreamId) -> Result<(), PlatformError>;
+            close_listener[self: &mut Self](l: ListenerId) -> Result<(), PlatformError>;
+            create_timer[self: &mut Self]() -> Result<TimerId, PlatformError>;
+            arm_timer[self: &mut Self](t: TimerId, d: Instant) -> Result<(), PlatformError>;
+            disarm_timer[self: &mut Self](t: TimerId) -> Result<(), PlatformError>;
+            create_wakeup[self: &mut Self]() -> Result<WakeupId, PlatformError>;
+            wake[self: &mut Self](w: WakeupId) -> Result<(), PlatformError>;
+            poll[self: &mut Self](t: Option<Duration>, o: &mut Vec<PlatformEvent>) -> Result<(), PlatformError>;
+        }
+    }
+
+    #[test]
+    fn failed_accepts_do_not_end_the_server() {
+        let platform = Flaky {
+            real: Real::new().expect("platform"),
+            failures: 5,
+        };
+        let mut reactor = StreamReactor::bind(
+            platform,
+            BindAddress::Ip("127.0.0.1:0".parse().expect("address")),
+            StreamReactorOptions::default(),
+            |_, bytes| StreamHandlerResult::write_and_close(bytes.to_vec()),
+        )
+        .expect("bind");
+        let address = reactor.local_addr();
+        let stop = reactor.stop_handle();
+        let thread = std::thread::spawn(move || reactor.serve());
+        let mut client = TcpStream::connect(address).expect("connect");
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("timeout");
+        client.write_all(b"still here").expect("write");
+        let mut reply = Vec::new();
+        client.read_to_end(&mut reply).expect("read");
+        assert_eq!(reply, b"still here");
+        stop.stop();
+        thread.join().expect("thread").expect("serve ran on");
+    }
+}
