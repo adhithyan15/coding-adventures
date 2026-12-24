@@ -512,7 +512,9 @@ console.log(prose, nested);
         # are standalone TypeScript audio packages.
         # +3: audio-spectral-editor, audio-mastering-fx, and audio-containers
         # (PAR-W20-D AUD04-AUD06 standalone packages).
-        self.assertEqual(summary.total_projects, 557)
+        # +4: PAR-W20-F packages (audio-waveform-peaks, audio-routing-graph,
+        # audio-midi-editing, audio-project-bundle) own standalone isolated configs.
+        self.assertEqual(summary.total_projects, 561)
         self.assertEqual(summary.shared_projects, 313)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
@@ -569,8 +571,10 @@ console.log(prose, nested);
         # isolated standalone emitters (`outDir: dist`, PAR-W20-C).
         # +3: audio-spectral-editor, audio-mastering-fx, and audio-containers
         # are isolated standalone emitters (PAR-W20-D).
-        self.assertEqual(summary.standalone_emit_projects, 211)
-        self.assertEqual(summary.isolated_standalone_projects, 211)
+        # +4: PAR-W20-F packages (audio-waveform-peaks, audio-routing-graph,
+        # audio-midi-editing, audio-project-bundle) are isolated standalone emitters (`outDir: dist`).
+        self.assertEqual(summary.standalone_emit_projects, 215)
+        self.assertEqual(summary.isolated_standalone_projects, 215)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -780,7 +784,9 @@ console.log(prose, nested);
         # standalone compilers and test-bootstrap graphs (PAR-W20-C).
         # +3: audio-spectral-editor, audio-mastering-fx, and audio-containers
         # lock their standalone compilers and test-bootstrap graphs (PAR-W20-D).
-        self.assertEqual(summary.locked_compilers, 572)
+        # +4: PAR-W20-F packages (audio-waveform-peaks, audio-routing-graph,
+        # audio-midi-editing, audio-project-bundle) lock their standalone compilers and test-bootstrap graphs.
+        self.assertEqual(summary.locked_compilers, 576)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "typescript/audio-routing-graph",
+  "capabilities": [],
+  "justification": "Pure deterministic in-memory Audio/MIDI/Sidechain DAG routing graph, automatic Plugin Delay Compensation (PDC) solver, multichannel delay lines, and sample-accurate automation curves operating strictly on Float64Array/number[]/strings. No filesystem, network, process, clock, random, or environment access."
+}

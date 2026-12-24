@@ -1,0 +1,270 @@
+-- AUD08 / VER04h / VER04r -- Headless Audio/MIDI/Sidechain Routing Graph,
+-- Automatic Plugin Delay Compensation (PDC), and Sample-Accurate Automation:
+-- bounded node/edge budgets, iterative Kahn topological step invariants,
+-- longest-path PDC arrival latency bounds, per-branch delay compensation,
+-- automation segment/tick bounds, and WorkBudget accounting.
+--
+-- Warrant v1 specification for rust/audio-routing-graph, bound to the real
+-- public crate exports via evidence.bindings and verified against both the
+-- generated Rust evidence harness and the independent Warrant oracle.
+
+warrant audio_routing_graph v1
+  error RoutingError = INVALID_PARAMETER | ZERO_DIVISION | ARITHMETIC_OVERFLOW | LIMIT_EXCEEDED | OUT_OF_BOUNDS | CYCLE_DETECTED | DUPLICATE_EDGE | PORT_MISMATCH | NOT_FOUND | WORK_BUDGET_EXHAUSTED
+
+  record NodeCount(nodes: U64)
+  record EdgeCount(edges: U64)
+  record TopoStep(next_indegree: U64, next_rank: U64)
+  record LatencySamples(samples: U64)
+  record BranchCompensation(edge_arrival: U64, branch_delay: U64)
+  record AutomationSpan(segment_len: U64, offset: U64)
+  record BudgetRemaining(remaining: U64)
+
+  -- ---- domain constants ----------------------------------------------------
+  model u64_max_int() -> Int = to_nat(18446744073709551615u64)
+  model max_nodes() -> U64 = 512u64
+  model max_edges() -> U64 = 4096u64
+  model max_latency_samples() -> U64 = 1048576u64
+  model max_automation_points() -> U64 = 65536u64
+  model max_work_budget() -> U64 = 268435456u64
+
+  -- ---- 1. validate_node_budget_u64 -----------------------------------------
+  model node_sum_int(current_nodes: U64, delta_nodes: U64) -> Int = to_nat(current_nodes) + to_nat(delta_nodes)
+  model validate_node_budget_model(current_nodes: U64, delta_nodes: U64) -> Result<NodeCount, RoutingError> = if node_sum_int(current_nodes, delta_nodes) > u64_max_int() then Err(RoutingError.ARITHMETIC_OVERFLOW) else (if node_sum_int(current_nodes, delta_nodes) > to_nat(max_nodes()) then Err(RoutingError.LIMIT_EXCEEDED) else Ok(NodeCount(wrap<U64>(node_sum_int(current_nodes, delta_nodes)))))
+
+  -- ---- 2. validate_edge_budget_u64 -----------------------------------------
+  model edge_sum_int(current_edges: U64, delta_edges: U64) -> Int = to_nat(current_edges) + to_nat(delta_edges)
+  model validate_edge_budget_model(current_edges: U64, delta_edges: U64) -> Result<EdgeCount, RoutingError> = if edge_sum_int(current_edges, delta_edges) > u64_max_int() then Err(RoutingError.ARITHMETIC_OVERFLOW) else (if edge_sum_int(current_edges, delta_edges) > to_nat(max_edges()) then Err(RoutingError.LIMIT_EXCEEDED) else Ok(EdgeCount(wrap<U64>(edge_sum_int(current_edges, delta_edges)))))
+
+  -- ---- 3. validate_topo_step_u64 -------------------------------------------
+  model validate_topo_step_model(remaining_indegree: U64, popped_rank: U64, node_count: U64) -> Result<TopoStep, RoutingError> = if node_count == 0u64 then Err(RoutingError.INVALID_PARAMETER) else (if node_count > max_nodes() then Err(RoutingError.LIMIT_EXCEEDED) else (if remaining_indegree == 0u64 then Err(RoutingError.INVALID_PARAMETER) else (if popped_rank >= node_count then Err(RoutingError.OUT_OF_BOUNDS) else Ok(TopoStep(wrap<U64>(to_nat(remaining_indegree) - 1), wrap<U64>(to_nat(popped_rank) + 1))))))
+
+  -- ---- 4. advance_pdc_latency_u64 ------------------------------------------
+  model pdc_sum_int(src_arrival: U64, src_latency: U64) -> Int = to_nat(src_arrival) + to_nat(src_latency)
+  model advance_pdc_latency_model(src_arrival: U64, src_latency: U64) -> Result<LatencySamples, RoutingError> = if src_arrival > max_latency_samples() or src_latency > max_latency_samples() then Err(RoutingError.LIMIT_EXCEEDED) else (if pdc_sum_int(src_arrival, src_latency) > u64_max_int() then Err(RoutingError.ARITHMETIC_OVERFLOW) else (if pdc_sum_int(src_arrival, src_latency) > to_nat(max_latency_samples()) then Err(RoutingError.LIMIT_EXCEEDED) else Ok(LatencySamples(wrap<U64>(pdc_sum_int(src_arrival, src_latency))))))
+
+  -- ---- 5. compute_branch_delay_u64 -----------------------------------------
+  model compute_branch_delay_model(target_arrival: U64, src_arrival: U64, src_latency: U64) -> Result<BranchCompensation, RoutingError> = if target_arrival > max_latency_samples() or src_arrival > max_latency_samples() or src_latency > max_latency_samples() then Err(RoutingError.LIMIT_EXCEEDED) else (if pdc_sum_int(src_arrival, src_latency) > u64_max_int() then Err(RoutingError.ARITHMETIC_OVERFLOW) else (if pdc_sum_int(src_arrival, src_latency) > to_nat(max_latency_samples()) then Err(RoutingError.LIMIT_EXCEEDED) else (if pdc_sum_int(src_arrival, src_latency) > to_nat(target_arrival) then Err(RoutingError.OUT_OF_BOUNDS) else Ok(BranchCompensation(wrap<U64>(pdc_sum_int(src_arrival, src_latency)), wrap<U64>(to_nat(target_arrival) - pdc_sum_int(src_arrival, src_latency)))))))
+
+  -- ---- 6. validate_automation_segment_u64 ----------------------------------
+  model validate_automation_segment_model(start_sample: U64, end_sample: U64, eval_sample: U64, point_count: U64) -> Result<AutomationSpan, RoutingError> = if point_count == 0u64 then Err(RoutingError.INVALID_PARAMETER) else (if point_count > max_automation_points() then Err(RoutingError.LIMIT_EXCEEDED) else (if start_sample > end_sample then Err(RoutingError.INVALID_PARAMETER) else (if start_sample == end_sample then Err(RoutingError.ZERO_DIVISION) else (if eval_sample < start_sample or eval_sample > end_sample then Err(RoutingError.OUT_OF_BOUNDS) else Ok(AutomationSpan(wrap<U64>(to_nat(end_sample) - to_nat(start_sample)), wrap<U64>(to_nat(eval_sample) - to_nat(start_sample))))))))
+
+  -- ---- 7. validate_work_budget_u64 -----------------------------------------
+  model validate_work_budget_model(remaining: U64, requested: U64) -> Result<BudgetRemaining, RoutingError> = if remaining > max_work_budget() then Err(RoutingError.LIMIT_EXCEEDED) else (if requested > remaining then Err(RoutingError.WORK_BUDGET_EXHAUSTED) else Ok(BudgetRemaining(wrap<U64>(to_nat(remaining) - to_nat(requested)))))
+
+  -- ---- Operations ----------------------------------------------------------
+  op validate_node_budget_u64(current_nodes: U64, delta_nodes: U64) -> Result<NodeCount, RoutingError>
+  op validate_edge_budget_u64(current_edges: U64, delta_edges: U64) -> Result<EdgeCount, RoutingError>
+  op validate_topo_step_u64(remaining_indegree: U64, popped_rank: U64, node_count: U64) -> Result<TopoStep, RoutingError>
+  op advance_pdc_latency_u64(src_arrival: U64, src_latency: U64) -> Result<LatencySamples, RoutingError>
+  op compute_branch_delay_u64(target_arrival: U64, src_arrival: U64, src_latency: U64) -> Result<BranchCompensation, RoutingError>
+  op validate_automation_segment_u64(start_sample: U64, end_sample: U64, eval_sample: U64, point_count: U64) -> Result<AutomationSpan, RoutingError>
+  op validate_work_budget_u64(remaining: U64, requested: U64) -> Result<BudgetRemaining, RoutingError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_node_budget_u64:
+    current_nodes public
+    delta_nodes public
+  labels validate_edge_budget_u64:
+    current_edges public
+    delta_edges public
+  labels validate_topo_step_u64:
+    remaining_indegree public
+    popped_rank public
+    node_count public
+  labels advance_pdc_latency_u64:
+    src_arrival public
+    src_latency public
+  labels compute_branch_delay_u64:
+    target_arrival public
+    src_arrival public
+    src_latency public
+  labels validate_automation_segment_u64:
+    start_sample public
+    end_sample public
+    eval_sample public
+    point_count public
+  labels validate_work_budget_u64:
+    remaining public
+    requested public
+
+  input validate_node_budget_u64.current_nodes:
+    hostile
+    ensures no_panic, terminates
+  input validate_node_budget_u64.delta_nodes:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_edge_budget_u64.current_edges:
+    hostile
+    ensures no_panic, terminates
+  input validate_edge_budget_u64.delta_edges:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_topo_step_u64.remaining_indegree:
+    hostile
+    rejects remaining_indegree == 0u64 with RoutingError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input validate_topo_step_u64.popped_rank:
+    hostile
+    ensures no_panic, terminates
+  input validate_topo_step_u64.node_count:
+    hostile
+    rejects node_count == 0u64 with RoutingError.INVALID_PARAMETER
+    rejects node_count > 512u64 with RoutingError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input advance_pdc_latency_u64.src_arrival:
+    hostile
+    rejects src_arrival > 1048576u64 with RoutingError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input advance_pdc_latency_u64.src_latency:
+    hostile
+    rejects src_latency > 1048576u64 with RoutingError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input compute_branch_delay_u64.target_arrival:
+    hostile
+    rejects target_arrival > 1048576u64 with RoutingError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input compute_branch_delay_u64.src_arrival:
+    hostile
+    rejects src_arrival > 1048576u64 with RoutingError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input compute_branch_delay_u64.src_latency:
+    hostile
+    rejects src_latency > 1048576u64 with RoutingError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_automation_segment_u64.start_sample:
+    hostile
+    ensures no_panic, terminates
+  input validate_automation_segment_u64.end_sample:
+    hostile
+    ensures no_panic, terminates
+  input validate_automation_segment_u64.eval_sample:
+    hostile
+    ensures no_panic, terminates
+  input validate_automation_segment_u64.point_count:
+    hostile
+    rejects point_count == 0u64 with RoutingError.INVALID_PARAMETER
+    rejects point_count > 65536u64 with RoutingError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_work_budget_u64.remaining:
+    hostile
+    rejects remaining > 268435456u64 with RoutingError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input validate_work_budget_u64.requested:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_node_budget_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_edge_budget_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_topo_step_u64:
+    steps <= 64
+    depth <= 4
+  bound advance_pdc_latency_u64:
+    steps <= 64
+    depth <= 4
+  bound compute_branch_delay_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_automation_segment_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_work_budget_u64:
+    steps <= 64
+    depth <= 4
+
+  -- ---- Known examples -----------------------------------------------------
+  example node_budget_valid:
+    validate_node_budget_u64(100u64, 5u64) == Ok(NodeCount(105u64))
+  example node_budget_over_cap:
+    validate_node_budget_u64(512u64, 1u64) == Err(RoutingError.LIMIT_EXCEEDED)
+  example node_budget_overflow:
+    validate_node_budget_u64(18446744073709551615u64, 1u64) == Err(RoutingError.ARITHMETIC_OVERFLOW)
+
+  example edge_budget_valid:
+    validate_edge_budget_u64(1024u64, 16u64) == Ok(EdgeCount(1040u64))
+  example edge_budget_over_cap:
+    validate_edge_budget_u64(4096u64, 1u64) == Err(RoutingError.LIMIT_EXCEEDED)
+  example edge_budget_overflow:
+    validate_edge_budget_u64(18446744073709551615u64, 1u64) == Err(RoutingError.ARITHMETIC_OVERFLOW)
+
+  example topo_step_valid:
+    validate_topo_step_u64(3u64, 4u64, 10u64) == Ok(TopoStep(2u64, 5u64))
+  example topo_step_zero_indegree:
+    validate_topo_step_u64(0u64, 4u64, 10u64) == Err(RoutingError.INVALID_PARAMETER)
+  example topo_step_rank_oob:
+    validate_topo_step_u64(1u64, 10u64, 10u64) == Err(RoutingError.OUT_OF_BOUNDS)
+
+  example pdc_latency_valid:
+    advance_pdc_latency_u64(512u64, 256u64) == Ok(LatencySamples(768u64))
+  example pdc_latency_over_cap:
+    advance_pdc_latency_u64(1048000u64, 1000u64) == Err(RoutingError.LIMIT_EXCEEDED)
+
+  example branch_delay_valid:
+    compute_branch_delay_u64(1024u64, 256u64, 128u64) == Ok(BranchCompensation(384u64, 640u64))
+  example branch_delay_exact_align:
+    compute_branch_delay_u64(512u64, 256u64, 256u64) == Ok(BranchCompensation(512u64, 0u64))
+  example branch_delay_oob:
+    compute_branch_delay_u64(300u64, 256u64, 128u64) == Err(RoutingError.OUT_OF_BOUNDS)
+
+  example automation_segment_valid:
+    validate_automation_segment_u64(1000u64, 2000u64, 1250u64, 16u64) == Ok(AutomationSpan(1000u64, 250u64))
+  example automation_segment_zero_len:
+    validate_automation_segment_u64(1000u64, 1000u64, 1000u64, 16u64) == Err(RoutingError.ZERO_DIVISION)
+  example automation_segment_oob:
+    validate_automation_segment_u64(1000u64, 2000u64, 2001u64, 16u64) == Err(RoutingError.OUT_OF_BOUNDS)
+
+  example work_budget_valid:
+    validate_work_budget_u64(1000u64, 250u64) == Ok(BudgetRemaining(750u64))
+  example work_budget_exhausted:
+    validate_work_budget_u64(100u64, 101u64) == Err(RoutingError.WORK_BUDGET_EXHAUSTED)
+
+  -- ---- Claims --------------------------------------------------------------
+  claim validate_node_budget_matches_model:
+    forall cur: U64, delta: U64. validate_node_budget_u64(cur, delta) == validate_node_budget_model(cur, delta)
+  claim validate_node_budget_bounded_when_ok:
+    forall cur: Nat, delta: Nat | cur <= 512 and delta <= 64. match validate_node_budget_u64(wrap<U64>(cur), wrap<U64>(delta)) with Ok(nc) -> nc.nodes <= 512u64 | Err(_) -> cur + delta > 512
+
+  claim validate_edge_budget_matches_model:
+    forall cur: U64, delta: U64. validate_edge_budget_u64(cur, delta) == validate_edge_budget_model(cur, delta)
+  claim validate_edge_budget_bounded_when_ok:
+    forall cur: Nat, delta: Nat | cur <= 4096 and delta <= 64. match validate_edge_budget_u64(wrap<U64>(cur), wrap<U64>(delta)) with Ok(ec) -> ec.edges <= 4096u64 | Err(_) -> cur + delta > 4096
+
+  claim validate_topo_step_matches_model:
+    forall ind: Nat, rank: Nat | ind <= 32 and rank <= 32. validate_topo_step_u64(wrap<U64>(ind), wrap<U64>(rank), 16u64) == validate_topo_step_model(wrap<U64>(ind), wrap<U64>(rank), 16u64)
+  claim validate_topo_step_rejects_zero_indegree:
+    forall rank: Nat, n: Nat | rank <= 64 and n <= 512. validate_topo_step_u64(0u64, wrap<U64>(rank), wrap<U64>(n)) == Err(RoutingError.INVALID_PARAMETER)
+  claim validate_topo_step_rejects_over_cap:
+    forall ind: U64, rank: U64. validate_topo_step_u64(ind, rank, 513u64) == Err(RoutingError.LIMIT_EXCEEDED)
+
+  claim advance_pdc_latency_matches_model:
+    forall arr: U64, lat: U64. advance_pdc_latency_u64(arr, lat) == advance_pdc_latency_model(arr, lat)
+  claim advance_pdc_latency_bounded_when_ok:
+    forall arr: Nat, lat: Nat | arr <= 1048576 and lat <= 1048576. match advance_pdc_latency_u64(wrap<U64>(arr), wrap<U64>(lat)) with Ok(ls) -> ls.samples <= 1048576u64 | Err(_) -> arr + lat > 1048576
+
+  claim compute_branch_delay_matches_model:
+    forall tgt: U64, arr: U64. compute_branch_delay_u64(tgt, arr, 16u64) == compute_branch_delay_model(tgt, arr, 16u64)
+  claim compute_branch_delay_preserves_alignment:
+    forall tgt: Nat, arr: Nat, lat: Nat | tgt <= 1024 and arr <= 512 and lat <= 512. match compute_branch_delay_u64(wrap<U64>(tgt), wrap<U64>(arr), wrap<U64>(lat)) with Ok(bc) -> bc.edge_arrival <= wrap<U64>(tgt) and bc.branch_delay <= wrap<U64>(tgt) | Err(_) -> arr + lat > tgt
+
+  claim validate_automation_segment_matches_model:
+    forall ev: U64, pts: U64. validate_automation_segment_u64(10u64, 50u64, ev, pts) == validate_automation_segment_model(10u64, 50u64, ev, pts)
+  claim validate_automation_segment_rejects_zero_span:
+    forall s: U64, ev: U64. validate_automation_segment_u64(s, s, ev, 4u64) == Err(RoutingError.ZERO_DIVISION)
+
+  claim validate_work_budget_matches_model:
+    forall avail: U64, req: U64. validate_work_budget_u64(avail, req) == validate_work_budget_model(avail, req)
+  claim validate_work_budget_rejects_excess:
+    forall avail: Nat, req: Nat | avail <= 256 and req <= 300. match validate_work_budget_u64(wrap<U64>(avail), wrap<U64>(req)) with Ok(br) -> br.remaining <= wrap<U64>(avail) | Err(_) -> req > avail
