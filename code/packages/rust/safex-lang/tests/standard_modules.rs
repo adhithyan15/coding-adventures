@@ -121,6 +121,30 @@ fn bad(code: &str) -> bool {
     code == "SFX-AMBIG-004" || code.starts_with("SFX-LIM-")
 }
 
+/// What the copies under `tests/fixtures/safex-std` held when they were last
+/// taken, in `shasum -a 256` form.
+const MANIFEST: &str = include_str!("fixtures/safex-std.sha256");
+
+/// A fixture edited in place would make this file test text that `safex-std`
+/// does not have.
+#[test]
+fn the_fixtures_match_their_manifest() {
+    let now: String = MODULES
+        .iter()
+        .map(|(name, text)| {
+            let hex = coding_adventures_sha256::sha256_hex(text.as_bytes());
+            format!("{hex}  {name}.safex\n")
+        })
+        .collect();
+    assert_eq!(
+        now, MANIFEST,
+        "tests/fixtures/safex-std has drifted from tests/fixtures/safex-std.sha256. \
+         The fixtures are copies of the safex-std module text: do not edit them \
+         here. Copy them again from safex-std, then record the new hashes with \
+         `cd tests/fixtures/safex-std && shasum -a 256 *.safex > ../safex-std.sha256`."
+    );
+}
+
 #[test]
 fn every_built_in_compiles_alone() {
     let mut failures = Vec::new();

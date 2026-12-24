@@ -151,3 +151,104 @@ fn a_list_made_safe_by_a_look_around_is_searched_as_written() {
     }
     refusal("(either \"a\" or (not before \"b\", \"a,a\")), repeated, separated by \",\"");
 }
+
+/// The filling-run exemption is for two items at most. Unbounded, the middle
+/// items move: `0000` is "0", "0", "0" or "0", "000".
+#[test]
+fn a_filling_run_between_any_number_of_items_is_judged() {
+    let tail = "any number of (letter or \",\"), \",\"";
+    let dotted = "at most 9 of (letter or \"-\" or \".\"), \".\"";
+    let semi = "any number of (letter or \";\"), \";\"";
+    for body in [
+        "digit, any number of (between 0 and 3 of (digit or \",\"), digit)".to_owned(),
+        "\"a\", \",\", any number of (at most 3 of (\"a\" or \",\"), \"a\", \",\")".to_owned(),
+        format!("{dotted}, any number of ({dotted})"),
+        format!("{tail}, any number of ({tail})"),
+        format!("\"[\", {semi}, any number of ({semi}), \"]\""),
+        format!("capture v: ({tail}, any number of ({tail}))"),
+    ] {
+        refusal(&body);
+    }
+    // The same list, declared.
+    refusal("digit, repeated, separated by between 0 and 3 of (digit or \",\")");
+    // Two rounds written one after the other are three items.
+    refusal(
+        "digit, optional (between 0 and 3 of (digit or \",\"), digit), \
+         optional (between 0 and 3 of (digit or \",\"), digit)",
+    );
+    // And a terminator, or a leading separator, that is the run can hold the
+    // second item itself.
+    let run = "at most 3 of (\"a\" or \",\")";
+    refusal(&format!("\"a\", optional ({run}, \"a\"), {run}"));
+    refusal(&format!("{run}, \"a\", optional ({run}, \"a\")"));
+}
+
+/// What the exemption still accepts: `X, optional (S, X)` and no more, as in
+/// a DNS label.
+///
+/// `"a", optional (at most 3 of ("a" or ","), "a")` can be "cut" at the run,
+/// since the run may be `a`. It does **not** read two ways: there are at most
+/// two items, each of a fixed length (the item of a filling run is sets and
+/// literals only), so one is at the start of the text and the other at its
+/// end. That is the whole of the question for a separator that may be nothing.
+#[test]
+fn a_filling_run_between_two_items_has_one_reading() {
+    let run = "at most 3 of (\"a\" or \",\")";
+    for body in [
+        format!("\"a\", optional ({run}, \"a\")"),
+        format!("optional (\"a\", {run}), \"a\""),
+        format!("\"x\", \"a\", optional ({run}, \"a\"), \"x\""),
+    ] {
+        if let Err(Diagnostics(found)) = built(&body) {
+            panic!("{body}: {found:?}");
+        }
+    }
+}
+
+/// One language written with its repetition in different places gets one
+/// verdict.
+#[test]
+fn regrouping_a_list_does_not_hide_it() {
+    for body in [
+        // `(a,,)+`: "a," between ",".
+        "\"a\", \",\", any number of (\",\", \"a\", \",\"), \",\"",
+        "\"a\", \",\", \",\", any number of (\"a\", \",\", \",\")",
+        "any number of (\"a\", \",\", \",\"), \"a\", \",\", \",\"",
+        "(\"a\", \",\"), repeated, separated by \",\"",
+        "\"a\", \",\", optional \" \", \",\", any number of (\"a\", \",\", optional \" \", \",\")",
+    ] {
+        refusal(body);
+    }
+    // The body started inside the item: `(ab,)` of a list of "ab" by ",".
+    let (x, s) = ("(\"a\", either \",\" or \"b\")", "\",\"");
+    refusal(&format!("{x}, repeated, separated by {s}"));
+    refusal(&format!(
+        "\"a\", any number of (either \",\" or \"b\", {s}, \"a\"), either \",\" or \"b\""
+    ));
+    // Controls: terminated, and safe however it is grouped.
+    for body in [
+        "\"a\", \",\", optional \" \", any number of (\"a\", \",\", optional \" \")",
+        "digits, \";\", any number of (digits, \";\")",
+        "any number of (digits, \";\"), digits, \";\"",
+    ] {
+        if let Err(Diagnostics(found)) = built(body) {
+            panic!("{body}: {found:?}");
+        }
+    }
+}
+
+/// Repetitions of one body standing together are counted as one list, with
+/// nothing before the first of them.
+#[test]
+fn repetitions_standing_together_are_judged() {
+    let round = "any number of (\"a\", \",\")";
+    for body in [
+        format!("{round}, {round}"),
+        format!("{round}, {round}, \"a\""),
+        format!("{round}, {round}, {round}"),
+    ] {
+        // Refused or not, the check ends.
+        let _ = built(&body);
+    }
+    refusal("any number of (\"a,\", \",\"), any number of (\"a,\", \",\"), \"a,\"");
+}

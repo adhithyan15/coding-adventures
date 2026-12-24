@@ -70,13 +70,13 @@ use safex_vm::ir::{
 use std::collections::HashMap;
 
 /// One element of a canonical sequence.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct El {
     kind: Kind,
     span: Span,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Kind {
     Set(Vec<(u32, u32)>),
     /// A literal of two characters or more, kept whole.
@@ -125,6 +125,23 @@ pub(crate) struct Found {
     /// Set if this is **another** reading of a repetition than the one named
     /// as the list: the item and separator of that one.
     pub named: Option<(Span, Span)>,
+    /// The list is one item, then perhaps a run that only fills and one more
+    /// item: see [`filling`].
+    fills: bool,
+}
+
+impl Found {
+    /// Is this the shape the filling-run exemption is for, `X, optional
+    /// (S, X)`? At most **two** items. With no bound there may be three, and
+    /// then a run that can be an item moves them about: `digit, any number of
+    /// (between 0 and 3 of (digit or ","), digit)` reads `0000` two ways.
+    ///
+    /// A terminator that could itself hold the second item, as in `X,
+    /// optional (S, X), S`, needs no rule here: the same steps are then also
+    /// read as runs parted by `X`, and that reading is judged and refused.
+    fn fills_between_two(&self) -> bool {
+        self.fills && self.bounds.1.is_some_and(|max| max <= 2)
+    }
 }
 
 /// Deeper than any IR the VM accepts.
@@ -436,6 +453,7 @@ impl Reader<'_> {
             item: self.build(item)?,
             separator: self.build(separator)?,
             named: None,
+            fills: false,
         })
     }
 
@@ -490,8 +508,23 @@ impl Reader<'_> {
                 (1..=peeled.max(whole)).rev()
             }
         };
-        let forwards = runs(forward(before), before, forward(i));
-        let mirrors = runs(mirrored(after), seq.len() - after, mirrored(i + 1));
+        // Whole copies of the body written beside the repetition, with
+        // nothing further that goes on in step: `X, S, any number of (X, S)`.
+        // The list may then as well be `(X S)+`, terminated, whose item is at
+        // the **other** end of the body from the one the runs of this side
+        // try. Every cut is judged that way round too.
+        let ended_before = before < i && forward(before) == 0 && mirrored(i + 1) == 0;
+        let ended_after = after > i + 1 && mirrored(after) == 0 && forward(i) == 0;
+        let forwards = if ended_after {
+            (1..=most).rev()
+        } else {
+            runs(forward(before), before, forward(i))
+        };
+        let mirrors = if ended_before {
+            (1..=most).rev()
+        } else {
+            runs(mirrored(after), seq.len() - after, mirrored(i + 1))
+        };
 
         // (how much the separator looks like one, mirrored, run)
         let mut readings = Vec::new();
@@ -501,10 +534,7 @@ impl Reader<'_> {
         {
             self.budget.step(2 * cost)?;
             let (item, separator) = split_body(body, k, flip);
-            // An item reads something. And a "separator" that is only more
-            // of the item is no separator: `digit, optional (digit, digit)`
-            // is one digit or three.
-            if reads(item) && !copies(separator, item) && !filling(separator, item) {
+            if self.may_be_list(item, separator)? {
                 let likeness =
                     i16::from(separator_like(separator)) - i16::from(separator_like(item));
                 readings.push((likeness, flip, k));
@@ -512,15 +542,123 @@ impl Reader<'_> {
         }
         // Stable: among equals, forward before mirrored, long before short.
         readings.sort_by_key(|r| -r.0);
-        let mut named = None;
+        let mut lists = Vec::with_capacity(readings.len());
         for (_, flip, k) in readings {
-            self.list(seq, i, k, flip, counted, found)?;
-            if let Some(last) = found.last_mut() {
-                match named {
-                    None => named = Some((last.item_span, last.separator_span)),
-                    Some(spans) => last.named = Some(spans),
-                }
+            self.list(seq, i, k, flip, counted, &mut lists)?;
+        }
+        // After them, so that a list the body itself shows is named first.
+        self.region(seq, i, counted, &mut lists)?;
+        let mut named = None;
+        for mut list in lists {
+            if list.fills_between_two() {
+                continue;
             }
+            match named {
+                None => named = Some((list.item_span, list.separator_span)),
+                Some(spans) => list.named = Some(spans),
+            }
+            found.push(list);
+        }
+        Ok(())
+    }
+
+    /// Can `item` and `separator` be read as the parts of a list? An item
+    /// reads something, and a "separator" that is only more of the item is no
+    /// separator: `digit, optional (digit, digit)` is one digit or three.
+    fn may_be_list(&mut self, item: &[El], separator: &[El]) -> Done<bool> {
+        self.budget.step(size(item) + size(separator))?;
+        Ok(reads(item) && !copies(separator, item))
+    }
+
+    /// The repetition at `seq[i]` with everything beside it that goes on in
+    /// step with its body, read as a list **whatever element the body was
+    /// written to start at**.
+    ///
+    /// ```text
+    ///   "a", any number of ("b", ",", "a"), "b"
+    ///   └──────── one region: a b , a b ────────┘     is  X (S X)*, X = a b
+    /// ```
+    ///
+    /// The body of a repetition can be written starting at any of its
+    /// elements, and the region does not move when it is. Call the body,
+    /// started where the region starts, `C`, of `n` elements. The region is
+    /// whole copies of `C` and then its first `r`. When `r` is not 0 the
+    /// region says for itself where the item ends: it is `X (S X)*`, `X` the
+    /// first `r` elements of `C` and `S` the rest.
+    ///
+    /// When `r` is 0 (a terminator, or a separator before the first item) it
+    /// does not, and this adds nothing: the runs of [`Reader::around`] judge
+    /// the cuts that fall where the steps were written.
+    fn region(
+        &mut self,
+        seq: &[El],
+        i: usize,
+        counted: &mut [bool],
+        found: &mut Vec<Found>,
+    ) -> Done<()> {
+        let Kind::Repeat { min, max, body } = &seq[i].kind else {
+            return Ok(());
+        };
+        let (n, cost) = (body.len(), size(body));
+        let (mut min, mut max) = (*min, *max);
+        let mut count = |times: (u32, Option<u32>)| {
+            min = min.saturating_add(times.0);
+            max = max.zip(times.1).map(|(a, b)| a.saturating_add(b));
+        };
+        // Another repetition of the same body, between two whole copies.
+        let again = |el: &El| match &el.kind {
+            Kind::Repeat {
+                min,
+                max,
+                body: other,
+            } if other == body => Some((*min, *max)),
+            _ => None,
+        };
+        // How many elements go on in step before the repetition, and after.
+        let (mut before, mut after) = (0usize, 0usize);
+        let mut start = i;
+        for (from, el) in seq[..i].iter().enumerate().rev() {
+            self.budget.step(cost)?;
+            let at = before % n;
+            if let Some(times) = again(el).filter(|_| at == 0) {
+                count(times);
+            } else if *el == body[n - 1 - at] {
+                before += 1;
+            } else {
+                break;
+            }
+            start = from;
+        }
+        for (to, el) in seq.iter().enumerate().skip(i + 1) {
+            self.budget.step(cost)?;
+            let at = after % n;
+            if let Some(times) = again(el).filter(|_| at == 0) {
+                count(times);
+                counted[to] = true;
+            } else if *el == body[at] {
+                after += 1;
+            } else {
+                break;
+            }
+        }
+        counted[start..i].fill(true);
+        let written = before + after;
+        let rest = written % n;
+        if rest == 0 {
+            return Ok(());
+        }
+        // The partial copy is one more item.
+        let copies = u32::try_from(written / n + 1).unwrap_or(u32::MAX);
+        count((copies, Some(copies)));
+        self.budget.step(cost)?;
+        self.budget.keep(cost * ELEMENT)?;
+        let mut turned = body.clone();
+        turned.rotate_left((n - before % n) % n);
+        let (item, separator) = turned.split_at(rest);
+        if self.may_be_list(item, separator)? {
+            let mut list = self.found(item, separator, (min, max), seq[i].span)?;
+            list.fills = filling(separator, item, self.budget)?;
+            found.push(list);
         }
         Ok(())
     }
@@ -598,7 +736,9 @@ impl Reader<'_> {
                 count((1, Some(1)));
             }
         }
-        let list = self.found(item, separator, (min, max), seq[i].span)?;
+        let mut list = self.found(item, separator, (min, max), seq[i].span)?;
+        // Its bounds say whether it can hold more than two items.
+        list.fills = filling(separator, item, self.budget)?;
         found.push(list);
         Ok(())
     }
@@ -784,7 +924,8 @@ fn copies(seq: &[El], of: &[El]) -> bool {
 }
 
 /// Is `seq` a run that only fills out `of`: it may be nothing, and it may be
-/// more of the same characters? Then it parts nothing.
+/// more of the same characters? Then, between **two** items, it parts
+/// nothing.
 ///
 /// ```text
 ///   alnum, optional (between 0 and 61 of (alnum or "-"), alnum)   a DNS label
@@ -794,13 +935,18 @@ fn copies(seq: &[El], of: &[El]) -> bool {
 /// Read as `H (S H)*` this is a list of letters parted by runs of letters,
 /// which would "split two ways" at every letter. Nobody can cut a text at
 /// something that may be empty and may be the item itself, so no consumer
-/// reads it so; whether the repetition as a whole has one reading is the
-/// repetition check's question, not this one.
+/// reads it so.
 ///
-/// All three conditions are needed: a run (a maximum of at least two, so that
-/// an optional mark is still a separator), a minimum of zero, and one set
-/// that holds every character `of` may be.
-fn filling(seq: &[El], of: &[El]) -> bool {
+/// The exemption is only for a list of at most two items
+/// ([`Found::fills_between_two`]). Its items are of a fixed length (sets and
+/// literals), one at each end of the text, so one text has one reading. With
+/// a third item that is no longer so: the middle item can stand in more than
+/// one place, and the list is judged like any other.
+///
+/// All of these are needed: a run (a maximum of at least two, so that an
+/// optional mark is still a separator), a minimum of zero, and one set that
+/// holds every character `of` may be.
+fn filling(seq: &[El], of: &[El], budget: &mut Budget) -> Done<bool> {
     let [El {
         kind: Kind::Repeat {
             min: 0, max, body, ..
@@ -808,26 +954,37 @@ fn filling(seq: &[El], of: &[El]) -> bool {
         ..
     }] = seq
     else {
-        return false;
+        return Ok(false);
     };
     let [El {
         kind: Kind::Set(run),
         ..
     }] = body.as_slice()
     else {
-        return false;
+        return Ok(false);
     };
+    // Every range or character of `of` is looked for among the run's ranges,
+    // so the work is the product.
+    let parts: usize = of
+        .iter()
+        .map(|el| match &el.kind {
+            Kind::Set(ranges) => ranges.len(),
+            Kind::Text(text) => text.len(),
+            _ => 1,
+        })
+        .sum();
+    budget.step(parts.saturating_mul(run.len()))?;
     let held = |c: u32| run.iter().any(|&(a, b)| a <= c && c <= b);
     // `run` is sorted and merged, so a range is held whole by one of its
     // ranges or not at all.
     let holds = |&(low, high): &(u32, u32)| run.iter().any(|&(a, b)| a <= low && high <= b);
-    *max != Some(1)
+    Ok(*max != Some(1)
         && !of.is_empty()
         && of.iter().all(|el| match &el.kind {
             Kind::Set(ranges) => ranges.iter().all(holds),
             Kind::Text(text) => text.chars().all(|c| held(c.into())),
             _ => false,
-        })
+        }))
 }
 
 /// Can some part of `seq` take a character?
@@ -867,4 +1024,32 @@ pub(crate) fn hand_written(
     let mut found = Vec::new();
     reader.lists(&root, &mut found)?;
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each of `of`'s ranges is looked for among all of the run's, so the
+    /// charge is the product of the two counts, not their sum.
+    #[test]
+    fn filling_charges_every_range_against_every_range() {
+        let span = Span { start: 0, end: 0 };
+        let ranges = |n: u32| -> Vec<(u32, u32)> { (0..n).map(|i| (3 * i, 3 * i)).collect() };
+        let element = |kind| El { kind, span };
+        let of = [element(Kind::Set(ranges(100)))];
+        let run = [element(Kind::Repeat {
+            min: 0,
+            max: None,
+            body: vec![element(Kind::Set(ranges(200)))],
+        })];
+        let mut budget = Budget {
+            steps: 100 * 200,
+            bytes: 0,
+        };
+        assert!(filling(&run, &of, &mut budget).expect("just enough"));
+        assert_eq!(budget.steps, 0);
+        budget.steps = 100 * 200 - 1;
+        assert!(filling(&run, &of, &mut budget).is_err());
+    }
 }
