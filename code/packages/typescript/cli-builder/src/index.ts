@@ -52,6 +52,15 @@
  * @module cli-builder
  */
 
+// The type exports come first: they vanish when the types are stripped, and
+// Node's coverage report counts stripped lines at the end of a file as missed.
+export type { ValidationResult } from "./validate.js";
+export type { ParseError } from "./errors.js";
+// Every type these two modules declare is public. `export type *` says so in
+// one line each, so a new type cannot be forgotten here.
+export type * from "./types.js";
+export type * from "./token-classifier.js";
+
 export { Parser } from "./parser.js";
 export { SpecLoader } from "./spec-loader.js";
 export { TokenClassifier } from "./token-classifier.js";
@@ -59,31 +68,4 @@ export { PositionalResolver, coerceValue } from "./positional-resolver.js";
 export { FlagValidator } from "./flag-validator.js";
 export { HelpGenerator } from "./help-generator.js";
 export { validateSpec, validateSpecObject } from "./validate.js";
-export type { ValidationResult } from "./validate.js";
 export { CliBuilderError, SpecError, ParseErrors } from "./errors.js";
-export type { ParseError } from "./errors.js";
-export type {
-  CliSpec,
-  CommandDef,
-  FlagDef,
-  ArgDef,
-  ExclusiveGroup,
-  ParseResult,
-  HelpResult,
-  VersionResult,
-  ParserResult,
-  ValueType,
-  ParsingMode,
-} from "./types.js";
-export type {
-  TokenEvent,
-  EndOfFlagsToken,
-  LongFlagToken,
-  LongFlagWithValueToken,
-  SingleDashLongToken,
-  ShortFlagToken,
-  ShortFlagWithValueToken,
-  StackedFlagsToken,
-  PositionalToken,
-  UnknownFlagToken,
-} from "./token-classifier.js";

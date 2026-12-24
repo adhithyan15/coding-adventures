@@ -36,30 +36,38 @@ test-bootstrap-cli's closure it depends on no `*-contracts` package (P27).
 ## Divergences: current TypeScript against the contract
 
 Lines are in `code/packages/typescript/cli-builder/src/` at `dd583163548`. "Observed" rows were
-run against the package; "read" rows come from reading the source.
+run against the package; "read" rows come from reading the source. Rows marked **Fixed** keep the
+old behaviour and line numbers as a record; their regression tests are in
+`code/programs/typescript/cli-builder-test-cli/tests/wrong-results.test.ts`. The other rows are
+still open.
+
+What the fixes do not yet match: a bad spec is still a `SpecError` with prose and no
+`SpecError` code (L11), D3 and D4 included; diagnostics still quote what was typed (S3); and
+`long_aliases` are checked for shape and reserved names but not the whole name alphabet (L4).
 
 ### Defects
 
 | # | Current behaviour | File:line | Contract | How known |
 |---|---|---|---|---|
-| D1 | An argument can be used twice: with global `v`, `m` (takes a value) and command `sub`, `-vm sub` sets `m="sub"` **and** routes to `sub`. Routing and scanning are two passes that disagree | `parser.ts:363-399`, `421-455`, `552-560` | one reading per argument | observed |
-| D2 | A command after a bare or valued optional-enum flag is missed (`-c sub`, `--c off sub` fail with `too_many_arguments`) | `parser.ts:424-430`, `434-452` | routed | observed |
-| D3 | A flag with id `__proto__` is reported as "specified more than once" on first use. Id `constructor` likewise; when absent it is missing from `flags`. An argument with id `__proto__` is silently lost | `parser.ts:965-978`, `992-1004`; `positional-resolver.ts:350` | `SPEC_BAD_NAME` (CWE-1321). Observed effect is on the result object only, not global pollution | observed |
-| D4 | Two flags may share a long or short name; the second is silently unreachable. A local flag reusing a global **id** is silently dropped | `spec-loader.ts:221-233`; `token-classifier.ts:166-176`; `parser.ts:1028-1035` | `SPEC_AMBIGUOUS_FLAG`, `SPEC_DUPLICATE_ID` | observed |
-| D5 | A flag requiring itself throws a plain `Error` from `directed-graph`, not `SpecError` | `spec-loader.ts:573-582` | `SPEC_REQUIRES_CYCLE` | observed |
-| D6 | A `requires` cycle among global flags loads at the root | `spec-loader.ts:176-177` | `SPEC_REQUIRES_CYCLE` | observed |
+| D1 | **Fixed (#22609).** Was: An argument can be used twice: with global `v`, `m` (takes a value) and command `sub`, `-vm sub` sets `m="sub"` **and** routes to `sub`. Routing and scanning are two passes that disagree | `parser.ts:363-399`, `421-455`, `552-560` | one reading per argument | observed |
+| D2 | **Fixed (#22609).** Was: A command after a bare or valued optional-enum flag is missed (`-c sub`, `--c off sub` fail with `too_many_arguments`) | `parser.ts:424-430`, `434-452` | routed | observed |
+| D3 | **Fixed (#22609).** Was: A flag with id `__proto__` is reported as "specified more than once" on first use. Id `constructor` likewise; when absent it is missing from `flags`. An argument with id `__proto__` is silently lost | `parser.ts:965-978`, `992-1004`; `positional-resolver.ts:350` | `SPEC_BAD_NAME` (CWE-1321). Observed effect is on the result object only, not global pollution | observed |
+| D4 | **Fixed (#22609).** Was: Two flags may share a long or short name; the second is silently unreachable. A local flag reusing a global **id** is silently dropped | `spec-loader.ts:221-233`; `token-classifier.ts:166-176`; `parser.ts:1028-1035` | `SPEC_AMBIGUOUS_FLAG`, `SPEC_DUPLICATE_ID` | observed |
+| D5 | **Fixed (#22609).** Was: A flag requiring itself throws a plain `Error` from `directed-graph`, not `SpecError` | `spec-loader.ts:573-582` | `SPEC_REQUIRES_CYCLE` | observed |
+| D6 | **Fixed (#22609).** Was: A `requires` cycle among global flags loads at the root | `spec-loader.ts:176-177` | `SPEC_REQUIRES_CYCLE` | observed |
 | D7 | A root exclusive group naming a global flag is refused, although the format allows it | `spec-loader.ts:167-171` | loads | observed |
-| D8 | A `count` flag marked `repeatable` is never "present": its conflicts, requirements and groups are ignored | `flag-validator.ts:230-232` | present when counted | observed |
-| D9 | `--b=false` on a boolean yields the string `"false"`; `--c=abc` on a count yields `"abc"`; `--version=x` returns a result with flag `__builtin_version="x"` | `positional-resolver.ts:66-74`; `parser.ts:660-694` | `UNEXPECTED_VALUE` | observed |
-| D10 | `--n=` and blank give integer or float `0`; `0x10` gives 16; `1e3` gives 1000; `Infinity` is a float | `positional-resolver.ts:88-135` | `INVALID_VALUE` | observed |
+| D8 | **Fixed (#22609).** Was: A `count` flag marked `repeatable` is never "present": its conflicts, requirements and groups are ignored | `flag-validator.ts:230-232` | present when counted | observed |
+| D9 | **Fixed (#22609).** Was: `--b=false` on a boolean yields the string `"false"`; `--c=abc` on a count yields `"abc"`; `--version=x` returns a result with flag `__builtin_version="x"` | `positional-resolver.ts:66-74`; `parser.ts:660-694` | `UNEXPECTED_VALUE` | observed |
+| D10 | **Fixed (#22609).** Was: `--n=` and blank give integer or float `0`; `0x10` gives 16; `1e3` gives 1000; `Infinity` is a float | `positional-resolver.ts:88-135` | `INVALID_VALUE` | observed |
 | D11 | A variadic argument with a list default returns it nested: `[["."]]` | `positional-resolver.ts:532-533` | `["."]` | observed |
 | D12 | A repeatable flag ignores its `default` | `parser.ts:993-995` | the default applies | observed |
-| D13 | `long_aliases` (in the v1.0 format, used by one repository spec) is not implemented | `spec-loader.ts:322-345` | resolves | observed |
-| D14 | `subcommand_first` is accepted and does nothing; `unknown_command` is never produced | `parser.ts:812-822`; `spec-loader.ts:199` | `UNKNOWN_COMMAND` | observed |
+| D13 | **Fixed (#22609).** Was: `long_aliases` (in the v1.0 format, used by one repository spec) is not implemented | `spec-loader.ts:322-345` | resolves | observed |
+| D14 | **Fixed (#22609).** Was: `subcommand_first` is accepted and does nothing; `unknown_command` is never produced | `parser.ts:812-822`; `spec-loader.ts:199` | `UNKNOWN_COMMAND` | observed |
 | D15 | Traditional mode treats a one-character first argument (`tar t`) as positional | `parser.ts:526-545` | a flag | observed |
-| D16 | `-h` inside a stack (`-lh`) sets `__builtin_help=true` and shows no help | `parser.ts:720-732`, `895-929` | help | observed |
-| D17 | A default_when_present flag that is not last in a stack (`-cl`) reports "l is not an enum value", against v1.1 §2.5 | `parser.ts:895-929`, `token-classifier.ts:279-286` | default, stack goes on | observed |
+| D16 | **Fixed (#22609).** Was: `-h` inside a stack (`-lh`) sets `__builtin_help=true` and shows no help | `parser.ts:720-732`, `895-929` | help | observed |
+| D17 | **Fixed (#22609).** Was: A default_when_present flag that is not last in a stack (`-cl`) reports "l is not an enum value", against v1.1 §2.5 | `parser.ts:895-929`, `token-classifier.ts:279-286` | default, stack goes on | observed |
 | D18 | `help` of an unknown command path prints it back as if it existed | `help-generator.ts:216-232`, `246-248` | `UNKNOWN_COMMAND_PATH` | observed |
+| D20 | **Fixed (#22609).** Was: In a stack that starts with a boolean, the characters after a value-taking flag are dropped: with boolean `v` and string `m`, `-vmfoo bar` gives `m="bar"` and "foo" vanishes | `token-classifier.ts` `_tryStack` | the flag takes the rest | observed |
 | D19 | `loadFromObject` returns the first spec it cached, whatever it is given next | `spec-loader.ts:110-116` | `load` depends only on its argument | read |
 
 ### Security and resource bounds
@@ -84,7 +92,7 @@ run against the package; "read" rows come from reading the source.
 | L5 | `default` never checked against its type | `spec-loader.ts:330,416` | `SPEC_BAD_DEFAULT` |
 | L6 | `required_unless_flag` references unchecked; `variadic_min` may exceed `variadic_max`, or be negative | `spec-loader.ts:389-420` | `SPEC_UNKNOWN_REFERENCE`, `SPEC_BAD_ARGUMENTS` |
 | L7 | requires+conflicts, self-conflict and one-member groups load | `spec-loader.ts:235-262`, `514-554` | `SPEC_CONTRADICTION` |
-| L8 | A user flag with long `help` loads and is unreachable | `parser.ts:604-611` | `SPEC_AMBIGUOUS_FLAG` |
+| L8 | **Fixed (#22609).** Was: A user flag with long `help` loads and is unreachable | `parser.ts:604-611` | `SPEC_AMBIGUOUS_FLAG` |
 | L9 | Guesses how many leading argv entries to drop (1 or 2) | `parser.ts:246-265` | arguments only, no program name |
 | L10 | `flags` contains `__builtin_help`; `explicitFlags` repeats ids and lists built-ins | `parser.ts:939-949`, `1062-1098` | declared ids only, each once |
 | L11 | Error types are free strings, spec errors are prose, and only English messages distinguish spec failures | `errors.ts:87-142` | closed `SpecError`, `CliError`, `Problem` |
@@ -95,6 +103,8 @@ run against the package; "read" rows come from reading the source.
 the library, so the spec needs that amendment.
 
 ## Adapter run
+
+This run and the gap analysis below predate the #22609 fixes and have not been repeated.
 
 A throwaway adapter (not committed; type conversion only) ran the operation examples against the
 package. TypeScript has no error codes for specs, so a load rejection **passes on any refusal**,
@@ -136,6 +146,8 @@ Measured 2026-12-23 on `origin/main` with the package's vitest and v8 coverage (
 | Statements / functions | 95.66% / 98.01% | — |
 | Gate in `vitest.config.ts` | lines 90 only | lines and branches 95 |
 
+Since #22609 `cli-builder-test-cli` holds every source file to 95% lines and 95% branches.
+
 Lowest files by branches: `validate.ts` 50%, `token-classifier.ts` 88.9%, `parser.ts` 89.2%,
 `positional-resolver.ts` 89.5%, `flag-validator.ts` 90.9%. Another task is moving these tests to
 `cli-builder-test-cli`; the figures are the baseline it must not fall below.
@@ -158,9 +170,9 @@ been discharged. "(c)" is the test still to be written, with the bug to plant.
 
 | Class | (a) By construction (contract) | (b) Proved | (c) To test, and the planted bug | (d) Residual | Row |
 |---|---|---|---|---|---|
-| CWE-20 input validation | closed spec schema, typed values | none | every rejection example; drop one check | semantic validity is the consumer's | open (D9, D10, L1–L7) |
+| CWE-20 input validation | closed spec schema, typed values | none | every rejection example; drop one check | semantic validity is the consumer's | open (L1–L7; D9 and D10 fixed) |
 | CWE-22 path traversal | the library opens nothing | none | analyzer: plant a `node:fs` import | consumers decide which paths are allowed | open (S5) |
-| CWE-88 argument injection | one reading per argument, `--` | none | property: a consumed value never routes; restore two-pass routing | forwarding values to subprocesses | open (D1) |
+| CWE-88 argument injection | one reading per argument, `--` | none | property: a consumed value never routes; restore two-pass routing | forwarding values to subprocesses | D1 fixed; property test still to write |
 | CWE-94, 78, 89, 79 | no eval, process, database or markup | capability audit | analyzer: plant `eval` | analyzer is static | open until the analyzer runs |
 | CWE-116/150 output escaping | spec control characters refused | none | property over help bytes; remove the check | parsed values are raw: consumers escape | open (S4) |
 | CWE-190, 681, 704 numbers | safe-integer range, decimal grammar, checked defaults | none | boundary and grammar matrix; use `Number()` again | hostile `valueOf` from JavaScript callers | **open, tested, exempted** once tested (P9) |
@@ -172,7 +184,7 @@ been discharged. "(c)" is the test still to be written, with the bug to plant.
 | CWE-674 recursion | depth limits | none | 9-deep commands, 33-deep JSON; recursion rule | mutual recursion escapes the analyzer | open (S2) |
 | CWE-835 infinite loop | bounded walks | none | termination fuzz | engine defects | open |
 | CWE-843 type confusion | typed results | none | non-strings from JavaScript callers | — | open |
-| CWE-1321 prototype pollution | reserved names refused; list results | none | specs and arguments named `__proto__`; return a `{}` map | lane-built objects need `Map` or null prototypes | open (D3) |
+| CWE-1321 prototype pollution | reserved names refused; list results | none | specs and arguments named `__proto__`; return a `{}` map | lane-built objects need `Map` or null prototypes | D3 fixed and tested |
 | CWE-1333 ReDoS | no regex from spec or argument; the source has none today | none | analyzer rule: plant `new RegExp(spec…)` | a future `pattern` field | holds by reading; open until a rule checks it |
 | CWE-208 timing | no constant-time claim | none | — | secrets given as arguments are also visible to other processes | open, documented |
 | CWE-125, 787, 415, 416, 476 memory | garbage-collected, no FFI | none | analyzer | engine defects | open until the analyzer runs |

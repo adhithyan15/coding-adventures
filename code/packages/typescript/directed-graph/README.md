@@ -113,10 +113,21 @@ This dual-map design makes both forward and reverse traversals O(1) per edge, wh
 
 Property bags use JSON-like scalar values (`string | number | boolean | null`). Edge properties are keyed by ordered edge identity, so `A -> B` and `B -> A` can carry different weights and metadata.
 
+## Source files
+
+`tsconfig.json` lists every source file by name under `"files"`. There is no
+`include` glob: a new file is added to the list by hand, and a removed one is
+taken out. `BUILD` runs `code/scripts/check_source_list.py`, which fails on a
+file in `src/` that is not listed and on a listed file that is not there.
+
+This hand-written list is interim. When the package joins Kiln (KILN22 slice 2
+onward), its Kiln change-log declarations take the list over, as Kiln's input
+record, with a tombstone for each removed file.
+
 ## Running Tests
 
-```bash
-npm test
-```
+The tests live in
+[`code/programs/typescript/directed-graph-test-cli`](../../../programs/typescript/directed-graph-test-cli);
+this package's `BUILD` only builds and type-checks. See that program's `README.md`.
 
-Tests require 80%+ line coverage (enforced by `node --test --experimental-test-coverage`).
+Warrant contract: pending (`code/specs/contracts/directed-graph/`).
