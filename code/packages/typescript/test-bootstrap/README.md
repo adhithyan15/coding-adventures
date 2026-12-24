@@ -11,6 +11,82 @@ Zero-dependency TypeScript/JavaScript Level 0 bootstrap harness, TFV v1 parser, 
 5. **Drop-in Matchers:** Familiar `describe`, `it`, and `expect` assertions to retire third-party test runners cleanly.
 6. **Declarative CLI Runner:** Built with internal `@coding-adventures/cli-builder` supporting `--seed`, `--sabotage`, `--reporter`, `--filter`, and `--bail`.
 
+## Sabotage: proving a suite can fail (`never-pass`)
+
+A suite that passes proves little until it has been seen to fail. Run it with
+the `never-pass` preload and every assertion fails: each `expect` matcher
+(negated or not, `.resolves`/`.rejects` too), `expect.fail`,
+`expectCallOrder`, `assertProperty`, `Ctx.deepEqual` and `Ctx.errorIs`.
+
+```sh
+node --experimental-strip-types --import @coding-adventures/test-bootstrap/never-pass \
+     --test --test-reporter=tap tests/*.test.ts
+```
+
+**The run must fail, but a non-zero exit is not enough.** One real assertion
+anywhere makes the exit non-zero. A judge must require, for **every test name**,
+all of: `not ok`, no `# TODO` or `# SKIP`, and the asserted diagnostic. A broken
+hook also makes an empty test `not ok`, so only the diagnostic shows that the
+test's own body asserted something:
+
+```text
+# tf-never-pass: asserted "lz77 > round trip"
+# tf-never-pass: no-assertion "lz77 > empty input"
+```
+
+The exact grammar is in TF01a §6.1. Assertions made in subtests (`t.test`) or
+subtest hooks do not count for the parent body.
+
+Rules:
+
+- The mode is injected, not read from the environment. The preload runs before
+  any test module (in the runner and in each test file's process) and the mode
+  can be set only once, so a test cannot change it. The CLI's
+  `--sabotage never-pass FILES` adds the preload for you. Any other `--sabotage`
+  mode with test files is a usage error (exit 2); it used to be accepted and
+  ignored.
+- The preload and the tests must resolve to the same copy of this package. With
+  two copies the run passes, which a judge rejects.
+- Assertions in hooks and directly in `describe` bodies keep their real
+  verdict. Otherwise one `expect` in a `beforeEach` would make every empty test
+  in the suite look checked.
+- Only tests defined with this package's `it`/`test` are reported by name, and
+  only hooks from this package get the rule above.
+- Assertions made by `node:assert`, or by another package's own helpers, are not
+  affected, so tests using only those get no asserted diagnostic.
+- The diagnostics catch mistakes, not a hostile test. A test can read the
+  process arguments, print a look-alike line with `console.log`, or call
+  `t.todo` through the prototype. A judge needs its own source rules for that.
+  A `t.todo()`/`t.skip()` placed after an assertion never runs under sabotage, so
+  a judge must reject `TODO` and `SKIP` in the normal run too.
+- It detects tests that assert **nothing**, not tests that assert too little.
+
+`--filter`, `--reporter` and `--bail` are still ignored when the CLI is given
+test files.
+
+## Host services
+
+`src/` reads no environment and owns no output stream. The sabotage mode arrives
+through the preload. `Suite.run` takes two ports (`src/host-ports.ts`):
+
+- `tap`, a `HostTapOut`: typed TAP records. `tapText(writeLine)` turns them into
+  lines, escaping every id and message so that none can forge a line. Without
+  it the report is only in `Summary.tapOutput`.
+- `report`, a `HostReport`: diagnostics that are not TAP (a panic's stack).
+
+A failing property reports only a digest of its counterexample, and omits the
+text of anything thrown, which may quote the input. To see them while debugging
+on your own machine, pass `revealCounterexamples: true` to `checkProperty`,
+`assertProperty` or `executeWarrantModule`. Do not turn it on where output is
+public. No environment variable is read.
+A self-test allows `src/` to import only its own files, `node:test` (in
+`runner.ts`) and `node:async_hooks` (in `sabotage.ts`), and bans host globals.
+`bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
+declares none of that authority; rebuilding it as a composition package is
+separate work.
+
+The self-corpus run accepts only `--sabotage always-pass`; other modes exit 2.
+
 ## Frozen public objects (CI-S16 R5)
 
 `Expectation` (constructor and prototype), `expect`, the asymmetric matcher

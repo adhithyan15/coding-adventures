@@ -51,15 +51,19 @@ use crate::cpu_dbg::dbg_cut;
 
 /// Every committed receipt that cites a flat netlist.  This is wider than
 /// [`crate::evidence::RECEIPTS`] (the two that become claim rows): the frame claims and the two
-/// mutation receipts name netlists too.  `tests/flatten.rs` fails if a file in `receipts/` is
+/// mutation receipts name netlists too, and so does the boundary receipt.  `tests/flatten.rs` fails if a file in `receipts/` is
 /// missing here.
-pub const RECEIPTS: [&str; 5] = [
+pub const RECEIPTS: [&str; 6] = [
     "receipts/blocks.txt",
     "receipts/cpu.txt",
     "receipts/cpu-frame.txt",
     "receipts/mutation.txt",
     "receipts/mutation-sample.txt",
+    "receipts/boundary.txt",
 ];
+
+/// The first line of the boundary receipt (`boundary.rs`).
+const BOUNDARY_HEADER: &str = "hw-boundary 1";
 
 /// The suffix of the module name of a netlist that is derived from another, not flattened.
 pub const DERIVED_SUFFIX: &str = "_dbg_cut";
@@ -196,14 +200,18 @@ pub fn check_items(items: &[Item]) -> Result<Vec<Row>, String> {
 }
 
 /// Every `(identity, module)` a receipt cites, in a `netlist` or `module-sha` field of a `claim`
-/// line, and in the `netlist` field of a `mutation` line (which has no `module-sha`).  A line
+/// line, and in the `netlist` field of a `mutation` line (which has no `module-sha`).  The claim
+/// lines of the boundary receipt (the one whose first line is [`BOUNDARY_HEADER`]) have only
+/// `netlist`; a `module-sha` there is read and bound like any other, never skipped.  A line
 /// that cites two identities for one module is read as two citations.  An identity on any other
 /// kind of line is refused, so a new row type cannot cite a netlist unnoticed.
 pub fn citations(receipt: &str) -> Result<Vec<(String, String)>, String> {
+    let boundary = receipt.lines().next() == Some(BOUNDARY_HEADER);
     let mut out = Vec::new();
     for (n, line) in receipt.lines().enumerate() {
         let toks: Vec<&str> = line.split_whitespace().collect();
         let keys: &[&str] = match toks.first() {
+            Some(&"claim") if boundary && !toks.contains(&"module-sha") => &["netlist"],
             Some(&"claim") => &["netlist", "module-sha"],
             Some(&"mutation") => &["netlist"],
             _ if line.contains("hnlf-sha256:") => {

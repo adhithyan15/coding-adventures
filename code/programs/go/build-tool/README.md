@@ -320,6 +320,19 @@ PATH the tool falls back to killing only the shell, so descendants may linger
 (the wait for their pipes is still bounded). See
 `code/specs/12-build-system.md`, "Per-Command Timeout".
 
+### .NET coverage not collected
+
+A .NET package can fail coverlet's threshold with every test passing because
+vstest killed the test host before coverlet.msbuild wrote its hits file at
+exit. Every module then reads 0%. When a FAILED package's last coverlet
+module table reads 0% line and 0% method in every row (or coverlet logged
+`Hits file … not found`), the report prints a `COVERAGE NOT COLLECTED: …`
+line under its `--- FAILED:` header. Under GitHub Actions it also writes an
+`::error title=.NET coverage not collected::` annotation. This is a diagnosis
+only: the package still fails. CI raises `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT`
+to make the race rare; see
+`lessons.d/coverlet-msbuild-flushes-hits-at-process-exit-and-vstest-s-shutdown-timeout.md`.
+
 ### Kiln legacy graph export
 
 `-emit-kiln-graph out.json` hands the repository's language knowledge to Kiln
@@ -744,6 +757,8 @@ below.
 
 The Go build-tool hash for `rust/warrant-grammar` also inventories the direct
 files read by its Warrant evidence tests: top-level `code/specs/*.warrant`,
+every `.warrant` under `code/specs/contracts/` (links there are refused, and any
+changed path under that directory selects the package),
 each immediate Rust package's `evidence.bindings`, and direct `.rs` files in
 the `tests/generated` directory of bound packages. It hashes the four exact
 recursive Warrant grammar/profile/vector trees and the BVMS-43/IR table files
@@ -1207,13 +1222,21 @@ for most package code.
 
 The package has no production caller and no filesystem, carrier/sidecar, CLI, SDK, cache, plan, Warrant, or activation authority. Local validation recorded seven top-level tests and 49 named nodes passing, zero skips, 95.4% package statement coverage, vet success, and Windows/amd64 plus Darwin/arm64 compile-only success. These results do not establish native execution, SDK qualification, or whole-repository coverage.
 
-### Shared snapshot catalog inputs (D21e)
+### Shared snapshot catalog and registry fixture inputs (D21e/D21l)
 
-The `typescript/capability-ts-generator` tests consume exactly
-`code/specs/schemas/capability_operations.schema.json` and
-`code/specs/schemas/capability_operations.v1.json`. A raw Git change to either
-selects that existing consumer in its language lane, adds prerequisites without
-dependents, and keeps the exact files in fallback-cache and Kiln graph/plan
-metadata. Missing consumer discovery refuses. These are build-source inputs,
-not runtime capability grants or source-origin authentication. See
-[D21e](../../../specs/D21e-shared-catalog-build-inputs.md) and #22037.
+The `typescript/capability-ts-generator` tests retain the exact D21e catalog
+inputs, `code/specs/schemas/capability_operations.schema.json` and
+`code/specs/schemas/capability_operations.v1.json`. D21l adds the registry's
+five runtime TypeScript sources, package manifest and lock, compiler config,
+and required-capability declaration: nine exact files beside those two inputs.
+The complete eleven-path union is ordered by UTF-8 path bytes and returned as
+fresh owned lists.
+
+A raw Git change to any exact path selects the existing consumer in its language
+lane, including a deleted input, and adds prerequisites without dependents.
+The same files participate in fallback-cache hashing and Kiln graph/plan metadata;
+missing inputs or missing consumer discovery refuse. Lookalike suffixes, siblings
+and nested paths do not acquire this relation. Build-source metadata grants no
+runtime permission and authenticates no source origin. See
+[D21e](../../../specs/D21e-shared-catalog-build-inputs.md),
+[D21l](../../../specs/D21l-registry-fixture-build-inputs.md) and #22037/#22050.

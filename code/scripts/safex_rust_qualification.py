@@ -74,6 +74,8 @@ TARGET_ARGS = {
         "safex_language_conformance",
         "--test",
         "safex_unicode_qualification",
+        "--test",
+        "safex_diagnostic_compatibility",
         "--",
         "--show-output",
     ],
@@ -135,6 +137,9 @@ API_TESTS = MODEL_TESTS | {
     "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
     "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
 }
+COMPATIBILITY_TESTS = {
+    "curated_diagnostics_follow_the_public_safex13_discriminators",
+}
 API_COST_COUNTS = {"1": 13, "2": 221, "3": 4095}
 API_CONSTRUCTOR_COUNTS = {
     "SFX-ALT-001": 169,
@@ -157,13 +162,15 @@ EXPECTED_CONFIG_SHA256 = {
 }
 EXPECTED_INPUT_IDENTITIES = {
     "code/packages/rust/regex-engine/src/ast.rs": {
-        "git_blob": "8f0b83621ffe1cc259abaca69ca1f2d37515a764",
+        "git_blob": "1f3d7ddb1d7b02e57f6920823d480b1dcf7e5257",
+        "sha256": "a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e",
     },
     "code/packages/rust/regex-engine/src/casefold.rs": {
         "git_blob": "c4e34c7977a53011dd6952a88c116988e45a5a31",
     },
     "code/packages/rust/regex-engine/src/checked.rs": {
-        "git_blob": "6b53cd6d9ef3528fd84858546ad4a6effdb797b3",
+        "git_blob": "0cdcccd6c11975aa5744250516a6b2217e5f54a6",
+        "sha256": "d98131e1d1eea70cf8570c71c161413cf845171cca5ba7c90b411201ac693a67",
     },
     "code/packages/rust/regex-engine/src/checked/runtime.rs": {
         "git_blob": "b37f8d4ed592248f7c9cae8d577d7f40134b0d97",
@@ -181,10 +188,10 @@ EXPECTED_INPUT_IDENTITIES = {
         "git_blob": "403b146de2e53a441117b62a317eadea0d474045",
     },
     "code/packages/rust/Cargo.toml": {
-        "git_blob": "c49d02945831b0c7251c6d0752d3b540b406a31b",
+        "git_blob": "fbabcbbef8af6380b3ca80f6afd7d97083ef38a6",
     },
     "code/packages/rust/Cargo.lock": {
-        "git_blob": "21d934015f43098384e16a9753b103655bec7f25",
+        "git_blob": "8a68cf86c6b4f45ce98b45d9dd42cb85e6fb5f32",
     },
     "code/packages/rust/regex-engine/Cargo.toml": {
         "git_blob": "1a63365d36311fa7885ccc88be1c8962c5b34cc9",
@@ -241,10 +248,13 @@ PROFILE_INPUTS = [
     "code/packages/rust/regex-engine/tests/safex_source_language.rs",
     "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
     "code/packages/rust/regex-engine/tests/safex_unicode_qualification.rs",
+    "code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs",
+    "code/packages/rust/regex-engine/tests/safex_scalar_receipt.rs",
     "code/specs/SAFEX00-checked-pattern-language.md",
     "code/specs/SAFEX03-rust-checked-compilation.md",
     "code/specs/SAFEX04-rust-boolean-execution.md",
     "code/specs/SAFEX05-rust-language-evidence.md",
+    "code/specs/SAFEX09-source-bound-helper-receipts.md",
     "code/specs/SAFEX10-independent-source-language-oracle.md",
     "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
     "code/specs/SAFEX13-rust-compile-diagnostics.md",
@@ -272,6 +282,7 @@ TARGETS_BY_COMMAND = {
         "safex_source_language": SOURCE_TESTS,
         "safex_language_conformance": API_TESTS,
         "safex_unicode_qualification": {UNICODE_CONTROL, UNICODE_FULL},
+        "safex_diagnostic_compatibility": COMPATIBILITY_TESTS,
     },
     "3": {"safex_unicode_qualification": {UNICODE_FULL}},
 }
@@ -281,6 +292,7 @@ RUNNING_TARGETS = {
     "Running tests/safex_source_language.rs": "safex_source_language",
     "Running tests/safex_language_conformance.rs": "safex_language_conformance",
     "Running tests/safex_unicode_qualification.rs": "safex_unicode_qualification",
+    "Running tests/safex_diagnostic_compatibility.rs": "safex_diagnostic_compatibility",
 }
 TEST_LINE = re.compile(
     r"(?:^|[\s\[(])test ([^\s]+)(?: - should panic)? \.\.\. (ok|ignored|FAILED)(?:,.*)?$"

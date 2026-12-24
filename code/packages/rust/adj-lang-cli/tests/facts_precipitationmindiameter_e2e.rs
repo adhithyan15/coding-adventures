@@ -5,7 +5,7 @@
 //! type, where the source states one -- a sibling to the already-shipped
 //! `precipitation-types.adj` (which only carries ONE defining physical form
 //! per type), decoding spans already sitting unused inside that table's own
-//! provenance block. Resolves binding-query recall (both directions) with
+//! header comments. Resolves binding-query recall (both directions) with
 //! the source's citation, and abstains on a type (snow) the cited spans
 //! give no diameter figure for -- 0 model calls.
 

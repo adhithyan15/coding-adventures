@@ -2126,6 +2126,57 @@ internal static class SourceInputRegistryProjection
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
+      "id": "typescript-snapshot-registry-fixture-inputs",
+      "input_origin": "typescript",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/typescript/capability-ts-generator"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/packages/typescript/capability-registry/package-lock.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/package.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/required_capabilities.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/bytes.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/errors.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/host.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/index.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/internal.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/tsconfig.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The TypeScript generator fixed compiler fixture consumes these nine exact registry source/config/metadata files; this build boundary grants no runtime authority.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
       "id": "typescript-visicalc-deno-cross-package-inputs",
       "input_origin": "typescript",
       "applies_to": {

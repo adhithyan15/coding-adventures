@@ -1,6 +1,7 @@
 import { valuesEqual, toValue } from "./deep_equal.js";
 import { asymmetric, equalsDeep, formatValue, isAsymmetric, type AsymmetricMatcher } from "./equality.js";
 import { callOrderOk, isMockFunction, type Mock } from "./mock.js";
+import { assertionMustFail, NEVER_PASS_MESSAGE } from "./sabotage.js";
 
 export class AssertionError extends Error {
   readonly actual: unknown;
@@ -57,6 +58,10 @@ export class Expectation<T = unknown> {
   }
 
   private assert(result: MatcherResult): void {
+    // Sabotage beats the real verdict, negated or not (see sabotage.ts).
+    if (assertionMustFail()) {
+      throw new AssertionError(NEVER_PASS_MESSAGE, result.actual, result.expected);
+    }
     const passed = this.isNot ? !result.pass : result.pass;
     if (!passed) {
       const msg = this.isNot
@@ -558,6 +563,7 @@ export const expect: ExpectFunction = Object.assign(
   asymmetric,
   {
     fail(message?: string): never {
+      assertionMustFail(); // always throws anyway; counted as an assertion
       throw new AssertionError(message ?? "expect.fail()");
     },
   },
@@ -582,5 +588,6 @@ Object.freeze(expect);
  */
 export function expectCallOrder(...spiesInOrder: Mock[]): void {
   const r = callOrderOk(spiesInOrder);
+  if (assertionMustFail()) throw new AssertionError(NEVER_PASS_MESSAGE);
   if (!r.ok) throw new AssertionError(`expected spies to be called in order: ${r.detail}`);
 }
