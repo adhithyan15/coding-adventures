@@ -933,3 +933,68 @@ describe("loading is not quadratic in global flags and commands (CWE-407)", () =
     expect(validateSpecObject(spec).errors[0]).toContain("requires itself");
   });
 });
+
+// ---------------------------------------------------------------------------
+// A spec value of the wrong type is a SpecError, never a TypeError
+// ---------------------------------------------------------------------------
+
+/** Valid JSON that throws "Cannot convert object to primitive value" if used as text. */
+const UNPRINTABLE = { toString: 1 };
+
+describe('a {"toString": 1} in a spec is refused as a SpecError', () => {
+  const places: Array<[string, Record<string, unknown>]> = [
+    ["a flag type", { flags: [flag("f", { type: UNPRINTABLE })] }],
+    ["a flag default", { flags: [flag("f", { type: "string", default: UNPRINTABLE })] }],
+    ["a listed default", { flags: [flag("f", { type: "string", default: [UNPRINTABLE] })] }],
+    [
+      "an argument default",
+      { arguments: [{ id: "a", name: "A", description: "d", type: "string", default: UNPRINTABLE }] },
+    ],
+    ["enum_values", { flags: [flag("f", { type: "enum", enum_values: ["a", UNPRINTABLE] })] }],
+    ["conflicts_with", { flags: [flag("f", { conflicts_with: [UNPRINTABLE] })] }],
+    ["requires", { flags: [flag("f", { requires: [UNPRINTABLE] })] }],
+    ["required_unless", { flags: [flag("f", { required_unless: [UNPRINTABLE] })] }],
+    [
+      "required_unless_flag",
+      {
+        arguments: [
+          { id: "a", name: "A", description: "d", type: "string", required_unless_flag: [UNPRINTABLE] },
+        ],
+      },
+    ],
+    ["aliases", { commands: [command("c", { aliases: [UNPRINTABLE] })] }],
+    ["group flag_ids", { mutually_exclusive_groups: [{ id: "g", flag_ids: [UNPRINTABLE] }] }],
+  ];
+  for (const [place, extra] of places) {
+    it(`in ${place}`, () => {
+      const loader = new CoreSpecLoader(specText(extra));
+      expect(() => loader.load()).toThrow(SpecError);
+    });
+  }
+
+  it("leaves strings, numbers, booleans and lists of them as defaults", () => {
+    for (const value of ["s", 0, false, null, ["a", 1, true]]) {
+      const spec = specObject({ flags: [flag("f", { type: "string", default: value })] });
+      expect(validateSpecObject(spec).valid).toBe(true);
+    }
+  });
+
+  it("shows any default of a hand-built spec in help, shortened", () => {
+    const loaded = new CoreSpecLoader(specText({ flags: [flag("f", { type: "string" })] })).load();
+    const help = (value: unknown) =>
+      new HelpGenerator(
+        { ...loaded, flags: [{ ...loaded.flags[0], default: value }] },
+        [],
+      ).generate();
+    const cycle: unknown[] = [];
+    cycle.push(cycle);
+    expect(help(UNPRINTABLE)).toContain('[default: {"toString":1}]');
+    expect(help(["a", "b"])).toContain('[default: ["a","b"]]');
+    expect(help(10)).toContain("[default: 10]");
+    expect(help("plain")).toContain("[default: plain]");
+    expect(help(cycle)).toContain("[default: (cannot be shown)]");
+    expect(help(() => 1)).toContain("[default: (cannot be shown)]");
+    expect(help(many(1000, () => "abc")).length < 1000).toBe(true);
+    expect(help("y".repeat(100000)).length < 2000).toBe(true);
+  });
+});

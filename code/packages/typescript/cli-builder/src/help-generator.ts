@@ -121,6 +121,33 @@ export const BUILTIN_VERSION: Readonly<FlagDef> = frozenSwitch({
   description: "Show version and exit.",
 });
 
+/** The longest default help shows: a string, and anything else. */
+const MAX_DEFAULT_STRING = 1024;
+const MAX_DEFAULT_OTHER = 200;
+
+/**
+ * A flag's default as help prints it. A string is shown as it is; anything
+ * else as JSON, so a list reads `["a","b"]`. It never throws and never runs
+ * on without end, even for a spec built by hand, where the default could be
+ * anything: `String({toString: 1})` would be a TypeError.
+ */
+function shownDefault(value: unknown): string {
+  let text: string | undefined;
+  let max = MAX_DEFAULT_OTHER;
+  if (typeof value === "string") {
+    text = value;
+    max = MAX_DEFAULT_STRING;
+  } else {
+    try {
+      text = JSON.stringify(value); // undefined for a function or a symbol
+    } catch {
+      text = undefined; // a cycle or a BigInt
+    }
+  }
+  if (text === undefined) return "(cannot be shown)";
+  return text.length > max ? `${text.slice(0, max)}...` : text;
+}
+
 /**
  * Generates formatted help text for a program or subcommand.
  *
@@ -390,7 +417,7 @@ export class HelpGenerator {
   private _flagDescription(flag: FlagDef): string {
     let desc = flag.description;
     if (flag.default !== null && flag.default !== undefined && !flag.required) {
-      desc += ` [default: ${String(flag.default)}]`;
+      desc += ` [default: ${shownDefault(flag.default)}]`;
     }
     return desc;
   }

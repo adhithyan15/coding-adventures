@@ -501,7 +501,7 @@ export class SpecLoader {
       description,
       type,
       required: raw["required"] === true,
-      default: raw["default"] !== undefined ? raw["default"] : null,
+      default: this._parseDefault(raw["default"], path),
       valueName:
         typeof raw["value_name"] === "string" ? raw["value_name"] : undefined,
       enumValues,
@@ -626,7 +626,7 @@ export class SpecLoader {
       variadic,
       variadicMin,
       variadicMax,
-      default: raw["default"] !== undefined ? raw["default"] : null,
+      default: this._parseDefault(raw["default"], path),
       enumValues,
       requiredUnlessFlag: Array.isArray(raw["required_unless_flag"])
         ? (raw["required_unless_flag"] as string[])
@@ -862,7 +862,11 @@ export class SpecLoader {
     }
   }
 
-  /** `_checkCount` for a list field; anything that is not a list has no count. */
+  /**
+   * `_checkCount` for a list of strings: every list the format has is one.
+   * Entries are put in messages and compared as names, so anything else is
+   * refused here. A field that is not a list at all is left to its reader.
+   */
   private _checkList(
     raw: Record<string, unknown>,
     field: string,
@@ -872,7 +876,25 @@ export class SpecLoader {
     const value = raw[field];
     if (Array.isArray(value)) {
       this._checkCount(value.length, limit, `entries in ${path}.${field}`);
+      if (value.some((entry) => typeof entry !== "string")) {
+        throw new SpecError(`${path}.${field} entries must be strings`);
+      }
     }
+  }
+
+  /**
+   * A `default` is a string, a number, a boolean, or a list of those for a
+   * flag or argument that takes several. An object is a value of no type.
+   */
+  private _parseDefault(raw: unknown, path: string): unknown {
+    if (raw === undefined || raw === null) return null;
+    const entries: unknown[] = Array.isArray(raw) ? raw : [raw];
+    if (entries.some((entry) => entry !== null && typeof entry === "object")) {
+      throw new SpecError(
+        `${path}.default must be a string, number, boolean, or a list of those`,
+      );
+    }
+    return raw;
   }
 
   /** Refuse a name longer than `maxNameBytes`. Absent names are not judged. */
@@ -917,7 +939,10 @@ export class SpecLoader {
     ];
     if (typeof raw !== "string" || !valid.includes(raw as ValueType)) {
       throw new SpecError(
-        `${path} has invalid type "${raw}". Must be one of: ${valid.join(", ")}`,
+        // Only a string is quoted: `{"toString": 1}` cannot even be turned
+        // into text, and would throw a TypeError here.
+        `${path} has invalid type ${typeof raw === "string" ? `"${raw}"` : "(not a string)"}. ` +
+          `Must be one of: ${valid.join(", ")}`,
       );
     }
     return raw as ValueType;

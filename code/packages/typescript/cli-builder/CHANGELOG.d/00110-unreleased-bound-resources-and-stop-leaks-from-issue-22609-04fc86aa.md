@@ -29,6 +29,10 @@
 
 ### May refuse what was accepted before
 
+- A `default` that is an object, and any non-string in `enum_values`,
+  `aliases`, `requires` and the other lists (each a `SpecError`; some were a
+  raw `TypeError` later). Help shows a list default as `["a","b"]`.
+
 - A spec over a limit, or with a newline or other control character in any
   string but a `default`.
 - More than 4096 arguments, or one above 32768 bytes (raise with `limits`).
