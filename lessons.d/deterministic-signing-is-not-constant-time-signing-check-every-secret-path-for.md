@@ -23,3 +23,7 @@ For any from-scratch crypto, before it holds a real key:
 - Inspect the release assembly for branches, and smoke-test locally with a
   fixed-versus-random Welch t-test. Do not commit the timing test. Here key
   generation went from |t| = 57.6 to 1.2 and signing got faster.
+
+The same review found that `sign` hashed the public key stored beside the seed.
+A substituted one gives two signatures with one nonce and two challenges, which
+reveals the private scalar. Derive the public key inside `sign`.

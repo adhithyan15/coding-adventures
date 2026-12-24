@@ -834,6 +834,13 @@ pub fn generate_keypair(seed: &[u8; 32]) -> ([u8; 32], [u8; 64]) {
 ///
 /// Returns a 64-byte signature (R || S). Signing is deterministic.
 ///
+/// Only the seed half (`secret_key[..32]`) is used. The public key is derived
+/// from it again, and the stored copy in `secret_key[32..]` is ignored. The
+/// nonce `r` depends on the seed and message alone, while the challenge `k`
+/// also covers the public key: signing one message under two different public
+/// keys would give `S1 - S2 = (k1 - k2)·a`, which reveals the private scalar.
+/// The price is one more scalar multiplication per signature.
+///
 /// # Example
 ///
 /// ```
@@ -845,10 +852,10 @@ pub fn generate_keypair(seed: &[u8; 32]) -> ([u8; 32], [u8; 64]) {
 /// ```
 pub fn sign(message: &[u8], secret_key: &[u8; 64]) -> [u8; 64] {
     let seed: [u8; 32] = secret_key[..32].try_into().unwrap();
-    let public_key: &[u8; 32] = secret_key[32..].try_into().unwrap();
-
     let h = sum512(&seed);
     let a = clamp(&h);
+    // Never `secret_key[32..]`: see the note above.
+    let public_key = ExtPoint::base().scalar_mul(&a).encode();
     let prefix = &h[32..64];
 
     // r = SHA-512(prefix || message) mod L
@@ -865,7 +872,7 @@ pub fn sign(message: &[u8], secret_key: &[u8; 64]) -> [u8; 64] {
     // k = SHA-512(R || public_key || message) mod L
     let mut k_input = Vec::with_capacity(64 + message.len());
     k_input.extend_from_slice(&r_bytes);
-    k_input.extend_from_slice(public_key);
+    k_input.extend_from_slice(&public_key);
     k_input.extend_from_slice(message);
     let k_hash = sum512(&k_input);
     let k = sc_reduce(&k_hash);
@@ -1672,6 +1679,28 @@ mod tests {
         assert!(is_valid_public_key(&valid));
         assert!(!is_valid_public_key(&order_two.encode()));
         assert!(!is_valid_public_key(&mixed_order));
+    }
+
+    // ── Substituted public key ──
+
+    /// Two signatures sharing a nonce but not a challenge reveal the private
+    /// scalar, so the caller-supplied public half must not reach the challenge.
+    #[test]
+    fn sign_ignores_a_substituted_public_half() {
+        let (true_public, secret) = generate_keypair(&[7; 32]);
+        let (other_public, _) = generate_keypair(&[8; 32]);
+        let honest = sign(b"same message", &secret);
+
+        for supplied in [other_public, [0; 32], [0xff; 32]] {
+            let mut tampered = secret;
+            tampered[32..].copy_from_slice(&supplied);
+            let signature = sign(b"same message", &tampered);
+
+            assert_eq!(signature[..32], honest[..32], "R differs");
+            assert_eq!(signature[32..], honest[32..], "S differs");
+            assert!(verify(b"same message", &signature, &true_public));
+            assert!(!verify(b"same message", &signature, &supplied));
+        }
     }
 
     // ── Key Generation ──

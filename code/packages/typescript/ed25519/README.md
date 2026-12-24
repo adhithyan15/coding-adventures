@@ -58,6 +58,12 @@ Generate a keypair from a 32-byte seed. Returns a 32-byte public key and 64-byte
 
 Sign a message with the secret key. Returns a 64-byte deterministic signature.
 
+**Warning:** `sign` trusts the public key stored in `secretKey[32..64]` and does
+not check it against the seed. Anyone who can substitute that half and obtain
+signatures over the same message can recover the private scalar. Pass the
+`secretKey` exactly as `generateKeypair` returned it, and never build one from a
+public key supplied by someone else.
+
 ### `verify(message: Uint8Array, signature: Uint8Array, publicKey: Uint8Array): boolean`
 
 Verify a signature against a message and public key. Returns true if valid.

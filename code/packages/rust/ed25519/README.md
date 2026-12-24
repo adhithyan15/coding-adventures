@@ -34,9 +34,10 @@ public data and may take data-dependent time.
 |----------|------------------|---------|----------|---------------------|
 | CWE-208 observable timing discrepancy; CWE-385 covert timing channel | scalar multiplication, reduction and `r + k*a` mod L, field reduction | fixed 4-bit window with a full table scan, fixed-round mod L, mask selects behind `black_box`, fixed inversion chain, `#![forbid(unsafe_code)]` | equivalence tests against the old code; operation-trace test (field operations identical across secrets, with a negative control) | `black_box` is best effort, so a new compiler or target needs re-inspection; the trace test does not see the mod L loop; assumes constant-time integer multiply; no power or speculative-execution defence; secrets are not wiped; message length is public |
 
-`sign` uses the public-key half of the 64-byte secret key as given. Keep the
-two halves together as `generate_keypair` returned them: signing with a
-substituted public key can expose the private scalar.
+`sign` uses only the seed half of the 64-byte secret key and derives the public
+key from it, ignoring the stored copy. Trusting a substituted copy would sign
+the same nonce over two challenges and expose the private scalar. This costs one
+extra scalar multiplication per signature.
 
 ## Dependencies
 
