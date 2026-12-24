@@ -42,6 +42,7 @@
  */
 
 import { DFA } from "./dfa.js";
+import { stateSetName } from "./nfa.js";
 import { transitionKey } from "./types.js";
 
 /**
@@ -56,6 +57,8 @@ import { transitionKey } from "./types.js";
  *
  * @param dfa - The DFA to minimize.
  * @returns A new, minimized DFA.
+ * @throws Error (NAME_COLLISION) if a merged state would get the name of
+ *   another state of the result, which would silently fuse the two.
  *
  * @example
  * ```typescript
@@ -139,14 +142,14 @@ export function minimize(dfa: DFA): DFA {
    * Generate a name for a partition (group of equivalent states).
    *
    * Single-state partitions keep their name. Multi-state partitions
-   * get a composite name like "{q1,q2}".
+   * get a composite name like "{q1,q2}" (escaped, see stateSetName).
    */
   function partitionName(partition: Set<string>): string {
     const members = [...partition].sort();
     if (members.length === 1) {
       return members[0];
     }
-    return "{" + members.join(",") + "}";
+    return stateSetName(partition);
   }
 
   // Build new states, transitions, initial, accepting
@@ -156,6 +159,13 @@ export function minimize(dfa: DFA): DFA {
 
   for (const partition of partitions) {
     const name = partitionName(partition);
+    // A state that was left alone may already be called "{p,q}". The message
+    // is fixed: it does not repeat names taken from the input.
+    if (newStates.has(name)) {
+      throw new Error(
+        "NAME_COLLISION: a merged state's name is already another state's name",
+      );
+    }
     newStates.add(name);
 
     // Check if this partition contains any accepting state
