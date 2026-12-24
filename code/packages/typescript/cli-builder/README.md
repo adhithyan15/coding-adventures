@@ -304,6 +304,7 @@ for the full specification.
 | `id` | yes | Unique identifier within scope |
 | `short` | one of | Single character: `"v"` → `-v` |
 | `long` | one of | Word: `"verbose"` → `--verbose` |
+| `long_aliases` | no | Other `--` spellings of `long`, written without the dashes |
 | `single_dash_long` | one of | Multi-char with single dash: `"classpath"` → `-classpath` |
 | `description` | yes | Help text |
 | `type` | yes | `boolean`, `string`, `integer`, `float`, `path`, `file`, `directory`, `enum` |
@@ -314,7 +315,18 @@ for the full specification.
 | `conflicts_with` | no | IDs of conflicting flags |
 | `requires` | no | IDs of required dependencies (transitive) |
 | `required_unless` | no | Required unless one of these IDs is present |
-| `repeatable` | no | If true, may appear multiple times → array result |
+| `repeatable` | no | If true, may appear multiple times → array result (a `count` flag stays one number) |
+
+### Specs the loader refuses
+
+Besides the structural rules in the specification, loading throws `SpecError` when:
+
+- two flags of one effective scope share an id or a spelling (short, long, long
+  alias, `single_dash_long`), built-in `--help` / `--version` included;
+- an id, long name, long alias or command name is `__proto__`, `prototype` or
+  `constructor`;
+- `requires` has a cycle, a flag requiring itself and a cycle among global flags
+  included.
 
 ---
 
@@ -348,13 +360,14 @@ Parser
 
 ### Parsing Phases
 
-**Phase 1 — Routing**: Walk argv, match subcommand tokens against G_cmd.
-Builds the `command_path` and identifies the leaf `CommandDef`.
-
-**Phase 2 — Scanning**: Re-walk argv, skip command tokens. Classify each token
-with `TokenClassifier`. Drive `ModalStateMachine` for mode switching. Accumulate
-`parsedFlags` and `positionalTokens`. Return `HelpResult`/`VersionResult` early
-if builtin flags are encountered.
+**Phases 1 and 2 — Routing and scanning, one pass**: read each argument once.
+Classify it with a `TokenClassifier` built from the flags of the scope where it
+stands (global flags plus the commands named so far), and drive
+`ModalStateMachine` for mode switching. A command name before the first
+positional extends the scope. So an argument is a flag, a value, a command or a
+positional, never two of them. A flag typed before a command that does not have
+it (a root flag, say) is an `unknown_flag`. `--version` returns at once;
+`--help` returns at the end, for the command the whole line names.
 
 **Phase 3 — Validation**:
 - `PositionalResolver` partitions positional tokens into argument slots
@@ -370,7 +383,7 @@ optional `suggestion` (fuzzy match for typos), and `context` (command_path).
 
 | Error Type | Cause |
 |---|---|
-| `unknown_command` | Token matches no known subcommand |
+| `unknown_command` | In `subcommand_first` mode, the first non-flag token is no command |
 | `unknown_flag` | Flag token matches no known flag in scope |
 | `missing_required_flag` | `required: true` flag absent |
 | `missing_required_argument` | `required: true` argument absent |
@@ -383,6 +396,7 @@ optional `suggestion` (fuzzy match for typos), and `context` (command_path).
 | `exclusive_group_violation` | Multiple flags in exclusive group present |
 | `missing_exclusive_group` | Required exclusive group has no flag present |
 | `duplicate_flag` | Non-repeatable flag appears more than once |
+| `unexpected_value` | A boolean or count flag has an attached value (`--verbose=false`) |
 | `invalid_stack` | Unknown character in stacked flags |
 | `spec_error` | The JSON spec itself is invalid |
 
@@ -410,7 +424,8 @@ The tests live in
 [`code/programs/typescript/cli-builder-test-cli`](../../../programs/typescript/cli-builder-test-cli);
 this package's `BUILD` only builds and type-checks. See that program's `README.md`.
 
-Warrant contract: pending (`code/specs/contracts/cli-builder/`).
+Warrant contract: [`code/specs/contracts/cli-builder/`](../../../specs/contracts/cli-builder/).
+The package does not conform to all of it yet; its README lists what is open.
 
 ### Known gap: direct host calls
 
