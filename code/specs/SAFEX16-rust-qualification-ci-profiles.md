@@ -1096,3 +1096,21 @@ The existing SafeX CI gate's `code/packages/rust/regex-engine/**` package path
 already covers the scalar receipt test. Add SAFEX09 to the gate's explicit
 external path list so a change to that normative spec alone also selects the
 existing gate. No workflow or gate-ID change is required.
+
+### SafeX v1 workspace Cargo identity refresh (PR #22667)
+
+SafeX v1 adds its crates to the Rust workspace, so both workspace Cargo
+identities change. Only those two of the fixed identity records are replaced;
+the profile's inputs, commands and inventories are unchanged.
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `4e21696627047d6d63852c49ab490c1ecf3e5979` | `b6bbedef5a3e44abaa44d719a967da3eaa522fb5b30115be2cbbb098f1394bfc` |
+| `code/packages/rust/Cargo.lock` | `08b31510bb5309db4c0484b7a8d4aea18ef6e2b2` | `bf61186736fd9cfc9c9475ac35ca3728b9174179f1a8fcf37cdcba1941f22397` |
+
+To re-pin after either file changes again (a later commit or a merge of main):
+run `git hash-object code/packages/rust/Cargo.toml code/packages/rust/Cargo.lock`
+and `shasum -a 256` on the same files, put the blobs in
+`EXPECTED_INPUT_IDENTITIES` in `code/scripts/safex_rust_qualification.py`,
+update this table, and run
+`python3 code/scripts/safex_rust_qualification.py preflight`.
