@@ -22,12 +22,12 @@ use std::net::SocketAddr;
 use std::str::Utf8Error;
 use std::sync::Arc;
 
-use embeddable_http_server::{HttpRequest, HttpResponse, HttpServerOptions};
+pub use embeddable_http_server::{HttpRequest, HttpServerOptions};
 use tcp_runtime::{PlatformError, ShardedStopHandle, StopHandle};
 use web_core::{LogLevel, WebApp, WebRequest, WebResponse};
 
 pub use web_core::{
-    serialize_response, ConnectionPolicy, HeadCheck, HttpPolicy, HttpServerError,
+    serialize_response, ConnectionPolicy, HeadCheck, HttpPolicy, HttpResponse, HttpServerError,
 };
 
 /// Request type exposed to Rust Conduit handlers.
