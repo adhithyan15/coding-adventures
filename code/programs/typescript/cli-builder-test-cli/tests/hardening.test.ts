@@ -628,12 +628,14 @@ describe("errors do not echo typed values (CWE-209)", () => {
   it("names an unknown flag without its attached value", () => {
     const error = typedErrors(["--pasword=hunter2"]);
     expect(error.message).toBe("Unknown flag '--pasword'");
-    expect(error.errors[0].value).toBe("--pasword");
+    expect(error.errors[0].value).toBe("--pasword=hunter2");
   });
 
   it("does not show a long unknown flag at all", () => {
     const error = typedErrors([`--${"s".repeat(1000)}`]);
-    expect(error.message).toBe("Unknown flag (too long to show)");
+    expect(error.message).toBe(
+      "Unknown flag at argument 1 (name not shown; 1002 characters)",
+    );
   });
 
   it("escapes an unknown command", () => {
@@ -740,5 +742,85 @@ describe("spec strings with terminal controls are refused at load (CWE-150)", ()
   it("escapes a spec file path in the load error", () => {
     const message = specMessage(() => new SpecLoader("/no/\u001b").load());
     expect(findUnsafe(message)).toBe(undefined);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CWE-209: a value typed onto the flag itself is still a value
+// ---------------------------------------------------------------------------
+
+describe("attached values are not echoed (CWE-209)", () => {
+  const spec = specText({
+    flags: [flag("pass", { short: "p", long: "password", type: "string" })],
+  });
+  const reject = (...args: string[]) =>
+    parseErrors(() => new CoreParser(new CoreSpecLoader(spec), ["t", ...args]).parse());
+
+  const singles: Array<[string, string]> = [
+    ["-Phunter2", "-P"],
+    // A suggestion comes from the spec, so it may follow.
+    ["-Xpassword=hunter2", "-X'. Did you mean '--password"],
+    ["-token=abc123", "-t"],
+    ["-\u{1F600}hunter2", "-\u{1F600}"],
+  ];
+  for (const [typed, shown] of singles) {
+    it(`names only the first character of ${JSON.stringify(typed)}`, () => {
+      const error = reject(typed);
+      expect(error.message).toBe(`Unknown flag '${shown}'`);
+      expect(error.errors[0].value).toBe(typed);
+    });
+  }
+
+  it("does not quote a long flag that is near no declared one", () => {
+    const error = reject("--passwordhunter2");
+    expect(error.message).toBe(
+      "Unknown flag at argument 1 (name not shown; 17 characters)",
+    );
+    expect(error.errors[0].value).toBe("--passwordhunter2");
+  });
+
+  it("quotes a long flag that a suggestion explains", () => {
+    expect(reject("--pasword").message).toBe(
+      "Unknown flag '--pasword'. Did you mean '--password'?",
+    );
+  });
+
+  it("cuts a long flag at the first =", () => {
+    const error = reject("--zzzzzzzz=hunter2=x");
+    expect(error.message).toBe("Unknown flag '--zzzzzzzz'");
+    expect(error.errors[0].value).toBe("--zzzzzzzz=hunter2=x");
+  });
+
+  const commands = specText({
+    parsing_mode: "subcommand_first",
+    commands: [command("commit")],
+  });
+  const rejectCommand = (...args: string[]) =>
+    parseErrors(() =>
+      new CoreParser(new CoreSpecLoader(commands), ["t", ...args]).parse(),
+    );
+
+  for (const args of [
+    ["--pasword", "hunter2"],
+    ["--pasword", "--", "hunter2"],
+    ["-x", "commjt"],
+  ]) {
+    it(`does not quote a command after an unknown flag: ${args.join(" ")}`, () => {
+      const error = rejectCommand(...args);
+      const last = error.errors[error.errors.length - 1];
+      expect(last.errorType).toBe("unknown_command");
+      expect(last.message).toBe(
+        `Unknown command at argument ${args.length} (not shown: it follows an unknown flag)`,
+      );
+      expect(last.suggestion).toBe(undefined);
+      expect(last.value).toBe(args[args.length - 1]);
+      expect(error.message.includes("hunter2")).toBe(false);
+    });
+  }
+
+  it("cuts a quoted command at the first =", () => {
+    const error = rejectCommand("password=hunter2");
+    expect(error.message).toBe("Unknown command 'password'");
+    expect(error.errors[0].value).toBe("password=hunter2");
   });
 });

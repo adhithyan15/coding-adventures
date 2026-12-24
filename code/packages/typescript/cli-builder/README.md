@@ -113,7 +113,7 @@ npx --no-install tsx src/head.ts --bogus
 Standard error:
 
 ```text
-head: Unknown flag '--bogus'
+head: Unknown flag at argument 1 (name not shown; 7 characters)
 ```
 
 The command exits with status `1`. CLI Builder reports the unknown flag; the
@@ -253,8 +253,17 @@ console.log("input:", args["input"]);        // string
 
 No `message` contains a value the person typed: it is in the error's `value`
 field, raw, so escape it (`escapeText`) before showing or logging it, and do
-not log it at all if it can be a secret. Unknown flag and command names are
-quoted in the message, escaped, when they are 66 characters or fewer.
+not log it at all if it can be a secret. An unknown flag is named only as far
+as is safe, since a mistyped flag often has a value stuck to it:
+
+| Typed | Message |
+|---|---|
+| `-Phunter2` | `Unknown flag '-P'` |
+| `--pasword=hunter2` | `Unknown flag '--pasword'` |
+| `--pasword` | `Unknown flag '--pasword'. Did you mean '--password'?` |
+| `--passwordhunter2` | `Unknown flag at argument 1 (name not shown; 17 characters)` |
+
+An unknown command that follows an unknown flag is not quoted either.
 At most 16 errors are reported; `ParseErrors.truncated` says there were more.
 
 ```typescript

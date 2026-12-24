@@ -144,6 +144,12 @@ function bestMatch(
   return best;
 }
 
+/** `text` up to its first "=", where a typed name ends and a value begins. */
+function beforeEquals(text: string): string {
+  const at = text.indexOf("=");
+  return at === -1 ? text : text.slice(0, at);
+}
+
 // ---------------------------------------------------------------------------
 // The bounded list of diagnostics
 // ---------------------------------------------------------------------------
@@ -459,6 +465,13 @@ export class Parser {
     const supplied = new Set<FlagDef>();
     const positionalTokens: string[] = [];
     const errors = new Diagnostics(this._limits.maxDiagnostics);
+    // Set by the first undeclared flag. What follows one may be its value
+    // (`--pasword hunter2`), so it is not quoted back as an unknown command.
+    let sawUnknownFlag = false;
+    const unknownFlag = (token: string, index: number, suggestion?: string): void => {
+      sawUnknownFlag = true;
+      errors.push(this._unknownFlag(token, index, fullPath(), suggestion));
+    };
     // v1.1: Track which flags were explicitly set by the user.
     // Every time a flag token is consumed, its ID is appended here.
     const explicitFlags: string[] = [];
@@ -648,7 +661,11 @@ export class Parser {
             commandPath.length === 0 &&
             positionalTokens.length === 0
           ) {
-            errors.push(this._unknownCommand(token, commands, fullPath()));
+            errors.push(
+              sawUnknownFlag
+                ? this._unnamedCommand(token, i, fullPath())
+                : this._unknownCommand(token, commands, fullPath()),
+            );
           }
           positionalTokens.push(token);
           break;
@@ -688,6 +705,7 @@ export class Parser {
 
               const flag = classifier.lookupByLong(classified.name);
               if (!flag && errors.full) {
+                sawUnknownFlag = true;
                 errors.truncated = true; // no suggestion worth working out
               } else if (!flag) {
                 const candidates = activeFlags
@@ -695,9 +713,7 @@ export class Parser {
                   .filter((name) => name !== undefined)
                   .map((name) => `--${name}`);
                 const suggestion = this._suggest(`--${classified.name}`, candidates);
-                errors.push(
-                  this._unknownFlag(`--${classified.name}`, fullPath(), suggestion),
-                );
+                unknownFlag(token, i, suggestion);
               } else if (flag.type === "boolean" || flag.type === "count") {
                 setSwitch(flag);
               } else {
@@ -715,7 +731,7 @@ export class Parser {
 
               const flag = classifier.lookupByLong(classified.name);
               if (!flag) {
-                errors.push(this._unknownFlag(`--${classified.name}`, fullPath()));
+                unknownFlag(token, i);
               } else {
                 setAttached(flag, classified.value);
               }
@@ -725,7 +741,7 @@ export class Parser {
             case "SINGLE_DASH_LONG": {
               const flag = classifier.lookupBySingleDashLong(classified.name);
               if (!flag) {
-                errors.push(this._unknownFlag(`-${classified.name}`, fullPath()));
+                unknownFlag(token, i);
               } else if (flag.type === "boolean" || flag.type === "count") {
                 setSwitch(flag);
               } else {
@@ -738,7 +754,7 @@ export class Parser {
             case "SHORT_FLAG": {
               const flag = classifier.lookupByShort(classified.char);
               if (!flag) {
-                errors.push(this._unknownFlag(`-${classified.char}`, fullPath()));
+                unknownFlag(token, i);
               } else if (flag.type === "boolean" || flag.type === "count") {
                 setSwitch(flag);
               } else {
@@ -751,7 +767,7 @@ export class Parser {
             case "SHORT_FLAG_WITH_VALUE": {
               const flag = classifier.lookupByShort(classified.char);
               if (!flag) {
-                errors.push(this._unknownFlag(`-${classified.char}`, fullPath()));
+                unknownFlag(token, i);
               } else {
                 setAttached(flag, classified.value);
               }
@@ -780,7 +796,11 @@ export class Parser {
                 commandPath.length === 0 &&
                 positionalTokens.length === 0
               ) {
-                errors.push(this._unknownCommand(token, commands, fullPath()));
+                errors.push(
+              sawUnknownFlag
+                ? this._unnamedCommand(token, i, fullPath())
+                : this._unknownCommand(token, commands, fullPath()),
+            );
               }
               if (spec.parsingMode === "posix") {
                 // In POSIX mode, first positional ends flag scanning
@@ -793,6 +813,7 @@ export class Parser {
 
             case "UNKNOWN_FLAG": {
               if (errors.full) {
+                sawUnknownFlag = true;
                 errors.truncated = true;
                 break;
               }
@@ -803,8 +824,8 @@ export class Parser {
                 if (f.singleDashLong) parts.push(`-${f.singleDashLong}`);
                 return parts;
               });
-              const suggestion = this._suggest(classified.raw, candidates);
-              errors.push(this._unknownFlag(classified.raw, fullPath(), suggestion));
+              const suggestion = this._suggest(beforeEquals(classified.raw), candidates);
+              unknownFlag(token, i, suggestion);
               break;
             }
           }
@@ -859,19 +880,51 @@ export class Parser {
   // ---------------------------------------------------------------------------
 
   /**
-   * The error for a flag the spec does not declare. `typed` is the flag as
-   * typed, without any attached `=value`.
+   * The error for a flag the spec does not declare. `token` is the whole
+   * argument, which goes in `value`; very little of it goes in the message,
+   * because a mistyped flag often has a secret stuck to it:
+   *
+   * | typed                | message names                             |
+   * |----------------------|-------------------------------------------|
+   * | `-Phunter2`          | `-P`, one dash and one character          |
+   * | `--pasword=hunter2`  | `--pasword`, up to the first `=`          |
+   * | `--pasword`          | `--pasword`, since `--password` explains it |
+   * | `--passwordhunter2`  | nothing: its position and length          |
    */
   private _unknownFlag(
-    typed: string,
+    token: string,
+    index: number,
     context: string[],
     suggestion?: string,
   ): ParseError {
+    const head = beforeEquals(token);
+    let shown: string;
+    if (!token.startsWith("--")) {
+      shown = this._quote(`-${String.fromCodePoint(token.codePointAt(1)!)}`);
+    } else if (head.length < token.length || suggestion !== undefined) {
+      shown = this._quote(head);
+    } else {
+      // Spread counts code points, not UTF-16 halves.
+      shown = `at argument ${index + 1} (name not shown; ${[...token].length} characters)`;
+    }
     return {
       errorType: "unknown_flag",
-      message: `Unknown flag ${this._quote(typed)}${this._didYouMean(suggestion)}`,
+      message: `Unknown flag ${shown}${this._didYouMean(suggestion)}`,
       suggestion,
-      value: typed,
+      value: token,
+      context,
+    };
+  }
+
+  /**
+   * The unknown command that follows an unknown flag. It may be that flag's
+   * value, so neither it nor a suggestion (which would hint at it) is shown.
+   */
+  private _unnamedCommand(token: string, index: number, context: string[]): ParseError {
+    return {
+      errorType: "unknown_command",
+      message: `Unknown command at argument ${index + 1} (not shown: it follows an unknown flag)`,
+      value: token,
       context,
     };
   }
@@ -897,13 +950,14 @@ export class Parser {
     commands: CommandDef[],
     context: string[],
   ): ParseError {
+    const name = beforeEquals(token);
     const suggestion = this._suggest(
-      token,
+      name,
       commands.flatMap((c) => [c.name, ...c.aliases]),
     );
     return {
       errorType: "unknown_command",
-      message: `Unknown command ${this._quote(token)}${this._didYouMean(suggestion)}`,
+      message: `Unknown command ${this._quote(name)}${this._didYouMean(suggestion)}`,
       suggestion,
       value: token,
       context,

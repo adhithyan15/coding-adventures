@@ -50,9 +50,13 @@ What the fixes do not yet match:
   `code`: `SpecLimitError` (`SPEC_TOO_LARGE`, `SPEC_TOO_DEEP`, `SPEC_LIMIT_EXCEEDED`) and
   `SpecUnsafeTextError` (`SPEC_UNSAFE_TEXT`).
 - `long_aliases` are checked for shape, length and reserved names, not the name alphabet (L4).
-- Unknown flag and command names of 66 characters or fewer are still quoted, escaped, in the
-  message (the contract repeats no argument text), and `ParseError.value` carries the raw typed
-  text for the caller (the contract's diagnostics hold ids and positions only).
+- S3: a message still quotes some argument text, which the contract never does. Quoted text is
+  escaped and at most 66 characters: one dash and one character of an unknown single-dash
+  token; an unknown `--name` when it has an attached `=value` (never the value) or a declared
+  flag is near enough to suggest; and an unknown command, up to its first `=`, unless an
+  unknown flag came before it (it may be that flag's value). Otherwise the message gives only
+  the argument's position and length. `ParseError.value` carries the whole raw argument for the
+  caller (the contract's diagnostics hold ids and positions only).
 - **Stricter than the contract:** zero-width and other invisible format characters, U+061C,
   U+2028 and U+2029 are refused in spec strings as well. Recommended for the contract.
 - Limits are defaults a caller may override; the contract fixes them. Every spec string is held
@@ -194,7 +198,7 @@ been discharged. "(c)" is the test still to be written, with the bug to plant.
 | CWE-94, 78, 89, 79 | no eval, process, database or markup | capability audit | analyzer: plant `eval` | analyzer is static | open until the analyzer runs |
 | CWE-116/150 output escaping | spec control characters refused | none | property over help bytes; remove the check | parsed values are raw: consumers escape | tested (S4 fixed); property test still to write |
 | CWE-190, 681, 704 numbers | safe-integer range, decimal grammar, checked defaults | none | boundary and grammar matrix; use `Number()` again | hostile `valueOf` from JavaScript callers | **open, tested, exempted** once tested (P9) |
-| CWE-200/209 error leaks | bare codes; no argument text | none | non-interference property; interpolate a value | lane stack traces | values removed and tested (S3, S6); unknown names still quoted |
+| CWE-200/209 error leaks | bare codes; no argument text | none | non-interference property; interpolate a value | lane stack traces | values removed and tested (S3, S6); some unknown names still quoted |
 | CWE-367 check-to-use | `pathKind` gives one observation | none | not testable in the library | the file can change after the probe; use no-follow handles at use | open, residual by design |
 | CWE-400, 407, 770 resources | section 4 limits | none | tests at and one past each limit; work counter on `parse`; remove the suggestion cap | counters miss uncounted work | open, tested, exempted (P9): limits and work counters exist (S1) |
 | CWE-409 decompression | nothing is decompressed | n/a | — | — | excluded |

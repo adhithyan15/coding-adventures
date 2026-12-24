@@ -8,7 +8,9 @@
 - "Did you mean?" does a bounded amount of work, and at most 16 errors are
   reported (`ParseErrors.truncated`).
 - Error messages no longer contain typed values (CWE-209); they are in the new
-  `ParseError.value`. Unknown flag and command names are quoted and escaped.
+  `ParseError.value`. An unknown single-dash token is named by its first
+  character only; a long one is quoted only with an `=value` (which is cut) or
+  a suggestion; a command after an unknown flag is not quoted.
 - Spec strings with control, text-direction or zero-width characters are
   refused at load, and help and version output are escaped (CWE-150).
 - The built-in help and version flag definitions are frozen.
