@@ -60,7 +60,8 @@ on:
     # Full 15-shard Linux regression build every 6 hours. The 00:00 UTC run
     # is the daily one: it also runs the same shards on macOS and Windows
     # (see `cross_os_full` in the detect job). The cron string is matched
-    # literally in detect-main, so change both together.
+    # literally in detect-main and in `concurrency.group` below, so change
+    # all three together (test_ci_schedule_concurrency.py checks this).
     - cron: '0 0 * * *'
     - cron: '0 6,12,18 * * *'
   workflow_dispatch:
@@ -77,8 +78,15 @@ on:
 # One run per branch at a time. Superseded runs are cancelled everywhere but
 # main (below). Scheduled and dispatch runs on main use separate concurrency groups
 # so they do not block or cancel incremental push builds.
+#
+# The two schedules also get one group each. The daily cross-OS run can wait
+# most of a day for macOS runners; while it shared a group with the 6-hourly
+# Linux run, every Linux run queued behind it and was then cancelled by the
+# next one (GitHub keeps only the newest pending run per group), so main went
+# days with no Linux full build (#22497). `github.event.schedule` is the cron
+# string, compared to the same literal as detect-main's `cross_os_full`.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'schedule' || (github.event_name == 'workflow_dispatch' && 'dispatch' || 'head') }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && (github.event.schedule == '0 0 * * *' && 'schedule-cross-os' || 'schedule-linux') || (github.event_name == 'workflow_dispatch' && 'dispatch' || 'head') }}
   # A run on main always finishes, so main's state is always known; a
   # newer push queues behind it (GitHub keeps only the newest waiting).
   # Pull requests and other branches still cancel superseded runs.
