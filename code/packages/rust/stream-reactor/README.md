@@ -49,3 +49,9 @@ cargo test -p stream-reactor
 cargo check -p stream-reactor --tests --target x86_64-unknown-linux-gnu
 cargo check -p stream-reactor --tests --target x86_64-pc-windows-msvc
 ```
+
+## Connection policy
+
+`set_connection_policy` adds a per-peer cap, a request deadline counted from
+accept (for one-request-per-connection protocols), a write deadline, and the
+bytes to send when refusing. All are off by default.

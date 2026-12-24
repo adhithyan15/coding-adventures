@@ -26,6 +26,10 @@ use embeddable_http_server::{HttpRequest, HttpResponse, HttpServerOptions};
 use tcp_runtime::{PlatformError, ShardedStopHandle, StopHandle};
 use web_core::{LogLevel, WebApp, WebRequest, WebResponse};
 
+pub use web_core::{
+    serialize_response, ConnectionPolicy, HeadCheck, HttpPolicy, HttpServerError,
+};
+
 /// Request type exposed to Rust Conduit handlers.
 pub type Request = WebRequest;
 
@@ -333,11 +337,23 @@ impl Server {
         options: HttpServerOptions,
         app: Application,
     ) -> Result<Self, PlatformError> {
+        Self::bind_with_policy(host, port, options, HttpPolicy::default(), app)
+    }
+
+    /// Bind with a request policy as well: strict framing, a check of the head
+    /// before the body is read, the server's own error replies.
+    pub fn bind_with_policy(
+        host: &str,
+        port: u16,
+        options: HttpServerOptions,
+        policy: HttpPolicy,
+        app: Application,
+    ) -> Result<Self, PlatformError> {
         let addr = format!("{host}:{port}");
         let app = Arc::new(app.into_web_app());
 
         #[cfg(target_os = "linux")]
-        let inner = web_core::WebServer::bind_epoll(addr, options, app)?;
+        let platform = transport_platform::linux::EpollTransportPlatform::new()?;
 
         #[cfg(any(
             target_os = "macos",
@@ -346,12 +362,29 @@ impl Server {
             target_os = "netbsd",
             target_os = "dragonfly"
         ))]
-        let inner = web_core::WebServer::bind_kqueue(addr, options, app)?;
+        let platform = transport_platform::bsd::KqueueTransportPlatform::new()?;
 
         #[cfg(target_os = "windows")]
-        let inner = web_core::WebServer::bind_windows(addr, options, app)?;
+        let platform = transport_platform::windows::WindowsTransportPlatform::new()?;
+
+        let address = std::net::ToSocketAddrs::to_socket_addrs(&addr)
+            .map_err(PlatformError::from)?
+            .next()
+            .ok_or_else(|| PlatformError::Io("no socket addresses resolved".into()))?;
+        let inner = web_core::WebServer::bind_with_policy(
+            platform,
+            tcp_runtime::BindAddress::Ip(address),
+            options,
+            policy,
+            app,
+        )?;
 
         Ok(Self { inner })
+    }
+
+    /// Deadlines, per-peer cap and refusal replies for new connections.
+    pub fn set_connection_policy(&mut self, policy: ConnectionPolicy) {
+        self.inner.set_connection_policy(policy);
     }
 
     /// The local socket address the server bound to.
@@ -898,5 +931,51 @@ mod tests {
             "expected concurrent handler dispatch via the pool on a single reactor; max \
              in-flight was {observed_max} (inline dispatch never exceeds 1)",
         );
+    }
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::Duration;
+
+    fn ask(address: SocketAddr, request: &str) -> String {
+        let mut stream = TcpStream::connect(address).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("timeout");
+        stream.write_all(request.as_bytes()).expect("write");
+        let mut reply = String::new();
+        let _ = stream.read_to_string(&mut reply);
+        reply
+    }
+
+    #[test]
+    fn the_policies_reach_the_wire() {
+        let mut app = Application::new();
+        app.get("/", |_| text("home"));
+        let policy = HttpPolicy {
+            strict_framing: true,
+            one_request_per_connection: true,
+            ..HttpPolicy::default()
+        };
+        let options = HttpServerOptions::default();
+        let mut server =
+            Server::bind_with_policy("127.0.0.1", 0, options, policy, app).expect("bind");
+        server.set_connection_policy(ConnectionPolicy {
+            request_deadline: Some(Duration::from_millis(200)),
+            timeout_reply: serialize_response(&HttpResponse::new(408, "late")),
+            ..ConnectionPolicy::default()
+        });
+        let address = server.local_addr();
+        let stop = server.stop_handle();
+        let thread = std::thread::spawn(move || server.serve().expect("serve"));
+        assert!(ask(address, "GET / HTTP/1.1\r\nHost: a\r\n\r\n").ends_with("home"));
+        assert!(ask(address, "GET / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 400"));
+        assert!(ask(address, "GET / HT").starts_with("HTTP/1.1 408 Request Timeout"));
+        stop.stop();
+        thread.join().expect("server");
     }
 }

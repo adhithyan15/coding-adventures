@@ -11,7 +11,10 @@
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 
-use embeddable_http_server::{HttpServer, HttpServerOptions, MailboxHttpServer, ShardedHttpServer};
+use embeddable_http_server::{
+    ConnectionPolicy, HttpPolicy, HttpServer, HttpServerOptions, MailboxHttpServer,
+    ShardedHttpServer,
+};
 use tcp_runtime::{PlatformError, ShardedStopHandle};
 
 use crate::app::WebApp;
@@ -35,10 +38,23 @@ where
         options: HttpServerOptions,
         app: Arc<WebApp>,
     ) -> Result<Self, PlatformError> {
+        Self::bind_with_policy(platform, address, options, HttpPolicy::default(), app)
+    }
+
+    /// [`WebServer::bind`] with a request policy (strict framing, a head
+    /// check, ...) for servers facing an untrusted network.
+    pub fn bind_with_policy(
+        platform: P,
+        address: tcp_runtime::BindAddress,
+        options: HttpServerOptions,
+        policy: HttpPolicy,
+        app: Arc<WebApp>,
+    ) -> Result<Self, PlatformError> {
         let app_clone = Arc::clone(&app);
-        let inner = HttpServer::bind(platform, address, options, move |request| {
-            app_clone.handle(request)
-        })?;
+        let inner =
+            HttpServer::bind_with_policy(platform, address, options, policy, move |request| {
+                app_clone.handle(request)
+            })?;
         let local_addr = inner.local_addr();
         app.fire_server_start(local_addr);
         Ok(Self { inner, app })
@@ -52,6 +68,11 @@ where
     /// A handle that can stop the server from another thread.
     pub fn stop_handle(&self) -> tcp_runtime::StopHandle {
         self.inner.stop_handle()
+    }
+
+    /// Deadlines, per-peer cap and refusal replies for new connections.
+    pub fn set_connection_policy(&mut self, policy: ConnectionPolicy) {
+        self.inner.set_connection_policy(policy);
     }
 
     /// Run the event loop until stopped.

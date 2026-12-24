@@ -51,6 +51,10 @@ pub mod router;
 pub mod server;
 
 pub use app::WebApp;
+pub use embeddable_http_server::{
+    serialize_response, ConnectionPolicy, HeadCheck, HttpPolicy, HttpResponse, HttpServerError,
+    HttpServerOptions,
+};
 pub use hooks::{HookRegistry, LogLevel};
 pub use request::WebRequest;
 pub use response::WebResponse;
