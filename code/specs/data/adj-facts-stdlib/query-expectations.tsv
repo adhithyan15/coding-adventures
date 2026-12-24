@@ -933,9 +933,6 @@ language/comma-rule.query.adj	comma_rule(oxford_comma, D)	abstain no_grounded_su
 language/comparative-adjective-rule.query.adj	comparative_adjective_rule(R, add_er_suffix)	{"R":"one_syllable_adjective"}
 language/comparative-adjective-rule.query.adj	comparative_adjective_rule(adjective_ending_in_y, D)	{"D":"change_y_to_i_before_er"}
 language/comparative-adjective-rule.query.adj	comparative_adjective_rule(two_syllable_adjective_not_ending_in_er_ow_le_or_y, D)	abstain no_grounded_support
-language/compound-word-spelling-example.query.adj	compound_word_spelling_example(W, beginner_multisyllable_spelling)	{"W":"catfish"} | {"W":"hotdog"} | {"W":"playground"} | {"W":"yellowtail"}
-language/compound-word-spelling-example.query.adj	compound_word_spelling_example(catfish, Use)	{"Use":"beginner_multisyllable_spelling"}
-language/compound-word-spelling-example.query.adj	compound_word_spelling_example(cupcake, Use)	abstain no_grounded_support
 language/conjunction-type.query.adj	conjunction_type(T, are_pairs_of_conjunctions_that_work_together)	{"T":"correlative_conjunction"}
 language/conjunction-type.query.adj	conjunction_type(conjunctive_adverb, D)	abstain no_grounded_support
 language/conjunction-type.query.adj	conjunction_type(subordinating_conjunction, D)	{"D":"joins_dependent_clauses_to_independent_clauses"}
@@ -997,9 +994,6 @@ language/idiom-meaning.query.adj	idiom_meaning(I, give_up)	{"I":"throw_in_the_to
 language/idiom-meaning.query.adj	idiom_meaning(let_the_cat_out_of_the_bag, M)	{"M":"reveal_a_secret_by_mistake"}
 language/idiom-meaning.query.adj	idiom_meaning(piece_of_cake, M)	{"M":"very_easy_to_do"}
 language/idiom-meaning.query.adj	idiom_meaning(raining_cats_and_dogs, M)	abstain no_grounded_support
-language/initial-sound.query.adj	initial_sound(W, b)	{"W":"bell"} | {"W":"bike"} | {"W":"boy"}
-language/initial-sound.query.adj	initial_sound(bell, S)	{"S":"b"}
-language/initial-sound.query.adj	initial_sound(cup, S)	abstain no_grounded_support
 language/long-vowel-team-sound.query.adj	long_vowel_team_sound(Sp, long_o_sound)	{"Sp":"oa"} | {"Sp":"oe"} | {"Sp":"ow_long_o"}
 language/long-vowel-team-sound.query.adj	long_vowel_team_sound(ai, Sound)	{"Sound":"long_a_sound"}
 language/long-vowel-team-sound.query.adj	long_vowel_team_sound(au, Sound)	abstain no_grounded_support
@@ -1022,11 +1016,6 @@ language/noun-type.query.adj	noun_type(common_noun, D)	{"D":"generic_name_of_an_
 language/noun-type.query.adj	noun_type(concrete_noun, D)	{"D":"perceived_by_the_senses_physical_or_tangible"}
 language/noun-type.query.adj	noun_type(possessive_noun, D)	abstain no_grounded_support
 language/noun-type.query.adj	noun_type(proper_noun, D)	abstain no_grounded_support
-language/onset-rime.query.adj	onset_rime(Word, bl, ast)	{"Word":"blast"}
-language/onset-rime.query.adj	onset_rime(Word, m, ap)	{"Word":"map"}
-language/onset-rime.query.adj	onset_rime(cat, Onset, Rime)	abstain no_grounded_support
-language/onset-rime.query.adj	onset_rime(sleep, Onset, Rime)	{"Onset":"sl","Rime":"eep"}
-language/onset-rime.query.adj	onset_rime(tape, Onset, Rime)	{"Onset":"t","Rime":"ape"}
 language/opposites.query.adj	opposite(big, Word)	{"Word":"little"} | {"Word":"miniature"} | {"Word":"minuscule"} | {"Word":"minute"} | {"Word":"small"} | {"Word":"tiny"}
 language/opposites.query.adj	opposite(happy, Word)	{"Word":"blue"} | {"Word":"depressed"} | {"Word":"down"} | {"Word":"miserable"} | {"Word":"moody"} | {"Word":"morose"} | {"Word":"sad"} | {"Word":"unhappy"}
 language/opposites.query.adj	opposite(hot, Word)	{"Word":"chilled"} | {"Word":"cold"}
@@ -1048,21 +1037,6 @@ language/past-tense-ed-sound-effect.query.adj	past_tense_ed_sound_effect(t_sound
 language/past-tense-ed-sound.query.adj	past_tense_ed_sound(W, id_sound)	{"W":"wanted"}
 language/past-tense-ed-sound.query.adj	past_tense_ed_sound(played, Sound)	abstain no_grounded_support
 language/past-tense-ed-sound.query.adj	past_tense_ed_sound(walked, Sound)	{"Sound":"t_sound"}
-language/phoneme-addition.query.adj	phoneme_addition(S1, S2, ice)	{"S1":"i","S2":"s"}
-language/phoneme-addition.query.adj	phoneme_addition(i, s, Word)	{"Word":"ice"}
-language/phoneme-addition.query.adj	phoneme_addition(m, e, Word)	abstain no_grounded_support
-language/phoneme-blending.query.adj	phoneme_blending(S1, S2, S3, soap)	{"S1":"s","S2":"o","S3":"p"}
-language/phoneme-blending.query.adj	phoneme_blending(b, a, t, Word)	abstain no_grounded_support
-language/phoneme-blending.query.adj	phoneme_blending(s, o, p, Word)	{"Word":"soap"}
-language/phoneme-deletion.query.adj	phoneme_deletion(Orig, Sound, by)	{"Orig":"bike","Sound":"k"}
-language/phoneme-deletion.query.adj	phoneme_deletion(bike, k, New)	{"New":"by"}
-language/phoneme-deletion.query.adj	phoneme_deletion(cat, c, New)	abstain no_grounded_support
-language/phoneme-segmentation.query.adj	phoneme_segmentation(Word, f, ee, t)	{"Word":"feet"}
-language/phoneme-segmentation.query.adj	phoneme_segmentation(cat, S1, S2, S3)	abstain no_grounded_support
-language/phoneme-segmentation.query.adj	phoneme_segmentation(feet, S1, S2, S3)	{"S1":"f","S2":"ee","S3":"t"}
-language/phoneme-substitution.query.adj	phoneme_substitution(Orig, OrigSound, b, bake)	{"Orig":"make","OrigSound":"m"}
-language/phoneme-substitution.query.adj	phoneme_substitution(cat, c, b, New)	abstain no_grounded_support
-language/phoneme-substitution.query.adj	phoneme_substitution(make, m, b, New)	{"New":"bake"}
 language/plural-s-sound.query.adj	plural_s_sound(W, iz_sound)	{"W":"boxes"}
 language/plural-s-sound.query.adj	plural_s_sound(cats, Sound)	abstain no_grounded_support
 language/plural-s-sound.query.adj	plural_s_sound(hats, Sound)	{"Sound":"s_sound"}
@@ -1090,9 +1064,6 @@ language/r-controlled-vowel-word.query.adj	r_controlled_vowel_word(star, Pattern
 language/sentence-type.query.adj	sentence_type(Example, imperative)	{"Example":"sweep_the_floor_before_you_mop_it"}
 language/sentence-type.query.adj	sentence_type(bears_dont_eat_when_they_hibernate, Type)	{"Type":"declarative"}
 language/sentence-type.query.adj	sentence_type(the_cat_sat_on_the_mat, Type)	abstain no_grounded_support
-language/silent-e-word.query.adj	silent_e_word(W, vce_long_vowel)	{"W":"hare"} | {"W":"rude"} | {"W":"wake"} | {"W":"whale"} | {"W":"while"} | {"W":"yoke"} | {"W":"yore"}
-language/silent-e-word.query.adj	silent_e_word(snake, SyllableType)	abstain no_grounded_support
-language/silent-e-word.query.adj	silent_e_word(wake, SyllableType)	{"SyllableType":"vce_long_vowel"}
 language/silent-letter-sound.query.adj	silent_letter_sound(Sp, r_sound)	{"Sp":"wr"}
 language/silent-letter-sound.query.adj	silent_letter_sound(gh, Sound)	abstain no_grounded_support
 language/silent-letter-sound.query.adj	silent_letter_sound(kn, Sound)	{"Sound":"n_sound"}
@@ -1109,60 +1080,21 @@ language/subordinating-conjunction-relationship-type.query.adj	subordinating_con
 language/subordinating-conjunction-relationship-type.query.adj	subordinating_conjunction_relationship_type(RelationshipType, subordinating_conjunction)	{"RelationshipType":"cause_and_effect"} | {"RelationshipType":"comparison"} | {"RelationshipType":"contrast"} | {"RelationshipType":"time"}
 language/subordinating-conjunction-relationship-type.query.adj	subordinating_conjunction_relationship_type(cause_and_effect, ConjunctionType)	{"ConjunctionType":"subordinating_conjunction"}
 language/subordinating-conjunction-relationship-type.query.adj	subordinating_conjunction_relationship_type(concession, ConjunctionType)	abstain no_grounded_support
-language/suffix-meaning.query.adj	suffix_meaning(S, is_or_can_be)	{"S":"_able"} | {"S":"_ible"}
-language/suffix-meaning.query.adj	suffix_meaning(S, one_who_or_person_connected_with)	{"S":"_er_agentive"} | {"S":"_or"}
-language/suffix-meaning.query.adj	suffix_meaning(S, without)	{"S":"_less"}
-language/suffix-meaning.query.adj	suffix_meaning(_en, M)	{"M":"made_of"}
-language/suffix-meaning.query.adj	suffix_meaning(_er_agentive, M)	{"M":"one_who_or_person_connected_with"}
-language/suffix-meaning.query.adj	suffix_meaning(_ful, M)	{"M":"full_of"}
-language/suffix-meaning.query.adj	suffix_meaning(_ic, M)	abstain no_grounded_support
 language/superlative-adjective-rule.query.adj	superlative_adjective_rule(R, add_est_suffix)	{"R":"one_syllable_adjective"}
 language/superlative-adjective-rule.query.adj	superlative_adjective_rule(adjective_ending_in_y, D)	{"D":"change_y_to_i_before_est"}
 language/superlative-adjective-rule.query.adj	superlative_adjective_rule(three_or_more_syllable_adjective, D)	abstain no_grounded_support
-language/syllable-blending.query.adj	syllable_blending(S1, S2, laptop)	{"S1":"lap","S2":"top"}
-language/syllable-blending.query.adj	syllable_blending(lap, top, Word)	{"Word":"laptop"}
-language/syllable-blending.query.adj	syllable_blending(pea, nut, Word)	abstain no_grounded_support
-language/syllable-count.query.adj	syllable_count(W, 2)	{"W":"laptop"} | {"W":"peanut"} | {"W":"pencil"} | {"W":"sunset"}
-language/syllable-count.query.adj	syllable_count(banana, N)	abstain no_grounded_support
-language/syllable-count.query.adj	syllable_count(peanut, N)	{"N":"2"}
-language/syllable-deletion.query.adj	syllable_deletion(Orig, Syllable, pen)	{"Orig":"pencil","Syllable":"cil"}
-language/syllable-deletion.query.adj	syllable_deletion(basket, bas, New)	abstain no_grounded_support
-language/syllable-deletion.query.adj	syllable_deletion(pencil, cil, New)	{"New":"pen"}
-language/syllable-segmentation.query.adj	syllable_segmentation(Word, sun, set)	{"Word":"sunset"}
-language/syllable-segmentation.query.adj	syllable_segmentation(laptop, S1, S2)	{"S1":"lap","S2":"top"}
-language/syllable-segmentation.query.adj	syllable_segmentation(peanut, S1, S2)	{"S1":"pea","S2":"nut"}
-language/syllable-segmentation.query.adj	syllable_segmentation(pretzel, S1, S2)	abstain no_grounded_support
-language/syllable-substitution.query.adj	syllable_substitution(Orig, New, second)	{"New":"sunset","Orig":"suntan"}
-language/syllable-substitution.query.adj	syllable_substitution(cat, hat, Position)	abstain no_grounded_support
-language/syllable-substitution.query.adj	syllable_substitution(suntan, sunset, Position)	{"Position":"second"}
-language/syllable-type-alias.query.adj	syllable_type_alias(SyllableType, magic_e)	{"SyllableType":"vce_long_vowel"}
-language/syllable-type-alias.query.adj	syllable_type_alias(closed_syllable, Alias)	abstain no_grounded_support
-language/syllable-type-alias.query.adj	syllable_type_alias(vce_long_vowel, Alias)	{"Alias":"magic_e"}
 language/synonyms.query.adj	synonym(happy, Word)	{"Word":"cheerful"} | {"Word":"content"} | {"Word":"delighted"} | {"Word":"elated"} | {"Word":"exultant"} | {"Word":"glad"} | {"Word":"joyful"} | {"Word":"jubilant"} | {"Word":"merry"}
 language/synonyms.query.adj	synonym(purple, Word)	abstain no_grounded_support
 language/synonyms.query.adj	synonym(quick, Word)	{"Word":"fast"} | {"Word":"rapid"} | {"Word":"speedy"} | {"Word":"swift"}
 language/synonyms.query.adj	synonym(smart, Word)	{"Word":"bright"} | {"Word":"capable"} | {"Word":"sophisticated"} | {"Word":"witty"}
-language/text-structure-type.query.adj	text_structure_type(T, describes_a_topic_to_give_the_reader_a_mental_picture)	{"T":"description"}
-language/text-structure-type.query.adj	text_structure_type(cause_and_effect, D)	{"D":"tells_why_something_happened_and_what_happened"}
-language/text-structure-type.query.adj	text_structure_type(sequence, D)	abstain no_grounded_support
 language/verb-type.query.adj	verb_type(T, changes_another_verbs_tense_voice_or_mood)	{"T":"auxiliary_verb"}
 language/verb-type.query.adj	verb_type(T, describes_a_subjects_state_or_feeling)	{"T":"stative_verb"}
 language/verb-type.query.adj	verb_type(action_verb, D)	{"D":"physical_action_or_activity_that_can_be_seen_or_heard"}
 language/verb-type.query.adj	verb_type(stative_verb, D)	{"D":"describes_a_subjects_state_or_feeling"}
 language/verb-type.query.adj	verb_type(transitive_verb, D)	abstain no_grounded_support
-language/vocabulary-in-context.query.adj	vocabulary_in_context(W, hidden_or_not_easily_seen)	{"W":"inconspicuous"}
-language/vocabulary-in-context.query.adj	vocabulary_in_context(arboreal, Meaning)	abstain no_grounded_support
-language/vocabulary-in-context.query.adj	vocabulary_in_context(ornithology, Meaning)	{"Meaning":"scientific_study_of_birds"}
 language/vowels.query.adj	vowel_letter(a, V)	{"V":"yes"}
 language/vowels.query.adj	vowel_letter(b, V)	abstain no_grounded_support
 language/vowels.query.adj	vowel_letter(u, V)	{"V":"yes"}
-language/word-families.query.adj	rhymes_with(bug, W)	{"W":"bug"} | {"W":"dug"} | {"W":"hug"} | {"W":"jug"} | {"W":"mug"} | {"W":"rug"} | {"W":"tug"}
-language/word-families.query.adj	rhymes_with(cat, W)	{"W":"bat"} | {"W":"cat"} | {"W":"fat"} | {"W":"hat"} | {"W":"mat"} | {"W":"pat"} | {"W":"rat"} | {"W":"sat"}
-language/word-families.query.adj	rhymes_with(dog, W)	{"W":"dog"} | {"W":"fog"} | {"W":"hog"} | {"W":"jog"} | {"W":"log"}
-language/word-families.query.adj	rhymes_with(pan, W)	{"W":"fan"} | {"W":"man"} | {"W":"pan"} | {"W":"ran"} | {"W":"tan"} | {"W":"van"}
-language/word-families.query.adj	rhymes_with(pig, W)	{"W":"big"} | {"W":"dig"} | {"W":"fig"} | {"W":"pig"} | {"W":"wig"}
-language/word-families.query.adj	word_family(cup, F)	abstain no_grounded_support
-language/word-families.query.adj	word_family(pan, F)	{"F":"an"}
 mathematics/constants.query.adj	math_constant(C, 3.141592653589793238462643383279502884197)	{"C":"pi"}
 mathematics/constants.query.adj	math_constant(e, V)	{"V":"2.718281828459045235360287471352662497757"}
 mathematics/constants.query.adj	math_constant(golden_ratio, V)	{"V":"1.61803398874989484820458683436563811772"}
@@ -1329,8 +1261,8 @@ physics/em-spectrum.query.adj	band_use(microwave, Application)	{"Application":"c
 physics/em-spectrum.query.adj	band_use(radio, Application)	{"Application":"radio_stations"}
 physics/em-spectrum.query.adj	band_use(sound, Application)	abstain no_grounded_support
 physics/em-spectrum.query.adj	band_use(x_ray, Application)	{"Application":"teeth"}
-physics/energy-conversion-example.query.adj	energy_conversion_example(P, chemical, Out)	{"Out":"mechanical","P":"car_engine_burning_gasoline"} | {"Out":"thermal","P":"wood_burning_in_fireplace"}
-physics/energy-conversion-example.query.adj	energy_conversion_example(bicycle_going_downhill, In, Out)	{"In":"gravitational","Out":"motion"}
+physics/energy-conversion-example.query.adj	energy_conversion_example(P, chemical, Out)	{"Out":"mechanical","P":"car_engine_burning_gasoline"}
+physics/energy-conversion-example.query.adj	energy_conversion_example(bicycle_going_downhill, In, Out)	abstain no_grounded_support
 physics/energy-conversion-example.query.adj	energy_conversion_example(solar_photovoltaic_cell, In, Out)	{"In":"radiant","Out":"electrical"}
 physics/energy-conversion-example.query.adj	energy_conversion_example(toaster, In, Out)	abstain no_grounded_support
 physics/energy-form-family.query.adj	energy_form_family(Form, kinetic)	{"Form":"electrical"} | {"Form":"motion"} | {"Form":"radiant"} | {"Form":"thermal"}
@@ -1342,10 +1274,10 @@ physics/energy-forms.query.adj	energy_form_token(electrical, T)	{"T":"electrons"
 physics/energy-forms.query.adj	energy_form_token(magnetic, T)	abstain no_grounded_support
 physics/energy-forms.query.adj	energy_form_token(nuclear, T)	{"T":"nucleus"}
 physics/energy-forms.query.adj	energy_form_token(thermal, T)	{"T":"heat"}
-physics/energy-sources.query.adj	energy_source_class(Source, nonrenewable)	{"Source":"coal"} | {"Source":"natural_gas"} | {"Source":"nuclear"} | {"Source":"petroleum"}
+physics/energy-sources.query.adj	energy_source_class(Source, nonrenewable)	{"Source":"coal"} | {"Source":"natural_gas"} | {"Source":"petroleum"}
 physics/energy-sources.query.adj	energy_source_class(coal, Class)	{"Class":"nonrenewable"}
 physics/energy-sources.query.adj	energy_source_class(magnetic, Class)	abstain no_grounded_support
-physics/energy-sources.query.adj	energy_source_class(nuclear, Class)	{"Class":"nonrenewable"}
+physics/energy-sources.query.adj	energy_source_class(nuclear, Class)	abstain no_grounded_support
 physics/energy-sources.query.adj	energy_source_class(solar, Class)	{"Class":"renewable"}
 physics/energy-sources.query.adj	energy_source_class(wind, Class)	{"Class":"renewable"}
 physics/force-causes-acceleration.query.adj	force_causes_acceleration(F, wheels)	{"F":"friction"}
