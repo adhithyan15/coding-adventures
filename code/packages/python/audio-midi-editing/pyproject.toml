@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coding-adventures-audio-midi-editing"
+version = "0.1.0"
+description = "Pure Python zero-CVE headless audio/MIDI editing, rhythmic groove/quantize/humanize, chord/arpeggiator generation, Western & 22-Shruti/Raga scale snap, iterative RDP curve thinning/interpolation, and audio-to-MIDI transcription (AUD09)"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Adhithya Rajasekaran" }]
+readme = "README.md"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["ruff>=0.4"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/audio_midi_editing"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM"]
+
+[tool.coverage.run]
+source = ["src/audio_midi_editing"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true

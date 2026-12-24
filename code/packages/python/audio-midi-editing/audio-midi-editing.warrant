@@ -1,0 +1,326 @@
+-- AUD09 / VER04h -- Headless Audio/MIDI Editing: MIDI/MPE bounds, PPQN/tuplet
+-- grid timing, swung quantization, 14-bit MPE pitch-bend calibration, iterative
+-- RDP loop bounds, and non-rollback WorkBudget + MAX_ALLOC_BYTES accounting.
+--
+-- Warrant v1 specification for rust/audio-midi-editing.
+-- Uses Nat quantifiers (`forall x: Nat | x <= N`) with consistent Int/Nat
+-- model signatures (never mixing U8 and Int), verified with
+-- `warrant-grammar --test v0_compat` and `warrant-oracle check`.
+
+warrant audio_midi_editing v1
+  error MidiEditError = NON_FINITE | INVALID_PARAMETER | ZERO_DIVISION | LIMIT_EXCEEDED | ARITHMETIC_OVERFLOW | OUT_OF_BOUNDS | WORK_BUDGET_EXHAUSTED
+
+  -- ---- domain constants ----------------------------------------------------
+  model max_events() -> Int = 500000
+  model max_ppqn() -> Int = 32767
+  model max_grid_ticks() -> Int = 1000000000
+  model max_work_budget() -> Int = 268435456
+  model max_alloc_bytes() -> Int = 67108864
+
+  -- ---- 1. validate_midi_note_nat -------------------------------------------
+  model validate_midi_note_model(note: Int, velocity: Int, channel: Int) -> Result<Int, MidiEditError> = if channel < 0 or channel > 15 or note < 0 or note > 127 or velocity < 0 or velocity > 127 then Err(MidiEditError.INVALID_PARAMETER) else Ok(note)
+
+  -- ---- 2. validate_ppqn_nat ------------------------------------------------
+  model validate_ppqn_model(ppqn: Int) -> Result<Int, MidiEditError> = if ppqn <= 0 then Err(MidiEditError.ZERO_DIVISION) else (if ppqn > max_ppqn() then Err(MidiEditError.LIMIT_EXCEEDED) else Ok(ppqn))
+
+  -- ---- 3. validate_event_budget_nat ----------------------------------------
+  model validate_event_budget_model(current_events: Int, delta_events: Int) -> Result<Int, MidiEditError> = if current_events < 0 or delta_events < 0 then Err(MidiEditError.INVALID_PARAMETER) else (if current_events + delta_events > max_events() then Err(MidiEditError.LIMIT_EXCEEDED) else Ok(current_events + delta_events))
+
+  -- ---- 4. compute_tuplet_grid_ticks_nat ------------------------------------
+  model tuplet_raw_ticks(ppqn: Int, q_num: Int, q_den: Int, t_norm: Int, t_act: Int) -> Int = unwrap_or(div(ppqn * q_num * t_norm, q_den * t_act), 0)
+  model compute_tuplet_grid_model(ppqn: Int, q_num: Int, q_den: Int, t_norm: Int, t_act: Int) -> Result<Int, MidiEditError> = if ppqn <= 0 or q_den <= 0 or t_act <= 0 then Err(MidiEditError.ZERO_DIVISION) else (if ppqn > max_ppqn() then Err(MidiEditError.LIMIT_EXCEEDED) else (if q_num <= 0 or q_num > 4 or q_den > 16 or t_norm <= 0 or t_norm > 64 or t_act > 64 then Err(MidiEditError.INVALID_PARAMETER) else (if tuplet_raw_ticks(ppqn, q_num, q_den, t_norm, t_act) <= 0 then Err(MidiEditError.INVALID_PARAMETER) else Ok(tuplet_raw_ticks(ppqn, q_num, q_den, t_norm, t_act)))))
+
+  -- ---- 5. quantize_tick_swung_nat ------------------------------------------
+  model abs_diff_int(a: Int, b: Int) -> Int = if a >= b then a - b else b - a
+  model q_delay_int(g: Int, swing_milli: Int) -> Int = unwrap_or(div(g * swing_milli + 500, 1000), 0)
+  model q_pos_int(idx: Int, g: Int, swing_milli: Int) -> Int = idx * g + (if unwrap_or(rem(idx, 2), 0) == 1 then q_delay_int(g, swing_milli) else 0)
+  model q_base_int(t: Int, g: Int) -> Int = unwrap_or(div(t, g), 0)
+  model q_c0_int(t: Int, g: Int) -> Int = if q_base_int(t, g) > 0 then q_base_int(t, g) - 1 else 0
+  model q_d0_int(t: Int, g: Int, swing_milli: Int) -> Int = abs_diff_int(t, q_pos_int(q_c0_int(t, g), g, swing_milli))
+  model q_d1_int(t: Int, g: Int, swing_milli: Int) -> Int = abs_diff_int(t, q_pos_int(q_base_int(t, g), g, swing_milli))
+  model q_d2_int(t: Int, g: Int, swing_milli: Int) -> Int = abs_diff_int(t, q_pos_int(q_base_int(t, g) + 1, g, swing_milli))
+  model q_best01_idx(t: Int, g: Int, swing_milli: Int) -> Int = if q_d1_int(t, g, swing_milli) <= q_d0_int(t, g, swing_milli) then q_base_int(t, g) else q_c0_int(t, g)
+  model q_best01_dist(t: Int, g: Int, swing_milli: Int) -> Int = if q_d1_int(t, g, swing_milli) <= q_d0_int(t, g, swing_milli) then q_d1_int(t, g, swing_milli) else q_d0_int(t, g, swing_milli)
+  model q_best_idx(t: Int, g: Int, swing_milli: Int) -> Int = if q_d2_int(t, g, swing_milli) <= q_best01_dist(t, g, swing_milli) then q_base_int(t, g) + 1 else q_best01_idx(t, g, swing_milli)
+  model q_target_int(t: Int, g: Int, swing_milli: Int) -> Int = q_pos_int(q_best_idx(t, g, swing_milli), g, swing_milli)
+  model q_interp_int(t: Int, target: Int, strength_milli: Int) -> Int = if target >= t then t + unwrap_or(div((target - t) * strength_milli + 500, 1000), 0) else t - unwrap_or(div((t - target) * strength_milli + 500, 1000), 0)
+  model quantize_tick_swung_model(tick: Int, grid_ticks: Int, strength_milli: Int, swing_milli: Int) -> Result<Int, MidiEditError> = if grid_ticks <= 0 then Err(MidiEditError.ZERO_DIVISION) else (if grid_ticks > max_grid_ticks() then Err(MidiEditError.LIMIT_EXCEEDED) else (if tick < 0 or strength_milli < 0 or strength_milli > 1000 or swing_milli < 0 or swing_milli > 750 then Err(MidiEditError.INVALID_PARAMETER) else Ok(q_interp_int(tick, q_target_int(tick, grid_ticks, swing_milli), strength_milli))))
+
+  -- ---- 6. mpe_bend_14_signed_nat -------------------------------------------
+  model mpe_max_cents_int(bend_range: Int) -> Int = bend_range * 100
+  model mpe_delta_int(abs_cents: Int, max_cents: Int) -> Int = unwrap_or(div(abs_cents * 8192, max_cents), 0)
+  model mpe_pos_clamp(v: Int) -> Int = if v > 16383 then 16383 else v
+  model mpe_neg_clamp(d: Int) -> Int = if d > 8192 then 0 else 8192 - d
+  model mpe_bend_signed_model(is_neg: Int, abs_cents: Int, bend_range: Int) -> Result<Int, MidiEditError> = if bend_range <= 0 then Err(MidiEditError.ZERO_DIVISION) else (if bend_range > 96 or is_neg < 0 or is_neg > 1 or abs_cents < 0 then Err(MidiEditError.INVALID_PARAMETER) else (if abs_cents > mpe_max_cents_int(bend_range) then Err(MidiEditError.OUT_OF_BOUNDS) else Ok(if is_neg == 0 then mpe_pos_clamp(8192 + mpe_delta_int(abs_cents, mpe_max_cents_int(bend_range))) else mpe_neg_clamp(mpe_delta_int(abs_cents, mpe_max_cents_int(bend_range))))))
+
+  -- ---- 7. rdp_step_budget_nat ----------------------------------------------
+  model rdp_step_budget_model(point_count: Int, steps_taken: Int, stack_depth: Int) -> Result<Int, MidiEditError> = if point_count < 0 or steps_taken < 0 or stack_depth < 0 then Err(MidiEditError.INVALID_PARAMETER) else (if point_count > max_events() then Err(MidiEditError.LIMIT_EXCEEDED) else (if stack_depth > point_count then Err(MidiEditError.OUT_OF_BOUNDS) else (if steps_taken >= 2 * point_count then Err(MidiEditError.LIMIT_EXCEEDED) else Ok(steps_taken + 1))))
+
+  -- ---- 8. charge_work_and_alloc_nat ----------------------------------------
+  model charge_work_and_alloc_model(work_rem: Int, work_cost: Int, alloc_used: Int, alloc_delta: Int) -> Result<(Int, Int), MidiEditError> = if work_rem < 0 or work_cost < 0 or alloc_used < 0 or alloc_delta < 0 then Err(MidiEditError.INVALID_PARAMETER) else (if work_rem > max_work_budget() or alloc_used > max_alloc_bytes() then Err(MidiEditError.LIMIT_EXCEEDED) else (if work_cost > work_rem then Err(MidiEditError.WORK_BUDGET_EXHAUSTED) else (if alloc_used + alloc_delta > max_alloc_bytes() then Err(MidiEditError.LIMIT_EXCEEDED) else Ok((work_rem - work_cost, alloc_used + alloc_delta)))))
+
+  -- ---- Operations ----------------------------------------------------------
+  op validate_midi_note_nat(note: Nat, velocity: Nat, channel: Nat) -> Result<Nat, MidiEditError>
+  op validate_ppqn_nat(ppqn: Nat) -> Result<Nat, MidiEditError>
+  op validate_event_budget_nat(current_events: Nat, delta_events: Nat) -> Result<Nat, MidiEditError>
+  op compute_tuplet_grid_ticks_nat(ppqn: Nat, quarter_num: Nat, quarter_den: Nat, tuplet_normal: Nat, tuplet_actual: Nat) -> Result<Nat, MidiEditError>
+  op quantize_tick_swung_nat(tick: Int, grid_ticks: Int, strength_milli: Int, swing_milli: Int) -> Result<Int, MidiEditError>
+  op mpe_bend_14_signed_nat(is_neg: Nat, abs_cents: Nat, bend_range: Nat) -> Result<Int, MidiEditError>
+  op rdp_step_budget_nat(point_count: Nat, steps_taken: Nat, stack_depth: Nat) -> Result<Nat, MidiEditError>
+  op charge_work_and_alloc_nat(work_rem: Nat, work_cost: Nat, alloc_used: Nat, alloc_delta: Nat) -> Result<(Int, Int), MidiEditError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_midi_note_nat:
+    note public
+    velocity public
+    channel public
+  labels validate_ppqn_nat:
+    ppqn public
+  labels validate_event_budget_nat:
+    current_events public
+    delta_events public
+  labels compute_tuplet_grid_ticks_nat:
+    ppqn public
+    quarter_num public
+    quarter_den public
+    tuplet_normal public
+    tuplet_actual public
+  labels quantize_tick_swung_nat:
+    tick public
+    grid_ticks public
+    strength_milli public
+    swing_milli public
+  labels mpe_bend_14_signed_nat:
+    is_neg public
+    abs_cents public
+    bend_range public
+  labels rdp_step_budget_nat:
+    point_count public
+    steps_taken public
+    stack_depth public
+  labels charge_work_and_alloc_nat:
+    work_rem public
+    work_cost public
+    alloc_used public
+    alloc_delta public
+
+  input validate_midi_note_nat.note:
+    hostile
+    rejects note > 127 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input validate_midi_note_nat.velocity:
+    hostile
+    rejects velocity > 127 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input validate_midi_note_nat.channel:
+    hostile
+    rejects channel > 15 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input validate_ppqn_nat.ppqn:
+    hostile
+    rejects ppqn == 0 with MidiEditError.ZERO_DIVISION
+    rejects ppqn > 32767 with MidiEditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_event_budget_nat.current_events:
+    hostile
+    ensures no_panic, terminates
+  input validate_event_budget_nat.delta_events:
+    hostile
+    ensures no_panic, terminates
+
+  input compute_tuplet_grid_ticks_nat.ppqn:
+    hostile
+    rejects ppqn == 0 with MidiEditError.ZERO_DIVISION
+    rejects ppqn > 32767 with MidiEditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input compute_tuplet_grid_ticks_nat.quarter_num:
+    hostile
+    rejects quarter_num == 0 or quarter_num > 4 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input compute_tuplet_grid_ticks_nat.quarter_den:
+    hostile
+    rejects quarter_den == 0 with MidiEditError.ZERO_DIVISION
+    rejects quarter_den > 16 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input compute_tuplet_grid_ticks_nat.tuplet_normal:
+    hostile
+    rejects tuplet_normal == 0 or tuplet_normal > 64 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input compute_tuplet_grid_ticks_nat.tuplet_actual:
+    hostile
+    rejects tuplet_actual == 0 with MidiEditError.ZERO_DIVISION
+    rejects tuplet_actual > 64 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input quantize_tick_swung_nat.tick:
+    hostile
+    rejects tick < 0 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input quantize_tick_swung_nat.grid_ticks:
+    hostile
+    rejects grid_ticks <= 0 with MidiEditError.ZERO_DIVISION
+    rejects grid_ticks > 1000000000 with MidiEditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input quantize_tick_swung_nat.strength_milli:
+    hostile
+    rejects strength_milli < 0 or strength_milli > 1000 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input quantize_tick_swung_nat.swing_milli:
+    hostile
+    rejects swing_milli < 0 or swing_milli > 750 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input mpe_bend_14_signed_nat.is_neg:
+    hostile
+    rejects is_neg > 1 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input mpe_bend_14_signed_nat.abs_cents:
+    hostile
+    ensures no_panic, terminates
+  input mpe_bend_14_signed_nat.bend_range:
+    hostile
+    rejects bend_range == 0 with MidiEditError.ZERO_DIVISION
+    rejects bend_range > 96 with MidiEditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input rdp_step_budget_nat.point_count:
+    hostile
+    rejects point_count > 500000 with MidiEditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input rdp_step_budget_nat.steps_taken:
+    hostile
+    ensures no_panic, terminates
+  input rdp_step_budget_nat.stack_depth:
+    hostile
+    ensures no_panic, terminates
+
+  input charge_work_and_alloc_nat.work_rem:
+    hostile
+    rejects work_rem > 268435456 with MidiEditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input charge_work_and_alloc_nat.work_cost:
+    hostile
+    ensures no_panic, terminates
+  input charge_work_and_alloc_nat.alloc_used:
+    hostile
+    rejects alloc_used > 67108864 with MidiEditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input charge_work_and_alloc_nat.alloc_delta:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_midi_note_nat:
+    steps <= 64
+    depth <= 4
+  bound validate_ppqn_nat:
+    steps <= 64
+    depth <= 4
+  bound validate_event_budget_nat:
+    steps <= 64
+    depth <= 4
+  bound compute_tuplet_grid_ticks_nat:
+    steps <= 64
+    depth <= 4
+  bound quantize_tick_swung_nat:
+    steps <= 64
+    depth <= 4
+  bound mpe_bend_14_signed_nat:
+    steps <= 64
+    depth <= 4
+  bound rdp_step_budget_nat:
+    steps <= 64
+    depth <= 4
+  bound charge_work_and_alloc_nat:
+    steps <= 64
+    depth <= 4
+
+  -- ---- Known examples -----------------------------------------------------
+  example midi_note_valid:
+    validate_midi_note_nat(60, 100, 0) == Ok(60)
+  example midi_note_bad_pitch:
+    validate_midi_note_nat(128, 100, 0) == Err(MidiEditError.INVALID_PARAMETER)
+  example midi_note_bad_channel:
+    validate_midi_note_nat(60, 100, 16) == Err(MidiEditError.INVALID_PARAMETER)
+
+  example ppqn_480_ok:
+    validate_ppqn_nat(480) == Ok(480)
+  example ppqn_zero_rejected:
+    validate_ppqn_nat(0) == Err(MidiEditError.ZERO_DIVISION)
+  example ppqn_over_cap_rejected:
+    validate_ppqn_nat(32768) == Err(MidiEditError.LIMIT_EXCEEDED)
+
+  example event_budget_ok:
+    validate_event_budget_nat(499990, 10) == Ok(500000)
+  example event_budget_over_rejected:
+    validate_event_budget_nat(500000, 1) == Err(MidiEditError.LIMIT_EXCEEDED)
+
+  example tuplet_eighth_triplet_480:
+    compute_tuplet_grid_ticks_nat(480, 1, 2, 2, 3) == Ok(160)
+  example tuplet_zero_actual_rejected:
+    compute_tuplet_grid_ticks_nat(480, 1, 2, 2, 0) == Err(MidiEditError.ZERO_DIVISION)
+
+  example quantize_swung_odd_step:
+    quantize_tick_swung_nat(175, 120, 1000, 500) == Ok(180)
+  example quantize_zero_strength_identity:
+    quantize_tick_swung_nat(137, 120, 0, 500) == Ok(137)
+
+  example mpe_bend_center:
+    mpe_bend_14_signed_nat(0, 0, 48) == Ok(8192)
+  example mpe_bend_max_up:
+    mpe_bend_14_signed_nat(0, 4800, 48) == Ok(16383)
+  example mpe_bend_max_down:
+    mpe_bend_14_signed_nat(1, 4800, 48) == Ok(0)
+  example mpe_bend_oob_rejected:
+    mpe_bend_14_signed_nat(0, 4801, 48) == Err(MidiEditError.OUT_OF_BOUNDS)
+
+  example rdp_step_ok:
+    rdp_step_budget_nat(100, 10, 4) == Ok(11)
+  example rdp_step_loop_bound_rejected:
+    rdp_step_budget_nat(100, 200, 4) == Err(MidiEditError.LIMIT_EXCEEDED)
+
+  example budget_charge_ok:
+    charge_work_and_alloc_nat(1000, 250, 4096, 1024) == Ok((750, 5120))
+  example budget_work_exhausted:
+    charge_work_and_alloc_nat(100, 101, 0, 0) == Err(MidiEditError.WORK_BUDGET_EXHAUSTED)
+  example budget_alloc_cap_exceeded:
+    charge_work_and_alloc_nat(1000, 10, 67108800, 65) == Err(MidiEditError.LIMIT_EXCEEDED)
+
+  -- ---- Claims --------------------------------------------------------------
+  claim midi_note_matches_model:
+    forall n: Nat, v: Nat, ch: Nat | n <= 16 and v <= 16 and ch <= 16. validate_midi_note_nat(n, v, ch) == validate_midi_note_model(n, v, ch)
+
+  claim ppqn_matches_model:
+    forall p: Nat | p <= 64. validate_ppqn_nat(p) == validate_ppqn_model(p)
+
+  claim event_budget_bounded_when_ok:
+    forall cur: Nat, delta: Nat | cur <= 64 and delta <= 16. match validate_event_budget_nat(cur, delta) with Ok(total) -> total <= 500000 | Err(_) -> cur + delta > 500000
+
+  claim tuplet_grid_matches_model:
+    forall p: Nat, qn: Nat, qd: Nat, tn: Nat, ta: Nat | p <= 8 and qn <= 5 and qd <= 4 and tn <= 3 and ta <= 3. compute_tuplet_grid_ticks_nat(p, qn, qd, tn, ta) == compute_tuplet_grid_model(p, qn, qd, tn, ta)
+
+  claim quantize_swung_matches_model:
+    forall t: Nat, g: Nat, st: Nat, sw: Nat | t <= 16 and g <= 6 and st <= 4 and sw <= 4. quantize_tick_swung_nat(t, g, st, sw) == quantize_tick_swung_model(t, g, st, sw)
+
+  claim quantize_full_strength_idempotent:
+    forall t: Nat, g: Nat, sw: Nat | t <= 16 and g >= 1 and g <= 6 and sw <= 16. match quantize_tick_swung_model(t, g, 1000, sw) with Ok(q1) -> quantize_tick_swung_nat(q1, g, 1000, sw) == Ok(q1) | Err(_) -> false
+
+  claim quantize_zero_strength_preserves_tick:
+    forall t: Nat, g: Nat, sw: Nat | t <= 16 and g >= 1 and g <= 6 and sw <= 16. quantize_tick_swung_nat(t, g, 0, sw) == Ok(t)
+
+  claim mpe_bend_matches_model:
+    forall neg: Nat, ac: Nat, br: Nat | neg <= 2 and ac <= 32 and br <= 3. mpe_bend_14_signed_nat(neg, ac, br) == mpe_bend_signed_model(neg, ac, br)
+
+  claim mpe_bend_in_14bit_range:
+    forall neg: Nat, ac: Nat, br: Nat | neg <= 1 and br >= 1 and br <= 3 and ac <= 32. match mpe_bend_14_signed_nat(neg, ac, br) with Ok(b) -> b <= 16383 | Err(_) -> false
+
+  claim rdp_step_matches_model:
+    forall n: Nat, s: Nat, d: Nat | n <= 12 and s <= 26 and d <= 14. rdp_step_budget_nat(n, s, d) == rdp_step_budget_model(n, s, d)
+
+  claim work_and_alloc_monotonic:
+    forall wr: Nat, wc: Nat, au: Nat, ad: Nat | wr <= 8 and wc <= 8 and au <= 8 and ad <= 8. charge_work_and_alloc_nat(wr, wc, au, ad) == charge_work_and_alloc_model(wr, wc, au, ad)
