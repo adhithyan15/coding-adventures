@@ -22,7 +22,8 @@ invoked directly with typed argument vectors; no shell is involved.
 `vault put`, `vault delete` and `vault list` write the Chief vault directly
 (D18U, "Provisioning commands"). They never contact the daemon. They open
 `[vault] storage_path` with the owner-only `[vault] kek_path`, and refuse when
-that key is not configured.
+that key is not configured. The directory holding the KEK must be yours alone
+(`chmod 700`), or the command is refused.
 
 ```sh
 # Pipe the value in. It is never an argument, and a terminal is refused so a

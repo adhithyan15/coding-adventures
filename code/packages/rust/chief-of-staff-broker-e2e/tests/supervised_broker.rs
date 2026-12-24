@@ -159,7 +159,12 @@ impl Scratch {
     fn package(&self, markers: &[(&str, &str)]) -> HostRegistration {
         let path = self.0.join("package");
         fs::create_dir_all(path.join("code")).unwrap();
-        fs::write(path.join("manifest.json"), b"{\"runtime\":\"typescript\"}").unwrap();
+        // The supervisor refuses a manifest it cannot parse (D18V V-D2a).
+        fs::write(
+            path.join("manifest.json"),
+            br#"{"version":1,"agent":"broker-e2e-agent","description":"Supervised broker test agent.","privilege_tier":0,"channels":{"reads":["agent-input"],"writes":["agent-output"]},"capabilities":[],"restart_policy":"always","justification":"Uses only declared encrypted channels."}"#,
+        )
+        .unwrap();
         DenoLaunchPlan::write_launch_script(&path).unwrap();
         fs::write(path.join("code/agent_runtime.ts"), b"console.log('e2e');\n").unwrap();
         for (name, content) in markers {
@@ -501,6 +506,7 @@ fn a_host_s_publish_goes_through_its_own_broker() {
 
     // Stopping the host ends its broker.
     supervisor.stop(registration.host_name()).unwrap();
+    await_phase(&mut supervisor, &registration, exited);
     assert_eq!(supervisor.broker_process_id(registration.host_name()), None);
     assert!(!alive(broker), "the broker outlived its host");
 }

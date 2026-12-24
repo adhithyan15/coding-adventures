@@ -1,0 +1,1064 @@
+-- Directed graphs (DT01), the language-neutral contract.
+--
+-- Every implementation of a directed graph, in any language, is checked against THIS file.  The
+-- concepts are DT01 (../../DT01-directed-graph.md); where this file is stricter than DT01 or than
+-- a package, this file is the intent and README.md beside it records the difference.
+--
+-- ============================================================================================
+-- 1. A DIRECTED GRAPH IN FIVE MINUTES
+-- ============================================================================================
+--
+--     compile ──▶ link ──▶ package          compile is a PREDECESSOR of link
+--                   ▲                       link    is a SUCCESSOR   of compile
+--     assemble ─────┘
+--
+-- A TOPOLOGICAL ORDER lists every node so that each edge points forward; it exists only when no
+-- path leads from a node back to itself (no CYCLE).  INDEPENDENT GROUPS slice that order into
+-- levels that may run in parallel.  AFFECTED NODES answers a build system's question: "these
+-- changed; what must be rebuilt?" -- the changed nodes plus everything with a path TO them.
+--
+-- A LABELED graph puts one or more text labels on each edge (a state machine's inputs).
+--
+-- ============================================================================================
+-- 2. VALUES, NOT OBJECTS
+-- ============================================================================================
+--
+-- The language has no stateful objects, so a graph is written here as a VALUE: an operation takes
+-- the graph before and returns the graph after.  A lane with a mutable object maps `add_edge(g,..)
+-- == Ok(h)` to "the object was g and is now h", and `== Err(e)` to "it raised e and is still g".
+-- So EVERY OPERATION IS ALL-OR-NOTHING.
+--
+-- The record is the abstract state only.  No implementation accepts it from a caller: a graph is
+-- obtained from `new_graph` or `new_labeled_graph` and changed through operations, so a claim's
+-- `g: Graph` ranges over graphs REACHABLE that way (canonical, unique, within limits).
+--
+-- CANONICAL ORDER.  Text is UTF-8 bytes.  Every list this contract returns or holds is in
+-- ascending unsigned bytewise order of its key (equivalently code point order, NOT UTF-16 code
+-- unit order): nodes by name, edges by (from, to), labeled edges by (src, dst, label),
+-- properties by key.  No result depends on insertion order, a hash seed or a locale.
+--
+-- ============================================================================================
+-- 3. NAMES, LABELS, WEIGHTS, PROPERTIES
+-- ============================================================================================
+--
+--   name, label, property key   1..max_name_bytes (labels: max_label_bytes) bytes of well-formed
+--                               UTF-8, with no U+0000..U+001F, U+007F..U+009F, U+2028, U+2029.
+--                               Everything else is data: "__proto__", "constructor", "a b", a
+--                               quote or a semicolon are ordinary names (CWE-1321, CWE-74).
+--   weight                      the 8 bytes of a FINITE IEEE-754 binary64, big-endian, kept bit
+--                               for bit.  NaN and the infinities are refused.
+--   property value              null, a boolean, a finite binary64, or well-formed UTF-8 text of
+--                               at most max_value_bytes (any characters).
+--   the edge property "weight"  is the edge's weight.  `edge_properties` always lists it,
+--                               `set_edge_property` changes it, removing it resets it to 1.0, and
+--                               `add_edge` refuses it inside its property list.
+--
+-- ============================================================================================
+-- 4. LIMITS
+-- ============================================================================================
+--
+--     field               default      hard maximum
+--     max_nodes           65536        1048576
+--     max_edges           262144       4194304      (labeled graph: counts (src,dst,label))
+--     max_name_bytes      1024         4096         (at least 1)
+--     max_label_bytes     256          4096         (at least 1)
+--     max_properties      64           1024         per property list
+--     max_value_bytes     4096         65536
+--     max_property_bytes  16777216     67108864     keys plus values, whole graph
+--     max_output_bytes    16777216     268435456    per render call (an argument)
+--
+-- A renderer decides OUTPUT_LIMIT_EXCEEDED before building its output: an ASCII table has one
+-- cell per (node, label) and pads to the widest, so its size is not linear in the graph.
+--
+-- ============================================================================================
+-- 5. ERRORS
+-- ============================================================================================
+--
+--     DG-001 INVALID_LIMIT            a limit above its hard maximum, or a zero name/label limit
+--     DG-002 INVALID_NAME             a node name breaks section 3
+--     DG-003 INVALID_LABEL            a label breaks section 3
+--     DG-004 INVALID_WEIGHT           a weight is not 8 bytes of a finite binary64
+--     DG-005 INVALID_PROPERTY         a key or value breaks section 3, a key repeats, or add_edge
+--                                     was given "weight" as a property
+--     DG-006 INVALID_OPTION           a render option outside its set
+--     DG-007 SELF_LOOP                from == to where self-loops are not allowed
+--     DG-008 NODE_NOT_FOUND           a named node is not in the graph
+--     DG-009 EDGE_NOT_FOUND           the edge, or (from, to, label), is not in the graph
+--     DG-010 CYCLE                    an order was asked of a graph with a cycle
+--     DG-011 NODE_LIMIT_EXCEEDED
+--     DG-012 EDGE_LIMIT_EXCEEDED
+--     DG-013 PROPERTY_LIMIT_EXCEEDED
+--     DG-014 OUTPUT_LIMIT_EXCEEDED
+--
+-- An error is a bare case.  It carries NO node name, label, path or count (CWE-209); a lane that
+-- throws maps each exception identity to one case with a fixed message.  A caller that needs the
+-- cycle asks `find_cycle`, which returns it as DATA, never inside an error or a message.
+--
+-- Which error wins.  Mutators: names (from before to), then label or weight, then properties,
+-- then SELF_LOOP, then node, edge and property limits.  Removal and lookup of an edge report
+-- EDGE_NOT_FOUND even when a node is missing too.  Queries about nodes report NODE_NOT_FOUND
+-- and do not validate the name.  Renderers: options, then NODE_NOT_FOUND, then the budget.
+--
+-- ============================================================================================
+-- 6. TRAVERSAL
+-- ============================================================================================
+--
+-- No traversal recurses on the graph (CWE-674): a chain of max_nodes nodes is ordinary input.
+-- Every algorithm is O((nodes + edges) * log(nodes + edges)), affected_nodes included: ONE search
+-- from all changed nodes together, never one search per changed node.
+--
+--   topological_sort    the lexicographically smallest order: repeatedly take the smallest node
+--                       all of whose predecessors are already taken.
+--   find_cycle          depth-first from the smallest unvisited node, successors ascending; the
+--                       first edge back into the current path closes the cycle.  The answer is
+--                       [v0, v1, .., v0]: each node once, then v0 once more.  A self-loop is [v, v].
+--   transitive_closure  nodes reachable by one or more edges, NEVER the start node itself, even
+--                       when it lies on a cycle.  transitive_dependents is the same backwards.
+--   affected_nodes      the changed names that are in the graph, plus their dependents.  Unknown
+--                       names are ignored (a removed package is not an error).  More names than
+--                       max_nodes is NODE_LIMIT_EXCEEDED.
+--
+-- ============================================================================================
+-- 7. RENDERING (CWE-74)
+-- ============================================================================================
+--
+-- Lines are joined by U+000A with no final newline, indented by four spaces.
+--
+-- DOT: every identifier and string is double-quoted; inside, `\` becomes `\\` and `"` becomes
+-- `\"`.  Attribute keys come from the closed set AttrKey (Caption is DOT's `label`; no URL or
+-- href), written in ascending order of the DOT name.  The start marker is
+-- the node "", which no name can equal.
+--
+-- Mermaid: nodes are named n0, n1, .. in canonical order and the real name is only ever a quoted
+-- label.  Inside a label every code point outside [A-Za-z0-9 _.-] is written `#<decimal>;`.
+-- Every node is declared, isolated ones too.  The start marker is `start(( ))`.
+--
+-- ASCII table: in names and labels `\`, `|` and `,` are preceded by `\`, and a name that is
+-- exactly `-` is written `\-`.  Column width counts code points.
+--
+-- ============================================================================================
+-- 8. CWE MAP (status is in README.md; nothing here is "passed")
+-- ============================================================================================
+--
+-- cwe: CWE-20   | section 3; input blocks; errors DG-001..006
+-- cwe: CWE-74   | section 7; examples dot_*, mermaid_*, ascii_*
+-- cwe: CWE-209  | the error enum has no payload
+-- cwe: CWE-400  | section 4 limits; bound rows
+-- cwe: CWE-407  | section 6 complexity; bound steps rows
+-- cwe: CWE-674  | section 6; bound depth rows
+-- cwe: CWE-770  | every insert is admitted against a limit before anything is stored
+-- cwe: CWE-835  | every input block ensures terminates
+-- cwe: CWE-1321 | section 3; examples reserved_*
+--
+-- ============================================================================================
+-- 9. NOT EXPRESSIBLE TODAY (recorded, not faked)
+-- ============================================================================================
+--
+--   G1  no fold/map/all/any and no recursion in models: there is no reference model of
+--       reachability, ordering, cycle finding or escaping.  Those are pinned by examples and by
+--       claims over indices and over short operation sequences.
+--   G2  no stateful objects or ports: section 2.  The port split is in README.md.
+--   G3  no ordering on Bytes: canonical order is pinned by examples only.
+--   G4  no refinement aliases and no Text type: names are Bytes; UTF-8 well-formedness and the
+--       multi-byte control characters are stated in section 3 and exemplified.
+--   G5  a claim cannot restrict a Graph binder to reachable graphs: the generator must.
+--   G6  `bound` cannot say "constant stack": `depth <= 8` is the closest row.
+warrant directed_graph v1
+  error GraphError = INVALID_LIMIT | INVALID_NAME | INVALID_LABEL | INVALID_WEIGHT | INVALID_PROPERTY | INVALID_OPTION | SELF_LOOP | NODE_NOT_FOUND | EDGE_NOT_FOUND | CYCLE | NODE_LIMIT_EXCEEDED | EDGE_LIMIT_EXCEEDED | PROPERTY_LIMIT_EXCEEDED | OUTPUT_LIMIT_EXCEEDED
+
+  -- ---- types ------------------------------------------------------------------------------
+  variant PropertyValue = Null | Flag(flag: Bool) | Number(bits: Bytes<8>) | Str(text: Bytes)
+  record Property(key: Bytes, value: PropertyValue)
+  record Limits(max_nodes: Nat, max_edges: Nat, max_name_bytes: Nat, max_label_bytes: Nat, max_properties: Nat, max_value_bytes: Nat, max_property_bytes: Nat)
+  record Node(name: Bytes, properties: List<Property>)
+  record Edge(src: Bytes, dst: Bytes, weight: Bytes<8>, properties: List<Property>)
+  record Graph(allow_self_loops: Bool, limits: Limits, properties: List<Property>, nodes: List<Node>, edges: List<Edge>)
+  record LEdge(src: Bytes, dst: Bytes, label: Bytes)
+  record LabeledGraph(limits: Limits, nodes: List<Bytes>, edges: List<LEdge>)
+  variant Rankdir = LR | TB
+  variant Direction = Across | Down
+  variant AttrKey = Shape | Color | FillColor | FontColor | Style | Caption | PenWidth | Peripheries
+  record Attr(key: AttrKey, value: Bytes)
+  record NodeAttr(node: Bytes, attrs: List<Attr>)
+  record DotOptions(name: Bytes, rankdir: Rankdir, node_attrs: List<NodeAttr>, initial: Option<Bytes>, max_output_bytes: Nat)
+  record MermaidOptions(direction: Direction, initial: Option<Bytes>, max_output_bytes: Nat)
+
+  -- ---- reference models -------------------------------------------------------------------
+  model std() -> Limits = Limits(65536, 262144, 1024, 256, 64, 4096, 16777216)
+  model tiny() -> Limits = Limits(2, 1, 4, 4, 1, 4, 16)
+  model one_weight() -> Bytes<8> = b"3ff0000000000000"
+  -- Finite binary64: the exponent bits are not all ones, for either sign.
+  model finite(bits: Bytes<8>) -> Bool = from_be<U64>(bits) < 9218868437227405312u64 or (from_be<U64>(bits) >= 9223372036854775808u64 and from_be<U64>(bits) < 18442240474082181120u64)
+  -- The single-byte control characters; the two- and three-byte ones are in section 3.
+  model control_byte(b: U8) -> Bool = b < 32u8 or b == 127u8
+  model length_ok(n: Nat, max: Nat) -> Bool = n >= 1 and n <= max
+  model admit_limits(l: Limits) -> Result<Bool, GraphError> = if l.max_nodes > 1048576 or l.max_edges > 4194304 or l.max_name_bytes == 0 or l.max_name_bytes > 4096 or l.max_label_bytes == 0 or l.max_label_bytes > 4096 or l.max_properties > 1024 or l.max_value_bytes > 65536 or l.max_property_bytes > 67108864 then Err(GraphError.INVALID_LIMIT) else Ok(true)
+  -- The precedence of add_edge.  `nodes_after` and `edges_after` are the counts the graph WOULD have.
+  model admit_edge(names_ok: Bool, weight_ok: Bool, props_ok: Bool, loop_refused: Bool, nodes_after: Nat, edges_after: Nat, property_bytes_after: Nat, l: Limits) -> Result<Bool, GraphError> = if not names_ok then Err(GraphError.INVALID_NAME) else (if not weight_ok then Err(GraphError.INVALID_WEIGHT) else (if not props_ok then Err(GraphError.INVALID_PROPERTY) else (if loop_refused then Err(GraphError.SELF_LOOP) else (if nodes_after > l.max_nodes then Err(GraphError.NODE_LIMIT_EXCEEDED) else (if edges_after > l.max_edges then Err(GraphError.EDGE_LIMIT_EXCEEDED) else (if property_bytes_after > l.max_property_bytes then Err(GraphError.PROPERTY_LIMIT_EXCEEDED) else Ok(true)))))))
+
+  -- ---- operations, grouped by the port each belongs to (README.md) -------------------------
+  -- port Construction
+  op new_graph(allow_self_loops: Bool, limits: Limits) -> Result<Graph, GraphError>
+  op new_labeled_graph(limits: Limits) -> Result<LabeledGraph, GraphError>
+  -- port NodeStore
+  op add_node(g: Graph, name: Bytes, properties: List<Property>) -> Result<Graph, GraphError>
+  op remove_node(g: Graph, name: Bytes) -> Result<Graph, GraphError>
+  op has_node(g: Graph, name: Bytes) -> Bool
+  op nodes(g: Graph) -> List<Bytes>
+  -- port EdgeStore
+  op add_edge(g: Graph, src: Bytes, dst: Bytes, weight: Bytes<8>, properties: List<Property>) -> Result<Graph, GraphError>
+  op remove_edge(g: Graph, src: Bytes, dst: Bytes) -> Result<Graph, GraphError>
+  op has_edge(g: Graph, src: Bytes, dst: Bytes) -> Bool
+  op edges(g: Graph) -> List<Edge>
+  op edge_weight(g: Graph, src: Bytes, dst: Bytes) -> Result<Bytes<8>, GraphError>
+  op predecessors(g: Graph, name: Bytes) -> Result<List<Bytes>, GraphError>
+  op successors(g: Graph, name: Bytes) -> Result<List<Bytes>, GraphError>
+  -- port GraphAndNodeProperties
+  op graph_properties(g: Graph) -> List<Property>
+  op set_graph_property(g: Graph, key: Bytes, value: PropertyValue) -> Result<Graph, GraphError>
+  op remove_graph_property(g: Graph, key: Bytes) -> Result<Graph, GraphError>
+  op node_properties(g: Graph, name: Bytes) -> Result<List<Property>, GraphError>
+  op set_node_property(g: Graph, name: Bytes, key: Bytes, value: PropertyValue) -> Result<Graph, GraphError>
+  op remove_node_property(g: Graph, name: Bytes, key: Bytes) -> Result<Graph, GraphError>
+  -- port EdgeProperties
+  op edge_properties(g: Graph, src: Bytes, dst: Bytes) -> Result<List<Property>, GraphError>
+  op set_edge_property(g: Graph, src: Bytes, dst: Bytes, key: Bytes, value: PropertyValue) -> Result<Graph, GraphError>
+  op remove_edge_property(g: Graph, src: Bytes, dst: Bytes, key: Bytes) -> Result<Graph, GraphError>
+  -- port GraphAlgorithms
+  op has_cycle(g: Graph) -> Bool
+  op find_cycle(g: Graph) -> Option<List<Bytes>>
+  op topological_sort(g: Graph) -> Result<List<Bytes>, GraphError>
+  op independent_groups(g: Graph) -> Result<List<List<Bytes>>, GraphError>
+  op transitive_closure(g: Graph, name: Bytes) -> Result<List<Bytes>, GraphError>
+  op transitive_dependents(g: Graph, name: Bytes) -> Result<List<Bytes>, GraphError>
+  op affected_nodes(g: Graph, changed: List<Bytes>) -> Result<List<Bytes>, GraphError>
+  -- port LabeledStore
+  op add_labeled_node(g: LabeledGraph, name: Bytes) -> Result<LabeledGraph, GraphError>
+  op remove_labeled_node(g: LabeledGraph, name: Bytes) -> Result<LabeledGraph, GraphError>
+  op add_labeled_edge(g: LabeledGraph, src: Bytes, dst: Bytes, label: Bytes) -> Result<LabeledGraph, GraphError>
+  op remove_labeled_edge(g: LabeledGraph, src: Bytes, dst: Bytes, label: Bytes) -> Result<LabeledGraph, GraphError>
+  -- port LabeledQueries
+  op has_labeled_edge(g: LabeledGraph, src: Bytes, dst: Bytes, label: Bytes) -> Bool
+  op edge_labels(g: LabeledGraph, src: Bytes, dst: Bytes) -> Result<List<Bytes>, GraphError>
+  op labeled_edges(g: LabeledGraph) -> List<LEdge>
+  op labeled_successors(g: LabeledGraph, name: Bytes, label: Bytes) -> Result<List<Bytes>, GraphError>
+  op labeled_predecessors(g: LabeledGraph, name: Bytes, label: Bytes) -> Result<List<Bytes>, GraphError>
+  op underlying(g: LabeledGraph) -> Graph
+  -- port GraphRenderer
+  op to_dot(g: Graph, options: DotOptions) -> Result<Bytes, GraphError>
+  op to_mermaid(g: Graph, options: MermaidOptions) -> Result<Bytes, GraphError>
+  op to_ascii_table(g: Graph, max_output_bytes: Nat) -> Result<Bytes, GraphError>
+  -- port LabeledRenderer
+  op labeled_to_dot(g: LabeledGraph, options: DotOptions) -> Result<Bytes, GraphError>
+  op labeled_to_mermaid(g: LabeledGraph, options: MermaidOptions) -> Result<Bytes, GraphError>
+  op labeled_to_ascii_table(g: LabeledGraph, max_output_bytes: Nat) -> Result<Bytes, GraphError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  -- A graph is public build metadata: no operand is secret, so there is no constant-time duty.
+  labels new_graph:
+    allow_self_loops public
+    limits public
+  labels new_labeled_graph:
+    limits public
+  labels add_node:
+    g public
+    name public
+    properties public
+  labels remove_node:
+    g public
+    name public
+  labels has_node:
+    g public
+    name public
+  labels nodes:
+    g public
+  labels add_edge:
+    g public
+    src public
+    dst public
+    weight public
+    properties public
+  labels remove_edge:
+    g public
+    src public
+    dst public
+  labels has_edge:
+    g public
+    src public
+    dst public
+  labels edges:
+    g public
+  labels edge_weight:
+    g public
+    src public
+    dst public
+  labels predecessors:
+    g public
+    name public
+  labels successors:
+    g public
+    name public
+  labels graph_properties:
+    g public
+  labels set_graph_property:
+    g public
+    key public
+    value public
+  labels remove_graph_property:
+    g public
+    key public
+  labels node_properties:
+    g public
+    name public
+  labels set_node_property:
+    g public
+    name public
+    key public
+    value public
+  labels remove_node_property:
+    g public
+    name public
+    key public
+  labels edge_properties:
+    g public
+    src public
+    dst public
+  labels set_edge_property:
+    g public
+    src public
+    dst public
+    key public
+    value public
+  labels remove_edge_property:
+    g public
+    src public
+    dst public
+    key public
+  labels has_cycle:
+    g public
+  labels find_cycle:
+    g public
+  labels topological_sort:
+    g public
+  labels independent_groups:
+    g public
+  labels transitive_closure:
+    g public
+    name public
+  labels transitive_dependents:
+    g public
+    name public
+  labels affected_nodes:
+    g public
+    changed public
+  labels add_labeled_node:
+    g public
+    name public
+  labels remove_labeled_node:
+    g public
+    name public
+  labels add_labeled_edge:
+    g public
+    src public
+    dst public
+    label public
+  labels remove_labeled_edge:
+    g public
+    src public
+    dst public
+    label public
+  labels has_labeled_edge:
+    g public
+    src public
+    dst public
+    label public
+  labels edge_labels:
+    g public
+    src public
+    dst public
+  labels labeled_edges:
+    g public
+  labels labeled_successors:
+    g public
+    name public
+    label public
+  labels labeled_predecessors:
+    g public
+    name public
+    label public
+  labels underlying:
+    g public
+  labels to_dot:
+    g public
+    options public
+  labels to_mermaid:
+    g public
+    options public
+  labels to_ascii_table:
+    g public
+    max_output_bytes public
+  labels labeled_to_dot:
+    g public
+    options public
+  labels labeled_to_mermaid:
+    g public
+    options public
+  labels labeled_to_ascii_table:
+    g public
+    max_output_bytes public
+
+  -- ---- hostile input shapes (E4) ----------------------------------------------------------
+  -- Every parameter a caller controls must survive anything: empty, very long, every control
+  -- byte, malformed UTF-8, JavaScript's reserved property names, a graph at its limits.
+  input new_graph.allow_self_loops:
+    hostile
+    ensures no_panic, terminates
+  input new_graph.limits:
+    hostile
+    rejects limits.max_nodes > 1048576 with GraphError.INVALID_LIMIT
+    rejects limits.max_edges > 4194304 with GraphError.INVALID_LIMIT
+    ensures no_panic, terminates
+  input new_labeled_graph.limits:
+    hostile
+    rejects limits.max_nodes > 1048576 with GraphError.INVALID_LIMIT
+    ensures no_panic, terminates
+  input add_node.name:
+    hostile
+    rejects len(name) == 0 with GraphError.INVALID_NAME
+    ensures no_panic, terminates
+  input add_node.properties:
+    hostile
+    ensures no_panic, terminates
+  input remove_node.name:
+    hostile
+    ensures no_panic, terminates
+  input has_node.name:
+    hostile
+    ensures no_panic, terminates
+  input add_edge.src:
+    hostile
+    rejects len(src) == 0 with GraphError.INVALID_NAME
+    ensures no_panic, terminates
+  input add_edge.dst:
+    hostile
+    ensures no_panic, terminates
+  input add_edge.weight:
+    hostile
+    rejects not finite(weight) with GraphError.INVALID_WEIGHT
+    ensures no_panic, terminates
+  input add_edge.properties:
+    hostile
+    ensures no_panic, terminates
+  input remove_edge.src:
+    hostile
+    ensures no_panic, terminates
+  input remove_edge.dst:
+    hostile
+    ensures no_panic, terminates
+  input has_edge.src:
+    hostile
+    ensures no_panic, terminates
+  input has_edge.dst:
+    hostile
+    ensures no_panic, terminates
+  input edge_weight.src:
+    hostile
+    ensures no_panic, terminates
+  input edge_weight.dst:
+    hostile
+    ensures no_panic, terminates
+  input predecessors.name:
+    hostile
+    ensures no_panic, terminates
+  input successors.name:
+    hostile
+    ensures no_panic, terminates
+  input set_graph_property.key:
+    hostile
+    rejects len(key) == 0 with GraphError.INVALID_PROPERTY
+    ensures no_panic, terminates
+  input set_graph_property.value:
+    hostile
+    ensures no_panic, terminates
+  input remove_graph_property.key:
+    hostile
+    ensures no_panic, terminates
+  input node_properties.name:
+    hostile
+    ensures no_panic, terminates
+  input set_node_property.name:
+    hostile
+    ensures no_panic, terminates
+  input set_node_property.key:
+    hostile
+    ensures no_panic, terminates
+  input set_node_property.value:
+    hostile
+    ensures no_panic, terminates
+  input remove_node_property.name:
+    hostile
+    ensures no_panic, terminates
+  input remove_node_property.key:
+    hostile
+    ensures no_panic, terminates
+  input edge_properties.src:
+    hostile
+    ensures no_panic, terminates
+  input edge_properties.dst:
+    hostile
+    ensures no_panic, terminates
+  input set_edge_property.src:
+    hostile
+    ensures no_panic, terminates
+  input set_edge_property.dst:
+    hostile
+    ensures no_panic, terminates
+  input set_edge_property.key:
+    hostile
+    ensures no_panic, terminates
+  input set_edge_property.value:
+    hostile
+    ensures no_panic, terminates
+  input remove_edge_property.src:
+    hostile
+    ensures no_panic, terminates
+  input remove_edge_property.dst:
+    hostile
+    ensures no_panic, terminates
+  input remove_edge_property.key:
+    hostile
+    ensures no_panic, terminates
+  input transitive_closure.name:
+    hostile
+    ensures no_panic, terminates
+  input transitive_dependents.name:
+    hostile
+    ensures no_panic, terminates
+  input affected_nodes.changed:
+    hostile
+    ensures no_panic, terminates
+  input add_labeled_node.name:
+    hostile
+    rejects len(name) == 0 with GraphError.INVALID_NAME
+    ensures no_panic, terminates
+  input remove_labeled_node.name:
+    hostile
+    ensures no_panic, terminates
+  input add_labeled_edge.src:
+    hostile
+    ensures no_panic, terminates
+  input add_labeled_edge.dst:
+    hostile
+    ensures no_panic, terminates
+  input add_labeled_edge.label:
+    hostile
+    ensures no_panic, terminates
+  input remove_labeled_edge.src:
+    hostile
+    ensures no_panic, terminates
+  input remove_labeled_edge.dst:
+    hostile
+    ensures no_panic, terminates
+  input remove_labeled_edge.label:
+    hostile
+    ensures no_panic, terminates
+  input has_labeled_edge.src:
+    hostile
+    ensures no_panic, terminates
+  input has_labeled_edge.dst:
+    hostile
+    ensures no_panic, terminates
+  input has_labeled_edge.label:
+    hostile
+    ensures no_panic, terminates
+  input edge_labels.src:
+    hostile
+    ensures no_panic, terminates
+  input edge_labels.dst:
+    hostile
+    ensures no_panic, terminates
+  input labeled_successors.name:
+    hostile
+    ensures no_panic, terminates
+  input labeled_successors.label:
+    hostile
+    ensures no_panic, terminates
+  input labeled_predecessors.name:
+    hostile
+    ensures no_panic, terminates
+  input labeled_predecessors.label:
+    hostile
+    ensures no_panic, terminates
+  input to_dot.options:
+    hostile
+    ensures no_panic, terminates
+  input to_mermaid.options:
+    hostile
+    ensures no_panic, terminates
+  input to_ascii_table.max_output_bytes:
+    hostile
+    ensures no_panic, terminates
+  input labeled_to_dot.options:
+    hostile
+    ensures no_panic, terminates
+  input labeled_to_mermaid.options:
+    hostile
+    ensures no_panic, terminates
+  input labeled_to_ascii_table.max_output_bytes:
+    hostile
+    ensures no_panic, terminates
+
+  -- ---- resource bounds (E5) ---------------------------------------------------------------
+  -- Declarations until a prover or a lane harness checks them.  `steps` counts visits to nodes,
+  -- edges, labels and properties (32 covers the logarithm).  `depth <= 8` means no recursion that
+  -- grows with the input.
+  bound new_graph:
+    steps <= 64
+    heap <= 4096
+    depth <= 8
+  bound new_labeled_graph:
+    steps <= 64
+    heap <= 4096
+    depth <= 8
+  bound add_node:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound remove_node:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound has_node:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound nodes:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound add_edge:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound remove_edge:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound has_edge:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound edges:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound edge_weight:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound predecessors:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound successors:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound graph_properties:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound set_graph_property:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound remove_graph_property:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound node_properties:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound set_node_property:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound remove_node_property:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound edge_properties:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound set_edge_property:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound remove_edge_property:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound has_cycle:
+    steps <= 2048 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound find_cycle:
+    steps <= 2048 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound topological_sort:
+    steps <= 2048 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound independent_groups:
+    steps <= 2048 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound transitive_closure:
+    steps <= 2048 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound transitive_dependents:
+    steps <= 2048 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound affected_nodes:
+    steps <= 2048 * (len(g.nodes) + len(g.edges) + len(changed)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges) + len(changed)) + 4096
+    depth <= 8
+  bound add_labeled_node:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound remove_labeled_node:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound add_labeled_edge:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound remove_labeled_edge:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4194304
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4194304
+    depth <= 8
+  bound has_labeled_edge:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound edge_labels:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound labeled_edges:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound labeled_successors:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound labeled_predecessors:
+    steps <= 32 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound underlying:
+    steps <= 2048 * (len(g.nodes) + len(g.edges)) + 4096
+    heap <= 8192 * (len(g.nodes) + len(g.edges)) + 4096
+    depth <= 8
+  bound to_dot:
+    output <= options.max_output_bytes
+    steps <= 64 * (len(g.nodes) + len(g.edges) + len(options.node_attrs)) + 8 * options.max_output_bytes + 4096
+    heap <= 8 * options.max_output_bytes + 256 * (len(g.nodes) + len(g.edges) + len(options.node_attrs)) + 65536
+    depth <= 8
+  bound to_mermaid:
+    output <= options.max_output_bytes
+    steps <= 64 * (len(g.nodes) + len(g.edges)) + 8 * options.max_output_bytes + 4096
+    heap <= 8 * options.max_output_bytes + 256 * (len(g.nodes) + len(g.edges)) + 65536
+    depth <= 8
+  bound to_ascii_table:
+    output <= max_output_bytes
+    steps <= 64 * (len(g.nodes) + len(g.edges)) + 8 * max_output_bytes + 4096
+    heap <= 8 * max_output_bytes + 256 * (len(g.nodes) + len(g.edges)) + 65536
+    depth <= 8
+  bound labeled_to_dot:
+    output <= options.max_output_bytes
+    steps <= 64 * (len(g.nodes) + len(g.edges) + len(options.node_attrs)) + 8 * options.max_output_bytes + 4096
+    heap <= 8 * options.max_output_bytes + 256 * (len(g.nodes) + len(g.edges) + len(options.node_attrs)) + 65536
+    depth <= 8
+  bound labeled_to_mermaid:
+    output <= options.max_output_bytes
+    steps <= 64 * (len(g.nodes) + len(g.edges)) + 8 * options.max_output_bytes + 4096
+    heap <= 8 * options.max_output_bytes + 256 * (len(g.nodes) + len(g.edges)) + 65536
+    depth <= 8
+  bound labeled_to_ascii_table:
+    output <= max_output_bytes
+    steps <= 64 * (len(g.nodes) + len(g.edges)) + 8 * max_output_bytes + 4096
+    heap <= 8 * max_output_bytes + 256 * (len(g.nodes) + len(g.edges)) + 65536
+    depth <= 8
+
+  -- ======================================================================================
+  -- EXAMPLES (E1).  Byte strings are hex: 61 = 'a', 62 = 'b', 63 = 'c', 64 = 'd'.
+  -- ======================================================================================
+
+  -- ---- nodes and edges ---------------------------------------------------------------------
+  example new_is_empty:
+    new_graph(false, std()) == Ok(Graph(false, std(), [], [], []))
+  example add_node_to_empty:
+    add_node(Graph(false, std(), [], [], []), b"61", []) == Ok(Graph(false, std(), [], [Node(b"61", [])], []))
+  example add_node_twice_is_one:
+    add_node(Graph(false, std(), [], [Node(b"61", [])], []), b"61", []) == Ok(Graph(false, std(), [], [Node(b"61", [])], []))
+  example add_edge_adds_both_ends:
+    add_edge(Graph(false, std(), [], [], []), b"62", b"61", b"3ff0000000000000", []) == Ok(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"62", b"61", b"3ff0000000000000", [])]))
+  example add_edge_again_replaces_the_weight:
+    add_edge(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"61", b"62", b"4000000000000000", []) == Ok(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"4000000000000000", [])]))
+  example nodes_are_sorted_bytewise:
+    nodes(Graph(false, std(), [], [Node(b"42", []), Node(b"61", []), Node(b"c3a9", []), Node(b"efbd81", []), Node(b"f0908080", [])], [])) == [b"42", b"61", b"c3a9", b"efbd81", b"f0908080"]
+  example remove_node_drops_its_edges:
+    remove_node(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", [])]), b"62") == Ok(Graph(false, std(), [], [Node(b"61", []), Node(b"63", [])], []))
+  example remove_missing_node:
+    remove_node(Graph(false, std(), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+  example remove_edge_keeps_nodes:
+    remove_edge(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"61", b"62") == Ok(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], []))
+  example remove_edge_with_missing_nodes:
+    remove_edge(Graph(false, std(), [], [], []), b"61", b"62") == Err(GraphError.EDGE_NOT_FOUND)
+  example edge_direction_matters:
+    has_edge(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"62", b"61") == false
+  example successors_sorted:
+    successors(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", [])]), b"61") == Ok([b"62", b"63"])
+  example predecessors_sorted:
+    predecessors(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", [])]), b"63") == Ok([b"61", b"62"])
+  example successors_of_missing_node:
+    successors(Graph(false, std(), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+  example edge_weight_of_missing_edge:
+    edge_weight(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], []), b"61", b"62") == Err(GraphError.EDGE_NOT_FOUND)
+
+  -- ---- names, weights, self-loops, limits --------------------------------------------------
+  example empty_name:
+    add_node(Graph(false, std(), [], [], []), b"", []) == Err(GraphError.INVALID_NAME)
+  example nul_in_name:
+    add_node(Graph(false, std(), [], [], []), b"610062", []) == Err(GraphError.INVALID_NAME)
+  example newline_in_name:
+    add_node(Graph(false, std(), [], [], []), b"610a62", []) == Err(GraphError.INVALID_NAME)
+  example c1_control_in_name:
+    add_node(Graph(false, std(), [], [], []), b"61c285", []) == Err(GraphError.INVALID_NAME)
+  example line_separator_in_name:
+    add_node(Graph(false, std(), [], [], []), b"61e280a8", []) == Err(GraphError.INVALID_NAME)
+  example malformed_utf8_name:
+    add_node(Graph(false, std(), [], [], []), b"c328", []) == Err(GraphError.INVALID_NAME)
+  example nan_weight:
+    add_edge(Graph(false, std(), [], [], []), b"61", b"62", b"7ff8000000000000", []) == Err(GraphError.INVALID_WEIGHT)
+  example infinite_weight:
+    add_edge(Graph(false, std(), [], [], []), b"61", b"62", b"7ff0000000000000", []) == Err(GraphError.INVALID_WEIGHT)
+  example self_loop_refused:
+    add_edge(Graph(false, std(), [], [], []), b"61", b"61", b"3ff0000000000000", []) == Err(GraphError.SELF_LOOP)
+  example self_loop_allowed:
+    add_edge(Graph(true, std(), [], [], []), b"61", b"61", b"3ff0000000000000", []) == Ok(Graph(true, std(), [], [Node(b"61", [])], [Edge(b"61", b"61", b"3ff0000000000000", [])]))
+  example node_limit:
+    add_node(Graph(false, tiny(), [], [Node(b"61", []), Node(b"62", [])], []), b"63", []) == Err(GraphError.NODE_LIMIT_EXCEEDED)
+  example existing_node_at_the_limit:
+    add_node(Graph(false, tiny(), [], [Node(b"61", []), Node(b"62", [])], []), b"61", []) == Ok(Graph(false, tiny(), [], [Node(b"61", []), Node(b"62", [])], []))
+  example edge_limit:
+    add_edge(Graph(false, tiny(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"62", b"61", b"3ff0000000000000", []) == Err(GraphError.EDGE_LIMIT_EXCEEDED)
+  example name_over_limit:
+    add_node(Graph(false, tiny(), [], [], []), b"6162636465", []) == Err(GraphError.INVALID_NAME)
+  example property_count_limit:
+    add_node(Graph(false, tiny(), [], [], []), b"61", [Property(b"6b", Null), Property(b"6c", Null)]) == Err(GraphError.PROPERTY_LIMIT_EXCEEDED)
+  example limit_above_hard_maximum:
+    new_graph(false, Limits(1048577, 1, 1, 1, 1, 1, 1)) == Err(GraphError.INVALID_LIMIT)
+
+  -- ---- reserved names are ordinary data (CWE-1321) ----------------------------------------
+  example reserved_node_names:
+    nodes(Graph(false, std(), [], [Node(b"5f5f70726f746f5f5f", []), Node(b"636f6e7374727563746f72", []), Node(b"746f537472696e67", [])], [])) == [b"5f5f70726f746f5f5f", b"636f6e7374727563746f72", b"746f537472696e67"]
+  example reserved_graph_property_proto:
+    set_graph_property(Graph(false, std(), [], [], []), b"5f5f70726f746f5f5f", Str(b"76")) == Ok(Graph(false, std(), [Property(b"5f5f70726f746f5f5f", Str(b"76"))], [], []))
+  example reserved_graph_property_constructor:
+    set_graph_property(Graph(false, std(), [], [], []), b"636f6e7374727563746f72", Str(b"76")) == Ok(Graph(false, std(), [Property(b"636f6e7374727563746f72", Str(b"76"))], [], []))
+  example reserved_node_property_proto:
+    set_node_property(Graph(false, std(), [], [Node(b"61", [])], []), b"61", b"5f5f70726f746f5f5f", Null) == Ok(Graph(false, std(), [], [Node(b"61", [Property(b"5f5f70726f746f5f5f", Null)])], []))
+  example separator_in_name_refused:
+    add_labeled_edge(LabeledGraph(std(), [], []), b"610062", b"63", b"78") == Err(GraphError.INVALID_NAME)
+
+  -- ---- properties --------------------------------------------------------------------------
+  example edge_properties_include_the_weight:
+    edge_properties(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"4000000000000000", [])]), b"61", b"62") == Ok([Property(b"776569676874", Number(b"4000000000000000"))])
+  example set_weight_property_sets_the_weight:
+    set_edge_property(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"61", b"62", b"776569676874", Number(b"4000000000000000")) == Ok(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"4000000000000000", [])]))
+  example text_weight_property_refused:
+    set_edge_property(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"61", b"62", b"776569676874", Str(b"32")) == Err(GraphError.INVALID_WEIGHT)
+  example remove_weight_property_resets:
+    remove_edge_property(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"4000000000000000", [])]), b"61", b"62", b"776569676874") == Ok(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]))
+  example add_edge_refuses_weight_property:
+    add_edge(Graph(false, std(), [], [], []), b"61", b"62", b"3ff0000000000000", [Property(b"776569676874", Number(b"4000000000000000"))]) == Err(GraphError.INVALID_PROPERTY)
+
+  -- ---- order, cycles, reachability ---------------------------------------------------------
+  example topological_sort_empty:
+    topological_sort(Graph(false, std(), [], [], [])) == Ok([])
+  example topological_sort_takes_the_smallest_ready_node:
+    topological_sort(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])])) == Ok([b"61", b"62", b"63"])
+  example topological_sort_diamond:
+    topological_sort(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])])) == Ok([b"61", b"62", b"63", b"64"])
+  example independent_groups_diamond:
+    independent_groups(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])])) == Ok([[b"61"], [b"62", b"63"], [b"64"]])
+  example topological_sort_cycle:
+    topological_sort(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])])) == Err(GraphError.CYCLE)
+  example independent_groups_cycle:
+    independent_groups(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])])) == Err(GraphError.CYCLE)
+  example find_cycle_closes_once:
+    find_cycle(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])])) == Some([b"61", b"62", b"63", b"61"])
+  example find_cycle_self_loop:
+    find_cycle(Graph(true, std(), [], [Node(b"61", [])], [Edge(b"61", b"61", b"3ff0000000000000", [])])) == Some([b"61", b"61"])
+  example find_cycle_none:
+    find_cycle(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])])) == None
+  example has_cycle_true:
+    has_cycle(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])])) == true
+  example has_cycle_false:
+    has_cycle(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])])) == false
+  example closure_diamond:
+    transitive_closure(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])]), b"61") == Ok([b"62", b"63", b"64"])
+  example closure_excludes_the_start_on_a_cycle:
+    transitive_closure(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])]), b"61") == Ok([b"62", b"63"])
+  example dependents_diamond:
+    transitive_dependents(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])]), b"64") == Ok([b"61", b"62", b"63"])
+  example dependents_excludes_the_start_on_a_cycle:
+    transitive_dependents(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])]), b"61") == Ok([b"62", b"63"])
+  example closure_missing_node:
+    transitive_closure(Graph(false, std(), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+  example affected_includes_changed_and_dependents:
+    affected_nodes(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])]), [b"62"]) == Ok([b"61", b"62"])
+  example affected_ignores_unknown:
+    affected_nodes(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])]), [b"7a7a"]) == Ok([])
+  example affected_on_a_cycle:
+    affected_nodes(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])]), [b"61"]) == Ok([b"61", b"62", b"63"])
+
+  -- ---- labeled graphs ----------------------------------------------------------------------
+  example labeled_two_labels_one_pair:
+    add_labeled_edge(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"79")]), b"61", b"62", b"78") == Ok(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]))
+  example labeled_self_loop:
+    add_labeled_edge(LabeledGraph(std(), [], []), b"61", b"61", b"78") == Ok(LabeledGraph(std(), [b"61"], [LEdge(b"61", b"61", b"78")]))
+  example labeled_empty_label:
+    add_labeled_edge(LabeledGraph(std(), [], []), b"61", b"62", b"") == Err(GraphError.INVALID_LABEL)
+  example labeled_remove_one_label:
+    remove_labeled_edge(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), b"61", b"62", b"78") == Ok(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"79")]))
+  example labeled_remove_missing_label:
+    remove_labeled_edge(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), b"61", b"62", b"7a") == Err(GraphError.EDGE_NOT_FOUND)
+  example labeled_remove_with_missing_nodes:
+    remove_labeled_edge(LabeledGraph(std(), [], []), b"61", b"62", b"78") == Err(GraphError.EDGE_NOT_FOUND)
+  example labels_of_a_pair:
+    edge_labels(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), b"61", b"62") == Ok([b"78", b"79"])
+  example labels_of_an_unconnected_pair:
+    edge_labels(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), b"62", b"61") == Ok([])
+  example labeled_successors_filtered:
+    labeled_successors(LabeledGraph(std(), [b"61", b"62", b"63"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"63", b"79")]), b"61", b"79") == Ok([b"63"])
+  example underlying_collapses_labels:
+    underlying(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")])) == Graph(true, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])])
+
+  -- ---- rendering (CWE-74) ------------------------------------------------------------------
+  example dot_simple:
+    to_dot(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), DotOptions(b"47", LR, [], None, 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a202020202261223b0a202020202262223b0a20202020226122202d3e202262223b0a7d")
+  example dot_hostile_name_stays_one_string:
+    to_dot(Graph(false, std(), [], [Node(b"61223b2078205b55524c3d226a225d3b2022", [])], []), DotOptions(b"47", LR, [], None, 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a2020202022615c223b2078205b55524c3d5c226a5c225d3b205c22223b0a7d")
+  example dot_backslash_cannot_end_a_string:
+    to_dot(Graph(false, std(), [], [Node(b"615c", [])], []), DotOptions(b"47", LR, [], None, 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a2020202022615c5c223b0a7d")
+  example dot_hostile_graph_name:
+    to_dot(Graph(false, std(), [], [], []), DotOptions(b"47207b7d2078", LR, [], None, 16777216)) == Ok(b"64696772617068202247207b7d207822207b0a2020202072616e6b6469723d4c523b0a7d")
+  example dot_initial_and_attrs:
+    to_dot(Graph(false, std(), [], [Node(b"61", [])], []), DotOptions(b"47", LR, [NodeAttr(b"61", [Attr(Shape, b"636972636c65")])], Some(b"61"), 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a202020202222205b73686170653d226e6f6e65225d3b0a202020202222202d3e202261223b0a20202020226122205b73686170653d22636972636c65225d3b0a7d")
+  example dot_initial_must_exist:
+    to_dot(Graph(false, std(), [], [], []), DotOptions(b"47", LR, [], Some(b"61"), 16777216)) == Err(GraphError.NODE_NOT_FOUND)
+  example dot_labeled:
+    labeled_to_dot(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), DotOptions(b"47", LR, [], None, 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a202020202261223b0a202020202262223b0a20202020226122202d3e20226222205b6c6162656c3d22782c2079225d3b0a7d")
+  example dot_over_budget:
+    to_dot(Graph(false, std(), [], [Node(b"61", [])], []), DotOptions(b"47", LR, [], None, 4)) == Err(GraphError.OUTPUT_LIMIT_EXCEEDED)
+  example mermaid_declares_every_node:
+    to_mermaid(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), MermaidOptions(Across, None, 16777216)) == Ok(b"6772617068204c520a202020206e305b2261225d0a202020206e315b2262225d0a202020206e325b2263225d0a202020206e30202d2d3e206e31")
+  example mermaid_hostile_name_is_entity_coded:
+    to_mermaid(Graph(false, std(), [], [Node(b"617c225d", [])], []), MermaidOptions(Across, None, 16777216)) == Ok(b"6772617068204c520a202020206e305b2261233132343b2333343b2339333b225d")
+  example mermaid_hostile_label:
+    labeled_to_mermaid(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"787c3e")]), MermaidOptions(Across, Some(b"61"), 16777216)) == Ok(b"6772617068204c520a2020202073746172742828202929202d2d3e206e300a202020206e305b2261225d0a202020206e315b2262225d0a202020206e30202d2d3e7c2278233132343b2336323b227c206e31")
+  example ascii_adjacency:
+    to_ascii_table(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), 16777216) == Ok(b"4e6f6465207c20537563636573736f72730a2d2d2d2d2d2b2d2d2d2d2d2d2d2d2d2d2d0a61202020207c20622020202020202020200a62202020207c202d202020202020202020")
+  example ascii_pipe_in_a_name:
+    to_ascii_table(Graph(false, std(), [], [Node(b"617c62", [])], []), 16777216) == Ok(b"4e6f6465207c20537563636573736f72730a2d2d2d2d2d2b2d2d2d2d2d2d2d2d2d2d2d0a615c7c62207c202d202020202020202020")
+  example ascii_over_budget:
+    to_ascii_table(Graph(false, std(), [], [Node(b"61", [])], []), 4) == Err(GraphError.OUTPUT_LIMIT_EXCEEDED)
+  example ascii_transition_table:
+    labeled_to_ascii_table(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78")]), 16777216) == Ok(b"5374617465207c20780a2d2d2d2d2d2d2b2d2d0a6120202020207c20620a6220202020207c202d")
+
+  -- ---- checker models (these need no implementation) ---------------------------------------
+  example finite_one:
+    finite(b"3ff0000000000000") == true
+  example finite_negative_zero:
+    finite(b"8000000000000000") == true
+  example finite_rejects_nan:
+    finite(b"7ff8000000000000") == false
+  example finite_rejects_negative_infinity:
+    finite(b"fff0000000000000") == false
+  example control_nul:
+    control_byte(0u8) == true
+  example control_space:
+    control_byte(32u8) == false
+  example length_zero:
+    length_ok(0, 4) == false
+  example limits_default_admitted:
+    admit_limits(std()) == Ok(true)
+  example limits_zero_name:
+    admit_limits(Limits(1, 1, 0, 1, 1, 1, 1)) == Err(GraphError.INVALID_LIMIT)
+  example edge_name_before_weight:
+    admit_edge(false, false, true, true, 9, 9, 9, tiny()) == Err(GraphError.INVALID_NAME)
+  example edge_loop_before_limits:
+    admit_edge(true, true, true, true, 9, 9, 9, tiny()) == Err(GraphError.SELF_LOOP)
+  example edge_node_limit_before_edge_limit:
+    admit_edge(true, true, true, false, 3, 2, 0, tiny()) == Err(GraphError.NODE_LIMIT_EXCEEDED)
+  example edge_at_the_limits:
+    admit_edge(true, true, true, false, 2, 1, 16, tiny()) == Ok(true)
+
+  -- ======================================================================================
+  -- CLAIMS (E3).  Binders of Graph and LabeledGraph range over reachable graphs (section 2).
+  -- ======================================================================================
+  claim control_bytes_are_never_admitted:
+    forall g: Graph, n: Bytes, i: Nat | i < len(n). match at(n, i) with Some(x) -> control_byte(x) => add_node(g, n, []) == Err(GraphError.INVALID_NAME) | None -> true
+  claim added_node_is_present:
+    forall g: Graph, n: Bytes. match add_node(g, n, []) with Ok(h) -> has_node(h, n) | Err(e) -> true
+  claim add_node_is_idempotent:
+    forall g: Graph, n: Bytes. match add_node(g, n, []) with Ok(h) -> add_node(h, n, []) == Ok(h) | Err(e) -> true
+  claim removed_node_is_absent:
+    forall g: Graph, n: Bytes. match remove_node(g, n) with Ok(h) -> not has_node(h, n) | Err(e) -> true
+  claim added_edge_is_present_with_its_weight:
+    forall g: Graph, a: Bytes, b: Bytes, w: Bytes<8>. match add_edge(g, a, b, w, []) with Ok(h) -> has_edge(h, a, b) and edge_weight(h, a, b) == Ok(w) | Err(e) -> true
+  claim remove_edge_keeps_every_node:
+    forall g: Graph, a: Bytes, b: Bytes. match remove_edge(g, a, b) with Ok(h) -> nodes(h) == nodes(g) | Err(e) -> true
+  claim a_new_edge_reaches_its_target:
+    forall g: Graph, a: Bytes, b: Bytes | a != b. match add_edge(g, a, b, one_weight(), []) with Ok(h) -> (match transitive_closure(h, a) with Ok(r) -> len(r) >= 1 | Err(e) -> false) | Err(e) -> true
+  claim cycle_exactly_when_there_is_no_order:
+    forall g: Graph. has_cycle(g) == (topological_sort(g) == Err(GraphError.CYCLE))
+  claim cycle_exactly_when_one_is_found:
+    forall g: Graph. has_cycle(g) == (find_cycle(g) != None)
+  claim a_found_cycle_is_closed:
+    forall g: Graph. match find_cycle(g) with Some(c) -> len(c) >= 2 and len(c) <= len(g.nodes) + 1 and at(c, 0) == at(c, len(c) - 1) | None -> true
+  claim every_step_of_a_found_cycle_is_an_edge:
+    forall g: Graph, i: Nat. match find_cycle(g) with Some(c) -> (i + 1 < len(c) => (match at(c, i) with Some(a) -> (match at(c, i + 1) with Some(b) -> has_edge(g, a, b) | None -> false) | None -> false)) | None -> true
+  claim an_order_lists_every_node_once_by_count:
+    forall g: Graph. match topological_sort(g) with Ok(r) -> len(r) == len(g.nodes) | Err(e) -> topological_sort(g) == Err(GraphError.CYCLE)
+  claim closure_never_holds_the_start:
+    forall g: Graph, n: Bytes, i: Nat. match transitive_closure(g, n) with Ok(r) -> (i < len(r) => at(r, i) != Some(n)) | Err(e) -> true
+  claim dependents_never_hold_the_start:
+    forall g: Graph, n: Bytes, i: Nat. match transitive_dependents(g, n) with Ok(r) -> (i < len(r) => at(r, i) != Some(n)) | Err(e) -> true
+  claim affected_is_no_larger_than_the_graph:
+    forall g: Graph, c: List<Bytes>. match affected_nodes(g, c) with Ok(r) -> len(r) <= len(g.nodes) | Err(e) -> affected_nodes(g, c) == Err(GraphError.NODE_LIMIT_EXCEEDED)
+  claim node_count_stays_within_the_limit:
+    forall g: Graph, n: Bytes. match add_node(g, n, []) with Ok(h) -> len(h.nodes) <= h.limits.max_nodes | Err(e) -> true
+  claim edge_count_stays_within_the_limit:
+    forall g: Graph, a: Bytes, b: Bytes. match add_edge(g, a, b, one_weight(), []) with Ok(h) -> len(h.edges) <= h.limits.max_edges | Err(e) -> true
+  claim a_labeled_edge_is_present:
+    forall g: LabeledGraph, a: Bytes, b: Bytes, x: Bytes. match add_labeled_edge(g, a, b, x) with Ok(h) -> has_labeled_edge(h, a, b, x) | Err(e) -> true
+  claim dot_output_is_within_budget:
+    forall g: Graph, o: DotOptions. match to_dot(g, o) with Ok(s) -> len(s) <= o.max_output_bytes | Err(e) -> true
+  claim table_output_is_within_budget:
+    forall g: LabeledGraph, m: Nat. match labeled_to_ascii_table(g, m) with Ok(s) -> len(s) <= m | Err(e) -> true

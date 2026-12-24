@@ -1,0 +1,21 @@
+// expected final state of G1: R0..R15, ACC, CY, PC
+// source: code/specs/data/ingot4/golden/G1.expect.json (lock step of the two 4004 oracles and the Ingot-4 netlist; TEST low)
+00
+00
+05
+07
+0c
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+03

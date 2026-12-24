@@ -110,6 +110,14 @@ requirement (§11).
   (`SFX-MOD-003`). Use `as` (§7.1) to rename it.
 - A file may use a snippet before declaring it, because the graph is
   resolved as a whole.
+- A formal may not have the same name as a snippet in scope (`SFX-MOD-003`),
+  and module prefixes count as names for that rule. A snippet that takes
+  formals, passed bare as an argument, is `SFX-COMP-003`.
+- `check snippet` on a snippet with formals checks it with each formal
+  replaced by `any character`, as a lint only.
+- Qualified capture paths are at most `max_capture_path_segments` (default
+  8) segments long (`SFX-COMP-004`), and the lock is parsed under the
+  source budgets.
 
 ## 4. Captures and scope inside snippets
 
@@ -134,8 +142,8 @@ without its capture names colliding.
 3. **Equality makes a capture count, even when hidden.** A capture that an
    equality primitive refers to (`the same text as`, `the same NAME`,
    `the same count of`, `at least as many … as`) is **result-bearing** for
-   every check: the SAFEX20 §7 ambiguity check and all the conditions of
-   SAFEX20 §7.3. This holds whether or not it is returned, and it applies
+   every check: the SAFEX20 §7 ambiguity check, and, for `the same text as`,
+   the conditions of SAFEX20 §7.3. This holds whether or not it is returned, and it applies
    under a hidden per-instance name. Without this rule, a hidden capture's
    ambiguity would go unchecked, and the VM could keep the wrong thread and
    lose a match. Example: `snippet s: capture a: between 1 and 2 of "x",
@@ -190,6 +198,10 @@ pattern version_list:
   (`SFX-COMP-003` for a wrong number of arguments).
 - **A formal is a step, never a function.** In v1 a formal cannot itself be
   applied to arguments: `item (x)` is rejected (`SFX-COMP-006`).
+- **No run-time parameters in snippets (v1).** A snippet body cannot use
+  `the text of NAME` (SAFEX20 §4.10), and a module cannot declare a
+  `parameter` for export (`SFX-COMP-008`). Parameters belong to patterns,
+  so two modules can never bind one host value to the wrong parameter.
 - **Compile time only.** Snippet arguments are fixed in source. They are
   unrelated to SAFEX20 §4.10 run-time parameters, whose values are always
   literal text supplied at instantiation.
@@ -215,14 +227,21 @@ An acyclic graph can still expand exponentially. This can happen through
 bodies: `a` uses `b` twice, `b` uses `c` twice, and so on. It can also happen
 through arguments: `s1 (x)` uses `s2 ((x, x))`, which uses `s3 ((x, x))`, and
 so on. Thirty levels of either give more than a billion nodes. So:
-- **Symbolic sizes.** For each snippet `s`, the compiler computes, bottom-up
-  over the name graph, a symbolic size
-  `size(s) = c_s + Σ_f occ_s(f) × size(arg_f)`. Here `c_s` is the size of
-  `s`'s own steps, and `occ_s(f)` is the number of occurrences of formal `f`,
-  each a checked integer.
-- **Top-down evaluation.** It then evaluates the size of each use top-down,
-  from the patterns, with checked arithmetic. Argument terms are hash-consed,
-  so no argument is ever copied in order to be measured.
+- **Affine sizes.** The size of each snippet `s` with formals `z_1..z_k` is
+  an affine form `size_s(z) = base_s + Σ_f coef_{s,f} × z_f`. The compiler
+  computes these bottom-up, in topological order of the name graph:
+  - each node written directly in `s`'s body adds 1 to `base_s`;
+  - each occurrence of a formal `f` adds 1 to `coef_{s,f}`;
+  - each use `t(a_1..a_k)` in the body, or nested inside an argument, adds
+    `base_t + Σ_g coef_{t,g} × size(a_g)`. Here `size(a_g)` is itself an
+    affine form in `s`'s formals, so the effective count of a formal is
+    multiplied through every level.
+
+  All arithmetic is checked and saturates at the budget plus one.
+- **One evaluation per pattern.** A pattern has no formals, so its size is a
+  single number, computed once from the forms. Nothing is walked per
+  instance, and sizes are computed on terms without capture identities, so
+  the computation is linear in the size of the source.
 - **The budget comes first.** The total is compared with
   `max_inline_expansion` (§9) **before** any linked IR is materialized.
   Overflow, or a total over the budget, is a typed `CompileLimit`
@@ -234,8 +253,9 @@ so on. Thirty levels of either give more than a billion nodes. So:
   are done once, not once per place a snippet puts the step.
 
 Linking then produces one SAFEX21 IR tree, so the VM sees an ordinary
-program. Composition needs no new VM instruction and no change to the VM's
-cost argument.
+program. Composition needs no new VM instruction, and the linked program is
+subject to the same modelled cost row as any other (SAFEX21 §12,
+`P × K × (N + 1)`).
 
 **Sharing at run time is a later option.** A VM could run a shared
 sub-program with a call instruction and a bounded return stack. But a Pike VM
@@ -292,7 +312,7 @@ The grammar rejects (`SFX-MOD-001`):
 - empty segments, `.`, `..` and a leading `/`;
 - backslashes, `:`, `%`, URLs and drive letters;
 - **Windows reserved device names** as a segment, with or without an
-  extension: `con`, `prn`, `aux`, `nul`, `com1`–`com9` and `lpt1`–`lpt9`.
+  extension: `con`, `prn`, `aux`, `nul`, `com0`–`com9` and `lpt0`–`lpt9`.
 
 IDs are lowercase ASCII only, so case-insensitive file systems and Unicode
 normalization cannot make two IDs refer to the same module. A module ID never
@@ -318,7 +338,9 @@ ModuleLoader.load(module_id, max_bytes)
 - **Bounded reads.** The core passes `max_bytes`: the remainder of
   `max_total_source_bytes`, capped by the per-module source limit. A loader
   reads **at most `max_bytes + 1` bytes** and returns `TooLarge` if there is
-  more. It never reads a whole file first and checks it afterwards.
+  more. It never reads a whole file first and checks it afterwards. The core
+  does not rely on the loader for this. It rejects any returned buffer longer
+  than `max_bytes` (`SFX-MOD-006`), whatever the loader reported.
 - **The reference directory loader** is bound to one root and must:
   - resolve every ID **relative to a root handle opened once**. Acceptable
     mechanisms are `openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`,
@@ -350,6 +372,9 @@ ModuleLoader.load(module_id, max_bytes)
       is still refused. No race is needed, and the loader cannot detect it
       (CWE-62, CWE-200);
   - map an ID to `<root>/<id>.safex` and nothing else.
+- **Deployment assumptions.** The root must not be writable by an untrusted
+  party, because `RESOLVE_BENEATH` does not block hard links. An ID that
+  would exceed the platform's path limit fails closed (`SFX-MOD-006`).
 - **The reference in-memory loader** serves tests and bindings that embed
   their modules.
 - **No fetching.** There is no network loader, and no core feature fetches
@@ -389,8 +414,8 @@ A module's text is untrusted compiler input, like any SafeX source
   across the module set.
 - SAFEX20 §3's lexical rules apply, including the rejection of raw bidi and
   invisible characters.
-- Importing a module grants it nothing. A module contains no code. The worst
-  a malicious module can do is:
+- Importing a module grants it nothing, because a module contains no code.
+  It is a design requirement that the worst a malicious module can do is:
   - consume compile budgets until the compile fails with a typed error;
   - be rejected by a check;
   - describe the wrong text, which a lock protects against.
@@ -408,24 +433,29 @@ slot  = safex.pattern("whole text", capture("day", date), ", ", capture("start",
 
 - A snippet value carries SAFEX21 IR, not a compiled program. Building a
   pattern from snippet values runs the full compile and every check.
-- **Provenance is recorded.** Every IR node records which front end produced
-  it. `explain` prints the provenance, and so does the `CheckedPattern`.
+- **Provenance is recorded by the core.** Every IR node records which front
+  end produced it. The core assigns provenance from the entry point that
+  received the node, for example `safex`, `regex:ecmascript` or
+  `serialized:<declared front end>`. It never trusts a provenance label
+  inside a payload, so serialized IR can never count as SafeX-only. `explain` prints the provenance, and so does the `CheckedPattern`.
 - **Mixing front ends is rejected by default** (`SFX-COMP-007`). This covers
   composing a fragment from a front end whose declared policies (SAFEX21
   §4.2) differ from the outer pattern's. It also covers a fragment that
   contains anything outside the `safex` vocabulary: a non-`safex` line
   family, a dialect case mode or a dialect word table.
   - Without this rule, a Ruby `\d+$` fragment would keep `end-of-line(lf)`
-    inside a SafeX pattern and accept `"123\n<script>"`.
+    inside a SafeX `at the start of the text` pattern and accept
+    `"123\n<script>"`.
   - A leftmost-first `a|ab` would also silently change meaning under
     leftmost-longest.
 - **Explicit mixing.** An outer pattern can allow mixing only by declaring
-  `mixed provenance`. Even then, every fragment keeps its own assertion
+  `mixed provenance` as a line after its scope (SAFEX20 §4.1), or the
+  `allow_mixed_provenance` option in the builder API. Even then, every fragment keeps its own assertion
   families, case modes and word tables. `explain` lists every place where
   the meaning under the outer policies differs from the fragment's own
   front end.
-- **CI checks provenance, not just policies.** The CI rule (SAFEX20 §13)
-  checks provenance as well as policies. A pattern with `mixed provenance`
+- **CI must check provenance, not just policies.** The planned CI rule
+  (SAFEX20 §13) must check provenance as well as policies. A pattern with `mixed provenance`
   never counts as SafeX-only.
 
 ## 9. Budgets
@@ -436,7 +466,7 @@ spec adds:
 | Budget | Counts | Error |
 |---|---|---|
 | `max_inline_expansion` | Total IR nodes after linking, computed symbolically before materialization (§6.2) | `CompileLimit` (`SFX-COMP-004`) |
-| `max_use_depth` | Longest chain of snippet uses | `CompileLimit` |
+| `max_use_depth` | Longest chain of snippet uses | `CompileLimit` (`SFX-COMP-009`) |
 | `max_modules` | Distinct modules loaded | `CompileLimit` (`SFX-MOD-005`) |
 | `max_import_depth` | Longest import chain | `CompileLimit` (`SFX-MOD-005`) |
 | `max_total_source_bytes` | Source bytes across all loaded modules, enforced through the loader's `max_bytes` (§7.3) | the loader's `TooLarge` (`SFX-MOD-006`) |
@@ -455,6 +485,8 @@ Linking is bounded by these budgets and is not charged to `max_compile_steps`
 | `SFX-COMP-005` | A name that is a keyword or built-in word |
 | `SFX-COMP-006` | A formal applied to arguments |
 | `SFX-COMP-007` | Mixed front-end provenance without `mixed provenance` |
+| `SFX-COMP-008` | A run-time parameter used inside a snippet, or exported by a module |
+| `SFX-COMP-009` | A chain of snippet uses deeper than `max_use_depth` |
 | `SFX-MOD-001` | An invalid or reserved module ID, or an unknown `std/` module |
 | `SFX-MOD-002` | An import cycle |
 | `SFX-MOD-003` | A name collision between imports or with a local name |
@@ -483,6 +515,8 @@ Linking is bounded by these budgets and is not charged to `max_compile_steps`
    - `SFX-CAP-001` on a qualified collision;
    - `SFX-CAP-002` through a snippet and through a parenthesized argument;
    - lexical scoping of captures written in arguments;
+   - an argument containing a capture that the body places twice, rejected
+     by `SFX-CAP-001`;
    - two uncaptured uses of one snippet;
    - **the hidden equality capture of §4.3**, which must be rejected as
      ambiguous on `"xxxx!"`;
@@ -527,7 +561,8 @@ Every claim here is held to the VER ladder exactly as SAFEX21 §12 describes.
 | Module IDs never become unsafe paths, and the loader stays beneath its root (CWE-22, CWE-59, CWE-367) | Capability audit (E0); attack tests (§11.6); locked-box observation | `modelled`: attack tests, run on macOS only; no capability audit and no locked box |
 | The loader never over-reads or blocks (CWE-400) | Attack tests; fuzzing | `modelled` for over-reading; a hung file system is not covered (there is no timeout) |
 | The lock is checked before parsing | Unit tests; fuzzing | `modelled` |
-| Mixed provenance is rejected unless declared | Unit and property tests | `not-live` |
+| Mixed provenance is rejected unless declared, and provenance comes from the entry point | Unit and property tests | `not-live` |
+| A hostile module can only consume budgets, be rejected, or describe the wrong text | Cumulative-budget tests across modules; fuzzing of hostile module sets | `not-live` |
 
 | CWE | How it is met | Tests | Left open |
 |---|---|---|---|
@@ -578,7 +613,7 @@ module, so every `std/` import is `SFX-MOD-001`.
   could share code instead of inlining it. This needs a proof before it is
   specified.
 - **Keyword spelling.** `use … from`, `snippet`, `private`, `as` and
-  `mixed provenance` are proposals. The SAFEX20 §14 readability study should
+  `mixed provenance` are proposals. The SAFEX20 §12 readability study should
   test them.
 - **Package distribution.** This spec does not cover how third-party SafeX
   modules are published and versioned, for example inside npm, PyPI or crates

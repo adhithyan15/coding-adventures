@@ -172,9 +172,9 @@ The detect job opts into this policy only for `pull_request` events. It runs
 once after all platform overrides have been computed and before the plan is
 written. Other events, forced builds, CI-gate fallback-to-force plans, and
 plans with a null or empty Linux affected set keep their existing routing.
-macOS and Windows legs also keep their existing unsharded affected-package
-plans; at most three extra Linux rows are added, so the matrix has at most five
-rows while those legs remain enabled.
+The Windows leg also keeps its existing unsharded affected-package plan; pull
+requests never get a macOS leg (#22594). At most three Linux rows are emitted,
+so the matrix has at most four rows.
 
 The pilot uses the existing measured-weight platform sharder with the Linux
 platform state only. It considers at most two shards first, then three, and
@@ -211,8 +211,8 @@ succeed whenever the persisted plan selects PR sharding.
 
 This pilot changes only Linux package-build execution. Separate acceptance
 suites and native OS jobs keep their existing conditions and platform
-coverage; repeated global validation, and splitting macOS or Windows PR builds,
-are separate work.
+coverage; repeated global validation, and splitting Windows PR builds, are
+separate work.
 
 ### Reviewed workflow-contract consumers
 
@@ -272,6 +272,41 @@ the serial-plan negative mutation at its current command site, and run the
 matrix, bootstrap, consumer-split, selected-output, S0 worker/matrix, and
 actual-shell roll-up contracts after a workflow merge.
 
+### Scheduled full builds: one concurrency group each
+
+The daily cross-OS run (next section) and the 6-hourly Linux run are in
+**different workflow concurrency groups**. Both run on `main`, where
+`cancel-in-progress` is false, and GitHub keeps only the newest *pending* run
+per group and cancels older pending ones. While they shared one group, a
+cross-OS run that waited most of a day for macOS arm64 runners held the group,
+so each 6-hourly Linux run queued behind it and was then cancelled by the next
+one. No scheduled Linux full build finished after 2026-12-21 (tracking issue
+#22497). The Linux safety net must never wait on macOS capacity.
+
+| Event | Group suffix (after `CI-<ref>-`) | `cancel-in-progress` |
+|---|---|---|
+| `schedule`, cron `0 0 * * *` (daily cross-OS) | `schedule-cross-os` | false (main) |
+| `schedule`, any other cron (6-hourly Linux) | `schedule-linux` | false (main) |
+| `workflow_dispatch` | `dispatch` | `ref != main` |
+| `push`, `pull_request` | `head` | `ref != main` |
+
+The group selects the cross-OS queue with the **same literal comparison** that
+`detect-main` uses to set `cross_os_full`: `github.event.schedule` (the cron
+string of the scheduled event) equal to `0 0 * * *`. The `on.schedule` entry,
+the group expression and `detect-main` must name the same string, and
+`code/scripts/tests/test_ci_schedule_concurrency.py` fails if they drift apart,
+if the two schedules resolve to one group, or if the push, pull-request or
+dispatch groups change. If a scheduled event ever arrives without a cron string,
+both checks fall through to the Linux-only path, so the group and the build
+still agree.
+
+A manual dispatch with `cross_os_full` stays in the `dispatch` group, unchanged.
+
+A stuck cross-OS run is bounded only by GitHub itself: `timeout-minutes` starts
+when a job gets a runner, so it does not limit time spent queued. Inside its own
+group a stalled cross-OS run still delays the next day's cross-OS run, but at
+most one waits: a newer pending run replaces an older pending one.
+
 ### Cross-OS daily full build
 
 The 6-hourly and `ci-full-build` runs are Linux-only. One scheduled run a day
@@ -282,8 +317,104 @@ once, on Linux, and every OS runs the same `-shard-index` values against the sam
 `build-plan.json`; each entry's label is prefixed with its OS
 (`windows-2025 shard-3-of-15`). The macOS and Windows legs use a 300-minute step
 ceiling instead of Linux's 150. This is the only per-`main` cross-OS coverage, so a
-platform-only regression can take up to a day to surface; pull requests keep their
-per-change macOS and Windows legs.
+platform-only regression can take up to a day to surface. Pull requests keep their
+Windows leg. They never get a macOS leg, and neither do pushes to `main` (#22594;
+ci-gate-registry.md, "Go capability analyzer native macOS tests (daily only)").
+
+### Main push catch-up base
+
+Ordinary pushes to `main` run the incremental, unsharded, Linux-only build.
+What that build covers is decided by the detect job's `Determine diff base`
+step in `.github/workflows/ci.yml`.
+
+**The gap.** The workflow's concurrency group never cancels a `main` run in
+progress, but GitHub keeps only the newest *waiting* run in a group. When
+several merges land while one `main` run is busy, the waiting runs for the
+intermediate merges are dropped. Until 2026-12-22 the surviving run diffed
+only `github.event.before..HEAD`, its own push, so the dropped merges were
+never built on `main`. Of the last 100 `main` push runs measured that day, 87
+ended cancelled.
+
+**Owner decision (2026-12-22).** Restore the coverage without a world
+rebuild. In the owner's words: "We can restore the main build. But the main
+build cannot be a full build that rebuilds the world. This is because the main
+builds were consuming all the runners and were starving CI". A review
+correction the same day narrowed the base from the last *completed* run to the
+last *successful* one (below).
+
+**The rule.** On a `push` to `main`, the diff base is the *catch-up base*: the
+head SHA of the newest run of this workflow with `event=push`,
+`head_branch=main`, `path=.github/workflows/ci.yml`, `status=completed` and
+`conclusion=success`, other than the current run. The step reads the first
+page (100 runs, newest first) of
+`GET /repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success`
+with the job's `GITHUB_TOKEN`. The server-side `status=success` filter keeps a
+long run of cancelled or failed runs from pushing the last green run off that
+page; the step still checks every field itself, because the response is
+untrusted. It ranks the eligible runs by `run_number`, not by their position in
+the page.
+
+- A cancelled, timed-out, skipped or otherwise unfinished run built nothing
+  trustworthy and never becomes the base.
+- A failed run does not become the base either. If merge M breaks package P
+  and its run fails, a base at that run's head would drop M from the next
+  range; P would not be rebuilt unless something else touched it, and `main`
+  would turn green with P still broken. So a red streak keeps everything since
+  the last green run in range until a run is green again, or until the cap
+  below sends the step to its fallback.
+
+**Validation, failing safe.** Every API value is untrusted: it reaches the
+script only through `env:` (never `${{ }}` inside `run:`), is quoted
+everywhere, and is never echoed before it passes the SHA regex. The candidate
+is accepted only if all of these hold:
+
+1. it is a 40-character lowercase hex SHA (checked by the reader and again by
+   a shell regex);
+2. it exists locally; if not, the step runs one `git fetch` of that SHA,
+   bounded by `timeout 120`, under the workflow's own authority (the build
+   tool never fetches; issue #21793);
+3. it is an ancestor of `HEAD`, and of `github.event.before` when that is a
+   usable commit, so the range is never narrower than the push's own range;
+4. `base..HEAD` is 1 to 50 first-parent commits;
+5. `git diff --no-renames --name-only base...HEAD` succeeds with
+   `GIT_NO_LAZY_FETCH=1`, as the build tool's own diff will run. A diff the
+   build tool cannot compute would send it to the hash-cache fallback, which
+   selects every package on a fresh runner.
+
+If any check fails, the step prints a `::warning::` that says why and keeps
+the old behaviour: `github.event.before`, then `HEAD~1`. A range over the cap
+uses the same fallback, and its warning says the 6-hourly scheduled Linux full
+build covers the remainder. No path selects `-force`, a sharded plan or any
+other full build. The step prints the chosen base and the range length.
+
+**Unchanged.** The full-build paths (schedule, dispatch and the
+`ci-full-build` label), the pull-request base, the concurrency group, and
+`main`'s Linux-only matrix. Adaptive sharding applies only to `pull_request`
+events and still does not apply to `main`. Scheduled and dispatched runs keep
+`HEAD~1`; they build with `-force` and do not use the base.
+
+**Permissions.** Only the detect job gains `actions: read`; the workflow-level
+permissions stay `contents: read`. The repository is public, so this exposes
+no run metadata that is not already readable.
+
+**History depth.** The detect job checks out with `fetch-depth: 0` and
+`filter: blob:none`, so every commit and tree on `main` is already present and
+an older base needs no deeper checkout. The `Prefetch blobs for the build
+tool's diffs` step diffs `DIFF_BASE...HEAD` for `ci.yml` and `BUILD*` files,
+so it fetches exactly the blobs the build tool's patch diffs read for the
+wider range. The platform acceptance scripts (`*_ci_acceptance.py`) run
+`git diff base...HEAD` without disabling lazy fetch, so they work with any
+local base. The build jobs check out with `fetch-depth: 1` but read the
+detect job's `build-plan.json`; they never diff against the base, and the
+plan's `diff_base` field is informational. The 50-commit cap also bounds the
+number of blobs the prefetch can pull.
+
+**Tests.** `code/scripts/tests/test_ci_main_catch_up_diff_base.py` cuts the
+step's `run:` block out of `ci.yml` and runs it with
+`bash --noprofile --norc -eo pipefail` against temporary repositories, a stub
+`gh` and, for the shell regex alone, a hostile stub `python3`. The stub's runs
+are shuffled with a fresh seed on every call, so a step that relied on the
+API's ordering fails. The contracts job runs it.
 
 ## Scaling Notes
 

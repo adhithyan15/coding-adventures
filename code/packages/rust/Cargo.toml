@@ -1380,6 +1380,7 @@ members = [
     "ingot8-isa-table-check",
     "ingot8-oracle-ledger",
     "hnl-flat",
+    "hnl-flat-check",
     "hnl-verilog",
     "hnl-aig",
     "hw-proof",
@@ -1646,4 +1647,5 @@ members = [
   "game-render-list",
   "game-asset-pack",
   "lighting2d-visibility",
+  "particles2d-pool",
 ]

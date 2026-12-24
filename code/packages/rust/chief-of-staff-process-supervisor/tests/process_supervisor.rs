@@ -29,7 +29,21 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const TEST_SEED: [u8; 32] = [42; 32];
 const TEST_KEY_ID: &str = "prod-test";
+/// A developer key: its ceiling is Tier 1 (`TrustedPackageKey::new` will not
+/// build a higher one).
+const DEVELOPER_KEY_ID: &str = "dev-test";
+const DEVELOPER_SEED: [u8; 32] = [43; 32];
 const HASH_DOMAIN: &[u8] = b"chief-agent-package-v1\0";
+
+/// A per-process counter for temporary names. Tests run in parallel, and
+/// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+/// of them can read the same time: process id and clock alone can name one
+/// path twice. The counter makes every name in this process distinct; the
+/// time keeps names distinct across runs that reuse a pid.
+fn unique_suffix() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 struct TestPackage {
     path: PathBuf,
@@ -43,15 +57,17 @@ impl TestPackage {
 
     fn with_marker(label: &str, marker: Option<(&str, &[u8])>) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "chief-process-supervisor-{label}-{}-{}",
+            "chief-process-supervisor-{label}-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
-        fs::create_dir_all(path.join("code")).unwrap();
-        fs::write(path.join("manifest.json"), b"{\"runtime\":\"typescript\"}").unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::create_dir(path.join("code")).unwrap();
+        fs::write(path.join("manifest.json"), manifest_json(0)).unwrap();
         DenoLaunchPlan::write_launch_script(&path).unwrap();
         fs::write(
             path.join("code/agent_runtime.ts"),
@@ -70,15 +86,16 @@ impl TestPackage {
 
     fn skill(label: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "chief-process-supervisor-{label}-{}-{}",
+            "chief-process-supervisor-{label}-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
-        fs::create_dir_all(&path).unwrap();
-        fs::write(path.join("manifest.json"), b"{\"runtime\":\"skill\"}").unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("manifest.json"), manifest_json(0)).unwrap();
         fs::write(
             path.join("SKILL.md"),
             b"# Weather\n\nDescribe the weather.\n",
@@ -89,6 +106,22 @@ impl TestPackage {
         let (_, secret_key) = generate_keypair(&TEST_SEED);
         fs::write(path.join("SIGNATURE"), sign(&digest, &secret_key)).unwrap();
         Self { path, digest }
+    }
+
+    /// A correctly developer-signed Deno package whose signed `manifest.json`
+    /// holds exactly `manifest`. Only the manifest's content is at issue.
+    fn developer(label: &str, manifest: &[u8]) -> Self {
+        let mut package = Self::new(label, None);
+        fs::write(package.path.join("manifest.json"), manifest).unwrap();
+        fs::write(package.path.join("PUBKEY_ID"), DEVELOPER_KEY_ID).unwrap();
+        package.digest = package_digest(&package.path);
+        let (_, secret_key) = generate_keypair(&DEVELOPER_SEED);
+        fs::write(
+            package.path.join("SIGNATURE"),
+            sign(&package.digest, &secret_key),
+        )
+        .unwrap();
+        package
     }
 
     fn registration(&self, host: &str) -> HostRegistration {
@@ -105,6 +138,14 @@ impl Drop for TestPackage {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
+}
+
+/// A valid signed-manifest body claiming privilege tier `tier`.
+fn manifest_json(tier: u8) -> Vec<u8> {
+    format!(
+        r#"{{"version":1,"agent":"supervised-agent","description":"Process supervisor test agent.","privilege_tier":{tier},"channels":{{"reads":["weather-requests"],"writes":["weather-reports"]}},"capabilities":[],"restart_policy":"always","justification":"Uses only declared encrypted channels."}}"#
+    )
+    .into_bytes()
 }
 
 fn package_digest(path: &Path) -> [u8; 32] {
@@ -221,7 +262,79 @@ fn keyring() -> PackageKeyring {
             .unwrap(),
         )
         .unwrap();
+    let (developer_public_key, _) = generate_keypair(&DEVELOPER_SEED);
     keyring
+        .trust(
+            TrustedPackageKey::new(
+                DEVELOPER_KEY_ID,
+                PackageKeyType::Developer,
+                developer_public_key,
+                PrivilegeTier::Tier1,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    keyring
+}
+
+/// Counts what the supervisor asked for on its way to launching a host. Both
+/// are asked before `Command::spawn`, so zero calls means nothing launched.
+#[derive(Default)]
+struct LaunchProbe {
+    bindings: AtomicU64,
+    sessions: Arc<AtomicU64>,
+}
+
+impl HostLaunchBindingProvider for LaunchProbe {
+    fn launch_bindings(
+        &self,
+        registration: &HostRegistration,
+        runtime: AgentPackageRuntime,
+    ) -> Result<LaunchBindings, LaunchBindingProviderError> {
+        self.bindings.fetch_add(1, Ordering::SeqCst);
+        TestLaunchBindings.launch_bindings(registration, runtime)
+    }
+}
+
+struct CountingSessions(Arc<AtomicU64>, TestSessions);
+
+impl SessionIdSource for CountingSessions {
+    fn next_session(&mut self) -> Result<SessionId, ProcessSupervisorError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        self.1.next_session()
+    }
+}
+
+/// Start `package` and require the typed refusal with nothing launched.
+fn assert_refused_before_launch(package: &TestPackage, expected: ProcessSupervisorError) {
+    let registration = package.registration("refused-host");
+    let probe = Arc::new(LaunchProbe::default());
+    let config = ProcessSupervisorConfig::new(
+        HostProgram::new(
+            env!("CARGO_BIN_EXE_process-supervisor-test-child"),
+            std::iter::empty::<&str>(),
+        )
+        .unwrap(),
+        Duration::from_secs(3),
+        Duration::from_secs(1),
+    )
+    .unwrap();
+    let mut supervisor = ProcessHostSupervisor::new(
+        config,
+        Arc::new(keyring()),
+        probe.clone(),
+        Arc::new(generate_identity_keypair()),
+        Arc::new(TestClock::default()),
+        Box::new(CountingSessions(probe.sessions.clone(), TestSessions(0))),
+    );
+
+    assert_eq!(supervisor.start(&registration), Err(expected));
+    assert_eq!(probe.bindings.load(Ordering::SeqCst), 0);
+    assert_eq!(probe.sessions.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Absent
+    );
 }
 
 #[derive(Default)]
@@ -863,6 +976,8 @@ fn a_response_the_worker_cannot_deliver_ends_its_host() {
         thread::sleep(Duration::from_millis(10));
     };
     assert_eq!(error, ProcessSupervisorError::Control);
+    // The host was ready before it sent a request: not a launch failure.
+    assert!(!supervisor.launch_failed(registration.host_name()));
     assert!(matches!(
         supervisor.inspect(&registration).unwrap(),
         SupervisorObservation::Instance(instance)
@@ -1031,6 +1146,7 @@ fn a_host_that_never_becomes_ready_is_ended() {
         }
     };
     assert_eq!(error, ProcessSupervisorError::BootstrapTimeout);
+    assert!(supervisor.launch_failed(registration.host_name()));
     // Killed. On Unix a killed process has a signal, not an exit code; on
     // Windows `Child::kill` is `TerminateProcess(handle, 1)`, so the code is
     // the 1 it was ended with. A host cannot exit 1 by itself here: it never
@@ -1181,11 +1297,34 @@ fn bootstrap_timeout_and_oversized_record_are_cleaned_up() {
         let keyring = Arc::new(keyring());
         let identity = Arc::new(generate_identity_keypair());
         let mut supervisor = new_supervisor(keyring, identity, timeout, Duration::from_millis(100));
-        assert_eq!(supervisor.start(&registration), Err(expected));
-        assert_eq!(
-            supervisor.inspect(&registration).unwrap(),
-            SupervisorObservation::Absent
+        // `start` does not wait for the hello (issue 22138): the failure is
+        // found by a later `inspect`, and the host is then Exited, with no
+        // exit code, as a failed launch.
+        supervisor.start(&registration).unwrap();
+        assert_eq!(await_error(&mut supervisor, &registration), expected);
+        assert!(supervisor.launch_failed(registration.host_name()));
+        let exited = await_phase(
+            &mut supervisor,
+            &registration,
+            SupervisorPhase::Exited { exit_code: None },
         );
+        assert_eq!(exited.process_id(), None);
+        assert_no_pumps_soon(&supervisor);
+    }
+}
+
+/// Refresh until the supervisor reports why it ended the host.
+fn await_error(
+    supervisor: &mut ProcessHostSupervisor,
+    registration: &HostRegistration,
+) -> ProcessSupervisorError {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Err(error) = supervisor.inspect(registration) {
+            return error;
+        }
+        assert!(Instant::now() < deadline, "the host was never ended");
+        thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -1218,6 +1357,7 @@ fn wrong_ready_and_exit_before_ready_fail_closed() {
         loop {
             if let Err(error) = supervisor.inspect(&registration) {
                 assert_eq!(error, expected);
+                assert!(supervisor.launch_failed(registration.host_name()));
                 break;
             }
             assert!(Instant::now() < deadline, "failure was not observed");
@@ -1248,12 +1388,8 @@ fn graceful_timeout_hard_kills_and_drop_reaps() {
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     let started = Instant::now();
     supervisor.stop(registration.host_name()).unwrap();
+    await_exited(&mut supervisor, &registration);
     assert!(started.elapsed() >= Duration::from_millis(90));
-    assert!(matches!(
-        supervisor.inspect(&registration).unwrap(),
-        SupervisorObservation::Instance(ref instance)
-            if matches!(instance.phase(), SupervisorPhase::Exited { .. })
-    ));
 
     let second = TestPackage::new("drop", None);
     let second_registration = second.registration("drop-host");
@@ -1357,14 +1493,15 @@ fn the_production_spawn_isolates_the_agents_descriptors() {
     // agent's fd 2 is /dev/null rather than the daemon's own stderr.
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     let scratch = std::env::temp_dir().join(format!(
-        "chief-process-supervisor-descriptors-{}-{}",
+        "chief-process-supervisor-descriptors-{}-{}-{}",
         std::process::id(),
+        unique_suffix(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos()
     ));
-    fs::create_dir_all(&scratch).unwrap();
+    fs::create_dir(&scratch).unwrap();
     let held = fs::File::create(scratch.join("held")).unwrap();
     // SAFETY: `dup` returns a new descriptor, never FD_CLOEXEC, or -1.
     let leak = unsafe { libc::dup(held.as_raw_fd()) };
@@ -1568,6 +1705,7 @@ fn a_hard_killed_host_leaves_no_pump() {
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     assert_eq!(supervisor.running_host_pumps(), 1);
     supervisor.stop(registration.host_name()).unwrap();
+    await_exited(&mut supervisor, &registration);
     assert_no_pumps_soon(&supervisor);
 }
 
@@ -1621,4 +1759,171 @@ fn a_host_that_served_requests_then_stopped_leaves_no_pump() {
         SupervisorPhase::Exited { exit_code: Some(0) },
     );
     assert_no_pumps_soon(&supervisor);
+}
+
+/// D18V V-D2a (#22147): a good signature is not permission to claim any tier.
+#[test]
+fn a_manifest_tier_above_the_signing_keys_ceiling_is_refused_before_launch() {
+    let package = TestPackage::developer("over-ceiling", &manifest_json(3));
+    assert_refused_before_launch(&package, ProcessSupervisorError::PackageTierExceeded);
+}
+
+#[test]
+fn a_signed_manifest_that_does_not_parse_is_refused_before_launch() {
+    let package = TestPackage::developer("bad-manifest", b"{\"runtime\":\"typescript\"}");
+    assert_refused_before_launch(&package, ProcessSupervisorError::PackageManifest);
+}
+
+/// The positive control for the two refusals: a developer package exactly at
+/// its ceiling still spawns.
+#[test]
+fn a_manifest_tier_at_the_signing_keys_ceiling_still_spawns() {
+    let package = TestPackage::developer("at-ceiling", &manifest_json(1));
+    let registration = package.registration("ceiling-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(3),
+        Duration::from_secs(1),
+    );
+    supervisor.start(&registration).unwrap();
+    await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+    supervisor.stop(registration.host_name()).unwrap();
+}
+
+/// Issue 22138: the daemon calls the supervisor under one lock that every API
+/// request and tick also needs. Starting a host that never says hello must not
+/// keep that lock: here the lock is taken for a query while such a host is
+/// still within its bootstrap timeout.
+#[test]
+fn a_silent_host_does_not_hold_the_supervisors_lock() {
+    let bootstrap_timeout = Duration::from_secs(60);
+    let package = TestPackage::new("silent-lock", Some("SILENT_BOOTSTRAP"));
+    let registration = package.registration("silent-lock-host");
+    let supervisor = Arc::new(Mutex::new(new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        bootstrap_timeout,
+        Duration::from_secs(1),
+    )));
+    let (locked, started_locking) = std::sync::mpsc::channel();
+    let began = Instant::now();
+    let starter = {
+        let supervisor = Arc::clone(&supervisor);
+        let registration = registration.clone();
+        thread::spawn(move || {
+            let mut supervisor = supervisor.lock().unwrap();
+            locked.send(()).unwrap();
+            supervisor.start(&registration).unwrap();
+        })
+    };
+    started_locking.recv().unwrap();
+    let observed = supervisor.lock().unwrap().inspect(&registration).unwrap();
+    // Far under the bootstrap timeout, and under the ten seconds the silent
+    // child lives, with room for a loaded CI machine to verify and spawn.
+    assert!(
+        began.elapsed() < Duration::from_secs(5),
+        "the lock was held"
+    );
+    assert!(matches!(
+        observed,
+        SupervisorObservation::Instance(instance)
+            if instance.phase() == SupervisorPhase::Starting
+    ));
+    starter.join().unwrap();
+    // Stopping it needs no handshake either: it is killed at once.
+    let mut supervisor = supervisor.lock().unwrap();
+    supervisor.stop(registration.host_name()).unwrap();
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance)
+            if instance.phase() == (SupervisorPhase::Exited { exit_code: None })
+    ));
+}
+
+#[test]
+fn stop_returns_at_once_and_a_later_inspect_kills_a_host_that_ignores_it() {
+    let graceful = Duration::from_secs(2);
+    let package = TestPackage::new("stop-later", Some("IGNORE_TERMINATE"));
+    let registration = package.registration("stop-later-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(3),
+        graceful,
+    );
+    supervisor.start(&registration).unwrap();
+    let running = await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+    let pid = running.process_id().unwrap();
+
+    let asked = Instant::now();
+    supervisor.stop(registration.host_name()).unwrap();
+    supervisor.stop(registration.host_name()).unwrap();
+    assert!(asked.elapsed() < graceful / 2, "stop waited for the host");
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance)
+            if instance.phase() == SupervisorPhase::Stopping
+    ));
+    // A stopping host is not a started one.
+    assert_eq!(
+        supervisor.start(&registration),
+        Err(ProcessSupervisorError::StillStopping)
+    );
+
+    let exited = await_phase(
+        &mut supervisor,
+        &registration,
+        SupervisorPhase::Exited {
+            exit_code: if cfg!(windows) { Some(1) } else { None },
+        },
+    );
+    assert!(asked.elapsed() >= graceful, "killed before its time");
+    assert_eq!(exited.process_id(), None);
+    assert_reaped(pid);
+    assert_no_pumps_soon(&supervisor);
+}
+
+/// The process is gone, not merely dead: a zombie would still be signalable.
+#[cfg(unix)]
+fn assert_reaped(pid: u32) {
+    // SAFETY: signal 0 only checks that the process exists.
+    let found = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    assert_eq!(found, -1, "process {pid} was left behind");
+}
+
+#[cfg(not(unix))]
+fn assert_reaped(_pid: u32) {}
+
+#[test]
+fn dropping_the_supervisor_ends_starting_and_stopping_hosts() {
+    // The daemon's shutdown drops the supervisor. A host still bootstrapping,
+    // or asked to stop and not yet reaped, must not survive it.
+    let silent = TestPackage::new("drop-silent", Some("SILENT_BOOTSTRAP"));
+    let silent_host = silent.registration("drop-silent-host");
+    let stubborn = TestPackage::new("drop-stubborn", Some("IGNORE_TERMINATE"));
+    let stubborn_host = stubborn.registration("drop-stubborn-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(60),
+        Duration::from_secs(60),
+    );
+    supervisor.start(&silent_host).unwrap();
+    supervisor.start(&stubborn_host).unwrap();
+    let stubborn_pid = await_phase(&mut supervisor, &stubborn_host, SupervisorPhase::Running)
+        .process_id()
+        .unwrap();
+    let SupervisorObservation::Instance(instance) = supervisor.inspect(&silent_host).unwrap()
+    else {
+        panic!("the silent host is gone");
+    };
+    let silent_pid = instance.process_id().unwrap();
+    supervisor.stop(stubborn_host.host_name()).unwrap();
+
+    let began = Instant::now();
+    drop(supervisor);
+    assert!(began.elapsed() < Duration::from_secs(5), "shutdown waited");
+    assert_reaped(silent_pid);
+    assert_reaped(stubborn_pid);
 }

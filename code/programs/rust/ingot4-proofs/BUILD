@@ -10,7 +10,7 @@ cargo test --locked --release -q
 # The sabotage and specification tests also run in DEBUG, where arithmetic overflow panics.
 # tests/hostile.rs is included: hostile input must run with overflow checks (measured: hostile about 70 s,
 # mem about 40 s, the whole debug line about 2 minutes).
-cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq --test mem --test reset_inv --test hostile --test cpu_layout
+cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq --test mem --test reset_inv --test hostile --test cpu_layout --test cnf_composition
 cargo run --locked --release -q -- check
 # Whole-CPU step-refinement claims (#20806): same byte-for-byte rule against receipts/cpu.txt.  The CPU
 # tests (tests/cpu*.rs, the gate-edit sweep included) run in the release test line above; cpu_layout
@@ -20,6 +20,16 @@ cargo run --locked --release -q -- check-cpu
 # showed was missing (the boundary refinement above cannot see the state in the middle of a two-byte
 # instruction).  Own receipt, so receipts/cpu.txt and evidence/hw-claims.json do not change.
 cargo run --locked --release -q -- check-cpu-frame
+# The flattener check (assumption tcb.hnl.from-netlist-correct; VER18 section 3.2, #22227).  The flat netlists the
+# receipts cite are built in memory by hnl_flat::from_netlist (no .hnlf file is committed).  check-flatten holds each
+# of the thirteen (eleven blocks, two CPU tops; only the tops have any hierarchy) against its hierarchical ingot4-netlist source with hnl-flat-check, a
+# second elaboration that does not call the converter, and requires every `netlist` and `module-sha` identity in
+# receipts/*.txt (claim and mutation lines) to be one of them (the two *_dbg_cut netlists are recomputed as dbg_cut of the checked tops, reported, and
+# not covered).  Rung: tested.  It does not discharge the assumption.
+# (The two *_dbg_cut netlists are recomputed as dbg_cut of the checked tops, not excused by name.  tests/flatten.rs also
+# READS ../hnl-flat-votes/results/*.json to tie the Yosys vote's identities to these netlists; the build tool has no
+# way to declare that input, so the twin test in hnl-flat-votes reads receipts/{blocks,cpu}.txt from the other side.)
+cargo run --locked --release -q -- check-flatten
 # Release-gate evidence (VER18 8.8 and 14.6, #20808): every receipt row becomes one assurance claim row in
 # evidence/hw-claims.json (method, rung, cites, assumptions).  check-evidence regenerates the manifest from the
 # committed receipts and fails on any byte of difference, so a receipt change without

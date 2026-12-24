@@ -15,7 +15,7 @@ VM instruction set, and their validators. Any number of front-end languages
 can compile to it:
 - [SAFEX20](SAFEX20-readable-pattern-language.md), the readable SafeX
   language, is the reference front end;
-- [SAFEX23](SAFEX23-snippets-and-modules.md) adds composition and modules.
+- [SAFEX23](SAFEX23-snippets-and-modules.md) specifies composition and modules.
 
 §12 states the evidence status of every claim made here. Until that evidence
 exists, each guarantee below is a **design requirement**, not an established

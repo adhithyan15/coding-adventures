@@ -54,7 +54,7 @@ fn geometry_angle_pairs_recall_binds_condition_with_citation_and_abstains_on_sin
     // it, because `contains` on a fragment cannot see what precedes or
     // follows it. See issue #13918.
     assert!(
-        out.contains("\"source\":\"Two angles are complementary if the sum of their measures equals 90°.\""),
+        out.contains("\"source\":\"Two angles are complementary if the sum of their measures equals \\\\(90^{\\\\circ}\\\\).\""),
         "the citation is the whole source sentence, exactly: {out}"
     );
     assert!(out.contains("\"recall\""), "has a recall section: {out}");

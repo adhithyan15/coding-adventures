@@ -95,7 +95,7 @@ their evidence status is in SAFEX21 §12. [SAFEX21](SAFEX21-pattern-vm.md) makes
 engine a separate VM with a pattern IR that several front ends target. It
 declares the match policy per front end (SafeX uses leftmost-longest), which
 replaces the single leftmost-first rule above for v1 programs only.
-[SAFEX23](SAFEX23-snippets-and-modules.md) adds snippets and modules. Every
+[SAFEX23](SAFEX23-snippets-and-modules.md) specifies snippets and modules. Every
 v1 guarantee carries the evidence status in SAFEX21 §12.
 
 ## Initial accepted profile
