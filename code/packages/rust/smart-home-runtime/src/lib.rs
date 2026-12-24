@@ -1073,6 +1073,7 @@ pub struct RuntimeCommandResultSummary {
     pub rejected_results: usize,
     pub timed_out_results: usize,
     pub failed_results: usize,
+    pub not_dispatched_results: usize,
     pub first_sequence: Option<u64>,
     pub latest_sequence: Option<u64>,
     pub next_checkpoint: RuntimeEventCheckpoint,
@@ -1086,6 +1087,7 @@ impl Default for RuntimeCommandResultSummary {
             rejected_results: 0,
             timed_out_results: 0,
             failed_results: 0,
+            not_dispatched_results: 0,
             first_sequence: None,
             latest_sequence: None,
             next_checkpoint: RuntimeEventCheckpoint::start(),
@@ -1128,6 +1130,7 @@ impl RuntimeCommandResultSummary {
                 CommandStatus::Rejected => summary.rejected_results += 1,
                 CommandStatus::TimedOut => summary.timed_out_results += 1,
                 CommandStatus::Failed => summary.failed_results += 1,
+                CommandStatus::NotDispatched => summary.not_dispatched_results += 1,
             }
         }
         summary
@@ -1138,7 +1141,10 @@ impl RuntimeCommandResultSummary {
     }
 
     pub fn failure_results(&self) -> usize {
-        self.rejected_results + self.timed_out_results + self.failed_results
+        self.rejected_results
+            + self.timed_out_results
+            + self.failed_results
+            + self.not_dispatched_results
     }
 
     pub fn has_failures(&self) -> bool {
@@ -6400,6 +6406,46 @@ impl SmartHomeRuntime {
         Ok(command)
     }
 
+    /// Authorize a command and record that it was **not** sent.
+    ///
+    /// [`SmartHomeRuntime::execute_command_tool`] is for a caller that owns an
+    /// integration: it records the optimistic state and reports `Accepted`
+    /// because that caller is about to put the command on the wire. A caller
+    /// with no integration has nothing to dispatch to, and must use this
+    /// instead:
+    ///
+    /// ```text
+    ///                        authorize   state cache        result status
+    /// execute_command_tool       yes     optimistic value   Accepted
+    /// record_undispatched_..     yes     left alone         NotDispatched
+    /// ```
+    ///
+    /// The result is still published, so the attempt is visible to audit
+    /// readers. The device's state stays whatever it last reported.
+    pub fn record_undispatched_command_tool(
+        &mut self,
+        principal_id: AgentId,
+        request: RuntimeCommandToolRequest,
+        now_ms: u64,
+    ) -> Result<CommandResult, RuntimeError> {
+        let command = self.authorize_command_tool(principal_id, request, now_ms)?;
+        let bridge_id = self.command_bridge_id(&command)?;
+        let result = CommandResult {
+            command_id: command.command_id,
+            status: CommandStatus::NotDispatched,
+            bridge_id,
+            correlation_id: command.correlation_id,
+            message: Some(
+                "not dispatched: no smart-home integration is connected, so the command was \
+                 not sent to the device and its state is unchanged"
+                    .to_string(),
+            ),
+        };
+        self.event_bus
+            .publish(RuntimeEvent::CommandResult(result.clone()));
+        Ok(result)
+    }
+
     pub fn submit_command(
         &mut self,
         command: DeviceCommand,
@@ -7374,6 +7420,7 @@ fn command_status_sort_rank(status: CommandStatus) -> u8 {
         CommandStatus::Rejected => 1,
         CommandStatus::TimedOut => 2,
         CommandStatus::Failed => 3,
+        CommandStatus::NotDispatched => 4,
     }
 }
 
@@ -8148,6 +8195,7 @@ mod tests {
                 rejected_results: 0,
                 timed_out_results: 0,
                 failed_results: 1,
+                not_dispatched_results: 0,
                 first_sequence: Some(0),
                 latest_sequence: Some(1),
                 next_checkpoint: RuntimeEventCheckpoint::from_next_sequence(2),
