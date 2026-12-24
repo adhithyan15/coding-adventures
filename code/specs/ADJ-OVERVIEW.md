@@ -233,8 +233,14 @@ ADJ_DEMO_ENDPOINT=http://127.0.0.1:11434 \
   name, version and content hash.
 - [ADJ01](ADJ01-adjudication-ir-grammar.md) — the IR grammar in detail.
 - [ADJ02](ADJ02-coverage-checker.md) — coverage checker (the load-bearing one).
+- [ADJ-ANNOTATIONS](ADJ-ANNOTATIONS.md) — approved design, not implemented:
+  trust and other author metadata become annotations the language carries
+  and never interprets.
 - [ADJ10](ADJ10-tsa-worked-example.md) — TSA worked example, fully
   derived.
+- [ADJ-CONSENSUS](ADJ-CONSENSUS.md) — approved design, not implemented:
+  several isolated rulebooks must reach the same answer over the same
+  facts.
 - [ADJ12](ADJ12-small-model-benchmarks.md) — benchmark data on
   qwen2.5:0.5b through gemma4:8b.
 - [ADJ14](ADJ14-rule-elicitation.md) — Stage 0 of the rule

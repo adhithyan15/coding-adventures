@@ -20,6 +20,16 @@ cargo run --locked --release -q -- check-cpu
 # showed was missing (the boundary refinement above cannot see the state in the middle of a two-byte
 # instruction).  Own receipt, so receipts/cpu.txt and evidence/hw-claims.json do not change.
 cargo run --locked --release -q -- check-cpu-frame
+# The flattener check (assumption tcb.hnl.from-netlist-correct; VER18 section 3.2, #22227).  The flat netlists the
+# receipts cite are built in memory by hnl_flat::from_netlist (no .hnlf file is committed).  check-flatten holds each
+# of the thirteen (eleven blocks, two CPU tops; only the tops have any hierarchy) against its hierarchical ingot4-netlist source with hnl-flat-check, a
+# second elaboration that does not call the converter, and requires every `netlist` and `module-sha` identity in
+# receipts/*.txt (claim and mutation lines) to be one of them (the two *_dbg_cut netlists are recomputed as dbg_cut of the checked tops, reported, and
+# not covered).  Rung: tested.  It does not discharge the assumption.
+# (The two *_dbg_cut netlists are recomputed as dbg_cut of the checked tops, not excused by name.  tests/flatten.rs also
+# READS ../hnl-flat-votes/results/*.json to tie the Yosys vote's identities to these netlists; the build tool has no
+# way to declare that input, so the twin test in hnl-flat-votes reads receipts/{blocks,cpu}.txt from the other side.)
+cargo run --locked --release -q -- check-flatten
 # Release-gate evidence (VER18 8.8 and 14.6, #20808): every receipt row becomes one assurance claim row in
 # evidence/hw-claims.json (method, rung, cites, assumptions).  check-evidence regenerates the manifest from the
 # committed receipts and fails on any byte of difference, so a receipt change without
@@ -35,6 +45,13 @@ cargo run --locked --release -q -- check-cpu-frame
 # any row above `checked`.  The trust root is the explicit, mandatory --repo-root (the signed catalogue and the
 # unsigned proposal are read only from there; it must be strictly above --package-dir, and a copy in or below
 # this package is refused).  None of the three flags has a default.
+# Physical-boundary evidence (A5, #22228): hw_proof::boundary checks gate.single-clock-domain and
+# gate.reset.async-controls-state-independent on the flat netlist of EVERY netlist the two proof receipts cite
+# (one clock input reaches every flop and nothing else reads it; every async reset/set pin is a combinational
+# function of the reset input alone).  check-boundary regenerates receipts/boundary.txt byte for byte and requires
+# its set of netlist ids to equal the set cited by receipts/blocks.txt and receipts/cpu.txt, so it runs after
+# check and check-cpu.  Regenerate with `cargo run --release -- gen-boundary`.
+cargo run --locked --release -q -- check-boundary
 cargo run --locked --release -q -- check-evidence
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . --receipts receipts/blocks.txt,receipts/cpu.txt
 # Narrow capability declaration (one receipt file), re-checked every build.

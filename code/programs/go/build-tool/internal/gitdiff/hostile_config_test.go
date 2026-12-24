@@ -138,7 +138,7 @@ func TestBuildToolGitIgnoresRepositoryConfigPrograms(t *testing.T) {
 	if h.tripped() {
 		t.Fatal("GetChangedFilesWithStatus (name-status and the BUILD-front -G pass) ran a program named by the repository's config")
 	}
-	diff, err := getFileDiff(h.dir, "base", "code/packages/go/demo/ci.txt")
+	diff, err := getFileDiff(hostGit(t, h.dir), h.dir, "base", "code/packages/go/demo/ci.txt")
 	if err != nil || !strings.Contains(diff, "-one") || !strings.Contains(diff, "+two") {
 		t.Fatalf("getFileDiff = %q, %v", diff, err)
 	}
@@ -175,7 +175,7 @@ func TestBuildToolGitDoesNotLazyFetch(t *testing.T) {
 	if h.tripped() {
 		t.Fatal("the build tool's git lazy-fetched, running remote.origin.uploadpack")
 	}
-	if _, err := getFileDiff(h.dir, "base", "code/packages/go/demo/ci.txt"); err == nil {
+	if _, err := getFileDiff(hostGit(t, h.dir), h.dir, "base", "code/packages/go/demo/ci.txt"); err == nil {
 		t.Fatal("getFileDiff answered without the missing object")
 	}
 	if h.tripped() {
@@ -185,10 +185,10 @@ func TestBuildToolGitDoesNotLazyFetch(t *testing.T) {
 	// because the directory is not a repository) selects every toolchain,
 	// never none.
 	notRepo := t.TempDir()
-	if _, err := getFileDiff(notRepo, "base", CIWorkflowPath); err == nil {
+	if _, err := getFileDiff(hostGit(t, notRepo), notRepo, "base", CIWorkflowPath); err == nil {
 		t.Fatal("getFileDiff answered outside a repository")
 	}
-	change := AnalyzeCIWorkflowChanges(notRepo, "base")
+	change := AnalyzeCIWorkflowChanges(hostGit(t, notRepo), notRepo, "base")
 	if change.RequiresFullRebuild || len(change.Toolchains) != len(ciWorkflowToolchainMarkers) {
 		t.Fatalf("unreadable ci.yml patch = %+v, want every toolchain", change)
 	}
@@ -255,7 +255,7 @@ func TestBuildToolGitMakesNoHTTPSRequest(t *testing.T) {
 	}
 	connections.Store(0)
 
-	if _, err := getFileDiff(h.dir, "base", "code/packages/go/demo/ci.txt"); err == nil {
+	if _, err := getFileDiff(hostGit(t, h.dir), h.dir, "base", "code/packages/go/demo/ci.txt"); err == nil {
 		t.Fatal("getFileDiff answered without the missing blob")
 	}
 	if n := connections.Load(); n != 0 {
@@ -323,7 +323,7 @@ func TestBuildToolGitFetchRunsNoConfiguredProgram(t *testing.T) {
 	p.git("config", "credential.helper", "!"+trap)
 	p.git("config", "core.askPass", trap)
 
-	hardened := gitexec.Command(partial, "diff", "--unified=0", "base...origin/main", "--", "code/packages/go/demo/ci.txt")
+	hardened := hostGit(t, partial).Command(partial, "diff", "--unified=0", "base...origin/main", "--", "code/packages/go/demo/ci.txt")
 	hardened = withFile(hardened)
 	out, err := hardened.Output()
 	if err != nil || !strings.Contains(string(out), "+two") {
@@ -333,7 +333,7 @@ func TestBuildToolGitFetchRunsNoConfiguredProgram(t *testing.T) {
 		t.Fatal("a hardened lazy fetch ran a program named by the repository's config")
 	}
 	// The credential-helper override on its own, through credential fill.
-	fill := gitexec.Command(partial, "credential", "fill")
+	fill := hostGit(t, partial).Command(partial, "credential", "fill")
 	fill.Stdin = strings.NewReader("protocol=https\nhost=example.invalid\n\n")
 	_ = fill.Run()
 	if p.tripped() {
@@ -375,7 +375,7 @@ func TestBuildToolGitSubmoduleDiffRunsNoConfiguredProgram(t *testing.T) {
 	if !h.tripped() {
 		t.Fatal("negative control: the submodule's diff.external did not fire")
 	}
-	if _, err := getFileDiff(h.dir, "base", "sub"); err != nil {
+	if _, err := getFileDiff(hostGit(t, h.dir), h.dir, "base", "sub"); err != nil {
 		t.Fatal(err)
 	}
 	if h.tripped() {
@@ -443,7 +443,7 @@ func partialCloneWithTrappedUploadPack(t *testing.T) (hostileRepo, string) {
 func TestBuildToolGitFetchRefusalIsTheReason(t *testing.T) {
 	h, tree := partialCloneWithTrappedUploadPack(t)
 	diff := func(extraEnv ...string) string {
-		cmd := gitexec.Command(h.dir, "diff", "--name-only", "base...HEAD", "--")
+		cmd := hostGit(t, h.dir).Command(h.dir, "diff", "--name-only", "base...HEAD", "--")
 		cmd.Env = append(cmd.Env, extraEnv...)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -457,7 +457,7 @@ func TestBuildToolGitFetchRefusalIsTheReason(t *testing.T) {
 	}
 	// Control: with both layers off, the rest of the hardening does not stop
 	// the fetch. So a refusal below is that one layer's own.
-	control := gitexec.Command(h.dir, "diff", "--name-only", "base...HEAD", "--")
+	control := hostGit(t, h.dir).Command(h.dir, "diff", "--name-only", "base...HEAD", "--")
 	control.Env = append(control.Env, "GIT_NO_LAZY_FETCH=0", "GIT_ALLOW_PROTOCOL=file")
 	_ = control.Run()
 	if !h.tripped() {
@@ -494,7 +494,7 @@ func ciEditRepo(t *testing.T) hostileRepo {
 	h.write(CIWorkflowPath, "jobs:\n  build:\n    runs-on: ubuntu-24.04\n")
 	h.git("add", "-A")
 	h.git("commit", "-qm", "ci change")
-	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+	if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
 		t.Fatal("a runs-on edit must force a full rebuild")
 	}
 	return h
@@ -520,7 +520,7 @@ func TestCIWorkflowPatchSurvivesHostileFormatting(t *testing.T) {
 		if !strings.Contains(plainOutput(h, patchArgs...), "\x1b[") {
 			t.Fatalf("negative control: %s did not color", key)
 		}
-		if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+		if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
 			t.Fatalf("%s hid the shared ci.yml edit", key)
 		}
 		h.git("config", "--unset", key)
@@ -536,7 +536,7 @@ func TestCIWorkflowPatchSurvivesHostileFormatting(t *testing.T) {
 		if !strings.Contains(plainOutput(h, patchArgs...), "Binary files") {
 			t.Fatalf("negative control: %q did not make the patch binary", c.attributes)
 		}
-		if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+		if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
 			t.Fatalf("%q hid the shared ci.yml edit", c.attributes)
 		}
 	}
@@ -549,10 +549,10 @@ func TestModeOnlyCIWorkflowChangeSelectsEveryToolchain(t *testing.T) {
 	h.git("branch", "-f", "base")
 	h.git("update-index", "--chmod=+x", CIWorkflowPath)
 	h.git("commit", "-qm", "mode only")
-	if _, err := getFileDiff(h.dir, "base", CIWorkflowPath); err == nil {
+	if _, err := getFileDiff(hostGit(t, h.dir), h.dir, "base", CIWorkflowPath); err == nil {
 		t.Fatal("a hunk-less patch read as a classifiable answer")
 	}
-	if change := AnalyzeCIWorkflowChanges(h.dir, "base"); len(change.Toolchains) != len(ciWorkflowToolchainMarkers) {
+	if change := AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base"); len(change.Toolchains) != len(ciWorkflowToolchainMarkers) {
 		t.Fatalf("mode-only ci.yml change = %+v, want every toolchain", change)
 	}
 }
@@ -577,10 +577,10 @@ func TestRelocatedWorkTreeCannotEmptyAnswers(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
 		t.Fatalf("changed files = %q, %v; want [%s]", files, err, CIWorkflowPath)
 	}
-	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+	if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
 		t.Fatal("a relocated work tree hid the shared ci.yml edit")
 	}
-	out, err := gitexec.Command(h.dir, "ls-files", "-z").Output()
+	out, err := hostGit(t, h.dir).Command(h.dir, "ls-files", "-z").Output()
 	if err != nil || !bytes.Contains(out, []byte(CIWorkflowPath)) {
 		t.Fatalf("ls-files = %q, %v", out, err)
 	}
@@ -599,7 +599,7 @@ func TestInterHunkContextCannotFuseCIWorkflowHunks(t *testing.T) {
 	h.git("branch", "-f", "base")
 	h.write(CIWorkflowPath, fmt.Sprintf(steps, "v6", "./evil.sh"))
 	h.git("commit", "-qam", "ci edit")
-	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+	if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
 		t.Fatal("a clean config must see the shared run: edit")
 	}
 	h.git("config", "diff.interHunkContext", "5")
@@ -607,11 +607,11 @@ func TestInterHunkContextCannotFuseCIWorkflowHunks(t *testing.T) {
 	if strings.Count(fused, "\n@@ ") != 1 || AnalyzeCIWorkflowPatch(fused).RequiresFullRebuild {
 		t.Fatalf("negative control: diff.interHunkContext did not fuse the hunks into a python-only answer:\n%s", fused)
 	}
-	patch, err := getFileDiff(h.dir, "base", CIWorkflowPath)
+	patch, err := getFileDiff(hostGit(t, h.dir), h.dir, "base", CIWorkflowPath)
 	if err != nil || strings.Count(patch, "\n@@ ") != 2 {
 		t.Fatalf("hardened patch = %q, %v; want two hunks", patch, err)
 	}
-	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+	if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
 		t.Fatal("diff.interHunkContext hid the shared run: edit")
 	}
 }
@@ -649,7 +649,7 @@ func TestGraftsCannotHideCommittedChanges(t *testing.T) {
 	if err != nil || len(files) != 2 || files[0] != CIWorkflowPath || files[1] != "code/packages/go/other/x.txt" {
 		t.Fatalf("changed files = %q, %v; want ci.yml and x.txt", files, err)
 	}
-	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+	if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
 		t.Fatal("a graft hid the shared ci.yml edit")
 	}
 	if !trapSet {
@@ -692,9 +692,10 @@ func forgeCommitGraphTree(h hostileRepo, from, to string) {
 // being last).
 func layerOutput(h hostileRepo, args []string, extraEnv ...string) string {
 	h.t.Helper()
-	cmd := exec.Command("git", args...)
+	git := hostGit(h.t, h.dir)
+	cmd := exec.Command(git.Program, args...)
 	cmd.Dir = h.dir
-	cmd.Env = append(append(gitexec.Env(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"), extraEnv...)
+	cmd.Env = append(git.Environment(), extraEnv...)
 	out, err := cmd.Output()
 	if err != nil {
 		h.t.Fatalf("git %v: %v", args, err)
@@ -725,11 +726,11 @@ func TestCommitGraphCannotSwapACommitsTree(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
 		t.Fatalf("changed files = %q, %v; want [%s]", files, err, CIWorkflowPath)
 	}
-	patch, err := getFileDiff(h.dir, "base", CIWorkflowPath)
+	patch, err := getFileDiff(hostGit(t, h.dir), h.dir, "base", CIWorkflowPath)
 	if err != nil || !strings.Contains(patch, "+    runs-on: ubuntu-24.04\n") {
 		t.Fatalf("hardened patch = %q, %v", patch, err)
 	}
-	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+	if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
 		t.Fatal("a forged commit-graph hid the shared ci.yml edit")
 	}
 	// Each layer is needed. Without the -c setting the graph is on by

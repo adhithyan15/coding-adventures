@@ -1710,6 +1710,30 @@ def compute_claims(ctx: Context, report: dict, buckets: Buckets, lane: str | Non
     return [claim_rung(c, buckets, signed_b) for c in report.get("claims") or []]
 
 
+# A Warrant file lives either directly in code/specs/, or, for a contract (VER37
+# D18), at code/specs/contracts/<c>/<c>.warrant.  The back-reference makes the
+# file name equal its directory, and neither form can spell "..", so a match
+# cannot leave code/specs.
+WARRANT_SPEC_RE = re.compile(
+    r"code/specs/(?:[A-Za-z0-9_.-]+\.warrant"
+    r"|contracts/(?P<contract>[A-Za-z0-9][A-Za-z0-9_-]*)/(?P=contract)\.warrant)"
+)
+
+
+def is_repo_file(repo: Path, rel: str) -> bool:
+    """True when ``rel`` is a regular file reached without any symlink.
+
+    Every component is checked, not only the last: a linked directory would
+    make the gate judge bytes from somewhere the path does not name.
+    """
+    current = repo
+    for part in PurePosixPath(rel).parts:
+        current = current / part
+        if current.is_symlink():
+            return False
+    return current.is_file()
+
+
 def warrant_path(repo: Path, report_path: Path) -> str | None:
     """The package's Warrant file: the ``spec`` directive of its bindings.
 
@@ -1721,9 +1745,9 @@ def warrant_path(repo: Path, report_path: Path) -> str | None:
         return None
     text = read_capped(bindings, MAX_TEXT_BYTES).decode("utf-8", "replace")
     specs = re.findall(r"^spec[ \t]+(\S+)[ \t]*$", text, re.MULTILINE)
-    if len(specs) != 1 or not re.match(r"^code/specs/[A-Za-z0-9_.-]+\.warrant$", specs[0]):
+    if len(specs) != 1 or not WARRANT_SPEC_RE.fullmatch(specs[0]):
         return None
-    return specs[0] if (repo / specs[0]).is_file() else None
+    return specs[0] if is_repo_file(repo, specs[0]) else None
 
 
 def h1_holds(report: dict, warrant: str | None) -> bool:

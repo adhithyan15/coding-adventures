@@ -524,6 +524,7 @@ run, in this order and from this directory, exactly what `BUILD` runs:
 ```bash
 cargo run --locked --release -q -- check            # re-proves; receipts/blocks.txt byte for byte
 cargo run --locked --release -q -- check-cpu        # re-proves; receipts/cpu.txt byte for byte
+cargo run --locked --release -q -- check-flatten    # flattener output check (hnl-flat-check), rung tested
 cargo run --locked --release -q -- check-evidence   # the manifest is the translation of those two files
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- \
   --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . \
@@ -659,7 +660,60 @@ close part of that gap, with no solver in either:
 
 This narrows `tcb.bitblast.encoding-correct`; it does not discharge it (VER18 6.7 lists what stays open).
 
+## The physical boundary: one clock, reset from `rst` (A5, #22228)
+
+`gate.single-clock-domain` and `gate.reset.async-controls-state-independent` were declared. They are now `checked` per netlist.
+`hw_proof::boundary` (the generic checker, in `hw-proof` so every chip inherits it) is run by `src/boundary.rs` on **every
+netlist the two proof receipts cite**: the eleven blocks, the two CPUs (`cpu-w8`, `cpu-w12`) and their two state-cut copies
+(`cpu-w8-dbg`, `cpu-w12-dbg`), fifteen in all. `gen-boundary` writes `receipts/boundary.txt` (two rows a netlist, `method
+structural`, `rung checked`); `check-boundary` regenerates it, compares byte for byte, and requires the set of `hnlf-sha256` ids it checked to
+equal the set `blocks.txt` and `cpu.txt` cite, in both directions. BUILD runs it after `check` and `check-cpu`.
+
+What it says: one `clk` input reaches every flop's CLK pin and nothing else reads it (no gated, derived, ripple or second clock); every
+asynchronous reset or set pin is `rst` itself, a constant, or a chain of single-input `BUF`/`NOT` cells ending at one of those
+(nothing with two inputs on the path, so `AND(rst, NOT rst)` is refused; no flop and no data input in its cone). In the committed
+netlists every flop is a `DFF_R` whose `R` pin is the `rst` input directly (113 flops in `cpu-w8`, 129 in `cpu-w12`; a test reads the cells). The five state-free netlists (the ALU, decoder,
+JCN condition and the two cut CPUs) pass vacuously, and their rows say `vacuous yes`. Vacuity is per claim: the clock row is vacuous iff
+there is no flop, the reset row iff there is no `R` or `S` pin (a plain `DFF` is vacuous on the reset row only). Every row carries
+`label assumes-the-boundary-checker`.
+
+Sabotage controls (`tests/boundary.rs`, on copies of the real netlists, ten sequential ones, each must be refused):
+a gated clock (an AND on `clk`), a second clock input, a flop clocked from another flop's Q, an async reset driven from a flop, an async reset
+driven from a data input, a reconvergent function of the reset (`AND(rst, NOT rst)`); each is refused for its own reason (the test asserts the message); and the generic ones in `hw-proof/tests/boundary.rs` (constant clock, clock read as data, reset from the clock, a
+flop hidden in the reset cone, the set pin, malformed values).
+
+What it does not say: a statement about the netlist value, not the physical chip. The clock tree and its skew
+(`gate.sequential.ideal-dff`), the board's reset timing (`gate.reset.single-clock`) and the Tiny Tapeout wrapper's 2-flop reset
+synchroniser (hand-written Verilog, tested only) stay declared. `evidence/hw-claims.json` is unchanged: the release-gate reader's
+tables are closed, so those rows still list both ids as open assumptions, and the boundary receipt is the evidence for them.
+
+### The ROM latency condition (`gate.rom.latency-zero`)
+
+Still a declared floor, not discharged. It also assumes that the hand-written Tiny Tapeout wrapper passes `rom_addr` and `rom_data`
+through unregistered, and that wrapper is not in this repository. The documented condition for the demo board: the board reads the address the core presents,
+presents the byte for it on the data pins, and only then drives `clk`; the byte is stable across the rising edge and the hold time, `clk` stays low
+until then, and every address is answered. No firmware enforces this yet.
+
+### The max-slew warnings
+
+They do not come from `hnl-verilog-votes`: its `sky130_postmap` vote is a Yosys technology-mapping equivalence check with no timing
+or slew analysis, and none of its records mentions slew. They come from a Tiny Tapeout GDS CI run of the wrapper `tt_um_ingot4`
+(sky130A, OpenLane 2 / OpenROAD, 2026-12-21; the log is not committed). In it: global-placement `repair_design` found 15 slew and 21 fanout
+violations and fixed them by inserting 55 buffers in 24 nets; `repair_timing` inserted 99 hold buffers for 103 hold-violating endpoints; the
+final checkers report **no setup violation, no hold violation and no max-capacitance violation**, but `Checker.MaxSlewViolations` warns of
+residual max-slew violations in the ss_100C_1v60 and tt_025C_1v80 corners (min, nom and max variants), none in the ff corners. The Tiny Tapeout flow
+treats it as a warning, not an error. A max-slew violation means a net's transition time exceeds the library's `max_transition`:
+a slow edge on a clock or an asynchronous reset pin is the case that matters for the ideal-flip-flop model (`gate.sequential.ideal-dff`), a slow data
+edge is not harmless either: a max-transition violation puts cells outside their characterised tables, so the STA delays in the ss and tt corners are
+extrapolated and the no-setup, no-hold result is weaker in exactly those corners. **Unresolved:** the log does not name the nets or the size of the excess (the `max_slew` reports were not
+kept), so it is not known whether `clk` (it drives the 113 flops of the core and the flops of the reset synchroniser) or `rst` (in the wrapper the core's `rst` is driven by the synchroniser, which fans out to the 113 flops) or a data net is involved. If it is `clk` or `rst`, the fix is
+in the layout flow (clock-tree or buffering configuration), not in the netlist; no design change is indicated by what is known. Keep the run's
+`55-openroad-stapostpnr/*/max_slew.rpt` with the STA evidence in the wrapper slice (A5b).
+
 ## Honest status words
+
+Boundary rows (`receipts/boundary.txt`) use the word `checked` in a **structural** sense: a total, deterministic decision by our own (uncertified) structural checker; no certificate and no independent checker; trust rests on `hw_proof::boundary` and its sabotage tests. They are not SAT rows. Every
+boundary row says so with `label assumes-the-boundary-checker`, the id `tcb.hw-proof.boundary-check-correct`.
 
 The strongest words a row can carry are `checked` (a SAT miter whose DRAT certificate our own
 `drat-check` accepted) and `exhaustive` (every input of the full domain). The labels say what
@@ -688,6 +742,8 @@ cargo run --release -- gen-mutation [--sample]   # the mutation audit, receipts/
 cargo run --release -- check-mutation [--sample] # ... and the byte-for-byte check of it
 cargo run --release -- gen-adequacy-evidence     # receipts/mutation.txt -> evidence/hw-adequacy.json
 cargo run --release -- check-adequacy-evidence   # ... and the byte-for-byte check of it
+cargo run --release -- gen-boundary              # clock/reset structural checks, receipts/boundary.txt
+cargo run --release -- check-boundary            # ... regenerated, compared byte for byte, and bound to the cited netlists
 ```
 
 Exit 0: every gate passed (and the receipt is current). Exit 1: a finding (`HW03` counterexample,
@@ -761,3 +817,23 @@ cargo test --locked --release     # about 3 s of tests, plus the 4004 oracle swe
 cargo clippy --locked --all-targets -- -D warnings
 cargo run --locked --release -- check
 ```
+
+## `check-flatten`: the flattener output check (A4, #22227)
+
+The flat netlists the receipts cite are built in memory by `from_netlist`, which calls `flatten()`. That
+is the open assumption `tcb.hnl.from-netlist-correct`. `check-flatten` rebuilds the hierarchical source of
+each, runs `hnl-flat-check` (its own elaboration, no call to `flatten()`; checks instance paths, cell for
+cell correspondence, port bindings and top ports) and binds every `netlist hnlf-sha256:` citation in all six
+files of `receipts/` (`claim` and `mutation` lines, the boundary receipt's rows included) to a checked identity. The rung is tested; the assumption stays open. The Yosys vote on the same
+flattener is `hnl-flat-votes`.
+
+* **13 netlists are checked.** Only 2 of them have any hierarchy (the CPU tops, one level deep); the
+  eleven blocks are written flat, so for them the check confirms the converter's numbering and naming
+  but gives the flattener nothing to rename or bind. The report line of each netlist prints the number
+  of primitives below a module instance. Deeper hierarchies are exercised by `hnl-flat-check`'s
+  randomized differential test, not by these netlists.
+* **The two `*_dbg_cut` netlists are not flattened and not checked as flattenings.** They are
+  recomputed as `dbg_cut` of the checked tops and accepted as exactly two `(identity, module)` pairs;
+  `dbg_cut` itself is covered by its own tests only.
+* **Tie to the Yosys vote.** `tests/flatten.rs` reads `../hnl-flat-votes/results/*.json`; the twin test
+  in that program reads `receipts/blocks.txt` and `receipts/cpu.txt` here. Neither side can drift alone.

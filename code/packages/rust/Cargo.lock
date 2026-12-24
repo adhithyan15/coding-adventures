@@ -7989,6 +7989,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-flat-check"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hnl-flat",
+]
+
+[[package]]
 name = "hnl-verilog"
 version = "0.1.0"
 dependencies = [
@@ -16666,6 +16674,16 @@ dependencies = [
 [[package]]
 name = "udp-client"
 version = "0.1.0"
+
+[[package]]
+name = "ui2d-hud-layout"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-render-list",
+]
 
 [[package]]
 name = "unescaper"

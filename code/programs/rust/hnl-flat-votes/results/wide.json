@@ -1,0 +1,25 @@
+{
+  "schema": "hnl-flat-votes 1",
+  "name": "wide",
+  "role": "a bus passed through two module levels with its bits reordered",
+  "hnlf_sha256": "4a6ecc6a118c80f50e4b4645d8a4f347c2362a37f3efdbdc9b167c4c5a1a4ee1",
+  "hier_verilog_sha256": "32407987998f8a444838dbaa54690553fc8a360b6b8a942c3660a840e2621e60",
+  "flat_verilog_sha256": "2fff51b9324ed62831208a509c44f24d595311ddfe36ecf50529ade3bfe3b7e1",
+  "script_sha256": "a4a57c6a810c4870ed40603d6df9bcc8307ed6b5c76649a93e5e5f130705cd70",
+  "mutants": "crossed_net dropped_cell wrong_kind",
+  "equiv_cells": "3",
+  "structural_check": "3 cells, 0 flops, 0 constants, 5 pins bound",
+  "mut_crossed_net_verilog_sha256": "63046d0e1af4ab1176c96976ed6c3702d7c4acaafb46103161d1bb0c836fef59",
+  "mut_crossed_net_script_sha256": "e0297e705bec34548b7138d8645afbbdd1fe376fc873eddacdbdff01d5e326b2",
+  "mut_dropped_cell_verilog_sha256": "f19dcea42e690a81c2365965e705d1e90c82c48d72b73c60bcf0f879c2bb4187",
+  "mut_dropped_cell_script_sha256": "022b557f275271ebf2238da2f25c212ac0db3633cf64774566c384febb2c2e2f",
+  "mut_wrong_kind_verilog_sha256": "65accde129e11f2e78887c074cd9740846bf345a0cd11c1dc195babee0fe4e6d",
+  "mut_wrong_kind_script_sha256": "8b28bd555ddd5c23c6fe52074025d9f020659ffef96eab34f4d68f7ef139b01b",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 3 matched pairs (output bits and 0 flip-flop states) reported equivalent by induction from a free initial state"},
+    "yosys_mutants": {"outcome": "pass", "detail": "3 of 3 mutants rejected by the same script: crossed_net dropped_cell wrong_kind"}
+  }
+}

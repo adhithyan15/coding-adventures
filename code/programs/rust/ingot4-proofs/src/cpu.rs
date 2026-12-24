@@ -37,6 +37,7 @@
 use crate::cpu_dbg::{dbg_claim, dbg_cut, DbgSpec};
 use crate::cpu_spec::{CpuParts, CPU_RST, MACHINE_SRC};
 use crate::reset_spec::zero_init;
+use gate_netlist_format::Netlist;
 use hnl_flat::{from_netlist, FlatNetlist};
 use hw_proof::{Claim, Failure, Generated, Job, Limits, Refinement};
 use ingot4_netlist::build_top;
@@ -105,9 +106,13 @@ pub struct Cpus {
     pub dbg12: FlatNetlist,
 }
 
+/// The hierarchical source of the CPU top at width `w` (`ingot4_top_w<w>`).
+pub fn top_source(w: usize) -> Result<Netlist, String> {
+    build_top(w).map_err(|e| format!("cpu netlist w{w}: {e:?}"))
+}
+
 fn flat_top(w: usize) -> Result<FlatNetlist, String> {
-    let nl = build_top(w).map_err(|e| format!("cpu netlist w{w}: {e:?}"))?;
-    from_netlist(&nl).map_err(|e| format!("cpu netlist w{w}: {e:?}"))
+    from_netlist(&top_source(w)?).map_err(|e| format!("cpu netlist w{w}: {e:?}"))
 }
 
 impl Cpus {

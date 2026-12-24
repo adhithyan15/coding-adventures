@@ -42,6 +42,15 @@
 
 ### Added
 
+- `Environment(repoRoot)` returns a fresh copy of the complete environment
+  every command carries: the hardened variables plus
+  `GIT_CEILING_DIRECTORIES`, nothing from the host (issue #22197). The Go
+  build tool's remaining direct git passes use it, instead of inheriting
+  the build tool's environment. `Git.command` now builds its environment
+  through it, so the two cannot drift; an unclean root is still
+  `ProblemInvalidConfig`. `TestEnvironmentIsTheCommandsEnvironment` checks
+  that it equals a command's environment, is a copy, and refuses the same
+  roots.
 - Revisions with no common ancestor are answered, not refused (issue
   #21781, KILN19 §3 and §6.1).
   - Git refuses `FROM...TO` when the two share no history, such as an

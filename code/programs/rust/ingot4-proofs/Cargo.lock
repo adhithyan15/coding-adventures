@@ -102,6 +102,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-flat-check"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hnl-flat",
+]
+
+[[package]]
 name = "hw-proof"
 version = "0.3.0"
 dependencies = [
@@ -141,11 +149,13 @@ dependencies = [
  "cdcl-sat",
  "coding_adventures_sha256",
  "cpu-lockstep",
+ "gate-netlist-format",
  "hnl-aig",
  "hnl-bricks-comb",
  "hnl-bricks-mem",
  "hnl-builder",
  "hnl-flat",
+ "hnl-flat-check",
  "hw-proof",
  "ingot4-isa",
  "ingot4-netlist",
