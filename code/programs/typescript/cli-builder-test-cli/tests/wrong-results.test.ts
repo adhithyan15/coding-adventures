@@ -14,6 +14,7 @@ import { SpecLoader } from "@coding-adventures/cli-builder/src/spec-loader.js";
 import { FlagValidator } from "@coding-adventures/cli-builder/src/flag-validator.js";
 import { PositionalResolver } from "@coding-adventures/cli-builder/src/positional-resolver.js";
 import { ParseErrors, SpecError } from "@coding-adventures/cli-builder/src/errors.js";
+import { validateSpecObject } from "@coding-adventures/cli-builder/src/validate.js";
 import type {
   CliSpec,
   FlagDef,
@@ -516,5 +517,32 @@ describe("subcommand_first names an unknown command (#22609)", () => {
   it("accepts a command, an alias, and positionals after it", () => {
     expect(parse(spec, "ci", "comit").arguments["p"]).toBe("comit");
     expect(parse(spec).commandPath).toEqual(["t"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Edges of the shared helpers
+// ---------------------------------------------------------------------------
+
+describe("helpers cope with what a hand-built caller can pass", () => {
+  it("a group naming no known flag is still reported", () => {
+    const [error] = new FlagValidator([], [{ id: "g", flagIds: ["nope"], required: true }])
+      .validate({}, ["t"]);
+    expect(error.message).toBe("One of (unknown) is required");
+  });
+
+  it("validateSpecObject reports a thrown value that is not an Error", () => {
+    const hostile = {
+      get cli_builder_spec_version(): string {
+        throw "boom";
+      },
+    };
+    expect(validateSpecObject(hostile)).toEqual({ valid: false, errors: ["boom"] });
+  });
+
+  it("a stack with an unknown char is unknown as a whole", () => {
+    const spec = load({ flags: [flag("a", "boolean", { short: "a" })] });
+    expect(problems(spec, "-az")).toEqual(["unknown_flag"]);
+    expect(problems(spec, "-za")).toEqual(["unknown_flag"]);
   });
 });

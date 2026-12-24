@@ -275,10 +275,8 @@ export class TokenClassifier {
         if (stackResult !== null) {
           return stackResult;
         }
-        // Partial stack failure: return just SHORT_FLAG for the first char
-        // and let the unknown flag be discovered on the next token pass.
-        // Actually per spec Rule 3: walk each char; if unknown, emit UNKNOWN_FLAG.
-        return this._classifyStack(rest);
+        // A later char is no declared flag: the whole token is unknown.
+        return { type: "UNKNOWN_FLAG", raw: token };
       } else {
         // Non-boolean flag: remainder (if any) is the inline value
         if (remainder.length === 0) {
@@ -290,81 +288,9 @@ export class TokenClassifier {
       }
     }
 
-    // Rule 3: attempt full stack classification
-    return this._classifyStack(rest);
-  }
-
-  /**
-   * Attempt to classify a string of characters as stacked boolean short flags.
-   *
-   * Returns STACKED_FLAGS if all characters are valid boolean short flags,
-   * or UNKNOWN_FLAG if any character is not a valid boolean short flag
-   * (except the last, which may be non-boolean with remaining chars as value).
-   *
-   * Per §5.2 Rule 3:
-   * - Walk each character.
-   * - If boolean: record it and continue.
-   * - If non-boolean (last in string): also valid (value from next token).
-   * - If non-boolean (not last): the remainder is its inline value → also valid.
-   * - If not a known flag at all: emit UNKNOWN_FLAG.
-   */
-  private _classifyStack(chars: string): TokenEvent {
-    const flagChars: string[] = [];
-
-    for (let i = 0; i < chars.length; i++) {
-      const c = chars[i];
-      const flag = this._shortMap.get(c);
-
-      if (flag === undefined) {
-        // Unknown character in stack
-        return {
-          type: "UNKNOWN_FLAG",
-          raw: `-${chars}`,
-        };
-      }
-
-      if (flag.type !== "boolean" && flag.type !== "count") {
-        // Non-boolean/non-count flag in the middle or at the end
-        const remainder = chars.slice(i + 1);
-        if (remainder.length > 0) {
-          // The remainder is the inline value for this non-boolean flag.
-          // We can still emit a valid STACKED_FLAGS with the booleans,
-          // plus a SHORT_FLAG_WITH_VALUE for the non-boolean. However,
-          // the spec says the last char can be non-boolean with remaining
-          // chars as value. We handle this by including the boolean chars
-          // and returning SHORT_FLAG_WITH_VALUE for the non-boolean.
-          //
-          // Since we can only return one token event per classify() call,
-          // and this case (non-boolean not last) only works if we're at
-          // the end of the boolean chain, we return what we have:
-          if (flagChars.length > 0) {
-            // Return STACKED_FLAGS for the boolean prefix; the caller will
-            // need to handle the remaining "-cVALUE" part. But since we
-            // process one token at a time, we handle the common case:
-            // if this is the last char, treat remainder as inline value.
-            // This is actually a SHORT_FLAG_WITH_VALUE for c, and the
-            // booleans before it form the stack.
-            // Most CLI tools handle this as: emit all booleans, then the
-            // non-boolean with its value.
-            // We'll return STACKED_FLAGS including the non-boolean char
-            // conceptually, but the parsing logic will look up each char.
-            flagChars.push(c);
-            // For non-boolean with trailing value, we still return STACKED_FLAGS
-            // since the parser will look up each char and handle values.
-            return { type: "STACKED_FLAGS", chars: flagChars };
-          }
-          return { type: "SHORT_FLAG_WITH_VALUE", char: c, value: remainder };
-        } else {
-          // Non-boolean at the very end: value is next token
-          flagChars.push(c);
-          return { type: "STACKED_FLAGS", chars: flagChars };
-        }
-      }
-
-      flagChars.push(c);
-    }
-
-    return { type: "STACKED_FLAGS", chars: flagChars };
+    // Rule 3: a stack is read left to right, and its first char is already no
+    // declared short flag, so nothing else can match.
+    return { type: "UNKNOWN_FLAG", raw: token };
   }
 
   /**
