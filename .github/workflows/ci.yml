@@ -5863,22 +5863,27 @@ jobs:
           if (-not $env:RUBY_PREFIX) {
             throw "ruby/setup-ruby did not report its installation prefix"
           }
-          @(
-            (Join-Path $env:RUBY_PREFIX 'bin')
-            (Join-Path $env:RUBY_PREFIX 'msys64\ucrt64\bin')
-            (Join-Path $env:RUBY_PREFIX 'msys64\usr\bin')
-          ) | ForEach-Object {
-            if (Test-Path $_) {
-              Add-Content -Path $env:GITHUB_PATH -Value $_
-            }
+          # Only Ruby's own bin, so the selected Ruby beats any other Ruby a
+          # later step puts back on PATH. Its MSYS2 devkit (msys64\ucrt64\bin,
+          # msys64\usr\bin) is not re-added: that made Ruby's UCRT64 gcc/cc and
+          # MSYS sh the build's first, and that gcc failed every compile with
+          # an empty stderr (#22497). RubyInstaller puts the devkit on Ruby's
+          # own PATH when a gem builds a native extension, and the build
+          # steps' PATH normalization drops the devkit entries setup-ruby adds
+          # itself (code/specs/CI-windows-mixed-toolchain-path.md).
+          $rubyBin = Join-Path $env:RUBY_PREFIX 'bin'
+          if (-not (Test-Path -LiteralPath (Join-Path $rubyBin 'ruby.exe') -PathType Leaf)) {
+            throw "ruby.exe is missing from $rubyBin"
           }
-          # Prepending msys64\usr\bin puts MSYS2's coreutils `link.exe` (the
-          # hard-link creator) ahead of MSVC's linker. rustc and cl then run it
-          # as a linker and every crate that links fails with "linking with
-          # `link.exe` failed": 33 wasm/* packages in the first Windows full
-          # build, the only run that installs Ruby and Rust together. Nothing in
-          # this job calls coreutils `link` (scripts use `ln`), so rename it and
-          # let the MSVC `link.exe` that the MSVC bootstrap put on PATH win.
+          Add-Content -Path $env:GITHUB_PATH -Value $rubyBin
+          # setup-ruby's own GITHUB_PATH entry still includes msys64\usr\bin.
+          # The bash build steps drop it when they normalize PATH, but every
+          # PowerShell step still sees it, and there MSYS2's coreutils
+          # `link.exe` (the hard-link creator) would shadow MSVC's linker. rustc and cl then run it as a linker and every crate
+          # that links fails with "linking with `link.exe` failed": 33 wasm/*
+          # packages in the first Windows full build. Nothing in this job calls
+          # coreutils `link` (scripts use `ln`), so rename it and let the MSVC
+          # `link.exe` that the MSVC bootstrap put on PATH win.
           $coreutilsLink = Join-Path $env:RUBY_PREFIX 'msys64\usr\bin\link.exe'
           if (Test-Path $coreutilsLink) {
             Rename-Item -LiteralPath $coreutilsLink -NewName 'link.exe.msys-coreutils'
@@ -6127,6 +6132,27 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64 --normalize-windows-path
+
+      # Prove the build's C compiler works before any package builds, on the
+      # exact PATH the build steps below use (the same --print-posix-path
+      # export). MB09's PATH made Ruby's UCRT64 gcc the compiler; it exited 1
+      # with an empty stderr and 42 packages failed without naming gcc
+      # (#22497). This step instead fails once, names the check, and prints
+      # `where gcc`, `gcc -v`, `go env CC` and the PATH. It pins Go's CC to the
+      # verified absolute gcc with `go env -w` (Go only; a job-wide CC would
+      # also redirect cc-rs, CMake and Python builds), and its `go test -race`
+      # builds runtime/cgo with it. Pull-request jobs without Ruby, OCaml or
+      # MSVC have a different PATH, so check a change to this PATH handling
+      # with a dispatched cross-OS full build.
+      - name: Verify the Windows C toolchain for cgo
+        if: runner.os == 'Windows'
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          posix_path_export="$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"
+          eval "$posix_path_export"
+          python code/scripts/setup_msvc_dev_cmd.py --arch x64 --verify-c-toolchain --expect-gcc 'C:\mingw64\bin\gcc.exe' --pin-go-cc
 
       - name: Diagnose tracked root Cargo config after setup (Windows)
         if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
