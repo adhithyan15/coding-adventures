@@ -178,10 +178,19 @@ mod tests {
 
     /// Create a directory only its owner can use, whatever the umask: the
     /// loader refuses one that group or others can write.
+    ///
+    /// Only Unix has a mode to set, so the builder is changed only there:
+    /// on Windows a `mut` binding would be unused, which `-D warnings`
+    /// rejects.
     fn create_private_dir(path: &Path) {
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let builder = {
+            let mut builder = fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = fs::DirBuilder::new();
         builder.create(path).unwrap();
     }
 
