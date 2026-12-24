@@ -193,6 +193,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/chief-of-staff-trust-checker/CHANGELOG.md": 6,
   "code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md": 8,
   "code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md": 5,
+  // Sharded so concurrent EINTR and backend changes add separate files (#22661).
+  "code/packages/rust/native-event-core/CHANGELOG.md": 5,
   "code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 6,
   "code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md": 5,
   "code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md": 8,
