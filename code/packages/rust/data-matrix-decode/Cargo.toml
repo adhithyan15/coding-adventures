@@ -1,0 +1,16 @@
+[package]
+name = "data-matrix-decode"
+version = "0.1.0"
+edition = "2021"
+description = "Pure, bounded Data Matrix ECC200 decoder: module grids and grayscale images to bytes"
+
+# Repository crates only: the field, and error correction over it.
+[dependencies]
+gf256 = { path = "../gf256" }
+reed-solomon = { path = "../reed-solomon" }
+
+[dev-dependencies]
+barcode-2d = { path = "../barcode-2d" }
+data-matrix = { path = "../data-matrix" }
+png = { path = "../png" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

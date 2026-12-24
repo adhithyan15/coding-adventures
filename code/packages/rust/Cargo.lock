@@ -6276,6 +6276,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "data-matrix-decode"
+version = "0.1.0"
+dependencies = [
+ "barcode-2d",
+ "coding_adventures_test_bootstrap",
+ "data-matrix",
+ "gf256",
+ "png",
+ "reed-solomon",
+]
+
+[[package]]
 name = "database-core"
 version = "0.1.0"
 dependencies = [

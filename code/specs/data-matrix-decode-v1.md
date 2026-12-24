@@ -91,8 +91,9 @@ Base 256 length past the end, a truncated ECI) rejects the symbol.
 1. **Binarise.** Up to three passes: a global (Otsu) threshold, then local
    mean thresholds with a large and a small window. Later passes are skipped
    once the call's symbol limit is reached.
-2. **Components.** Dark pixels are grouped by 8-connectivity on run lengths,
-   optionally after closing small gaps. Large components are candidates.
+2. **Components.** Dark pixels are grouped by 8-connectivity on run lengths.
+   Large components are candidates, alone and together with the components
+   lying within them (isolated clock modules).
 3. **Outlines.** From each candidate's convex hull: the minimum-area
    rectangle, the quadrilateral of the four longest sides (perspective), and
    the parallelogram completed from two long adjacent sides (the L finder).
@@ -113,6 +114,7 @@ Base 256 length past the end, a truncated ECI) rejects the symbol.
 | stride | 65,536 |
 | dark runs per pass | 1,000,000 |
 | candidate components per pass | 24 |
+| hull sides in the rectangle search | 128 |
 | symbols per call | 16 |
 | module samples per call | 6,000,000 |
 | Reed-Solomon symbol attempts per call | 96 |
@@ -147,4 +149,5 @@ Round trips through the repository `data-matrix` encoder for all 30 sizes;
 hand-built symbols for the modes the encoder does not produce; seeded property
 tests with mutants that must fail; Reed-Solomon error injection up to and past
 capacity; image degradations; hostile and fuzz inputs; golden label images.
-The weakness matrix (VER00 section 8.2, VER15) is in the crate README.
+The weakness matrix (VER00 section 8.2, VER15) is in the crate README, and a
+test checks it has one row per registry class.

@@ -687,6 +687,7 @@ members = [
     "qr-decoder",
     "qr-locate",
     "data-matrix",
+    "data-matrix-decode",
     "pdf417",
     "image-raw-pipeline",
     "image-codec-gif",

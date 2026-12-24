@@ -1,0 +1,22 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/data-matrix-decode",
+  "source_digest": "dfc58a8612b576d5923ee06e0add89a6cac646aa6e3fbf3a20e303b4090e2587",
+  "manifest_digest": "f8536761ac2160b2140d6fa292cc0659185a65f412bf0dad2fb38fc48752be7e",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "decode_grid",
+      "signature": "pub fn decode_grid( modules: &[bool], rows: usize, cols: usize, options: &Options, ) -> Result<Decoded, DecodeError>",
+      "effects": []
+    },
+    {
+      "name": "decode_image",
+      "signature": "pub fn decode_image(image: GrayImage<'_>, options: &Options) -> Result<Vec<Decoded>, DecodeError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
