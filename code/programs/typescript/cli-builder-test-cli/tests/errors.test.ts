@@ -7,9 +7,9 @@
  * 3. ParseErrors — collects multiple errors, combined message, single-error message
  */
 
-import { describe, it, expect } from "vitest";
-import { CliBuilderError, SpecError, ParseErrors } from "../errors.js";
-import type { ParseError } from "../errors.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { CliBuilderError, SpecError, ParseErrors } from "@coding-adventures/cli-builder/src/errors.js";
+import type { ParseError } from "@coding-adventures/cli-builder/src/errors.js";
 
 // ---------------------------------------------------------------------------
 // CliBuilderError

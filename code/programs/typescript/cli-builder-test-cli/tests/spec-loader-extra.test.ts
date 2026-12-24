@@ -26,9 +26,9 @@
  * 20. Argument with default value
  */
 
-import { describe, it, expect } from "vitest";
-import { SpecLoader } from "../spec-loader.js";
-import { SpecError } from "../errors.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { SpecLoader } from "@coding-adventures/cli-builder/src/spec-loader.js";
+import { SpecError } from "@coding-adventures/cli-builder/src/errors.js";
 
 const BASE = {
   cli_builder_spec_version: "1.0",

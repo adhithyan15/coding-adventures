@@ -39,9 +39,9 @@
  *    - Unknown flag id in flagById → "(unknown)"
  */
 
-import { describe, it, expect } from "vitest";
-import { FlagValidator } from "../flag-validator.js";
-import type { ExclusiveGroup, FlagDef } from "../types.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { FlagValidator } from "@coding-adventures/cli-builder/src/flag-validator.js";
+import type { ExclusiveGroup, FlagDef } from "@coding-adventures/cli-builder/src/types.js";
 
 // ---------------------------------------------------------------------------
 // Helpers to build FlagDef objects with minimum boilerplate

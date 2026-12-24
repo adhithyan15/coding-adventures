@@ -16,11 +16,9 @@
  * for file-based scenarios.
  */
 
-import { describe, it, expect } from "vitest";
-import { writeFileSync, unlinkSync, mkdtempSync } from "fs";
-import { join } from "path";
-import { tmpdir } from "os";
-import { validateSpec, validateSpecObject } from "../validate.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { fileURLToPath } from "node:url";
+import { validateSpec, validateSpecObject } from "@coding-adventures/cli-builder/src/validate.js";
 
 // ---------------------------------------------------------------------------
 // Helper: minimal valid spec object
@@ -227,14 +225,11 @@ describe("validateSpecObject", () => {
 
 describe("validateSpec", () => {
   /**
-   * Helper to create a temporary file with the given content.
-   * Returns the file path. Caller should clean up with unlinkSync().
+   * Path of a committed spec file in ./fixtures. Fixtures replace temporary
+   * files, so this suite writes nothing to the machine it runs on.
    */
-  function writeTempFile(content: string, extension = ".json"): string {
-    const dir = mkdtempSync(join(tmpdir(), "cli-builder-validate-"));
-    const filePath = join(dir, `spec${extension}`);
-    writeFileSync(filePath, content, "utf-8");
-    return filePath;
+  function fixture(name: string): string {
+    return fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
   }
 
   // -----------------------------------------------------------------------
@@ -244,18 +239,14 @@ describe("validateSpec", () => {
   it("rejects a file containing invalid JSON", () => {
     // A file with broken JSON should produce a validation error, not an
     // uncaught exception. The error message should mention the parse failure.
-    const filePath = writeTempFile("{ this is not valid json }");
+    const filePath = fixture("invalid-json.txt");
 
-    try {
-      const result = validateSpec(filePath);
+    const result = validateSpec(filePath);
 
-      expect(result.valid).toBe(false);
-      expect(result.errors.length).toBe(1);
-      // The error should mention the file path or the parse failure
-      expect(result.errors[0]).toBeTruthy();
-    } finally {
-      unlinkSync(filePath);
-    }
+    expect(result.valid).toBe(false);
+    expect(result.errors.length).toBe(1);
+    // The error should mention the file path or the parse failure
+    expect(result.errors[0]).toBeTruthy();
   });
 
   // -----------------------------------------------------------------------
@@ -275,29 +266,21 @@ describe("validateSpec", () => {
   // -----------------------------------------------------------------------
 
   it("returns valid for a correct spec file", () => {
-    const filePath = writeTempFile(JSON.stringify(VALID_SPEC));
+    const filePath = fixture("valid-spec.json");
 
-    try {
-      const result = validateSpec(filePath);
+    const result = validateSpec(filePath);
 
-      expect(result.valid).toBe(true);
-      expect(result.errors).toEqual([]);
-    } finally {
-      unlinkSync(filePath);
-    }
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual([]);
   });
 
   it("rejects a valid JSON file with a bad spec", () => {
     // Valid JSON, but missing required spec fields.
-    const filePath = writeTempFile(JSON.stringify({ foo: "bar" }));
+    const filePath = fixture("bad-spec.json");
 
-    try {
-      const result = validateSpec(filePath);
+    const result = validateSpec(filePath);
 
-      expect(result.valid).toBe(false);
-      expect(result.errors.length).toBe(1);
-    } finally {
-      unlinkSync(filePath);
-    }
+    expect(result.valid).toBe(false);
+    expect(result.errors.length).toBe(1);
   });
 });
