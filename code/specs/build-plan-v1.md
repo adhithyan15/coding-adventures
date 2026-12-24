@@ -108,6 +108,17 @@ the checked-in schema.
         "$ref": "#/$defs/shard_entry"
       }
     },
+    "windows_pr_sharding_selected": {
+      "type": "boolean",
+      "description": "Optional marker that the bounded adaptive incremental Windows PR policy selected a split. When true, windows_pr_shards contains the strict partition consumed by Windows PR shard workers."
+    },
+    "windows_pr_shards": {
+      "type": "array",
+      "description": "Optional prerequisite-closed partition of the Windows affected set (platform_overrides.windows) for an incremental pull request. Independent of the Linux pr_shards partition. See build-plan-sharding.md.",
+      "items": {
+        "$ref": "#/$defs/shard_entry"
+      }
+    },
     "ci_jobs": {
       "type": "object",
       "description": "Optional. Maps each gate id in code/specs/data/ci-gates.json to whether this change requires that CI job. Absent when no gate registry was consulted. See ci-gate-registry.md.",
@@ -254,6 +265,7 @@ the checked-in schema.
 | Add optional `platform_overrides` top-level field | No | Additive |
 | Add optional `shards` top-level field | No | Additive |
 | Add optional `pr_sharding_selected` and `pr_shards` top-level fields | No | Additive Linux-only incremental PR partition |
+| Add optional `windows_pr_sharding_selected` and `windows_pr_shards` top-level fields | No | Additive Windows-only incremental PR partition |
 | Add optional `ci_jobs` top-level field | No | Additive |
 | Add `"zig"` to the language enum | No | Additive |
 | Rename `rel_path` → `path` | **Yes → v2** | Breaking — v1 readers expect `rel_path` |

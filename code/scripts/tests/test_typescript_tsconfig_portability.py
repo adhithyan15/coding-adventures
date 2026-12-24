@@ -761,7 +761,8 @@ console.log(prose, nested);
         # +1: daw-studio-web locks its standalone compiler and test-bootstrap graph.
         # +1: capability-ts-generator pins its standalone compiler and test types.
         # +1: state-machine-test-cli locks its standalone compiler and test-bootstrap graph (P24).
-        self.assertEqual(summary.locked_compilers, 561)
+        # +1: cli-builder-test-cli locks its standalone compiler and test-bootstrap graph (P24).
+        self.assertEqual(summary.locked_compilers, 562)
 
 
 if __name__ == "__main__":
