@@ -113,11 +113,17 @@ EXPECTED_SOURCE_MIGRATIONS = {
         "1ae38bf583109c6cba312f037a5604e6db07f785",
         "AF-04c1 bootstrap fuzz outcome and limit tests",
     ),
+    "code/packages/typescript/test-bootstrap/src/pbt.ts": (
+        "ed9190c3961393d3a75adb54fa3cd3a2b29d521c",
+        "ed9190c3961393d3a75adb54fa3cd3a2b29d521c",
+        "7a9be40ffc4a1d4823021eaef709fbffb1d8dfb7",
+        "PbtOptions.isCi replaced by revealCounterexamples: property failures redacted unless the caller opts in; assertProperty obeys the sabotage preload",
+    ),
     "code/packages/typescript/dsp-filters/tests/checked-properties.test.ts": (
         "814be9be1251ff767859bfca847ad3da27968956",
         "814be9be1251ff767859bfca847ad3da27968956",
-        "987974f57dfd8f9a4bf841c342babf03916b2127",
-        "AF-04c1 public DSP campaign ledger assertions",
+        "fb96a5b4523039b9caf54757d05ee8d692ba0b1a",
+        "AF-04c1 public DSP campaign ledger assertions; drop the removed isCi option (redaction is now the default)",
     ),
     "code/packages/rust/dsp-filters/tests/biquad_sos.rs": (
         "56675007a65110692428ef702a73e509bd59adce",
