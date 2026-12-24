@@ -12,8 +12,8 @@
  */
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { EPSILON, NFA } from "../src/nfa.js";
-import { transitionKey } from "../src/types.js";
+import { EPSILON, NFA } from "@coding-adventures/state-machine/src/nfa.js";
+import { transitionKey } from "@coding-adventures/state-machine/src/types.js";
 
 // ============================================================
 // Helpers — reusable NFA definitions

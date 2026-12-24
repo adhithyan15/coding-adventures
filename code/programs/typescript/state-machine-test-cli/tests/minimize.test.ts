@@ -3,10 +3,10 @@
  */
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { DFA } from "../src/dfa.js";
-import { minimize } from "../src/minimize.js";
-import { NFA } from "../src/nfa.js";
-import { transitionKey } from "../src/types.js";
+import { DFA } from "@coding-adventures/state-machine/src/dfa.js";
+import { minimize } from "@coding-adventures/state-machine/src/minimize.js";
+import { NFA } from "@coding-adventures/state-machine/src/nfa.js";
+import { transitionKey } from "@coding-adventures/state-machine/src/types.js";
 
 describe("Minimize Basic", () => {
   it("should not reduce an already minimal DFA", () => {

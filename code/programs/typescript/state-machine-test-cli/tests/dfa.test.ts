@@ -12,9 +12,9 @@
  */
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { DFA } from "../src/dfa.js";
-import { transitionKey } from "../src/types.js";
-import type { TransitionRecord } from "../src/types.js";
+import { DFA } from "@coding-adventures/state-machine/src/dfa.js";
+import { transitionKey } from "@coding-adventures/state-machine/src/types.js";
+import type { TransitionRecord } from "@coding-adventures/state-machine/src/types.js";
 
 // ============================================================
 // Helper — reusable DFA definitions
