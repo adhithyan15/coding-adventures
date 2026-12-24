@@ -19,8 +19,10 @@
 
 - Loading refuses duplicate spellings or flag ids within one effective scope,
   and the names `__proto__`, `prototype` and `constructor`.
-- A flag is looked up in the scope where it stands: a command's flag typed
-  before the command, or a root flag typed before a command, is `unknown_flag`.
+- A flag is looked up in the scope where it stands, so a command's own flag
+  typed before the command (`tool --msg=x commit`) is now `unknown_flag`. So is
+  a root flag followed by a command, as before, now also when the command has a
+  flag of the same spelling (`tool -f sub` used to mean `sub`'s `-f`).
 - A boolean or count flag with an attached value (`--b=false`), and
   `--version=x`, are `unexpected_value`.
 - A flag with `default_when_present` takes no attached value in a single-dash
