@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt, or receipts/cpu.txt for check-cpu); gen-evidence and check-evidence read both committed receipts and (check-evidence) the claim manifest evidence/hw-claims.json; check-flatten reads the five committed receipts and nothing else. Each is a regular file, never a symlink, at most 1 MiB. A path containing .. is refused; any other path, absolute ones included, is the caller's choice (no directory confinement)."
+      "justification": "check, check-cpu, check-cpu-frame and check-mutation read the one receipt file the caller names (check-mutation --sample also receipts/mutation.txt); gen-adequacy-evidence reads receipts/mutation.txt, and check-adequacy-evidence that and the manifest it checks; gen-evidence, check-evidence, gen-boundary and check-boundary read both committed proof receipts, check-boundary also the boundary receipt, and check-evidence also the claim manifest evidence/hw-claims.json; check-flatten reads the six committed receipts and nothing else. Each is a regular file, never a symlink, at most 1 MiB. A path containing .. is refused; any other path, absolute ones included, is the caller's choice (no directory confinement)."
     },
     {
       "category": "fs",
@@ -19,25 +19,25 @@
       "category": "fs",
       "action": "create",
       "target": "*",
-      "justification": "gen and gen-evidence create the directory that holds the receipt or the manifest (create_dir_all) when it does not exist yet."
+      "justification": "Every gen verb creates the directory that holds its receipt or manifest (create_dir_all) when it does not exist yet."
     },
     {
       "category": "fs",
       "action": "write",
       "target": "*",
-      "justification": "gen writes the receipt, and gen-evidence the claim manifest, into a create_new temporary beside the target and renames it over the target, so a link planted at the target is replaced and never written through; check never writes."
+      "justification": "Every gen verb writes its receipt or manifest into a create_new temporary beside the target and renames it over the target, so a link planted at the target is replaced and never written through; no check verb writes."
     },
     {
       "category": "fs",
       "action": "delete",
       "target": "*",
-      "justification": "gen and gen-evidence remove only their own temporary file (created with create_new in the same call) when a write or the rename fails; it deletes no other file."
+      "justification": "The gen verbs remove only their own temporary file (created with create_new in the same call) when a write or the rename fails; it deletes no other file."
     },
     {
       "category": "env",
       "action": "read",
       "target": "*",
-      "justification": "Reads the command-line arguments (gen, check, gen-cpu, check-cpu, gen-evidence, check-evidence or check-flatten, and --receipt or --manifest); no environment variable is read."
+      "justification": "Reads the command-line arguments (gen, check, gen-cpu, check-cpu, gen-cpu-frame, check-cpu-frame, gen-mutation, check-mutation, gen-evidence, check-evidence, gen-adequacy-evidence, check-adequacy-evidence, gen-boundary, check-boundary or check-flatten, and --receipt, --manifest or --sample); no environment variable is read."
     },
     {
       "category": "stdout",

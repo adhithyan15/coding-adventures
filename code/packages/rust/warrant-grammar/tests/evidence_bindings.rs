@@ -292,6 +292,19 @@ fn spec_and_output_are_plain_relative_paths_pinned_to_the_package() {
             "output {bad:?} rejected by the parser"
         );
     }
+    // A contract of the package's own name is the second legal spec path.
+    let contract = with("code/specs/p.warrant", "code/specs/contracts/p/p.warrant")
+        .expect("plain relative path parses");
+    assert!(contract.validate_paths("p").is_ok());
+    for bad in [
+        "code/specs/contracts/other/other.warrant",
+        "code/specs/contracts/p/other.warrant",
+        "code/specs/contracts/p.warrant",
+        "code/specs/contracts/p/sub/p.warrant",
+    ] {
+        let b = with("code/specs/p.warrant", bad).expect("plain relative path parses");
+        assert!(b.validate_paths("p").is_err(), "{bad}");
+    }
     // Plain but not pinned: another package's spec, a deeper or non-.rs output.
     for (from, to) in [
         ("code/specs/p.warrant", "code/specs/other.warrant"),

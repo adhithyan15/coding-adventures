@@ -1,0 +1,33 @@
+[package]
+name = "ui2d-hud-layout"
+version = "0.1.0"
+edition = "2021"
+description = "ITEM-40: Pure integer, zero-alloc-hot-loop deterministic 2D HUD, menu, progress-bar, and 9-slice panel layout brick emitting into game-render-list"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+game-render-list = { path = "../game-render-list" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false
