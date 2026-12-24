@@ -57,11 +57,21 @@
 //! raising a size limit trades a typed error for a possible abort. Keep the
 //! limits for untrusted patterns at or near the defaults.
 //!
-//! To size a raised limit: compiling took about **750 to 1000 bytes per
-//! instruction, depending on the pattern**, at the peak, measured with every
-//! limit at `u64::MAX` (2^22 instructions take about 3 to 4 GiB; 2^24 needed
-//! more than 12 GB). This is a measurement on one 64-bit machine, not a
-//! bound.
+//! To size a raised limit: **lowering** took about **750 to 1000 bytes per
+//! instruction, depending on the pattern**, at the peak, on the patterns that
+//! were measured, with every limit at `u64::MAX` (2^22 instructions take
+//! about 3 to 4 GiB; 2^24 needed more than 12 GB). This is a measurement on
+//! one 64-bit machine, not a bound.
+//!
+//! **The ambiguity check can use far more.** Its memory grows with the pairs
+//! of states it visits, about `p x q` for two parts of `p` and `q`
+//! instructions, not with the instructions. A choice between
+//! `repeat("a" * 2000, 0, ∞)` then `"b"` and `repeat("a" * 1999, 0, ∞)` then
+//! `"c"` allocates about 1.18 GiB of heap at its peak, about 300 KB per
+//! instruction, with every limit at its maximum (accepting it takes a
+//! `max_ambiguity_check_bytes` of about 1.9 GiB). Of the byte limits, only
+//! `max_ambiguity_check_bytes` bounds this memory, so whoever raises limits
+//! should size that one explicitly.
 
 /// Finite ceilings for compiling and running one pattern.
 ///
@@ -69,9 +79,13 @@
 /// memory these limits allow is allocated infallibly, so a limit larger than
 /// the machine can hold ends the process instead of returning an error. Keep
 /// the limits for untrusted patterns at or near [`Limits::default`].
-/// Compiling took about 750 to 1000 bytes per instruction, depending on the
-/// pattern, at the peak (measured, not a bound), so `max_instructions` of
-/// 2^22 allows about 3 to 4 GiB.
+/// Lowering took about 750 to 1000 bytes per instruction, depending on the
+/// pattern, at the peak (on the measured patterns, not a bound), so
+/// `max_instructions` of 2^22 allows about 3 to 4 GiB for it.
+///
+/// **The ambiguity check can use far more** (about `p x q` state pairs;
+/// about 300 KB per instruction has been seen). That memory is bounded only
+/// by `max_ambiguity_check_bytes`, so size it explicitly when raising limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// IR nodes.

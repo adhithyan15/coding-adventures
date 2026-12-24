@@ -219,9 +219,14 @@ assert_eq!(flipped, "1=a 2=b");
   template, and again for every match, even for parts that write nothing.
 - **Raising a size limit** can turn a typed error into an abort: much of the
   memory is allocated infallibly. Keep the limits for untrusted patterns at or
-  near the defaults. Compiling peaked at about 750 to 1000 bytes per
-  instruction, depending on the pattern (measured with every limit at
-  `u64::MAX`, not a bound). See SAFEX21 §12.2.
+  near the defaults. Lowering peaked at about 750 to 1000 bytes per
+  instruction, depending on the pattern (on the patterns measured with every
+  limit at `u64::MAX`, not a bound). The ambiguity check can use far more,
+  because it grows with about `p × q` pairs of states:
+  `choice(seq(repeat("a"*2000, 0, ∞), "b"), seq(repeat("a"*1999, 0, ∞), "c"))`
+  allocates about 1.18 GiB of heap at its peak, about 300 KB per instruction,
+  with every limit at its maximum. Only `max_ambiguity_check_bytes` bounds that memory, so size it
+  explicitly when raising limits. See SAFEX21 §12.2.
 - **Cost.** One search is modelled as at most `P × (N + 1)` steps. `find_all`,
   `split` and `replace` remember the states that led nowhere (Reps, TOPLAS
   1998), so `a|a*b` over `aaaa…` is linear: modelled at `3 × P × (N + 1)`

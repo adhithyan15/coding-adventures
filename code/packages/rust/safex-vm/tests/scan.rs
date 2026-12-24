@@ -145,6 +145,33 @@ fn each_line_never_looks_past_its_line() {
 
 // --- Refusals ------------------------------------------------------------------
 
+/// The stops are priced against what is left of `max_compile_steps` before
+/// their automaton is built, and building it is what finds an overlap. So
+/// which of the two refusals comes back says on which side of the limit the
+/// price fell.
+#[test]
+fn the_price_of_the_stops_is_held_to_the_compile_budget_exactly() {
+    let refusal = |p: &Pattern, max_compile_steps| {
+        let limits = Limits {
+            max_compile_steps,
+            ..Limits::default()
+        };
+        let e = CheckedPattern::compile(p, limits).expect_err("must be refused");
+        e.id.as_str()
+    };
+    // "ab" and "abab": (6 characters + 1) x (2 different + 1) = 21. A price
+    // equal to the limit is within it, so the overlap is what is reported.
+    let alone = up_to(Extent::Search, &["ab", "abab"], false);
+    assert_eq!(refusal(&alone, 21), "SFX-PRIM-004");
+    // After "x", which costs (1 + 1) x (1 + 1) = 4, the total is 25: one over.
+    let after = pattern(Extent::Search, |ir| {
+        let x = ir.scan_up_to(&["x"], false);
+        let both = ir.scan_up_to(&["ab", "abab"], false);
+        ir.seq(&[x, both])
+    });
+    assert_eq!(refusal(&after, 24), "SFX-LIM-004");
+}
+
 #[test]
 fn overlapping_or_empty_stops_are_refused() {
     for stops in [&["a", "ab"][..], &["ab", "b"], &["abc", "b"], &["ab", "ab"]] {
