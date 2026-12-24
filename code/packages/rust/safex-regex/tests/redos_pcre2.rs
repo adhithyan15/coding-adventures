@@ -7,9 +7,12 @@
 //! writes out as copies, it **goes on** to the next copy.
 //!
 //! Random patterns built from those shapes (counted groups over bodies that
-//! can match nothing, empty alternatives, lazy `??`) are run on long attack
-//! texts by `pcre2test`, by its interpreter and, where it has one, its JIT,
-//! with the match limits raised. One that is slow must not be `NoneFound`.
+//! can match nothing, empty alternatives, lazy `??`), and from classes that
+//! PCRE2 reads otherwise than Rust does (`\W`, `\S`, `[[:alpha:]]`, `\v`)
+//! beside non-ASCII characters, are run on long attack texts by `pcre2test`:
+//! in UTF mode without and with UCP, by its interpreter and, where it has
+//! one, its JIT, with the match limits raised. One that is slow in any of
+//! them must not be `NoneFound`.
 //!
 //! ```sh
 //! cargo test --release -p safex-regex --test redos_pcre2 -- --ignored --nocapture
@@ -37,6 +40,9 @@ const PATIENCE: Duration = Duration::from_millis(600);
 /// Patterns a seed must have run to an answer, and found slow.
 const COMPARED_FLOOR: usize = 1_900;
 const SLOW_FLOOR: usize = 100;
+/// This many runs in a row stopped by the clock: the oracle is hung, or the
+/// machine cannot measure, and going on would take hours to say nothing.
+const MOST_TIMEOUTS: u32 = 20;
 
 /// (the repeated unit, the end). The end holds `b` and `c`, which PCRE2 looks
 /// for before it tries to match.
@@ -48,15 +54,32 @@ const ATTACKS: &[(&str, &str)] = &[
     (r"a\x20", "!bc"),
     ("a", ""),
     ("b", "!"),
+    ("é", "!bc"),
+    ("²", "!bc"),
+    ("٣", "!bc"),
+    ("\u{A0}", "!bc"),
+    ("\u{85}", "!bc"),
+    (r"\x0a", "!bc"),
+    ("é", ""),
 ];
 /// Short texts first: an exponential pattern is caught on them.
 const LENGTHS: &[usize] = &[10, 26, 2_000];
 
-#[derive(Clone, Copy, PartialEq)]
-enum Engine {
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Matcher {
     Interpreter,
     Jit,
 }
+
+/// PCRE2 reads `\w`, `\d`, `\s` and `[[:name:]]` as ASCII under `utf`, and
+/// by Unicode properties under `utf,ucp`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    Utf,
+    Ucp,
+}
+
+type Engine = (Mode, Matcher);
 
 #[derive(Debug, PartialEq)]
 enum Speed {
@@ -67,20 +90,25 @@ enum Speed {
 }
 
 /// The input for one pattern, and how many texts it holds.
-fn script(pattern: &str, engine: Engine) -> (String, usize) {
-    let jit = match engine {
-        Engine::Interpreter => "",
-        Engine::Jit => ",jit,jitverify",
+fn script(pattern: &str, (mode, matcher): Engine) -> (String, usize) {
+    let jit = match matcher {
+        Matcher::Interpreter => "",
+        Matcher::Jit => ",jit,jitverify",
+    };
+    let ucp = match mode {
+        Mode::Utf => "",
+        Mode::Ucp => ",ucp",
     };
     let mut input = format!(
         "#subject match_limit=4294967295,depth_limit=4294967295,heap_limit=1000000\n\
-         /{pattern}/utf{jit}\n"
+         /{pattern}/utf{ucp}{jit}\n"
     );
     let mut texts = 0;
     for &length in LENGTHS {
         for &(unit, end) in ATTACKS {
-            let times = length / unit.replace(r"\x20", " ").len();
-            let stack = if engine == Engine::Jit {
+            let plain = unit.replace(r"\x20", " ").replace(r"\x0a", "\n");
+            let times = length / plain.chars().count();
+            let stack = if matcher == Matcher::Jit {
                 "\\=jitstack=65536"
             } else {
                 ""
@@ -92,15 +120,31 @@ fn script(pattern: &str, engine: Engine) -> (String, usize) {
     (input + "\n", texts)
 }
 
+/// Runs in a row that the clock stopped.
+#[derive(Default)]
+struct Watch(u32);
+
+impl Watch {
+    fn timed_out(&mut self) {
+        self.0 += 1;
+        assert!(
+            self.0 < MOST_TIMEOUTS,
+            "{MOST_TIMEOUTS} oracle timeouts in a row"
+        );
+    }
+}
+
 /// Run one pattern once.
-fn run(pattern: &str, engine: Engine) -> Speed {
+fn run(watch: &mut Watch, pattern: &str, engine: Engine) -> Speed {
     let (input, texts) = script(pattern, engine);
     let mut command = Command::new("pcre2test");
     command.arg("-q");
     let started = Instant::now();
     let Some(output) = run_bounded(&mut command, input.into_bytes(), PATIENCE) else {
+        watch.timed_out();
         return Speed::Slow;
     };
+    watch.0 = 0;
     let took = started.elapsed();
     assert!(
         output.status.success(),
@@ -123,7 +167,7 @@ fn run(pattern: &str, engine: Engine) -> Speed {
             limit || !(line.starts_with("Failed") || line.starts_with("Error")),
             "pcre2test: {line} on {pattern:?}"
         );
-        if engine == Engine::Jit && (matched || missed) && line.starts_with("No match") {
+        if engine.1 == Matcher::Jit && (matched || missed) {
             assert!(line.contains("(JIT)"), "not run by the JIT: {pattern:?}");
         }
         gave_up |= limit;
@@ -140,12 +184,12 @@ fn run(pattern: &str, engine: Engine) -> Speed {
 /// The answers of the engines. They stop at the first that is slow. Before
 /// a slow answer condemns a pattern called clean it is asked for twice: one
 /// slow process start is not the pattern.
-fn speeds(pattern: &str, engines: &[Engine], clean: bool) -> Vec<Speed> {
+fn speeds(watch: &mut Watch, pattern: &str, engines: &[Engine], clean: bool) -> Vec<Speed> {
     let mut speeds = Vec::new();
     for &engine in engines {
-        let mut speed = run(pattern, engine);
+        let mut speed = run(watch, pattern, engine);
         if clean && speed == Speed::Slow {
-            speed = run(pattern, engine);
+            speed = run(watch, pattern, engine);
         }
         let done = speed != Speed::Fast;
         speeds.push(speed);
@@ -157,26 +201,58 @@ fn speeds(pattern: &str, engines: &[Engine], clean: bool) -> Vec<Speed> {
 }
 
 /// The engines there are, each shown to tell slow from fast.
-fn engines() -> Vec<Engine> {
+fn engines(watch: &mut Watch) -> Vec<Engine> {
     // `-C jit` prints 1 or 0.
     let mut command = Command::new("pcre2test");
     command.args(["-C", "jit"]);
     let output = run_bounded(&mut command, Vec::new(), PATIENCE).expect("pcre2test answers");
-    let engines = match String::from_utf8_lossy(&output.stdout).trim() {
-        "1" => vec![Engine::Interpreter, Engine::Jit],
-        "0" => vec![Engine::Interpreter],
+    let matchers: &[Matcher] = match String::from_utf8_lossy(&output.stdout).trim() {
+        "1" => &[Matcher::Interpreter, Matcher::Jit],
+        "0" => &[Matcher::Interpreter],
         other => panic!("pcre2test -C jit said {other:?}"),
     };
-    for &engine in &engines {
-        assert_eq!(run("abc", engine), Speed::Fast, "the control pattern");
-        assert_eq!(run("^(a|a)*$", engine), Speed::Slow, "the slow control");
+    let mut engines = Vec::new();
+    for &matcher in matchers {
+        for mode in [Mode::Utf, Mode::Ucp] {
+            let engine = (mode, matcher);
+            assert_eq!(run(watch, "abc", engine), Speed::Fast, "the control");
+            assert_eq!(run(watch, "^(a|a)*$", engine), Speed::Slow, "slow control");
+            engines.push(engine);
+        }
+        // The two modes really do read a class differently.
+        let (utf, ucp) = ((Mode::Utf, matcher), (Mode::Ucp, matcher));
+        assert_eq!(run(watch, r"^(?:\W|é)*$", utf), Speed::Slow, "utf");
+        assert_eq!(run(watch, r"^(?:\W|é)*$", ucp), Speed::Fast, "ucp");
+        assert_eq!(run(watch, r"^(?:\w|é)*$", utf), Speed::Fast, "utf");
+        assert_eq!(run(watch, r"^(?:\w|é)*$", ucp), Speed::Slow, "ucp");
     }
     engines
 }
 
 const LEAVES: &[&str] = &[
-    "a", "a", "a", "b", ";", " ", "x", ".", r"\w", r"\s", "[ab]", "[^a]",
+    "a", "a", "a", "b", ";", " ", "x", ".", r"\w", r"\s", "[ab]", "[^a]", "é", "²", "٣", r"\x{A0}",
 ];
+
+/// Classes that engines read differently.
+const CLASSES: &[&str] = &[
+    r"\w",
+    r"\W",
+    r"\d",
+    r"\D",
+    r"\s",
+    r"\S",
+    r"\v",
+    "[[:alpha:]]",
+    "[[:^alpha:]]",
+    "[[:space:]]",
+    "[[:punct:]]",
+    r"[^\w;]",
+    r"[\d;]",
+    r"[^\s]",
+];
+
+/// Characters on which the readings differ.
+const DISPUTED: &[&str] = &["é", "²", "٣", r"\x{A0}", r"\x{85}", r"\x{180E}", r"\n", "a"];
 
 /// Bodies that can match nothing, in the orders that differ.
 const NULLABLE: &[&str] = &[
@@ -203,6 +279,12 @@ const COUNTS: &[&str] = &[
 fn atom(g: &mut Seeded, depth: u32) -> String {
     if g.chance(4) {
         return format!("{}{}", g.pick(NULLABLE), g.pick(COUNTS));
+    }
+    if g.chance(12) {
+        // A class beside a character it may or may not hold, repeated.
+        let count = g.pick(&["*", "*", "+", "{1,30}", "{0,30}"]);
+        let (class, other) = (g.pick(CLASSES), g.pick(DISPUTED));
+        return format!("(?:{class}|{other}){count}");
     }
     if depth >= 3 || g.0.bounded(100) < 55 {
         let leaf = g.pick(LEAVES);
@@ -240,17 +322,19 @@ fn pattern(g: &mut Seeded) -> String {
 #[test]
 #[ignore = "needs pcre2test on the PATH; run locally"]
 fn whatever_pcre2_is_slow_on_is_not_called_clean() {
-    let engines = engines();
+    let mut watch = Watch::default();
+    let engines = engines(&mut watch);
     let options = Options::rust();
     for seed in SEEDS {
         let (mut compared, mut refused, mut clean) = (0, 0, 0);
         let (mut slow, mut flagged, mut possible, mut not_analysed) = (0, 0, 0, 0);
-        let mut slow_by = [0_usize; 2];
+        let mut slow_by = vec![0_usize; engines.len()];
         let mut missed = Vec::new();
         for case in 0..CASES {
             let pattern = pattern(&mut Seeded::new(seed.wrapping_add(case)));
             let verdict = explain(&pattern, &options).backtracking;
-            let speeds = speeds(&pattern, &engines, verdict == Exposure::NoneFound);
+            let clean_one = verdict == Exposure::NoneFound;
+            let speeds = speeds(&mut watch, &pattern, &engines, clean_one);
             if speeds.contains(&Speed::Refused) {
                 refused += 1;
                 continue;
@@ -274,10 +358,9 @@ fn whatever_pcre2_is_slow_on_is_not_called_clean() {
         }
         println!(
             "REDOS-PCRE2 | seed {seed:#x}: {compared} patterns compared ({refused} PCRE2 refuses), \
-             {slow} slow ({} by the interpreter, {} by the JIT alone): {flagged} flagged, {possible} possible, \
-             {not_analysed} not analysed, {} called clean; {clean} clean overall",
-            slow_by[0],
-            slow_by[1],
+             {slow} slow (first by {engines:?}: {slow_by:?}): {flagged} flagged, \
+             {possible} possible, {not_analysed} not analysed, {} called clean; \
+             {clean} clean overall",
             missed.len()
         );
         for p in missed.iter().take(20) {
@@ -286,5 +369,19 @@ fn whatever_pcre2_is_slow_on_is_not_called_clean() {
         assert!(missed.is_empty());
         assert!(compared >= COMPARED_FLOOR, "only {compared} compared");
         assert!(slow >= SLOW_FLOOR, "too few slow patterns to mean anything");
+    }
+}
+
+/// A run of stopped matches ends the test, and an answer starts the count
+/// again.
+#[test]
+#[should_panic(expected = "oracle timeouts in a row")]
+fn a_hung_oracle_is_given_up_on() {
+    let mut hung = Command::new("sleep");
+    hung.arg("5");
+    assert!(run_bounded(&mut hung, Vec::new(), Duration::from_millis(100)).is_none());
+    let mut watch = Watch::default();
+    for _ in 0..MOST_TIMEOUTS {
+        watch.timed_out();
     }
 }
