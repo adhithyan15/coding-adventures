@@ -324,6 +324,9 @@ func repositoryRelativePackagePath(pkg discovery.Package) (string, error) {
 		candidate = "code/programs/" + identity[0] + "/" + identity[2]
 	} else if len(identity) == 2 {
 		candidate = "code/packages/" + identity[0] + "/" + identity[1]
+	} else if len(identity) > 2 && identity[0] == "adj" {
+		// ADJ packages are named by their whole path below packages/adj.
+		candidate = "code/packages/" + pkg.Name
 	} else {
 		return "", fmt.Errorf("cannot derive repository-relative package path")
 	}
