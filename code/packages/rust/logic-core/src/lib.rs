@@ -39,7 +39,8 @@
 //! backtracking — to be added in a later crate — a matter of dropping
 //! references rather than undoing writes.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -210,6 +211,22 @@ pub enum Term {
     Compound { functor: String, args: Vec<Term> },
 }
 
+impl Term {
+    /// What copying this node alone costs, in units of about one small node:
+    /// names, text and digits count by their length, so a budget cannot be
+    /// passed by one huge atom, variable name or number.
+    pub fn node_weight(&self) -> usize {
+        let text = match self {
+            Term::Atom(s) | Term::Str(s) => s.len(),
+            Term::Compound { functor, .. } => functor.len(),
+            Term::Var(v) => v.display_name.as_ref().map_or(0, String::len),
+            Term::Num(Number::Exact(d)) => d.mantissa().num_limbs() * 4,
+            Term::Num(_) => 0,
+        };
+        1 + text / 64
+    }
+}
+
 impl fmt::Display for Term {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -346,6 +363,27 @@ impl Substitution {
         current
     }
 
+    /// [`resolve_ref`](Self::resolve_ref) that pays one unit of `work` per
+    /// binding followed. Variables can be bound in long chains, and following
+    /// one again for each use costs far more than the terms involved suggest.
+    pub fn resolve_within<'a>(
+        &'a self,
+        term: &'a Term,
+        work: &mut u64,
+    ) -> Result<&'a Term, UnifyBudgetExceeded> {
+        let mut current = term;
+        while let Term::Var(v) = current {
+            match self.bindings.get(&v.id) {
+                Some(bound) => {
+                    *work = work.checked_sub(1).ok_or(UnifyBudgetExceeded)?;
+                    current = bound;
+                }
+                None => break,
+            }
+        }
+        Ok(current)
+    }
+
     /// How many term nodes the bindings hold, which is what copying this
     /// substitution costs. Counting stops once it passes `limit`.
     pub fn term_nodes(&self, limit: usize) -> usize {
@@ -354,7 +392,7 @@ impl Substitution {
         for bound in self.bindings.values() {
             stack.push(bound);
             while let Some(term) = stack.pop() {
-                nodes += 1;
+                nodes += term.node_weight();
                 if let Term::Compound { args, .. } = term {
                     stack.extend(args);
                 }
@@ -375,11 +413,133 @@ impl Substitution {
     /// walking through bindings. Used by [`unify`] to implement the
     /// occurs-check.
     fn occurs(&self, var_id: u64, term: &Term) -> bool {
-        match self.walk(term) {
+        // By reference: `walk` would copy the whole subterm at every level.
+        match self.resolve_ref(term) {
             Term::Var(v) => v.id == var_id,
             Term::Compound { args, .. } => args.iter().any(|a| self.occurs(var_id, a)),
             _ => false,
         }
+    }
+}
+
+/// A metered unification used up its allowance before reaching an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnifyBudgetExceeded;
+
+/// [`unify`] with every node it visits or copies paid for out of `work`.
+///
+/// Same answers as `unify`. It differs in cost: the substitution is copied once
+/// and then extended in place, and the occurs-check looks at each variable once.
+/// Terms that share bindings can be exponentially larger than the program that
+/// describes them, so a caller that must finish needs the walk itself to stop;
+/// checking the size of the inputs first is not enough.
+pub fn unify_within(
+    a: &Term,
+    b: &Term,
+    subst: &Substitution,
+    work: &mut u64,
+) -> Result<Option<Substitution>, UnifyBudgetExceeded> {
+    let mut out = subst.clone();
+    let unified = Metered {
+        subst: &mut out,
+        work,
+    }
+    .unify(a, b)?;
+    Ok(unified.then_some(out))
+}
+
+/// The state of one [`unify_within`] call.
+struct Metered<'a> {
+    subst: &'a mut Substitution,
+    work: &'a mut u64,
+}
+
+impl Metered<'_> {
+    fn spend(&mut self, amount: usize) -> Result<(), UnifyBudgetExceeded> {
+        *self.work = self
+            .work
+            .checked_sub(amount as u64)
+            .ok_or(UnifyBudgetExceeded)?;
+        Ok(())
+    }
+
+    /// Pay for copying `term` as written, stopping as soon as the money does.
+    fn pay_for_copy(&mut self, term: &Term) -> Result<(), UnifyBudgetExceeded> {
+        let mut stack = vec![term];
+        while let Some(term) = stack.pop() {
+            self.spend(term.node_weight())?;
+            if let Term::Compound { args, .. } = term {
+                stack.extend(args);
+            }
+        }
+        Ok(())
+    }
+
+    /// What `term` stands for. A bound variable's value lives in the
+    /// substitution that is about to change, so it is copied out.
+    fn resolve<'t>(&mut self, term: &'t Term) -> Result<Cow<'t, Term>, UnifyBudgetExceeded> {
+        if !matches!(term, Term::Var(_)) {
+            return Ok(Cow::Borrowed(term));
+        }
+        let value = self.subst.resolve_within(term, self.work)?.clone();
+        self.pay_for_copy(&value)?;
+        Ok(Cow::Owned(value))
+    }
+
+    fn unify(&mut self, a: &Term, b: &Term) -> Result<bool, UnifyBudgetExceeded> {
+        self.spend(1)?;
+        let a = self.resolve(a)?;
+        let b = self.resolve(b)?;
+        match (a.as_ref(), b.as_ref()) {
+            (Term::Var(va), Term::Var(vb)) if va.id == vb.id => Ok(true),
+            (Term::Var(va), _) => self.bind(va.id, b.as_ref()),
+            (_, Term::Var(vb)) => self.bind(vb.id, a.as_ref()),
+            (Term::Atom(x), Term::Atom(y)) | (Term::Str(x), Term::Str(y)) => {
+                self.spend(x.len() / 64)?;
+                Ok(x == y)
+            }
+            (Term::Num(x), Term::Num(y)) => Ok(x == y),
+            (
+                Term::Compound {
+                    functor: fx,
+                    args: ax,
+                },
+                Term::Compound {
+                    functor: fy,
+                    args: ay,
+                },
+            ) if fx == fy && ax.len() == ay.len() => {
+                for (x, y) in ax.iter().zip(ay.iter()) {
+                    if !self.unify(x, y)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn bind(&mut self, var_id: u64, value: &Term) -> Result<bool, UnifyBudgetExceeded> {
+        let mut seen = HashSet::new();
+        let mut stack = vec![value];
+        while let Some(term) = stack.pop() {
+            // Field by field: `stack` borrows the substitution.
+            *self.work = self.work.checked_sub(1).ok_or(UnifyBudgetExceeded)?;
+            match term {
+                Term::Var(v) if v.id == var_id => return Ok(false),
+                Term::Var(v) => {
+                    if seen.insert(v.id) {
+                        stack.extend(self.subst.bindings.get(&v.id));
+                    }
+                }
+                Term::Compound { args, .. } => stack.extend(args),
+                _ => {}
+            }
+        }
+        self.pay_for_copy(value)?;
+        self.subst.bindings.insert(var_id, value.clone());
+        Ok(true)
     }
 }
 
@@ -499,8 +659,14 @@ mod tests {
         assert_eq!(exact("100").to_string(), "100");
         // Extreme magnitudes render exactly as the corresponding `f64` would (the whole point of
         // the ≤17-digit branch: `Exact` and `Float` print the same string for any f64-sized value).
-        assert_eq!(exact("6.62607015e-34").to_string(), format!("{}", 6.62607015e-34_f64));
-        assert_eq!(exact("6.02214076e23").to_string(), format!("{}", 6.02214076e23_f64));
+        assert_eq!(
+            exact("6.62607015e-34").to_string(),
+            format!("{}", 6.62607015e-34_f64)
+        );
+        assert_eq!(
+            exact("6.02214076e23").to_string(),
+            format!("{}", 6.02214076e23_f64)
+        );
         // > 17 significant digits: every exact digit prints (this is the NX-2 win).
         let pi = "3.141592653589793238462643383279502884197";
         assert_eq!(exact(pi).to_string(), pi);
@@ -577,6 +743,79 @@ mod tests {
     #[test]
     fn unify_int_and_float_does_not_succeed() {
         assert!(unify(&int(1), &float(1.0), &Substitution::empty()).is_none());
+    }
+
+    #[test]
+    fn occurs_check_on_a_deep_term_does_not_copy_it_per_level() {
+        let heavy = "a".repeat(500_000);
+        let mut deep = atom("end");
+        for _ in 0..400 {
+            deep = compound("f", vec![atom(&heavy), deep]);
+        }
+        let started = std::time::Instant::now();
+        let x = Term::Var(var("X"));
+        assert!(unify(&x, &deep, &Substitution::empty()).is_some());
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
+    fn long_names_and_numbers_weigh_by_their_size() {
+        let long = "v".repeat(6_400);
+        assert!(Term::Var(var(&long)).node_weight() > 100);
+        let digits: bignum_core::BigDecimal = "7".repeat(3_000).parse().unwrap();
+        assert!(Term::Num(Number::Exact(digits)).node_weight() > 10);
+    }
+
+    #[test]
+    fn following_a_binding_chain_is_paid_per_link() {
+        let vars: Vec<LogicVar> = (0..11).map(|_| var("X")).collect();
+        let mut subst = Substitution::empty();
+        for pair in vars.windows(2) {
+            subst = subst.extend(pair[0].id, Term::Var(pair[1].clone()));
+        }
+        let first = Term::Var(vars[0].clone());
+        let mut work = 10;
+        assert!(subst.resolve_within(&first, &mut work).is_ok());
+        assert_eq!(work, 0);
+        assert!(subst.resolve_within(&first, &mut work).is_err());
+    }
+
+    #[test]
+    fn metered_unify_answers_as_unify_does() {
+        let (x, y) = (var("X"), var("Y"));
+        let (vx, vy) = (Term::Var(x.clone()), Term::Var(y.clone()));
+        let cases = [
+            (vx.clone(), atom("a")),
+            (atom("a"), atom("b")),
+            (vx.clone(), vy.clone()),
+            (
+                compound("f", vec![vx.clone(), atom("b")]),
+                compound("f", vec![atom("a"), vy.clone()]),
+            ),
+            (
+                compound("f", vec![vx.clone(), vx.clone()]),
+                compound("f", vec![atom("a"), atom("b")]),
+            ),
+            (vx.clone(), compound("f", vec![vx.clone()])),
+            (
+                compound("f", vec![vx.clone(), vy.clone()]),
+                compound("f", vec![vy.clone(), compound("g", vec![vx.clone()])]),
+            ),
+        ];
+        for (a, b) in cases {
+            let mut work = 1_000;
+            assert_eq!(
+                unify_within(&a, &b, &Substitution::empty(), &mut work),
+                Ok(unify(&a, &b, &Substitution::empty())),
+                "{a} {b}"
+            );
+        }
+        let mut work = 1;
+        let pair = compound("f", vec![atom("a"), atom("b")]);
+        assert_eq!(
+            unify_within(&pair, &pair, &Substitution::empty(), &mut work),
+            Err(UnifyBudgetExceeded)
+        );
     }
 
     #[test]

@@ -387,7 +387,7 @@ decision. The rules apply in this order:
 |---|---|---|
 | 1 | no hypotheses | `empty` |
 | 2 | a predicate could not be evaluated safely | `indeterminate`, with the evaluation reason |
-| 3 | no hypothesis tied for the top posterior has support | `indeterminate`, reason `no_support` |
+| 3 | no hypothesis tied for the top posterior has support | `indeterminate`, reason `no_support`, or `search_limit_exceeded` if a support search gave up |
 | 4 | the leader still wins when every open uncertainty resolves against it (or it is the only hypothesis) | `determinate` |
 | 5 | otherwise, including an exact tie | `kickback` |
 
@@ -401,8 +401,13 @@ A hypothesis **has support** when at least one of these holds:
 A declared contribution whose evidence was never observed is not support, and
 neither is an `uncertain` marker. A proof through probabilistic facts or rules
 counts as support even though LR aggregation does not move the posterior by it.
-A search that hit a resolution limit found no proof, so it also reports
-`no_support`. Without support the posterior is the uniform
+The search for a proof is bounded in work, stored results and term size, because
+a knowledge base is untrusted input. A search that gives up has shown neither
+support nor its absence: unless another tied hypothesis is backed, the reason is
+`search_limit_exceeded`. Observed facts and applied contributions are checked
+before any search, and the tied hypotheses' searches split one work allowance
+equally, so the verdict does not depend on query order.
+Without support the posterior is the uniform
 default `0.5`, which records that nothing is known. Reporting it as a decision
 would make a misspelled query (`? flu` where nothing concludes `flu`) look like
 an answer. The same rule covers an unsupported `0.5` that would out-rank a

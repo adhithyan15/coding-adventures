@@ -7999,6 +7999,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-flat-check"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hnl-flat",
+]
+
+[[package]]
 name = "hnl-verilog"
 version = "0.1.0"
 dependencies = [
