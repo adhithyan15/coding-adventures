@@ -7,6 +7,7 @@
 //! drops it recurses.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// Ranges that are either one of the built-in tables or built from the source.
@@ -83,6 +84,23 @@ pub(crate) struct Ast {
     pub(crate) refused: Vec<usize>,
     /// One entry per capture group, in group-number order.
     pub(crate) group_names: Vec<Option<String>>,
+    /// Nodes (characters and classes) that another engine may read as more
+    /// than the dialect does: node to set, in `widened`. Only the backtracking
+    /// analysis looks here (see [`crate::readings`]); matching never does.
+    pub(crate) analysed_as: BTreeMap<usize, usize>,
+    /// The distinct widened sets, so that repeats share one.
+    pub(crate) widened: Vec<Set>,
+    /// A widened set did not fit its budget: silence about this tree means
+    /// nothing.
+    pub(crate) widening_incomplete: bool,
+}
+
+impl Ast {
+    /// The set the backtracking analysis reads at `node`, if wider.
+    pub(crate) fn analysis_set(&self, node: usize) -> Option<&[(u32, u32)]> {
+        let &index = self.analysed_as.get(&node)?;
+        self.widened.get(index).map(|set| &**set)
+    }
 }
 
 /// The children of a node, in order.

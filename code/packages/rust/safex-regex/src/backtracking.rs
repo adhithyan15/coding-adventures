@@ -15,6 +15,9 @@
 //! Testing the Ambiguity of Finite Automata" (DLT 2008), give the product
 //! constructions.
 //!
+//! For the Rust dialect the states of that NFA read classes as widely as any
+//! engine the pattern may move to (see `crate::readings`).
+//!
 //! ```text
 //! EDA   some state q has two different paths q -> q over one word w
 //!       => 2^k paths on w^k: exponential                  (a|a)*, (a+)+

@@ -22,7 +22,8 @@
 
 mod support;
 
-use safex_regex::{explain, Exposure, Options};
+use safex_regex::{compile, explain, Exposure, Options};
+use safex_vm::NodeKind;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -60,6 +61,9 @@ require('readline').createInterface({ input: process.stdin })
 /// Longer than any answer takes, unless Node is stuck in one match: V8 does
 /// not let a script interrupt some blow-ups, so the process is killed.
 const PATIENCE: Duration = Duration::from_millis(1_000);
+/// This many patterns in a row without an answer: the oracle is hung, or the
+/// machine cannot measure, and going on would take hours to say nothing.
+const MOST_TIMEOUTS: u32 = 20;
 
 struct Worker {
     child: Child,
@@ -68,13 +72,12 @@ struct Worker {
 }
 
 impl Worker {
-    fn start() -> Self {
-        let mut child = Command::new("node")
-            .args(["-e", SCRIPT])
+    fn start(mut oracle: Command) -> Self {
+        let mut child = oracle
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .expect("node is on the path");
+            .expect("the oracle is on the path");
         let input = child.stdin.take().expect("piped");
         let output = child.stdout.take().expect("piped");
         let (send, answers) = channel();
@@ -101,21 +104,37 @@ impl Worker {
     }
 }
 
-/// The patterns Node is slow on, and how many it refuses.
-fn ask_node(patterns: &[String]) -> (Vec<usize>, usize) {
-    let (mut slow, mut bad) = (Vec::new(), 0);
-    let mut worker = Worker::start();
+fn node() -> Command {
+    let mut node = Command::new("node");
+    node.args(["-e", SCRIPT]);
+    node
+}
+
+/// The patterns the oracle is slow on, and how many it refuses.
+fn ask(oracle: fn() -> Command, patience: Duration, patterns: &[String]) -> (Vec<usize>, usize) {
+    let (mut slow, mut bad, mut unanswered) = (Vec::new(), 0, 0);
+    let mut worker = Worker::start(oracle());
     for (i, pattern) in patterns.iter().enumerate() {
         let hex: String = pattern.bytes().map(|b| format!("{b:02x}")).collect();
         writeln!(worker.input, "{hex}").expect("node reads");
-        match worker.answers.recv_timeout(PATIENCE).as_deref() {
+        let answer = worker.answers.recv_timeout(patience);
+        if answer.is_ok() {
+            unanswered = 0;
+        }
+        match answer.as_deref() {
             Ok("fast") => {}
             Ok("bad") => bad += 1,
             Ok("slow") => slow.push(i),
             Ok(other) => panic!("unexpected answer {other:?}"),
             Err(RecvTimeoutError::Timeout) => {
                 slow.push(i);
-                std::mem::replace(&mut worker, Worker::start()).stop();
+                unanswered += 1;
+                let dead = std::mem::replace(&mut worker, Worker::start(oracle()));
+                dead.stop();
+                assert!(
+                    unanswered < MOST_TIMEOUTS,
+                    "{MOST_TIMEOUTS} oracle timeouts in a row"
+                );
             }
             Err(RecvTimeoutError::Disconnected) => panic!("node ended"),
         }
@@ -236,7 +255,7 @@ fn whatever_node_is_slow_on_is_not_called_clean() {
         let patterns: Vec<String> = (0..CASES)
             .map(|case| pattern(&mut Seeded::new(seed.wrapping_add(case))))
             .collect();
-        let (slow, bad) = ask_node(&patterns);
+        let (slow, bad) = ask(node, PATIENCE, &patterns);
         let verdicts: Vec<Exposure> = patterns
             .iter()
             .map(|p| explain(p, &options).backtracking)
@@ -339,5 +358,83 @@ fn how_often_an_ordinary_pattern_is_decided() {
             *shares.entry(kind).or_insert(0_u32) += 1;
         }
         println!("ORDINARY | seed {seed:#x}: {ORDINARY} patterns: {shares:?}");
+    }
+}
+
+/// An oracle that says it is ready and then nothing is not waited on for
+/// every pattern of the run.
+#[test]
+#[cfg(unix)]
+#[should_panic(expected = "oracle timeouts in a row")]
+fn a_hung_oracle_is_given_up_on() {
+    fn hung() -> Command {
+        let mut shell = Command::new("sh");
+        shell.args(["-c", "echo ready; exec sleep 30"]);
+        shell
+    }
+    let patterns = vec!["a".to_owned(); 1_000];
+    ask(hung, Duration::from_millis(20), &patterns);
+}
+
+/// ECMAScript's shorthands are not widened: the analysis of an ECMAScript
+/// pattern is about ECMAScript engines, and the sets are theirs exactly. This
+/// is checked against Node on every scalar value, under `u` and `iu`.
+#[test]
+#[ignore = "needs node; run locally"]
+fn the_ecmascript_shorthands_are_node_s_scalar_for_scalar() {
+    const PATTERNS: &[&str] = &[r"\d", r"\D", r"\w", r"\W", r"\s", r"\S", r"\v", "."];
+    // Each argument pair is a pattern and its flags; a line of ranges each.
+    const RANGES: &str = r"
+const args = process.argv.slice(1);
+for (let a = 0; a < args.length; a += 2) {
+  const re = new RegExp('^(?:' + args[a] + ')$', args[a + 1]);
+  const out = [];
+  let from = -1;
+  for (let c = 0; c <= 0x110000; c++) {
+    const inside = c <= 0x10FFFF && !(c >= 0xD800 && c <= 0xDFFF)
+      && re.test(String.fromCodePoint(c));
+    if (inside && from < 0) from = c;
+    if (!inside && from >= 0) { out.push(from + '-' + (c - 1)); from = -1; }
+  }
+  console.log(out.join(' '));
+}
+";
+    let mut oracle = Command::new("node");
+    oracle.args(["-e", RANGES]);
+    let mut cases = Vec::new();
+    for flags in ["u", "iu"] {
+        for &pattern in PATTERNS {
+            oracle.args([pattern, flags]);
+            cases.push((pattern, flags));
+        }
+    }
+    let output = oracle.output().expect("node runs");
+    assert!(output.status.success());
+    let output = String::from_utf8(output.stdout).expect("ascii");
+    assert_eq!(output.lines().count(), cases.len());
+    for ((pattern, flags), line) in cases.iter().zip(output.lines()) {
+        let ours = compile(pattern, &Options::ecmascript(flags)).expect("accepted");
+        let set = ours
+            .translation()
+            .pattern
+            .nodes
+            .iter()
+            .find_map(|n| match &n.kind {
+                NodeKind::Set { ranges } => Some(ranges.clone()),
+                _ => None,
+            });
+        // `\v` is one character, not a set.
+        let set = set.unwrap_or_else(|| vec![(0x0B, 0x0B)]);
+        let theirs: Vec<(u32, u32)> = line
+            .split(' ')
+            .map(|range| {
+                let (low, high) = range.split_once('-').expect("a range");
+                (
+                    low.parse().expect("a number"),
+                    high.parse().expect("a number"),
+                )
+            })
+            .collect();
+        assert_eq!(set, theirs, "{pattern} under {flags}");
     }
 }

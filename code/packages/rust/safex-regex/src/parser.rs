@@ -27,13 +27,12 @@ use crate::ast::{Assertion, Ast, Kind, Node, Set};
 use crate::diag::{Code, Diagnostic};
 use crate::options::{CaptureMode, Dialect, Options};
 use crate::ranges::{self, Ranges};
+use crate::readings::{self, Family, Shorthand, Written, ASCII_DIGIT, ASCII_SPACE, ASCII_WORD};
 use crate::unicode_tables as unicode;
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-const ASCII_DIGIT: &[(u32, u32)] = &[(0x30, 0x39)];
-const ASCII_WORD: &[(u32, u32)] = &[(0x30, 0x39), (0x41, 0x5A), (0x5F, 0x5F), (0x61, 0x7A)];
 /// ECMAScript's `\w` and `\b` word set under `iu`: the two non-ASCII letters
 /// that fold to ASCII ones are word characters too.
 const ASCII_WORD_FOLDED: &[(u32, u32)] = &[
@@ -44,8 +43,6 @@ const ASCII_WORD_FOLDED: &[(u32, u32)] = &[
     (0x17F, 0x17F),
     (0x212A, 0x212A),
 ];
-/// `\s` of Rust's ASCII mode.
-const ASCII_SPACE: &[(u32, u32)] = &[(0x09, 0x0D), (0x20, 0x20)];
 /// ECMAScript `\s`: `WhiteSpace` (which includes U+FEFF) and
 /// `LineTerminator`. Unlike Unicode `White_Space` it has no U+0085.
 const ES_SPACE: &[(u32, u32)] = &[
@@ -131,6 +128,8 @@ enum Escape {
         negated: bool,
         /// A `\p{..}` property.
         property: bool,
+        /// Which other readings other engines give it.
+        family: Family,
     },
     Boundary {
         negated: bool,
@@ -171,6 +170,11 @@ struct Parser<'p> {
     stand_in: Option<usize>,
     /// Built-in tables already charged: borrowed, so they cost once.
     tables: BTreeSet<(usize, usize)>,
+    /// The widened set of each construct already widened: its source text,
+    /// with the `i` and `u` flags it was under.
+    widenings: BTreeMap<(&'p str, bool, bool), Option<usize>>,
+    /// Ranges held by the widened sets.
+    widened_ranges: usize,
     /// Where each capture group's `(` is.
     group_starts: Vec<usize>,
     /// Rust only: groups repeated zero times.
@@ -201,6 +205,8 @@ pub(crate) fn parse(source: &str, options: &Options<'_>) -> Parsed {
         unicode: None,
         stand_in: None,
         tables: BTreeSet::new(),
+        widenings: BTreeMap::new(),
+        widened_ranges: 0,
         group_starts: Vec::new(),
         dead: BTreeSet::new(),
     };
@@ -224,7 +230,7 @@ pub(crate) fn parse(source: &str, options: &Options<'_>) -> Parsed {
     }
 }
 
-impl Parser<'_> {
+impl<'p> Parser<'p> {
     fn es(&self) -> bool {
         self.options.dialect == Dialect::EcmaScript
     }
@@ -382,9 +388,67 @@ impl Parser<'_> {
         }
     }
 
-    fn atom(&mut self, kind: Kind, start: usize) {
+    fn atom(&mut self, kind: Kind, start: usize) -> Option<usize> {
         let node = self.node(kind, start..self.at);
         self.push_item(node, Last::Atom);
+        (!self.stopped).then_some(node)
+    }
+
+    /// Record what engines other than the dialect's might read at `node`,
+    /// which is spelled from `start` to the cursor. Rust only: an ECMAScript
+    /// pattern is analysed for ECMAScript engines, whose sets are these.
+    fn widen(
+        &mut self,
+        node: Option<usize>,
+        start: usize,
+        characters: &[(u32, u32)],
+        vertical: bool,
+        shorthands: &[Shorthand],
+        negated: bool,
+    ) {
+        let (ignore_case, unicode) = (self.flags.ignore_case, self.flags.unicode);
+        let same = !vertical
+            && !(ignore_case && !unicode)
+            && shorthands
+                .iter()
+                .all(|&(family, ..)| family == Family::Exact);
+        let Some(node) = node else {
+            return;
+        };
+        if self.es() || same || self.ast.widening_incomplete {
+            return;
+        }
+        let source: &'p str = self.source;
+        let key = (&source[start..self.at], ignore_case, unicode);
+        let index = if let Some(&index) = self.widenings.get(&key) {
+            index
+        } else {
+            let own = match &self.ast.nodes[node].kind {
+                Kind::Char(c) => vec![(u32::from(*c), u32::from(*c))],
+                Kind::Class(set) => set.to_vec(),
+                _ => return,
+            };
+            let written = Written {
+                characters,
+                vertical,
+                ignore_case,
+                unicode,
+            };
+            let set = readings::widest(&written, shorthands, negated, &own);
+            let index = (set != own).then(|| {
+                self.widened_ranges = self.widened_ranges.saturating_add(set.len());
+                self.ast.widened.push(Cow::Owned(set));
+                self.ast.widened.len() - 1
+            });
+            self.widenings.insert(key, index);
+            // Beyond this, say that silence means nothing rather than keep on.
+            let most = self.options.front.max_total_ranges.saturating_mul(4);
+            self.ast.widening_incomplete = self.widened_ranges > most;
+            index
+        };
+        if let Some(index) = index {
+            self.ast.analysed_as.insert(node, index);
+        }
     }
 
     /// Where a refused construct was, so that what follows still parses. One
@@ -423,34 +487,44 @@ impl Parser<'_> {
             self.unicode.get_or_insert(start..self.at);
         }
         if !self.flags.ignore_case {
-            return self.atom(Kind::Char(c), start);
+            self.atom(Kind::Char(c), start);
+            return;
         }
-        if c.is_ascii_alphabetic() {
-            let one = vec![(u32::from(c), u32::from(c))];
-            let folded = ranges::fold_ascii(one, self.flags.unicode);
-            return self.class(folded, start);
+        let one = [(u32::from(c), u32::from(c))];
+        let node = if c.is_ascii_alphabetic() {
+            let folded = ranges::fold_ascii(one.to_vec(), self.flags.unicode);
+            self.class(folded, start)
+        } else {
+            if self.flags.unicode && ranges::is_cased_non_ascii(c) {
+                self.refuse(Code::CaseFolding, start..self.at);
+            }
+            self.atom(Kind::Char(c), start)
+        };
+        // `(?i-u)` folds ASCII alone; the other engines fold by Unicode.
+        if !self.flags.unicode && (ranges::is_cased_non_ascii(c) || c.is_ascii_alphabetic()) {
+            self.widen(node, start, &one, false, &[], false);
         }
-        if self.flags.unicode && ranges::is_cased_non_ascii(c) {
-            self.refuse(Code::CaseFolding, start..self.at);
-        }
-        self.atom(Kind::Char(c), start);
     }
 
-    fn class(&mut self, set: Ranges, start: usize) {
+    /// The node made, unless the class was refused or the parse stopped.
+    fn class(&mut self, set: Ranges, start: usize) -> Option<usize> {
         if set.is_empty() {
             self.refuse(Code::EmptyClass, start..self.at);
-            return self.stand_in(start);
+            self.stand_in(start);
+            return None;
         }
-        if self.charge(set.len(), &(start..self.at)) {
-            self.atom(Kind::Class(Cow::Owned(set)), start);
+        if !self.charge(set.len(), &(start..self.at)) {
+            return None;
         }
+        self.atom(Kind::Class(Cow::Owned(set)), start)
     }
 
     /// A built-in table used whole, borrowed rather than copied.
-    fn table(&mut self, set: &'static [(u32, u32)], start: usize) {
-        if self.charge_table(set, &(start..self.at)) {
-            self.atom(Kind::Class(Cow::Borrowed(set)), start);
+    fn table(&mut self, set: &'static [(u32, u32)], start: usize) -> Option<usize> {
+        if !self.charge_table(set, &(start..self.at)) {
+            return None;
         }
+        self.atom(Kind::Class(Cow::Borrowed(set)), start)
     }
 
     fn finish_branch(&mut self, end: usize) {
@@ -906,11 +980,20 @@ impl Parser<'_> {
             self.unicode.get_or_insert(start..self.at);
         }
         match escape {
-            Escape::Char(c) => self.literal(c, start),
+            Escape::Char(c) => {
+                // `\v` is one character to Rust, a class to PCRE and Perl.
+                let vertical = &self.source[start..self.at] == "\\v";
+                self.literal(c, start);
+                if vertical && !self.stopped {
+                    let node = self.ast.nodes.len() - 1;
+                    self.widen(Some(node), start, &[(0x0B, 0x0B)], true, &[], false);
+                }
+            }
             Escape::Shorthand {
                 set,
                 negated,
                 property,
+                family,
             } => {
                 if negated && !self.flags.unicode {
                     self.refuse(Code::NotScalar, start..self.at);
@@ -918,12 +1001,13 @@ impl Parser<'_> {
                 if property && self.flags.ignore_case {
                     self.refuse(Code::CaseFolding, start..self.at);
                 }
-                if !negated && !self.flags.ignore_case {
-                    self.table(set, start);
+                let node = if !negated && !self.flags.ignore_case {
+                    self.table(set, start)
                 } else {
                     let set = self.shorthand(set, negated);
-                    self.class(set, start);
-                }
+                    self.class(set, start)
+                };
+                self.widen(node, start, &[], false, &[(family, set, negated)], false);
             }
             Escape::Boundary { negated } => {
                 let es = self.es();
@@ -999,10 +1083,11 @@ impl Parser<'_> {
         let Some(c) = self.next() else {
             return Escape::Refused(Code::Syntax);
         };
-        let shorthand = |set, upper: bool| Escape::Shorthand {
+        let shorthand = |family, set, upper: bool| Escape::Shorthand {
             set,
             negated: upper,
             property: false,
+            family,
         };
         let unicode = self.flags.unicode;
         let flags = u32::from(in_class) << 9 | u32::from(es) << 8 | u32::from(unicode) << 7;
@@ -1014,14 +1099,14 @@ impl Parser<'_> {
                 } else {
                     ASCII_DIGIT
                 };
-                shorthand(set, c == 'D')
+                shorthand(Family::Digit, set, c == 'D')
             }
             'w' | 'W' => {
                 let set = match (es, unicode) {
                     (false, true) => unicode::WORD,
                     _ => ASCII_WORD,
                 };
-                shorthand(set, c == 'W')
+                shorthand(Family::Word, set, c == 'W')
             }
             's' | 'S' => {
                 let set = match (es, unicode) {
@@ -1029,7 +1114,7 @@ impl Parser<'_> {
                     (false, true) => unicode::WHITE_SPACE,
                     (false, false) => ASCII_SPACE,
                 };
-                shorthand(set, c == 'S')
+                shorthand(Family::Space, set, c == 'S')
             }
             'p' | 'P' => self.property(c == 'P'),
             'n' => Escape::Char('\n'),
@@ -1178,6 +1263,7 @@ impl Parser<'_> {
             set,
             negated,
             property: true,
+            family: Family::Exact,
         }
     }
 
@@ -1232,6 +1318,9 @@ impl Parser<'_> {
         let mut written: Ranges = Vec::new();
         let mut shorthands: Ranges = Vec::new();
         let mut used = BTreeSet::new();
+        // For the widened set: each shorthand once, and whether `\v` is here.
+        let mut families: BTreeSet<Shorthand> = BTreeSet::new();
+        let mut vertical = false;
         let mut items = 0_usize;
         let mut problems = Vec::new();
         if !es {
@@ -1275,9 +1364,16 @@ impl Parser<'_> {
                     set,
                     negated,
                     property: false,
+                    family: if set == [(0x00, 0x7F)] {
+                        Family::Exact
+                    } else {
+                        Family::Posix
+                    },
                 },
                 None => self.class_item(),
             };
+            // `\v`, alone or at either end of a range.
+            vertical |= !es && self.source[at..self.at] == *"\\v";
             let item_kind = match &item {
                 Escape::Char(c) => u32::from(!c.is_ascii()),
                 Escape::Shorthand { negated, .. } => 2 + u32::from(*negated),
@@ -1295,7 +1391,10 @@ impl Parser<'_> {
             match item {
                 Escape::Char(low) if dash => {
                     self.at += 1;
-                    let high = match self.class_item() {
+                    let end = self.at;
+                    let high = self.class_item();
+                    vertical |= !es && self.source[end..self.at] == *"\\v";
+                    let high = match high {
                         Escape::Char(high) => high,
                         Escape::Refused(code) => {
                             problems.push(Diagnostic::new(code, at..self.at));
@@ -1317,7 +1416,9 @@ impl Parser<'_> {
                     set,
                     negated,
                     property,
+                    family,
                 } => {
+                    families.insert((family, set, negated));
                     if dash {
                         problems.push(Diagnostic::new(Code::Syntax, at..self.at + 1));
                     }
@@ -1356,13 +1457,17 @@ impl Parser<'_> {
             }
             written = ranges::fold_ascii(written, self.flags.unicode);
         }
+        // Folded or not makes no difference to what `widest` does with them.
+        let characters = written.clone();
         written.extend(shorthands);
         let mut set = ranges::canonical(written);
         if negated {
             set = ranges::negate(&set);
         }
         if problems.is_empty() {
-            self.class(set, start);
+            let node = self.class(set, start);
+            let families: Vec<Shorthand> = families.into_iter().collect();
+            self.widen(node, start, &characters, vertical, &families, negated);
         } else {
             self.diagnostics.append(&mut problems);
             self.stand_in(start);
