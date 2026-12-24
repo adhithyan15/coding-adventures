@@ -24,6 +24,22 @@ public sealed class BuildToolTests : IDisposable
         Assert.Contains(packages, package => package.Name == "dotnet/programs/build-tool-csharp");
     }
 
+    // ADJ rulebook packages are named by their whole path below packages/adj.
+    [Fact]
+    public void DiscoveryNamesAdjPackagesByWholePath()
+    {
+        WriteFile("code/packages/adj/facts/physics/BUILD", "echo stub\n");
+        WriteFile("code/packages/adj/formulas/physics/BUILD", "echo stub\n");
+        WriteFile("code/packages/adj/facts/python/BUILD", "echo stub\n");
+
+        var packages = Discovery.DiscoverPackages(Path.Combine(_tempRoot, "code"));
+
+        Assert.Equal(
+            ["adj/facts/physics", "adj/facts/python", "adj/formulas/physics"],
+            packages.Select(package => package.Name).Order(StringComparer.Ordinal));
+        Assert.All(packages, package => Assert.Equal("adj", package.Language));
+    }
+
     [Fact]
     public void DiscoveryAndHashingReachOnlyRegisteredLegacySiteRoots()
     {

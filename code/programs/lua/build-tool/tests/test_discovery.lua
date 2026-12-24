@@ -445,3 +445,17 @@ describe("Discovery", function()
         end)
     end)
 end)
+
+-- ADJ rulebook packages are named by their whole path below packages/adj.
+describe("ADJ rulebook packages", function()
+    it("keeps same-basename packages distinct", function()
+        for path, name in pairs({
+            ["/repo/code/packages/adj/facts/physics"] = "adj/facts/physics",
+            ["/repo/code/packages/adj/formulas/physics"] = "adj/formulas/physics",
+            ["/repo/code/packages/adj/facts/python"] = "adj/facts/python",
+        }) do
+            assert.are.equal("adj", Discovery.infer_language(path))
+            assert.are.equal(name, Discovery.infer_package_name(path, "adj"))
+        end
+    end)
+end)

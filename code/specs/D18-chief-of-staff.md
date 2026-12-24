@@ -2370,6 +2370,10 @@ governance history; operators revoke an existing record by retaining its grant I
 and setting `status = "revoked"`. Unknown/uninstalled tools, unavailable wall-clock
 time, future issuance times, or persistence failure abort startup without
 publishing partial policy.
+A grant is necessary but not sufficient: the host's signed manifest must also
+admit the tool through `allowed_tools`, `tool_capabilities` and
+`privilege_tier` (D18V V-D2b). A grant for a tool the manifest does not admit
+has no effect on model-tool calls.
 
 The optional closed `[smart_home]` table composes the Home Assistant-compatible
 HTTP adapter into the Chief daemon instead of requiring a second local-controller

@@ -161,7 +161,7 @@ def _selected_front(build_files: Mapping[str, str], platform: str) -> str:
 
 
 def _toolchain_for_language(language: str) -> str | None:
-    if language == "wasm":
+    if language in {"wasm", "adj"}:
         return "rust"
     if language in {"c", "cpp"}:
         return "cpp"
