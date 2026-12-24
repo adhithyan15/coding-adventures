@@ -207,6 +207,7 @@ consequences are normative:
    HNLF section 5.3 lock-step tests, and the converted design MUST at least read back through the
    HNLF reader, which enforces rules R8, R9, R10 and R13 by construction. A claim about the HNLF file
    alone does not depend on it.
+   Slice A4 (#22227) narrows the exposure without discharging it: section 14.8.
 
 Hierarchy preserved as data (#20798) is what makes compositional proofs possible later
 (section 10); it changes nothing in the flat semantics here.
@@ -1765,7 +1766,7 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
 | `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check in `hnl-aig` (rejection `HW01`); discharged per netlist |
 | `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check in `hnl-aig`; discharged per netlist |
-| `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists |
+| `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists. Partial, rung tested: `hnl-flat-check` (section 14.8) |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline (section 7.2 rule 3) | every row | a test: the control path and the claim path share the builder |
 
 An id that a claim depends on and that is not in the catalogue is a refusal at the gate (VER31
@@ -2694,3 +2695,53 @@ Proposals; made by the PRs that implement the corresponding slices. The review a
 | [VOS31](VOS31-host-model-sat.md) | The pipeline copied: controls, committed-field rule, `gen`/`check`, labels, findings. |
 | [PF46](PF46-nibble-4-cpu.md) | The chip of the worked example. |
 | [gate-netlist-format](gate-netlist-format.md), [hardware-vm](hardware-vm.md) | The input format and the cycle simulator whose semantics section 3.5 fixes. |
+
+### 14.8 The flattener output check (slice A4, #22227)
+
+`tcb.hnl.from-netlist-correct` stays assumed. Slice A4 adds evidence at rung **tested** and one external vote.
+
+- **`hnl-flat-check`** (new crate) elaborates the hierarchical HNL a second time and compares the result
+  with a given `FlatNetlist`, refusing with a precise reason: source defect, top name, ports, missing or
+  extra cell or flip-flop, wrong kind at an id, crossed net, swapped pins, wrong output bit, symbol
+  mismatch, malformed primitive. It is a separate crate so that `hw-proof` stays free of
+  `gate-netlist-format`. Ports are compared as `(name, width)` lists, never as text.
+  Sabotage controls (dropped cell, extra cell, swapped binding, renamed path, crossed net) each have a
+  test, on both the flat side and the source side, plus single-id sweeps over every cell pin, flip-flop
+  `D`/`CLK`/`R`/`S` and output.
+- **What is independent, and what is shared.** Not shared: any *code* of `flatten` or `from_netlist`
+  (a test scans the sources for their names). The checker builds the instance tree first, derives every
+  name from the instance path against a set of taken names, and resolves each pin's wire by climbing up
+  through the ports its parents connected, where `flatten` pushes scopes down one walk with a counter
+  allocator. `tests/random.rs` holds the two against each other on 400 seeded random hierarchies (up to five module levels, instance depth four,
+  modules instantiated several times, name clashes that need `_1`, `_2` suffixes, reversed
+  bus bits, unconnected outputs, pass-throughs). Shared: the *text of the specification* (a misreading of
+  it would be made twice), the data models, and `CellKind::from_name` / `FlopKind::from_name`, whose
+  correctness falls under `gate.primitives.correct`. The checker is not a validity oracle for the source:
+  the clock and reset rules of HNLF 5.1 step 8 are not checked on it, but `check` ends with
+  `FlatNetlist::validate`, so an `Ok` is a valid flattening (a source that breaks the rules can only
+  match a flat file that `validate` refuses).
+- **`ingot4-proofs check-flatten`** runs it on every flattened netlist the receipts cite. Those netlists
+  are built in memory (no HNLF file is committed), so the verb rebuilds the hierarchical source of each,
+  checks it, and binds the `netlist hnlf-sha256:` citations of every file in its `receipts/` (claim and
+  mutation lines, including the frame claims and the mutation audit) to the checked identities. 13
+  netlists are checked and 134 citations bound. **How much hierarchy that exercises:** only the two CPU tops
+  have any (one level deep, 670 and 718 primitives below a module instance); the eleven blocks are written
+  flat, so for them the flattener has nothing to rename or bind. The report prints the count per netlist.
+  The two `*_dbg_cut` netlists come from `cpu_dbg::dbg_cut`, not from `flatten()`: each is recomputed as
+  `dbg_cut` of the checked top and accepted as one exact `(identity, module)` pair (a receipt that cites
+  any other identity under a `*_dbg_cut` name is refused); `dbg_cut` itself is not covered.
+- **`hnl-flat-votes`** (new program, pattern of `hnl-verilog-votes`) writes the hierarchical HNL as
+  hierarchical Verilog and the flat netlist through `hnl-verilog`, and has Yosys flatten the first and
+  compare (`equiv_make`, `equiv_simple`, `equiv_induct`) with flip-flops paired by flat name. Result:
+  Yosys reports equivalent on 15 of 15 designs and rejects 72 of 72 mutants (six classes, two on
+  flip-flops). Records are committed; CI checks their binding fields (identity, hashes of the Verilog
+  and scripts including every mutant's) without Yosys. The vote is external and raises no rung.
+  *Independent:* the hierarchical writer and Yosys's own flattening. *Not independent:* the plan takes the
+  flip-flop order and paths from `hnl-flat-check`'s elaboration. *Not covered by the vote:* symbol names
+  (only `hnl-flat-check` compares them).
+- **Ties between the two.** The vote's netlists are built by the vote's own constructors. A test in each
+  of `ingot4-proofs` and `hnl-flat-votes` reads the other's committed files (records, receipts), so that
+  neither side can drift alone; the build tool cannot declare such a cross-package input.
+- **What this does not do.** The checker and the flattener read the same specification, so agreement is
+  a differential test, not a discharge of either. Per-netlist: it says nothing about a netlist it was
+  not run on.
